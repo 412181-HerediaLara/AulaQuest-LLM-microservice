@@ -1,13 +1,19 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionWorkerQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialDocumentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialIndexerQueuePort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionWorkerQueuePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.PageClassificationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagQualityService;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialStagingPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VideoTranscriptPort;
@@ -28,9 +34,9 @@ public class RagIngestionJobWorkerConfig {
    * @return post-proceso que el indexador escribe con el documento */
   @Bean
   public RagMaterialIndexer.Writers ragMaterialIndexerWriters(
-      ar.edu.utn.frc.tup.piv.llm.application.service.PageClassificationService pageClassification,
-      ar.edu.utn.frc.tup.piv.llm.application.service.RagQualityService quality,
-      ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort audit) {
+      PageClassificationService pageClassification,
+      RagQualityService quality,
+      RagVersionAuditPort audit) {
     return new RagMaterialIndexer.Writers(pageClassification, quality, audit);
   }
 
@@ -56,7 +62,7 @@ public class RagIngestionJobWorkerConfig {
   public RagIngestionJobWorker.Extractors.Downloads ragIngestionExtractorsDownloads(
       CourseContentPort courseContent,
       ObjectDownloadPort objectDownload,
-      ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialStagingPort staging) {
+      MaterialStagingPort staging) {
     return new RagIngestionJobWorker.Extractors.Downloads(courseContent, objectDownload, staging);
   }
 
@@ -67,8 +73,8 @@ public class RagIngestionJobWorkerConfig {
   @Bean
   public RagIngestionJobWorker.Extractors.Documents ragIngestionDocumentExtractors(
       DocumentExtractionPort documentExtraction,
-      ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort diagramDetector,
-      ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort ocr) {
+      DiagramDetectionPort diagramDetector,
+      OcrPort ocr) {
     return new RagIngestionJobWorker.Extractors.Documents(
         documentExtraction, diagramDetector, ocr);
   }
