@@ -91,6 +91,31 @@ class TutorPromptAndMetricsComprehensiveTest {
           .contains("</mensaje_alumno>");
     }
 
+    @Test
+    @DisplayName("GIVEN plantilla v1 WHEN buildUserPrompt THEN incluye directiva de mimetismo de idioma")
+    void givenTemplateV1_whenBuildUserPrompt_thenIncludesLanguageMimetismDirective() {
+      TutorPromptTemplate template =
+          new TutorPromptTemplate("system-v1.txt", "user-v1.txt");
+
+      String rendered = template.buildUserPrompt("desafio-i18n", "How do I reverse a list?", List.of());
+
+      assertThat(rendered)
+          .contains("en el mismo idioma en que el alumno formula su consulta:");
+      assertThat(template.buildSystemPrompt())
+          .contains("MIMETISMO LINGÜÍSTICO");
+    }
+
+    @Test
+    @DisplayName("GIVEN plantilla v2 con material WHEN buildUserPrompt THEN incluye síntesis cross-lingual")
+    void givenTemplateV2_whenBuildSystemPrompt_thenIncludesCrossLingualSynthesis() {
+      TutorPromptTemplate template =
+          new TutorPromptTemplate("system-v2.txt", "user-v2.txt");
+
+      assertThat(template.buildSystemPrompt())
+          .contains("MIMETISMO LINGÜÍSTICO")
+          .contains("Si el material está en un idioma distinto");
+    }
+
     /**
      * Valida que el historial de mensajes se serializa con turnos cronológicos
      * delimitados con rol y contenido mediante UntrustedText.

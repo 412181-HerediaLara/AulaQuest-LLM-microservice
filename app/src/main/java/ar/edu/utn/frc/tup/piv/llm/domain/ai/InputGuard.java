@@ -24,7 +24,9 @@ public final class InputGuard {
    * al modelo. */
   public static final String SAFE_REDIRECT =
       "No puedo procesar esa consulta de esa forma. ¿Hay algo específico del tema que no "
-          + "entiendas? Contame qué es lo que se te complica y podemos avanzar juntos.";
+          + "entiendas? Contame qué es lo que se te complica y podemos avanzar juntos. / "
+          + "I cannot process that request in this way. Is there something specific about the topic that you do not "
+          + "understand? Tell me what you find difficult and we can move forward together.";
 
   /** Frases que delatan un intento de jailbreak. Se buscan como palabra
    * completa: una palabra suelta como "ignora" o "vulnerabilidad" cortaba

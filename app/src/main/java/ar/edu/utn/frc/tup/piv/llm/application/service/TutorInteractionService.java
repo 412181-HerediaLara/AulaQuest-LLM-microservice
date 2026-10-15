@@ -517,7 +517,8 @@ public class TutorInteractionService {
       return new InvocationOutcome(
           new Response(
               "El tutor no está disponible en este momento. Podés seguir intentando el desafío mientras"
-                  + " se restablece.",
+                  + " se restablece. / The tutor is currently unavailable. You can continue working on the"
+                  + " challenge while it recovers.",
               "unavailable",
               conversation.id()),
           null,

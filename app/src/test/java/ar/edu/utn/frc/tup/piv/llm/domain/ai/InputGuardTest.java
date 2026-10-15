@@ -127,4 +127,12 @@ class InputGuardTest {
         .isFalse();
     assertThat(guard.isSuspicious("¿Qué es un assistant en este contexto de POO?")).isFalse();
   }
+
+  @Test
+  void safeRedirectIsBilingual() {
+    assertThat(InputGuard.SAFE_REDIRECT)
+        .contains("No puedo procesar esa consulta de esa forma")
+        .contains("I cannot process that request in this way")
+        .contains(" / ");
+  }
 }
