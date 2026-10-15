@@ -52,7 +52,11 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
           "application/vnd.oasis.opendocument.spreadsheet",
           "application/vnd.oasis.opendocument.presentation",
           "application/rtf",
-          "text/rtf");
+          "text/rtf",
+          // Texto del contrato v1.3.0: un binario declarado como texto se detecta
+          // como application/octet-stream y queda afuera de esta lista.
+          "text/csv",
+          "text/plain");
 
   /** Detector de tipo MIME reutilizable entre subidas. */
   private final org.apache.tika.Tika tika;
@@ -78,6 +82,14 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
     this.tika = new org.apache.tika.Tika();
     this.parser = new AutoDetectParser();
     this.maxPages = maxPagesParam;
+  }
+
+  /** Detecta el tipo por contenido (no por extensión ni por lo declarado).
+   * @param documentBytes contenido crudo del documento
+   * @return el tipo MIME detectado, o {@code null} si no hay bytes */
+  @Override
+  public String detectMediaType(byte[] documentBytes) {
+    return documentBytes == null || documentBytes.length == 0 ? null : tika.detect(documentBytes);
   }
 
   /** Extrae el texto página por página, del PDF, DOCX o PPTX.
