@@ -231,6 +231,67 @@ class GatewayEconomicExecutorTest {
         .noneMatch(tag -> tag.getValue().contains(student.toString())));
   }
 
+
+  @Test
+  void reservationFailureIsMeasuredWithoutDispatchOrRetry() {
+    var executor = executor(true, true);
+    var operation = command();
+    var failure = new EconomicFailure(EconomicFailure.Reason.PERSISTENCE_UNAVAILABLE);
+    when(ledger.reserve(eq(operation), any())).thenThrow(failure);
+    assertEquals(failure, assertThrows(EconomicFailure.class, () -> executor.begin(operation, Duration.ofSeconds(30))));
+    assertEquals(1, registry.get("llm.gateway.economy.rejections").tag("command", "RESERVE")
+        .tag("reason", "PERSISTENCE_UNAVAILABLE").counter().count());
+    verify(ledger, times(1)).reserve(eq(operation), any());
+    verifyNoInteractions(physical);
+    assertEquals(0, calls.get());
+  }
+
+  @Test
+  void staleAuthorizationIsMeasuredBeforeAnyPhysicalCall() {
+    var executor = executor(true, true);
+    var session = session(executor);
+    var attempt = attempt(1);
+    when(ledger.authorize(any(), any())).thenThrow(new EconomicFailure(EconomicFailure.Reason.STALE_CLAIM));
+    assertReason(EconomicFailure.Reason.STALE_CLAIM,
+        () -> executor.executeProtected(session, attempt, invocation(this::answer, value -> { })));
+    assertEquals(1, registry.get("llm.gateway.economy.rejections").tag("command", "AUTHORIZE")
+        .tag("reason", "STALE_CLAIM").counter().count());
+    verifyNoInteractions(physical);
+    assertEquals(0, calls.get());
+  }
+
+  @Test
+  void uncertainConfirmationIsMeasuredWithoutReleasingOrResending() {
+    var executor = executor(true, true);
+    var session = session(executor);
+    var attempt = attempt(1);
+    when(ledger.authorize(any(), any())).thenReturn(true);
+    doThrow(new EconomicFailure(EconomicFailure.Reason.PERSISTENCE_UNAVAILABLE)).when(ledger).confirm(any(), any());
+    assertReason(EconomicFailure.Reason.PERSISTENCE_UNAVAILABLE,
+        () -> executor.executeProtected(session, attempt, invocation(this::answer, value -> { })));
+    assertEquals(1, calls.get());
+    verify(physical).record(eq(attempt.id()), argThat(value -> value.usage().inputTokens() == 7));
+    verify(ledger, times(1)).confirm(any(), any());
+    verify(ledger, never()).release(any());
+    assertEquals(1, registry.get("llm.gateway.economy.rejections").tag("command", "CONFIRM")
+        .tag("reason", "PERSISTENCE_UNAVAILABLE").counter().count());
+    assertTrue(registry.getMeters().stream().flatMap(meter -> meter.getId().getTags().stream())
+        .allMatch(tag -> !tag.getValue().contains(course.toString())));
+  }
+
+  @Test
+  void observedPreparationRejectionIsMeasuredWithoutTouchingLedger() {
+    var executor = executor(true, false);
+    when(physical.prepare(any())).thenThrow(new EconomicFailure(EconomicFailure.Reason.IDEMPOTENCY_CONFLICT));
+    assertReason(EconomicFailure.Reason.IDEMPOTENCY_CONFLICT,
+        () -> executor.executeObserved(request(), invocation(this::answer, value -> { })));
+    assertEquals(1, registry.get("llm.gateway.economy.rejections").tag("command", "PREPARE")
+        .tag("reason", "IDEMPOTENCY_CONFLICT").counter().count());
+    verifyNoInteractions(ledger);
+    verify(physical, never()).record(any(), any());
+    assertEquals(0, calls.get());
+  }
+
   private GatewayEconomicExecutor executor(boolean observation, boolean charging) {
     return new GatewayEconomicExecutor(ledger, physical, telemetry, observation, charging);
   }

@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.TokenUsage;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -53,7 +54,7 @@ public final class GatewayEconomicExecutor {
    * @return sesión, sin permiso de red en replay */
   public Session begin(LogicalOperation operation, Duration lease) {
     requireCharging();
-    return new Session(operation, ledger.reserve(operation, lease));
+    return new Session(operation, economic(EconomicTelemetry.Command.RESERVE, () -> ledger.reserve(operation, lease)));
   }
 
   /** Ejecuta un candidato del cargo lógico sin retries automáticos.
@@ -69,10 +70,13 @@ public final class GatewayEconomicExecutor {
       throw new EconomicFailure(EconomicFailure.Reason.ATTEMPT_IN_FLIGHT);
     }
     admit(invocation);
-    requireFresh(ledger.authorize(claim, attempt));
+    requireFresh(economic(EconomicTelemetry.Command.AUTHORIZE, () -> ledger.authorize(claim, attempt)));
     T result = invoke(attempt, invocation);
     requireTime(invocation);
-    ledger.confirm(claim, attempt.id());
+    economic(EconomicTelemetry.Command.CONFIRM, () -> {
+      ledger.confirm(claim, attempt.id());
+      return null;
+    });
     return result;
   }
 
@@ -86,7 +90,7 @@ public final class GatewayEconomicExecutor {
       throw new EconomicFailure(EconomicFailure.Reason.MISSING_CONFIGURATION);
     }
     admit(invocation);
-    requireFresh(physical.prepare(request));
+    requireFresh(economic(EconomicTelemetry.Command.PREPARE, () -> physical.prepare(request)));
     T result = invoke(request.attempt(), invocation);
     requireTime(invocation);
     return result;
@@ -123,6 +127,15 @@ public final class GatewayEconomicExecutor {
     }
     telemetry.persistence(false);
     telemetry.physical(evidence, attempt.price());
+  }
+
+  private <T> T economic(EconomicTelemetry.Command command, Supplier<T> action) {
+    try {
+      return action.get();
+    } catch (EconomicFailure failure) {
+      telemetry.rejection(command, failure.reason());
+      throw failure;
+    }
   }
 
   private void requireCharging() {

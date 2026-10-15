@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PriceSnapshot;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -8,6 +9,24 @@ import org.springframework.stereotype.Component;
 /** Métricas diagnósticas, independientes de la liquidación monetaria. */
 @Component
 public final class EconomicTelemetry {
+  /** Comandos internos sin identidades de cardinalidad abierta. */
+  public enum Command {
+    /** Reserva lógica. */
+    RESERVE,
+    /** Autorización protegida. */
+    AUTHORIZE,
+    /** Preparación sin cargo lógico. */
+    PREPARE,
+    /** Confirmación lógica. */
+    CONFIRM
+  }
+
+  /** @param command frontera que rechazó la operación
+   * @param reason causa normalizada, sin datos de usuario */
+  public void rejection(Command command, EconomicFailure.Reason reason) {
+    registry.counter("llm.gateway.economy.rejections", "command", command.name(), "reason", reason.name()).increment();
+  }
+
   /** Registro con etiquetas de cardinalidad acotada. */
   private final MeterRegistry registry;
 
