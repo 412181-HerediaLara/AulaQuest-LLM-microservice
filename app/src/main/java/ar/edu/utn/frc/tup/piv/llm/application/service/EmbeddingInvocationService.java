@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingPort;
@@ -12,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.stereotype.Service;
 
 /** Paralelo a {@link ModelInvocationService} pero para el puerto de
@@ -110,11 +113,8 @@ public class EmbeddingInvocationService {
    * de ahí.
    * @return el deployment asignado y habilitado para la función embedding */
   private ModelDeploymentSummary requireEnabled() {
-    var config =
-        configs
-            .findConfiguration(ModelFunction.EMBEDDING)
-            .orElseThrow(
-                () -> new IllegalStateException("La función embedding no tiene modelo asignado"));
+    var config = configurationFor().orElseThrow(
+        () -> new IllegalStateException("La función embedding no tiene modelo asignado"));
     if (!config.enabled()) {
       throw new IllegalStateException("La función embedding está deshabilitada");
     }
@@ -122,6 +122,14 @@ public class EmbeddingInvocationService {
         .byId(config.modelDeploymentId())
         .orElseThrow(
             () -> new IllegalStateException("El despliegue asignado a embedding ya no existe"));
+  }
+
+  // ADR-027: el modelo del curso de la llamada; si no lo personalizó, el global.
+  private Optional<FunctionModelConfiguration> configurationFor() {
+    var course = AiCallScope.current().courseCohortId();
+    return course == null ? configs.findConfiguration(ModelFunction.EMBEDDING)
+        : configs.findConfiguration(ModelFunction.EMBEDDING, course)
+            .or(() -> configs.findConfiguration(ModelFunction.EMBEDDING));
   }
 
   private <T> T run(

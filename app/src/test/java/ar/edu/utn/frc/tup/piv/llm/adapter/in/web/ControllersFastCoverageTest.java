@@ -31,10 +31,11 @@ class ControllersFastCoverageTest {
     @Bean
     ProviderCredentialController.ProviderStack providerStack(
         ProviderCredentialRepository repository,
-        EncryptedSecretService crypto,
+        ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService credentials,
         ProviderRegistry registry,
-        ProviderInvocationGateway gateway) {
-      return new ProviderCredentialController.ProviderStack(repository, crypto, registry, gateway);
+        ProviderInvocationGateway gateway,
+        ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService admin) {
+      return new ProviderCredentialController.ProviderStack(repository, credentials, registry, gateway, admin);
     }
   }
 
@@ -44,6 +45,10 @@ class ControllersFastCoverageTest {
   @MockBean private CalibrationRunService calibrationRunService;
   @MockBean private ProviderCredentialRepository providerCredentialRepository;
   @MockBean private EncryptedSecretService encryptedSecretService;
+  @MockBean
+  private ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService providerCredentialService;
+  @MockBean
+  private ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService providerCredentialAdmin;
   @MockBean private ProviderRegistry providerRegistry;
   @MockBean private ProviderInvocationGateway providerInvocationGateway;
   @MockBean private EvaluatorModelEvents evaluatorModelEvents;

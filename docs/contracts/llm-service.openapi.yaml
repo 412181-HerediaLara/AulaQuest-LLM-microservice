@@ -584,11 +584,103 @@ paths:
         '403': { $ref: '#/components/responses/Problem', description: X-Delegated-User presente pero inválido }
   /courses/{courseId}/model-deployments:
     get:
-      summary: List enabled model deployments available to a course
+      summary: 'Models a course can pick (ADR-027): every enabled global model plus the ones registered with the course keys'
       operationId: listCourseModelDeployments
       security: [{gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: Despliegues disponibles, content: {application/json: {schema: {$ref: '#/components/schemas/ModelDeploymentPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/providers:
+    get:
+      summary: 'Installed protocols and the fields each one asks for, for step 1 of adding a course key (ADR-027). Same body as /admin/providers; active teacher of the course or ADMIN'
+      operationId: listCourseProviders
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {$ref: '#/components/responses/ApiPage'}, '403': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/secret-store/status:
+    get:
+      summary: 'Vault status line of the course keys screen (ADR-027). Same body as /admin/secret-store/status; active teacher of the course or ADMIN'
+      operationId: getCourseSecretStoreStatus
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: Store status, content: {application/json: {schema: {$ref: '#/components/schemas/SecretStoreStatus'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/provider-credentials:
+    get:
+      summary: 'Course keys as cards (ADR-027): only visible and usable inside this course. Active teacher of the course or ADMIN'
+      operationId: listCourseProviderCredentials
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: Course provider cards, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: Add a course key; it goes to the platform Vault under the course path
+      operationId: createCourseProviderCredential
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialInput'}}}}
+      responses: {'200': {description: Created card, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialCard'}}}}, '403': {$ref: '#/components/responses/Problem'}, '409': {description: 'Name or base URL already used in this course (credential_duplicated)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/provider-credentials/connection-test:
+    post:
+      summary: Try a key before saving it in the course (nothing is stored)
+      operationId: testNewCourseProviderConnection
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTestInput'}}}}
+      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/provider-credentials/{credentialId}:
+    patch:
+      summary: Edit the name or configuration of a course key without touching the key
+      operationId: updateCourseProviderCredential
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialPatch'}}}}
+      responses: {'200': {description: Updated card, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialCard'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Remove a course key no course function uses; deletes it from the Vault
+      operationId: removeCourseProviderCredential
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Key removed}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {description: 'In use (credential_in_use) or already removed', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/provider-credentials/{credentialId}/secret:
+    put:
+      summary: Probe and rotate a course key; keeps the id. If the provider rejects it, the current key stays
+      operationId: rotateCourseProviderSecret
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderSecretRotation'}}}}
+      responses: {'200': {description: Card with the new mask and rotated_at, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialCard'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/provider-credentials/{credentialId}/connection-test:
+    post:
+      summary: Test a stored course key with its key from the Vault
+      operationId: testCourseProviderConnection
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/provider-credentials/{credentialId}/models:
+    post:
+      summary: Register a model of a course key (up to 3 per key)
+      operationId: registerCourseProviderModel
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderModelRegistration'}}}}
+      responses: {'200': {description: Registered model, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialModel'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/model-deployments/{deploymentId}:
+    delete:
+      summary: Remove a model of a course key that no course function uses
+      operationId: removeCourseProviderModel
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'204': {description: Model removed}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/model-assignments:
+    get:
+      summary: 'Model of each function for the course (TUTOR, MODERATOR, EVALUATOR, EMBEDDING): source COURSE when customized, GLOBAL when inherited'
+      operationId: listCourseModelAssignments
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: The four functions, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignmentPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/model-assignments/{function}:
+    put:
+      summary: 'Customize a function for the course. Only global enabled models or the course keys models. TUTOR accepts up to 2 backups of distinct configured providers; EVALUATOR stays PENDING_CALIBRATION until the course calibration passes'
+      operationId: assignCourseModel
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding]}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignmentInput'}}}}
+      responses: {'200': {description: The function as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '400': {description: 'Rule not met (other course model, wrong kind, repeated provider, too many backups)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Go back to the global configuration for that function
+      operationId: resetCourseModel
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding]}}]
+      responses: {'200': {description: The function inheriting the global configuration, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+  /admin/course-model-overrides:
+    get:
+      summary: Which courses customize each function ("N cursos lo personalizan"); ADMIN only
+      operationId: listCourseModelOverrides
+      responses: {'200': {description: Course customizations, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelOverridePage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
   /admin/moderation/corpus/cases:
     get:
       operationId: listModerationCorpusCases
@@ -777,23 +869,67 @@ paths:
       responses: {'200': {description: Proveedores instalados, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
   /admin/provider-credentials:
     get:
-      summary: List credential summaries without secret material
+      summary: List the global providers as cards (models, usage, mask, loaded/rotated dates); never secret material
+      description: 'ADR-027. The front calls it through the Gateway as /api/llm/admin/provider-credentials with the user JWT; ADMIN only.'
       operationId: listProviderCredentials
       security: [{gatewayUser: []}, {gatewayService: []}]
-      responses: {'200': {description: Resumen de credenciales, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Provider cards, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
     post:
-      summary: Store an encrypted provider credential
+      summary: Add a provider; the API key goes to the platform Vault and only its reference and mask are stored
       operationId: createProviderCredential
       security: [{gatewayUser: []}, {gatewayService: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialInput'}}}}
-      responses: {'200': {description: Credencial creada, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialSummary'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Created provider card, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialCard'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {description: 'Name or base URL already used (error=credential_duplicated, field=display_name|baseUrl)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {$ref: '#/components/responses/Problem'}, '503': {description: 'Vault unavailable (error=secret_store_unavailable); nothing was saved', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+  /admin/provider-credentials/connection-test:
+    post:
+      summary: Try a key before saving it (nothing is stored); returns latency and the models the provider offers
+      operationId: testNewProviderConnection
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTestInput'}}}}
+      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '422': {description: 'The provider rejected the key or the configuration', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/provider-credentials/{credentialId}:
+    patch:
+      summary: Edit the name or the public configuration (e.g. base URL) without touching the key
+      operationId: updateProviderCredential
+      parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialPatch'}}}}
+      responses: {'200': {description: Updated provider card, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialCard'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
     delete:
-      summary: Disable a provider credential
+      summary: Remove a provider no function uses; deletes its key from the Vault, archives its models and disables it
       operationId: disableProviderCredential
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'204': {description: Credential disabled}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Provider removed}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {description: 'In use (error=credential_in_use, usages=["TUTOR · principal · model"]), or already removed', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
+  /admin/provider-credentials/{credentialId}/secret:
+    put:
+      summary: Probe and rotate the key; keeps the id, models, assignments and calibration. If the provider rejects it, the current key stays
+      operationId: rotateProviderSecret
+      parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderSecretRotation'}}}}
+      responses: {'200': {description: Card with the new mask and rotated_at, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialCard'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /admin/provider-credentials/{credentialId}/connection-test:
+    post:
+      summary: Test a stored provider with its key from the Vault
+      operationId: testProviderConnection
+      parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /admin/provider-credentials/{credentialId}/models:
+    post:
+      summary: Register a model of the provider so a function can use it (up to 3 per provider); registering it again returns the same one
+      operationId: registerProviderModel
+      parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderModelRegistration'}}}}
+      responses: {'200': {description: Registered model, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialModel'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {description: 'Provider already has 3 models (error=model_limit)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+  /admin/model-deployments/{deploymentId}:
+    delete:
+      summary: Remove a registered model no function uses
+      operationId: removeProviderModel
+      parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'204': {description: Model removed}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+  /admin/secret-store/status:
+    get:
+      summary: Where API keys are stored and whether the Vault answers (status line of the providers screen)
+      operationId: getSecretStoreStatus
+      responses: {'200': {description: Store status, content: {application/json: {schema: {$ref: '#/components/schemas/SecretStoreStatus'}}}}, '403': {$ref: '#/components/responses/Problem'}}
   /admin/provider-credentials/{credentialId}/discover-models:
     post:
       summary: Discover models available through a credential
@@ -4007,6 +4143,121 @@ components:
         display_name: {type: string, minLength: 1}
         configuration: {type: object, additionalProperties: {type: string}}
         secrets: {type: object, additionalProperties: {type: string}, writeOnly: true}
+    ProviderCredentialCard:
+      type: object
+      required: [id, provider_key, display_name, configuration, mask, state, created_at, models, usage]
+      properties:
+        id: {type: string, format: uuid}
+        provider_key: {type: string, description: 'Installed protocol: openai-compatible, anthropic, gemini, onnx-local, fake…'}
+        display_name: {type: string}
+        configuration: {type: object, additionalProperties: {type: string}, description: 'Public configuration, e.g. baseUrl for openai-compatible'}
+        mask: {type: string, description: 'First and last 4 characters of the key (gsk_••••a91F), ••••••••, or "No necesita clave"'}
+        state: {type: string, enum: [ACTIVE, DISABLED]}
+        created_at: {type: string, format: date-time}
+        rotated_at: {type: string, format: date-time, nullable: true}
+        models: {type: array, items: {$ref: '#/components/schemas/ProviderCredentialModel'}}
+        usage: {type: array, items: {$ref: '#/components/schemas/ProviderCredentialUsage'}}
+    ProviderCredentialPage:
+      type: object
+      required: [items]
+      properties: {items: {type: array, items: {$ref: '#/components/schemas/ProviderCredentialCard'}}}
+    ProviderCredentialModel:
+      type: object
+      required: [id, model_id, kind]
+      properties: {id: {type: string, format: uuid}, model_id: {type: string}, kind: {type: string, enum: [chat, embedding]}}
+    ProviderCredentialUsage:
+      type: object
+      required: [function, role, deployment_id, model_id]
+      properties:
+        function: {type: string, enum: [TUTOR, MODERATOR, EVALUATOR, EMBEDDING, GENERATOR]}
+        role: {type: string, description: 'principal, "respaldo N" or candidato'}
+        deployment_id: {type: string, format: uuid}
+        model_id: {type: string}
+        course_cohort_id: {type: string, format: uuid, nullable: true, description: 'Course that uses it; null for the global configuration'}
+    ProviderCredentialPatch:
+      type: object
+      properties:
+        display_name: {type: string, minLength: 1}
+        configuration: {type: object, additionalProperties: {type: string}}
+    ProviderSecretRotation:
+      type: object
+      required: [secrets]
+      properties: {secrets: {type: object, additionalProperties: {type: string}, writeOnly: true}}
+    ProviderConnectionTestInput:
+      type: object
+      required: [provider_key]
+      properties:
+        provider_key: {type: string, minLength: 1}
+        configuration: {type: object, additionalProperties: {type: string}}
+        secrets: {type: object, additionalProperties: {type: string}, writeOnly: true}
+    ProviderConnectionTest:
+      type: object
+      required: [latency_ms, models]
+      properties:
+        latency_ms: {type: integer, format: int64}
+        models: {type: array, items: {$ref: '#/components/schemas/DiscoveredProviderModel'}}
+    DiscoveredProviderModel:
+      type: object
+      required: [model_id, kind]
+      properties: {model_id: {type: string}, display_name: {type: string}, kind: {type: string, enum: [chat, embedding]}}
+    ProviderModelRegistration:
+      type: object
+      required: [model_id]
+      properties:
+        model_id: {type: string, minLength: 1}
+        kind: {type: string, enum: [chat, embedding], description: 'Optional; inferred from the name (contains "embed") when absent'}
+    ProviderProblem:
+      type: object
+      description: 'RFC 7807 of the providers screen (ADR-027). The text in detail is for the user.'
+      properties:
+        type: {type: string}
+        title: {type: string}
+        status: {type: integer}
+        detail: {type: string}
+        instance: {type: string}
+        request_id: {type: string}
+        error: {type: string, enum: [credential_duplicated, credential_in_use, model_limit, secret_store_unavailable, validation_error, provider_unavailable]}
+        field: {type: string, enum: [display_name, baseUrl], description: 'Only with credential_duplicated'}
+        usages: {type: array, items: {type: string}, description: 'Only with credential_in_use, e.g. "TUTOR · principal · llama-3.3-70b-versatile"'}
+        provider_code: {type: string, description: 'Provider error code, e.g. PROVIDER_AUTHENTICATION_FAILED'}
+    CourseModelBackup:
+      type: object
+      required: [model_deployment_id, priority]
+      properties: {model_deployment_id: {type: string, format: uuid}, priority: {type: integer, minimum: 1, maximum: 2}}
+    CourseModelAssignmentInput:
+      type: object
+      required: [principal_model_deployment_id]
+      properties:
+        principal_model_deployment_id: {type: string, format: uuid}
+        backups: {type: array, maxItems: 2, items: {$ref: '#/components/schemas/CourseModelBackup'}, description: 'Only for tutor'}
+    CourseModelAssignment:
+      type: object
+      required: [function, source, backups, activation_state]
+      properties:
+        function: {type: string, enum: [TUTOR, MODERATOR, EVALUATOR, EMBEDDING]}
+        source: {type: string, enum: [COURSE, GLOBAL]}
+        principal_model_deployment_id: {type: string, format: uuid, nullable: true}
+        backups: {type: array, items: {$ref: '#/components/schemas/CourseModelBackup'}}
+        activation_state: {type: string, enum: [ACTIVE, PENDING_CALIBRATION]}
+    CourseModelAssignmentPage:
+      type: object
+      required: [items]
+      properties: {items: {type: array, items: {$ref: '#/components/schemas/CourseModelAssignment'}}}
+    CourseModelOverride:
+      type: object
+      required: [function, course_cohort_id, activation_state]
+      properties:
+        function: {type: string}
+        course_cohort_id: {type: string, format: uuid}
+        activation_state: {type: string, enum: [ACTIVE, PENDING_CALIBRATION]}
+    CourseModelOverridePage:
+      type: object
+      required: [items]
+      properties: {items: {type: array, items: {$ref: '#/components/schemas/CourseModelOverride'}}}
+    SecretStoreStatus:
+      type: object
+      required: [store, reachable]
+      properties: {store: {type: string, enum: [VAULT, LOCAL]}, reachable: {type: boolean}}
     ModelSelection:
       type: object
       required: [model_id]

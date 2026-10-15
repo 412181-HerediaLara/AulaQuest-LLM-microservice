@@ -16,6 +16,15 @@ public interface FunctionModelAssignmentPort {
   /** @param function function whose configuration is requested
    * @return assignment and enabled state when configured */
   Optional<FunctionModelConfiguration> findConfiguration(ModelFunction function);
+
+  /** ADR-027: configuración del curso si la reemplazó; si no, la global.
+   * @param function función cuyo modelo se resuelve
+   * @param courseCohortId curso de la llamada, o {@code null}
+   * @return la configuración que rige para ese curso */
+  default Optional<FunctionModelConfiguration> findConfiguration(ModelFunction function, UUID courseCohortId) {
+    return findConfiguration(function);
+  }
+
   /** @param function función a consultar.
    * @return si la función está habilitada.
    * @throws IllegalStateException si no tiene una configuración persistida. */

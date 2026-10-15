@@ -12,9 +12,15 @@ Las diferencias detectadas al cotejar el scanner con el contrato y el resultado 
 
 ## Relación
 
-No hay un endpoint que Front End consuma directo de nosotros — es una relación de UI: ellos
-construyen las pantallas que exponen lo que nuestros endpoints/eventos devuelven. Todo lo que
-falta de este lado está en [`pendientes.md`](../../07-planificacion-y-trabajo-equipo/11-equipos/frontend-angular/pendientes.md).
+Front End construye las pantallas que exponen lo que nuestros endpoints y eventos devuelven. Todo
+lo que falta de este lado está en [`pendientes.md`](../../07-planificacion-y-trabajo-equipo/11-equipos/frontend-angular/pendientes.md).
+
+**Desde ADR-027 (2026-10-14), las pantallas de proveedores, credenciales y modelos LLM consumen a
+llm-service directo, a través del Gateway**, con la sesión del usuario: `/api/llm/admin/**` y
+`/api/llm/model-assignments/**` para ADMIN, y `/api/llm/courses/{courseId}/…` para el docente del
+curso o ADMIN. Ya no pasan por `/api/backoffice/llm/**`. Regla de autorización:
+[Gateway §5](../../02-arquitectura-y-plataforma/06-gateway-y-discovery/04-seguridad-y-pipeline-de-filtros.md#5-usuario-del-gateway-en-la-administración-de-ia-adr-027).
+Endpoints y errores: [diseño 14 §8 y §11](../../02-arquitectura-y-plataforma/14-api-keys-vault-y-modelos-por-curso.md).
 
 ## Estados que las pantallas tienen que poder mostrar
 
@@ -38,6 +44,171 @@ La tabla de mensajes visibles y los siete estados (`inactivo`, `enviando`, `pens
 ingeniería §6–§7](../../06-operacion-calidad-y-pruebas/01-operacion-e-ingenieria.md#6-qué-ve-el-usuario-cuando-algo-falla).
 El Front End debe implementar esos valores literalmente, incluyendo el indicador `pensando`, los
 mensajes genéricos de rechazo y el contador de cuota; no debe crear una variante local.
+
+## Proveedores y modelos LLM (ADR-027)
+
+Contrato de las pantallas **Backoffice → IA → Proveedores LLM** y **Modelos LLM**, y de la futura
+**IA del curso**. La fuente de verdad de los esquemas es
+[`llm-service.openapi.yaml`](../llm-service.openapi.yaml). Acá se explica cómo lo consume el front,
+pantalla por pantalla, tal como lo muestra la maqueta del front.
+
+### Camino de la llamada
+
+```
+Angular ──JWT──▶ API Gateway ──X-User-Id / X-User-Roles──▶ llm-service
+   /api/llm/admin/...        valida el token             /api/llm/admin/... (sin reescritura)
+```
+
+- **URL:** el front llama `${environment.apiUrl}/llm/...`, que es `/api/llm/...`, con
+  `HttpGenericService`. Nunca usa `/api/backoffice/llm/...`: esa ruta va a `backoffice-service`, que
+  no está desplegado.
+- **Qué manda el front:** solo `Authorization: Bearer <jwt>`, que ya agrega el interceptor de sesión,
+  y `Content-Type: application/json`.
+  - No manda `X-User-*` ni `X-Principal-*`: el Gateway los reemplaza.
+  - Tampoco hace falta `Idempotency-Key`, salvo en `PUT /api/llm/model-assignments/**`, que ya lo
+    exigía.
+- **Quién autoriza:** el Gateway valida el JWT y llm-service exige el rol `ADMIN`. Las rutas de
+  curso (F5/F6) van a aceptar también al docente activo del curso.
+- **Nombres de campos:** todo el JSON va en `snake_case`.
+- **Secretos:** la API key se manda **una sola vez** (alta o rotación) en `secrets` y nunca vuelve.
+  Las respuestas traen solo `mask`. El front no la guarda en ningún signal, store ni `localStorage`
+  después de enviarla.
+
+### Errores: quién los genera y qué mostrar
+
+| HTTP | Quién | Cuándo | Qué muestra el front |
+|---|---|---|---|
+| 401 | Gateway | JWT ausente o vencido | El interceptor de sesión (re-login) |
+| 403 | llm-service | El usuario no es ADMIN | La página de acceso denegado que ya existe |
+| 404 | llm-service | El proveedor o el modelo no existe o ya se quitó | Refrescar la lista y avisar con un toast |
+| 409 `credential_duplicated` | llm-service | Nombre o URL repetidos | Error en el campo indicado por `field` (`display_name` o `baseUrl`): "Ya hay un proveedor con ese nombre." / "…con esa URL." |
+| 409 `credential_in_use` | llm-service | Quitar un proveedor o un modelo en uso | Modal con `usages` (por ejemplo `TUTOR · principal · llama-3.3-70b-versatile`) y el botón "Ir a Modelos LLM" |
+| 409 `model_limit` | llm-service | El proveedor ya tiene 3 modelos | Opción deshabilitada con "(límite de 3 del proveedor)" |
+| 422 | llm-service | El proveedor rechazó la key o la configuración (`provider_code`, por ejemplo `PROVIDER_AUTHENTICATION_FAILED`) | "La clave no es válida (422). No se guardó nada en el vault ni en la base." En una rotación: "El proveedor rechazó la clave nueva. La clave actual sigue activa." |
+| 429 | Gateway | Límite de tasa | Reintentar después de `Retry-After` |
+| 503 `secret_store_unavailable` | llm-service | El Vault no responde | "El vault no responde (503). No se guardó nada." y las acciones bloqueadas |
+| 503 / 504 | Gateway | llm-service caído o lento | Aviso genérico de servicio no disponible |
+
+Todos los errores son RFC 7807 (`ProviderProblem`) e incluyen `request_id`. El `detail` está
+escrito para el usuario y se puede mostrar tal cual.
+
+### Pantalla Proveedores LLM
+
+| Acción | Llamada | Respuesta |
+|---|---|---|
+| Cargar la pantalla | `GET /api/llm/admin/provider-credentials` y `GET /api/llm/admin/secret-store/status` | `{items: ProviderCredentialCard[]}` y `{store, reachable}` |
+| Paso 1 del alta: protocolos | `GET /api/llm/admin/providers` | Protocolos instalados y sus campos (`credential_fields`: `key`, `label`, `secret`, `required`, `hint`) |
+| Probar conexión (antes de guardar) | `POST /api/llm/admin/provider-credentials/connection-test` | `{latency_ms, models: [{model_id, display_name, kind}]}` |
+| Agregar proveedor | `POST /api/llm/admin/provider-credentials` | `ProviderCredentialCard` |
+| Menú → Probar conexión | `POST /api/llm/admin/provider-credentials/{id}/connection-test` | Igual que la prueba antes de guardar |
+| Menú → Editar | `PATCH /api/llm/admin/provider-credentials/{id}` `{display_name?, configuration?}` | `ProviderCredentialCard` |
+| Menú → Probar y rotar | `PUT /api/llm/admin/provider-credentials/{id}/secret` `{secrets}` | `ProviderCredentialCard` con `mask` y `rotated_at` nuevos |
+| Menú → Quitar | `DELETE /api/llm/admin/provider-credentials/{id}` | 200, o 409 `credential_in_use` |
+
+`ProviderCredentialCard` (ejemplo de Groq, ya asignado al Tutor):
+
+```json
+{
+  "id": "53023570-5910-40b2-876a-caa660f1f9f6",
+  "provider_key": "openai-compatible",
+  "display_name": "Groq",
+  "configuration": {"baseUrl": "https://api.groq.com/openai/v1"},
+  "mask": "gsk_••••a91F",
+  "state": "ACTIVE",
+  "created_at": "2026-08-11T12:00:00Z",
+  "rotated_at": "2026-10-02T09:30:00Z",
+  "models": [
+    {"id": "0c7e…", "model_id": "llama-3.3-70b-versatile", "kind": "chat"},
+    {"id": "9a1b…", "model_id": "meta-llama/llama-guard-4-12b", "kind": "chat"}
+  ],
+  "usage": [
+    {"function": "MODERATOR", "role": "principal", "deployment_id": "9a1b…", "model_id": "meta-llama/llama-guard-4-12b"},
+    {"function": "TUTOR", "role": "principal", "deployment_id": "0c7e…", "model_id": "llama-3.3-70b-versatile"}
+  ]
+}
+```
+
+- "Cargada el" es `created_at` y "Rotada el" es `rotated_at` (nulo si nunca se rotó).
+- La línea "Usado por" es `usage`. El rol puede ser `principal`, `respaldo 1`, `respaldo 2` o
+  `candidato` (evaluador a calibrar).
+
+**Cuerpo del alta según el protocolo.** Los campos salen de `credential_fields` de cada protocolo, así
+que el formulario no asume OpenAI:
+
+| Protocolo | `configuration` | `secrets` | Notas |
+|---|---|---|---|
+| `openai-compatible` (Groq, OpenAI, OpenRouter, DeepSeek, Mistral, Otro) | `{"baseUrl": "https://api.groq.com/openai/v1"}` | `{"apiKey": "gsk_…"}` | Los presets son una constante del front. La URL tiene que ser HTTPS. |
+| `anthropic` | `{}` | `{"apiKey": "sk-ant-…"}` | URL fija |
+| `gemini` | `{}` | `{"apiKey": "AIza…"}` | URL fija; tiene modelos de embeddings |
+| `onnx-local` | — | — | Viene instalado y no necesita clave (`mask`: "No necesita clave") |
+
+**Flujo "Agregar proveedor" de la maqueta:**
+1. `connection-test`. Si da 422, se muestra el error y no se guarda nada.
+2. `POST provider-credentials`.
+3. Toast "Encontramos N modelos. Asignalos en Modelos LLM.", con los modelos que devolvió el paso 1.
+
+### Pantalla Modelos LLM (por función)
+
+| Acción | Llamada |
+|---|---|
+| Opciones de cada selector | Los `models` de cada tarjeta, más los que devuelva `connection-test` del proveedor. Agrupados por proveedor y filtrados por `kind`: Embeddings solo `embedding`. |
+| Elegir un modelo que todavía no está registrado | `POST /api/llm/admin/provider-credentials/{id}/models` `{model_id, kind?}` → `{id, model_id, kind}`. Si ya existía, devuelve el mismo `id`. |
+| Guardar Moderador, Evaluador o Embeddings | `PUT /api/llm/model-assignments/{function}` `{model_deployment_id}` + `Idempotency-Key` |
+| Guardar Tutor (principal + hasta 2 respaldos) | `PUT /api/llm/model-assignments/tutor/candidates` `{principal_model_deployment_id, backups: [{model_deployment_id, priority}]}` + `Idempotency-Key`. Los modelos tienen que ser de proveedores configurados distintos (Groq y OpenRouter cuentan como distintos). |
+| Evaluador: candidato y calibración | Las rutas `/api/llm/admin/evaluator-models/**` que ya existen |
+| Quitar un modelo que ya no se usa | `DELETE /api/llm/admin/model-deployments/{id}` (204, o 409 si una función lo usa) |
+
+### IA del curso (Curso → Configuración → IA del curso)
+
+Lo usa el **docente activo del curso** o un ADMIN; llm-service lo verifica con courses-service.
+`{courseId}` es el `cohortId` de la ruta del front. Las formas son las mismas que las globales.
+
+**Claves del curso:** solo se ven y se usan en ese curso. Van al Vault en la ruta del curso.
+
+| Acción | Llamada |
+|---|---|
+| Listar | `GET /api/llm/courses/{courseId}/provider-credentials` → `{items: ProviderCredentialCard[]}` |
+| Línea del Vault y paso 1 del alta | `GET /api/llm/courses/{courseId}/secret-store/status` y `GET /api/llm/courses/{courseId}/providers`: las mismas respuestas que las globales, para el docente |
+| Probar antes de guardar | `POST /api/llm/courses/{courseId}/provider-credentials/connection-test` |
+| Agregar | `POST /api/llm/courses/{courseId}/provider-credentials` |
+| Editar / Probar y rotar / Quitar | `PATCH …/{id}`, `PUT …/{id}/secret`, `DELETE …/{id}` (409 si una función del curso la usa) |
+| Probar guardada / registrar modelo | `POST …/{id}/connection-test`, `POST …/{id}/models` |
+| Quitar un modelo de una clave del curso | `DELETE /api/llm/courses/{courseId}/model-deployments/{id}` |
+
+Una clave de otro curso o una global responde 404 en estas rutas.
+
+**Modelos del curso**, por función:
+
+| Acción | Llamada |
+|---|---|
+| Modelos elegibles | `GET /api/llm/courses/{courseId}/model-deployments`: todos los globales habilitados más los de las claves del curso |
+| Qué rige hoy | `GET /api/llm/courses/{courseId}/model-assignments` → las cuatro funciones con `source` (`COURSE` o `GLOBAL`) y `activation_state` |
+| Personalizar | `PUT /api/llm/courses/{courseId}/model-assignments/{tutor\|moderator\|evaluator\|embedding}` `{principal_model_deployment_id, backups?}` |
+| Volver a la global | `DELETE /api/llm/courses/{courseId}/model-assignments/{function}` |
+| Indicador en Modelos LLM (ADMIN) | `GET /api/llm/admin/course-model-overrides` |
+
+```json
+{
+  "function": "TUTOR",
+  "source": "COURSE",
+  "principal_model_deployment_id": "0c7e…",
+  "backups": [{"model_deployment_id": "9a1b…", "priority": 1}],
+  "activation_state": "ACTIVE"
+}
+```
+
+**Reglas que valida el back** (400, con el motivo en `detail` para mostrarlo tal cual):
+- solo el Tutor admite respaldos, hasta 2, y de proveedores configurados distintos;
+- solo modelos globales habilitados o de claves del mismo curso;
+- Embeddings acepta solo modelos `kind: embedding`, y el resto solo `chat`.
+
+**Evaluador del curso:** queda `PENDING_CALIBRATION` hasta que se apruebe la calibración del curso,
+y mientras tanto sigue rigiendo el anterior. Mostrar "Pendiente de calibración del curso". El paso
+a `ACTIVE` todavía no está implementado.
+
+**Consumo:** la decisión es que todo lo que use el curso cuente contra su presupuesto de IA, con su
+clave o con la de la plataforma, y que las claves propias no descuenten los fondos globales. Eso es
+la fase F7 del plan y todavía no está implementado.
 
 ## Nota aparte, no es contrato
 

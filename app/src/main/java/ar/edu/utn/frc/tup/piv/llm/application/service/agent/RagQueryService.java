@@ -2,6 +2,9 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagActiveDocumentQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
@@ -124,7 +127,9 @@ public class RagQueryService {
     // 2. Vectorizar la consulta
     float[] queryVector;
     try {
-      EmbeddingResult embeddingResult = embeddings.embed(queryText, timeout);
+      // ADR-027: la consulta se vectoriza con el modelo de embeddings del curso.
+      EmbeddingResult embeddingResult = AiCallScope.with(
+          new AiCallAttribution(AiCallDomain.AGENT, cohortId, null), () -> embeddings.embed(queryText, timeout));
       queryVector = embeddingResult.vector();
     } catch (Exception e) {
       LOG.warn(

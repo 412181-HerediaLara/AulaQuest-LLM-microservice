@@ -72,3 +72,5 @@ app/src/test/resources/moderation/recorded/
 /HANDOFF.md
 /compose.raspi-db.yaml
 /Plan_skills_calibracion.md
+# ADR-027: credenciales del AppRole g03 del Vault (role_id, secret_id, ca.pem). Nunca se commitean.
+.vault/

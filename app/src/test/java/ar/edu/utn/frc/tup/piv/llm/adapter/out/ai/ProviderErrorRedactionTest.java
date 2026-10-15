@@ -13,14 +13,15 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialController;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialController.ProviderStack;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.Credential;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialIdentity;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialSecrets;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialStatus;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Credential;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialSecrets;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialStatus;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.Deployment;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.DeploymentIdentity;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.DeploymentStatus;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.CredentialField;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
@@ -123,8 +124,17 @@ class ProviderErrorRedactionTest {
     when(auth.requireHumanAdmin())
         .thenReturn(new CallerIdentity("admin", UUID.randomUUID(), "req-test", null));
     var controller = new ProviderCredentialController(
-        new ProviderStack(repository, crypto, new ProviderRegistry(List.of(adapter)), gateway),
-        auth, mock(EvaluatorModelEvents.class), new ObjectMapper());
+        new ProviderStack(repository,
+            new ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService(
+                repository,
+                mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence
+                    .ProviderCredentialAdminRepository.class),
+                new LocalEncryptedSecretStore(crypto, new ObjectMapper()),
+                new ProviderRegistry(List.of(adapter))),
+            new ProviderRegistry(List.of(adapter)), gateway,
+            mock(ar.edu.utn.frc.tup.piv.llm.application.service
+                .ProviderCredentialAdminService.class)),
+        auth, mock(EvaluatorModelEvents.class));
     MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
         .addPlaceholderValue("app.api.private-path", "/api/llm")
         .setControllerAdvice(new ApiExceptionHandler())
