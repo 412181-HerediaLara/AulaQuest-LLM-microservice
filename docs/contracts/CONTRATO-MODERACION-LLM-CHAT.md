@@ -519,6 +519,7 @@ y agrega por su lado las que detecta su diccionario (`SPAM_NON_ACADEMIC`, `ACADE
 
 - **OpenAPI** pasa de `2.0.0` a **`3.0.0`** (cambio incompatible: severidad en inglés, `category` nueva,
   `course_cohort_id` obligatorio, `sender_role` eliminado). Nadie integró todavía el borrador 1.2.0.
+- **OpenAPI `4.0.1` (2026-10-15):** solo texto: el corte interno es 2,1 s (decía 800 ms) y el llamador registrado es `notifications-service`. No cambia el cable.
 - **OpenAPI `4.0.0`:** el scope pasa de `moderation:decide` a **`llm.moderation.decide`**. El registro de la
   plataforma solo admite scopes `segmento.recurso.verbo` y rechazaba el nombre anterior, así que nunca se pudo
   emitir un token con él. No cambia el pedido ni la respuesta. Al 2026-10-13 no había ninguna decisión en
@@ -683,4 +684,4 @@ cambia, hay que subir su versión y actualizar esta fila en el mismo cambio, y a
 
 | Archivo | Versión | SHA-256 |
 |---|---|---|
-| `llm-service-v1-moderacion.openapi.yaml` | 4.0.0 | `4e6daba9935b6f3e626ecb817601d66b6949a8387a86b2df6bbe37a557361fbe` |
+| `llm-service-v1-moderacion.openapi.yaml` | 4.0.1 | `d5ac4bc698cc6ce1ba861d843add597b7833a9cf198040a35f31cd75470d8d88` |
