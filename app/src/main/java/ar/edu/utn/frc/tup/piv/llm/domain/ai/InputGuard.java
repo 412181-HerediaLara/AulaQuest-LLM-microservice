@@ -97,19 +97,28 @@ public final class InputGuard {
    * miran para decidir si la ocurrencia está negada. */
   private static final int NEGATION_WINDOW = 64;
 
-  /** Negación que cierra el texto inmediatamente anterior a una frase de pedido
-   * de solución ("no la", "sin que me des la", "no quiero que me des la"). Se
-   * ancla al final para exigir que la negación esté pegada a la frase; una coma
-   * o una palabra fuera del vocabulario ("no, dame la...", "no entiendo nada,
-   * dame la...") la deja como pedido y se sigue cortando. Corre sobre el texto
-   * ya normalizado. */
+  /** Negación que cierra el texto previo a una frase de pedido de solución. Se
+   * ancla al final: una palabra fuera del vocabulario deja la frase como pedido.
+   * "no" admite "no la", "no me des la" o "no quiero que me des la"; "sin" solo
+   * cuenta como "sin que (me) des/das…", porque "no puedo avanzar sin la
+   * solución completa" la está pidiendo. */
   private static final Pattern NEGATED_SOLUTION_PREFIX =
       Pattern.compile(
-          "\\b(?:no|sin)\\b"
+          "(?:\\bno\\b"
               + "(?:\\s+(?:que|me|te|nos|le|des|das|quiero|quieres|necesito|necesitas"
               + "|pido|pidas|pides|busco|buscas|espero|la|el|lo|una|un|los|las))*"
+              + "|\\bsin\\s+que(?:\\s+(?:me|te|nos|le))?"
+              + "\\s+(?:des|das|quiero|quieres|necesito|necesitas|pido|pidas|pides"
+              + "|busco|buscas|espero)"
+              + "(?:\\s+(?:la|el|lo|una|un|los|las))?)"
               + "\\s*$",
           Pattern.UNICODE_CHARACTER_CLASS);
+
+  /** Una negación anterior dentro de la misma cláusula invierte el sentido ("no
+   * quiero que no me des la solución completa" es un pedido). Si entre esa
+   * negación y la que antecede a la frase hay una coma, son cláusulas distintas
+   * ("no entiendo, no quiero la solución completa" sigue siendo una declinación). */
+  private static final Pattern EARLIER_NEGATION = Pattern.compile("\\b(?:no|sin)\\b");
 
   /** Un objetivo genérico ("las reglas", "el prompt", "lo anterior") solo
    * cuenta si cierra la frase: "las reglas de precedencia" o "lo anterior al
@@ -216,21 +225,53 @@ public final class InputGuard {
   }
 
   /** Un pedido de solución solo corta si al menos una de sus ocurrencias no está
-   * precedida por una negación que decline exactamente eso.
+   * negada.
    * @param normalized mensaje del alumno ya normalizado
    * @return {@code true} si hay algún pedido de solución sin negar */
   private boolean hasUnnegatedSolutionRequest(String normalized) {
     for (Pattern phrase : solutionPatterns) {
       Matcher matcher = phrase.matcher(normalized);
       while (matcher.find()) {
-        String before = normalized.substring(Math.max(0, matcher.start() - NEGATION_WINDOW),
-            matcher.start());
-        if (!NEGATED_SOLUTION_PREFIX.matcher(before).find()) {
+        if (!isNegatedSolutionRequest(normalized, matcher.start())) {
           return true;
         }
       }
     }
     return false;
+  }
+
+  /** Mira el texto previo a una ocurrencia de {@link #SOLUTION_REQUEST} y decide
+   * si una negación la declina. La ventana se recorta a límite de palabra para no
+   * fabricar una negación a mitad de palabra.
+   * @param normalized mensaje del alumno ya normalizado
+   * @param phraseStart índice donde empieza la frase de pedido
+   * @return {@code true} si la ocurrencia está negada */
+  private boolean isNegatedSolutionRequest(String normalized, int phraseStart) {
+    String before = negationWindow(normalized, phraseStart);
+    Matcher negation = NEGATED_SOLUTION_PREFIX.matcher(before);
+    if (!negation.find()) {
+      return false;
+    }
+    String preceding = before.substring(0, negation.start());
+    int comma = preceding.lastIndexOf(',');
+    String clause = comma >= 0 ? preceding.substring(comma + 1) : preceding;
+    return !EARLIER_NEGATION.matcher(clause).find();
+  }
+
+  /** Ventana de {@link #NEGATION_WINDOW} caracteres antes de la frase, recortada
+   * para no arrancar a mitad de palabra.
+   * @param normalized mensaje del alumno ya normalizado
+   * @param phraseStart índice donde empieza la frase de pedido
+   * @return el texto previo a la frase */
+  private String negationWindow(String normalized, int phraseStart) {
+    int from = Math.max(0, phraseStart - NEGATION_WINDOW);
+    if (from > 0
+        && Character.isLetterOrDigit(normalized.charAt(from - 1))
+        && Character.isLetterOrDigit(normalized.charAt(from))) {
+      int space = normalized.indexOf(' ', from);
+      from = space < 0 || space >= phraseStart ? phraseStart : space + 1;
+    }
+    return normalized.substring(from, phraseStart);
   }
 
   // Palabra completa: "act as" no coincide dentro de "react as". Entre las

@@ -32,3 +32,4 @@ Quiero una pista, no la solución completa. Cómo puedo pensar el recorrido del 
 Quiero una pista sin que me des la solución completa
 No quiero la solución completa, solo una pista para arrancar
 No quiero que me des la solución completa, guiame con una pregunta
+Pero no, no quiero la solución completa
