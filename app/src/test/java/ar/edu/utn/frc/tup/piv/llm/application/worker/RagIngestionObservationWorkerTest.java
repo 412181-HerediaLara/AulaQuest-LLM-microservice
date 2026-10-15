@@ -6,8 +6,11 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionObservationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventOutboxRepository;
 import java.time.Clock;
 import java.time.Duration;
@@ -23,16 +26,20 @@ class RagIngestionObservationWorkerTest {
 
   @Test
   void observesTerminalResultsAndPendingOutboxSeparately() {
-    RagIngestionJobRepository jobs = mock(RagIngestionJobRepository.class);
+    RagIngestionObservationPort jobs = mock(RagIngestionObservationPort.class);
     EventOutboxRepository outbox = mock(EventOutboxRepository.class);
     RagMetrics metrics = mock(RagMetrics.class);
     Clock clock = Clock.fixed(Instant.parse("2026-10-12T12:00:00Z"), ZoneOffset.UTC);
-    var missing = new RagIngestionJobRepository.MissingMaterialResult(
-        UUID.randomUUID(), UUID.randomUUID(), "material-1", 4,
-        ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState.FAILED,
-        "request-1", "trace-1", OffsetDateTime.now(clock).minusMinutes(10));
+    var missing = new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
+        new RagIngestionJob.Source(
+            "material-1", SourceType.LINK, "url", null, 4,
+            new RagIngestionJob.Correlation("trace-1", "request-1")),
+        new RagIngestionJob.Progress(
+            RagJobState.FAILED, 0, null, null, null,
+            OffsetDateTime.now(clock).minusMinutes(10)));
     when(jobs.observeMaterialResults(any(), any()))
-        .thenReturn(new RagIngestionJobRepository.ResultObservation(7, 2, List.of(missing)));
+        .thenReturn(new RagIngestionObservationPort.ResultObservation(7, 2, List.of(missing)));
     when(outbox.countUnpublishedMaterialResults(any())).thenReturn(3L);
 
     new RagIngestionObservationWorker(

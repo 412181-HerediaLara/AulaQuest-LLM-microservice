@@ -41,6 +41,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -127,6 +128,18 @@ class ProviderCredentialControllerCoverageTest {
         deployment.candidateSlot(),
         deployment.chatVerifiedAt(),
         deployment.capabilities());
+  }
+
+  @Test
+  void providersServesTheHumanAdminWithTheHumanRuleInsteadOfTheServiceOne() {
+    var h = Harness.build();
+    when(h.auth().isHumanCaller()).thenReturn(true);
+    when(h.registry().descriptors()).thenReturn(List.of());
+
+    h.controller().providers();
+
+    verify(h.auth()).requireHumanAdmin();
+    verify(h.auth(), never()).require();
   }
 
   @Test
@@ -256,6 +269,24 @@ class ProviderCredentialControllerCoverageTest {
   }
 
   @Test
+  void discoverRedactsUnexpectedProviderRuntimeFailures() {
+    var h = Harness.build();
+    UUID id = UUID.randomUUID();
+    Credential credential = activeCredential();
+    AiProviderAdapter provider = adapter("openai");
+    when(h.repository().get(id)).thenReturn(Optional.of(credential));
+    when(h.registry().required("openai")).thenReturn(provider);
+    when(h.gateway().material(credential))
+        .thenReturn(new ProviderCredentialMaterial("openai", Map.of(), Map.of()));
+    when(provider.discoverModels(any())).thenThrow(new IllegalStateException("Authorization: secret"));
+
+    assertThatThrownBy(() -> h.controller().discover(id))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException.class)
+        .hasMessage("El proveedor no pudo completar la operación")
+        .hasMessageNotContaining("secret");
+  }
+
+  @Test
   void discoverRequiresAnActiveCredential() {
     var h = Harness.build();
     UUID id = UUID.randomUUID();
@@ -292,6 +323,19 @@ class ProviderCredentialControllerCoverageTest {
     assertThat(response.text()).isEqualTo("resp");
     assertThat(response.inputTokens()).isEqualTo(7);
     assertThat(response.outputTokens()).isEqualTo(3);
+  }
+
+  @Test
+  void testModelRedactsUnexpectedProviderRuntimeFailures() {
+    var h = Harness.build();
+    UUID id = UUID.randomUUID();
+    Credential credential = activeCredential();
+    when(h.repository().get(id)).thenReturn(Optional.of(credential));
+    when(h.gateway().invoke(any(), any(), any(), any(), any()))
+        .thenThrow(new IllegalStateException("Authorization: secret"));
+
+    assertThatThrownBy(() -> h.controller().testModel(id, new CreateDeployment("model-1", 1)))
+        .hasMessageNotContaining("secret");
   }
 
   @Test
@@ -357,7 +401,7 @@ class ProviderCredentialControllerCoverageTest {
     Deployment deployment = activeDeployment(credential.id());
     when(h.repository().deployment(id)).thenReturn(Optional.of(deployment));
     when(h.repository().get(credential.id())).thenReturn(Optional.of(credential));
-    when(h.gateway().invoke(any(), eq("gpt-4o-mini"), any(), any(), any()))
+    when(h.gateway().invoke(eq(id), any(), any(ProviderInvocation.class)))
         .thenReturn(new ProviderReply("resp", 10, 20, "fp"));
 
     var response = h.controller().chat(id, new ChatRequest("hola"));
@@ -387,17 +431,17 @@ class ProviderCredentialControllerCoverageTest {
     when(h.repository().get(credential.id())).thenReturn(Optional.of(credential));
     doAnswer(
         invocation -> {
-          Consumer<String> onDelta = invocation.getArgument(2);
+          Consumer<String> onDelta = invocation.getArgument(3);
           onDelta.accept("tick");
           return new ProviderReply("resp", 10, 20, "fp");
         })
         .when(h.gateway())
-        .stream(any(), any(), any());
+        .stream(eq(id), any(), any(), any());
 
     SseEmitter emitter = h.controller().streamChat(id, new ChatRequest("hola"));
 
     assertThat(emitter).isNotNull();
-    verify(h.gateway(), timeout(2000)).stream(any(), any(), any());
+    verify(h.gateway(), timeout(2000)).stream(eq(id), any(), any(), any());
     verify(h.repository(), timeout(2000)).recordUsage(eq(id), eq("ADMIN_TEST"), eq(10), eq(20));
     verify(h.repository(), timeout(2000)).markChatVerified(id);
   }
@@ -410,12 +454,12 @@ class ProviderCredentialControllerCoverageTest {
     Deployment deployment = activeDeployment(credential.id());
     when(h.repository().deployment(id)).thenReturn(Optional.of(deployment));
     when(h.repository().get(credential.id())).thenReturn(Optional.of(credential));
-    doThrow(new RuntimeException("boom")).when(h.gateway()).stream(any(), any(), any());
+    doThrow(new RuntimeException("boom")).when(h.gateway()).stream(eq(id), any(), any(), any());
 
     SseEmitter emitter = h.controller().streamChat(id, new ChatRequest("hola"));
 
     assertThat(emitter).isNotNull();
-    verify(h.gateway(), timeout(2000)).stream(any(), any(), any());
+    verify(h.gateway(), timeout(2000)).stream(eq(id), any(), any(), any());
     verify(h.repository(), never()).markChatVerified(eq(id));
     verify(h.repository(), never()).recordUsage(eq(id), eq("ADMIN_TEST"), eq(10), eq(20));
   }

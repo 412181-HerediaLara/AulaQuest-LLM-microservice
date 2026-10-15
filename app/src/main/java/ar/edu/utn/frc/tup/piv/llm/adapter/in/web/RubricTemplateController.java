@@ -40,7 +40,7 @@ public class RubricTemplateController {
    * @return página con todas las plantillas. */
   @GetMapping
   public TemplatePage list() {
-    authorization.requireTemplateManager();
+    authorization.requireHumanAdminOrTemplateManager();
     return new TemplatePage(
         templates.list().stream().map(RubricVersionResponse::from).toList());
   }
@@ -51,7 +51,7 @@ public class RubricTemplateController {
   @GetMapping("/{id}")
   public RubricVersionResponse get(
       @PathVariable UUID id) {
-    authorization.requireTemplateManager();
+    authorization.requireHumanAdminOrTemplateManager();
     return RubricVersionResponse.from(templates.get(id));
   }
 
@@ -61,7 +61,7 @@ public class RubricTemplateController {
   @PostMapping
   public ResponseEntity<RubricVersionResponse> create(
       @RequestBody RubricInputRequest input) {
-    var created = templates.create(input.toCommand(), authorization.requireTemplateManager());
+    var created = templates.create(input.toCommand(), authorization.requireHumanAdminOrTemplateManager());
     return ResponseEntity.created(URI.create("/api/llm/admin/rubric-templates/" + created.id()))
         .body(RubricVersionResponse.from(created));
   }
@@ -76,7 +76,7 @@ public class RubricTemplateController {
       @PathVariable UUID id,
       @RequestHeader("If-Match") long revision,
       @RequestBody RubricInputRequest input) {
-    authorization.requireTemplateManager();
+    authorization.requireHumanAdminOrTemplateManager();
     return RubricVersionResponse.from(templates.update(id, revision, input.toCommand()));
   }
 
@@ -85,7 +85,7 @@ public class RubricTemplateController {
    */
   @PostMapping("/{id}/publish")
   public void publish(@PathVariable UUID id) {
-    authorization.requireTemplateManager();
+    authorization.requireHumanAdminOrTemplateManager();
     templates.publish(id);
   }
 
@@ -95,7 +95,7 @@ public class RubricTemplateController {
   @PostMapping("/{id}/next-version")
   public ResponseEntity<RubricVersionResponse> next(
       @PathVariable UUID id) {
-    var created = templates.next(id, authorization.requireTemplateManager());
+    var created = templates.next(id, authorization.requireHumanAdminOrTemplateManager());
     return ResponseEntity.created(URI.create("/api/llm/admin/rubric-templates/" + created.id()))
         .body(RubricVersionResponse.from(created));
   }

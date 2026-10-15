@@ -1,8 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricVersionManagementPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.RubricValidator;
 import java.util.List;
 import java.util.UUID;
@@ -16,10 +16,10 @@ public class RubricTemplateService {
   private static final int REQUIRED_DIMENSION_COUNT = 5;
   /** Repositorio de versiones de rúbrica, incluyendo las plantillas
    * institucionales. */
-  private final RubricVersionRepository rubrics;
+  private final RubricVersionManagementPort rubrics;
 
   /** @param rubricsParam repositorio de versiones de rúbrica */
-  public RubricTemplateService(RubricVersionRepository rubricsParam) {
+  public RubricTemplateService(RubricVersionManagementPort rubricsParam) {
     this.rubrics = rubricsParam;
   }
 

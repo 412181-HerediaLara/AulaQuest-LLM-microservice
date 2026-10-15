@@ -1,13 +1,19 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetCasesPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetReferencePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetView;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetDetail;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetDetailsPort;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,12 +22,21 @@ import org.springframework.stereotype.Repository;
 
 /** Creates independent course Golden Sets from immutable platform versions. */
 @Repository
-public class CourseGoldenSetRepository {
+public class CourseGoldenSetRepository
+    implements CourseGoldenSetDetailsPort, GoldenSetCasesPort, GoldenSetReferencePort {
   /** Mapper de respaldo para el constructor de compatibilidad sin {@link
    * ObjectMapper} inyectado. */
   private static final ObjectMapper DEFAULT_MAPPER = new ObjectMapper();
   /** Columna `name` de familias/versiones del golden set. */
   private static final String COL_NAME = "name";
+  /** Columna de versión del golden set. */
+  private static final String COL_VERSION_NO = "version_no";
+  /** Columna de estado de la versión. */
+  private static final String COL_STATE = "state";
+  /** Columna de versión institucional de origen. */
+  private static final String COL_BASED_ON_VERSION_ID = "based_on_version_id";
+  /** Columna que define el orden de los casos. */
+  private static final String COL_CASE_ORDER = "case_order";
   /** Columna `family_id` de las versiones del golden set. */
   private static final String COL_FAMILY_ID = "family_id";
   /** Estado de una versión de golden set en borrador. */
@@ -135,7 +150,8 @@ values (?, 'COURSE', ?, ?, 2, ?)
   public List<CourseGoldenSetView> list(UUID courseId) {
     return jdbc.query(
         """
-select v.id, v.family_id, v.version_no, v.state::text as state, v.based_on_version_id, f.name
+select v.id, v.family_id, v.version_no, v.state::text as state, v.based_on_version_id, f.name,
+  v.created_at, v.created_by_user_id
 from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
 where f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is null and v.deleted_at is null order by f.name, v.version_no desc
 """,
@@ -144,10 +160,12 @@ where f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is null and v.dele
                 rs.getObject("id", UUID.class),
                 rs.getObject(COL_FAMILY_ID, UUID.class),
                 rs.getString(COL_NAME),
-                rs.getInt("version_no"),
-                rs.getString("state"),
-                rs.getObject("based_on_version_id", UUID.class),
-                cases(rs.getObject("id", UUID.class))),
+                rs.getInt(COL_VERSION_NO),
+                rs.getString(COL_STATE),
+                rs.getObject(COL_BASED_ON_VERSION_ID, UUID.class),
+                cases(rs.getObject("id", UUID.class)),
+                rs.getObject("created_at", OffsetDateTime.class),
+                rs.getObject("created_by_user_id", UUID.class)),
         courseId);
   }
 
@@ -163,7 +181,7 @@ where f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is null and v.dele
         (rs, row) ->
             new GoldenSetCaseSummary(
                 rs.getObject("id", UUID.class),
-                rs.getInt("case_order"),
+                rs.getInt(COL_CASE_ORDER),
                 rs.getString("author"),
                 rs.getString("review_state")),
         versionId);
@@ -172,6 +190,7 @@ where f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is null and v.dele
   /** Cuenta los casos de una versión del golden set.
    * @param versionId versión a consultar.
    * @return la cantidad de casos. */
+  @Override
   public int countCases(UUID versionId) {
     Integer count =
         jdbc.queryForObject(
@@ -179,6 +198,41 @@ where f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is null and v.dele
             Integer.class,
             versionId);
     return count == null ? 0 : count;
+  }
+
+  /** Verifica que cada caso del Golden Set contenga una referencia numérica
+   * (0..100) para cada clave de la rúbrica seleccionada.
+   * @param versionId versión de Golden Set
+   * @param dimensionKeys claves requeridas por la rúbrica
+   * @return {@code true} sólo si todos los casos tienen todas las claves */
+  @Override
+  public boolean hasCompleteReferenceScores(UUID versionId, java.util.Collection<String> dimensionKeys) {
+    if (dimensionKeys == null || dimensionKeys.isEmpty()) {
+      return false;
+    }
+    Integer missing =
+        jdbc.queryForObject(
+            """
+            select count(*) from llm.golden_set_cases c
+            where c.golden_set_version_id = ?
+              and exists (
+                select 1 from unnest(cast(? as text[])) as required_key(key)
+                where not exists (
+                  select 1 from jsonb_object_keys(case
+                    when jsonb_typeof(c.reference_scores) = 'object' then c.reference_scores
+                    else '{}'::jsonb end) actual_key
+                  where lower(actual_key) = lower(required_key.key)
+                     and jsonb_typeof(c.reference_scores -> actual_key) = 'number'
+                     and case when (c.reference_scores ->> actual_key) ~ '^[0-9]+(\\.[0-9]+)?$'
+                       then (c.reference_scores ->> actual_key)::numeric between 0 and 100
+                       else false end
+                )
+              )
+            """,
+            Integer.class,
+            versionId,
+            dimensionKeys.toArray(String[]::new));
+    return missing != null && missing == 0;
   }
 
   /** Busca una versión puntual del golden set del curso, con sus casos.
@@ -189,7 +243,8 @@ where f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is null and v.dele
     return jdbc
         .query(
             """
-select v.id, v.family_id, v.version_no, v.state::text as state, v.based_on_version_id, f.name
+select v.id, v.family_id, v.version_no, v.state::text as state, v.based_on_version_id, f.name,
+  v.created_at, v.created_by_user_id
 from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
 where v.id = ? and f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is null and v.deleted_at is null
 """,
@@ -198,10 +253,12 @@ where v.id = ? and f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is nu
                     rs.getObject("id", UUID.class),
                     rs.getObject(COL_FAMILY_ID, UUID.class),
                     rs.getString(COL_NAME),
-                    rs.getInt("version_no"),
-                    rs.getString("state"),
-                    rs.getObject("based_on_version_id", UUID.class),
-                    cases(rs.getObject("id", UUID.class))),
+                    rs.getInt(COL_VERSION_NO),
+                    rs.getString(COL_STATE),
+                    rs.getObject(COL_BASED_ON_VERSION_ID, UUID.class),
+                    cases(rs.getObject("id", UUID.class)),
+                    rs.getObject("created_at", OffsetDateTime.class),
+                    rs.getObject("created_by_user_id", UUID.class)),
             versionId,
             courseId)
         .stream()
@@ -217,7 +274,8 @@ where v.id = ? and f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is nu
     return jdbc
         .query(
             """
-select v.id, v.family_id, v.version_no, v.state::text as state, v.based_on_version_id, f.name
+select v.id, v.family_id, v.version_no, v.state::text as state, v.based_on_version_id, f.name,
+  v.prepared_for_rubric_version_id, v.prepared_dimension_keys
 from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
 where v.id = ? and f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is null and v.deleted_at is null
 """,
@@ -226,14 +284,108 @@ where v.id = ? and f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is nu
                     rs.getObject("id", UUID.class),
                     rs.getObject(COL_FAMILY_ID, UUID.class),
                     rs.getString(COL_NAME),
-                    rs.getInt("version_no"),
-                    rs.getString("state"),
-                    rs.getObject("based_on_version_id", UUID.class),
-                    caseDetails(rs.getObject("id", UUID.class))),
+                    rs.getInt(COL_VERSION_NO),
+                    rs.getString(COL_STATE),
+                    rs.getObject(COL_BASED_ON_VERSION_ID, UUID.class),
+                    caseDetails(rs.getObject("id", UUID.class)),
+                    rs.getObject("prepared_for_rubric_version_id", UUID.class),
+                    preparedDimensionKeys(rs)),
             versionId,
             courseId)
         .stream()
         .findFirst();
+  }
+
+  /** Busca varios detalles del curso en una sola consulta SQL, incluyendo los casos.
+   * @param courseId curso propietario.
+   * @param versionIds versiones solicitadas.
+   * @return detalles en el orden de entrada, omitiendo versiones inexistentes.
+   */
+  @Override
+  public List<GoldenSetDetail> findDetails(UUID courseId, List<UUID> versionIds) {
+    if (versionIds.isEmpty()) {
+      return List.of();
+    }
+    String placeholders = String.join(",", java.util.Collections.nCopies(versionIds.size(), "?"));
+    String sql = """
+select v.id, v.family_id, v.version_no, v.state::text as state, v.based_on_version_id, f.name,
+  v.prepared_for_rubric_version_id, v.prepared_dimension_keys,
+  c.id as case_id, c.case_order, c.transcript, c.reference_scores
+from llm.golden_set_versions v
+join llm.golden_set_families f on f.id = v.family_id
+left join llm.golden_set_cases c on c.golden_set_version_id = v.id
+where v.id in (%s) and f.scope = 'COURSE' and f.course_id = ?
+  and f.deleted_at is null and v.deleted_at is null
+order by array_position(array[%s]::uuid[], v.id), c.case_order
+""".formatted(placeholders, String.join(",", java.util.Collections.nCopies(versionIds.size(), "?")));
+    Object[] args = new Object[versionIds.size() * 2 + 1];
+    for (int i = 0; i < versionIds.size(); i++) {
+      args[i] = versionIds.get(i);
+      args[versionIds.size() + 1 + i] = versionIds.get(i);
+    }
+    args[versionIds.size()] = courseId;
+    Map<UUID, BatchDetailBuilder> details = new LinkedHashMap<>();
+    jdbc.query(sql, rs -> {
+      UUID id = rs.getObject("id", UUID.class);
+      BatchDetailBuilder builder = details.get(id);
+      if (builder == null) {
+        var header =
+            new GoldenSetDetail(
+                id,
+                rs.getObject(COL_FAMILY_ID, UUID.class),
+                rs.getString(COL_NAME),
+                rs.getInt(COL_VERSION_NO),
+                rs.getString(COL_STATE),
+                rs.getObject(COL_BASED_ON_VERSION_ID, UUID.class),
+                List.of(),
+                rs.getObject("prepared_for_rubric_version_id", UUID.class),
+                preparedDimensionKeys(rs));
+        builder = new BatchDetailBuilder(header);
+        details.put(id, builder);
+      }
+      UUID caseId = rs.getObject("case_id", UUID.class);
+      if (caseId != null) {
+        builder.cases().add(new GoldenSetDetail.CaseItem(
+            caseId,
+            rs.getInt(COL_CASE_ORDER),
+            jsonNode(rs.getString("transcript")),
+            jsonNode(rs.getString("reference_scores"))));
+      }
+    }, args);
+    return versionIds.stream().map(details::get).filter(java.util.Objects::nonNull)
+        .map(BatchDetailBuilder::build).toList();
+  }
+
+  /** Acumula las filas de una consulta de detalle en una respuesta por versión. */
+  private static final class BatchDetailBuilder {
+    /** Cabecera de versión compartida por las filas de casos. */
+    private final GoldenSetDetail header;
+    /** Casos acumulados desde la consulta agregada. */
+    private final List<GoldenSetDetail.CaseItem> caseItems = new java.util.ArrayList<>();
+
+    private BatchDetailBuilder(GoldenSetDetail headerParam) {
+      this.header = headerParam;
+    }
+
+    private List<GoldenSetDetail.CaseItem> cases() {
+      return caseItems;
+    }
+
+    private GoldenSetDetail build() {
+      return new GoldenSetDetail(
+          header.id(), header.familyId(), header.name(), header.version(), header.state(),
+          header.basedOnVersionId(), List.copyOf(caseItems), header.preparedForRubricVersionId(),
+          header.preparedDimensionKeys());
+    }
+  }
+
+  /** Lee la foto congelada de claves de dimensión de la versión, vacía si no
+   * fue derivada para un pack.
+   * @param rs fila con prepared_dimension_keys.
+   * @return las claves de dimensión. */
+  private static List<String> preparedDimensionKeys(java.sql.ResultSet rs) throws java.sql.SQLException {
+    java.sql.Array keys = rs.getArray("prepared_dimension_keys");
+    return keys == null ? List.of() : List.of((String[]) keys.getArray());
   }
 
   /** Lista el detalle de los casos de una versión del golden set.
@@ -246,7 +398,7 @@ where v.id = ? and f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is nu
         (rs, row) ->
             new GoldenSetDetail.CaseItem(
                 rs.getObject("id", UUID.class),
-                rs.getInt("case_order"),
+                rs.getInt(COL_CASE_ORDER),
                 jsonNode(rs.getString("transcript")),
                 jsonNode(rs.getString("reference_scores"))),
         versionId);
@@ -320,7 +472,7 @@ where c.id = ? and c.golden_set_version_id = v.id and v.id = ? and v.state = 'DR
             (rs, row) ->
                 new GoldenSetCaseSummary(
                     rs.getObject("id", UUID.class),
-                    rs.getInt("case_order"),
+                    rs.getInt(COL_CASE_ORDER),
                     rs.getString("author"),
                     rs.getString("review_state")),
             caseId)
@@ -381,6 +533,64 @@ where v.family_id = f.id and v.id = ? and v.state = 'DRAFT' and f.course_id = ? 
    * @return el nuevo borrador, si la versión base existe, está publicada */
   public Optional<CourseGoldenSetVersion> createNextDraft(
       UUID courseId, UUID publishedVersionId, UUID actorId) {
+    return resolveNextDraftTarget(courseId, publishedVersionId)
+        .map(target -> {
+          UUID newVersionId = UUID.randomUUID();
+          jdbc.update(
+              """
+insert into llm.golden_set_versions (id, family_id, version_no, state, based_on_version_id, created_by_user_id)
+values (?, ?, ?, 'DRAFT', ?, ?)
+""",
+              newVersionId,
+              target.familyId(),
+              target.nextVersion(),
+              publishedVersionId,
+              actorId);
+          cloneCases(newVersionId, publishedVersionId);
+          return new CourseGoldenSetVersion(
+              newVersionId, target.familyId(), target.nextVersion(), STATE_DRAFT, publishedVersionId);
+        });
+  }
+
+  /** @param courseId curso propietario
+   * @param publishedVersionId versión base publicada
+   * @param actorId usuario que crea el borrador
+   * @param rubricVersionId pack que motiva la derivación
+   * @param dimensionKeys claves al momento de derivar
+   * @return el nuevo borrador, si la base existe y está publicada */
+  public Optional<CourseGoldenSetVersion> createNextDraftPreparedForRubric(
+      UUID courseId, UUID publishedVersionId, UUID actorId,
+      UUID rubricVersionId, List<String> dimensionKeys) {
+    return resolveNextDraftTarget(courseId, publishedVersionId)
+        .map(target -> {
+          UUID newVersionId = UUID.randomUUID();
+          jdbc.update(
+              """
+insert into llm.golden_set_versions (id, family_id, version_no, state, based_on_version_id,
+  created_by_user_id, prepared_for_rubric_version_id, prepared_dimension_keys, prepared_at)
+values (?, ?, ?, 'DRAFT', ?, ?, ?, cast(? as text[]), now())
+""",
+              newVersionId,
+              target.familyId(),
+              target.nextVersion(),
+              publishedVersionId,
+              actorId,
+              rubricVersionId,
+              toTextArray(dimensionKeys));
+          cloneCases(newVersionId, publishedVersionId);
+          return new CourseGoldenSetVersion(
+              newVersionId, target.familyId(), target.nextVersion(), STATE_DRAFT, publishedVersionId,
+              rubricVersionId, dimensionKeys);
+        });
+  }
+
+  /** Resuelve la familia y el siguiente número de versión para clonar una
+   * versión publicada de golden set del curso.
+   * @param courseId curso propietario del golden set.
+   * @param publishedVersionId versión publicada de la que se parte.
+   * @return la familia y siguiente número de versión, si la versión base
+   *     existe, está publicada y pertenece al curso. */
+  private Optional<NextDraftTarget> resolveNextDraftTarget(UUID courseId, UUID publishedVersionId) {
     var familyInfo =
         jdbc.query(
             """
@@ -401,17 +611,13 @@ where v.family_id = f.id and v.id = ? and v.state = 'DRAFT' and f.course_id = ? 
                 + " ?",
             Integer.class,
             info.id());
-    UUID newVersionId = UUID.randomUUID();
-    jdbc.update(
-        """
-insert into llm.golden_set_versions (id, family_id, version_no, state, based_on_version_id, created_by_user_id)
-values (?, ?, ?, 'DRAFT', ?, ?)
-""",
-        newVersionId,
-        info.id(),
-        nextVersion,
-        publishedVersionId,
-        actorId);
+    return Optional.of(new NextDraftTarget(info.id(), nextVersion));
+  }
+
+  /** Clona los casos de una versión de golden set en otra.
+   * @param newVersionId versión destino.
+   * @param sourceVersionId versión de origen. */
+  private void cloneCases(UUID newVersionId, UUID sourceVersionId) {
     jdbc.update(
         """
 insert into llm.golden_set_cases
@@ -421,11 +627,18 @@ select ?, case_order, review_state, transcript, challenge_context, safe_metadata
 from llm.golden_set_cases where golden_set_version_id = ? order by case_order
 """,
         newVersionId,
-        publishedVersionId);
-    return Optional.of(
-        new CourseGoldenSetVersion(
-            newVersionId, info.id(), nextVersion, STATE_DRAFT, publishedVersionId));
+        sourceVersionId);
   }
+
+  /** Convierte una lista de claves al literal de array de Postgres que
+   * acepta un parámetro JDBC {@code text[]}.
+   * @param values claves de dimensión.
+   * @return el array JDBC, o {@code null} si no hay claves. */
+  private String[] toTextArray(List<String> values) {
+    return values == null ? null : values.toArray(new String[0]);
+  }
+
+  private record NextDraftTarget(UUID familyId, Integer nextVersion) { }
 
   /** A conservative logical deletion: the target draft must never have been
    * published or used.
@@ -460,6 +673,7 @@ where version.family_id = family.id and version.id = ? and version.state = 'DRAF
    * persistidos.
    * @param goldenSetVersionId versión del golden set a consultar.
    * @return los casos de la versión, en orden. */
+  @Override
   public List<ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseDetail> casesOf(
       UUID goldenSetVersionId) {
     return jdbc.query(

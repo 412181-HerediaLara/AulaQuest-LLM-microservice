@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>Workbench LLM - Calibración &amp; Evaluación</title>
+    <base href="/" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Base fonts (Inter + IBM Plex Mono), same URL as TPI_BASE_FONTS_URL in @2026-p4-fe/ui -->
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Inter:wght@400;500;600;700&display=swap"
+    />
+    <!-- Arcade fonts (Chakra Petch + Press Start 2P) only when the stored appearance is not sober.
+         AppearanceService adds the same link (by id) when switching to arcade later. -->
+    <script>
+      // Storage can be blocked (privacy settings): fall back to the default arcade appearance.
+      (function () {
+        var appearance = null;
+        try {
+          appearance = localStorage.getItem('generic-ui-appearance');
+        } catch (e) {}
+        if (appearance !== 'sober') {
+          var l = document.createElement('link');
+          l.id = 'tpi-arcade-fonts';
+          l.rel = 'stylesheet';
+          l.href =
+            'https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600;700&family=Press+Start+2P&display=swap';
+          document.head.appendChild(l);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <wb-root></wb-root>
+  </body>
+</html>

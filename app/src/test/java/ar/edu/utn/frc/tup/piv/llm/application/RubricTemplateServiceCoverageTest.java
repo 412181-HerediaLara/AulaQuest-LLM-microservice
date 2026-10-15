@@ -7,7 +7,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricVersionManagementPort;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Anchor;
@@ -23,7 +23,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class RubricTemplateServiceCoverageTest {
-  private final RubricVersionRepository repository = mock(RubricVersionRepository.class);
+  private final RubricVersionManagementPort repository = mock(RubricVersionManagementPort.class);
   private final RubricTemplateService service = new RubricTemplateService(repository);
   private final CallerIdentity actor =
       new CallerIdentity("admin-service", UUID.randomUUID(), null, null);

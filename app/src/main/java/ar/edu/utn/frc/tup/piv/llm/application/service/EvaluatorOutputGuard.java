@@ -38,7 +38,9 @@ final class EvaluatorOutputGuard {
     sensitive.addAll(skillInstructions);
     for (Map.Entry<String, String> entry : justifications.entrySet()) {
       if (guard.leaks(entry.getValue(), sensitive)) {
-        outcomes.recordJustificationLeak();
+        if (outcomes != null) {
+          outcomes.recordJustificationLeak();
+        }
         throw new IllegalStateException(
             "la justificación de '" + entry.getKey() + "' reproduce "
                 + guard.longestOverlap(entry.getValue(), sensitive)

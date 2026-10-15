@@ -1,9 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderFundsEntry;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderFundsAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -21,9 +21,9 @@ public class FundsBookkeeping {
   /** Nombre de la operacion en la tabla de idempotencia. */
   private static final String OPERATION = "consumption.provider-funds.declare";
   /** Idempotencia ya existente. */
-  private final IdempotencyRepository idempotency;
+  private final VerificationIdempotencyPort idempotency;
   /** Bitacora de auditoria ya existente. */
-  private final AuditRepository audit;
+  private final ProviderFundsAuditPort audit;
   /** Arma el detalle JSON de la auditoria. */
   private final ObjectMapper mapper;
   /** Transaccion de la carga. */
@@ -34,8 +34,8 @@ public class FundsBookkeeping {
    * @param mapperParam serializador JSON
    * @param transactionsParam transaccion de la carga */
   public FundsBookkeeping(
-      IdempotencyRepository idempotencyParam,
-      AuditRepository auditParam,
+      VerificationIdempotencyPort idempotencyParam,
+      ProviderFundsAuditPort auditParam,
       ObjectMapper mapperParam,
       TransactionOperations transactionsParam) {
     this.idempotency = idempotencyParam;

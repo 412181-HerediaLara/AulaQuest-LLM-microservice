@@ -36,6 +36,14 @@ public class CalibrationMigrationConfirmation {
     return token;
   }
 
+  /** @param token preview token
+   * @return expiration instant while the token remains available
+   */
+  public java.util.Optional<Instant> expiresAt(String token) {
+    Preview preview = token == null ? null : previews.get(token);
+    return preview == null ? java.util.Optional.empty() : java.util.Optional.of(preview.expires());
+  }
+
   /** @param token token emitido por {@link #issue}, se consume de un solo uso
    * @param course id del curso/cohorte esperado
    * @param run id de la corrida de calibración esperada
@@ -43,11 +51,12 @@ public class CalibrationMigrationConfirmation {
    * @return los mismos {@code selected}, ya validados
    * @throws IllegalStateException si no existe, expiró o no coincide */
   public Set<UUID> consume(String token, UUID course, UUID run, Set<UUID> selected) {
-    Preview p = previews.remove(token);
+    Preview p = token == null ? null : previews.remove(token);
     if (p == null
         || p.expires().isBefore(Instant.now())
         || !p.course().equals(course)
         || !p.run().equals(run)
+        || selected == null
         || !p.migrable().containsAll(selected)) {
       throw new IllegalStateException("Confirmación de migración inválida");
     }

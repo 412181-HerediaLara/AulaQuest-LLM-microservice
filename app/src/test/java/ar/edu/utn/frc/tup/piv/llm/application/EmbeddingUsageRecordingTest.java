@@ -5,7 +5,8 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
@@ -36,9 +37,9 @@ class EmbeddingUsageRecordingTest {
 
   private EmbeddingInvocationService service() {
     UUID deploymentId = UUID.randomUUID();
-    var configs = mock(FunctionModelConfigRepository.class);
-    when(configs.find(ModelFunction.EMBEDDING))
-        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(deploymentId, true)));
+    var configs = mock(FunctionModelAssignmentPort.class);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING))
+        .thenReturn(Optional.of(new FunctionModelConfiguration(deploymentId, true)));
     var deployments = mock(ModelDeploymentRepository.class);
     doReturn(
             Optional.of(

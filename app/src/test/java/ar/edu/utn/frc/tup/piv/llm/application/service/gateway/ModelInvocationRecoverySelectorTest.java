@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationServiceTestFactory;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -145,7 +146,7 @@ class ModelInvocationRecoverySelectorTest {
     for (var candidate : candidates) {
       when(eligibility.isEligible(candidate)).thenReturn(true);
     }
-    var service = new ModelInvocationService(org.mockito.Mockito.mock(FunctionModelConfigRepository.class),
+    var service = ModelInvocationServiceTestFactory.create(org.mockito.Mockito.mock(FunctionModelConfigRepository.class),
         org.mockito.Mockito.mock(ModelDeploymentRepository.class), List.of(adapter), executor,
         new TutorRoutingDependencies(chains, eligibility,
             new RoutingObservability(audit, new RoutingMetrics(null))));

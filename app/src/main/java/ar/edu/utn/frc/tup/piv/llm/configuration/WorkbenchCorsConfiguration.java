@@ -32,7 +32,12 @@ public class WorkbenchCorsConfiguration implements WebMvcConfigurer {
             "http://localhost:4200", "http://192.168.0.250:4200", "http://100.68.49.115:4200")
         // Angular's proxy preserves Origin when the workbench is opened from a LAN device.
         // DELETE is required for the logical draft deletion endpoint.
-        .allowedMethods("GET", "POST", "PATCH", "DELETE", "OPTIONS")
-        .allowedHeaders("Content-Type", "Idempotency-Key", "X-Request-Id", "traceparent");
+        .allowedMethods("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+        .allowedHeaders(
+            "Content-Type",
+            "Idempotency-Key",
+            "X-Request-Id",
+            "traceparent",
+            "X-Workbench-Profile");
   }
 }

@@ -32,6 +32,29 @@ public final class ModelResponseSchema {
     this.evaluatorValidation = new ExplainedScoreSchema(expectedScoreKeys)::validate;
   }
 
+  /** Creates a WP10-B structured score validator bound to its profile snapshot.
+   * @param expectedScoreKeys active rubric dimensions
+   * @param profileHash immutable profile hash
+   * @param includeMetadata whether explanations are required
+   * @return configured validator */
+  public static ModelResponseSchema structuredScores(
+      List<String> expectedScoreKeys, String profileHash, boolean includeMetadata) {
+    if (profileHash == null) {
+      // Sin perfil (evaluación de intentos) rige la nota explicada.
+      return new ModelResponseSchema(expectedScoreKeys);
+    }
+    var validator = new StructuredEvaluatorScoreSchema(expectedScoreKeys, profileHash);
+    Consumer<String> strict = includeMetadata
+        ? validator::validate : validator::validateEnvelope;
+    // El contrato se selecciona por el perfil de la corrida, nunca por el
+    // contenido no confiable generado por el modelo.
+    return new ModelResponseSchema(strict);
+  }
+
+  private ModelResponseSchema(Consumer<String> evaluatorValidationParam) {
+    evaluatorValidation = evaluatorValidationParam;
+  }
+
   /** Para EVALUATOR deja solo el objeto JSON (sin fences ni texto alrededor).
    * @param function función de IA que generó la respuesta
    * @param text respuesta cruda del modelo

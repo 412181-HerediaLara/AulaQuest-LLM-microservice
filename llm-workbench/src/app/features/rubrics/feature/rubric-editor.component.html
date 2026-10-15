@@ -1,0 +1,59 @@
+@if (rubric(); as r) {
+  <section class="rubric-editor-container">
+    <header class="editor-header">
+      <div class="header-left">
+        <generic-button variant="link" (click)="goBack()">← Volver a Rúbricas</generic-button>
+        <h2>{{ r.name }} <span class="version-tag">v{{ r.version }} (rev {{ r.revision }})</span></h2>
+        <generic-badge [tone]="r.state === 'DRAFT' || r.state === 'SUPERSEDED' ? 'neutral' : 'success'">
+          {{ r.state }}
+        </generic-badge>
+      </div>
+
+      <div class="header-actions">
+        @if (isDraft()) {
+          <generic-button
+            [disabled]="!isWeightValid()"
+            [title]="!isWeightValid() ? 'Los pesos deben sumar exactamente 100%' : 'Publicar versión inmutable'"
+            (click)="onPublish()"
+          >
+            Publicar Rúbrica
+          </generic-button>
+        } @else {
+          <generic-button variant="secondary" (click)="onCreateNextVersion()">
+            + Crear Nueva Versión (Borrador)
+          </generic-button>
+        }
+      </div>
+    </header>
+
+    <div class="weights-bar-wrapper">
+      <generic-card class="weights-summary">
+        <strong>Suma de Ponderaciones: {{ totalWeight() }}% / 100%</strong>
+        @if (isWeightValid()) {
+          <generic-badge tone="success">✓ Equilibrada (Lista para publicar)</generic-badge>
+        } @else {
+          <generic-badge tone="gold">⚠ Debe sumar exactamente 100% (Diferencia: {{ 100 - totalWeight() }}%)</generic-badge>
+        }
+        <generic-progress [value]="totalWeight() > 100 ? 100 : totalWeight()" [max]="100" [showValue]="false" [label]="'Suma: ' + totalWeight() + ' de 100'" />
+      </generic-card>
+    </div>
+
+    <div class="dimensions-list">
+      <h3>Dimensiones Pedagógicas ({{ r.dimensions.length }})</h3>
+
+      <div class="dimensions-grid">
+        @for (dim of r.dimensions; track dim.key) {
+          <wb-dimension-card
+            [dimension]="dim"
+            [readOnly]="!isDraft()"
+            (weightChange)="onWeightChange($index, $event)"
+          />
+        }
+      </div>
+    </div>
+  </section>
+} @else {
+  <div class="loading-state">
+          <p>Cargando detalle de la Rúbrica...</p>
+  </div>
+}

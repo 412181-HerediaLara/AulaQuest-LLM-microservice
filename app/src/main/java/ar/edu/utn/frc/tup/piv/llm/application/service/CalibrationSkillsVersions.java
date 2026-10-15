@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.EvaluatorSkill;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationEvaluatorSkill;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationEvaluatorSkillsPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluatorSkillSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluatorSkillSetVersion.Skill;
 import java.util.List;
@@ -13,10 +13,10 @@ import org.springframework.stereotype.Service;
 @Service
 public class CalibrationSkillsVersions {
   /** Catálogo de skills y versión registrada por corrida. */
-  private final EvaluatorSkillRepository skills;
+  private final CalibrationEvaluatorSkillsPort skills;
 
   /** @param skillsParam catálogo de skills y versión registrada por corrida */
-  public CalibrationSkillsVersions(EvaluatorSkillRepository skillsParam) {
+  public CalibrationSkillsVersions(CalibrationEvaluatorSkillsPort skillsParam) {
     this.skills = skillsParam;
   }
 
@@ -24,9 +24,9 @@ public class CalibrationSkillsVersions {
    * @param runId corrida que empieza
    * @param courseId curso de la corrida
    * @return las skills activas del curso en este momento */
-  public List<EvaluatorSkill> beginRun(UUID runId, UUID courseId) {
-    List<EvaluatorSkill> active = skills.findActiveByCourse(courseId);
-    skills.saveRunSkillsVersion(runId, versionOf(active).hash());
+  public List<CalibrationEvaluatorSkill> beginRun(UUID runId, UUID courseId) {
+    List<CalibrationEvaluatorSkill> active = skills.findActiveCalibrationSkills(courseId);
+    skills.saveCalibrationSkillsVersion(runId, versionOf(active).hash());
     return active;
   }
 
@@ -34,7 +34,7 @@ public class CalibrationSkillsVersions {
    * cambio de skills simultáneo espera, o termina antes y queda a la vista.
    * @param courseId curso de la corrida */
   public void lockCourse(UUID courseId) {
-    skills.lockCourse(courseId);
+    skills.lockCalibrationSkills(courseId);
   }
 
   /** Indica si el curso cambió sus skills desde que empezó la corrida. Una
@@ -44,12 +44,12 @@ public class CalibrationSkillsVersions {
    * @return true si la versión registrada difiere de la actual */
   public boolean isOutdated(UUID runId, UUID courseId) {
     return skills
-        .findRunSkillsVersion(runId)
-        .map(recorded -> !recorded.equals(versionOf(skills.findActiveByCourse(courseId)).hash()))
+        .findCalibrationSkillsVersion(runId)
+        .map(recorded -> !recorded.equals(versionOf(skills.findActiveCalibrationSkills(courseId)).hash()))
         .orElse(false);
   }
 
-  private static EvaluatorSkillSetVersion versionOf(List<EvaluatorSkill> active) {
+  private static EvaluatorSkillSetVersion versionOf(List<CalibrationEvaluatorSkill> active) {
     return EvaluatorSkillSetVersion.of(
         active.stream().map(s -> new Skill(s.skillKey(), s.systemInstruction())).toList());
   }

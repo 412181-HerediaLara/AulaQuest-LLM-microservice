@@ -62,7 +62,7 @@ class LangChain4jModelAdapterTest {
         new CredentialIdentity(credentialId, "openai", "API"),
         new CredentialSecrets(new byte[] {}, new byte[] {}, "mask"),
         new CredentialStatus(Map.of(), "ACTIVE", Instant.now()))));
-    when(gateway.invoke(any(), eq("gpt-4o-mini"), any(), any(), eq(TIMEOUT)))
+    when(gateway.invoke(eq(deploymentId), any(Credential.class), any(ProviderInvocation.class)))
         .thenReturn(new ProviderReply("respuesta", 5, 7, "fp"));
     var adapter = new LangChain4jModelAdapter(deployments, gateway);
 
@@ -73,11 +73,10 @@ class LangChain4jModelAdapterTest {
     assertThat(result.model()).isEqualTo("gpt-4o-mini");
     org.mockito.Mockito.verify(gateway)
         .invoke(
-            any(),
-            eq("gpt-4o-mini"),
-            argThat(prompt -> "system\n\nuser".equals(prompt)),
-            any(),
-            eq(TIMEOUT));
+            eq(deploymentId), any(Credential.class),
+            argThat(request -> "gpt-4o-mini".equals(request.modelId())
+                && "system\n\nuser".equals(request.prompt())
+                && TIMEOUT.equals(request.effectiveTimeout())));
   }
 
   @Test
@@ -147,7 +146,7 @@ class LangChain4jModelAdapterTest {
     var gateway = mock(ProviderInvocationGateway.class);
     UUID deploymentId = UUID.randomUUID();
     activeDeployment(deployments, deploymentId);
-    when(gateway.invoke(any(), any(ProviderInvocation.class)))
+    when(gateway.invoke(eq(deploymentId), any(Credential.class), any(ProviderInvocation.class)))
         .thenReturn(new ProviderReply("respuesta", 5, 7, "fp"));
     var request = new ModelInvocationRequest(ModelFunction.TUTOR, "system", "user", TIMEOUT,
         "gpt-4o-mini", false);
@@ -158,7 +157,7 @@ class LangChain4jModelAdapterTest {
     assertThat(new LangChain4jModelAdapter(deployments, gateway).invoke(invocation).text())
         .isEqualTo("respuesta");
     var captured = ArgumentCaptor.forClass(ProviderInvocation.class);
-    verify(gateway).invoke(any(), captured.capture());
+    verify(gateway).invoke(eq(deploymentId), any(Credential.class), captured.capture());
     assertThat(captured.getValue().effectiveTimeout()).isEqualTo(Duration.ofMillis(400));
     assertThat(captured.getValue().providerRetriesAllowed()).isFalse();
   }
@@ -175,7 +174,7 @@ class LangChain4jModelAdapterTest {
         new CredentialIdentity(credentialId, "openai", "API"),
         new CredentialSecrets(new byte[] {}, new byte[] {}, "mask"),
         new CredentialStatus(Map.of(), "ACTIVE", Instant.now()))));
-    when(gateway.invoke(any(), eq("gpt-4o-mini"), any(), any(), eq(TIMEOUT)))
+    when(gateway.invoke(eq(deploymentId), any(Credential.class), any(ProviderInvocation.class)))
         .thenReturn(new ProviderReply("respuesta", 5, 7, "fp"));
     var request = new ModelInvocationRequest(ModelFunction.GENERATOR, "system", "user", TIMEOUT);
     var invocation = new ResolvedModelInvocation(request,

@@ -1,0 +1,8 @@
+.mining-card { display: flex; flex-direction: column; gap: 1rem; }
+.mining-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; }
+.mining-header h4 { margin: 0; font-size: 1.1rem; }
+.interactions-list { display: flex; flex-direction: column; gap: 0.75rem; }
+.interaction-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; background: var(--tpi-bg); border: 1px solid var(--tpi-border); border-radius: var(--tpi-radius-md, 0.5rem); padding: 0.75rem 1rem; gap: 1rem; }
+.interaction-info { display: flex; flex: 1 1 18rem; min-width: 0; flex-direction: column; gap: 0.35rem; }
+.challenge-tag { font-size: 0.8rem; font-weight: 600; }
+.preview-text { margin: 0; font-size: 0.9rem; font-style: italic; overflow-wrap: anywhere; }

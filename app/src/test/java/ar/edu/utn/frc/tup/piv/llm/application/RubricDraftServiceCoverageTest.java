@@ -9,7 +9,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricVersionManagementPort;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionInput;
@@ -27,7 +27,7 @@ class RubricDraftServiceCoverageTest {
 
   @Test
   void listsCourseRubrics() {
-    var repository = mock(RubricVersionRepository.class);
+    var repository = mock(RubricVersionManagementPort.class);
     var service = new RubricDraftService(repository);
     UUID course = UUID.randomUUID();
     var version =
@@ -39,7 +39,7 @@ class RubricDraftServiceCoverageTest {
 
   @Test
   void getsExistingVersionAndRejectsMissingOne() {
-    var repository = mock(RubricVersionRepository.class);
+    var repository = mock(RubricVersionManagementPort.class);
     var service = new RubricDraftService(repository);
     UUID course = UUID.randomUUID(), versionId = UUID.randomUUID();
     var version =
@@ -54,7 +54,7 @@ class RubricDraftServiceCoverageTest {
 
   @Test
   void rejectsBlankTemplateNames() {
-    var repository = mock(RubricVersionRepository.class);
+    var repository = mock(RubricVersionManagementPort.class);
     var service = new RubricDraftService(repository);
     UUID course = UUID.randomUUID(), template = UUID.randomUUID();
     assertThatThrownBy(() -> service.createFromTemplate(course, template, " ", actor))
@@ -67,7 +67,7 @@ class RubricDraftServiceCoverageTest {
 
   @Test
   void rejectsMissingPublishedTemplate() {
-    var repository = mock(RubricVersionRepository.class);
+    var repository = mock(RubricVersionManagementPort.class);
     var service = new RubricDraftService(repository);
     UUID course = UUID.randomUUID(), template = UUID.randomUUID();
     when(repository.createDraftFromPublishedTemplate(
@@ -80,7 +80,7 @@ class RubricDraftServiceCoverageTest {
 
   @Test
   void autosaveRejectsMalformedInputs() {
-    var repository = mock(RubricVersionRepository.class);
+    var repository = mock(RubricVersionManagementPort.class);
     var service = new RubricDraftService(repository);
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
     assertThatThrownBy(() -> service.autosave(course, version, 1, null, actor))
@@ -113,7 +113,7 @@ class RubricDraftServiceCoverageTest {
 
   @Test
   void autosaveRejectsDuplicateDimensions() {
-    var repository = mock(RubricVersionRepository.class);
+    var repository = mock(RubricVersionManagementPort.class);
     var service = new RubricDraftService(repository);
     var duplicated =
         List.of(
@@ -135,7 +135,7 @@ class RubricDraftServiceCoverageTest {
 
   @Test
   void nextVersionFailureIsRejected() {
-    var repository = mock(RubricVersionRepository.class);
+    var repository = mock(RubricVersionManagementPort.class);
     var service = new RubricDraftService(repository);
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
     when(repository.createNextDraft(course, version, actor.delegatedUserId()))
@@ -147,7 +147,7 @@ class RubricDraftServiceCoverageTest {
 
   @Test
   void autosaveSavesAndReloadsTrimmedName() {
-    var repository = mock(RubricVersionRepository.class);
+    var repository = mock(RubricVersionManagementPort.class);
     var service = new RubricDraftService(repository);
     UUID course = UUID.randomUUID(), versionId = UUID.randomUUID();
     var input = new RubricInput("  Rúbrica Guardada  ", inputDimensions());
@@ -170,7 +170,7 @@ class RubricDraftServiceCoverageTest {
 
   @Test
   void rejectsSavingWhenRevisionIsStale() {
-    var repository = mock(RubricVersionRepository.class);
+    var repository = mock(RubricVersionManagementPort.class);
     var service = new RubricDraftService(repository);
     UUID course = UUID.randomUUID(), versionId = UUID.randomUUID();
     when(repository.advanceRevision(course, versionId, 4)).thenReturn(false);

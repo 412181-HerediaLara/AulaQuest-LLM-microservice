@@ -20,5 +20,18 @@ public final class KafkaTopics {
    * nuestro (`MODERATION_DECISION_REVERSED`). Message Key: message_id. */
   public static final String CHAT_EVENTS = "chat.events";
 
+  /** Tópico de eventos de evaluación usado por listeners y workers de resiliencia F5. */
+  public static final String EVALUATION_EVENTS = "evaluation-events";
+
+  /** Evento publicado al agotarse reintentos de evaluación diferida
+   * (D-117, D-119). */
+  public static final String SCORE_DEFERRED_RETRY_EXHAUSTED = "SCORE_DEFERRED_RETRY_EXHAUSTED";
+
+  /** Evento publicado ante indisponibilidad del evaluador activo (D-110, D-111). */
+  public static final String EVALUATOR_UNAVAILABLE = "EVALUATOR_UNAVAILABLE";
+
+  /** Evento publicado ante recuperación operativa del evaluador (D-112). */
+  public static final String EVALUATOR_RECOVERED = "EVALUATOR_RECOVERED";
+
   private KafkaTopics() { }
 }

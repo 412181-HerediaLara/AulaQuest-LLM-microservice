@@ -26,6 +26,15 @@ class ApiExceptionHandlerTest {
   }
 
   @Test
+  void mapsMissingCalibrationPolicyToExplicit409() {
+    ProblemDetail problem = handler.calibrationPolicyNotConfigured(request);
+
+    assertThat(problem.getStatus()).isEqualTo(409);
+    assertThat(problem.getDetail()).isEqualTo("Política de calibración no configurada");
+    assertThat(problem.getProperties()).containsEntry("code", "CALIBRATION_POLICY_NOT_CONFIGURED");
+  }
+
+  @Test
   void mapsResourceNotFoundTo404AndKeepsConflictFor409() {
     request.addHeader("X-Request-Id", "req-test-404");
     ProblemDetail problem =

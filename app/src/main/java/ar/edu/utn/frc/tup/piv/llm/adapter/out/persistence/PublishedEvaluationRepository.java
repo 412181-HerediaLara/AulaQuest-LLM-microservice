@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationAttempt;
+import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationForCorrection;
+import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedLearnerEvaluation;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AttemptEvaluationLookupPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AttemptEvaluationPublicationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PublishedEvaluationQueryPort;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -19,7 +25,9 @@ import org.springframework.transaction.annotation.Transactional;
  * Guarda la trazabilidad del intento evaluado y sus N dimensiones. No expone
  * update ni delete: la base rechaza esas mutaciones con un trigger. */
 @Repository
-public class PublishedEvaluationRepository {
+public class PublishedEvaluationRepository
+    implements AttemptEvaluationLookupPort, AttemptEvaluationPublicationPort,
+    PublishedEvaluationQueryPort {
 
   /** Inserta la cabecera; si el intento ya tiene evaluación, no inserta nada. */
   private static final String INSERT_EVALUATION =
@@ -121,6 +129,53 @@ public class PublishedEvaluationRepository {
       appendExplanation(evaluationId, explanation);
     }
     return Optional.of(evaluationId);
+  }
+
+  /** Persists application models through the existing row mapper.
+   * @param evaluation application evaluation to publish
+   * @param explanation safe explanation and trace data
+   * @return generated evaluation id, or empty when it already exists */
+  @Override
+  @Transactional
+  public Optional<UUID> publish(
+      ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation evaluation,
+      ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationExplanation explanation) {
+    EvaluationRow row =
+        new EvaluationRow(
+            evaluation.id(),
+            new EvaluatedAttempt(
+                evaluation.attempt().attemptId(),
+                evaluation.attempt().courseCohortId(),
+                evaluation.attempt().learnerId(),
+                evaluation.attempt().evaluatedContentHash()),
+            new EvaluationVersions(
+                evaluation.versions().rubricVersionId(),
+                evaluation.versions().rubricKind(),
+                evaluation.versions().provider(),
+                evaluation.versions().modelVersionId(),
+                evaluation.versions().promptVersion(),
+                evaluation.versions().policyVersion()),
+            evaluation.score(),
+            evaluation.createdAt(),
+            evaluation.dimensions().stream()
+                .map(
+                    dimension ->
+                        new DimensionRow(
+                            dimension.id(),
+                            dimension.dimensionKey(),
+                            dimension.label(),
+                            dimension.weight(),
+                            dimension.displayOrder(),
+                            dimension.score()))
+                .toList());
+    EvaluationExplanation persistedExplanation =
+        new EvaluationExplanation(
+            explanation.confidence(),
+            explanation.effectivePrompt(),
+            explanation.justifications(),
+            explanation.transcriptJson(),
+            new Trace(explanation.trace().requestId(), explanation.trace().traceparent()));
+    return append(row, persistedExplanation);
   }
 
   private boolean insertHeader(UUID evaluationId, EvaluationRow row, EvaluationExplanation explanation) {
@@ -230,6 +285,7 @@ public class PublishedEvaluationRepository {
   /** Toma un candado de la transacción sobre el intento. Serializa a quienes
    * lo resuelven a la vez (listener y worker) y se suelta al terminar.
    * @param attemptId intento que se va a resolver */
+  @Override
   public void lockAttempt(UUID attemptId) {
     jdbc.queryForList(
         "select pg_advisory_xact_lock(hashtextextended(?::text, 0))", attemptId.toString());
@@ -241,6 +297,65 @@ public class PublishedEvaluationRepository {
     return jdbc.query(SELECT_EVALUATION_BY_ATTEMPT, (rs, rowNum) -> mapEvaluation(rs), attemptId)
         .stream()
         .findFirst();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public boolean alreadyEvaluated(UUID attemptId) {
+    return findByAttempt(attemptId).isPresent();
+  }
+
+  /** Finds learner and cohort metadata for an evaluated attempt.
+   * @param attemptId evaluated attempt identifier
+   * @return published metadata when present */
+  @Override
+  public Optional<PublishedEvaluationAttempt> findPublishedByAttempt(UUID attemptId) {
+    return findByAttempt(attemptId)
+        .map(row -> new PublishedEvaluationAttempt(
+            row.id(), row.learnerId(), row.courseCohortId(), row.createdAt()));
+  }
+
+  /** Finds the original score snapshot used for a correction.
+   * @param attemptId evaluated attempt identifier
+   * @return correction baseline when present */
+  @Override
+  public Optional<PublishedEvaluationForCorrection> findPublishedForCorrection(UUID attemptId) {
+    return findByAttempt(attemptId)
+        .map(row -> new PublishedEvaluationForCorrection(
+            row.id(),
+            row.learnerId(),
+            row.courseCohortId(),
+            row.rubricVersionId(),
+            row.score(),
+            row.dimensions().stream()
+                .map(dimension -> new PublishedEvaluationForCorrection.DimensionScore(
+                    dimension.dimensionKey(), dimension.displayOrder(), dimension.score()))
+                .toList()));
+  }
+
+  /** Finds the published score and explanation visible to the learner.
+   * @param attemptId evaluated attempt identifier
+   * @return learner-visible result when present */
+  @Override
+  public Optional<PublishedLearnerEvaluation> findForLearner(UUID attemptId) {
+    return findByAttempt(attemptId)
+        .map(row -> {
+          EvaluationExplanation explanation = findExplanation(row.id()).orElse(null);
+          return new PublishedLearnerEvaluation(
+              new PublishedLearnerEvaluation.Identity(
+                  row.id(), row.attemptId(), row.learnerId(), row.courseCohortId()),
+              new PublishedLearnerEvaluation.Result(
+                  row.score(), row.rubricVersionId(), row.createdAt()),
+              explanation == null ? null : explanation.transcriptJson(),
+              explanation == null ? Map.of() : explanation.justifications(),
+              row.dimensions().stream()
+                  .map(dimension -> new PublishedLearnerEvaluation.Dimension(
+                      dimension.dimensionKey(),
+                      dimension.label(),
+                      dimension.weight(),
+                      dimension.score()))
+                  .toList());
+        });
   }
 
   private EvaluationRow mapEvaluation(ResultSet rs) throws SQLException {

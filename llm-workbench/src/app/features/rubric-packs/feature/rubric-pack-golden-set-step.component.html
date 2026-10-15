@@ -1,0 +1,96 @@
+<section class="gs-step">
+  @if (error(); as message) {
+    <generic-callout tone="danger">{{ message }}</generic-callout>
+  }
+
+  @switch (mode()) {
+    @case ('select') {
+      @if (!loadedAnySets() || publishedSets().length === 0) {
+        <generic-empty-state title="Todavía no hay Golden Sets en este curso" description="Creá el primero con las claves de este pack.">
+          <div action class="gs-step__create">
+            <generic-input label="Nombre del Golden Set" placeholder="Nombre del Golden Set" [value]="newGoldenSetName()" (valueChange)="newGoldenSetName.set($event)" />
+            <generic-button [disabled]="busy() || !newGoldenSetName().trim()" (click)="createNew()">
+              Crear Golden Set para este pack
+            </generic-button>
+          </div>
+        </generic-empty-state>
+      } @else {
+        @if (readySets().length > 0) {
+          <h3 class="gs-step__section-title">Golden Sets listos para este pack</h3>
+          <ul class="gs-step__list">
+            @for (set of readySets(); track set.id) {
+              <li class="gs-step__list-item">
+                <span>{{ set.name }} · v{{ set.version }} ({{ set.cases.length }} casos)</span>
+                <generic-button [ariaLabel]="'Usar ' + set.name + ' v' + set.version" (click)="selectReady(set)">Usar este</generic-button>
+              </li>
+            }
+          </ul>
+        }
+
+        @if (incompleteSets().length > 0) {
+          <h3 class="gs-step__section-title">Golden Sets que podés usar como base</h3>
+          <p class="gs-step__hint">
+            Se crea una nueva versión con los mismos casos. El Golden Set publicado queda intacto;
+            después asignás los puntajes de las dimensiones de este pack.
+          </p>
+          <ul class="gs-step__list">
+            @for (set of incompleteSets(); track set.id) {
+              <li class="gs-step__list-item gs-step__list-item--incomplete">
+                <span>{{ set.name }} · v{{ set.version }} ({{ set.cases.length }} casos)</span>
+                <generic-button
+                  [disabled]="derivingFrom() === set.id"
+                  [attr.aria-label]="'Usar ' + set.name + ' v' + set.version + ' como base y adaptar puntajes'"
+                  (click)="deriveFrom(set.id)"
+                >
+                  {{ derivingFrom() === set.id ? 'Preparando…' : 'Usar como base y adaptar puntajes' }}
+                </generic-button>
+              </li>
+            }
+          </ul>
+        }
+
+        <h3 class="gs-step__section-title">O creá uno nuevo</h3>
+        <div class="gs-step__create">
+          <generic-input label="Nombre del Golden Set" placeholder="Nombre del Golden Set" [value]="newGoldenSetName()" (valueChange)="newGoldenSetName.set($event)" />
+          <generic-button [disabled]="busy() || !newGoldenSetName().trim()" (click)="createNew()">
+            Crear Golden Set
+          </generic-button>
+        </div>
+      }
+    }
+    @case ('complete-cases') {
+      <p class="gs-step__hint">
+        Asigná los puntajes de referencia de cada caso a las dimensiones de este pack
+        ({{ dimensionKeys().join(', ') }}). Necesitás entre 3 y 5 casos para publicar.
+      </p>
+
+      <ul class="gs-step__list">
+        @for (item of workingDetail()?.cases ?? []; track item.id) {
+          <li class="gs-step__list-item" [class.gs-step__list-item--incomplete]="!isCaseComplete(item)">
+            <span>Caso {{ item.order + 1 }} — {{ isCaseComplete(item) ? 'completo' : 'faltan puntajes' }}</span>
+            <generic-button variant="secondary" (click)="editCase(item)">
+              {{ isCaseComplete(item) ? 'Editar' : 'Completar puntajes' }}
+            </generic-button>
+          </li>
+        }
+      </ul>
+
+      <div class="gs-step__actions">
+        <generic-button variant="secondary" (click)="newCase()">Agregar caso</generic-button>
+        <generic-button variant="secondary" (click)="backToSelect()">Volver a elegir otro</generic-button>
+        <generic-button [disabled]="!workingCanPublish()" (click)="publishWorking()">
+          Publicar este Golden Set
+        </generic-button>
+      </div>
+
+      @if (showCaseDialog()) {
+        <wb-case-form-dialog
+          [dimensionKeys]="dimensionKeys()"
+          [initialCase]="editingCase()"
+          (save)="onSaveCase($event)"
+          (cancelRequested)="closeCaseDialog()"
+        />
+      }
+    }
+  }
+</section>

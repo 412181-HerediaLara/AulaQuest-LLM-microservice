@@ -1,12 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CoursePool;
 import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumptionPage;
 import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumptionResult;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseBudgetPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.UserConsumptionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -31,7 +31,7 @@ public class UserConsumptionService {
   /** Bolsa de cada curso. */
   private final CourseBudgetPort budgets;
   /** Bitacora de auditoria ya existente. */
-  private final AuditRepository auditLog;
+  private final UserConsumptionAuditPort auditLog;
   /** Arma el detalle JSON de la auditoria. */
   private final ObjectMapper mapper;
   /** Si la vista esta publicada; apagada hasta firmar la privacidad. */
@@ -45,7 +45,7 @@ public class UserConsumptionService {
   public UserConsumptionService(
       AiConsumptionQueryPort queriesParam,
       CourseBudgetPort budgetsParam,
-      AuditRepository auditParam,
+      UserConsumptionAuditPort auditParam,
       ObjectMapper mapperParam,
       @Value("${llm.consumption.user-view-enabled:false}") boolean enabledParam) {
     this.queries = queriesParam;

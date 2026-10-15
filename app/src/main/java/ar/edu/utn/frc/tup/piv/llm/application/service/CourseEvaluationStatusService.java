@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseEvaluationStatusRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluationStatusPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ActiveCalibration;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ChallengeAssignment;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.PendingEvaluation;
@@ -16,10 +16,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class CourseEvaluationStatusService {
 
   /** Repositorio de estado de calibración/evaluación por curso. */
-  private final CourseEvaluationStatusRepository repository;
+  private final CourseEvaluationStatusPort repository;
 
   /** @param repositoryParam repositorio de estado de calibración/evaluación */
-  public CourseEvaluationStatusService(CourseEvaluationStatusRepository repositoryParam) {
+  public CourseEvaluationStatusService(CourseEvaluationStatusPort repositoryParam) {
     this.repository = repositoryParam;
   }
 

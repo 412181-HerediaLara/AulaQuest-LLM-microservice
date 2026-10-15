@@ -1,9 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditLoggingPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
@@ -37,9 +37,9 @@ public class ConversationService {
   private final MessageRepository messageRepository;
   /** Repositorio de idempotencia, para no duplicar conversaciones/mensajes en
    * reintentos. */
-  private final IdempotencyRepository idempotency;
+  private final VerificationIdempotencyPort idempotency;
   /** Registro de auditoría de la creación de conversaciones. */
-  private final AuditRepository audit;
+  private final AuditLoggingPort audit;
   /** Mapper Jackson usado para persistir/leer el payload idempotente. */
   private final ObjectMapper mapper;
   /** Validador de permisos de acceso sobre conversaciones. */
@@ -68,8 +68,8 @@ public class ConversationService {
   public ConversationService(
       ConversationRepository conversationsParam,
       MessageRepository messagesParam,
-      IdempotencyRepository idempotencyParam,
-      AuditRepository auditParam,
+      VerificationIdempotencyPort idempotencyParam,
+      AuditLoggingPort auditParam,
       ObjectMapper mapperParam,
       ConversationAccessPolicy accessPolicyParam) {
     this.conversations = conversationsParam;
@@ -90,8 +90,8 @@ public class ConversationService {
   public ConversationService(
       ConversationRepository conversationsParam,
       MessageRepository messagesParam,
-      IdempotencyRepository idempotencyParam,
-      AuditRepository auditParam,
+      VerificationIdempotencyPort idempotencyParam,
+      AuditLoggingPort auditParam,
       ObjectMapper mapperParam) {
     this(
         conversationsParam,

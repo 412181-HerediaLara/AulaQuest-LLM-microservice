@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionJobQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import java.util.List;
 import java.util.Optional;
@@ -14,10 +14,10 @@ import org.springframework.stereotype.Service;
 public class RagIngestionJobService {
 
   /** Cola interna de ingesta sobre PostgreSQL. */
-  private final RagIngestionJobRepository repository;
+  private final RagIngestionJobQueryPort repository;
 
   /** @param repositoryParam cola interna de ingesta */
-  public RagIngestionJobService(RagIngestionJobRepository repositoryParam) {
+  public RagIngestionJobService(RagIngestionJobQueryPort repositoryParam) {
     this.repository = repositoryParam;
   }
 

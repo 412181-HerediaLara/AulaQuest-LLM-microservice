@@ -59,6 +59,8 @@
     <module>provider-gemini</module>
     <module>provider-onnx-local</module>
     <module>app</module>
+    <module>lab/platform-fixtures</module>
+    <module>lab/fake-gateway</module>
   </modules>
   <build>
     <pluginManagement>
@@ -112,6 +114,20 @@
           <execution>
             <goals>
               <goal>check</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.jacoco</groupId>
+        <artifactId>jacoco-maven-plugin</artifactId>
+        <version>${jacoco-maven-plugin.version}</version>
+        <executions>
+          <execution>
+            <id>jacoco-report</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>report</goal>
             </goals>
           </execution>
         </executions>

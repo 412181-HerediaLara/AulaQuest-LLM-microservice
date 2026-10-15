@@ -1,0 +1,12 @@
+.dimension-card { display: grid; gap: 1rem; }
+.dimension-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-bottom: .75rem; border-bottom: 1px solid var(--tpi-border); }
+.header-left { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
+.header-left h4 { margin: 0; color: var(--tpi-text); font-size: 1.15rem; }
+.weight-control { display: flex; align-items: center; gap: .75rem; }
+.weight-control generic-input { width: 10rem; }
+.criterion-text { margin: 0; color: var(--tpi-text-secondary); font-size: .9rem; line-height: 1.45; }
+.anchors-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
+.anchor-col { display: flex; flex-direction: column; align-items: start; gap: .4rem; min-width: 0; padding: .75rem; border: 1px solid var(--tpi-border); border-radius: .5rem; background: var(--tpi-bg); }
+.anchor-behavior { margin: 0; color: var(--tpi-text); font-size: .85rem; }
+.anchor-example { color: var(--tpi-text-secondary); font-size: .78rem; font-style: italic; }
+@media (max-width: 48rem) { .dimension-header { align-items: start; flex-direction: column; } .anchors-grid { grid-template-columns: 1fr; } }

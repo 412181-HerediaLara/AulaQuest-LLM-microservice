@@ -1,0 +1,101 @@
+@if (visible()) {
+  <generic-drawer class="wb-activation-dialog" [open]="visible()" title="Activar calibración"
+    [subtitle]="'Corrida ' + runId()" side="right" size="md" [dismissable]="false" (closed)="close()">
+      <header class="wb-activation-dialog__header">
+        <generic-stepper [steps]="kitSteps()" [currentIndex]="step() === 'PREVIEW' ? 0 : 1" />
+      </header>
+
+      @if (conflictMessage(); as conflict) {
+        <generic-callout class="wb-activation-dialog__notice" tone="warning">
+          <p class="wb-activation-dialog__notice-text">{{ conflict }}</p>
+          <button genericButton variant="secondary"
+            type="button"
+            class="wb-activation-dialog__regenerate"
+            (click)="requestPreview()"
+          >
+            Regenerar preview
+          </button>
+        </generic-callout>
+      }
+
+      @if (errorMessage(); as error) {
+        <generic-callout class="wb-activation-dialog__notice" tone="danger">
+          <p class="wb-activation-dialog__notice-text">{{ error }}</p>
+        </generic-callout>
+      }
+
+      @if (step() === 'PREVIEW') {
+        <div class="wb-activation-dialog__body">
+          @if (loadingPreview()) {
+            <p class="wb-activation-dialog__loading" role="status">Generando preview…</p>
+          } @else if (preview(); as current) {
+            <wb-activation-preview
+              [preview]="current"
+              [selectedIds]="selectedIds()"
+              [stale]="isConflict()"
+              (selectionChange)="onSelectionChange($event)"
+            />
+          } @else {
+            <p class="wb-activation-dialog__empty">
+              Generá el preview para ver qué desafíos migrarán a la nueva calibración.
+            </p>
+            <button genericButton variant="primary"
+              type="button"
+              class="wb-activation-dialog__primary"
+              [disabled]="loadingPreview()"
+              (click)="requestPreview()"
+            >
+              Generar preview
+            </button>
+          }
+        </div>
+      } @else {
+        <div class="wb-activation-dialog__body">
+          <wb-activation-preview
+            [preview]="preview()"
+            [selectedIds]="selectedIds()"
+          />
+          <p class="wb-activation-dialog__summary">
+            Se migrarán {{ selectionCount() }} desafío(s) seleccionado(s).
+          </p>
+        </div>
+      }
+
+      <footer class="wb-activation-dialog__actions" footer>
+        @if (step() === 'PREVIEW') {
+          <button genericButton variant="secondary"
+            type="button"
+            class="wb-activation-dialog__secondary"
+            (click)="close()"
+          >
+            Cancelar
+          </button>
+          <button genericButton variant="primary"
+            type="button"
+            class="wb-activation-dialog__primary"
+            [disabled]="!canConfirm()"
+            (click)="goToConfirm()"
+          >
+            Revisar confirmación
+          </button>
+        } @else {
+          <button genericButton variant="secondary"
+            type="button"
+            class="wb-activation-dialog__secondary"
+            [disabled]="submitting()"
+            (click)="backToPreview()"
+          >
+            Volver al preview
+          </button>
+          <button genericButton variant="primary"
+            type="button"
+            class="wb-activation-dialog__primary"
+            [disabled]="submitting()"
+            (click)="confirm()"
+          >
+            {{ submitting() ? 'Activando…' : 'Confirmar activación' }}
+          </button>
+        }
+      </footer>
+  </generic-drawer>
+}

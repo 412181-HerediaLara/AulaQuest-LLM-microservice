@@ -33,6 +33,21 @@ Cualquier cambio en uno de los archivos adjuntos deja al hub desactualizado. Par
    coincidir con el archivo del repo. El hub no muestra el hash mientras la revisión está pendiente.
 4. Guardar el campo `file` en el espejo `.skill-hub/` y actualizar la tabla de arriba.
 
+## Paquetes completos por grupo — revisiones pendientes (2026-10-11)
+
+Los adjuntos por contraparte que estaban publicados eran extractos OpenAPI y no incluían todo el
+contexto de integración. Se enviaron revisiones con ZIPs específicos por grupo; cada ZIP incluye
+el informe fuente de verdad, la guía narrativa, los schemas completos OpenAPI y AsyncAPI y las
+reglas comunes de API Gateway y Kafka. Las propuestas no están publicadas hasta que un
+administrador las acepte.
+
+| Entrada | Publicado → propuesto | Archivo adjunto | SHA-256 |
+|---|---:|---|---|
+| `llm-service-http-contract` | v9 → v10 | `llm-service-all-groups-complete.zip` | `c196dd5cbf767cea38ea989cbeb428474d1619002068449074764f57ce22281b` |
+| `llm-service-courses-service-http-contract` | v5 → v6 | `llm-service-tema-02-cursos-complete.zip` | `3633f5b1229cc6f730b76ab439297bdd00327cdb385fc57fc99007d87a34ab19` |
+| `llm-service-practice-service-http-contract` | v2 → v3 | `llm-service-tema-05-practicos-complete.zip` | `c73e3435e8963763a9c3b1f5c93f168d213eceaa29369d2afc2e0f02f5c6906c` |
+| `llm-service-backoffice-service-http-contract` | v5 → v6 | `llm-service-tema-12-backoffice-complete.zip` | `72a123e0c993f61df38edcd3ec656c73719fa06ac53395eda35935ea1e0a7e7f` |
+
 ## Pendiente
 
 - **Baja de `practice-deferred-evaluation-resilience-contract`.** Su contenido propio pasó a

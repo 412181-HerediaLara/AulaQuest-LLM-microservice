@@ -1,12 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.provider.anthropic;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
-import static org.mockito.Mockito.RETURNS_SELF;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.provider.ProviderNormalizationContract;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
@@ -14,42 +9,28 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import dev.langchain4j.model.anthropic.AnthropicChatModel;
 import java.time.Duration;
+import java.net.http.HttpRequest;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-/** Verifica la frontera real de inferencia con un modelo SDK simulado. */
+/** Verifica el parsing de la respuesta real del proveedor sin conexión externa. */
 class AnthropicProviderAdapterNormalizationTest extends ProviderNormalizationContract {
   @Test
-  void tutorDisablesSdkRetriesWithoutChangingLegacyDefault() {
-    try (var sdk = mockStatic(AnthropicChatModel.class)) {
-      var builder = mock(AnthropicChatModel.AnthropicChatModelBuilder.class, RETURNS_SELF);
-      var model = mock(AnthropicChatModel.class);
-      sdk.when(AnthropicChatModel::builder).thenReturn(builder);
-      when(builder.build()).thenReturn(model);
-      var adapter = new AnthropicProviderAdapter(new ObjectMapper());
-      var material = credential(Map.of("apiKey", "synthetic-test-key"));
-      adapter.invoke(material, invocation());
-      verify(builder, never()).maxRetries(0);
-      adapter.invoke(material, new ProviderInvocation("synthetic-model", PRIVATE_MARKER,
-          invocation().settings(), Duration.ofMillis(100), null, false));
-      verify(builder).maxRetries(0);
-    }
+  void extractsProviderReportedModelVersion() {
+    var adapter = new AnthropicProviderAdapter(new ObjectMapper(), request ->
+        "{\"model\":\" reported-model-v3 \",\"content\":[{\"type\":\"text\",\"text\":\"ok\"}],\"usage\":{\"input_tokens\":2,\"output_tokens\":1}}");
+    var reply = adapter.invoke(credential(Map.of("apiKey", "synthetic-test-key")), invocation());
+    assertThat(reply.providerFingerprint()).isEqualTo("reported-model-v3");
   }
 
   @Override
   protected ProviderException invokeFailure(RuntimeException cause) {
-    try (var sdk = mockStatic(AnthropicChatModel.class)) {
-      var builder = mock(AnthropicChatModel.AnthropicChatModelBuilder.class, RETURNS_SELF);
-      var model = mock(AnthropicChatModel.class);
-      sdk.when(AnthropicChatModel::builder).thenReturn(builder);
-      when(builder.build()).thenReturn(model);
-      when(model.chat(PRIVATE_MARKER)).thenThrow(cause);
-      var adapter = new AnthropicProviderAdapter(new ObjectMapper());
-      return catchThrowableOfType(() -> adapter.invoke(credential(Map.of("apiKey", "synthetic-test-key")), invocation()),
-          ProviderException.class);
-    }
+    var adapter = new AnthropicProviderAdapter(new ObjectMapper(), (HttpRequest request) -> {
+      throw cause;
+    });
+    return catchThrowableOfType(() -> adapter.invoke(credential(Map.of("apiKey", "synthetic-test-key")), invocation()),
+        ProviderException.class);
   }
 
   @Override

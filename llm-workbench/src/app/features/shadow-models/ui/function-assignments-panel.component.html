@@ -1,0 +1,62 @@
+<generic-card class="assignments-panel">
+  <div class="card-header">
+    <h4>Asignación de Funciones de Plataforma</h4>
+    <p class="subtitle">Configura los modelos desplegados asignados a los roles nucleares del sistema.</p>
+  </div>
+
+  <div class="assignments-grid">
+    <div class="assignment-row">
+      <div class="role-info">
+        <generic-badge tone="neutral" appearance="soft">EVALUATOR</generic-badge>
+        <h5>Evaluador Automático</h5>
+        <p>Corrige intentos de los alumnos aplicando rúbricas y skills.</p>
+        <div class="current-assigned">
+          Actual: <strong>{{ getModelLabel(evaluatorAssignment()?.modelDeploymentId) }}</strong>
+        </div>
+      </div>
+
+      <div class="role-actions">
+        <generic-select
+          placeholder="-- Reasignar modelo --"
+          [options]="modelOptions()"
+          [value]="selectedEvaluatorModelId()"
+          (valueChange)="selectedEvaluatorModelId.set($event)"
+        />
+        <generic-button
+          type="button"
+          [disabled]="!selectedEvaluatorModelId()"
+          (click)="onSaveEvaluator()"
+        >
+          Asignar
+        </generic-button>
+      </div>
+    </div>
+
+    <div class="assignment-row">
+      <div class="role-info">
+        <generic-badge tone="gold" appearance="soft">TUTOR</generic-badge>
+        <h5>Tutor Virtual Socrático</h5>
+        <p>Acompaña las consultas en tiempo real del alumno.</p>
+        <div class="current-assigned">
+          Actual: <strong>{{ getModelLabel(tutorAssignment()?.modelDeploymentId) }}</strong>
+        </div>
+      </div>
+
+      <div class="role-actions">
+        <generic-select
+          placeholder="-- Reasignar modelo --"
+          [options]="modelOptions()"
+          [value]="selectedTutorModelId()"
+          (valueChange)="selectedTutorModelId.set($event)"
+        />
+        <generic-button
+          type="button"
+          [disabled]="!selectedTutorModelId()"
+          (click)="onSaveTutor()"
+        >
+          Asignar
+        </generic-button>
+      </div>
+    </div>
+  </div>
+</generic-card>

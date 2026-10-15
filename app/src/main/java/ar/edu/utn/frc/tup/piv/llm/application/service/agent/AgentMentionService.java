@@ -1,8 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditLoggingPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
@@ -101,7 +101,7 @@ public class AgentMentionService {
   private final InputGuard inputGuard = new InputGuard();
   /** Repositorio de auditoría opcional; {@code null} si no está disponible en el
    * contexto. */
-  private final AuditRepository auditRepository;
+  private final AuditLoggingPort auditRepository;
   /** Timeout aplicado a la invocación del modelo. */
   private final Duration modelTimeout;
   /** Métricas de resultado de cada mención, por curso (#4051). */
@@ -132,7 +132,7 @@ public class AgentMentionService {
    * @param inFlightWait tope de espera por el mismo mensaje en proceso (#6686) */
   public record UsageTracking(
       QuotaRegistry quotaRegistry,
-      AuditRepository auditRepository,
+      AuditLoggingPort auditRepository,
       AgentMentionMetrics metrics,
       AgentMentionLogPort mentionLog,
       Duration inFlightWait) {
@@ -148,7 +148,7 @@ public class AgentMentionService {
      * @param mentionLogParam registro persistente de menciones, o {@code null} */
     public UsageTracking(
         QuotaRegistry quotaRegistryParam,
-        AuditRepository auditRepositoryParam,
+        AuditLoggingPort auditRepositoryParam,
         AgentMentionMetrics metricsParam,
         AgentMentionLogPort mentionLogParam) {
       this(quotaRegistryParam, auditRepositoryParam, metricsParam, mentionLogParam, null);
@@ -156,7 +156,8 @@ public class AgentMentionService {
 
     /** @param quotaRegistryParam control de cuotas diarias por alumno y función
      * @param auditRepositoryParam repositorio de auditoría, o {@code null} */
-    public UsageTracking(QuotaRegistry quotaRegistryParam, AuditRepository auditRepositoryParam) {
+    public UsageTracking(
+        QuotaRegistry quotaRegistryParam, AuditLoggingPort auditRepositoryParam) {
       this(quotaRegistryParam, auditRepositoryParam, null, null, null);
     }
   }

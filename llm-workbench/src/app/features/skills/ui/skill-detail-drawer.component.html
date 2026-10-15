@@ -1,0 +1,91 @@
+@if (skill(); as currentSkill) {
+  <generic-drawer [open]="isOpen()" [title]="currentSkill.name" [subtitle]="currentSkill.skillKey" side="right" size="lg" closeLabel="Cerrar panel" (closed)="onClose()">
+    <div class="drawer-body">
+      <section class="meta-section">
+        <p class="description">{{ currentSkill.description }}</p>
+        <div class="tags-row" aria-label="Etiquetas">
+          @for (tag of currentSkill.tags; track tag) { <generic-badge tone="neutral">{{ tag }}</generic-badge> }
+        </div>
+        <div class="section-actions">
+          @if (!showEditForm()) { <generic-button variant="secondary" (click)="openEditForm()">Editar metadata</generic-button> }
+          @if (!showCloneForm()) { <generic-button variant="secondary" (click)="showCloneForm.set(true)">Clonar</generic-button> }
+        </div>
+        @if (showEditForm()) {
+          <generic-card class="form-box" padding="md">
+            <generic-input label="Nombre:" [required]="true" [(value)]="editName" />
+            <generic-textarea label="Descripción:" [rows]="2" [(value)]="editDescription" />
+            <generic-select label="Visibilidad:" [options]="visibilityOptions" [value]="editVisibility()" (valueChange)="setEditVisibility($event)" />
+            <div class="box-actions">
+              <generic-button (click)="onSubmitEdit()">Guardar</generic-button>
+              <generic-button variant="secondary" (click)="showEditForm.set(false)">Cancelar</generic-button>
+            </div>
+          </generic-card>
+        }
+        @if (showCloneForm()) {
+          <generic-card class="form-box" padding="md">
+            <generic-input label="Nueva clave:" placeholder="ej. code-review-pedagogy-v2" [required]="true" [(value)]="cloneTargetKey" />
+            <generic-input label="Nuevo nombre:" [required]="true" [(value)]="cloneTargetName" />
+            <div class="box-actions">
+              <generic-button [disabled]="!cloneTargetKey().trim() || !cloneTargetName().trim()" (click)="onSubmitClone()">Clonar</generic-button>
+              <generic-button variant="secondary" (click)="showCloneForm.set(false)">Cancelar</generic-button>
+            </div>
+          </generic-card>
+        }
+      </section>
+
+      <section class="versions-section">
+        <div class="section-title-row">
+          <h3>Versiones del Skill</h3>
+          @if (!showNewVersionForm()) { <generic-button variant="secondary" (click)="showNewVersionForm.set(true)">+ Nueva Versión</generic-button> }
+        </div>
+        @if (showNewVersionForm()) {
+          <generic-card class="form-box" padding="md">
+            <generic-textarea label="Contenido Markdown de la versión:" placeholder="Instrucciones para guiar la evaluación del modelo..." [rows]="5" [required]="true" [(value)]="newVersionPrompt" />
+            <div class="box-actions">
+              <generic-button [disabled]="!newVersionPrompt().trim()" (click)="onSubmitNewVersion()">Guardar Nueva Versión</generic-button>
+              <generic-button variant="secondary" (click)="showNewVersionForm.set(false)">Cancelar</generic-button>
+            </div>
+          </generic-card>
+        }
+        <generic-input label="Motivo de la transición (auditoría):" placeholder="ej. Revisión editorial aprobada" [required]="true" [(value)]="transitionReason" />
+        <div class="versions-list">
+          @if (versions().length === 0) {
+            <generic-empty-state title="No hay versiones registradas aún." />
+          } @else {
+            @for (version of versions(); track version.skillVersionId) {
+              <generic-card class="version-card" padding="md">
+                <div class="version-header">
+                  <strong>v{{ version.version }}</strong>
+                  <generic-badge [tone]="version.state === 'AVAILABLE' ? 'success' : version.state === 'UNDER_REVIEW' ? 'gold' : version.state === 'SUSPENDED' ? 'danger' : 'neutral'">{{ version.state }}</generic-badge>
+                </div>
+                <generic-disclosure title="Contenido de la versión">
+                  <pre>{{ version.contentMarkdown }}</pre>
+                </generic-disclosure>
+                <div class="version-actions">
+                  <generic-button variant="secondary" (click)="openCloneVersionForm(version)">Clonar versión</generic-button>
+                  @if (version.state === 'UNDER_REVIEW') {
+                    <generic-button variant="success" [disabled]="!transitionReason().trim()" (click)="onTransition(version.skillVersionId, 'AVAILABLE')">Publicar (Disponible)</generic-button>
+                  } @else if (version.state === 'AVAILABLE') {
+                    <generic-button variant="danger" [disabled]="!transitionReason().trim()" (click)="onTransition(version.skillVersionId, 'SUSPENDED')">Suspender</generic-button>
+                    <generic-button variant="secondary" [disabled]="!transitionReason().trim()" (click)="onTransition(version.skillVersionId, 'ARCHIVED')">Archivar</generic-button>
+                  } @else if (version.state === 'SUSPENDED') {
+                    <generic-button variant="success" [disabled]="!transitionReason().trim()" (click)="onTransition(version.skillVersionId, 'AVAILABLE')">Reactivar</generic-button>
+                  }
+                </div>
+                @if (selectedVersion()?.skillVersionId === version.skillVersionId && showCloneVersionForm()) {
+                  <generic-card class="form-box" padding="md">
+                    <generic-input label="Clonar versión v{{ version.version }} a nueva clave:" placeholder="ej. custom-eval-pedagogy" [required]="true" [(value)]="cloneVersionTargetKey" />
+                    <div class="box-actions">
+                      <generic-button [disabled]="!cloneVersionTargetKey().trim()" (click)="onSubmitCloneVersion()">Confirmar Clonado</generic-button>
+                      <generic-button variant="secondary" (click)="showCloneVersionForm.set(false)">Cancelar</generic-button>
+                    </div>
+                  </generic-card>
+                }
+              </generic-card>
+            }
+          }
+        </div>
+      </section>
+    </div>
+  </generic-drawer>
+}

@@ -72,9 +72,13 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No pertenece");
               }
               if (TEACHER.equals(user)) {
-                return new Membership("TEACHER", "ACTIVE");
+                return new Membership("TEACHER", "ACTIVE", true, true);
               }
-              return new Membership(students.contains(user) || isExtraStudent(user) ? "STUDENT" : "OBSERVER", "ACTIVE");
+              return new Membership(
+                  students.contains(user) || isExtraStudent(user) ? "STUDENT" : "OBSERVER",
+                  "ACTIVE",
+                  true,
+                  false);
             });
     // Las dos tablas son append-only (V91): el trigger rechaza DELETE, no TRUNCATE.
     jdbc.execute("truncate llm.student_ai_allocation, llm.course_ai_budget");

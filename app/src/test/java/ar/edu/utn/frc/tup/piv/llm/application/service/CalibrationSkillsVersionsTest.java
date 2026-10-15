@@ -8,8 +8,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.EvaluatorSkill;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationEvaluatorSkill;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationEvaluatorSkillsPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluatorSkillSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluatorSkillSetVersion.Skill;
 import java.util.Arrays;
@@ -21,23 +21,23 @@ import org.junit.jupiter.api.Test;
 
 class CalibrationSkillsVersionsTest {
 
-  private static final EvaluatorSkill QUALITY =
-      new EvaluatorSkill("code_quality", "Calidad", "d", "STATIC_ANALYSIS", "Revisa nombres.", true);
-  private static final EvaluatorSkill TESTS =
-      new EvaluatorSkill("test_runner", "Pruebas", "d", "TEST_RUNNER", "Verifica casos.", true);
+  private static final CalibrationEvaluatorSkill QUALITY =
+      new CalibrationEvaluatorSkill("code_quality", "Calidad", "Revisa nombres.");
+  private static final CalibrationEvaluatorSkill TESTS =
+      new CalibrationEvaluatorSkill("test_runner", "Pruebas", "Verifica casos.");
 
   private final UUID runId = UUID.randomUUID();
   private final UUID courseId = UUID.randomUUID();
-  private EvaluatorSkillRepository skills;
+  private CalibrationEvaluatorSkillsPort skills;
   private CalibrationSkillsVersions versions;
 
   @BeforeEach
   void setUp() {
-    skills = mock(EvaluatorSkillRepository.class);
+    skills = mock(CalibrationEvaluatorSkillsPort.class);
     versions = new CalibrationSkillsVersions(skills);
   }
 
-  private static String hashOf(EvaluatorSkill... active) {
+  private static String hashOf(CalibrationEvaluatorSkill... active) {
     return EvaluatorSkillSetVersion.of(
             Arrays.stream(active)
                 .map(s -> new Skill(s.skillKey(), s.systemInstruction()))
@@ -47,26 +47,26 @@ class CalibrationSkillsVersionsTest {
 
   @Test
   void beginRunRecordsTheVersionOfTheActiveSkillsAndReturnsThem() {
-    when(skills.findActiveByCourse(courseId)).thenReturn(List.of(QUALITY, TESTS));
+    when(skills.findActiveCalibrationSkills(courseId)).thenReturn(List.of(QUALITY, TESTS));
 
     var active = versions.beginRun(runId, courseId);
 
     assertThat(active).containsExactly(QUALITY, TESTS);
-    verify(skills).saveRunSkillsVersion(runId, hashOf(QUALITY, TESTS));
+    verify(skills).saveCalibrationSkillsVersion(runId, hashOf(QUALITY, TESTS));
   }
 
   @Test
   void aRunIsOutdatedWhenTheCourseChangedItsSkills() {
-    when(skills.findRunSkillsVersion(runId)).thenReturn(Optional.of(hashOf(QUALITY, TESTS)));
-    when(skills.findActiveByCourse(courseId)).thenReturn(List.of(QUALITY));
+    when(skills.findCalibrationSkillsVersion(runId)).thenReturn(Optional.of(hashOf(QUALITY, TESTS)));
+    when(skills.findActiveCalibrationSkills(courseId)).thenReturn(List.of(QUALITY));
 
     assertThat(versions.isOutdated(runId, courseId)).isTrue();
   }
 
   @Test
   void aRunIsNotOutdatedWhenTheSkillsAreTheSame() {
-    when(skills.findRunSkillsVersion(runId)).thenReturn(Optional.of(hashOf(QUALITY, TESTS)));
-    when(skills.findActiveByCourse(courseId)).thenReturn(List.of(TESTS, QUALITY));
+    when(skills.findCalibrationSkillsVersion(runId)).thenReturn(Optional.of(hashOf(QUALITY, TESTS)));
+    when(skills.findActiveCalibrationSkills(courseId)).thenReturn(List.of(TESTS, QUALITY));
 
     assertThat(versions.isOutdated(runId, courseId)).isFalse();
   }
@@ -75,15 +75,15 @@ class CalibrationSkillsVersionsTest {
   void lockCourseTakesTheLockOfTheCourseSkills() {
     versions.lockCourse(courseId);
 
-    verify(skills).lockCourse(courseId);
+    verify(skills).lockCalibrationSkills(courseId);
   }
 
   @Test
   void aRunWithoutARecordedVersionIsNeverOutdated() {
-    when(skills.findRunSkillsVersion(runId)).thenReturn(Optional.empty());
+    when(skills.findCalibrationSkillsVersion(runId)).thenReturn(Optional.empty());
 
     assertThat(versions.isOutdated(runId, courseId)).isFalse();
-    verify(skills, never()).findActiveByCourse(courseId);
-    verify(skills, never()).saveRunSkillsVersion(eq(runId), anyString());
+    verify(skills, never()).findActiveCalibrationSkills(courseId);
+    verify(skills, never()).saveCalibrationSkillsVersion(eq(runId), anyString());
   }
 }

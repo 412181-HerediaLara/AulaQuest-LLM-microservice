@@ -1,0 +1,88 @@
+<section class="rubrics-page">
+  <header class="page-header">
+    <div class="header-text">
+      <h2>Rúbricas de Evaluación del Curso</h2>
+      <p class="subtitle">Definición de criterios, anclajes de puntuación y ponderaciones para la calibración del modelo evaluador.</p>
+    </div>
+
+    <generic-button (click)="showCreateForm.set(true)">
+      + Nueva Rúbrica
+    </generic-button>
+  </header>
+
+  @if (showCreateForm()) {
+    <generic-card class="create-card">
+      <h4>Crear Borrador de Rúbrica</h4>
+
+      <section class="assistant-guide" aria-label="Ayuda para proponer una rúbrica con IA">
+        <div>
+          <h5>Prepará una propuesta con tu IA</h5>
+          <p>El prompt genera una distribución para las cinco dimensiones vigentes. Después podés cargar los pesos en el editor.</p>
+        </div>
+        <div class="guide-actions">
+          <generic-button variant="secondary" (click)="copyGuide(rubricPrompt)">Copiar prompt modelo</generic-button>
+          <generic-button variant="secondary" (click)="copyGuide(rubricExample)">Copiar plantilla JSON</generic-button>
+        </div>
+        <generic-disclosure title="Ver prompt y plantilla">
+          <pre>{{ rubricPrompt }}</pre>
+          <pre>{{ rubricExample }}</pre>
+        </generic-disclosure>
+        @if (guideMessage(); as message) {
+          <p class="guide-message" role="status">{{ message }}</p>
+        }
+      </section>
+
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="rubricName">Nombre de la Rúbrica:</label>
+          <generic-input label="Nombre de la Rúbrica" placeholder="ej. Evaluación Estricta Primer Parcial..." [value]="rubricName()" (valueChange)="rubricName.set($event)" />
+        </div>
+
+        <div class="form-group">
+          <label for="templateSelect">Plantilla Institucional Base:</label>
+          <generic-select label="Plantilla Institucional Base" [options]="templateOptions()" [value]="selectedTemplateId()" (valueChange)="selectedTemplateId.set($event)" />
+        </div>
+      </div>
+
+      <div class="form-actions">
+        <generic-button
+          [disabled]="!rubricName().trim() || !selectedTemplateId()"
+          (click)="onCreateDraft()"
+        >
+          Crear y Abrir Editor
+        </generic-button>
+        <generic-button variant="secondary" (click)="showCreateForm.set(false)">
+          Cancelar
+        </generic-button>
+      </div>
+    </generic-card>
+  }
+
+  <div class="rubrics-grid">
+    @if (loading() && rubrics().length === 0) {
+      <p class="loading-hint">Cargando rúbricas...</p>
+    } @else if (rubrics().length === 0) {
+      <generic-empty-state title="No hay rúbricas registradas en este curso." />
+    } @else {
+      @for (rubric of rubrics(); track rubric.id) {
+        <generic-card class="rubric-card">
+          <div class="rubric-header">
+            <h4>{{ rubric.name }}</h4>
+            <generic-badge [tone]="rubric.state === 'DRAFT' ? 'neutral' : 'success'">
+              {{ rubric.state }}
+            </generic-badge>
+          </div>
+
+          <div class="rubric-meta">
+            <span class="version-label">Versión {{ rubric.version }} (rev {{ rubric.revision }})</span>
+            @if (rubric.templateOriginVersionId) {
+              <span class="template-label">Basada en plantilla</span>
+            }
+          </div>
+
+          <div class="card-footer"><generic-button variant="link" (click)="onSelectRubric(rubric)">Ver dimensiones y ponderaciones →</generic-button></div>
+        </generic-card>
+      }
+    }
+  </div>
+</section>

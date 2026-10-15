@@ -1,0 +1,108 @@
+<section class="preset-catalog" aria-labelledby="preset-catalog-title">
+  <header class="catalog-header">
+    <div>
+      <h2 id="preset-catalog-title">Catálogo Comunitario de Presets</h2>
+      <p class="subtitle">
+        Explora y clona combinaciones calibradas de Rúbricas y Golden Sets para el curso activo:
+        <code>{{ activeCourseId() }}</code>
+      </p>
+    </div>
+  </header>
+
+  @if (feedback(); as msg) {
+    <generic-callout tone="success" [title]="msg" />
+  }
+
+  @if (error(); as err) {
+    <generic-callout tone="danger" [title]="err" role="alert" />
+  }
+
+  <section class="catalog-toolbar" aria-label="Buscar y filtrar presets">
+    <generic-search-field
+      class="search"
+      label="Buscar presets"
+      placeholder="Buscar por título o descripción..."
+      clearLabel="Limpiar búsqueda"
+      [value]="searchQuery()"
+      (valueChange)="searchQuery.set($event)"
+      (keyup.enter)="onSearch()"
+    />
+    <generic-button variant="secondary" (click)="onSearch()">Buscar</generic-button>
+    <generic-segmented
+      [options]="visibilityOptions"
+      [value]="selectedFilter()"
+      label="Filtrar presets por visibilidad"
+      (valueChange)="onFilterChange($event)"
+    />
+    <generic-view-toggle
+      [mode]="viewMode()"
+      groupLabel="Presentación de presets"
+      cardsLabel="Tarjetas"
+      cardsTitle="Ver como tarjetas"
+      listLabel="Lista"
+      listTitle="Ver como lista"
+      (modeChange)="viewMode.set($event)"
+    />
+  </section>
+
+  @if (loading()) {
+    <generic-spinner size="md" label="Cargando plantillas comunitarias..." />
+  } @else if (presets().length === 0) {
+    <generic-empty-state
+      title="No se encontraron presets"
+      description="No se encontraron presets que coincidan con la búsqueda."
+    />
+  } @else {
+    <div class="presets-grid" [class.list-view]="viewMode() === 'list'">
+      @for (preset of presets(); track preset.id) {
+        <generic-card class="preset-card">
+          <article>
+            <header class="card-header">
+              <h3><a [routerLink]="['/presets', preset.id]">{{ preset.title }}</a></h3>
+              <generic-badge [tone]="preset.visibility === 'PUBLIC' ? 'success' : 'neutral'" size="sm">
+                {{ preset.visibility }}
+              </generic-badge>
+            </header>
+
+            <p class="author">Por: <strong>{{ preset.authorName }}</strong></p>
+            <div class="metrics-row">
+              <span>{{ preset.dimensionCount }} Dimensiones</span>
+              <span>{{ preset.goldenSetCaseCount }} Casos Calibrados</span>
+            </div>
+
+            <footer class="card-footer">
+              <time [dateTime]="preset.createdAt">{{ preset.createdAt | date: 'dd/MM/yyyy' }}</time>
+              <div class="card-actions">
+                <generic-button variant="secondary" size="sm" (click)="onSelectPreset(preset)">
+                  Ver detalle
+                </generic-button>
+                <generic-button
+                  variant="primary"
+                  size="sm"
+                  [disabled]="store.cloning()"
+                  (click)="onQuickClone(preset)"
+                  title="Clonar esta plantilla como borrador editable en mi curso"
+                >
+                  Clonar a mi Curso
+                </generic-button>
+              </div>
+            </footer>
+          </article>
+        </generic-card>
+      }
+    </div>
+    <generic-pagination
+      [total]="total()"
+      [page]="page()"
+      [pageSize]="pageSize()"
+      noun="presets"
+      showingLabel="Mostrando"
+      ofLabel="de"
+      navLabel="Páginas de presets"
+      previousLabel="Página anterior"
+      nextLabel="Página siguiente"
+      pageLabel="Página"
+      (pageChange)="onPageChange($event)"
+    />
+  }
+</section>

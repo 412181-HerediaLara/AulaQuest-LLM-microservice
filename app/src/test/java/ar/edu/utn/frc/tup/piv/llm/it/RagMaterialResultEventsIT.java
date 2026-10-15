@@ -155,7 +155,7 @@ class RagMaterialResultEventsIT extends AbstractIntegrationIT {
         "delete from llm.event_outbox where message_key = ? and event_type = 'MATERIAL_INDEXED'",
         materialId);
     assertThat(jobs.observeMaterialResults(now.minusHours(1), now.plusMinutes(1)).missing())
-        .extracting(RagIngestionJobRepository.MissingMaterialResult::jobId)
+        .extracting(RagIngestionJob::id)
         .containsExactly(job.id());
   }
 

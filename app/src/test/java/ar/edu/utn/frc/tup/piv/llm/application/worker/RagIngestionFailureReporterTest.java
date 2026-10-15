@@ -12,7 +12,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionFailurePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexingFailureReason;
@@ -49,7 +49,7 @@ class RagIngestionFailureReporterTest {
   private static final Duration RETRY_DELAY = Duration.ofSeconds(30);
 
   private final UUID cohort = UUID.randomUUID();
-  private RagIngestionJobRepository jobs;
+  private RagIngestionFailurePort jobs;
   private KafkaEventProducer eventProducer;
   private RagMetrics metrics;
   private RagIngestionFailureReporter reporter;
@@ -58,7 +58,7 @@ class RagIngestionFailureReporterTest {
 
   @BeforeEach
   void setUp() {
-    jobs = mock(RagIngestionJobRepository.class);
+    jobs = mock(RagIngestionFailurePort.class);
     eventProducer = mock(KafkaEventProducer.class);
     metrics = mock(RagMetrics.class);
     reporter = new RagIngestionFailureReporter(jobs, eventProducer, metrics);

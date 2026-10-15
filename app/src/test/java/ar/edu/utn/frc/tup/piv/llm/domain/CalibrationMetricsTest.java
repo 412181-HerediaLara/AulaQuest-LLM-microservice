@@ -94,7 +94,7 @@ class CalibrationMetricsTest {
   void assessDynamic_evaluatesCustomDimensionsCorrectly() {
     var human = List.of(Map.of("code_quality", 80, "test_runner", 90));
     var model = List.of(Map.of("code_quality", 75, "test_runner", 85));
-    var weights = Map.of("code_quality", 60, "test_runner", 40);
+    var weights = Map.of("code_quality", new BigDecimal("60"), "test_runner", new BigDecimal("40"));
 
     var result = CalibrationMetrics.assessDynamic(human, model, weights);
     // humanFinal = 80*0.6 + 90*0.4 = 48 + 36 = 84
@@ -103,6 +103,19 @@ class CalibrationMetricsTest {
     assertThat(result.maeFinal()).isEqualByComparingTo(new BigDecimal("5.0000"));
     assertThat(result.maxIndividualError()).isEqualTo(5);
     assertThat(result.passed()).isTrue();
+  }
+
+  @Test
+  void assessDynamic_supportsFractionalDimensionWeights() {
+    var human = List.of(Map.of("code_quality", 80, "test_runner", 90));
+    var model = List.of(Map.of("code_quality", 75, "test_runner", 85));
+    var weights = Map.of(
+        "code_quality", new BigDecimal("60.5"), "test_runner", new BigDecimal("39.5"));
+
+    var result = CalibrationMetrics.assessDynamic(human, model, weights);
+
+    assertThat(result.maeFinal()).isEqualByComparingTo(new BigDecimal("5.0000"));
+    assertThat(result.maxIndividualError()).isEqualTo(5);
   }
 
   @Test

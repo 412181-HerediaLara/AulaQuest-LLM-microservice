@@ -26,6 +26,14 @@ public final class ApiExceptionHandler {
 
   /** Código corto de error para datos inválidos/incompletos. */
   private static final String ERROR_VALIDATION = "validation_error";
+  /** Nombre de la propiedad RFC 7807 con el código detallado de calibración. */
+  private static final String PROP_CODE = "code";
+  /** Código corto de error para recursos inexistentes. */
+  private static final String ERROR_NOT_FOUND = "not_found";
+  /** Código genérico: el mensaje no corresponde a un error de calibración. */
+  private static final String GENERIC_ERROR = "GENERIC_ERROR";
+  /** Código estable que oculta la existencia de un recurso de calibración. */
+  private static final String CALIBRATION_RESOURCE_NOT_FOUND = "CALIBRATION_RESOURCE_NOT_FOUND";
 
   /** Tipo RFC 9457 del problema de cuota diaria agotada. */
   private static final java.net.URI QUOTA_EXCEEDED_TYPE =
@@ -39,8 +47,11 @@ public final class ApiExceptionHandler {
   @ExceptionHandler(ConversationOwnershipException.class)
   ProblemDetail conversationOwnership(
       ConversationOwnershipException exception, HttpServletRequest request) {
+    if (CALIBRATION_RESOURCE_NOT_FOUND.equals(exception.getMessage())) {
+      return calibrationResourceNotFound(HttpStatus.NOT_FOUND, request);
+    }
     ProblemDetail p = problem(HttpStatus.NOT_FOUND, exception.getMessage(), request);
-    p.setProperty(PROP_ERROR, "not_found");
+    p.setProperty(PROP_ERROR, ERROR_NOT_FOUND);
     return p;
   }
 
@@ -336,6 +347,10 @@ public final class ApiExceptionHandler {
 
   @ExceptionHandler(ResponseStatusException.class)
   ProblemDetail statusException(ResponseStatusException exception, HttpServletRequest request) {
+    if (CALIBRATION_RESOURCE_NOT_FOUND.equals(exception.getReason())) {
+      return calibrationResourceNotFound(
+          HttpStatus.valueOf(exception.getStatusCode().value()), request);
+    }
     ProblemDetail p =
         problem(
             HttpStatus.valueOf(exception.getStatusCode().value()), exception.getReason(), request);
@@ -370,6 +385,14 @@ public final class ApiExceptionHandler {
   ProblemDetail unreadableBody(
       org.springframework.http.converter.HttpMessageNotReadableException exception,
       HttpServletRequest request) {
+    for (Throwable cause = exception.getCause(); cause != null; cause = cause.getCause()) {
+      if (cause instanceof RuntimeException runtimeException) {
+        String calibrationCode = CalibrationProblemDetails.code(runtimeException);
+        if (!GENERIC_ERROR.equals(calibrationCode)) {
+          return calibrationProblem(calibrationCode, HttpStatus.BAD_REQUEST, request);
+        }
+      }
+    }
     ProblemDetail p =
         problem(
             HttpStatus.BAD_REQUEST,
@@ -471,6 +494,10 @@ public final class ApiExceptionHandler {
 
   @ExceptionHandler(IllegalArgumentException.class)
   ProblemDetail invalid(IllegalArgumentException exception, HttpServletRequest request) {
+    String calibrationCode = CalibrationProblemDetails.code(exception);
+    if (!GENERIC_ERROR.equals(calibrationCode)) {
+      return calibrationProblem(calibrationCode, HttpStatus.UNPROCESSABLE_ENTITY, request);
+    }
     return problem(HttpStatus.UNPROCESSABLE_ENTITY, exception.getMessage(), request);
   }
 
@@ -484,6 +511,9 @@ public final class ApiExceptionHandler {
   ProblemDetail notFound(
       ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException exception,
       HttpServletRequest request) {
+    if (CALIBRATION_RESOURCE_NOT_FOUND.equals(exception.getMessage())) {
+      return calibrationResourceNotFound(HttpStatus.NOT_FOUND, request);
+    }
     ProblemDetail p = problem(HttpStatus.NOT_FOUND, exception.getMessage(), request);
     p.setProperty(PROP_ERROR, "not_found");
     return p;
@@ -491,6 +521,12 @@ public final class ApiExceptionHandler {
 
   @ExceptionHandler(IllegalStateException.class)
   ProblemDetail conflict(IllegalStateException exception, HttpServletRequest request) {
+    String calibrationCode = CalibrationProblemDetails.code(exception);
+    if (!GENERIC_ERROR.equals(calibrationCode)) {
+      HttpStatus fallback = "CALIBRATION_DEPENDENCY_FAILURE".equals(calibrationCode)
+          ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.CONFLICT;
+      return calibrationProblem(calibrationCode, fallback, request);
+    }
     return problem(HttpStatus.CONFLICT, exception.getMessage(), request);
   }
 
@@ -592,6 +628,159 @@ public final class ApiExceptionHandler {
       }
     }
     problem.setProperty("request_id", requestId);
+    String traceparent = request.getHeader("traceparent");
+    if (traceparent != null) {
+      problem.setProperty("traceparent", traceparent);
+    }
     return problem;
+  }
+
+  private ProblemDetail calibrationResourceNotFound(HttpStatus status, HttpServletRequest request) {
+    ProblemDetail p = problem(status, "El recurso solicitado no está disponible", request);
+    p.setTitle("Recurso no disponible");
+    p.setProperty(PROP_CODE, CALIBRATION_RESOURCE_NOT_FOUND);
+    p.setProperty(PROP_ERROR, ERROR_NOT_FOUND);
+    return p;
+  }
+
+  private ProblemDetail calibrationProblem(
+      String code, HttpStatus fallback, HttpServletRequest request) {
+    ProblemDetail result =
+        problem(
+            CalibrationProblemDetails.status(code, fallback),
+            CalibrationProblemDetails.problemDetail(code),
+            request);
+    result.setType(CalibrationProblemDetails.type(code));
+    result.setProperty(PROP_CODE, code);
+    return result;
+  }
+
+  @ExceptionHandler(
+      CalibrationManualVerificationController.CalibrationVerificationNotFoundException.class)
+  ProblemDetail calibrationVerificationNotFound(
+      CalibrationManualVerificationController.CalibrationVerificationNotFoundException exception,
+      HttpServletRequest request) {
+    return calibrationResourceNotFound(HttpStatus.NOT_FOUND, request);
+  }
+
+  @ExceptionHandler(
+      ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationPresetService.SnapshotSizeException
+          .class)
+  org.springframework.http.ResponseEntity<ProblemDetail> presetSnapshotTooLarge(
+      ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationPresetService.SnapshotSizeException
+          exception,
+      HttpServletRequest request) {
+    return org.springframework.http.ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+        .body(problem(HttpStatus.PAYLOAD_TOO_LARGE, exception.getMessage(), request));
+  }
+
+  @ExceptionHandler(
+      ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationPresetService
+          .InvalidPresetVisibilityException.class)
+  ProblemDetail invalidPresetVisibility(
+      ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationPresetService
+              .InvalidPresetVisibilityException
+          exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.BAD_REQUEST, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, ERROR_VALIDATION);
+    return p;
+  }
+
+  @ExceptionHandler(
+      ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationPresetService
+          .CourseVisibilityException.class)
+  ProblemDetail presetCourseForbidden(
+      ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationPresetService
+              .CourseVisibilityException
+          exception,
+      HttpServletRequest request) {
+    return problem(HttpStatus.FORBIDDEN, exception.getMessage(), request);
+  }
+
+  @ExceptionHandler(
+      ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationLifecycleService
+          .CalibrationOperationNotAllowedException.class)
+  ProblemDetail calibrationOperationNotAllowed(
+      ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationLifecycleService
+              .CalibrationOperationNotAllowedException
+          exception,
+      HttpServletRequest request) {
+    ProblemDetail detail = problem(HttpStatus.FORBIDDEN, exception.getMessage(), request);
+    detail.setProperty(PROP_ERROR, "CALIBRATION_OPERATION_NOT_ALLOWED");
+    return detail;
+  }
+
+  /** Mapea un golden set derivado incompleto sin exponer los casos.
+   * @param exception derivación incompleta.
+   * @param request petición HTTP en curso.
+   * @return problema RFC 7807 seguro. */
+  @ExceptionHandler(
+      ar.edu.utn.frc.tup.piv.llm.application.service.GoldenSetIncompleteException.class)
+  ProblemDetail incompleteDerivedGoldenSet(
+      ar.edu.utn.frc.tup.piv.llm.application.service.GoldenSetIncompleteException exception,
+      HttpServletRequest request) {
+    ProblemDetail p =
+        problem(HttpStatus.BAD_REQUEST, "CALIBRATION_GOLDEN_SET_INCOMPLETE", request);
+    p.setProperty(PROP_ERROR, ERROR_VALIDATION);
+    p.setProperty(PROP_CODE, "CALIBRATION_GOLDEN_SET_INCOMPLETE");
+    p.setProperty("missing_references", exception.missingCount());
+    return p;
+  }
+
+  /** Mapea los errores de cuota y de cancelación de calibración a problemas estables.
+   * @param exception falla de la aplicación.
+   * @param request petición HTTP en curso.
+   * @return problema RFC 7807. */
+  @ExceptionHandler({
+    ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationCancellationUnsupportedException
+        .class,
+    ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationBudgetExceededException.class
+  })
+  ProblemDetail calibrationOperationFailure(RuntimeException exception, HttpServletRequest request) {
+    String code = exception.getMessage();
+    HttpStatus status =
+        "CALIBRATION_CANCELLATION_UNSUPPORTED".equals(code)
+            ? HttpStatus.CONFLICT
+            : HttpStatus.PAYLOAD_TOO_LARGE;
+    ProblemDetail result =
+        problem(status, "La operación de calibración no pudo completarse.", request);
+    result.setProperty(PROP_CODE, code);
+    result.setType(CalibrationProblemDetails.type(code));
+    return result;
+  }
+
+  /** Expone como 409 al perdedor de una activación concurrente.
+   * @param request petición HTTP en curso.
+   * @return problema RFC 7807 con el código estable de conflicto. */
+  @ExceptionHandler(
+      ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationActivationConflictException
+          .class)
+  ProblemDetail calibrationActivationConflict(HttpServletRequest request) {
+    ProblemDetail result = problem(HttpStatus.CONFLICT, "La calibración ya fue activada", request);
+    result.setProperty(PROP_CODE, "CALIBRATION_ACTIVATION_CONFLICT");
+    return result;
+  }
+
+  /** Expone una política no configurada como conflicto de dominio.
+   * @param request petición HTTP en curso
+   * @return problema RFC 7807 del conflicto */
+  @ExceptionHandler(
+      ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationPolicyNotConfiguredException.class)
+  ProblemDetail calibrationPolicyNotConfigured(HttpServletRequest request) {
+    ProblemDetail result = problem(HttpStatus.CONFLICT, "Política de calibración no configurada", request);
+    result.setProperty(PROP_CODE, "CALIBRATION_POLICY_NOT_CONFIGURED");
+    return result;
+  }
+
+  /** Expone como 409 el conflicto de revisión de un borrador.
+   * @param request petición HTTP en curso
+   * @return problema RFC 7807 del borrador */
+  @ExceptionHandler(
+      ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationDraftRevisionConflictException.class)
+  ProblemDetail calibrationDraftRevisionConflict(HttpServletRequest request) {
+    ProblemDetail result = problem(HttpStatus.CONFLICT, "La revisión del borrador cambió", request);
+    result.setProperty(PROP_CODE, "CALIBRATION_DRAFT_REVISION_CONFLICT");
+    return result;
   }
 }

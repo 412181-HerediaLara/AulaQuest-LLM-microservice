@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.GoldenSetImportRequest;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetImportPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.ImportBatch;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.ImportRow;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -11,23 +13,9 @@ import org.springframework.stereotype.Repository;
 
 /** Persistencia de los lotes e ítems de importación de golden-set. */
 @Repository
-public class GoldenSetImportRepository {
+public class GoldenSetImportRepository implements GoldenSetImportPort {
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
-
-  /** @param course curso propietario
-   * @param version versión en borrador
-   * @param format formato de las filas
-   * @param key clave de idempotencia
-   * @param actor usuario que crea el lote
-   * @param rows filas crudas a importar */
-  public record CreateRequest(
-      UUID course,
-      UUID version,
-      String format,
-      UUID key,
-      UUID actor,
-      List<JsonNode> rows) { }
 
   /** @param j plantilla JDBC del datasource propio del servicio. */
   public GoldenSetImportRepository(JdbcTemplate j) {
@@ -36,7 +24,8 @@ public class GoldenSetImportRepository {
 
   /** @param request solicitud completa de importación
    * @return el lote creado, o el existente si la clave ya se usó */
-  public Optional<ImportBatch> create(CreateRequest request) {
+  @Override
+  public Optional<ImportBatch> create(GoldenSetImportRequest request) {
     UUID c = request.course();
     UUID v = request.version();
     String f = request.format();
@@ -98,6 +87,7 @@ public class GoldenSetImportRepository {
    * @param c curso propietario del lote.
    * @param b lote a consultar.
    * @return las filas del lote, en orden. */
+  @Override
   public List<ImportRow> rows(UUID c, UUID b) {
     return jdbc.query(
         "select r.row_number,r.payload::text as payload from llm.import_rows r join"
@@ -114,6 +104,7 @@ public class GoldenSetImportRepository {
    * @param r número de la fila a reemplazar.
    * @param p contenido corregido de la fila.
    * @return {@code true} si se reemplazó (el lote existe, es del curso */
+  @Override
   public boolean replaceRow(UUID c, UUID b, int r, JsonNode p) {
     return jdbc.update(
             "update llm.import_rows r set payload=cast(? as"
@@ -131,6 +122,7 @@ public class GoldenSetImportRepository {
    * @param c curso propietario del lote.
    * @param b lote a marcar.
    * @return {@code true} si se marcó (el lote existe, es del curso y estaba */
+  @Override
   public boolean beginValidation(UUID c, UUID b) {
     return jdbc.update(
             "update llm.import_batches set state='VALIDATING' where id=? and course_id=? and state"
@@ -145,6 +137,7 @@ public class GoldenSetImportRepository {
    * @param r número de la fila validada.
    * @param ok si la fila es válida.
    * @param e errores de validación en JSON, si {@code ok} es {@code false}. */
+  @Override
   public void rowResult(UUID b, int r, boolean ok, String e) {
     jdbc.update(
         "update llm.import_rows set state=?,errors=cast(? as jsonb) where batch_id=? and"
@@ -159,6 +152,7 @@ public class GoldenSetImportRepository {
    * marcándolo como fallido.
    * @param b lote a cerrar.
    * @param ok si todas las filas del lote son válidas. */
+  @Override
   public void finishValidation(UUID b, boolean ok) {
     jdbc.update(
         "update llm.import_batches set state=cast(? as llm.import_state) where id=? and"
@@ -172,6 +166,7 @@ public class GoldenSetImportRepository {
    * @param c curso propietario del lote.
    * @param b lote a reclamar.
    * @return la versión de golden set destino, si el lote estaba listo */
+  @Override
   public Optional<UUID> claimReady(UUID c, UUID b) {
     return jdbc
         .query(
@@ -190,6 +185,7 @@ public class GoldenSetImportRepository {
    * continuación de los casos existentes.
    * @param b lote cuyas filas se insertan como casos.
    * @param v versión de golden set destino. */
+  @Override
   public void insertCases(UUID b, UUID v) {
     jdbc.update(
         "insert into llm.golden_set_cases"
@@ -207,6 +203,7 @@ public class GoldenSetImportRepository {
 
   /** Marca un lote de importación como confirmado.
    * @param b lote a confirmar. */
+  @Override
   public void complete(UUID b) {
     jdbc.update(
         "update llm.import_batches set state='COMMITTED',committed_at=now() where id=? and"

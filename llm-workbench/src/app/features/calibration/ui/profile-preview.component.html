@@ -1,0 +1,88 @@
+<section class="wb-profile-preview">
+  <header class="wb-profile-preview__header">
+    <h3 class="wb-profile-preview__title">Perfil efectivo</h3>
+    <p class="wb-profile-preview__hint">
+      Esta es la configuración con la que se va a calibrar. Revisala antes de iniciar.
+    </p>
+  </header>
+
+  @if (hasProfile()) {
+    <div class="wb-profile-preview__grid">
+      <generic-card class="wb-profile-preview__card">
+        <h4 class="wb-profile-preview__card-title">
+          Rúbrica base
+          @if (rubricStatus(); as status) {
+            <generic-badge class="wb-profile-preview__status" [tone]="status === 'Reemplazada' ? 'gold' : 'success'">{{ status }}</generic-badge>
+          }
+        </h4>
+        <p class="wb-profile-preview__value">
+          {{ rubric()?.name }} <small>v{{ rubric()?.version }}</small>
+        </p>
+        @if (dimensions().length > 0) {
+          <ul class="wb-profile-preview__dimensions">
+            @for (dimension of dimensions(); track dimension) {
+              <li>{{ dimension }}</li>
+            }
+          </ul>
+        }
+      </generic-card>
+
+      <generic-card class="wb-profile-preview__card">
+        <h4 class="wb-profile-preview__card-title">
+          Golden Set
+          @if (goldenSetStatus(); as status) {
+            <generic-badge class="wb-profile-preview__status" [tone]="status === 'Reemplazado' ? 'gold' : 'success'">{{ status }}</generic-badge>
+          }
+        </h4>
+        <p class="wb-profile-preview__value">
+          {{ goldenSet()?.name }} <small>v{{ goldenSet()?.version }}</small>
+        </p>
+        <p class="wb-profile-preview__count">{{ caseCount() }} casos seleccionados</p>
+      </generic-card>
+
+      <generic-card class="wb-profile-preview__card">
+        <h4 class="wb-profile-preview__card-title">Skills ({{ skillCount() }})</h4>
+        @for (skill of orderedSkills(); track skill.id; let index = $index) {
+          <p class="wb-profile-preview__skill">
+            {{ index + 1 }}. {{ skill.name }} <small>v{{ skill.version }}</small>
+          </p>
+        } @empty {
+          <p class="wb-profile-preview__empty">Sin skills adjuntas</p>
+        }
+      </generic-card>
+    </div>
+
+    @if (hasScores()) {
+      <section class="wb-profile-preview__scores-block" aria-label="Puntajes del docente por caso">
+        <h4 class="wb-profile-preview__card-title">Puntajes del docente por caso</h4>
+        <div class="tpi-table-wrap wb-profile-preview__table-wrap">
+          <table class="wb-profile-preview__table">
+            <thead>
+              <tr>
+                <th scope="col">Caso</th>
+                @for (column of scoreColumns(); track column.key) {
+                  <th scope="col">{{ column.label }}</th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              @for (testCase of selectedCases(); track testCase.id) {
+                <tr>
+                  <th scope="row">{{ testCase.label }}</th>
+                  @for (column of scoreColumns(); track column.key) {
+                    <td>{{ scoreOf(testCase, column.key) }}</td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @for (note of notes(); track note) {
+          <p class="wb-profile-preview__note" role="note">{{ note }}</p>
+        }
+      </section>
+    }
+  } @else {
+      <generic-empty-state title="Perfil incompleto" description="Elegí una rúbrica y un Golden Set publicados para ver el perfil efectivo." />
+  }
+</section>

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.api.agent;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationServiceTestFactory;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.hasSize;
@@ -133,7 +134,7 @@ class AgentMentionControllerIT {
         new RagQueryService(ragDocumentRepository, embeddingService, vectorStore);
 
     ModelInvocationService modelService =
-        new ModelInvocationService(configRepository, deploymentRepository, modelAdapter);
+        ModelInvocationServiceTestFactory.create(configRepository, deploymentRepository, modelAdapter);
 
     MentionSenderValidator senderValidator = new MentionSenderValidator();
     MentionLoopCircuitBreaker circuitBreaker = new MentionLoopCircuitBreaker();

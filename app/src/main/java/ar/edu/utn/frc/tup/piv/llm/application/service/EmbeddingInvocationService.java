@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingPort;
@@ -26,9 +26,9 @@ public class EmbeddingInvocationService {
 
   /** Configuración de la función embedding (deployment asignado, habilitada o
    * no). */
-  private final FunctionModelConfigRepository configs;
+  private final FunctionModelAssignmentPort configs;
   /** Repositorio de deployments, de donde se toma proveedor y modelo. */
-  private final ModelDeploymentRepository deployments;
+  private final ModelDeploymentPort deployments;
   /** Adaptador que efectivamente vectoriza el texto. */
   private final EmbeddingPort adapter;
   /** Decorador de presupuesto/breaker/timeout/reintentos/uso del AI Gateway. */
@@ -40,8 +40,8 @@ public class EmbeddingInvocationService {
    * @param executorParam decorador del AI Gateway */
   @org.springframework.beans.factory.annotation.Autowired
   public EmbeddingInvocationService(
-      FunctionModelConfigRepository configsParam,
-      ModelDeploymentRepository deploymentsParam,
+      FunctionModelAssignmentPort configsParam,
+      ModelDeploymentPort deploymentsParam,
       EmbeddingPort adapterParam,
       GatewayExecutor executorParam) {
     this.configs = configsParam;
@@ -55,8 +55,8 @@ public class EmbeddingInvocationService {
    * @param deploymentsParam repositorio de deployments de modelo
    * @param adapterParam adaptador de vectorización */
   public EmbeddingInvocationService(
-      FunctionModelConfigRepository configsParam,
-      ModelDeploymentRepository deploymentsParam,
+      FunctionModelAssignmentPort configsParam,
+      ModelDeploymentPort deploymentsParam,
       EmbeddingPort adapterParam) {
     this(configsParam, deploymentsParam, adapterParam, GatewayExecutor.disabled());
   }
@@ -112,7 +112,7 @@ public class EmbeddingInvocationService {
   private ModelDeploymentSummary requireEnabled() {
     var config =
         configs
-            .find(ModelFunction.EMBEDDING)
+            .findConfiguration(ModelFunction.EMBEDDING)
             .orElseThrow(
                 () -> new IllegalStateException("La función embedding no tiene modelo asignado"));
     if (!config.enabled()) {

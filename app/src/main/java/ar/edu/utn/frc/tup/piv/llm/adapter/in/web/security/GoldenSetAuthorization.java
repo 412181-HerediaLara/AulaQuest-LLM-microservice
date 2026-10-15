@@ -67,6 +67,12 @@ public class GoldenSetAuthorization {
     this(trustedServiceParam, requiredScopeParam, "llm:evaluator:template:manage");
   }
 
+  /** Sin servicio de confianza: solo sirve para las guardas humanas, que leen el
+   * contexto de seguridad y no usan scopes de servicio. */
+  public GoldenSetAuthorization() {
+    this("", "", "", "", "");
+  }
+
   /** Exige ADMIN (o servicio delegante) y el scope institucional.
    * @return la identidad delegada resuelta.
    * @throws org.springframework.web.server.ResponseStatusException 403/401
@@ -100,5 +106,52 @@ public class GoldenSetAuthorization {
    *     según falte el scope o la identidad delegada sea inválida */
   public CallerIdentity requireTemplateManager() {
     return GatewayIdentitySupport.requireServiceAndScope(trustedService, templateRequiredScope);
+  }
+
+  /** Flujo humano docente: rol docente o ADMIN (membresía en CourseAuthorization).
+   * @return actor humano resuelto. */
+  public CallerIdentity requireHumanTeacher() {
+    return HumanPrincipalSupport.requireUserWithRole(
+        "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE", "ADMIN");
+  }
+
+  /** Resuelve un docente humano o servicio confiable con usuario delegado.
+   * @return actor docente humano o delegado */
+  public CallerIdentity requireHumanTeacherOrService() {
+    return isHumanCaller() ? requireHumanTeacher() : require();
+  }
+
+  /** Administrador humano o servicio con scope de plantillas y usuario delegado.
+   * @return actor administrador validado.
+   */
+  public CallerIdentity requireHumanAdminOrTemplateManager() {
+    return isHumanCaller() ? requireHumanAdmin() : requireTemplateManager();
+  }
+
+  /** Resuelve un administrador humano o servicio habilitado para calibración.
+   * @return actor administrador humano o delegado */
+  public CallerIdentity requireHumanAdminOrInstitutionalManager() {
+    return isHumanCaller() ? requireHumanAdmin() : requireInstitutionalManager();
+  }
+
+  /** Flujo humano admin: usuario con rol ADMIN.
+   * @return actor humano resuelto. */
+  public CallerIdentity requireHumanAdmin() {
+    return HumanPrincipalSupport.requireUserWithRole("ADMIN");
+  }
+
+  /** Indica si quien llama es un usuario humano (principal {@code user}), sin
+   * lanzar excepciones: permite que un endpoint atienda al docente humano con
+   * su regla y conserve la de servicio para el resto.
+   * @return {@code true} si el contexto tiene un usuario del Gateway cuyo id
+   *     coincide con el nombre del principal. */
+  public boolean isHumanCaller() {
+    var auth = org.springframework.security.core.context.SecurityContextHolder
+        .getContext().getAuthentication();
+    if (auth == null) {
+      return false;
+    }
+    String userId = GatewayIdentitySupport.detailsOf(auth).authenticatedUser();
+    return userId != null && !userId.isBlank() && userId.equals(auth.getName());
   }
 }

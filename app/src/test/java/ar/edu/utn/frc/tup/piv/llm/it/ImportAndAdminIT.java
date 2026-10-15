@@ -14,7 +14,7 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
 
   private String draft(UUID c) throws Exception {
     return body(mvc.perform(
-                asTeacher(post("/api/llm/courses/" + c + "/golden-sets"), c)
+                asHumanTeacher(post("/api/llm/courses/" + c + "/golden-sets"), c)
                     .content("{\"name\":\"Import\"}"))
             .andExpect(status().isCreated()))
         .path("id")
@@ -29,7 +29,7 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
             + rows
             + "]}";
     return body(mvc.perform(
-                asTeacher(post("/api/llm/courses/" + c + "/golden-set-imports"), c)
+                asHumanTeacher(post("/api/llm/courses/" + c + "/golden-set-imports"), c)
                     .header("Idempotency-Key", UUID.randomUUID().toString())
                     .content(req))
             .andExpect(status().isCreated()))
@@ -45,17 +45,17 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
     String base = "/api/llm/courses/" + c + "/golden-set-imports/" + bid;
 
     var validated =
-        body(mvc.perform(asTeacher(post(base + "/validate"), c)).andExpect(status().isOk()));
+        body(mvc.perform(asHumanTeacher(post(base + "/validate"), c)).andExpect(status().isOk()));
     assertThat(validated.path("state").asText()).isEqualTo("READY");
-    mvc.perform(asTeacher(post(base + "/commit"), c)).andExpect(status().isCreated());
+    mvc.perform(asHumanTeacher(post(base + "/commit"), c)).andExpect(status().isCreated());
 
     var detail =
         body(
-            mvc.perform(asTeacher(get("/api/llm/courses/" + c + "/golden-sets/" + gid), c))
+            mvc.perform(asHumanTeacher(get("/api/llm/courses/" + c + "/golden-sets/" + gid), c))
                 .andExpect(status().isOk()));
     assertThat(detail.path("cases")).hasSize(2);
     // Un lote ya confirmado no se puede volver a confirmar.
-    mvc.perform(asTeacher(post(base + "/commit"), c)).andExpect(status().isConflict());
+    mvc.perform(asHumanTeacher(post(base + "/commit"), c)).andExpect(status().isConflict());
   }
 
   @Test
@@ -64,18 +64,18 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
     String bid = batch(c, draft(c), "{\"author\":\"sin puntajes\"}");
     String base = "/api/llm/courses/" + c + "/golden-set-imports/" + bid;
     assertThat(
-            body(mvc.perform(asTeacher(post(base + "/validate"), c)).andExpect(status().isOk()))
+            body(mvc.perform(asHumanTeacher(post(base + "/validate"), c)).andExpect(status().isOk()))
                 .path("state")
                 .asText())
         .isEqualTo("FAILED");
-    mvc.perform(asTeacher(post(base + "/commit"), c)).andExpect(status().isConflict());
+    mvc.perform(asHumanTeacher(post(base + "/commit"), c)).andExpect(status().isConflict());
   }
 
   @Test
   void unsupportedFormatIsRejected() throws Exception {
     UUID c = UUID.randomUUID();
     mvc.perform(
-            asTeacher(post("/api/llm/courses/" + c + "/golden-set-imports"), c)
+            asHumanTeacher(post("/api/llm/courses/" + c + "/golden-set-imports"), c)
                 .header("Idempotency-Key", UUID.randomUUID().toString())
                 .content(
                     "{\"golden_set_version_id\":\"" + draft(c) + "\",\"format\":\"XML\",\"rows\":[]}"))
@@ -146,19 +146,19 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.institutional_calibration_profiles");
     // Las rutas institucionales exigen rol ADMIN + scope llm.institutional-calibration.manage:
     // la identidad correcta es asAdmin (con asTeacher nunca se llega a la regla de negocio).
-    mvc.perform(asAdmin(get("/api/llm/admin/institutional-calibration/profile")))
+    mvc.perform(asHumanAdmin(get("/api/llm/admin/institutional-calibration/profile")))
         .andExpect(status().isConflict());
     mvc.perform(
-            asAdmin(post("/api/llm/admin/institutional-calibration/profile"))
+            asHumanAdmin(post("/api/llm/admin/institutional-calibration/profile"))
                 .content(
                     "{\"golden_set_version_id\":\""
                         + draft(c)
                         + "\",\"rubric_version_id\":\"10000000-0000-0000-0000-000000000002\"}"))
         .andExpect(status().isConflict());
-    mvc.perform(asAdmin(get("/api/llm/admin/institutional-calibration/runs")))
+    mvc.perform(asHumanAdmin(get("/api/llm/admin/institutional-calibration/runs")))
         .andExpect(status().isOk());
     mvc.perform(
-            asAdmin(post("/api/llm/admin/institutional-calibration/runs"))
+            asHumanAdmin(post("/api/llm/admin/institutional-calibration/runs"))
                 .header("Idempotency-Key", UUID.randomUUID().toString()))
         .andExpect(status().isConflict());
   }
@@ -169,11 +169,11 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
     var proposal =
         body(
             mvc.perform(
-                    asTeacher(post("/api/llm/courses/" + c + "/synthetic-golden-set-cases"), c)
+                    asHumanTeacher(post("/api/llm/courses/" + c + "/synthetic-golden-set-cases"), c)
                         .content("{\"count\":2}"))
                 .andExpect(status().isAccepted()));
     assertThat(proposal.path("items")).isNotEmpty();
-    mvc.perform(asTeacher(post("/api/llm/courses/" + c + "/synthetic-golden-set-cases"), c))
+    mvc.perform(asHumanTeacher(post("/api/llm/courses/" + c + "/synthetic-golden-set-cases"), c))
         .andExpect(status().isAccepted());
 
     mvc.perform(asTeacher(get("/api/llm/courses/" + c + "/eligible-interactions"), c))
@@ -203,7 +203,7 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
                         + "/anonymize-preview"),
                 c))
         .andExpect(status().isNotFound());
-    mvc.perform(asTeacher(get("/api/llm/courses/" + c + "/golden-set-update-proposals"), c))
+    mvc.perform(asHumanTeacher(get("/api/llm/courses/" + c + "/golden-set-update-proposals"), c))
         .andExpect(status().isOk());
   }
 }
