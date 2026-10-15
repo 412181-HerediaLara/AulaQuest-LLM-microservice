@@ -5,10 +5,10 @@
 > **Rama de trabajo:** `fix/ep09-ampliar-contrato-rag` (base `origin/develop`).
 > **Contrato ejecutable:** [`llm-service-courses-service-material-ingestion.asyncapi.yaml`](../../contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml).
 > **Insumo de diseño:** [04 — Spike: automatización de RAG](04-spike-automatizacion-rag-deterministico.md) §12.6 y §12.7.
-> **Estado:** en implementación en una sola rama (opción A de §11). La migración `V138` y la dependencia WEBP fueron aprobadas por el dueño del cambio (`AGENTS.md` §3).
+> **Estado:** en implementación en una sola rama (opción A de §11). La migración `V141` y la dependencia WEBP fueron aprobadas por el dueño del cambio (`AGENTS.md` §3).
 >
 > **Correcciones posteriores a la propuesta (2026-10-15):**
-> 1. **Sí hace falta una migración** (contradice D7 y §7 originales). `rag_ingestion_jobs.media_type` es `VARCHAR(64)` (`V89`), pero los MIME de Office son más largos: `.docx` 71, `.pptx` 73 y `.xlsx` 65 caracteres. En el server un `.docx` real falló en el insert. `V138__rag_ingestion_jobs_media_type_length.sql` lo lleva a `VARCHAR(255)`.
+> 1. **Sí hace falta una migración** (contradice D7 y §7 originales). `rag_ingestion_jobs.media_type` es `VARCHAR(64)` (`V89`), pero los MIME de Office son más largos: `.docx` 71, `.pptx` 73 y `.xlsx` 65 caracteres. En el server un `.docx` real falló en el insert. `V141__rag_ingestion_jobs_media_type_length.sql` lo lleva a `VARCHAR(255)`.
 > 2. **Un error de base no pierde el evento:** el consumidor de `courses.events` tiene su propio manejador de errores Kafka (`CourseMaterialKafkaConfiguration`). Un dato rechazado va a `event_dead_letter`; una base caída se reintenta.
 > 3. **Descarga al recibir (nuevo):** la URL prefirmada vence a los 30 min y el worker procesa de a un material. Con CPU limitada, una cola de varios archivos grandes vencía antes de llegar a descargarlos. El archivo se baja al recibir el evento y se guarda en un staging temporal hasta indexarlo.
 > 4. **ONNX limitado por hilos (nuevo):** en lugar de limitar todo el contenedor con `cpus: 1`, `LLM_ONNX_LOCAL_THREADS` acota solo el cómputo de embeddings.
@@ -94,7 +94,7 @@ Referencias de código (ubicaciones actuales):
 | D4 | **CSV/TXT sin firma**: la integridad la da `content_hash` (SHA-256); no se valida por magic bytes. |
 | D5 | **Imagen sin texto no se procesa**: OCR vacío → `FAILED` (gate de calidad), sin versión activa. |
 | D6 | `visibility` **no va al contrato**: es interno de Tema 07, sin filtro de tutor por ahora y con origen sin definir. Se difiere a una tarea interna. |
-| D7 | ~~El cambio de `media_type` no requiere migración~~ **Corregido:** `media_type` existe desde `V89` pero como `VARCHAR(64)`, y los MIME de Office no entran; `V138` lo agranda a `VARCHAR(255)`. `source_type`/`url`/`transcript_url` existen desde `V59` sin cambios. |
+| D7 | ~~El cambio de `media_type` no requiere migración~~ **Corregido:** `media_type` existe desde `V89` pero como `VARCHAR(64)`, y los MIME de Office no entran; `V141` lo agranda a `VARCHAR(255)`. `source_type`/`url`/`transcript_url` existen desde `V59` sin cambios. |
 | D8 | Dependencia WEBP autorizada: `com.twelvemonkeys.imageio:imageio-webp`. |
 | D9 | El OCR requiere Tesseract en la imagen y `LLM_RAG_OCR_ENABLED=true` (default `false`). |
 
@@ -204,11 +204,11 @@ public final class SupportedMediaTypes {
 
 ## 7. Persistencia y migración
 
-- **`media_type` multiformato: con migración.** La columna existe (`V89`) pero mide `VARCHAR(64)`; `V138` la lleva a `VARCHAR(255)` (tope RFC 6838). Agrandar un `VARCHAR` no reescribe la tabla.
+- **`media_type` multiformato: con migración.** La columna existe (`V89`) pero mide `VARCHAR(64)`; `V141` la lleva a `VARCHAR(255)` (tope RFC 6838). Agrandar un `VARCHAR` no reescribe la tabla.
 - **`source_type`/`url`/`transcript_url`: sin migración.** Existen desde `V59`.
 - **`visibility`: fuera de este cambio** (tarea interna aparte). Si se implementa, reservará `V100`
   (columna en `rag_documents`, `default STUDENT`), pero **no** en esta rama.
-- **Regla AGENTS.md §3:** cualquier DDL requiere instrucción explícita; la de `V138` la dio el dueño del cambio el 2026-10-15.
+- **Regla AGENTS.md §3:** cualquier DDL requiere instrucción explícita; la de `V141` la dio el dueño del cambio el 2026-10-15.
 
 ## 8. Dependencias nuevas (WEBP)
 
@@ -258,7 +258,7 @@ En `app/pom.xml` (solo el módulo `app`):
 | T13 | IT: E2E PPTX y PNG por evento (Testcontainers) | Tests | T08, T11 |
 | T14 | Docs: operación, estado (ep-09), spike, adenda | Docs | todo |
 | T15 | *(Opcional, propuesto)* Listener: parseo y cableado de `source_type` LINK/VIDEO | Código + tests | T07 |
-| T16 | Migración `V138`: `media_type` a `VARCHAR(255)` | SQL + IT | — |
+| T16 | Migración `V141`: `media_type` a `VARCHAR(255)` | SQL + IT | — |
 | T17 | Dead-letter de errores de base en `courses.events` | Código + tests | — |
 | T18 | Descarga al recibir + staging temporal | Código + tests | T07 |
 | T19 | `LLM_ONNX_LOCAL_THREADS` y configuración del server (`compose.server.yaml`) | Código + config | — |
@@ -314,7 +314,7 @@ OCR de imágenes demoran la parte de documentos/texto (separar reduce riesgo de 
 - **`RagMultiFormatIngestionIT`**: `COURSE_MATERIAL_PUBLISHED` con `.pptx` real → `MATERIAL_INDEXED`.
 - **`RagImageOcrIngestionIT`**: `.png` con texto → OCR → `MATERIAL_INDEXED`.
 - **`RagImageWithoutTextIT`**: `.png` sin texto → `MATERIAL_INDEXING_FAILED` (`QUALITY_CHECK_FAILED`).
-- **`RagIngestionJobRepositoryIT`**: un job con el MIME de `.pptx` (73 caracteres) se persiste y se lee igual (`V138`).
+- **`RagIngestionJobRepositoryIT`**: un job con el MIME de `.pptx` (73 caracteres) se persiste y se lee igual (`V141`).
 
 ### 12.3 E2E / smoke (servicios reales)
 
@@ -366,7 +366,7 @@ rg -n "maven-checkstyle-plugin|maven-pmd-plugin" pom.xml
 4. **Texto sin firma**: mitigado por `content_hash` + detección de Tika; conviene un test que verifique que un binario arbitrario no se trate como CSV/TXT.
 5. **Nombres de campos LINK/VIDEO**: a confirmar con Tema 02.
 6. **`visibility`**: al ser interno, no debe filtrarse al contrato; riesgo de reabrir la discusión en la issue.
-7. **Numeración Flyway**: `V138` (develop llega a `V137`); `visibility`, si se hace, toma el siguiente libre.
+7. **Numeración Flyway**: `V141` (develop llega a `V140`); `visibility`, si se hace, toma el siguiente libre.
 
 ## 16. Anexos
 

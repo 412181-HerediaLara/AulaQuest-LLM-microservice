@@ -28,7 +28,7 @@ hacia atrás: un evento PDF de v1.2.0 sigue siendo válido.
 
 - `SupportedMediaTypes` (dominio) es la única allowlist; `MaterialIngestionContractConformanceTest`
   compara el enum del YAML contra ella.
-- `V138` agranda `media_type` a `VARCHAR(255)`.
+- `V141` agranda `media_type` a `VARCHAR(255)`.
 - `CourseMaterialKafkaConfiguration`: un error de base manda el evento a `event_dead_letter`.
 - Office, CSV y TXT se extraen con Tika; las imágenes, por OCR (`OcrPort.recognizeImage`, lector WEBP
   de TwelveMonkeys). Una imagen sin texto termina en `QUALITY_CHECK_FAILED`.

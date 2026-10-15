@@ -256,7 +256,7 @@ class CourseMaterialListenerTest {
   void aDocxMaterialIsEnqueuedWithItsFullMediaType() {
     UUID cohort = UUID.randomUUID();
     // Caso real del server (2026-10-15): Cursos publicó un .docx. Desde el contrato
-    // v1.3.0 se encola, con el MIME de 71 caracteres que V138 ya admite.
+    // v1.3.0 se encola, con el MIME de 71 caracteres que V141 ya admite.
     String docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
     String body =
         envelope(
