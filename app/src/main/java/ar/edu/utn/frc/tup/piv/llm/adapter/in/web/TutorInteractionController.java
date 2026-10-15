@@ -23,6 +23,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class TutorInteractionController {
   /** Valores válidos de {@code riskLevel} en la petición. */
   private static final Set<String> RISK_LEVELS = Set.of("high", "medium", "low");
+  /** Límite de longitud segura para procesar la cabecera Accept-Language. */
+  private static final int MAX_ACCEPT_LANGUAGE_LENGTH = 256;
 
   /** Resuelve la respuesta del tutor a una interacción del alumno. */
   private final TutorInteractionService service;
@@ -63,14 +65,23 @@ public class TutorInteractionController {
   }
 
   /** Normaliza el idioma preferido de la cabecera HTTP Accept-Language.
+   * Descarta ponderaciones posteriores (q-values).
    * @param acceptLanguage cabecera HTTP estándar
    * @return código de idioma normalizado ("es" o "en") */
   static String normalizeLanguage(String acceptLanguage) {
     if (acceptLanguage == null || acceptLanguage.isBlank()) {
       return "es";
     }
-    String first = acceptLanguage.split("[,;]")[0].trim().toLowerCase(Locale.ROOT);
-    if (first.startsWith("en")) {
+    String safeHeader =
+        acceptLanguage.length() > MAX_ACCEPT_LANGUAGE_LENGTH
+            ? acceptLanguage.substring(0, MAX_ACCEPT_LANGUAGE_LENGTH)
+            : acceptLanguage;
+    String[] parts = safeHeader.split("[,;]");
+    if (parts.length == 0 || parts[0].isBlank()) {
+      return "es";
+    }
+    String first = parts[0].trim().toLowerCase(Locale.ROOT);
+    if ("en".equals(first) || first.startsWith("en-") || first.startsWith("en_")) {
       return "en";
     }
     return "es";

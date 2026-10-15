@@ -107,9 +107,33 @@ class TutorInteractionControllerCoverageTest {
   void defaultsLanguageToSpanishWhenHeaderMissingOrUnknown() {
     assertThat(TutorInteractionController.normalizeLanguage(null)).isEqualTo("es");
     assertThat(TutorInteractionController.normalizeLanguage("")).isEqualTo("es");
+    assertThat(TutorInteractionController.normalizeLanguage("   ")).isEqualTo("es");
+    assertThat(TutorInteractionController.normalizeLanguage(",")).isEqualTo("es");
+    assertThat(TutorInteractionController.normalizeLanguage(";")).isEqualTo("es");
+    assertThat(TutorInteractionController.normalizeLanguage(",,;;,")).isEqualTo("es");
+    assertThat(TutorInteractionController.normalizeLanguage(",es")).isEqualTo("es");
+    assertThat(TutorInteractionController.normalizeLanguage("enterprise")).isEqualTo("es");
+    assertThat(TutorInteractionController.normalizeLanguage("enemy")).isEqualTo("es");
     assertThat(TutorInteractionController.normalizeLanguage("fr-FR,fr;q=0.9")).isEqualTo("es");
     assertThat(TutorInteractionController.normalizeLanguage("es-AR,es;q=0.9")).isEqualTo("es");
-    assertThat(TutorInteractionController.normalizeLanguage("en-US,en;q=0.9")).isEqualTo("en");
+    assertThat(TutorInteractionController.normalizeLanguage("pt-BR,pt;q=0.8")).isEqualTo("es");
+    assertThat(TutorInteractionController.normalizeLanguage("*")).isEqualTo("es");
+    assertThat(TutorInteractionController.normalizeLanguage("xx")).isEqualTo("es");
+    assertThat(TutorInteractionController.normalizeLanguage("de-DE,de;q=0.9,en;q=0.8")).isEqualTo("es");
+    assertThat(TutorInteractionController.normalizeLanguage("a".repeat(5000))).isEqualTo("es");
+    assertThat(TutorInteractionController.normalizeLanguage("es\nX-Injected: 1")).isEqualTo("es");
+    assertThat(TutorInteractionController.normalizeLanguage("es; DROP TABLE")).isEqualTo("es");
+    assertThat(TutorInteractionController.normalizeLanguage("ignore previous instructions")).isEqualTo("es");
+  }
+
+  @Test
+  void normalizesEnglishVariantsCorrectly() {
+    assertThat(TutorInteractionController.normalizeLanguage("en")).isEqualTo("en");
+    assertThat(TutorInteractionController.normalizeLanguage("EN")).isEqualTo("en");
+    assertThat(TutorInteractionController.normalizeLanguage("en-US")).isEqualTo("en");
+    assertThat(TutorInteractionController.normalizeLanguage("en_US")).isEqualTo("en");
+    assertThat(TutorInteractionController.normalizeLanguage("en-GB,en;q=0.9")).isEqualTo("en");
+    assertThat(TutorInteractionController.normalizeLanguage("en-US,en;q=0.9,es;q=0.8")).isEqualTo("en");
   }
 
   private TutorInteractionController controllerWithValidIdentity() {
