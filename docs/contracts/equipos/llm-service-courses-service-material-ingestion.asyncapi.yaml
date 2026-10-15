@@ -292,6 +292,10 @@ components:
                 course_cohort_id: { type: string, format: uuid }
                 failure_reason:
                   type: string
+                  description: >
+                    UNSUPPORTED_MEDIA_TYPE también se emite para una imagen (PNG, JPEG o WEBP) cuando el
+                    entorno de llm-service no tiene OCR habilitado: el tipo está en el contrato, pero ese
+                    entorno no puede indexarlo. Se puede republicar cuando el OCR esté activo.
                   enum:
                     - OBJECT_NOT_FOUND
                     - OBJECT_ACCESS_DENIED

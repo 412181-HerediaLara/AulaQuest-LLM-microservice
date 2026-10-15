@@ -117,6 +117,8 @@ Para corregirlo:
 | `RETRIES_EXHAUSTED` | Fallo transitorio que agotó los reintentos | Reintentar; si persiste, coordinar con Tema 02 |
 | Trabajo `DEAD_LETTER` | Error permanente o reintentos agotados | Coordinar con Tema 02 para re-publicar el material |
 | `UNSUPPORTED_MEDIA_TYPE` | El `media_type` declarado no está entre los 12 del contrato v1.3.0 | Pedir a Cursos un formato admitido (ver §6) |
+| `UNSUPPORTED_MEDIA_TYPE` con una imagen | El entorno tiene el OCR apagado (`LLM_RAG_OCR_ENABLED=false`) | Encender el OCR y pedir a Cursos que republique |
+| `QUALITY_CHECK_FAILED` con regla `IMAGE_OCR_TIMEOUT` | El OCR de la imagen venció en 2 intentos | Revisar `LLM_RAG_MAX_PROCESSING_MS` o pedir una imagen más chica |
 | `INVALID_FILE` | Los bytes no tienen la firma del tipo declarado (p. ej. un `.docx` que en realidad es PDF) | Re-publicar con el `media_type` correcto |
 | Imagen en `FAILED` con `QUALITY_CHECK_FAILED` | El OCR no reconoció texto (imagen sin texto, OCR apagado o presupuesto vencido) | Verificar `LLM_RAG_OCR_ENABLED`; si la imagen no tiene texto, no se indexa por diseño |
 | Evento en `event_dead_letter` con `COURSE_EVENT_DATA_REJECTED` | La base rechazó un dato del evento (columna, restricción) | Revisar el evento guardado (URL redactada) y corregir el esquema o el emisor |
