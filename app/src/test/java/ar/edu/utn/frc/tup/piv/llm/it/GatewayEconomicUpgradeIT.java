@@ -51,7 +51,7 @@ class GatewayEconomicUpgradeIT {
       assertEquals(3, combined.migrate().migrationsExecuted);
       combined.validate();
 
-      assertEquals(history, jdbc.queryForList("select version,checksum from llm.flyway_schema_history where version in ('138','139') order by version"));
+      assertEquals(history, jdbc.queryForList("select version,checksum from llm.flyway_schema_history where version in ('138','139','140') order by version"));
       var row = jdbc.queryForMap("select credential_id,credential_scope::text,input_tokens,output_tokens,cost_usd"
           + " from llm.ai_call_log where id = ?", legacy);
       assertEquals(expected, row);
