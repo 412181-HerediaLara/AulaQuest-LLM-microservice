@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.ReservationState;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -77,6 +78,7 @@ public interface EconomicLedgerPort {
     public AccountOpening {
       Objects.requireNonNull(account, "account");
       Objects.requireNonNull(cutoff, "cutoff");
+      cutoff = cutoff.truncatedTo(ChronoUnit.MICROS);
       Objects.requireNonNull(historicalDebitUsd, "historicalDebitUsd");
       if (historicalDebitUsd.signum() < 0 || historicalDebitUsd.scale() > AMOUNT_SCALE
           || evidenceReference == null || evidenceReference.isBlank() || evidenceReference.length() > REFERENCE_LENGTH) {

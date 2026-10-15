@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -50,6 +51,7 @@ public interface PhysicalAttemptPort {
       Objects.requireNonNull(operation, "operation");
       Objects.requireNonNull(attempt, "attempt");
       Objects.requireNonNull(deadline, "deadline");
+      deadline = deadline.truncatedTo(ChronoUnit.MICROS);
     }
   }
 }

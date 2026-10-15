@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.domain.ai.economy;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 
 /** Precio aplicado inmutable, sin consultar precios nuevos al cerrar un intento.
@@ -26,6 +27,7 @@ public record PriceSnapshot(BigDecimal inputPerThousandUsd, BigDecimal outputPer
     Objects.requireNonNull(inputPerThousandUsd, "inputPerThousandUsd");
     Objects.requireNonNull(outputPerThousandUsd, "outputPerThousandUsd");
     Objects.requireNonNull(effectiveFrom, "effectiveFrom");
+    effectiveFrom = effectiveFrom.truncatedTo(ChronoUnit.MICROS);
     LogicalOperation.text(source, SOURCE_LENGTH);
     if (inputPerThousandUsd.signum() < 0 || outputPerThousandUsd.signum() < 0
         || inputPerThousandUsd.scale() > PRICE_SCALE || outputPerThousandUsd.scale() > PRICE_SCALE
