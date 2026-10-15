@@ -193,8 +193,10 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
       String text = response.path("candidates").path(0).path("content").path("parts")
           .findValuesAsText("text").stream().collect(java.util.stream.Collectors.joining());
       JsonNode usage = response.path("usageMetadata");
-      return new ProviderReply(text, usage.path("promptTokenCount").asInt(0),
-          usage.path("candidatesTokenCount").asInt(0), normalized(response.path("modelVersion").asText(null)));
+      Integer input = reportedToken(usage, "promptTokenCount");
+      Integer output = reportedToken(usage, "candidatesTokenCount");
+      return new ProviderReply(text, input == null ? 0 : input, output == null ? 0 : output,
+          normalized(response.path("modelVersion").asText(null)), new ProviderReply.ReportedUsage(input, output));
     } catch (Exception exception) {
       throw translateFailure(exception);
     }
@@ -210,6 +212,11 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
     }
     return ProviderFailureNormalizer.normalize(
         "Gemini no pudo responder", exception, GeminiProviderAdapter::sdkSignal);
+  }
+
+  private static Integer reportedToken(JsonNode usage, String field) {
+    JsonNode value = usage.path(field);
+    return value.isIntegralNumber() && value.canConvertToInt() ? value.intValue() : null;
   }
 
   private static String normalized(String value) {

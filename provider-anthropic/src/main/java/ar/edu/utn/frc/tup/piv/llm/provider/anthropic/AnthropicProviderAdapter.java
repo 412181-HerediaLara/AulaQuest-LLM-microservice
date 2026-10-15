@@ -136,12 +136,19 @@ final class AnthropicProviderAdapter implements AiProviderAdapter {
       JsonNode usage = response.path("usage");
       // Messages API returns the resolved model id.
       // It has no separate fingerprint field.
-      return new ProviderReply(text, usage.path("input_tokens").asInt(0),
-          usage.path("output_tokens").asInt(0), normalized(response.path("model").asText(null)));
+      Integer input = reportedToken(usage, "input_tokens");
+      Integer output = reportedToken(usage, "output_tokens");
+      return new ProviderReply(text, input == null ? 0 : input, output == null ? 0 : output,
+          normalized(response.path("model").asText(null)), new ProviderReply.ReportedUsage(input, output));
     } catch (Exception exception) {
       throw ProviderFailureNormalizer.normalize(
           "Anthropic no pudo responder", exception, AnthropicProviderAdapter::sdkSignal);
     }
+  }
+
+  private static Integer reportedToken(JsonNode usage, String field) {
+    JsonNode value = usage.path(field);
+    return value.isIntegralNumber() && value.canConvertToInt() ? value.intValue() : null;
   }
 
   private static String normalized(String value) {

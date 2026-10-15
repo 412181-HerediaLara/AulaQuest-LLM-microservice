@@ -23,8 +23,15 @@ final class OpenAiCompatibleResponseParser {
     String text = response.path("choices").path(0).path("message").path("content").asText("");
     JsonNode usage = response.path("usage");
     String fingerprint = normalized(response.path("system_fingerprint").asText(null));
-    return new ProviderReply(text, usage.path("prompt_tokens").asInt(0),
-        usage.path("completion_tokens").asInt(0), fingerprint);
+    Integer input = reportedToken(usage, "prompt_tokens");
+    Integer output = reportedToken(usage, "completion_tokens");
+    return new ProviderReply(text, input == null ? 0 : input, output == null ? 0 : output,
+        fingerprint, new ProviderReply.ReportedUsage(input, output));
+  }
+
+  private static Integer reportedToken(JsonNode usage, String field) {
+    JsonNode value = usage.path(field);
+    return value.isIntegralNumber() && value.canConvertToInt() ? value.intValue() : null;
   }
 
   private static String normalized(String value) {
