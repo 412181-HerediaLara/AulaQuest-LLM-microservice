@@ -17,14 +17,11 @@ import java.util.List;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 
-/** {@link TextEmbedder} sobre ONNX Runtime vía langchain4j-embeddings. El
- * modelo se carga una sola vez, al construir el bean, para que un archivo
- * faltante haga fallar el arranque y no la primera pregunta de un alumno.
- *
- * <p>Con un tope de hilos, ONNX Runtime usa a lo sumo esa cantidad para cada
- * inferencia y los textos de un lote se procesan de a uno: así se limita solo
- * el cómputo de embeddings y no la CPU de todo el servicio. Sin tope (0), ONNX
- * Runtime usa todos los núcleos, como antes. */
+/** {@link TextEmbedder} sobre ONNX Runtime vía langchain4j-embeddings. El modelo
+ * se carga al construir el bean: un archivo faltante falla el arranque, no la
+ * primera pregunta. Con tope de hilos, cada inferencia usa a lo sumo esa cantidad
+ * y los textos de un lote van de a uno: se limitan solo los embeddings, no la CPU
+ * del servicio. Sin tope (0), ONNX Runtime usa todos los núcleos, como antes. */
 final class OnnxTextEmbedder implements TextEmbedder {
   /** Modelo ONNX cargado en memoria, compartido entre invocaciones. */
   private final AbstractInProcessEmbeddingModel model;
