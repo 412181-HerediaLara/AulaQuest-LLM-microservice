@@ -48,12 +48,12 @@ Todos los campos están **(a confirmar con Tema 02)**: nombres, tipos y obligato
 | `content_hash.algorithm` | `SHA-256` | Sí | Algoritmo del hash. |
 | `content_hash.value` | hex (64) | Sí | Verificamos el archivo descargado contra este valor; distinto → `HASH_MISMATCH` y no se indexa. También detecta re-publicaciones sin cambios. |
 | `size_bytes` | entero | Sí | Rechazo temprano si supera el tope (§7). |
-| `media_type` | string | Sí | Hoy solo `application/pdf` (validamos además la firma `%PDF-`). DOCX/PPTX: ver T02-7. |
+| `media_type` | string | Sí | **Cerrado en el contrato v1.3.0 (2026-10-15):** enum de 12 tipos (PDF, Office, CSV, TXT, PNG, JPG, WEBP); se valida la firma del tipo declarado. T02-7 resuelto. |
 | `file_name` | string | Sí | Se muestra en las citas ("Fuente: … Pág. …"). |
 | `courseTemplateId` | UUID | **B-7** | Clave si el material cuelga del template (recomendación de Tema 07). |
 | `course_cohort_id` | UUID | **B-7** | Clave si el material cuelga de la cohorte, o material específico de una cohorte. |
 | `unit` / `topic` | string | No (recomendado) | Habilita el retrieval por cobertura del generador (doc 12 §12: "el campo que más duele si falta"). |
-| `visibility` | `STUDENT` \| `TEACHER` | Sí | Las soluciones **no** se indexan junto con la teoría: material `TEACHER` nunca llega al tutor del alumno (doc 12 §12). |
+| `visibility` | `STUDENT` \| `TEACHER` | Sí (fuera del contrato v1.3.0: queda interno de Tema 07) | Las soluciones **no** se indexan junto con la teoría: material `TEACHER` nunca llega al tutor del alumno (doc 12 §12). |
 | `language` | ISO 639-1 | No | RF-NFR-08; default `es`. |
 | `ownership.uploadedBy` | UUID | Sí | Docente que publicó el material (auditoría). |
 | `ownership.ownerService` | string | Sí | `courses-service` (o el `producer` del evento). |
@@ -173,7 +173,7 @@ trabajos pendientes.
 | Regla | Valor | Hoy en el código |
 |---|---|---|
 | Tamaño máximo | **25 MB** (26.214.400 bytes) | `llm.rag.max-upload-bytes` + `spring.servlet.multipart.max-file-size: 25MB`. Se aplica sobre `size_bytes` declarado **y** sobre lo descargado. |
-| Tipo | `application/pdf` + firma `%PDF-` | `PdfUploadValidator` ya detecta un `.docx` renombrado. |
+| Tipo | Uno de los 12 del contrato v1.3.0 + firma del tipo declarado | `DocumentUploadValidator.validateDocumentSignature`; CSV/TXT sin firma (los protege el SHA-256). |
 | Integridad | SHA-256 del objeto descargado = `content_hash.value` | Nuevo. Si no coincide → `HASH_MISMATCH`, no se indexa. |
 | Calidad de ingesta | Umbrales de doc 12 §11 (caracteres por página, no imprimibles, páginas sin chunks) | Parcial. Un material que no los supera queda `FAILED` / `QUALITY_CHECK_FAILED`. |
 

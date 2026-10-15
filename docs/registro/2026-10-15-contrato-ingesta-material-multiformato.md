@@ -30,3 +30,11 @@ hacia atrás: un evento PDF de v1.2.0 sigue siendo válido.
   compara el enum del YAML contra ella.
 - `V138` agranda `media_type` a `VARCHAR(255)`.
 - `CourseMaterialKafkaConfiguration`: un error de base manda el evento a `event_dead_letter`.
+- Office, CSV y TXT se extraen con Tika; las imágenes, por OCR (`OcrPort.recognizeImage`, lector WEBP
+  de TwelveMonkeys). Una imagen sin texto termina en `QUALITY_CHECK_FAILED`.
+- El material se descarga al recibir el evento y queda en un staging temporal: la URL de Cursos
+  (30 min) ya no vence en una cola larga.
+- `LLM_ONNX_LOCAL_THREADS` limita solo los embeddings; `compose.server.yaml` deja de necesitar un
+  techo de CPU para todo el servicio.
+
+Operación y timeouts del server: [03 — operación y contrato de ingesta §6](../03-capacidades-de-ia/rag-e-ingesta/03-operacion-y-contrato-de-ingesta.md).

@@ -69,7 +69,9 @@ inexistente falla). Sin test de integración contra Postgres/pgvector real en es
   `LLM_RAG_MAX_UPLOAD_BYTES` (25 MB) a `llm.rag.presigned-download.max-bytes` /
   `LLM_RAG_PRESIGNED_MAX_BYTES` (20 MB por defecto). Un entorno que fijaba `LLM_RAG_MAX_UPLOAD_BYTES`
   **pierde ese valor**: ajustar la variable nueva si hace falta.
-- **`media_type` de `COURSE_MATERIAL_PUBLISHED`:** se valida `application/pdf` sin distinguir
-  mayúsculas; `size_bytes` ≤ 20 MB.
+- **`media_type` de `COURSE_MATERIAL_PUBLISHED`:** desde el contrato v1.3.0 (2026-10-15) se admiten
+  los 12 tipos de `SupportedMediaTypes` (PDF, Office, CSV, TXT, PNG, JPG, WEBP) sin distinguir
+  mayúsculas; `size_bytes` ≤ 20 MB. `V138` agranda `rag_ingestion_jobs.media_type` a `VARCHAR(255)`.
+  Ver [registro](../../../registro/2026-10-15-contrato-ingesta-material-multiformato.md).
 - **Migración `V98__event_outbox_unique_material_result.sql`:** deduplica `llm.event_outbox` y crea un
   índice único parcial. Este PR mergea primero; `#174` renumera su bloque.

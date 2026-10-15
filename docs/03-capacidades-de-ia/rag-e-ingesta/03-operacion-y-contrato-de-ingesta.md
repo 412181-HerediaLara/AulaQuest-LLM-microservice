@@ -116,6 +116,11 @@ Para corregirlo:
 | `DATABASE_ERROR` | Error de persistencia en pgvector o en la base | Reportar; puede requerir reindexado |
 | `RETRIES_EXHAUSTED` | Fallo transitorio que agotó los reintentos | Reintentar; si persiste, coordinar con Tema 02 |
 | Trabajo `DEAD_LETTER` | Error permanente o reintentos agotados | Coordinar con Tema 02 para re-publicar el material |
+| `UNSUPPORTED_MEDIA_TYPE` | El `media_type` declarado no está entre los 12 del contrato v1.3.0 | Pedir a Cursos un formato admitido (ver §6) |
+| `INVALID_FILE` | Los bytes no tienen la firma del tipo declarado (p. ej. un `.docx` que en realidad es PDF) | Re-publicar con el `media_type` correcto |
+| Imagen en `FAILED` con `QUALITY_CHECK_FAILED` | El OCR no reconoció texto (imagen sin texto, OCR apagado o presupuesto vencido) | Verificar `LLM_RAG_OCR_ENABLED`; si la imagen no tiene texto, no se indexa por diseño |
+| Evento en `event_dead_letter` con `COURSE_EVENT_DATA_REJECTED` | La base rechazó un dato del evento (columna, restricción) | Revisar el evento guardado (URL redactada) y corregir el esquema o el emisor |
+| `OBJECT_ACCESS_DENIED` con varios materiales en cola | La URL prefirmada venció antes de descargar | Verificar que el volumen de staging exista y se pueda escribir (ver §6) |
 
 ---
 
@@ -174,3 +179,33 @@ Todos requieren rol docente sobre la cohorte; un acceso a material de otra cohor
 - El OCR corre en un pool acotado de 2 hilos; Tesseract es una llamada nativa no interrumpible, así
   que una página que vence por timeout queda sin texto, el reporte de calidad se marca
   `passed=false` (regla `OCR_BUDGET_EXHAUSTED`) y se incrementa `llm.rag.ingestion.ocr.truncated`.
+
+---
+
+## 6. Formatos, descarga al recibir y timeouts del server (contrato v1.3.0)
+
+**Formatos.** `COURSE_MATERIAL_PUBLISHED` admite PDF, Word, Excel y PowerPoint (legacy y OOXML), CSV,
+TXT, PNG, JPG y WEBP, con un tope de 20 MB. La lista única vive en `SupportedMediaTypes` y el test de
+conformidad la compara con el contrato. Cada tipo se valida por la firma de sus bytes; CSV y TXT no
+tienen firma y los protege el SHA-256. Las imágenes van por OCR; si no tienen texto, no se indexan.
+`source_type` LINK y VIDEO están propuestos: hoy un evento con esos valores va a `event_dead_letter`.
+
+**Descarga al recibir.** La URL de Cursos vence a los 30 min y el worker procesa de a un material.
+Por eso, apenas se confirma el encolado, el archivo se descarga y queda una copia en
+`LLM_RAG_STAGING_DIR` (en el server, el volumen `llm-rag-staging`). El worker usa esa copia y
+recalcula su SHA-256. La borra al cerrar el trabajo; las copias huérfanas se borran a las 24 h. Si la
+descarga anticipada falla, el worker descarga como antes.
+
+**Errores de base.** Si la base rechaza un evento de `courses.events` (por ejemplo, un valor que no
+entra en una columna), va a `event_dead_letter` sin reintentos y con la URL redactada. Si la base
+está caída, se reintenta sin tope.
+
+**Timeouts y CPU del server** (`compose.server.yaml`, medidos el 2026-10-15):
+
+| Parámetro | Valor | Por qué |
+|---|---|---|
+| `LLM_ONNX_LOCAL_THREADS` | 2 | Limita solo los embeddings; el resto del servicio no tiene techo de CPU |
+| `LLM_RAG_EMBEDDINGTIMEOUTMS` | 90 000 | Un lote de 16 tarda ~19-30 s con ONNX limitado: margen ×3 |
+| `LLM_RAG_REINDEX_BATCH_SIZE` | 16 | Con 32, el reindexado entraba justo en el timeout |
+| `LLM_TUTOR_RETRIEVAL_TIMEOUT_MS` | 3 000 | Si la búsqueda tarda más (ingesta pesada), el tutor responde sin material |
+| `mem_limit` | 2 GiB | Servicio ~0,7 GiB + ONNX ~0,6 GiB (pico medido 1,2 GiB) |
