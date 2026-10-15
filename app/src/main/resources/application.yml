@@ -169,6 +169,9 @@ llm:
       model-id: ${LLM_ONNX_LOCAL_MODEL_ID:multilingual-e5-base}
       model-path: ${LLM_ONNX_LOCAL_MODEL_PATH:}
       tokenizer-path: ${LLM_ONNX_LOCAL_TOKENIZER_PATH:}
+      # Hilos máximos de ONNX Runtime por inferencia; 0 = todos los núcleos. Con un tope, los
+      # textos de un lote van de a uno: limita solo los embeddings, no la CPU del servicio.
+      threads: ${LLM_ONNX_LOCAL_THREADS:0}
   evaluation:
     # Evaluación de intentos cerrados (ATTEMPT_CLOSED → SCORE_*, ambos en llm.events).
     # Sin mapa cohorte→curso, la rúbrica sale de acá: por defecto la plantilla institucional sembrada (V14).

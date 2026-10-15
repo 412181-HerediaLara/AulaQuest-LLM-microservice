@@ -22,6 +22,7 @@ public final class OnnxLocalAutoConfiguration {
    * @param tokenizerPath ruta al {@code tokenizer.json}
    * @param queryPrefix prefijo de consulta (e5: {@code query:})
    * @param documentPrefix prefijo de documento (e5: {@code passage:})
+   * @param threads hilos máximos de ONNX Runtime por inferencia; 0, sin tope
    * @return el adapter con el modelo ya cargado */
   @Bean
   OnnxLocalProviderAdapter onnxLocalProviderAdapter(
@@ -29,10 +30,11 @@ public final class OnnxLocalAutoConfiguration {
       @Value("${llm.provider.onnx-local.model-path:}") String modelPath,
       @Value("${llm.provider.onnx-local.tokenizer-path:}") String tokenizerPath,
       @Value("${llm.provider.onnx-local.query-prefix:query:}") String queryPrefix,
-      @Value("${llm.provider.onnx-local.document-prefix:passage:}") String documentPrefix) {
+      @Value("${llm.provider.onnx-local.document-prefix:passage:}") String documentPrefix,
+      @Value("${llm.provider.onnx-local.threads:0}") int threads) {
     return new OnnxLocalProviderAdapter(
         new OnnxLocalSettings(modelId, queryPrefix, documentPrefix),
-        new OnnxTextEmbedder(path(modelPath), path(tokenizerPath)));
+        new OnnxTextEmbedder(path(modelPath), path(tokenizerPath), threads));
   }
 
   private static Path path(String raw) {
