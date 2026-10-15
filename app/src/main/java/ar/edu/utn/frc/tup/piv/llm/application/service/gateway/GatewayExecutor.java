@@ -8,13 +8,11 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalAccounting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.time.Duration;
 import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -326,14 +324,18 @@ public class GatewayExecutor {
     if (physicalAccounting == null) {
       return attemptObserved(spec, ctx, attempt, effectiveTimeout, operation, null);
     }
-    return physicalAccounting.execute(spec.function(), spec.attribution(),
-        effectiveTimeout == null ? spec.timeout() : effectiveTimeout,
-        session -> attemptObserved(spec, ctx, attempt, effectiveTimeout, operation, session));
+    try {
+      return physicalAccounting.execute(spec.function(), spec.attribution(),
+          effectiveTimeout == null ? spec.timeout() : effectiveTimeout,
+          session -> attemptObserved(spec, ctx, attempt, effectiveTimeout, operation, session));
+    } catch (EconomicFailure rejected) {
+      throw new NonTransient(rejected);
+    }
   }
 
   private <T> T attemptObserved(Spec<T> spec, CallContext ctx, int attempt, Duration effectiveTimeout,
       TutorOperation operation, GatewayPhysicalAccounting.Session session) {
-    T result = effectiveTimeout == null ? callOnce(spec) : TutorTimedCall.call(spec, effectiveTimeout);
+    T result = effectiveTimeout == null ? LegacyTimedCall.call(spec) : TutorTimedCall.call(spec, effectiveTimeout);
     var tokens = GatewayAttemptUsage.from(spec, result);
     int in = tokens.input();
     int out = tokens.output();
@@ -423,27 +425,6 @@ public class GatewayExecutor {
     usageLog.record(new GatewayUsageLog.CallOutcome(
         new GatewayUsageLog.CallIdentity(ModelFunction.TUTOR, provider, model),
         new GatewayUsageLog.CallMetrics(0, Outcome.TIMEOUT, 0, 0, 0)));
-  }
-
-  private <T> T callOnce(Spec<T> spec) {
-    ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
-    try {
-      return CompletableFuture.supplyAsync(AiCallScope.propagate(spec.call()), executor)
-          .get(spec.timeout().toMillis(), TimeUnit.MILLISECONDS);
-    } catch (java.util.concurrent.TimeoutException exception) {
-      throw new Timeout(exception);
-    } catch (InterruptedException exception) {
-      Thread.currentThread().interrupt();
-      throw new NonTransient(new IllegalStateException(spec.failureMessage() + " (interrumpida)", exception));
-    } catch (ExecutionException exception) {
-      Throwable cause = exception.getCause();
-      if (GatewayCallFailure.isNonTransient(cause)) {
-        throw new NonTransient((RuntimeException) cause, exception);
-      }
-      throw new Transient(exception);
-    } finally {
-      executor.shutdownNow();
-    }
   }
 
   final long elapsed(long startedNanos) {

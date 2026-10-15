@@ -286,6 +286,20 @@ class GatewayPhysicalAccountingIT {
     assertThrows(org.springframework.dao.DataAccessException.class,
         () -> jdbc.update("update llm.ai_call_log set credential_scope = 'COURSE' where request_id = ?", request.toString()));
     assertEquals("GLOBAL", row().get("credential_scope").toString());
+    var stored = row();
+    var operation = new PhysicalAttemptPort.Operation((UUID) stored.get("gateway_operation_id"),
+        ModelFunction.EVALUATOR, AiCallAttribution.NONE,
+        new ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation.Trace(
+            request.toString(), MDC.get(TraceContext.TRACEPARENT_MDC_KEY)));
+    var changed = new ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Attempt(
+        (UUID) stored.get("id"), 1,
+        new ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Target("openai", request.toString(), deployment,
+            new ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.CredentialAttribution(UUID.randomUUID(), "GLOBAL")),
+        null);
+    var error = assertThrows(EconomicFailure.class, () -> ledger.prepare(new PhysicalAttemptPort.Request(
+        operation, changed, ((java.sql.Timestamp) stored.get("dispatch_deadline")).toInstant())));
+    assertEquals(EconomicFailure.Reason.IDEMPOTENCY_CONFLICT, error.reason());
+    assertEquals(1, count());
   }
 
 
