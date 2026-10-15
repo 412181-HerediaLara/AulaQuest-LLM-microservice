@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportedMediaTypes;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import java.nio.charset.StandardCharsets;
@@ -204,11 +205,12 @@ public class RagMaterialIndexer {
     UUID documentId = UUID.randomUUID();
     List<DocumentChunk> chunks =
         new ArrayList<>(chunker.createChunks(courseCohortId, documentId, fileName, pages));
+    byte[] pdf = pdfBytes(job, bytes);
     List<ExtractedPage> classifiedPages =
-        appendVisualChunks(courseCohortId, documentId, fileName, bytes, pages, chunks);
+        appendVisualChunks(courseCohortId, documentId, fileName, pdf, pages, chunks);
     List<RagPage> classified = pageClassification.classify(classifiedPages);
     boolean ocrTruncated =
-        appendOcrChunks(courseCohortId, documentId, fileName, bytes, classified, chunks);
+        appendOcrChunks(courseCohortId, documentId, fileName, pdf, classified, chunks);
     String text =
         classifiedPages.stream().map(ExtractedPage::text).collect(Collectors.joining("\n\n"));
     String preview =
@@ -333,6 +335,17 @@ public class RagMaterialIndexer {
               RagVersionAuditPort.Actor.system(),
               "Primera versión del material: entra activa"));
     }
+  }
+
+  /** Diagramas, tablas y OCR de páginas leen un PDF con PDFBox: con un ofimático,
+   * un texto o una imagen (contrato v1.3.0) no aplican. Un job sin tipo declarado
+   * (anterior al contrato) se trata como antes.
+   * @param job trabajo en proceso
+   * @param bytes binario del material, o {@code null}
+   * @return los bytes si son de un PDF, o {@code null} */
+  private static byte[] pdfBytes(RagIngestionJob job, byte[] bytes) {
+    String mediaType = job.source().mediaType();
+    return mediaType == null || SupportedMediaTypes.isPdf(mediaType) ? bytes : null;
   }
 
   // Diagramas y tablas del PDF recién extraído (HU #3989); sin bytes, no hay.
