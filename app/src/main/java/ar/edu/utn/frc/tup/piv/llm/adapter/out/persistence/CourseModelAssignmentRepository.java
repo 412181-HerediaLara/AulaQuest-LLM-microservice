@@ -65,6 +65,21 @@ public class CourseModelAssignmentRepository implements CourseModelAssignmentPor
     }
   }
 
+  /** Activa la asignación pendiente de calibración del curso, solo si su modelo
+   * principal es el que se calibró (ADR-027, diseño §9.3).
+   * @param course curso
+   * @param function función en minúscula
+   * @param deployment modelo con el que corrió la calibración activada
+   * @return si había una asignación pendiente con ese modelo y quedó activa */
+  @Override
+  public boolean activatePending(UUID course, String function, UUID deployment) {
+    return jdbc.update(
+        "update llm.course_function_model_config set activation_state='ACTIVE',updated_at=now()"
+            + " where course_cohort_id=? and function=? and model_deployment_id=?"
+            + " and activation_state='PENDING_CALIBRATION'",
+        course, function, deployment) > 0;
+  }
+
   /** Vuelve a la configuración global (borra también los respaldos, en cascada).
    * @param course curso
    * @param function función en minúscula

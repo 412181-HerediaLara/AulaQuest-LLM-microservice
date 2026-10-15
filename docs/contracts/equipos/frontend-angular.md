@@ -202,9 +202,10 @@ Una clave de otro curso o una global responde 404 en estas rutas.
 - solo modelos globales habilitados o de claves del mismo curso;
 - Embeddings acepta solo modelos `kind: embedding`, y el resto solo `chat`.
 
-**Evaluador del curso:** queda `PENDING_CALIBRATION` hasta que se apruebe la calibración del curso,
-y mientras tanto sigue rigiendo el anterior. Mostrar "Pendiente de calibración del curso". El paso
-a `ACTIVE` todavía no está implementado.
+**Evaluador del curso:** queda `PENDING_CALIBRATION` hasta que se active una calibración del curso
+que lo haya calibrado, y mientras tanto sigue rigiendo el anterior. Mostrar "Pendiente de
+calibración del curso". Para pasar a `ACTIVE` el modelo necesita además la calibración base de la
+plataforma; las corridas de `/courses/{id}/calibrations` ya calibran el evaluador del curso.
 
 **Consumo:** la decisión es que todo lo que use el curso cuente contra su presupuesto de IA, con su
 clave o con la de la plataforma, y que las claves propias no descuenten los fondos globales. Eso es

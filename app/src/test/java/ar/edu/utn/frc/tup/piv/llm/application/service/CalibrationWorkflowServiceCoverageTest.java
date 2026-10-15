@@ -125,4 +125,35 @@ class CalibrationWorkflowServiceCoverageTest {
     when(store.markRunning(item.id())).thenReturn(false);
     assertThat(service.resumeNext()).isFalse();
   }
+
+  @Test
+  void activatingACourseCalibrationActivatesTheCourseEvaluator() {
+    var store = mock(CalibrationWorkflowService.CalibrationWorkflowStore.class);
+    var evaluators = mock(CourseEvaluatorCalibrationService.class);
+    var service = new CalibrationWorkflowService(store, evaluators);
+    UUID course = UUID.randomUUID();
+    UUID run = UUID.randomUUID();
+    CallerIdentity actor = new CallerIdentity("workbench", UUID.randomUUID(), null, null);
+    when(store.isPassed(course, run)).thenReturn(true);
+
+    service.activate(course, run, actor);
+
+    verify(store).activate(course, run, actor);
+    verify(evaluators).activateCourseEvaluator(course, run);
+  }
+
+  @Test
+  void aCalibrationThatDidNotPassLeavesTheCourseEvaluatorPending() {
+    var store = mock(CalibrationWorkflowService.CalibrationWorkflowStore.class);
+    var evaluators = mock(CourseEvaluatorCalibrationService.class);
+    var service = new CalibrationWorkflowService(store, evaluators);
+    UUID course = UUID.randomUUID();
+    UUID run = UUID.randomUUID();
+    CallerIdentity actor = new CallerIdentity("workbench", UUID.randomUUID(), null, null);
+    when(store.isPassed(course, run)).thenReturn(false);
+
+    assertThatThrownBy(() -> service.activate(course, run, actor))
+        .isInstanceOf(IllegalStateException.class);
+    verify(evaluators, never()).activateCourseEvaluator(any(), any());
+  }
 }

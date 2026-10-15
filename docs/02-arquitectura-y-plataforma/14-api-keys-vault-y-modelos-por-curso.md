@@ -313,6 +313,17 @@ resolver(función, curso):
   pase la doble calibración de ADR-018: la base y la del curso, contra su golden set
   (`golden_set_families` con `scope = 'COURSE'`).
 - Mientras tanto se sigue usando el evaluador que estaba: el del curso o el global.
+- **Cómo se calibra** (`CourseEvaluatorCalibrationService`):
+  - Las corridas del curso (`POST /courses/{id}/calibrations` y las que salen de un borrador)
+    calibran el evaluador que eligió el curso. Si el curso no eligió uno, calibran el candidato
+    global, como antes. La calibración institucional sigue usando el candidato global.
+  - Al activarse una calibración del curso (`CalibrationWorkflowService.activate`, que usan la
+    activación normal y la histórica), la fila pasa a `ACTIVE` solo si se cumplen las tres:
+    la corrida calibró **ese** modelo, el modelo tiene una calibración base `PLATFORM` en
+    `PASSED` y la fila seguía `PENDING_CALIBRATION`. Si falta la base, la calibración del curso
+    se activa igual (rúbrica, golden set y desafíos) y el evaluador queda pendiente.
+  - Si el docente cambia de evaluador, la fila vuelve a `PENDING_CALIBRATION` y hay que calibrar
+    de nuevo.
 - El índice `model_deployments_one_global_evaluator_active` sigue mandando sobre el evaluador
   **global**. Lo del curso vive en la tabla de overrides.
 

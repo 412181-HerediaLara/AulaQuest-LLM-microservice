@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationDraftRun;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseEvaluatorCalibrationService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Optional;
 import java.util.UUID;
@@ -21,27 +22,35 @@ public final class CalibrationDraftRunAdapter implements CalibrationDraftRunPort
   private final CalibrationReproducibilityRepository artifacts;
   /** Audit event access. */
   private final AuditRepository audit;
+  /** Evaluator chosen by each course (ADR-027, diseño §9.3). */
+  private final CourseEvaluatorCalibrationService courseEvaluators;
 
-  /** Creates the draft run adapter.
-   * @param runsParam durable runs
+  /** @param runsParam durable runs
    * @param goldenSetsParam published Golden Sets
    * @param deploymentsParam active deployments
    * @param artifactsParam reproducibility artifacts
    * @param auditParam audit events
-   */
+   * @param courseEvaluatorsParam evaluator chosen by each course */
   public CalibrationDraftRunAdapter(CalibrationRunRepository runsParam,
       CourseGoldenSetRepository goldenSetsParam, ProviderCredentialRepository deploymentsParam,
-      CalibrationReproducibilityRepository artifactsParam, AuditRepository auditParam) {
+      CalibrationReproducibilityRepository artifactsParam, AuditRepository auditParam,
+      CourseEvaluatorCalibrationService courseEvaluatorsParam) {
     this.runs = runsParam;
     this.goldenSets = goldenSetsParam;
     this.deployments = deploymentsParam;
     this.artifacts = artifactsParam;
     this.audit = auditParam;
+    this.courseEvaluators = courseEvaluatorsParam;
   }
 
   @Override
   public Optional<DeploymentTarget> calibrationTarget() {
     return deployments.calibrationTarget().map(deployment -> new DeploymentTarget(deployment.id()));
+  }
+
+  @Override
+  public Optional<DeploymentTarget> courseEvaluator(UUID courseId) {
+    return courseEvaluators.courseEvaluator(courseId).map(DeploymentTarget::new);
   }
 
   @Override

@@ -43,6 +43,9 @@ class ControllersFastCoverageTest {
 
   @MockBean private CourseGoldenSetService courseGoldenSetService;
   @MockBean private CalibrationRunService calibrationRunService;
+  @MockBean
+  private ar.edu.utn.frc.tup.piv.llm.application.service.CourseEvaluatorCalibrationService
+      courseEvaluatorCalibrationService;
   @MockBean private ProviderCredentialRepository providerCredentialRepository;
   @MockBean private EncryptedSecretService encryptedSecretService;
   @MockBean
