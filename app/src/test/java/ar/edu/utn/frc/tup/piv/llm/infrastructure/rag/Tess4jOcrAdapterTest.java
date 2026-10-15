@@ -5,9 +5,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.zip.CRC32;
+import java.util.zip.DeflaterOutputStream;
 import javax.imageio.ImageIO;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -158,7 +162,7 @@ class Tess4jOcrAdapterTest {
 
   @Test
   void aLargeImageIsScaledDownToThePixelCap() {
-    Tess4jOcrAdapter adapter = new Tess4jOcrAdapter(true, "spa", "", 10_000L);
+    BoundedImageReader adapter = new BoundedImageReader(10_000L);
     BufferedImage large = new BufferedImage(400, 100, BufferedImage.TYPE_INT_RGB);
     BufferedImage small = new BufferedImage(50, 50, BufferedImage.TYPE_INT_RGB);
 
@@ -167,5 +171,70 @@ class Tess4jOcrAdapterTest {
     assertThat((long) bounded.getWidth() * bounded.getHeight()).isLessThanOrEqualTo(10_000L);
     assertThat(bounded.getWidth()).isEqualTo(200);
     assertThat(adapter.boundedImage(small)).isSameAs(small);
+  }
+
+  @Test
+  void aHugeCompressedImageIsSubsampledWhileDecoding() throws Exception {
+    // 30.000 x 30.000 px en pocos KB: decodificada entera ocuparía ~3,6 GB.
+    byte[] huge = blankPng(30_000, 30_000);
+    Tess4jOcrAdapter adapter = new Tess4jOcrAdapter(true, "spa", "", 1_000_000L);
+
+    BufferedImage decoded = new BoundedImageReader(1_000_000L).read(huge);
+
+    assertThat(huge.length).isLessThan(1_000_000);
+    assertThat(decoded.getWidth()).isEqualTo(1_000);
+    assertThat((long) decoded.getWidth() * decoded.getHeight()).isLessThanOrEqualTo(1_000_000L);
+    assertThat(adapter.recognizeImage(huge)).isEmpty();
+  }
+
+  @Test
+  void theSubsamplingStepKeepsTheImageUnderThePixelCap() {
+    BoundedImageReader adapter = new BoundedImageReader(10_000L);
+
+    assertThat(adapter.subsamplingStep(10_000L)).isEqualTo(1);
+    assertThat(adapter.subsamplingStep(40_000L)).isEqualTo(2);
+    assertThat(adapter.subsamplingStep(50_000L)).isEqualTo(3);
+  }
+
+  @Test
+  void bytesWithoutAnImageReaderDecodeToNull() throws Exception {
+    assertThat(new BoundedImageReader(10_000L).read(new byte[] {1, 2, 3}))
+        .isNull();
+  }
+
+  /** PNG en escala de grises de 1 bit, todo en cero, armado a mano para no
+   * tener la imagen entera en memoria al generarlo. */
+  private static byte[] blankPng(int width, int height) throws IOException {
+    ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+    try (DeflaterOutputStream deflater = new DeflaterOutputStream(compressed)) {
+      byte[] row = new byte[1 + (width + 7) / 8];
+      for (int y = 0; y < height; y++) {
+        deflater.write(row);
+      }
+    }
+    ByteArrayOutputStream png = new ByteArrayOutputStream();
+    png.write(new byte[] {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A});
+    ByteArrayOutputStream header = new ByteArrayOutputStream();
+    DataOutputStream fields = new DataOutputStream(header);
+    fields.writeInt(width);
+    fields.writeInt(height);
+    fields.write(new byte[] {1, 0, 0, 0, 0});
+    chunk(png, "IHDR", header.toByteArray());
+    chunk(png, "IDAT", compressed.toByteArray());
+    chunk(png, "IEND", new byte[0]);
+    return png.toByteArray();
+  }
+
+  private static void chunk(ByteArrayOutputStream png, String type, byte[] data)
+      throws IOException {
+    DataOutputStream out = new DataOutputStream(png);
+    byte[] name = type.getBytes(StandardCharsets.US_ASCII);
+    CRC32 crc = new CRC32();
+    crc.update(name);
+    crc.update(data);
+    out.writeInt(data.length);
+    out.write(name);
+    out.write(data);
+    out.writeInt((int) crc.getValue());
   }
 }

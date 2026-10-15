@@ -1,10 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
@@ -14,7 +11,6 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
-import javax.imageio.ImageIO;
 import net.sourceforge.tess4j.Tesseract;
 import net.sourceforge.tess4j.TesseractException;
 import org.apache.pdfbox.Loader;
@@ -67,6 +63,8 @@ public final class Tess4jOcrAdapter implements OcrPort {
   /** Píxeles máximos de una página renderizada; en páginas grandes se baja el
    * DPI en vez de dibujarlas a resolución completa. */
   private final long maxPixels;
+  /** Decodifica las imágenes del material sin pasar de {@link #maxPixels}. */
+  private final BoundedImageReader images;
 
   /** @param enabledParam interruptor del OCR
    * @param languageParam idiomas de Tesseract
@@ -81,6 +79,7 @@ public final class Tess4jOcrAdapter implements OcrPort {
     this.language = languageParam;
     this.dataPath = dataPathParam;
     this.maxPixels = maxPixelsParam;
+    this.images = new BoundedImageReader(maxPixelsParam);
   }
 
   @Override
@@ -133,13 +132,12 @@ public final class Tess4jOcrAdapter implements OcrPort {
 
   private Optional<String> recognizeImageNow(byte[] imageBytes) {
     try {
-      // PNG y JPEG los lee el JDK; WEBP, el lector de TwelveMonkeys registrado por SPI.
-      BufferedImage image = ImageIO.read(new ByteArrayInputStream(imageBytes));
+      BufferedImage image = images.read(imageBytes);
       if (image == null) {
         LOG.warn("OCR: no hay lector para la imagen o está dañada; se omite");
         return Optional.empty();
       }
-      return ocr(boundedImage(image));
+      return ocr(image);
     } catch (Exception | LinkageError notAvailable) {
       LOG.warn("OCR no disponible para la imagen: {}", notAvailable.getMessage());
       return Optional.empty();
@@ -148,30 +146,6 @@ public final class Tess4jOcrAdapter implements OcrPort {
       LOG.warn("OCR falló por error nativo en la imagen: {}", nativeFailure.getMessage());
       return Optional.empty();
     }
-  }
-
-  /** Achica una imagen que supera {@link #maxPixels}, igual que el render de
-   * una página grande, para acotar la memoria de Tesseract.
-   * @param image imagen decodificada
-   * @return la misma imagen, o una copia reducida proporcionalmente */
-  BufferedImage boundedImage(BufferedImage image) {
-    long pixels = (long) image.getWidth() * image.getHeight();
-    if (pixels <= maxPixels) {
-      return image;
-    }
-    double scale = Math.sqrt((double) maxPixels / pixels);
-    int width = Math.max(1, (int) Math.floor(image.getWidth() * scale));
-    int height = Math.max(1, (int) Math.floor(image.getHeight() * scale));
-    BufferedImage scaled = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-    Graphics2D graphics = scaled.createGraphics();
-    try {
-      graphics.setRenderingHint(
-          RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-      graphics.drawImage(image, 0, 0, width, height, null);
-    } finally {
-      graphics.dispose();
-    }
-    return scaled;
   }
 
   /** @param image imagen a reconocer
