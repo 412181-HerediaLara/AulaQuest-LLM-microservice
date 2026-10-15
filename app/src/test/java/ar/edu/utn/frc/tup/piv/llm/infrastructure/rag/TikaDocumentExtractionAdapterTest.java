@@ -45,6 +45,38 @@ class TikaDocumentExtractionAdapterTest {
   }
 
   @Test
+  void extractsALegacyExcelWorkbookFromTheMaterialContract() throws Exception {
+    // .xls (OLE2): Tika debe detectarlo como application/vnd.ms-excel, no como un
+    // contenedor genérico, para que no quede afuera de la lista blanca.
+    byte[] xls;
+    try (var workbook = new org.apache.poi.hssf.usermodel.HSSFWorkbook();
+        var out = new ByteArrayOutputStream()) {
+      workbook.createSheet("Notas").createRow(0).createCell(0).setCellValue("Vectores en Excel 97");
+      workbook.write(out);
+      xls = out.toByteArray();
+    }
+
+    var extracted = adapter.extractTextWithPages(xls);
+
+    assertThat(extracted.fullText()).contains("Vectores en Excel 97");
+  }
+
+  @Test
+  void extractsALegacyPowerPointFromTheMaterialContract() throws Exception {
+    byte[] ppt;
+    try (var slides = new org.apache.poi.hslf.usermodel.HSLFSlideShow();
+        var out = new ByteArrayOutputStream()) {
+      slides.createSlide().addTitle().setText("Matrices en PowerPoint 97");
+      slides.write(out);
+      ppt = out.toByteArray();
+    }
+
+    var extracted = adapter.extractTextWithPages(ppt);
+
+    assertThat(extracted.fullText()).contains("Matrices en PowerPoint 97");
+  }
+
+  @Test
   void extractsACsvFromTheMaterialContract() throws Exception {
     byte[] csv =
         "alumno,tema,nota\nAna,Vectores,9\nLuis,Matrices,7\n"
