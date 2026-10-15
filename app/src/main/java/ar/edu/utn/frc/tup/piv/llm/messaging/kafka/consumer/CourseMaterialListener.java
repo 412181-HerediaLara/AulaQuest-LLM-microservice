@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.CourseMaterialKafkaConfiguration
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportedMediaTypes;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -179,6 +180,12 @@ public class CourseMaterialListener {
    * @param key clave del mensaje Kafka
    * @param rawValue cuerpo crudo, para dead-letter */
   private void enqueue(JsonNode payload, Correlation correlation, String key, String rawValue) {
+    String sourceType = text(payload, "source_type");
+    if (!isBlank(sourceType) && !SourceType.FILE.name().equals(sourceType)) {
+      // LINK y VIDEO están propuestos en el contrato v1.3.0: todavía no se consumen.
+      deadLetter(key, rawValue, "COURSE_MATERIAL_PUBLISHED con source_type no soportado todavía");
+      return;
+    }
     String courseCohortId = text(payload, "course_cohort_id");
     String materialId = text(payload, "material_id");
     int version = payload.path("version").asInt(0);
@@ -300,8 +307,8 @@ public class CourseMaterialListener {
         || published.sizeBytes() > DocumentUploadValidator.MATERIAL_CONTRACT_MAX_BYTES) {
       return "COURSE_MATERIAL_PUBLISHED con size_bytes fuera del rango del contrato";
     }
-    if (!DocumentUploadValidator.PDF_MEDIA_TYPE.equalsIgnoreCase(published.mediaType())) {
-      return "COURSE_MATERIAL_PUBLISHED con media_type distinto de application/pdf";
+    if (!SupportedMediaTypes.isSupported(published.mediaType())) {
+      return "COURSE_MATERIAL_PUBLISHED con media_type no soportado por el contrato";
     }
     if (isBlank(published.fileName()) || !FILE_NAME.matcher(published.fileName()).matches()) {
       return "COURSE_MATERIAL_PUBLISHED sin file_name válido";

@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportedMediaTypes;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptTextNormalizer;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VideoTranscriptPort;
@@ -332,15 +333,32 @@ public class RagIngestionJobWorker {
     if (job.source().mediaType() == null) {
       return extractLegacyFile(job);
     }
+    String mediaType = job.source().mediaType();
     // Rechazo temprano por metadatos declarados, antes de descargar (T19).
-    uploadValidator.validatePdfMediaType(job.source().mediaType());
+    uploadValidator.validateMediaType(mediaType);
     uploadValidator.validateDeclaredMaterialSize(job.source().sizeBytes());
     DownloadedObject downloaded =
         objectDownload.download(job.url(), job.traceparent(), job.requestId());
     // Antes de extraer: con la huella distinta no se indexa nada.
     uploadValidator.validateContentHash(job.source().contentHash(), downloaded.sha256());
-    uploadValidator.validatePdfSignature(downloaded.bytes());
-    return extractPdf(downloaded.bytes());
+    uploadValidator.validateDocumentSignature(downloaded.bytes(), mediaType);
+    return extractDocument(downloaded.bytes(), mediaType);
+  }
+
+  /** Extrae un documento o texto del contrato. Las señales de diagramas se
+   * calculan solo sobre un PDF: PDFBox no abre un ofimático ni un CSV.
+   * @param bytes contenido descargado y ya validado
+   * @param mediaType tipo declarado
+   * @return las páginas extraídas y el binario */
+  private Extraction extractDocument(byte[] bytes, String mediaType) {
+    if (SupportedMediaTypes.isPdf(mediaType)) {
+      return extractPdf(bytes);
+    }
+    try {
+      return new Extraction(documentExtraction.extractTextWithPages(bytes).pages(), bytes);
+    } catch (IOException readFailure) {
+      throw new UncheckedIOException(readFailure);
+    }
   }
 
   /** Job FILE previo al contrato: ruta relativa del Gateway y validación

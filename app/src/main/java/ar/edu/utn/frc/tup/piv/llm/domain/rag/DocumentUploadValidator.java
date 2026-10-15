@@ -15,11 +15,23 @@ public final class DocumentUploadValidator {
   };
   /** RTF empieza con `{\rtf`. */
   private static final byte[] RTF_MAGIC = {'{', '\\', 'r', 't', 'f'};
+  /** PNG empieza con `\x89PNG\r\n\x1a\n` (RFC 2083). */
+  private static final byte[] PNG_MAGIC = {
+    (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
+  };
+  /** JPEG empieza con el marcador SOI seguido de otro marcador: `FF D8 FF`. */
+  private static final byte[] JPEG_MAGIC = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF};
+  /** WEBP es un contenedor RIFF: `RIFF` + 4 bytes de tamaño + `WEBP`. */
+  private static final byte[] RIFF_MAGIC = {'R', 'I', 'F', 'F'};
+  /** Marca de formato WEBP dentro del contenedor RIFF. */
+  private static final byte[] WEBP_MARK = {'W', 'E', 'B', 'P'};
+  /** Offset de {@link #WEBP_MARK} dentro del archivo. */
+  private static final int WEBP_MARK_OFFSET = 8;
   /** Factor de conversión de bytes a megabytes usado en los mensajes. */
   private static final double BYTES_PER_MEGABYTE = 1024.0 * 1024.0;
 
-  /** Tipo declarado admitido por el contrato de ingesta con Tema 02 (solo PDF). */
-  public static final String PDF_MEDIA_TYPE = "application/pdf";
+  /** Tipo MIME de PDF. La lista completa del contrato está en {@link SupportedMediaTypes}. */
+  public static final String PDF_MEDIA_TYPE = SupportedMediaTypes.PDF;
 
   /** Máximo de {@code size_bytes} del contrato de ingesta (20 MB). */
   public static final long MATERIAL_CONTRACT_MAX_BYTES = 20_971_520L;
@@ -93,13 +105,13 @@ public final class DocumentUploadValidator {
   }
 
   /** Rechazo temprano por tipo declarado, antes de descargar (HU #3964 / T19).
-   * En esta etapa el contrato solo admite PDF.
+   * Admite los 12 tipos del contrato v1.3.0 ({@link SupportedMediaTypes}).
    * @param mediaType tipo declarado por Cursos
    * @throws MaterialRejectionException con {@code UNSUPPORTED_MEDIA_TYPE} */
-  public void validatePdfMediaType(String mediaType) {
-    if (!PDF_MEDIA_TYPE.equalsIgnoreCase(mediaType)) {
+  public void validateMediaType(String mediaType) {
+    if (!SupportedMediaTypes.isSupported(mediaType)) {
       throw new MaterialRejectionException(
-          UNSUPPORTED_MEDIA_TYPE, "El material no es un PDF declarado: " + mediaType);
+          UNSUPPORTED_MEDIA_TYPE, "El tipo declarado del material no está soportado: " + mediaType);
     }
   }
 
@@ -114,15 +126,49 @@ public final class DocumentUploadValidator {
     }
   }
 
-  /** Valida la firma binaria de PDF {@code %PDF-} sobre los bytes descargados
-   * (T19), sin mirar extensión ni Content-Type.
+  /** Valida que la firma binaria de lo descargado corresponda al tipo declarado
+   * (T19), sin mirar extensión ni Content-Type: un PDF empieza con {@code %PDF-},
+   * un OOXML es un ZIP, un ofimático legado es OLE2 y cada imagen tiene su marca.
+   * CSV y texto plano no tienen firma: su integridad la da el SHA-256 ya
+   * verificado, y Tika rechaza después un binario que no sea texto.
    * @param bytes contenido descargado
+   * @param mediaType tipo declarado, ya validado contra el contrato
    * @throws MaterialRejectionException con {@code INVALID_FILE} */
-  public void validatePdfSignature(byte[] bytes) {
-    if (bytes == null || !matchesMagic(bytes, PDF_MAGIC)) {
-      throw new MaterialRejectionException(
-          INVALID_FILE, "El material descargado no tiene la firma de un PDF válido");
+  public void validateDocumentSignature(byte[] bytes, String mediaType) {
+    if (SupportedMediaTypes.isText(mediaType)) {
+      return;
     }
+    if (bytes == null || !matchesDeclaredType(bytes, SupportedMediaTypes.canonical(mediaType))) {
+      throw new MaterialRejectionException(
+          INVALID_FILE,
+          "El material descargado no tiene la firma de un archivo " + mediaType + " válido");
+    }
+  }
+
+  private boolean matchesDeclaredType(byte[] bytes, String mediaType) {
+    return switch (mediaType == null ? "" : mediaType) {
+      case SupportedMediaTypes.PDF -> matchesMagic(bytes, PDF_MAGIC);
+      case SupportedMediaTypes.DOCX, SupportedMediaTypes.XLSX, SupportedMediaTypes.PPTX ->
+          matchesMagic(bytes, ZIP_MAGIC);
+      case SupportedMediaTypes.DOC, SupportedMediaTypes.XLS, SupportedMediaTypes.PPT ->
+          matchesMagic(bytes, OLE2_MAGIC);
+      case SupportedMediaTypes.PNG -> matchesMagic(bytes, PNG_MAGIC);
+      case SupportedMediaTypes.JPEG -> matchesMagic(bytes, JPEG_MAGIC);
+      case SupportedMediaTypes.WEBP -> isWebp(bytes);
+      default -> false;
+    };
+  }
+
+  private boolean isWebp(byte[] bytes) {
+    if (!matchesMagic(bytes, RIFF_MAGIC) || bytes.length < WEBP_MARK_OFFSET + WEBP_MARK.length) {
+      return false;
+    }
+    for (int i = 0; i < WEBP_MARK.length; i++) {
+      if (bytes[WEBP_MARK_OFFSET + i] != WEBP_MARK[i]) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private boolean hasValidSignature(byte[] bytes) {

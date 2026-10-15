@@ -253,19 +253,54 @@ class CourseMaterialListenerTest {
   }
 
   @Test
-  void aDocxMaterialGoesToDeadLetterBecauseTheContractOnlyAdmitsPdf() {
+  void aDocxMaterialIsEnqueuedWithItsFullMediaType() {
     UUID cohort = UUID.randomUUID();
-    // Caso real del server (2026-10-15): Cursos publicó un .docx, cuyo media_type
-    // (71 caracteres) no entra en rag_ingestion_jobs.media_type; no debe llegar al insert.
+    // Caso real del server (2026-10-15): Cursos publicó un .docx. Desde el contrato
+    // v1.3.0 se encola, con el MIME de 71 caracteres que V138 ya admite.
+    String docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
     String body =
         envelope(
             "COURSE_MATERIAL_PUBLISHED",
             publishedPayload(cohort, UUID.randomUUID())
-                .replace(
-                    "\"media_type\":\"application/pdf\"",
-                    "\"media_type\":\"application/vnd.openxmlformats-officedocument"
-                        + ".wordprocessingml.document\"")
+                .replace("\"media_type\":\"application/pdf\"", "\"media_type\":\"" + docx + "\"")
                 .replace("apunte.pdf", "resumen backend.docx"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(materialIngestion)
+        .enqueue(
+            eq(cohort),
+            argThat(
+                source ->
+                    docx.equals(source.mediaType())
+                        && "resumen backend.docx".equals(source.fileName())
+                        && source.sourceType() == SourceType.FILE));
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
+  void anExplicitFileSourceTypeIsEnqueued() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("\"media_type\"", "\"source_type\":\"FILE\",\"media_type\""));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(materialIngestion).enqueue(eq(cohort), any());
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
+  void aProposedLinkSourceTypeGoesToDeadLetterUntilItIsSupported() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("\"media_type\"", "\"source_type\":\"LINK\",\"media_type\""));
 
     listener.onMessage(body, cohort.toString(), headers());
 
@@ -273,8 +308,8 @@ class CourseMaterialListenerTest {
         .send(
             eq(KafkaTopics.COURSES_EVENTS),
             eq(cohort.toString()),
-            argThat(raw -> !raw.contains("https://storage.internal")),
-            eq("COURSE_MATERIAL_PUBLISHED con media_type distinto de application/pdf"));
+            any(),
+            eq("COURSE_MATERIAL_PUBLISHED con source_type no soportado todavía"));
     verify(materialIngestion, never()).enqueue(any(), any());
   }
 
@@ -431,17 +466,22 @@ class CourseMaterialListenerTest {
   }
 
   @Test
-  void aPublishedMaterialWithANonPdfMediaTypeGoesToDeadLetter() {
+  void aPublishedMaterialWithAMediaTypeOutsideTheContractGoesToDeadLetter() {
     UUID cohort = UUID.randomUUID();
     String body =
         envelope(
             "COURSE_MATERIAL_PUBLISHED",
             publishedPayload(cohort, UUID.randomUUID())
-                .replace("\"application/pdf\"", "\"application/msword\""));
+                .replace("\"application/pdf\"", "\"image/gif\""));
 
     listener.onMessage(body, cohort.toString(), headers());
 
-    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(deadLetterPublisher)
+        .send(
+            eq(KafkaTopics.COURSES_EVENTS),
+            any(),
+            any(),
+            eq("COURSE_MATERIAL_PUBLISHED con media_type no soportado por el contrato"));
     verify(materialIngestion, never()).enqueue(any(), any());
   }
 

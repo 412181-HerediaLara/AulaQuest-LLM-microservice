@@ -45,6 +45,30 @@ class TikaDocumentExtractionAdapterTest {
   }
 
   @Test
+  void extractsACsvFromTheMaterialContract() throws Exception {
+    byte[] csv =
+        "alumno,tema,nota\nAna,Vectores,9\nLuis,Matrices,7\n"
+            .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
+    var extracted = adapter.extractTextWithPages(csv);
+
+    assertThat(extracted.pages()).hasSize(1);
+    assertThat(extracted.fullText()).contains("Vectores").contains("Matrices");
+  }
+
+  @Test
+  void extractsPlainTextFromTheMaterialContract() throws Exception {
+    byte[] txt =
+        "Resumen de la clase: los microservicios se comunican por eventos."
+            .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
+    var extracted = adapter.extractTextWithPages(txt);
+
+    assertThat(extracted.pages()).hasSize(1);
+    assertThat(extracted.fullText()).contains("microservicios se comunican por eventos");
+  }
+
+  @Test
   void extractsTheTextOfEachPageWithItsPageNumber() throws Exception {
     byte[] pdf = pdfWithText("Docker comparte el kernel del sistema anfitrion.");
 

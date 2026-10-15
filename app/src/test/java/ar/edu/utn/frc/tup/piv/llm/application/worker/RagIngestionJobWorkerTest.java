@@ -10,6 +10,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
@@ -18,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
@@ -35,6 +37,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VideoTranscriptPort;
 import java.io.UncheckedIOException;
 import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -69,6 +72,7 @@ class RagIngestionJobWorkerTest {
   private ObjectDownloadPort objectDownload;
   private VideoTranscriptPort videoTranscript;
   private DocumentExtractionPort documentExtraction;
+  private final DiagramDetectionPort diagramDetection = mock(DiagramDetectionPort.class);
   private RagIngestionFailureReporter failures;
   private Clock clock;
   private RagIngestionJobWorker worker;
@@ -102,7 +106,7 @@ class RagIngestionJobWorkerTest {
                 new RagIngestionJobWorker.Extractors.Downloads(courseContent, objectDownload),
                 videoTranscript,
                 documentExtraction,
-                mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort.class)),
+                diagramDetection),
             failures,
             new RagMetrics()),
         new RagIngestionJobWorker.Options(videoEnabled, 25L * 1024 * 1024, clock, backoff));
@@ -145,6 +149,18 @@ class RagIngestionJobWorkerTest {
             "course-materials/cohorts/x/f.pdf", DECLARED_HASH, "application/pdf", "f.pdf",
             1024L, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, attempts, null, null));
+  }
+
+  /** @return un trabajo FILE de referencia con el tipo y nombre declarados */
+  private RagIngestionJob fileJob(String url, String mediaType, String fileName) {
+    return new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), cohort),
+        new RagIngestionJob.Source(
+            "c1", SourceType.FILE, url, null, 1,
+            new RagIngestionJob.Correlation("tp", "req"),
+            "course-materials/cohorts/x/" + fileName, DECLARED_HASH, mediaType, fileName,
+            1024L, null, null, null),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 0, null, null));
   }
 
   /** Huella declarada en el descriptor de {@link #fileJob}. */
@@ -363,27 +379,73 @@ class RagIngestionJobWorkerTest {
   }
 
   @Test
-  void aFileWithANonPdfDeclaredMediaTypeIsRejectedBeforeDownloading() {
-    RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
-    onlyOneJob(job);
-    // Descriptor con mediaType ajeno al PDF: rechazo temprano (T19).
-    RagIngestionJob nonPdf =
-        new RagIngestionJob(
-            job.identity(),
-            new RagIngestionJob.Source(
-                "c1", SourceType.FILE, "https://storage/obj?sig=1", null, 1,
-                new RagIngestionJob.Correlation("tp", "req"),
-                "course-materials/cohorts/x/f.docx", "a".repeat(64),
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                "f.docx", 1024L, null, null, null),
-            job.progress());
-    onlyOneJob(nonPdf);
+  void aFileWithAMediaTypeOutsideTheContractIsRejectedBeforeDownloading() {
+    RagIngestionJob gif = fileJob("https://storage/obj?sig=1", "image/gif", "f.gif");
+    onlyOneJob(gif);
 
     worker.processNext();
 
     verify(objectDownload, never()).download(any(), any(), any());
-    verify(failures)
-        .discardAndReport(eq(nonPdf), eq(1), any(), eq("UNSUPPORTED_MEDIA_TYPE"));
+    verify(failures).discardAndReport(eq(gif), eq(1), any(), eq("UNSUPPORTED_MEDIA_TYPE"));
+  }
+
+  @Test
+  void aDocxFileIsIndexedWithoutPdfDiagramSignals() throws Exception {
+    // Caso real del server (2026-10-15): un .docx publicado por Cursos.
+    RagIngestionJob docx =
+        fileJob(
+            "https://storage/obj?sig=1",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "resumen backend.docx");
+    onlyOneJob(docx);
+    byte[] bytes = "PK\u0003\u0004word/document.xml".getBytes(StandardCharsets.ISO_8859_1);
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(bytes));
+    List<ExtractedPage> pages = List.of(new ExtractedPage(1, "Resumen de backend"));
+    when(documentExtraction.extractTextWithPages(bytes))
+        .thenReturn(new ExtractedDocument(1, pages, "Resumen de backend"));
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+
+    worker.processNext();
+
+    verify(ingestion).ingestText(docx, pages, bytes);
+    verify(failures).completeAndReport(any(), any(), anyInt());
+    verifyNoInteractions(diagramDetection);
+  }
+
+  @Test
+  void aCsvFileHasNoSignatureAndIsIndexedFromItsText() throws Exception {
+    RagIngestionJob csv = fileJob("https://storage/obj?sig=1", "text/csv", "notas.csv");
+    onlyOneJob(csv);
+    byte[] bytes = "alumno,nota\nAna,9\n".getBytes(StandardCharsets.UTF_8);
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(bytes));
+    List<ExtractedPage> pages = List.of(new ExtractedPage(1, "alumno,nota Ana,9"));
+    when(documentExtraction.extractTextWithPages(bytes))
+        .thenReturn(new ExtractedDocument(1, pages, "alumno,nota Ana,9"));
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+
+    worker.processNext();
+
+    verify(ingestion).ingestText(csv, pages, bytes);
+    verify(failures).completeAndReport(any(), any(), anyInt());
+  }
+
+  @Test
+  void aDeclaredDocxWhoseBytesAreAPdfIsRejectedAsInvalidFile() {
+    RagIngestionJob docx =
+        fileJob(
+            "https://storage/obj?sig=1",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "f.docx");
+    onlyOneJob(docx);
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req"))
+        .thenReturn(stored("%PDF-1.7".getBytes(StandardCharsets.ISO_8859_1)));
+
+    worker.processNext();
+
+    verify(failures).discardAndReport(eq(docx), eq(1), any(), eq("INVALID_FILE"));
+    verify(ingestion, never()).ingestText(any(), anyList(), any());
   }
 
   @Test
