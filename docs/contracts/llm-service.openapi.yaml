@@ -3961,14 +3961,14 @@ components:
             title: AI disabled
             status: 409
             detail: Este curso no usa IA.
-            code: AI_DISABLED
+            code: LLM_AI_DISABLED
             error: ai_disabled
             course_cohort_id: 0776184b-0000-4000-8000-000000000000
     RateLimited:
       description: 'Too many connection tests in the last minute for this user (HU 10087). Retry-After says how many seconds to wait; the problem carries error=rate_limited and retry_after.'
       headers: {Retry-After: {schema: {type: integer, minimum: 1}}}
       content: {application/problem+json: {schema: {type: object}}}
-    Problem: {description: RFC 7807 Problem Details}
+    Problem: {description: 'RFC 9457 Problem Details con las extensiones comunes: `code` (identificador estable), `params` (datos variables, puede ser `{}`), `errors` (lista de errores de validacion, `[]` si no aplica) y `timestamp` (ISO-8601 UTC).'}
     GenerationForbidden:
       description: El usuario no tiene el rol PROFESSOR o, con el control de membresía activo, no es docente de esa cohorte; la respuesta es la misma para un curso ajeno y para uno inexistente.
       content:
@@ -4033,7 +4033,7 @@ components:
         title: { type: string, example: AI disabled }
         status: { type: integer, const: 409 }
         detail: { type: string, example: Este curso no usa IA. }
-        code: { type: string, const: AI_DISABLED }
+        code: { type: string, const: LLM_AI_DISABLED }
         error: { type: string, const: ai_disabled }
         course_cohort_id: { type: string, format: uuid }
         instance: { type: string }
@@ -4043,6 +4043,154 @@ components:
       properties:
         source: {type: string, enum: [CHALLENGE, COURSE, NONE], description: 'CHALLENGE = its own calibration; COURSE = inherited from the course; NONE = the course has no active calibration yet'}
         calibration_run_id: {type: [string, 'null'], format: uuid}
+    LlmErrorCode:
+      type: string
+      description: 'Identificador estable del error (SCREAMING_SNAKE_CASE). El front elige el texto solo por este valor.'
+      enum:
+        - VALIDATION_ERROR
+        - BAD_REQUEST
+        - UNAUTHENTICATED
+        - FORBIDDEN
+        - NOT_FOUND
+        - ROUTE_NOT_FOUND
+        - METHOD_NOT_ALLOWED
+        - NOT_ACCEPTABLE
+        - PAYLOAD_TOO_LARGE
+        - UNSUPPORTED_MEDIA_TYPE
+        - CONFLICT
+        - RATE_LIMITED
+        - SERVICE_UNAVAILABLE
+        - BAD_GATEWAY
+        - TIMEOUT
+        - INTERNAL_ERROR
+        - VALIDATION_REQUIRED
+        - VALIDATION_TOO_SHORT
+        - VALIDATION_TOO_LONG
+        - VALIDATION_OUT_OF_RANGE
+        - VALIDATION_INVALID_FORMAT
+        - VALIDATION_INVALID_VALUE
+        - VALIDATION_DUPLICATE
+        - LLM_DRAFT_NOT_EDITABLE
+        - LLM_DRAFT_VERSION_IN_REVIEW
+        - LLM_DRAFT_PENDING_QUESTIONS
+        - LLM_DRAFT_RETIRED_SOURCES
+        - LLM_DRAFT_STALE
+        - LLM_GENERATION_REQUEST_NOT_READY
+        - LLM_REGENERATION_LIMIT_REACHED
+        - LLM_IDEMPOTENCY_KEY_REUSED
+        - LLM_QUOTA_EXCEEDED
+        - LLM_AI_BUDGET_EXHAUSTED
+        - LLM_AI_DISABLED
+        - LLM_AI_BALANCE_EXHAUSTED
+        - LLM_AI_PRICING_UNAVAILABLE
+        - LLM_OPERATION_UNAVAILABLE
+        - LLM_ALLOCATION_EXCEEDS_BUDGET
+        - LLM_INVALID_AMOUNT
+        - LLM_AMOUNT_BELOW_MINIMUM
+        - LLM_CONSUMPTION_DOMAIN_UNKNOWN
+        - LLM_CONSUMPTION_PROVIDER_UNKNOWN
+        - LLM_CONSUMPTION_VIEW_DISABLED
+        - LLM_PROVIDER_REJECTED
+        - LLM_MODEL_DEPLOYMENT_DUPLICATE
+        - LLM_CREDENTIAL_DUPLICATED
+        - LLM_CREDENTIAL_IN_USE
+        - LLM_MODEL_LIMIT_REACHED
+        - LLM_RAG_INVALID_SOURCE_FILE
+        - LLM_RAG_DOCUMENT_NOT_FOUND
+        - LLM_RAG_QUALITY_REPORT_NOT_FOUND
+        - LLM_RAG_DOCUMENT_CANNOT_BE_ACTIVATED
+        - LLM_RAG_INVALID_VERSION_TRANSITION
+        - LLM_RAG_QUALITY_BELOW_THRESHOLD
+        - LLM_RAG_INGESTION_JOB_NOT_FOUND
+        - LLM_RAG_INGESTION_JOB_NOT_RETRYABLE
+        - LLM_BENCHMARK_NO_CASES
+        - LLM_BENCHMARK_NO_ACTIVE_DOCUMENTS
+        - LLM_BENCHMARK_CASE_DUPLICATE
+        - LLM_GOLDEN_SET_SIZE_INVALID
+        - LLM_GOLDEN_SET_INCOMPLETE
+        - LLM_GOLDEN_SET_REFERENCE_SCORES_INVALID
+        - LLM_APPEAL_ALREADY_EXISTS
+        - LLM_APPEAL_WINDOW_EXPIRED
+        - LLM_APPEAL_ALREADY_RESOLVED
+        - LLM_APPEAL_NOT_FOUND_FOR_GRADE
+        - LLM_EVALUATION_NOT_FOUND
+        - LLM_ELIGIBLE_INTERACTION_NOT_FOUND
+        - LLM_CONVERSATION_NOT_FOUND
+        - LLM_CONVERSATION_COURSE_MISMATCH
+        - LLM_STUDENT_NOT_ACTIVE
+        - LLM_COURSE_NOT_TEACHER
+        - LLM_DELEGATED_IDENTITY_INVALID
+        - LLM_AGENT_GUARDRAIL_BLOCKED
+        - LLM_AGENT_MENTION_IN_PROGRESS
+        - LLM_UNKNOWN_SKILL_KEY
+        - LLM_MODERATION_UNKNOWN_CATEGORY
+        - LLM_MODERATION_BLOCK_SEVERITY_MISMATCH
+        - LLM_MODERATION_PROTECTED_CATEGORY_LOW
+        - LLM_MODERATION_SEVERITY_CATEGORY_MISMATCH
+        - LLM_MODERATION_GOLDEN_READ_ONLY
+        - LLM_MODERATION_OVERLAPS_GOLDEN
+        - LLM_MODERATION_OVERLAPS_CALIBRATION
+        - LLM_MODERATION_CATEGORY_WOULD_BE_EMPTY
+        - LLM_MODERATION_POLICY_NOT_UNANIMOUS
+        - LLM_MODERATION_PROVIDER_NOT_ENABLED
+        - LLM_MODERATION_NOTHING_TO_COMPLETE
+        - LLM_MODERATION_MISSING_CALLS_CHANGED
+        - LLM_MODERATION_COMPLETION_IN_PROGRESS
+        - LLM_MODERATION_RESPONSES_MISSING
+        - LLM_MODERATION_EXAM_MISSING
+        - LLM_MODERATION_EXAM_NOT_MET
+        - LLM_MODERATION_POLICY_VERSION_NOT_FOUND
+        - LLM_MODERATION_GOLDEN_VERSION_NOT_FOUND
+        - LLM_MODERATION_ACTIVE_VERSION_CHANGED
+        - LLM_MODERATION_ALREADY_ACTIVE
+        - LLM_MODERATION_CATEGORY_MAP_UNKNOWN_CATEGORY
+        - LLM_MODERATION_NONE_MUST_BE_LOW
+        - LLM_MODERATION_PROVIDER_CATEGORY_MISMATCH
+        - LLM_MODERATION_PROVIDER_CATEGORY_NOT_UNANIMOUS
+        - LLM_TUTOR_BLOCKED
+        - LLM_TUTOR_CACHED
+        - LLM_TUTOR_UNAVAILABLE
+        - LLM_TUTOR_INSUFFICIENT_MATERIAL
+        - LOOP_SUSPECTED
+        - CALIBRATION_RESOURCE_NOT_FOUND
+        - CALIBRATION_OPERATION_NOT_ALLOWED
+        - CALIBRATION_GOLDEN_SET_INCOMPLETE
+        - CALIBRATION_CANCELLATION_UNSUPPORTED
+        - CALIBRATION_BUDGET_EXCEEDED
+        - CALIBRATION_ACTIVATION_CONFLICT
+        - CALIBRATION_POLICY_NOT_CONFIGURED
+        - CALIBRATION_DRAFT_REVISION_CONFLICT
+        - CALIBRATION_DEPENDENCY_FAILURE
+        - VERIFICATION_DISABLE_REASON_REQUIRED
+        - MANUAL_VERIFICATION_REASON_REQUIRED
+        - VERIFICATION_NOT_FOUND
+        - VERIFICATION_ALREADY_OPEN
+        - HISTORICAL_CALIBRATION_NOT_REACTIVATABLE
+        - CALIBRATED_PROVIDER_UNAVAILABLE
+        - CALIBRATION_VERIFICATION_PENDING
+        - REACTIVATION_PRECONDITION_FAILED
+        - EVALUATOR_UNAVAILABLE
+        - VERIFICATION_OPERATIONAL_FAILURE
+        - EVALUATOR_FALLBACK_FORBIDDEN
+        - SKILL_CONTENT_REJECTED
+        - SKILL_CONTENT_TOO_LARGE
+        - SKILL_REQUEST_INVALID
+        - SKILL_VERSION_CONFLICT
+        - SKILL_INVALID_TRANSITION
+        - SKILL_SEMANTIC_VALIDATION
+        - SKILL_FORBIDDEN
+        - SKILL_DEPENDENCY_FAILURE
+        - REQUIRED_RESOURCE_VERSION_CONFLICT
+        - SYNC_BATCH_INVALID
+        - CALIBRATION_STATUS_UNAVAILABLE
+        - REQUIRED_CORRELATION_HEADER_MISSING
+        - INCIDENT_NOT_FOUND
+        - SKILL_VERSION_NOT_FOUND
+        - ATTEMPT_NOT_FOUND
+        - REPROCESS_REQUEST_INVALID
+        - INCIDENT_NOT_REPROCESSABLE
+        - SKILL_VERSION_NOT_INVOCABLE
+        - REPROCESSING_ALREADY_OPEN
     SkillIncidentReprocessRequest:
       type: object
       required: [origin_skill_version_id, target_attempt_id, reason]
@@ -4067,6 +4215,10 @@ components:
         detail: {type: string}
         instance: {type: string, format: uri}
         error: {type: string}
+        code: {$ref: '#/components/schemas/LlmErrorCode'}
+        params: {type: object, additionalProperties: true, description: 'Datos variables del mensaje; nombres en camelCase'}
+        errors: {type: array, items: {type: object, properties: {field: {type: string}, code: {type: string}, params: {type: object}}}, description: 'Errores de validacion por campo; [] si no aplica'}
+        timestamp: {type: string, format: date-time, description: 'ISO-8601 en UTC con zona'}
     RagChatRequest:
       type: object
       required: [course_cohort_id, learner_id, pregunta]
@@ -4091,6 +4243,13 @@ components:
         rol_tutor: {type: string}
         fuentes: {type: array, items: {$ref: '#/components/schemas/RagSourceCitation'}, description: 'Siempre salen de la búsqueda, nunca del texto del modelo; vacía en abstenciones y bloqueos'}
         conversacion_id: {type: string, format: uuid, description: 'Se omite en abstenciones sin conversación'}
+        notice:
+          type: object
+          description: 'Aviso estructurado (code + params) para que el front traduzca sin leer el texto; ausente cuando la respuesta es OK y no viene de caché'
+          required: [code, params]
+          properties:
+            code: {$ref: '#/components/schemas/LlmErrorCode'}
+            params: {type: object, additionalProperties: true, description: 'Datos variables del aviso; nombres en camelCase'}
     RagSourceCitation:
       type: object
       required: [document_id, document_name, page_number, chunk_index, score, texto_extracto]
@@ -4745,6 +4904,10 @@ components:
         field: {type: string, enum: [display_name], description: 'Only with credential_duplicated. Before HU 10111 it could also be baseUrl'}
         usages: {type: array, items: {type: string}, description: 'Only with credential_in_use, e.g. "TUTOR · principal · llama-3.3-70b-versatile"'}
         provider_code: {type: string, description: 'Provider error code, e.g. PROVIDER_AUTHENTICATION_FAILED'}
+        code: {$ref: '#/components/schemas/LlmErrorCode'}
+        params: {type: object, additionalProperties: true, description: 'Datos variables del mensaje; nombres en camelCase'}
+        errors: {type: array, items: {type: object, properties: {field: {type: string}, code: {type: string}, params: {type: object}}}, description: 'Errores de validacion por campo; [] si no aplica'}
+        timestamp: {type: string, format: date-time, description: 'ISO-8601 en UTC con zona'}
     CourseModelBackup:
       type: object
       required: [model_deployment_id, priority]
@@ -5054,6 +5217,10 @@ components:
         pending_question_ids: { type: array, items: { type: string, format: uuid }, description: "Solo en 409 de aprobación con preguntas pendientes." }
         affected_question_ids: { type: array, items: { type: string, format: uuid }, description: "Solo en 409 de aprobación con fuentes retiradas no confirmadas." }
         limit: { type: integer, description: "Solo en 409 de tope de regeneraciones alcanzado (tope: 3)." }
+        code: {$ref: '#/components/schemas/LlmErrorCode'}
+        params: {type: object, additionalProperties: true, description: 'Datos variables del mensaje; nombres en camelCase'}
+        errors: {type: array, items: {type: object, properties: {field: {type: string}, code: {type: string}, params: {type: object}}}, description: 'Errores de validacion por campo; [] si no aplica'}
+        timestamp: {type: string, format: date-time, description: 'ISO-8601 en UTC con zona'}
     GenerationDraft:
       type: object
       required: [generation_request_id, version, status, questions, counts, created_at]
@@ -5430,6 +5597,10 @@ components:
         retry_after: {type: integer, description: 'Solo en dependency_unavailable: segundos sugeridos'}
         available_usd: {$ref: '#/components/schemas/UsdAmount', description: 'Solo en budget_exceeded: dinero que todavía se puede asignar'}
         minimum_usd: {$ref: '#/components/schemas/UsdAmount', description: 'Solo en invalid_amount por monto insuficiente: menor monto que se habría aceptado'}
+        code: {$ref: '#/components/schemas/LlmErrorCode'}
+        params: {type: object, additionalProperties: true, description: 'Datos variables del mensaje; nombres en camelCase'}
+        errors: {type: array, items: {type: object, properties: {field: {type: string}, code: {type: string}, params: {type: object}}}, description: 'Errores de validacion por campo; [] si no aplica'}
+        timestamp: {type: string, format: date-time, description: 'ISO-8601 en UTC con zona'}
     ConsumptionUnauthorized:
       type: object
       required: [type, title, status, detail, instance]
@@ -5979,6 +6150,10 @@ components:
         instance:
           type: string
           description: URI o referencia segura de la instancia del problema
+        code: {$ref: '#/components/schemas/LlmErrorCode'}
+        params: {type: object, additionalProperties: true, description: 'Datos variables del mensaje; nombres en camelCase'}
+        errors: {type: array, items: {type: object, properties: {field: {type: string}, code: {type: string}, params: {type: object}}}, description: 'Errores de validacion por campo; [] si no aplica'}
+        timestamp: {type: string, format: date-time, description: 'ISO-8601 en UTC con zona'}
     CreateSkillRequest:
       type: object
       required: [name, content_markdown]

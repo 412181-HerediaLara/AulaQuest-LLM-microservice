@@ -1,0 +1,395 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
+
+import java.util.Arrays;
+import java.util.Locale;
+import java.util.Optional;
+import org.springframework.http.HttpStatus;
+
+/**
+ * Catálogo único de códigos de error del servicio (contrato común).
+ * El nombre de cada constante es el valor de cable de la extensión code.
+ * Un código nunca se renombra ni se reutiliza; si deja de emitirse queda
+ * deprecado. Los códigos de negocio llevan el prefijo LLM_; los que ya
+ * viajaban en un campo code conservan su nombre.
+ */
+public enum LlmErrorCode {
+
+  // Genéricos (sin prefijo de dominio) --------------------------------------
+
+  /** Cuerpo o parámetros inválidos. */
+  VALIDATION_ERROR(HttpStatus.BAD_REQUEST),
+  /** JSON ilegible, header faltante o tipo inválido. */
+  BAD_REQUEST(HttpStatus.BAD_REQUEST),
+  /** Sin identidad validada. */
+  UNAUTHENTICATED(HttpStatus.UNAUTHORIZED),
+  /** Rol o permiso insuficiente. */
+  FORBIDDEN(HttpStatus.FORBIDDEN),
+  /** Recurso genérico inexistente. */
+  NOT_FOUND(HttpStatus.NOT_FOUND),
+  /** Ruta inexistente. */
+  ROUTE_NOT_FOUND(HttpStatus.NOT_FOUND),
+  /** Método HTTP no soportado por la ruta. */
+  METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED),
+  /** Representación no aceptable. */
+  NOT_ACCEPTABLE(HttpStatus.NOT_ACCEPTABLE),
+  /** Cuerpo demasiado grande. */
+  PAYLOAD_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE),
+  /** Media type no soportado. */
+  UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE),
+  /** Integridad de datos sin causa conocida. */
+  CONFLICT(HttpStatus.CONFLICT),
+  /** Demasiados pedidos. */
+  RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS),
+  /** Dependencia caída. */
+  SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE),
+  /** Dependencia con respuesta ilegible o inesperada. */
+  BAD_GATEWAY(HttpStatus.BAD_GATEWAY),
+  /** Dependencia que no responde a tiempo. */
+  TIMEOUT(HttpStatus.GATEWAY_TIMEOUT),
+  /** Excepción no prevista. */
+  INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR),
+
+  // Validación por campo (errors[]) -----------------------------------------
+
+  /** Campo obligatorio ausente. */
+  VALIDATION_REQUIRED(HttpStatus.BAD_REQUEST),
+  /** Valor más corto que el mínimo. */
+  VALIDATION_TOO_SHORT(HttpStatus.BAD_REQUEST),
+  /** Valor más largo que el máximo. */
+  VALIDATION_TOO_LONG(HttpStatus.BAD_REQUEST),
+  /** Valor fuera de rango. */
+  VALIDATION_OUT_OF_RANGE(HttpStatus.BAD_REQUEST),
+  /** Formato inválido. */
+  VALIDATION_INVALID_FORMAT(HttpStatus.BAD_REQUEST),
+  /** Valor no permitido. */
+  VALIDATION_INVALID_VALUE(HttpStatus.BAD_REQUEST),
+  /** Valor duplicado. */
+  VALIDATION_DUPLICATE(HttpStatus.BAD_REQUEST),
+
+  // Generador de preguntas (borrador) ---------------------------------------
+
+  /** Escritura sobre una versión aprobada. */
+  LLM_DRAFT_NOT_EDITABLE(HttpStatus.CONFLICT),
+  /** Ya hay otra versión en revisión. */
+  LLM_DRAFT_VERSION_IN_REVIEW(HttpStatus.CONFLICT),
+  /** Aprobación con preguntas pendientes. */
+  LLM_DRAFT_PENDING_QUESTIONS(HttpStatus.CONFLICT),
+  /** Aprobación con fuentes retiradas sin confirmar. */
+  LLM_DRAFT_RETIRED_SOURCES(HttpStatus.CONFLICT),
+  /** Borrador modificado por otro (optimistic lock). */
+  LLM_DRAFT_STALE(HttpStatus.CONFLICT),
+  /** Borrador de un pedido que todavía no está listo. */
+  LLM_GENERATION_REQUEST_NOT_READY(HttpStatus.CONFLICT),
+  /** Tope de regeneraciones alcanzado. */
+  LLM_REGENERATION_LIMIT_REACHED(HttpStatus.CONFLICT),
+  /** Idempotency-Key usada con otro contenido o en curso. */
+  LLM_IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT),
+
+  // Cuota y presupuesto -----------------------------------------------------
+
+  /** Cuota diaria o tope por desafío agotado. */
+  LLM_QUOTA_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS),
+  /** Presupuesto de IA agotado para la función. */
+  LLM_AI_BUDGET_EXHAUSTED(HttpStatus.TOO_MANY_REQUESTS),
+  /** El curso no usa IA. */
+  LLM_AI_DISABLED(HttpStatus.CONFLICT),
+  /** Sin saldo de IA para el alumno. */
+  LLM_AI_BALANCE_EXHAUSTED(HttpStatus.TOO_MANY_REQUESTS),
+  /** Sin precio seguro para el flujo. */
+  LLM_AI_PRICING_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE),
+  /** Hay una operación económica pendiente que no admite reenvío. */
+  LLM_OPERATION_UNAVAILABLE(HttpStatus.CONFLICT),
+  /** La asignación supera el total del curso. */
+  LLM_ALLOCATION_EXCEEDS_BUDGET(HttpStatus.CONFLICT),
+
+  // Consumo de IA -----------------------------------------------------------
+
+  /** Monto negativo, ilegible o con demasiados decimales. */
+  LLM_INVALID_AMOUNT(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Monto menor al mínimo aceptado. */
+  LLM_AMOUNT_BELOW_MINIMUM(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Dominio fuera de la lista cerrada. */
+  LLM_CONSUMPTION_DOMAIN_UNKNOWN(HttpStatus.NOT_FOUND),
+  /** Proveedor sin uso ni despliegue. */
+  LLM_CONSUMPTION_PROVIDER_UNKNOWN(HttpStatus.NOT_FOUND),
+  /** Vista de consumo por usuario deshabilitada. */
+  LLM_CONSUMPTION_VIEW_DISABLED(HttpStatus.NOT_FOUND),
+
+  // Proveedores y credenciales ----------------------------------------------
+
+  /** El proveedor rechaza credencial, modelo o pedido. */
+  LLM_PROVIDER_REJECTED(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Ese modelo ya existe. */
+  LLM_MODEL_DEPLOYMENT_DUPLICATE(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Nombre o URL repetidos en el mismo alcance. */
+  LLM_CREDENTIAL_DUPLICATED(HttpStatus.CONFLICT),
+  /** Proveedor o modelo en uso. */
+  LLM_CREDENTIAL_IN_USE(HttpStatus.CONFLICT),
+  /** El proveedor ya tiene sus 3 modelos. */
+  LLM_MODEL_LIMIT_REACHED(HttpStatus.CONFLICT),
+
+  // RAG ---------------------------------------------------------------------
+
+  /** Archivo de fuente inválido. */
+  LLM_RAG_INVALID_SOURCE_FILE(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Documento o fuente inexistente. */
+  LLM_RAG_DOCUMENT_NOT_FOUND(HttpStatus.NOT_FOUND),
+  /** Documento sin reporte de calidad. */
+  LLM_RAG_QUALITY_REPORT_NOT_FOUND(HttpStatus.NOT_FOUND),
+  /** No se puede activar el documento. */
+  LLM_RAG_DOCUMENT_CANNOT_BE_ACTIVATED(HttpStatus.CONFLICT),
+  /** Transición de versión no permitida. */
+  LLM_RAG_INVALID_VERSION_TRANSITION(HttpStatus.CONFLICT),
+  /** Material bajo el umbral de calidad. */
+  LLM_RAG_QUALITY_BELOW_THRESHOLD(HttpStatus.CONFLICT),
+  /** Trabajo de ingesta inexistente. */
+  LLM_RAG_INGESTION_JOB_NOT_FOUND(HttpStatus.NOT_FOUND),
+  /** Reintento de un trabajo que no está en FAILED. */
+  LLM_RAG_INGESTION_JOB_NOT_RETRYABLE(HttpStatus.CONFLICT),
+
+  // Benchmark y golden set --------------------------------------------------
+
+  /** Cohorte sin casos de benchmark. */
+  LLM_BENCHMARK_NO_CASES(HttpStatus.BAD_REQUEST),
+  /** Cohorte sin documentos activos. */
+  LLM_BENCHMARK_NO_ACTIVE_DOCUMENTS(HttpStatus.BAD_REQUEST),
+  /** Caso de benchmark con la misma consulta. */
+  LLM_BENCHMARK_CASE_DUPLICATE(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Tamaño de golden set fuera de rango. */
+  LLM_GOLDEN_SET_SIZE_INVALID(HttpStatus.CONFLICT),
+  /** Golden set incompleto para calibrar. */
+  LLM_GOLDEN_SET_INCOMPLETE(HttpStatus.BAD_REQUEST),
+  /** Puntajes de referencia inválidos. */
+  LLM_GOLDEN_SET_REFERENCE_SCORES_INVALID(HttpStatus.BAD_REQUEST),
+
+  // Evaluación y apelaciones ------------------------------------------------
+
+  /** La nota ya fue apelada. */
+  LLM_APPEAL_ALREADY_EXISTS(HttpStatus.CONFLICT),
+  /** Venció el plazo para apelar. */
+  LLM_APPEAL_WINDOW_EXPIRED(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** La apelación ya fue resuelta. */
+  LLM_APPEAL_ALREADY_RESOLVED(HttpStatus.CONFLICT),
+  /** La nota no tiene apelación para resolver. */
+  LLM_APPEAL_NOT_FOUND_FOR_GRADE(HttpStatus.CONFLICT),
+  /** Evaluación inexistente. */
+  LLM_EVALUATION_NOT_FOUND(HttpStatus.NOT_FOUND),
+  /** Interacción elegible inexistente. */
+  LLM_ELIGIBLE_INTERACTION_NOT_FOUND(HttpStatus.NOT_FOUND),
+
+  // Tutor, conversaciones y agente ------------------------------------------
+
+  /** Conversación ajena o inexistente. */
+  LLM_CONVERSATION_NOT_FOUND(HttpStatus.NOT_FOUND),
+  /** La conversación no pertenece al curso. */
+  LLM_CONVERSATION_COURSE_MISMATCH(HttpStatus.FORBIDDEN),
+  /** Destinatario que no es alumno activo del curso. */
+  LLM_STUDENT_NOT_ACTIVE(HttpStatus.FORBIDDEN),
+  /** El actor no es docente / no administra el curso. */
+  LLM_COURSE_NOT_TEACHER(HttpStatus.FORBIDDEN),
+  /** Identidad delegada ausente o inconsistente. */
+  LLM_DELEGATED_IDENTITY_INVALID(HttpStatus.FORBIDDEN),
+  /** Intento de manipulación bloqueado por el guardarraíl. */
+  LLM_AGENT_GUARDRAIL_BLOCKED(HttpStatus.BAD_REQUEST),
+  /** Mención idempotente todavía en curso. */
+  LLM_AGENT_MENTION_IN_PROGRESS(HttpStatus.CONFLICT),
+
+  // Skills ------------------------------------------------------------------
+
+  /** Skill de evaluador desconocida. */
+  LLM_UNKNOWN_SKILL_KEY(HttpStatus.UNPROCESSABLE_ENTITY),
+
+  // Moderación --------------------------------------------------------------
+
+  /** Categoría desconocida del corpus. */
+  LLM_MODERATION_UNKNOWN_CATEGORY(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Severidad que contradice al corpus. */
+  LLM_MODERATION_BLOCK_SEVERITY_MISMATCH(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Categoría protegida con severidad baja. */
+  LLM_MODERATION_PROTECTED_CATEGORY_LOW(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Severidad y categoría incoherentes. */
+  LLM_MODERATION_SEVERITY_CATEGORY_MISMATCH(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** El golden no admite edición directa. */
+  LLM_MODERATION_GOLDEN_READ_ONLY(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Solapamiento con el golden. */
+  LLM_MODERATION_OVERLAPS_GOLDEN(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Solapamiento con el set de calibración. */
+  LLM_MODERATION_OVERLAPS_CALIBRATION(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** La operación dejaría una categoría vacía. */
+  LLM_MODERATION_CATEGORY_WOULD_BE_EMPTY(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Veredicto no unánime. */
+  LLM_MODERATION_POLICY_NOT_UNANIMOUS(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Proveedor no habilitado para la política. */
+  LLM_MODERATION_PROVIDER_NOT_ENABLED(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** No hay llamadas por completar. */
+  LLM_MODERATION_NOTHING_TO_COMPLETE(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Cambió la cantidad de llamadas faltantes confirmada. */
+  LLM_MODERATION_MISSING_CALLS_CHANGED(HttpStatus.CONFLICT),
+  /** Ya hay una completación en curso. */
+  LLM_MODERATION_COMPLETION_IN_PROGRESS(HttpStatus.CONFLICT),
+  /** Faltan respuestas guardadas para calibrar. */
+  LLM_MODERATION_RESPONSES_MISSING(HttpStatus.CONFLICT),
+  /** La versión no tiene examen guardado. */
+  LLM_MODERATION_EXAM_MISSING(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** El examen no alcanza el umbral requerido. */
+  LLM_MODERATION_EXAM_NOT_MET(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** No existe la versión de política. */
+  LLM_MODERATION_POLICY_VERSION_NOT_FOUND(HttpStatus.NOT_FOUND),
+  /** No existe la versión del golden. */
+  LLM_MODERATION_GOLDEN_VERSION_NOT_FOUND(HttpStatus.NOT_FOUND),
+  /** La política vigente cambió. */
+  LLM_MODERATION_ACTIVE_VERSION_CHANGED(HttpStatus.CONFLICT),
+  /** Esa versión ya rige. */
+  LLM_MODERATION_ALREADY_ACTIVE(HttpStatus.CONFLICT),
+  /** El mapa nombra una categoría desconocida. */
+  LLM_MODERATION_CATEGORY_MAP_UNKNOWN_CATEGORY(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Una categoría no violación debe ser BAJA. */
+  LLM_MODERATION_NONE_MUST_BE_LOW(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** El mapa del proveedor contradice al corpus. */
+  LLM_MODERATION_PROVIDER_CATEGORY_MISMATCH(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Categorías mapeadas sin severidad unánime. */
+  LLM_MODERATION_PROVIDER_CATEGORY_NOT_UNANIMOUS(HttpStatus.UNPROCESSABLE_ENTITY),
+
+  // Medallas de tutor -------------------------------------------------------
+
+  /** El tutor interceptó la consulta por política. */
+  LLM_TUTOR_BLOCKED(HttpStatus.OK),
+  /** Respuesta servida desde caché. */
+  LLM_TUTOR_CACHED(HttpStatus.OK),
+  /** El tutor no está disponible. */
+  LLM_TUTOR_UNAVAILABLE(HttpStatus.OK),
+  /** Material insuficiente para responder. */
+  LLM_TUTOR_INSUFFICIENT_MATERIAL(HttpStatus.OK),
+
+  // Códigos preservados con su nombre histórico -----------------------------
+
+  /** Posible bucle en el hilo; consumido por chat-service. */
+  LOOP_SUSPECTED(HttpStatus.TOO_MANY_REQUESTS),
+  /** Recurso de calibración no disponible (oculta existencia). */
+  CALIBRATION_RESOURCE_NOT_FOUND(HttpStatus.NOT_FOUND),
+  /** Operación de calibración no permitida. */
+  CALIBRATION_OPERATION_NOT_ALLOWED(HttpStatus.FORBIDDEN),
+  /** Golden set derivado incompleto. */
+  CALIBRATION_GOLDEN_SET_INCOMPLETE(HttpStatus.BAD_REQUEST),
+  /** Cancelación de calibración no soportada. */
+  CALIBRATION_CANCELLATION_UNSUPPORTED(HttpStatus.CONFLICT),
+  /** Presupuesto de calibración excedido. */
+  CALIBRATION_BUDGET_EXCEEDED(HttpStatus.PAYLOAD_TOO_LARGE),
+  /** Activación concurrente de calibración perdida. */
+  CALIBRATION_ACTIVATION_CONFLICT(HttpStatus.CONFLICT),
+  /** Política de calibración no configurada. */
+  CALIBRATION_POLICY_NOT_CONFIGURED(HttpStatus.CONFLICT),
+  /** La revisión del borrador de calibración cambió. */
+  CALIBRATION_DRAFT_REVISION_CONFLICT(HttpStatus.CONFLICT),
+  /** Una dependencia de calibración no responde. */
+  CALIBRATION_DEPENDENCY_FAILURE(HttpStatus.SERVICE_UNAVAILABLE),
+  /** Falta el motivo para deshabilitar una verificación. */
+  VERIFICATION_DISABLE_REASON_REQUIRED(HttpStatus.BAD_REQUEST),
+  /** Falta el motivo de una verificación manual. */
+  MANUAL_VERIFICATION_REASON_REQUIRED(HttpStatus.BAD_REQUEST),
+  /** Verificación inexistente. */
+  VERIFICATION_NOT_FOUND(HttpStatus.NOT_FOUND),
+  /** La ventana de verificación ya está abierta. */
+  VERIFICATION_ALREADY_OPEN(HttpStatus.CONFLICT),
+  /** Corrida histórica no reactivable. */
+  HISTORICAL_CALIBRATION_NOT_REACTIVATABLE(HttpStatus.CONFLICT),
+  /** Sin deployment elegible calibrado. */
+  CALIBRATED_PROVIDER_UNAVAILABLE(HttpStatus.CONFLICT),
+  /** Verificación de calibración pendiente. */
+  CALIBRATION_VERIFICATION_PENDING(HttpStatus.CONFLICT),
+  /** Precondición de reactivación no cumplida. */
+  REACTIVATION_PRECONDITION_FAILED(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Deployment evaluador indisponible. */
+  EVALUATOR_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE),
+  /** Fallo operativo de verificación. */
+  VERIFICATION_OPERATIONAL_FAILURE(HttpStatus.SERVICE_UNAVAILABLE),
+  /** Fallback prohibido para evaluador. */
+  EVALUATOR_FALLBACK_FORBIDDEN(HttpStatus.CONFLICT),
+  /** Contenido de skill rechazado. */
+  SKILL_CONTENT_REJECTED(HttpStatus.BAD_REQUEST),
+  /** Contenido de skill demasiado grande. */
+  SKILL_CONTENT_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE),
+  /** Pedido de skill inválido. */
+  SKILL_REQUEST_INVALID(HttpStatus.BAD_REQUEST),
+  /** Conflicto de versión de skill. */
+  SKILL_VERSION_CONFLICT(HttpStatus.CONFLICT),
+  /** Transición de estado de skill inválida. */
+  SKILL_INVALID_TRANSITION(HttpStatus.CONFLICT),
+  /** Validación semántica de skill fallida. */
+  SKILL_SEMANTIC_VALIDATION(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Actor sin permiso sobre la skill. */
+  SKILL_FORBIDDEN(HttpStatus.FORBIDDEN),
+  /** Una dependencia de skills (Courses/Gateway) no responde. */
+  SKILL_DEPENDENCY_FAILURE(HttpStatus.SERVICE_UNAVAILABLE),
+  /** Snapshot de required-resource inconsistente. */
+  REQUIRED_RESOURCE_VERSION_CONFLICT(HttpStatus.CONFLICT),
+  /** Snapshot inconsistente sin causa específica. */
+  SYNC_BATCH_INVALID(HttpStatus.BAD_REQUEST),
+  /** Estado de calibración no disponible. */
+  CALIBRATION_STATUS_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE),
+  /** Header de correlación obligatorio ausente. */
+  REQUIRED_CORRELATION_HEADER_MISSING(HttpStatus.BAD_REQUEST),
+  /** Incidente de skill inexistente. */
+  INCIDENT_NOT_FOUND(HttpStatus.NOT_FOUND),
+  /** Versión de skill inexistente. */
+  SKILL_VERSION_NOT_FOUND(HttpStatus.NOT_FOUND),
+  /** Intento inexistente. */
+  ATTEMPT_NOT_FOUND(HttpStatus.NOT_FOUND),
+  /** Pedido de reproceso inválido. */
+  REPROCESS_REQUEST_INVALID(HttpStatus.BAD_REQUEST),
+  /** Incidente no reprocesable. */
+  INCIDENT_NOT_REPROCESSABLE(HttpStatus.CONFLICT),
+  /** Versión de skill no invocable. */
+  SKILL_VERSION_NOT_INVOCABLE(HttpStatus.CONFLICT),
+  /** Ya hay un reproceso abierto. */
+  REPROCESSING_ALREADY_OPEN(HttpStatus.CONFLICT);
+
+  /** Nombre del parámetro de cable que lleva el identificador. */
+  public static final String PROPERTY = "code";
+  /** Prefijo de los códigos de moderación. */
+  private static final String MODERATION_PREFIX = "LLM_MODERATION_";
+  /** Regla de política que comparte el código de idempotencia general. */
+  private static final String RULE_IDEMPOTENCY_KEY_REUSED = "idempotency_key_reused";
+  /** Regla de política que es un error de validación. */
+  private static final String RULE_ACTOR_REQUIRED = "actor_required";
+  /** Regla de política que es un error de validación. */
+  private static final String RULE_REASON_REQUIRED = "reason_required";
+
+  /** Estado HTTP canónico del código (documental: el handler fija el real). */
+  private final HttpStatus httpStatus;
+
+  LlmErrorCode(HttpStatus statusParam) {
+    this.httpStatus = statusParam;
+  }
+
+  /** @return el valor de cable del código, igual al nombre de la constante */
+  public String code() {
+    return name();
+  }
+
+  /** @return el estado HTTP canónico del código */
+  public HttpStatus status() {
+    return httpStatus;
+  }
+
+  /** @param code valor de cable a buscar
+   * @return el código del catálogo, vacío si no pertenece a este servicio */
+  public static Optional<LlmErrorCode> from(String code) {
+    if (code == null) {
+      return Optional.empty();
+    }
+    return Arrays.stream(values()).filter(value -> value.name().equals(code)).findFirst();
+  }
+
+  /** @param ruleCode regla en minúsculas (por ejemplo {@code exam_missing})
+   * @return el código del catálogo correspondiente a la regla */
+  public static LlmErrorCode moderation(String ruleCode) {
+    if (RULE_IDEMPOTENCY_KEY_REUSED.equals(ruleCode)) {
+      return LLM_IDEMPOTENCY_KEY_REUSED;
+    }
+    if (RULE_ACTOR_REQUIRED.equals(ruleCode) || RULE_REASON_REQUIRED.equals(ruleCode)) {
+      return VALIDATION_ERROR;
+    }
+    return valueOf(MODERATION_PREFIX + ruleCode.toUpperCase(Locale.ROOT));
+  }
+}

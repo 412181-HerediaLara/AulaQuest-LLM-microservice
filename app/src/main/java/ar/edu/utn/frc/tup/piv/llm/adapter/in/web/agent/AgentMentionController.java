@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProblemDetailsFactory;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.validation.MentionSenderValidator;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AgentGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -11,12 +12,15 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.AgentSelfMentionSanitizer;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.MentionLoopCircuitBreaker;
 import jakarta.validation.Valid;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.util.MultiValueMap;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -193,9 +197,17 @@ public class AgentMentionController {
     var loopResult = circuitBreaker.evaluateMention(request.threadId());
     if (!loopResult.allowed()) {
       recordLoop(loopResult, request, headers);
-      ProblemDetail p = ProblemDetail.forStatus(HttpStatus.TOO_MANY_REQUESTS);
-      p.setDetail("Posible bucle detectado en el hilo");
-      p.setProperty("code", MentionLoopCircuitBreaker.CODE_LOOP_SUSPECTED);
+      Map<String, Object> loopParams = request.threadId() == null
+          ? Map.of()
+          : Map.of("threadId", request.threadId());
+      ProblemDetail p =
+          ProblemDetailsFactory.build(
+              HttpStatus.TOO_MANY_REQUESTS,
+              "Posible bucle detectado en el hilo",
+              MentionLoopCircuitBreaker.CODE_LOOP_SUSPECTED,
+              null);
+      ProblemDetailsFactory.decorate(
+          p, MentionLoopCircuitBreaker.CODE_LOOP_SUSPECTED, loopParams);
       p.setProperty("thread_id", request.threadId());
       return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(p);
     }
@@ -289,7 +301,7 @@ public class AgentMentionController {
       return new CallerIdentity(
           serviceId, safeUuid(delegated != null ? delegated : studentId), null, null);
     }
-    MultiValueMap<String, String> caseInsensitive = new org.springframework.http.HttpHeaders();
+    MultiValueMap<String, String> caseInsensitive = new HttpHeaders();
     caseInsensitive.addAll(headers);
     String userId = delegated != null ? delegated : caseInsensitive.getFirst(IdentityHeaders.USER_ID);
     if (userId == null || userId.isBlank()) {
@@ -311,7 +323,7 @@ public class AgentMentionController {
     try {
       return UUID.fromString(id);
     } catch (IllegalArgumentException e) {
-      return UUID.nameUUIDFromBytes(id.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+      return UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8));
     }
   }
 }

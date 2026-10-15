@@ -1,5 +1,14 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
@@ -22,7 +31,7 @@ class ApiExceptionHandlerTest {
         handler.unknownSkillKey(
             new EvaluatorSkillsController.UnknownSkillKeyException("unknown"), request);
     assertThat(skillProblem.getStatus()).isEqualTo(422);
-    assertThat(skillProblem.getProperties()).containsEntry("code", "UNKNOWN_SKILL_KEY");
+    assertThat(skillProblem.getProperties()).containsEntry("code", "LLM_UNKNOWN_SKILL_KEY");
   }
 
   @Test
@@ -61,7 +70,7 @@ class ApiExceptionHandlerTest {
     request.addHeader("X-Request-Id", "req-test-404");
     ProblemDetail problem =
         handler.notFound(
-            new ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException(
+            new ResourceNotFoundException(
                 "El Golden Set no existe"),
             request);
 
@@ -79,10 +88,10 @@ class ApiExceptionHandlerTest {
 
   @Test
   void mapsARetiredOrForeignRagDocumentToNotFound() {
-    java.util.UUID id = java.util.UUID.randomUUID();
+    UUID id = UUID.randomUUID();
     ProblemDetail problem =
         handler.ragDocumentNotFound(
-            new ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException(id), request);
+            new RagDocumentNotFoundException(id), request);
 
     assertThat(problem.getStatus()).isEqualTo(404);
     assertThat(problem.getDetail()).isEqualTo("Fuente no encontrada: " + id);
@@ -113,9 +122,9 @@ class ApiExceptionHandlerTest {
   @Test
   void mapsConversationOwnershipExceptionToProblemDetail404NotFound() {
     request.addHeader("X-Request-Id", "req-test-ownership");
-    java.util.UUID conversationId = java.util.UUID.randomUUID();
+    UUID conversationId = UUID.randomUUID();
     var exception =
-        new ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException(conversationId);
+        new ConversationOwnershipException(conversationId);
 
     ProblemDetail problem = handler.conversationOwnership(exception, request);
 
@@ -130,12 +139,16 @@ class ApiExceptionHandlerTest {
     request.addHeader("X-Request-Id", "req-exact-keys");
     ProblemDetail problem =
         handler.notFound(
-            new ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException("x"),
+            new ResourceNotFoundException("x"),
             request);
 
     assertThat(problem.getProperties())
-        .containsExactlyInAnyOrderEntriesOf(
-            java.util.Map.of("error", "not_found", "request_id", "req-exact-keys"))
+        .containsEntry("error", "not_found")
+        .containsEntry("request_id", "req-exact-keys")
+        .containsEntry("code", "NOT_FOUND")
+        .containsEntry("params", Map.of())
+        .containsEntry("errors", List.of())
+        .containsKey("timestamp")
         .doesNotContainKey("requestId");
   }
 
@@ -143,7 +156,7 @@ class ApiExceptionHandlerTest {
   void aQuotaExceededProblemCarriesRetryAfterHeaderAndSnakeCaseExtensions() {
     request.addHeader("X-Request-Id", "req-quota");
     var exception =
-        new ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException(
+        new QuotaExceededException(
             "agent", 3600L, "Cuota diaria agotada");
 
     var response = handler.quotaExceeded(exception, request);
@@ -151,25 +164,29 @@ class ApiExceptionHandlerTest {
     assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("3600");
     assertThat(response.getBody()).isNotNull();
     assertThat(response.getBody().getProperties())
-        .containsExactlyInAnyOrderEntriesOf(
-            java.util.Map.of(
-                "error", "quota_exceeded",
-                "function", "agent",
-                "retry_after", 3600L,
-                "request_id", "req-quota"))
+        .containsEntry("error", "quota_exceeded")
+        .containsEntry("function", "agent")
+        .containsEntry("retry_after", 3600L)
+        .containsEntry("request_id", "req-quota")
+        .containsEntry("code", "LLM_QUOTA_EXCEEDED")
+        .containsEntry(
+            "params",
+            Map.of("function", "agent", "retryAfterSeconds", 3600L))
+        .containsEntry("errors", List.of())
+        .containsKey("timestamp")
         .doesNotContainKey("retryAfter");
   }
 
   @Test
   void mapsAnIngestionQualityFailureTo409WithItsReport() {
     var report =
-        new ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport(
-            java.util.UUID.randomUUID(), java.util.UUID.randomUUID(), "c", 1, 1, 10.0, 0.0, 0, 100,
+        new QualityReport(
+            UUID.randomUUID(), UUID.randomUUID(), "c", 1, 1, 10.0, 0.0, 0, 100,
             false, null);
     ProblemDetail problem =
         handler.qualityBelowThreshold(
-            new ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException(
-                report, java.util.List.of("MIN_CHARS_PER_PAGE")),
+            new IngestionQualityBelowThresholdException(
+                report, List.of("MIN_CHARS_PER_PAGE")),
             request);
 
     assertThat(problem.getStatus()).isEqualTo(409);

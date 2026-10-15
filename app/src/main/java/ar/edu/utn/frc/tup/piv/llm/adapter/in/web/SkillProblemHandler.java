@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillMarkdownSanitizer;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillStateMachine;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -15,7 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 /** RFC 7807 mapping for the versioned skill surface. */
 @RestControllerAdvice(assignableTypes = VersionedSkillsController.class)
-@Order(org.springframework.core.Ordered.HIGHEST_PRECEDENCE)
+@Order(Ordered.HIGHEST_PRECEDENCE)
 public final class SkillProblemHandler {
   /** Creates the RFC 7807 handler. */
   @Autowired
@@ -125,6 +126,6 @@ public final class SkillProblemHandler {
       detail.setProperty("rule", rule);
     }
     detail.setProperty("requestId", request.getHeader("X-Request-Id"));
-    return detail;
+    return ProblemDetailsFactory.decorate(detail, code);
   }
 }
