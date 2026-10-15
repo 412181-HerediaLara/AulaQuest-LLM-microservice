@@ -65,8 +65,10 @@ public final class LocalMaterialStagingAdapter implements MaterialStagingPort {
     this.clock = clockParam;
   }
 
+  /** Sincronizado: medir el tope y escribir van juntos, así dos descargas
+   * simultáneas no lo pasan entre las dos. */
   @Override
-  public void put(String key, byte[] bytes) {
+  public synchronized void put(String key, byte[] bytes) {
     if (!enabled || bytes == null || !isSafe(key)) {
       return;
     }

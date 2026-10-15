@@ -11,6 +11,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -110,6 +114,30 @@ class LocalMaterialStagingAdapterTest {
     staging.delete("a-v1");
     staging.put("b-v1", large);
     assertThat(staging.get("b-v1")).isPresent();
+  }
+
+  @Test
+  void twoSimultaneousCopiesCannotTogetherExceedTheCap() throws Exception {
+    LocalMaterialStagingAdapter staging = adapter(true);
+    byte[] large = new byte[700 * 1024];
+    CountDownLatch start = new CountDownLatch(1);
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    try {
+      for (String key : new String[] {"a-v1", "b-v1"}) {
+        pool.submit(() -> {
+          start.await();
+          staging.put(key, large);
+          return null;
+        });
+      }
+      start.countDown();
+      pool.shutdown();
+      assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+    } finally {
+      pool.shutdownNow();
+    }
+
+    assertThat(staging.stagedBytes()).isLessThanOrEqualTo(1024L * 1024L);
   }
 
   @Test
