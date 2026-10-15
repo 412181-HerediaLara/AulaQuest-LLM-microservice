@@ -18,11 +18,14 @@ public enum ModelFunction {
   /** Vectorización de texto para RAG (EP-09), resuelta por {@link
    * EmbeddingPort} en vez de un puerto de texto. */
   EMBEDDING,
-  /** Moderación social del chat (EP-08), en vivo y en la cola de re-moderación.
+  /** Moderación social del chat (EP-08), en vivo.
    * Sin asignación de modelo (el ruteo es el Round Robin de moderación) y con
    * presupuesto propio, aparte del clasificador de intención del tutor
    * ({@link #MODERATOR}). */
   SOCIAL_MODERATION,
+  /** Re-moderación en cola de los mensajes que quedaron PENDING: presupuesto
+   * propio, para que agotar el del chat no impida rescatarlos. */
+  SOCIAL_MODERATION_QUEUE,
   /** Moderación social en lote (calibración, vista previa y grabación del
    * corpus): presupuesto aparte para que un lote no agote el del chat. */
   SOCIAL_MODERATION_BATCH

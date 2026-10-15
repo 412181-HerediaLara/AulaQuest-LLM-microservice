@@ -65,7 +65,7 @@ public final class GatewayModerationClassifier implements ModerationClassifierPo
     int estimatedInput = GatewayUsageLog.estimateTokens(ClassifierInput.render(request));
     Spec<Metered> spec =
         new Spec<>(
-            new Target(function, ModerationGatewayProviders.keyOf(delegate.providerId()), model()),
+            new Target(function, providerKey(), model()),
             new Execution<>(
                 estimatedInput,
                 timeout,
@@ -94,6 +94,10 @@ public final class GatewayModerationClassifier implements ModerationClassifierPo
       return metered.classifyMetered(request);
     }
     return new Metered(delegate.classify(request), null);
+  }
+
+  private String providerKey() {
+    return ModerationGatewayProviders.keyOf(delegate.providerId(), function);
   }
 
   private String model() {

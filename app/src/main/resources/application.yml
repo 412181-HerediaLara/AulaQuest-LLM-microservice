@@ -139,6 +139,21 @@ llm:
     tutor:
       max-candidates: ${LLM_GATEWAY_TUTOR_MAX_CANDIDATES:3}
       max-attempts: ${LLM_GATEWAY_TUTOR_MAX_ATTEMPTS:3}
+    # Límites diarios que pisan los de GatewayBudget (función en minúsculas con guiones). Solo se
+    # declaran los de moderación social: el chat y la cola tienen presupuesto aparte del lote, y al
+    # agotarse el del chat ningún mensaje se modera hasta el día siguiente (quedan PENDING). Valores
+    # altos y provisorios: fijarlos con el volumen real antes de prender via-gateway.
+    budget:
+      limits:
+        social-moderation:
+          max-calls: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_MAX_CALLS:100000}
+          max-cost-usd: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_MAX_COST_USD:100}
+        social-moderation-queue:
+          max-calls: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_QUEUE_MAX_CALLS:100000}
+          max-cost-usd: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_QUEUE_MAX_COST_USD:100}
+        social-moderation-batch:
+          max-calls: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_BATCH_MAX_CALLS:5000}
+          max-cost-usd: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_BATCH_MAX_COST_USD:5}
     pricing:
       usd-per-1k-tokens:
         # La clave es el proveedor del deployment: Groq se registra como "openai-compatible".
@@ -154,6 +169,8 @@ llm:
         # que arriba. 0.0 en OpenAI es deliberado (se asume gratuita la API de moderaciones; verificar contra su facturación).
         groq-moderation: 0.0006
         openai-moderation: 0.0
+        groq-moderation-batch: 0.0006
+        openai-moderation-batch: 0.0
         fake: 0.0
         onnx-local: 0.0
   provider:
@@ -348,6 +365,9 @@ llm:
     # MOD-H08: apagado, los clasificadores se llaman directo con el breaker propio de moderación;
     # prendido, corren dentro del AI Gateway (funciones SOCIAL_MODERATION y SOCIAL_MODERATION_BATCH)
     # y su breaker, presupuesto y registro de uso son los del gateway. Apagarlo para revertir.
+    # Con el flag prendido el breaker es el de llm.gateway.resilience.* (compartido con el tutor, mismos
+    # defaults): llm.moderation.resilience.* deja de aplicar, salvo call-timeout-ms. Los lotes tienen
+    # su propio breaker (clave *-batch) para que un corte del chat no frene la calibración.
     via-gateway: ${LLM_MODERATION_VIA_GATEWAY:false}
     gateway:
       batch-timeout-ms: ${LLM_MODERATION_GATEWAY_BATCH_TIMEOUT_MS:10000}  # calibración, vista previa y corpus

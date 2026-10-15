@@ -149,7 +149,7 @@ class GatewayModerationClassifierTest {
 
     AiCallEntry entry = saved.get(0);
     assertThat(entry.call().function()).isEqualTo(ModelFunction.SOCIAL_MODERATION_BATCH);
-    assertThat(entry.call().provider()).isEqualTo("plain-moderation");
+    assertThat(entry.call().provider()).isEqualTo("plain-moderation-batch");
     assertThat(entry.call().model()).isEqualTo("plain");
   }
 
@@ -184,7 +184,7 @@ class GatewayModerationClassifierTest {
   void aSlowProviderTimesOutWithModelTimeoutException() {
     GatewayModerationClassifier classifier = new GatewayModerationClassifier(
         new Stub("llama-guard", "m", () -> {
-          sleep(400);
+          sleep(5000);
           return flagged(null);
         }),
         executor, ModelFunction.SOCIAL_MODERATION, Duration.ofMillis(50));

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -14,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayPolicy;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
@@ -114,7 +116,7 @@ class ModerationGatewayWiringTest {
   void theLiveRouterUsesTheProviderTimeoutAndTheWorkerRouterTheQueueTimeout() {
     routing.setCallTimeoutMs(Map.of("llama-guard", 50L));
     var slowSafeguard = new Fake("llama-guard", () -> {
-      sleep(200);
+      sleep(1000);
       return ClassificationResult.block("THREAT", 1.0, "llama-guard");
     });
     var omni = new Fake("omni-moderation", () -> ClassificationResult.allow("omni-moderation"));
@@ -173,10 +175,44 @@ class ModerationGatewayWiringTest {
     batch.classify(REQUEST);
     assertThat(saved).singleElement().satisfies(entry -> {
       assertThat(entry.call().function()).isEqualTo(ModelFunction.SOCIAL_MODERATION_BATCH);
-      assertThat(entry.call().provider()).isEqualTo("groq-moderation");
+      assertThat(entry.call().provider()).isEqualTo("groq-moderation-batch");
     });
     assertThat(direct.cacheable().get(0)).isSameAs(safeguard);
     assertThat(withGateway.deciding()).containsExactly("llama-guard");
+  }
+
+  @Test
+  void theQueueRouterUsesItsOwnBudgetAndTheSameBreakerAsTheChat() {
+    GatewayBudget budget = new GatewayBudget();
+    budget.setLimit(ModelFunction.SOCIAL_MODERATION, new GatewayBudget.Limit(1, java.math.BigDecimal.TEN));
+    GatewayExecutor limited = new GatewayExecutor(
+        new GatewayPolicy(1, Duration.ZERO, 2, 50f, Duration.ofSeconds(30)), budget, new GatewayUsageLog());
+    var factory = new ModerationGatewayFactory(limited, new GatewayModerationAvailability(limited, null), 300, 10_000);
+    var classifier = new Fake("llama-guard", () -> ClassificationResult.allow("llama-guard"));
+    var chat = factory.live(classifier, null);
+    var queue = factory.queue(classifier, 3000);
+    chat.classify(REQUEST);
+
+    assertThatThrownBy(() -> chat.classify(REQUEST)).isInstanceOf(BudgetExceededException.class);
+
+    assertThat(queue.classify(REQUEST).flagged()).isFalse();
+    assertThat(budget.snapshot(ModelFunction.SOCIAL_MODERATION_QUEUE).calls()).isEqualTo(1);
+    assertThat(budget.snapshot(ModelFunction.SOCIAL_MODERATION).calls()).isEqualTo(1);
+  }
+
+  @Test
+  void aFailingBatchProviderDoesNotOpenTheChatBreaker() {
+    var failing = new Fake("llama-guard", () -> {
+      throw new IllegalStateException("429");
+    });
+    var batch = gateway.batch(failing);
+    for (int i = 0; i < 2; i++) {
+      assertThatThrownBy(() -> batch.classify(REQUEST)).isInstanceOf(IllegalStateException.class);
+    }
+
+    assertThat(executor.breakerState("groq-moderation-batch")).contains(CircuitBreaker.State.OPEN);
+    assertThat(availability.isAvailable("llama-guard")).isTrue();
+    assertThat(executor.breakerState("groq-moderation")).isEmpty();
   }
 
   private static void sleep(long millis) {

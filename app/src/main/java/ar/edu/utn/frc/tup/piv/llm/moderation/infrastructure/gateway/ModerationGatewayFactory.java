@@ -54,6 +54,18 @@ public class ModerationGatewayFactory {
         classifier, executor, ModelFunction.SOCIAL_MODERATION, timeout);
   }
 
+  /** Para la cola de re-moderación (presupuesto propio, mismo breaker que el chat).
+   * @param classifier clasificador real
+   * @param timeoutMs timeout de cada proveedor en la cola, en ms
+   * @return el clasificador dentro del gateway, como SOCIAL_MODERATION_QUEUE */
+  public ModerationClassifierPort queue(ModerationClassifierPort classifier, long timeoutMs) {
+    return new GatewayModerationClassifier(
+        classifier,
+        executor,
+        ModelFunction.SOCIAL_MODERATION_QUEUE,
+        Duration.ofMillis(Math.max(1, timeoutMs)));
+  }
+
   /** Para calibración, vista previa y grabación del corpus.
    * @param classifier clasificador real
    * @return el clasificador dentro del gateway, como SOCIAL_MODERATION_BATCH */

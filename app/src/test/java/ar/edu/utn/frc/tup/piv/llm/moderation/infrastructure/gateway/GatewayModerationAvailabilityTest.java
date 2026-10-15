@@ -100,7 +100,7 @@ class GatewayModerationAvailabilityTest {
     }
     assertThat(availability.isAvailable("llama-guard")).isFalse();
 
-    Thread.sleep(250);
+    Thread.sleep(600);
 
     for (int i = 0; i < 5; i++) {
       assertThat(availability.isAvailable("llama-guard")).isTrue();

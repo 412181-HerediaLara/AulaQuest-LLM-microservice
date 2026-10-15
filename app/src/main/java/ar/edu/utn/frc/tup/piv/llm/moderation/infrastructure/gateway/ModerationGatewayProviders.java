@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.gateway;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -16,6 +17,8 @@ public final class ModerationGatewayProviders {
   public static final String GROQ_KEY = "groq-moderation";
   /** Clave de omni-moderation de OpenAI en el gateway. */
   public static final String OPENAI_KEY = "openai-moderation";
+  /** Sufijo de la clave de los lotes. */
+  private static final String BATCH_SUFFIX = "-batch";
   /** Sufijo de la clave de un proveedor de moderación sin mapeo. */
   private static final String FALLBACK_SUFFIX = "-moderation";
   /** Id de proveedor de moderación → clave del gateway. */
@@ -30,8 +33,17 @@ public final class ModerationGatewayProviders {
   }
 
   /** @param providerId id del proveedor de moderación
-   * @return su clave en el gateway; un id sin mapeo recibe una clave propia
-   *     derivada del id (nunca la de otro), y uno vacío la genérica */
+   * @param function función del gateway con la que se lo llama
+   * @return la clave de breaker y de costo; los lotes usan una propia, así que
+   *     un corte en el chat no frena la calibración ni al revés */
+  public static String keyOf(String providerId, ModelFunction function) {
+    String key = keyOf(providerId);
+    return function == ModelFunction.SOCIAL_MODERATION_BATCH ? key + BATCH_SUFFIX : key;
+  }
+
+  /** @param providerId id del proveedor de moderación
+   * @return su clave en el gateway para el chat; un id sin mapeo recibe una
+   *     clave propia derivada del id (nunca la de otro), y uno vacío la genérica */
   public static String keyOf(String providerId) {
     if (providerId == null || providerId.isBlank()) {
       return "unknown" + FALLBACK_SUFFIX;

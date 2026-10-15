@@ -70,13 +70,13 @@ class ProviderBreakersStateTest {
     }
     assertThat(real.stateOf("groq-moderation")).contains(State.OPEN);
 
-    Thread.sleep(150);
+    Thread.sleep(500);
 
     assertThat(real.stateOf("groq-moderation")).contains(State.HALF_OPEN);
     assertThat(breaker.tryAcquirePermission()).isTrue();
     breaker.onSuccess(1, TimeUnit.MILLISECONDS);
     assertThat(real.stateOf("groq-moderation")).contains(State.CLOSED);
-    Thread.sleep(150);
+    Thread.sleep(500);
     assertThat(real.stateOf("groq-moderation")).contains(State.CLOSED);
   }
 

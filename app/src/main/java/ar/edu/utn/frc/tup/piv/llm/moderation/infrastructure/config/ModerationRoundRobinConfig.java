@@ -147,7 +147,7 @@ public class ModerationRoundRobinConfig {
         replay.getIfAvailable() == null,
         gateway.availability(),
         routing,
-        c -> gateway.live(c, workerTimeoutMs));
+        c -> gateway.queue(c, workerTimeoutMs));
   }
 
   /** @param classifiers clasificadores a usar

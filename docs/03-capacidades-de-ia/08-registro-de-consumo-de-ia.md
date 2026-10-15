@@ -14,7 +14,7 @@ pedido, de la respuesta, soluciones ni credenciales.
 | Columna | Obligatoria | Nota |
 |---|---|---|
 | `occurred_at` | Sí | Fin de la llamada, UTC |
-| `function_key` | Sí | `TUTOR`, `EVALUATOR`, `MODERATOR`, `GENERATOR`, `EMBEDDING` |
+| `function_key` | Sí | `TUTOR`, `EVALUATOR`, `MODERATOR`, `GENERATOR`, `EMBEDDING`, `SOCIAL_MODERATION`, `SOCIAL_MODERATION_QUEUE`, `SOCIAL_MODERATION_BATCH` |
 | `provider`, `model` | Sí | `unknown` si no se conocen |
 | `domain` | Sí | Lista cerrada; por defecto `unattributed` |
 | `course_cohort_id`, `user_id` | No | Sin curso la llamada se muestra como `PLATFORM` en las consultas |
@@ -67,7 +67,7 @@ como texto y deja vacío el que no sea UUID.
 | Evaluador de intentos | `evaluator` | `AttemptEvaluationService.invokeModel` | Atribuye curso y alumno |
 | Generador | `generator` | `QuestionDraftProducer` y `DraftReviewService` (regeneración) | Atribuye curso y docente |
 | RAG | `rag` | — | Propuesta al dueño: [propuesta-atribucion-consumo-rag.md](../contracts/equipos/propuesta-atribucion-consumo-rag.md) |
-| Moderación del chat | `moderation` | — | No pasa por el Gateway hoy: no hay llamada que atribuir |
+| Moderación del chat | `moderation` | `ModerationCandidateDecisionService` y `ModerationRemoderationWorker` | Con `llm.moderation.via-gateway=true` atribuye curso y emisor; apagado no pasa por el Gateway (ver abajo) |
 | Corrector de abiertas | `open_answer_grader` | — | No hay código en el servicio todavía |
 | Calibración y evaluación en sombra | — | — | Sin curso: quedan `unattributed` |
 
@@ -277,3 +277,28 @@ Decisión y riesgos de privacidad:
 - No existe una pantalla para cargar fondos ni para repartir el dinero: llegan en la etapa 5.
 - Los precios de la tabla no tienen API de administración: se cargan por SQL.
 - No hay un proceso que borre las filas vencidas por la retención.
+
+## Moderación social vía AI Gateway (MOD-H08)
+
+Con `llm.moderation.via-gateway=true` (variable `LLM_MODERATION_VIA_GATEWAY`, por defecto `false`) los
+clasificadores de moderación del chat corren dentro de `GatewayExecutor.run`. Apagado rige el camino
+anterior, con su propio breaker (`llm.moderation.resilience.*`); apagarlo es el rollback.
+
+| Uso | Función | Clave de breaker y de costo (Groq / OpenAI) |
+|---|---|---|
+| Chat en vivo | `SOCIAL_MODERATION` | `groq-moderation` / `openai-moderation` |
+| Cola de re-moderación | `SOCIAL_MODERATION_QUEUE` | la misma del chat: un proveedor caído lo está para los dos |
+| Calibración, completado de respuestas y corpus | `SOCIAL_MODERATION_BATCH` | `groq-moderation-batch` / `openai-moderation-batch` |
+
+- **Presupuesto diario** por función, en `llm.gateway.budget.limits.<función>` (`max-calls`, `max-cost-usd`).
+  Los valores por defecto son altos y provisorios: al agotarse el del chat ningún mensaje se modera hasta el día
+  siguiente (queda PENDING, nunca ALLOW). Fijarlos con el volumen real antes de prender el flag. La cola tiene el suyo
+  para poder rescatar los PENDING aunque el del chat se agote.
+- **Breaker**: el del gateway (`llm.gateway.resilience.*`, compartido con el tutor). `llm.moderation.resilience.*` deja
+  de aplicar, salvo `call-timeout-ms`. En HALF_OPEN el gateway permite 1 llamada de prueba (el breaker anterior, 3).
+- **Precios**: `llm.gateway.pricing.usd-per-1k-tokens` necesita una entrada por cada clave de la tabla; sin precio el
+  costo se registra en 0. `openai-moderation*` es `0.0` a propósito (se asume gratuita).
+- **Panel y métrica**: `llm.moderation.breaker.state` y el panel del Round Robin leen el breaker del gateway sin
+  consumir permisos; un breaker abierto cuya espera venció figura `HALF_OPEN`.
+- **Reversión**: apagar el flag evita filas nuevas, pero las `SOCIAL_MODERATION*` ya escritas en `ai_call_log` hacen
+  fallar `AiCallLogRepository` en una versión anterior (`ModelFunction.valueOf`). Tenerlo en cuenta antes de volver atrás.

@@ -11,6 +11,7 @@ import java.util.EnumMap;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /** Presupuesto diario por función de IA (EP-02, restricción "presupuesto y
@@ -42,14 +43,16 @@ public class GatewayBudget {
   private static final BigDecimal GENERATOR_MAX_COST_USD = BigDecimal.valueOf(5);
   /** Tope diario de llamadas para la función EMBEDDING. */
   private static final int EMBEDDING_MAX_CALLS = 10000;
-  /** Tope diario de llamadas para la moderación social del chat. */
-  private static final int SOCIAL_MODERATION_MAX_CALLS = 20000;
-  /** Tope diario de costo (USD) para la moderación social del chat. */
-  private static final BigDecimal SOCIAL_MODERATION_MAX_COST_USD = BigDecimal.valueOf(5);
-  /** Tope diario de llamadas para la moderación social en lote. */
+  /** Tope diario de llamadas de la moderación social en vivo y en cola. Es
+   * alto a propósito: al agotarse, ningún mensaje se modera hasta el día
+   * siguiente. Se ajusta con llm.gateway.budget.limits.*/
+  private static final int SOCIAL_MODERATION_MAX_CALLS = 100_000;
+  /** Tope diario de costo (USD) de la moderación social en vivo y en cola. */
+  private static final BigDecimal SOCIAL_MODERATION_MAX_COST_USD = BigDecimal.valueOf(100);
+  /** Tope diario de llamadas de la moderación social en lote. */
   private static final int SOCIAL_MODERATION_BATCH_MAX_CALLS = 5000;
-  /** Tope diario de costo (USD) para la moderación social en lote. */
-  private static final BigDecimal SOCIAL_MODERATION_BATCH_MAX_COST_USD = BigDecimal.valueOf(2);
+  /** Tope diario de costo (USD) de la moderación social en lote. */
+  private static final BigDecimal SOCIAL_MODERATION_BATCH_MAX_COST_USD = BigDecimal.valueOf(5);
   /** Plantilla clonada por función para su contador de llamadas en cero. */
   private static final int[] EMPTY_CALL_COUNTER = new int[1];
   /** Fracción del tope de costo a partir de la cual se alerta. */
@@ -75,6 +78,13 @@ public class GatewayBudget {
     this(Clock.systemUTC());
   }
 
+  /** @param properties límites configurados que pisan los de por defecto */
+  @Autowired
+  public GatewayBudget(GatewayBudgetProperties properties) {
+    this(Clock.systemUTC());
+    properties.overrides().forEach(limits::put);
+  }
+
   GatewayBudget(Clock clockParam) {
     this.clock = clockParam;
     this.period = LocalDate.now(clockParam.withZone(ZoneOffset.UTC));
@@ -85,6 +95,9 @@ public class GatewayBudget {
     limits.put(ModelFunction.EMBEDDING, new Limit(EMBEDDING_MAX_CALLS, BigDecimal.valueOf(2)));
     limits.put(
         ModelFunction.SOCIAL_MODERATION,
+        new Limit(SOCIAL_MODERATION_MAX_CALLS, SOCIAL_MODERATION_MAX_COST_USD));
+    limits.put(
+        ModelFunction.SOCIAL_MODERATION_QUEUE,
         new Limit(SOCIAL_MODERATION_MAX_CALLS, SOCIAL_MODERATION_MAX_COST_USD));
     limits.put(
         ModelFunction.SOCIAL_MODERATION_BATCH,
