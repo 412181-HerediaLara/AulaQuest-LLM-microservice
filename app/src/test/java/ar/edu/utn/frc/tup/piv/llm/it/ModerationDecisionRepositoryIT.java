@@ -69,6 +69,23 @@ class ModerationDecisionRepositoryIT extends AbstractIntegrationIT {
                 .satisfies(d -> assertThat(d.getIncidentId()).isEqualTo(stored.getIncidentId()));
     }
 
+    // Contract §5.3: a chat reversal points at the public decision_id of the final decision.
+    @Test
+    void findsADecisionByItsPublicDecisionId() {
+        String key = "it-reversal-" + UUID.randomUUID();
+        ModerationDecision stored = repository.insertIfAbsent(
+                decision(key, ModerationDecisionEnum.BLOCK, "ALTA"), "curso-42", "student", null);
+
+        assertThat(repository.findByDecisionId(stored.getIncidentId())).get()
+                .satisfies(d -> {
+                    assertThat(d.getMessageId()).isEqualTo(key);
+                    assertThat(d.getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK);
+                    assertThat(d.getSeverity()).isEqualTo("ALTA");
+                    assertThat(d.getClassifierUsed()).isEqualTo("omni-moderation");
+                });
+        assertThat(repository.findByDecisionId(UUID.randomUUID())).isEmpty();
+    }
+
     // Sc. 2 — Replacing PENDING
     @Test
     void finalDecisionOfAPendingIsANewRowAndTheKeyReturnsIt() {
