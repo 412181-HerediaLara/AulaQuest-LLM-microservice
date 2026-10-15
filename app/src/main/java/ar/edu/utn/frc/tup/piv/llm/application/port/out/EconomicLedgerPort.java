@@ -104,6 +104,11 @@ public interface EconomicLedgerPort {
    * @param deploymentId deployment si se conoce
    * @param credential credencial realmente resuelta, sin inferir pagador lógico */
   record Target(String provider, String model, UUID deploymentId, CredentialAttribution credential) {
+    /** Longitud máxima del proveedor. */
+    private static final int PROVIDER_LENGTH = 64;
+    /** Longitud del modelo compatible con la bitácora vigente. */
+    private static final int MODEL_LENGTH = 128;
+
     /** Constructor compatible para callers internos sin credencial resuelta.
      * @param providerParam proveedor
      * @param modelParam modelo
@@ -111,11 +116,6 @@ public interface EconomicLedgerPort {
     public Target(String providerParam, String modelParam, UUID deploymentParam) {
       this(providerParam, modelParam, deploymentParam, null);
     }
-    /** Longitud máxima del proveedor. */
-    private static final int PROVIDER_LENGTH = 64;
-    /** Longitud del modelo compatible con la bitácora vigente. */
-    private static final int MODEL_LENGTH = 128;
-
     /** Valida identificadores físicos acotados. */
     public Target {
       if (provider == null || provider.isBlank() || provider.length() > PROVIDER_LENGTH

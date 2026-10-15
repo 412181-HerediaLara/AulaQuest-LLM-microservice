@@ -9,6 +9,9 @@ final class GatewayCallFailure {
   /** @param cause causa recibida del provider
    * @return si el fallo impide reintentar el mismo provider */
   static boolean isNonTransient(Throwable cause) {
+    if (cause instanceof ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure) {
+      return true;
+    }
     if (cause instanceof ProviderException providerException) {
       String code = providerException.code();
       if (code == null) {

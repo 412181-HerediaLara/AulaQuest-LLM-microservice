@@ -37,7 +37,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
       "count(*) as calls, coalesce(sum(input_tokens), 0) as tokens_in,"
           + " coalesce(sum(output_tokens), 0) as tokens_out,"
           + " coalesce(sum(cost_usd), 0) as cost_usd,"
-          + " count(*) filter (where outcome <> 'OK') as errors,"
+          + " count(*) filter (where outcome not in ('OK','VALID')) as errors,"
           + " coalesce(avg(latency_ms), 0) as avg_latency";
 
   /** Dominios de los que se deduce que el usuario es alumno. */

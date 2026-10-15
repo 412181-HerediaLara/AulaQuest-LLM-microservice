@@ -197,7 +197,7 @@ class LangChain4jModelAdapterTest {
     var gateway = mock(ProviderInvocationGateway.class);
     UUID deploymentId = UUID.randomUUID();
     activeDeployment(deployments, deploymentId);
-    when(gateway.invoke(any(), any(ProviderInvocation.class))).thenReturn(
+    when(gateway.invoke(eq(deploymentId), any(Credential.class), any(ProviderInvocation.class))).thenReturn(
         new ProviderReply("respuesta", 5, 0, null, new ProviderReply.ReportedUsage(5, null)));
     var request = new ModelInvocationRequest(ModelFunction.TUTOR, "system", "user", TIMEOUT, "gpt-4o-mini", false);
     var invocation = new ResolvedModelInvocation(request,
@@ -206,7 +206,7 @@ class LangChain4jModelAdapterTest {
     assertThat(result.inputTokens()).isEqualTo(5);
     assertThat(result.outputTokens()).isNull();
     var captured = ArgumentCaptor.forClass(ProviderInvocation.class);
-    verify(gateway).invoke(any(), captured.capture());
+    verify(gateway).invoke(eq(deploymentId), any(Credential.class), captured.capture());
     assertThat(captured.getValue().providerRetriesAllowed()).isFalse();
   }
 
@@ -216,7 +216,7 @@ class LangChain4jModelAdapterTest {
     var gateway = mock(ProviderInvocationGateway.class);
     UUID deploymentId = UUID.randomUUID();
     activeDeployment(deployments, deploymentId);
-    when(gateway.invoke(any(), eq("gpt-4o-mini"), any(), any(), eq(TIMEOUT)))
+    when(gateway.invoke(eq(deploymentId), any(Credential.class), any(ProviderInvocation.class)))
         .thenReturn(new ProviderReply("respuesta", 0, 0, null, new ProviderReply.ReportedUsage(null, null)));
     var result = new LangChain4jModelAdapter(deployments, gateway).invoke(invocation(deploymentId));
     assertThat(result.inputTokens()).isNull();

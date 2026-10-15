@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.FallbackInvocationExecutor;
@@ -126,6 +127,11 @@ public class ModelInvocationService {
   public ModelInvocationResult invokeEvaluator(
       ModelFunction function, String systemPrompt, String userPrompt, Duration timeout,
       EvaluatorInvocationOptions options) {
+    return GatewayPhysicalScope.operation(() -> invokeEvaluatorScoped(function, systemPrompt, userPrompt, timeout, options));
+  }
+
+  private ModelInvocationResult invokeEvaluatorScoped(ModelFunction function, String systemPrompt, String userPrompt,
+      Duration timeout, EvaluatorInvocationOptions options) {
     if (function != ModelFunction.EVALUATOR) {
       return invoke(function, systemPrompt, userPrompt, timeout, options.expectedScoreKeys());
     }
@@ -235,6 +241,12 @@ public class ModelInvocationService {
   private ModelInvocationResult invokeInternal(
       ModelFunction function, String systemPrompt, String userPrompt, Duration timeout,
       List<String> expectedScoreKeys, CallerIdentity actor) {
+    return GatewayPhysicalScope.operation(() ->
+        invokeInternalScoped(function, systemPrompt, userPrompt, timeout, expectedScoreKeys, actor));
+  }
+
+  private ModelInvocationResult invokeInternalScoped(ModelFunction function, String systemPrompt, String userPrompt,
+      Duration timeout, List<String> expectedScoreKeys, CallerIdentity actor) {
     if (function == ModelFunction.TUTOR && tutorRouting.isPresent()) {
       return invokeTutor(systemPrompt, userPrompt, timeout, expectedScoreKeys, actor);
     }

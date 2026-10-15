@@ -5,6 +5,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailureP
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalAccounting;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.time.Duration;
 import java.util.Optional;
@@ -40,17 +43,29 @@ public class GatewayExecutor {
   private final ProviderBreakers breakers;
   /** Límites de la operación TUTOR, independientes de los retries legacy. */
   private final GatewayProperties.Tutor tutorLimits;
+  /** Observación física opt-in; nula en constructores de compatibilidad. */
+  private GatewayPhysicalAccounting physicalAccounting;
   /** Reloj monotónico para operaciones TUTOR. */
   private final LongSupplier ticker;
 
   /** @param properties configuración del gateway (`llm.gateway.*`)
    * @param budgetParam presupuesto diario por función
    * @param usageLogParam registro de uso/costo/latencia */
-  @Autowired
   public GatewayExecutor(
       GatewayProperties properties, GatewayBudget budgetParam, GatewayUsageLog usageLogParam) {
     this(properties.policy(), budgetParam, usageLogParam,
         new ProviderBreakers(properties.policy()), properties.getTutor(), System::nanoTime);
+  }
+
+  /** @param properties configuración vigente
+   * @param budgetParam autoridad presupuestaria existente
+   * @param usageLogParam métricas compatibles
+   * @param accountingParam observación física propia */
+  @Autowired
+  public GatewayExecutor(GatewayProperties properties, GatewayBudget budgetParam,
+      GatewayUsageLog usageLogParam, GatewayPhysicalAccounting accountingParam) {
+    this(properties, budgetParam, usageLogParam);
+    physicalAccounting = accountingParam;
   }
 
   /** @param policyParam política de reintentos/backoff/circuit breaker
@@ -233,7 +248,7 @@ public class GatewayExecutor {
    * @param spec especificación de la llamada a ejecutar
    * @return resultado de la llamada, ya validado */
   public <T> T run(Spec<T> spec) {
-    return new LegacyGatewayExecution(this, policy, breakers).run(spec);
+    return GatewayPhysicalScope.operation(() -> new LegacyGatewayExecution(this, policy, breakers).run(spec));
   }
 
   /** Observación segura del fallo original y su intención, sin causa técnica.
@@ -248,7 +263,7 @@ public class GatewayExecutor {
    * @param observer receptor de hechos seguros, en el hilo llamador
    * @return resultado validado, o el error controlado compatible */
   public <T> T runTutor(Spec<T> spec, Consumer<FailureObservation> observer) {
-    return new TutorGatewayExecution(this, policy, breakers).run(spec, observer);
+    return GatewayPhysicalScope.operation(() -> new TutorGatewayExecution(this, policy, breakers).run(spec, observer));
   }
 
   /** Ejecuta TUTOR sujeto al contexto global compartido.
@@ -259,7 +274,7 @@ public class GatewayExecutor {
    * @return respuesta validada */
   public <T> T runTutor(Spec<T> spec, TutorOperation operation,
       Consumer<FailureObservation> observer) {
-    return new TutorGatewayExecution(this, policy, breakers).run(spec, observer, operation);
+    return GatewayPhysicalScope.operation(() -> new TutorGatewayExecution(this, policy, breakers).run(spec, observer, operation));
   }
 
   // Datos de una ejecución en curso, para registrar el resultado.
@@ -308,10 +323,20 @@ public class GatewayExecutor {
 
   final <T> T attemptOnce(Spec<T> spec, CallContext ctx, int attempt, Duration effectiveTimeout,
       TutorOperation operation) {
+    if (physicalAccounting == null) {
+      return attemptObserved(spec, ctx, attempt, effectiveTimeout, operation, null);
+    }
+    return physicalAccounting.execute(spec.function(), spec.attribution(),
+        effectiveTimeout == null ? spec.timeout() : effectiveTimeout,
+        session -> attemptObserved(spec, ctx, attempt, effectiveTimeout, operation, session));
+  }
+
+  private <T> T attemptObserved(Spec<T> spec, CallContext ctx, int attempt, Duration effectiveTimeout,
+      TutorOperation operation, GatewayPhysicalAccounting.Session session) {
     T result = effectiveTimeout == null ? callOnce(spec) : TutorTimedCall.call(spec, effectiveTimeout);
-    int[] tokens = spec.usage() != null ? spec.usage().apply(result) : null;
-    int in = tokens != null ? tokens[0] : spec.inputTokens();
-    int out = tokens != null ? tokens[1] : 0;
+    var tokens = GatewayAttemptUsage.from(spec, result);
+    int in = tokens.input();
+    int out = tokens.output();
     if (operation != null && operation.remaining().isZero()) {
       onCallFinished(ctx);
       recordChargedTimeout(ctx, spec.model(), elapsed(ctx.started()), in, out, attempt);
@@ -321,11 +346,13 @@ public class GatewayExecutor {
     try {
       spec.validator().accept(result);
     } catch (RuntimeException invalid) {
+      GatewayPhysicalAccounting.finish(session, PhysicalEvidence.Outcome.INVALID);
       // El proveedor respondió: no es una falla de disponibilidad, no se reintenta.
       onCallFinished(ctx);
       recordOutcome(ctx, spec.model(), elapsed(ctx.started()), Outcome.INVALID_RESPONSE, in, out, attempt);
       throw invalid;
     }
+    GatewayPhysicalAccounting.finish(session, PhysicalEvidence.Outcome.VALID);
     onCallFinished(ctx);
     recordOutcome(ctx, spec.model(), elapsed(ctx.started()), Outcome.OK, in, out, attempt);
     budget.record(ctx.function(), usageLog.costOf(ctx.provider(), spec.model(), in, out));
@@ -401,7 +428,7 @@ public class GatewayExecutor {
   private <T> T callOnce(Spec<T> spec) {
     ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     try {
-      return CompletableFuture.supplyAsync(spec.call(), executor)
+      return CompletableFuture.supplyAsync(AiCallScope.propagate(spec.call()), executor)
           .get(spec.timeout().toMillis(), TimeUnit.MILLISECONDS);
     } catch (java.util.concurrent.TimeoutException exception) {
       throw new Timeout(exception);

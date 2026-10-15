@@ -99,6 +99,7 @@ public class FallbackInvocationExecutor {
               input.timeout(), input.expectedScoreKeys(), validation),
           primaryDeployment.id(), expectedProfileHash);
     } catch (RuntimeException primaryFailure) {
+      requireNonEconomic(primaryFailure);
       if (function == ModelFunction.EVALUATOR || fallbacks == null) {
         throw primaryFailure;
       }
@@ -119,6 +120,7 @@ public class FallbackInvocationExecutor {
               primaryFailure.getClass().getSimpleName());
           return withDeployment(function, result, fallbackDeployment.id(), expectedProfileHash);
         } catch (RuntimeException fallbackFailure) {
+          requireNonEconomic(fallbackFailure);
           LOG.debug(
               "Fallback deployment {} falló [tipo={}]",
               fallbackId,
@@ -126,6 +128,12 @@ public class FallbackInvocationExecutor {
         }
       }
       throw primaryFailure;
+    }
+  }
+
+  private static void requireNonEconomic(RuntimeException failure) {
+    if (failure instanceof ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure) {
+      throw failure;
     }
   }
 
