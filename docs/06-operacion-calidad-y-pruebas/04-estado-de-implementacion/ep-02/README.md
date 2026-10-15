@@ -28,15 +28,15 @@ SDK. La operación TUTOR además cuenta con routing A→B→C y failover control
 | Failover, deadline global y recuperación natural del principal | 🟢 | `ModelInvocationService`, `TutorOperation`, `TutorGatewayExecution` y `ProviderBreakers` |
 | EVALUATOR de deployment único, sin failover | 🟢 | D-88 y `ModelInvocationEvaluatorSingleDeploymentTest` |
 | Auditoría durable y métricas de routing TUTOR | 🟢 con semántica fail-open | `RoutingObservability`, `JdbcRoutingAuditAdapter` y `RoutingAuditPersistenceIT` |
-| Núcleo económico interno de Sprint 3 | Desactivado; baseline #182 integrado y esquema probado en PostgreSQL | `GatewayPhysicalAccounting`, V140–V142 y [matriz](economia-durable-pruebas.md) |
+| Núcleo económico interno de Sprint 3 | Desactivado; baseline #182 integrado y esquema probado en PostgreSQL | `GatewayPhysicalAccounting`, V142–V144 y [matriz](economia-durable-pruebas.md) |
 | Presupuesto y bitácora general de uso | 🟡 | `GatewayBudget` y `GatewayUsageLog` siguen en memoria; no confundirlos con la auditoría durable de routing |
 
-La validación final del esquema combinado aprobó 50 IT económicos PostgreSQL y, en la
-suite consolidada, 1.033 IT con dos omisiones ONNX existentes. JaCoCo informa 93,45 % de
-instrucciones; Checkstyle y PMD no registran violaciones. El verify completo sigue **fallido**
-por RagAlertsPromtoolTest al resolver bash en Windows: no implica una PR lista.
-Los contadores, comandos y diagnóstico de cierre Failsafe están en la
-[matriz vigente](economia-durable-pruebas.md).
+La validación del baseline 74c719b5 aprobó 50 IT económicos PostgreSQL y registra 93,48 %
+de cobertura de instrucciones. Checkstyle y PMD pasaron en los diez módulos. El verify sigue
+**fallido** por RagAlertsPromtoolTest en Windows. El intento completo de IT tuvo dos referencias
+de versión incorrectas; se corrigieron y se repitieron los 50 económicos. El consolidado de XML
+contiene 1.037 aprobados y dos omitidos, sin equivaler a una repetición completa de la suite.
+La [matriz vigente](economia-durable-pruebas.md) separa estos resultados de los cortes anteriores.
 
 ## Alcance de Sprint 2 y trazabilidad
 
@@ -70,7 +70,7 @@ externa no se infiere aquí.
   [arquitectura](../../../02-arquitectura-y-plataforma/08-limites-seguridad-de-skills-y-evaluador.md).
 
 La documentación de Sprint 2 refleja el baseline integrado. El núcleo económico de Sprint 3
-corresponde a esta rama y conserva flags apagados. El baseline 2f4cf94a con #182 está integrado
-y las migraciones propias V140–V142 evitan la colisión con Picco. La conexión física de
+corresponde a esta rama y conserva flags apagados. El baseline 74c719b5 con #182, #184 y #186 está integrado
+y las migraciones propias V142–V144 evitan la colisión con Picco. La conexión física de
 GatewayExecutor tiene validación local; las integraciones externas y la activación siguen pendientes.
 Su diseño, estado y límites de activación se registran en los documentos económicos del índice.

@@ -2,13 +2,15 @@
 
 ## Estado vigente — integración de develop y frontera física
 
-Baseline integrado: `origin/develop` en `2f4cf94ad42f968effae4a1aecc5f56e985fd10f`,
-que contiene #182. Se aplicó el rebase indicado por el workflow; se conservaron los quince
-commits propios mediante referencias locales de preservación y range-diff. Los cuatro cambios
+Baseline integrado: `origin/develop` en `74c719b583a7b36ed1662ebb327e231cbda133b1`,
+que contiene #182, #184 y #186. Se aplicó el rebase indicado por el workflow; se conservaron los quince
+commits propios mediante referencias locales de preservación y range-diff. La actualización
+posterior desde 2f4cf94a reaplicó los 21 commits propios sin conflictos. Los cuatro cambios
 Angular 21 → 22 de AGENTS.md entraron con autorización puntual del usuario. CLAUDE.md no se editó.
 
-Las migraciones propias definitivas de este bloque son **V140**, **V141** y **V142**.
-Las V138/V139 de Picco se preservan sin cambios. V97 de #7903 no se importa.
+Las migraciones propias definitivas de este bloque son **V142**, **V143** y **V144**.
+Las V138/V139 de Picco y V140 de Moderación se preservan sin cambios. V141 está propuesta
+por #187 y se reserva para ese equipo. V97 de #7903 no se importa.
 Las secciones de evidencia previas conservadas más abajo describen cortes históricos: las colisiones y la ausencia
 de conexión física allí mencionadas quedaron superadas por este bloque, sin validar retroactivamente
 esos resultados contra otro código.
@@ -69,7 +71,7 @@ no envolver una llamada ya observada con otro escritor o wrapper independiente.
   comprobado. Precio ausente o uso insuficiente conserva cost_usd=NULL y calidad UNKNOWN.
 - Una respuesta HTTP de error comprobada se registra FAILED. Un fallo de transporte no prueba
   ausencia de consumo: queda UNKNOWN. Los timeouts no equivalen a costo cero.
-- V142 protege la pareja credential_id/credential_scope y su inmutabilidad en intentos económicos.
+- V144 protege la pareja credential_id/credential_scope y su inmutabilidad en intentos económicos.
   No modifica la resolución de credenciales ni las constraints administrativas de Picco.
 - AiCallLogRepository y AiConsumptionRepository reconocen VALID como éxito, conservando
   compatibilidad con OK histórico sin cambiar sus DTOs o contratos públicos.
@@ -107,14 +109,17 @@ las tarifas, la apertura por cohorte, la política monetaria de incertidumbre y 
 Ambos flags conservan default false; no hay OpenAPI definitivo nuevo, rutas de reconciliación,
 scheduler económico, F8, cambios de servidor o migraciones productivas.
 
-### Evidencia final de este bloque
+### Evidencia final del baseline integrado
 
-La validación final del esquema combinado aprobó 50 IT económicos PostgreSQL y, en la
-suite consolidada, 1.033 IT con dos omisiones ONNX existentes. JaCoCo informa 93,45 % de
-instrucciones; Checkstyle y PMD no registran violaciones. El verify completo sigue **fallido**
-por RagAlertsPromtoolTest al resolver bash en Windows: no implica una PR lista.
-Los contadores, comandos y diagnóstico de cierre Failsafe están en la
-[matriz vigente](economia-durable-pruebas.md).
+La validación del baseline 74c719b5 aprobó 50 IT económicos PostgreSQL y registra 93,48 %
+de cobertura de instrucciones. Checkstyle y PMD pasaron en los diez módulos. El verify sigue
+**fallido** por RagAlertsPromtoolTest en Windows. El intento completo de IT tuvo dos referencias
+de versión incorrectas; se corrigieron y se repitieron los 50 económicos. El consolidado de XML
+contiene 1.037 aprobados y dos omitidos, sin equivaler a una repetición completa de la suite.
+La [matriz vigente](economia-durable-pruebas.md) separa estos resultados de los cortes anteriores.
+
+La activación del evaluador por curso de #186 proviene del baseline de sus responsables;
+este incremento no cambia su funcionalidad.
 
 ## Antecedentes — alcance y control de ejecución
 

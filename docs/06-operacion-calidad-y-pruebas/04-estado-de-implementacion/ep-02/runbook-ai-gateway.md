@@ -368,9 +368,10 @@ usage_quality, cost_quality, precio aplicado y observed_at. No consultar ni expo
 prompts o respuestas. Los eventos económicos son trazabilidad de transiciones, no otra tabla de
 consumo que deba sumarse. Este documento no autoriza ejecutar SQL ni migraciones en producción.
 
-V140/V141 pertenecen al ledger y la evidencia física; V142 protege la atribución inmutable de la
-credencial. V138/V139 conservan la implementación de Picco. Un esquema experimental que hubiera
-aplicado las antiguas V138/V139 económicas no se actualiza con repair ni out-of-order: usar una
+V142/V143 pertenecen al ledger y la evidencia física; V144 protege la atribución inmutable de la
+credencial. V138/V139 conservan la implementación de Picco y V140 pertenece a Moderación.
+V141 está reservada a la propuesta de #187; no se incorpora su código pendiente. Un esquema experimental que hubiera
+aplicado las antiguas V138/V139 o V140–V142 económicas no se actualiza con repair ni out-of-order: usar una
 base descartable limpia o un plan de migración expresamente aprobado para ese entorno.
 
 La recuperación no tiene ruta HTTP pública ni scheduler habilitado. Continúan pendientes el
@@ -381,12 +382,14 @@ matriz; nunca se ocultan cambiando reglas o excluyendo tests.
 
 ### Diagnóstico del gate local de este cierre
 
-El verify completo falló en RagAlertsPromtoolTest al resolver bash de WSL con una ruta Windows
-(exit 127). El mismo script pasó con Git Bash explícito y una variable limitada al proceso;
-la ejecución manual no reemplaza el gate. Coordinar la corrección con el dueño de esa validación,
-sin editar pruebas RAG desde este incremento.
+En develop 74c719b5, verify falló en RagAlertsPromtoolTest al resolver bash de WSL con una
+ruta Windows (exit 127). El mismo script, sin cambios en este delta, pasó con Git Bash
+explícito en el corte anterior; esa ejecución manual no reemplaza el gate. Coordinar la
+corrección con el dueño de esa validación, sin editar pruebas RAG desde este incremento.
 
-Failsafe completó las aserciones y devolvió exit 0, pero avisó cierre forzado del fork. El dump
-del cierre actual ubica la espera en el shutdown de Hikari y un worker de ingestión RAG esperando
-conexión. Conservar dump y logs; no reducir tiempos ni cambiar pools ajenos para ocultar la espera.
-La [matriz vigente](economia-durable-pruebas.md) registra los contadores, omisiones y cobertura.
+Un cierre anterior con baseline 2f4cf94a produjo un dump que ubicó la espera en el shutdown
+de Hikari y un worker de ingestión RAG esperando conexión. Se conservaron el dump y los logs;
+no se atribuye una causa definitiva. No se reprodujo ese aviso en los 1.039 IT del nuevo
+baseline ni en la repetición de los 50 económicos. No se alteraron pools ni timeouts ajenos.
+La [matriz vigente](economia-durable-pruebas.md) distingue intentos fallidos, repeticiones,
+omisiones, comandos, cobertura y los gates que todavía impiden declarar lista la PR.

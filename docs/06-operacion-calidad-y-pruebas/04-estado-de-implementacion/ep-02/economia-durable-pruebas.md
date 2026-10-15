@@ -1,10 +1,113 @@
 # Economía durable — matriz y evidencia del incremento
 
-## Validación vigente — baseline combinado con #182
+## Validación vigente — develop 74c719b5, V142–V144
+
+Corte: 15/10/2026. Baseline remoto confirmado:
+`74c719b583a7b36ed1662ebb327e231cbda133b1`, con #182, #184 y #186.
+Cabeza técnica probada: `47a015d8dfe6ec8ef4035872e04b97cc54d805d3`.
+La actualización desde 2f4cf94a reaplicó 21 commits propios sin conflictos; el range-diff
+conservado muestra los 21 equivalentes. Los originales siguen accesibles por referencias
+locales de preservación. No se cambió #7903 ni se importó V97.
+
+V138/V139 de Picco y V140 de Moderación permanecen intactas. V141 está propuesta por
+#187 y se deja disponible. Las migraciones nuevas del Gateway son:
+
+| Versión | Contenido |
+|---|---|
+| V142 | Ledger lógico, claims, fencing e identidad física canónica en ai_call_log |
+| V143 | Reconciliación de precio desconocido y protección del snapshot |
+| V144 | Pareja credential_id/credential_scope e inmutabilidad de la atribución |
+
+Los tres scripts conservan exactamente el contenido del corte económico previo; cambian sus
+versiones para evitar colisiones. Las bases experimentales que aplicaron las versiones
+económicas anteriores no se actualizan mediante repair u out-of-order.
+
+### Resultados de este baseline
+
+| Comando / conjunto | Resultado real |
+|---|---|
+| `git diff --check` | Aprobado |
+| `clean compile` desde raíz | Aprobado, 55,028 s |
+| `verify` completo desde raíz, antes de corregir dos referencias exclusivamente de IT | **Falló**: 5.477 casos unitarios, un fallo, cero errores, 14 omitidos; 6 min 34 s |
+| Desglose unitario de verify | app 5.438 / 1 fallo / 13 omitidos; provider-fake 26 aprobados; provider-onnx-local 13 / 1 omitido |
+| Focal unitario final | 29 aprobados, cero fallos/errores/omisiones |
+| FlywaySchemaTest y V1IsolatedSchemaTest, integration=true | Cinco aprobados; dos bases limpias con versiones/checksums/huellas equivalentes |
+| Todos los IT con integration=true, primer intento | **Falló**: 1.039 casos, un fallo, un error y dos omitidos |
+| Repetición corregida de los tres IT económicos | **50 aprobados**, cero fallos/errores/omisiones; Maven BUILD SUCCESS |
+| Detalle de esa repetición | EconomicLedgerIT 31, GatewayEconomicUpgradeIT 1, GatewayPhysicalAccountingIT 18 |
+| Consolidado de XML por clase + nombre de caso, después de la repetición | 1.039 únicos: 1.037 aprobados y dos omitidos, cero fallos/errores remanentes |
+| Compatibilidad #182/#186, subconjunto del total | 16 aprobados: VaultSecretStoreIT 3, CourseProviderModelsIT 4, CredentialFlowIT 2, ProviderCredentialAdminIT 3, ProviderCredentialVaultSchemaIT 4 |
+| Checkstyle/PMD | Aprobados en los diez módulos con test-compile previo; cero violaciones |
+| `jacoco:report` y `jacoco:check@check` | Aprobados, 2.087 clases de app; reglas y umbrales intactos |
+| Cobertura de instrucciones de app | **93,48 %**, 155.535 / 166.388 |
+| Líneas y ramas de app | 93,69 % (30.019 / 32.040); 81,54 % (9.499 / 11.650) |
+
+El primer intento completo tuvo dos expectativas de test desactualizadas por la renumeración:
+la consulta de historial de la reconciliación seguía buscando V141 y la comparación final del
+upgrade omitía V140 en uno de sus lados. Se corrigieron únicamente esas dos referencias.
+Se conservaron íntegros los checks de estado, costos, inmutabilidad, conservación de datos
+y checksums. La repetición de los 50 escenarios económicos pasó.
+
+**No se repitió la suite completa de 1.039 IT después de esas dos correcciones de test.**
+El consolidado combina ese intento completo con la repetición focal; no transforma su salida
+Maven fallida en un gate aprobado. El último failsafe-summary contiene 50 casos, mientras que
+el resumen inicial de 1.039 y sus XML fallidos se preservaron por separado.
+
+Las dos omisiones de IT son de RagQualityCalibrationIT por ausencia de
+`LLM_ONNX_LOCAL_MODEL_PATH`. Las 28 condiciones integration que se omitían por defecto en
+el corte anterior se ejecutaron aquí. Los subconjuntos no se suman al total.
+Los importes, cuentas y proveedores son sintéticos; PostgreSQL/Flyway y las conexiones
+independientes son reales. No hubo llamadas comerciales ni migraciones productivas.
+
+La invocación inicial aislada `checkstyle:check pmd:check` no pudo resolver el artefacto
+local lab-fake-gateway de llm-platform-fixtures. Al ejecutar `test-compile` antes de los
+goals estáticos, los diez módulos aprobaron; no se agregaron dependencias ni se modificó el
+laboratorio. Este fallo de invocación se conserva separado del resultado final.
+
+### Gates y diagnóstico pendientes
+
+El fallo único de verify sigue siendo RagAlertsPromtoolTest: el proceso resuelve bash de WSL
+y recibe una ruta Windows, con exit 127. El script, sin cambios en este delta, pasó en la
+comprobación explícita con Git Bash del corte anterior; eso no reemplaza el verify fallido.
+No se cambió RAG, el test, sus scripts ni el entorno global para forzar un resultado.
+
+El dump del cierre previo de Failsafe ubicó la espera en el shutdown de Hikari y un worker
+RAG esperando conexión; el diagnóstico completo queda en el corte anterior de esta matriz.
+En el intento completo de 1.039 IT y en la repetición de 50 no se reprodujo el aviso de
+cierre forzado ni se generó un nuevo dump. No se atribuye una causa definitiva ni se tocaron
+pools, workers ajenos o timeouts compartidos.
+
+Ambos flags conservan default false. Este bloque no activa cobros ni débitos F7, no modifica
+selección/Vault y no introduce otra autoridad de presupuesto operativo. Siguen pendientes
+G177/F5, política de pagadores/tarifas, corte histórico y coordinación de Calibración y streaming
+administrativo. **La rama no se declara lista para PR: verify no está aprobado.**
+
+### Reproducción focal del cierre
+
+Desde la raíz del worktree, Java 21 y Docker disponibles:
+
+~~~powershell
+git diff --check
+.\mvnw.cmd clean compile
+.\mvnw.cmd verify
+.\mvnw.cmd test-compile checkstyle:check pmd:check
+.\mvnw.cmd -pl app -am test '-Dtest=GatewayEconomicAdmissionFailureTest,GatewayPhysicalAccountingTest,GatewayEconomicExecutorTest,AiCallScopeTest' '-Dsurefire.failIfNoSpecifiedTests=false' jacoco:prepare-agent-integration@prepare-agent-integration failsafe:integration-test failsafe:verify '-Dit.test=EconomicLedgerIT,GatewayEconomicUpgradeIT,GatewayPhysicalAccountingIT' '-Dfailsafe.failIfNoSpecifiedTests=false'
+.\mvnw.cmd jacoco:report
+.\mvnw.cmd -pl app jacoco:check@check
+~~~
+
+Para repetir los 1.039 IT, quitar el argumento -Dit.test=... del comando focal
+y añadir `-Dintegration=true`. Para los cinco unitarios de esquema, usar el selector
+`-Dtest=FlywaySchemaTest,V1IsolatedSchemaTest` con `-Dintegration=true` en la fase test.
+El verify fallido no se reemplaza por estos comandos. Los logs, XML, datos JaCoCo, range-diffs
+y guías de ejecución se preservan localmente en el directorio administrativo de Git, fuera del
+árbol versionado. La auditoría privada continúa excluida mediante info/exclude.
+
+## Corte anterior — baseline 2f4cf94a combinado con #182
 
 Baseline: `2f4cf94ad42f968effae4a1aecc5f56e985fd10f`. Código productivo:
 `89ac1a23922b768cef1c73c358c15b1e44b2bc61`.
-Las cifras siguientes corresponden a esta integración; los resultados históricos conservados
+Las cifras siguientes corresponden exclusivamente a ese corte anterior; los resultados históricos conservados
 más abajo no se usan para validar el esquema combinado.
 
 | Control focal | Resultado |
@@ -26,7 +129,7 @@ No se utilizan proveedores comerciales, claves reales, repair ni out-of-order.
 ### Cierre de validación del 15/10/2026
 
 Código productivo en `89ac1a23`; la última modificación de test es `2f977bb6`.
-El cierre documental no altera el código ejecutado. Docker estuvo disponible y los IT
+Ese cierre documental no alteraba el código ejecutado. La revalidación del nuevo baseline se informa aparte. Docker estuvo disponible y los IT
 utilizaron PostgreSQL/Flyway reales en contenedores locales descartables.
 
 | Gate / conjunto | Resultado comprobado |

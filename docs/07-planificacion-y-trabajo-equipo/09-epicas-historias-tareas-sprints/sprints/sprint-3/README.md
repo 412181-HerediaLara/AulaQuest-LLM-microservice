@@ -64,7 +64,7 @@ registran las fases F0–F4 del núcleo y sus límites. Se recuperan selectivame
 #7903, sin tocar el worktree original ni importar su contrato HTTP o migración V97.
 
 Pendientes de coordinación: G177/F5 (una sola autoridad presupuestaria por función/día),
-compatibilidad con #182, pagadores/tarifas/corte histórico y alcance de conexión funcional.
+F7 con Picco, pagadores/tarifas/corte histórico y alcance de conexión funcional.
 No se modifica Taiga desde este incremento ni se presume que una historia esté cerrada.
 La trazabilidad de gestión se completará con las tareas existentes después de la aprobación
 correspondiente; no se crean identificadores de historias o ADRs ficticios.
@@ -73,7 +73,10 @@ El gate aplicable es el vigente en AGENTS.md: Checkstyle, PMD y cobertura mínim
 con pruebas económicas específicas. El porcentaje no sustituye la evidencia PostgreSQL de
 concurrencia, fencing, recuperación y migraciones.
 
-Revalidación de cierre: #182 se integró en develop 2f4cf94a durante los tests y ocupa V138/V139.
-Los borradores económicos locales colisionan; su integración exige acordar versiones propias
-y el contexto de credencial por intento con Picco. Los resultados de esta rama no prueban el
-esquema combinado. No se mezcla el baseline ni se activa una política de ADR-027 por ese merge.
+Baseline de este bloque: develop 74c719b5, con #182, #184 y #186 integrado mediante el
+workflow vigente, preservando los commits propios y worktrees ajenos. V138/V139 pertenecen a
+Picco y V140 a Moderación; V141 está propuesta por #187. Las migraciones económicas propias
+son V142–V144. Se conecta la observación física al Gateway con identidad por intento, sin
+duplicar ai_call_log ni decidir pagadores o débitos F7. La matriz separa la evidencia de cada
+baseline y registra los gates pendientes; no se presume una activación económica.
+La integración de Calibración y del streaming administrativo requiere coordinación expresa.
