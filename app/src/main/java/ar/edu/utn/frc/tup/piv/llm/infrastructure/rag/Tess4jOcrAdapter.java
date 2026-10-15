@@ -1,7 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
@@ -10,7 +13,10 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
+import javax.imageio.ImageIO;
 import net.sourceforge.tess4j.Tesseract;
+import net.sourceforge.tess4j.TesseractException;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
@@ -21,7 +27,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/** OCR de páginas escaneadas con Tess4J (HU #3989, tarea 3991). Requiere el
+/** OCR de páginas escaneadas (HU #3989, tarea 3991) y de imágenes publicadas
+ * como material (contrato v1.3.0) con Tess4J. Requiere el
  * binario Tesseract en el contenedor; si falta o el OCR está apagado, degrada a
  * "página sin texto" sin abortar la ingesta. */
 @Component
@@ -81,20 +88,35 @@ public final class Tess4jOcrAdapter implements OcrPort {
     if (!enabled || pdfBytes == null || pdfBytes.length == 0 || pageNumber < 1) {
       return Optional.empty();
     }
-    if (budget == null || budget.isZero() || budget.isNegative()) {
-      return recognizeNow(pdfBytes, pageNumber);
+    return withinBudget(
+        () -> recognizeNow(pdfBytes, pageNumber), budget, "la página " + pageNumber);
+  }
+
+  @Override
+  public Optional<String> recognizeImage(byte[] imageBytes, Duration budget) {
+    if (!enabled || imageBytes == null || imageBytes.length == 0) {
+      return Optional.empty();
     }
-    // El render + Tesseract corren en un hilo aparte para poder cancelarlos si
-    // exceden el presupuesto restante del documento (B2).
-    Future<Optional<String>> task = OCR_EXECUTOR.submit(() -> recognizeNow(pdfBytes, pageNumber));
+    return withinBudget(() -> recognizeImageNow(imageBytes), budget, "la imagen");
+  }
+
+  /** Corre el OCR en un hilo aparte para poder cancelarlo si excede el
+   * presupuesto restante (B2); sin presupuesto corre en el hilo actual.
+   * @param ocr trabajo de render + Tesseract, que ya degrada sus fallos a vacío
+   * @param budget presupuesto máximo, o {@code null} sin tope
+   * @param target qué se reconoce, para los mensajes
+   * @return el texto reconocido, o vacío si vence el presupuesto o falla */
+  private static Optional<String> withinBudget(
+      Supplier<Optional<String>> ocr, Duration budget, String target) {
+    if (budget == null || budget.isZero() || budget.isNegative()) {
+      return ocr.get();
+    }
+    Future<Optional<String>> task = OCR_EXECUTOR.submit(ocr::get);
     try {
       return task.get(budget.toNanos(), TimeUnit.NANOSECONDS);
     } catch (TimeoutException timeout) {
       abandon(task);
-      LOG.warn(
-          "OCR excedió el presupuesto de {} ms en la página {}; se omite",
-          budget.toMillis(),
-          pageNumber);
+      LOG.warn("OCR excedió el presupuesto de {} ms en {}; se omite", budget.toMillis(), target);
       return Optional.empty();
     } catch (InterruptedException interrupted) {
       abandon(task);
@@ -104,9 +126,65 @@ public final class Tess4jOcrAdapter implements OcrPort {
       if (failed.getCause() instanceof Error error) {
         rethrowIfFatal(error);
       }
-      LOG.warn("OCR falló en la página {}: {}", pageNumber, failed.getMessage());
+      LOG.warn("OCR falló en {}: {}", target, failed.getMessage());
       return Optional.empty();
     }
+  }
+
+  private Optional<String> recognizeImageNow(byte[] imageBytes) {
+    try {
+      // PNG y JPEG los lee el JDK; WEBP, el lector de TwelveMonkeys registrado por SPI.
+      BufferedImage image = ImageIO.read(new ByteArrayInputStream(imageBytes));
+      if (image == null) {
+        LOG.warn("OCR: no hay lector para la imagen o está dañada; se omite");
+        return Optional.empty();
+      }
+      return ocr(boundedImage(image));
+    } catch (Exception | LinkageError notAvailable) {
+      LOG.warn("OCR no disponible para la imagen: {}", notAvailable.getMessage());
+      return Optional.empty();
+    } catch (Error nativeFailure) {
+      rethrowIfFatal(nativeFailure);
+      LOG.warn("OCR falló por error nativo en la imagen: {}", nativeFailure.getMessage());
+      return Optional.empty();
+    }
+  }
+
+  /** Achica una imagen que supera {@link #maxPixels}, igual que el render de
+   * una página grande, para acotar la memoria de Tesseract.
+   * @param image imagen decodificada
+   * @return la misma imagen, o una copia reducida proporcionalmente */
+  BufferedImage boundedImage(BufferedImage image) {
+    long pixels = (long) image.getWidth() * image.getHeight();
+    if (pixels <= maxPixels) {
+      return image;
+    }
+    double scale = Math.sqrt((double) maxPixels / pixels);
+    int width = Math.max(1, (int) Math.floor(image.getWidth() * scale));
+    int height = Math.max(1, (int) Math.floor(image.getHeight() * scale));
+    BufferedImage scaled = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+    Graphics2D graphics = scaled.createGraphics();
+    try {
+      graphics.setRenderingHint(
+          RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+      graphics.drawImage(image, 0, 0, width, height, null);
+    } finally {
+      graphics.dispose();
+    }
+    return scaled;
+  }
+
+  /** @param image imagen a reconocer
+   * @return el texto reconocido, o vacío si no hay texto
+   * @throws TesseractException si Tesseract falla */
+  private Optional<String> ocr(BufferedImage image) throws TesseractException {
+    Tesseract tesseract = new Tesseract();
+    if (dataPath != null && !dataPath.isBlank()) {
+      tesseract.setDatapath(dataPath);
+    }
+    tesseract.setLanguage(language);
+    String text = tesseract.doOCR(image);
+    return text == null || text.isBlank() ? Optional.empty() : Optional.of(text);
   }
 
   private Optional<String> recognizeNow(byte[] pdfBytes, int pageNumber) {
@@ -116,13 +194,7 @@ public final class Tess4jOcrAdapter implements OcrPort {
       }
       BufferedImage image = new PDFRenderer(document).renderImageWithDPI(
           pageNumber - 1, effectiveDpi(document.getPage(pageNumber - 1)));
-      Tesseract tesseract = new Tesseract();
-      if (dataPath != null && !dataPath.isBlank()) {
-        tesseract.setDatapath(dataPath);
-      }
-      tesseract.setLanguage(language);
-      String text = tesseract.doOCR(image);
-      return text == null || text.isBlank() ? Optional.empty() : Optional.of(text);
+      return ocr(image);
     } catch (Exception | LinkageError notAvailable) {
       // LinkageError cubre la ausencia del binario nativo de Tesseract: el OCR
       // es opcional y la ingesta debe continuar sin él.

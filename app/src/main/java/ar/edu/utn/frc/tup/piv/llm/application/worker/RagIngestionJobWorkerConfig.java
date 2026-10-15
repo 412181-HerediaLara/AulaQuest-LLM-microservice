@@ -62,6 +62,7 @@ public class RagIngestionJobWorkerConfig {
    * @param videoTranscript subtítulos del proveedor (VIDEO)
    * @param documentExtraction extracción de documentos (FILE)
    * @param diagramDetector detección de diagramas del PDF (FILE)
+   * @param ocr OCR de imágenes publicadas como material (FILE)
    * @return extractores por tipo de material */
   @Bean
   public RagIngestionJobWorker.Extractors ragIngestionJobExtractors(
@@ -69,9 +70,10 @@ public class RagIngestionJobWorkerConfig {
       RagIngestionJobWorker.Extractors.Downloads downloads,
       VideoTranscriptPort videoTranscript,
       DocumentExtractionPort documentExtraction,
-      ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort diagramDetector) {
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort diagramDetector,
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort ocr) {
     return new RagIngestionJobWorker.Extractors(
-        urlExtraction, downloads, videoTranscript, documentExtraction, diagramDetector);
+        urlExtraction, downloads, videoTranscript, documentExtraction, diagramDetector, ocr);
   }
 
   /** @param jobs cola interna de trabajos
@@ -94,17 +96,21 @@ public class RagIngestionJobWorkerConfig {
    * @param maxUploadBytes tope de bytes del documento
    * @param clock reloj único del servicio
    * @param backoffMs espera antes de cada reintento, en milisegundos
+   * @param maxProcessingMs presupuesto de OCR de un material, el mismo de las
+   *     páginas escaneadas de un PDF
    * @return opciones de ejecución agrupadas */
   @Bean
   public RagIngestionJobWorker.Options ragIngestionJobOptions(
       @Value("${llm.rag.video.enabled:true}") boolean videoEnabled,
       @Value("${llm.rag.max-upload-bytes:26214400}") long maxUploadBytes,
       Clock clock,
-      @Value("${llm.rag.ingestion-backoff-ms:30000,120000,300000}") List<Long> backoffMs) {
+      @Value("${llm.rag.ingestion-backoff-ms:30000,120000,300000}") List<Long> backoffMs,
+      @Value("${llm.rag.max-processing-ms:300000}") long maxProcessingMs) {
     return new RagIngestionJobWorker.Options(
         videoEnabled,
         maxUploadBytes,
         clock,
-        backoffMs.stream().map(Duration::ofMillis).toList());
+        backoffMs.stream().map(Duration::ofMillis).toList(),
+        Duration.ofMillis(maxProcessingMs));
   }
 }

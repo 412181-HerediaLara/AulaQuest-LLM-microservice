@@ -28,6 +28,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
@@ -73,6 +74,7 @@ class RagIngestionJobWorkerTest {
   private VideoTranscriptPort videoTranscript;
   private DocumentExtractionPort documentExtraction;
   private final DiagramDetectionPort diagramDetection = mock(DiagramDetectionPort.class);
+  private final OcrPort ocr = mock(OcrPort.class);
   private RagIngestionFailureReporter failures;
   private Clock clock;
   private RagIngestionJobWorker worker;
@@ -106,10 +108,12 @@ class RagIngestionJobWorkerTest {
                 new RagIngestionJobWorker.Extractors.Downloads(courseContent, objectDownload),
                 videoTranscript,
                 documentExtraction,
-                diagramDetection),
+                diagramDetection,
+                ocr),
             failures,
             new RagMetrics()),
-        new RagIngestionJobWorker.Options(videoEnabled, 25L * 1024 * 1024, clock, backoff));
+        new RagIngestionJobWorker.Options(
+            videoEnabled, 25L * 1024 * 1024, clock, backoff, Duration.ofSeconds(30)));
   }
 
   @Test
@@ -429,6 +433,41 @@ class RagIngestionJobWorkerTest {
 
     verify(ingestion).ingestText(csv, pages, bytes);
     verify(failures).completeAndReport(any(), any(), anyInt());
+  }
+
+  @Test
+  void aPngWithTextIsIndexedFromItsOcrText() {
+    RagIngestionJob png = fileJob("https://storage/obj?sig=1", "image/png", "pizarron.png");
+    onlyOneJob(png);
+    byte[] bytes = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0};
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(bytes));
+    when(ocr.recognizeImage(bytes, Duration.ofSeconds(30)))
+        .thenReturn(Optional.of("  Patrón Saga: compensaciones  "));
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+
+    worker.processNext();
+
+    verify(ingestion)
+        .ingestText(png, List.of(new ExtractedPage(1, "Patrón Saga: compensaciones")), bytes);
+    verify(failures).completeAndReport(any(), any(), anyInt());
+    verifyNoInteractions(documentExtraction, diagramDetection);
+  }
+
+  @Test
+  void anImageWithoutTextIsAQualityFailureAndIsNotIndexed() {
+    RagIngestionJob jpeg = fileJob("https://storage/obj?sig=1", "image/jpeg", "foto.jpg");
+    onlyOneJob(jpeg);
+    byte[] bytes = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0};
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(bytes));
+    when(ocr.recognizeImage(any(), any())).thenReturn(Optional.of("   "));
+
+    worker.processNext();
+
+    verify(ingestion, never()).ingestText(any(), anyList(), any());
+    verify(failures)
+        .reportFailed(
+            eq(jpeg), eq(1), any(), eq(RagIngestionJobWorker.QUALITY_BELOW_THRESHOLD));
   }
 
   @Test

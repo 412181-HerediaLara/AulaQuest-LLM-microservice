@@ -1,0 +1,52 @@
+package ar.edu.utn.frc.tup.piv.llm.application.worker;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+
+/** Extrae el texto de una imagen publicada como material (PNG, JPEG o WEBP,
+ * contrato v1.3.0) por OCR. Una imagen sin texto reconocible no se indexa: es
+ * un fallo de calidad, que termina en {@code QUALITY_CHECK_FAILED}. */
+final class ImageTextExtractor {
+
+  /** Regla de calidad que incumple una imagen sin texto. */
+  static final String IMAGE_WITHOUT_TEXT = "IMAGE_WITHOUT_TEXT";
+
+  /** OCR de la imagen. */
+  private final OcrPort ocr;
+
+  /** Presupuesto máximo del OCR de una imagen. */
+  private final Duration budget;
+
+  /** @param ocrParam OCR de la imagen
+   * @param budgetParam presupuesto máximo del OCR, o {@code null} sin tope */
+  ImageTextExtractor(OcrPort ocrParam, Duration budgetParam) {
+    this.ocr = ocrParam;
+    this.budget = budgetParam;
+  }
+
+  /** @param job trabajo FILE de la imagen
+   * @param bytes contenido de la imagen, ya validado
+   * @return una página con el texto reconocido
+   * @throws IngestionQualityBelowThresholdException si el OCR no reconoce texto
+   *     (OCR apagado, imagen sin texto o presupuesto vencido) */
+  List<ExtractedPage> extract(RagIngestionJob job, byte[] bytes) {
+    Optional<String> text = ocr.recognizeImage(bytes, budget).map(String::strip);
+    if (text.isEmpty() || text.get().isEmpty()) {
+      throw new IngestionQualityBelowThresholdException(
+          withoutText(job), List.of(IMAGE_WITHOUT_TEXT));
+    }
+    return List.of(new ExtractedPage(1, text.get()));
+  }
+
+  private static QualityReport withoutText(RagIngestionJob job) {
+    return new QualityReport(
+        null, job.courseCohortId(), job.contentId(), job.version(), 1, 0.0, 0.0, 1, 0, false,
+        null);
+  }
+}

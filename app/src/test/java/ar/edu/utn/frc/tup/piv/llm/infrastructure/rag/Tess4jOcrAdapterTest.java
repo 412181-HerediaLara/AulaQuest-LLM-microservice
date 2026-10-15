@@ -2,9 +2,13 @@ package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.Base64;
+import javax.imageio.ImageIO;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -104,5 +108,64 @@ class Tess4jOcrAdapterTest {
     PDPage page = new PDPage(new PDRectangle(2384, 3370));
     page.setRotation(90);
     assertThat(adapter.effectiveDpi(page)).isLessThan(300);
+  }
+
+  /** WEBP sin pérdida de 1x1 píxel: lo lee solo el lector de TwelveMonkeys. */
+  private static final String WEBP_1X1_BASE64 = "UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==";
+
+  private static byte[] image(String format, int width, int height) throws IOException {
+    BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    ImageIO.write(image, format, out);
+    return out.toByteArray();
+  }
+
+  @Test
+  void imageOcrIsSkippedWhenDisabledOrWithoutBytes() throws Exception {
+    assertThat(new Tess4jOcrAdapter(false, "spa", "", 25_000_000L).recognizeImage(image("png", 4, 4)))
+        .isEmpty();
+    Tess4jOcrAdapter adapter = new Tess4jOcrAdapter(true, "spa", "", 25_000_000L);
+    assertThat(adapter.recognizeImage(null)).isEmpty();
+    assertThat(adapter.recognizeImage(new byte[0])).isEmpty();
+  }
+
+  @Test
+  void bytesThatNoReaderUnderstandsDegradeToEmpty() {
+    Tess4jOcrAdapter adapter = new Tess4jOcrAdapter(true, "spa", "", 25_000_000L);
+
+    assertThat(adapter.recognizeImage(new byte[] {1, 2, 3, 4})).isEmpty();
+  }
+
+  @Test
+  void pngAndJpegImagesDegradeWithoutTheNativeLibrary() throws Exception {
+    Tess4jOcrAdapter adapter = new Tess4jOcrAdapter(true, "spa", "", 25_000_000L);
+
+    assertThat(adapter.recognizeImage(image("png", 8, 8))).isEmpty();
+    assertThat(adapter.recognizeImage(image("jpg", 8, 8), Duration.ofSeconds(30))).isEmpty();
+    assertThat(adapter.recognizeImage(image("png", 8, 8), Duration.ofNanos(1))).isEmpty();
+  }
+
+  @Test
+  void theWebpReaderIsRegisteredForImageIo() throws Exception {
+    byte[] webp = Base64.getDecoder().decode(WEBP_1X1_BASE64);
+
+    BufferedImage decoded = ImageIO.read(new ByteArrayInputStream(webp));
+
+    assertThat(decoded).isNotNull();
+    assertThat(decoded.getWidth()).isEqualTo(1);
+    assertThat(new Tess4jOcrAdapter(true, "spa", "", 25_000_000L).recognizeImage(webp)).isEmpty();
+  }
+
+  @Test
+  void aLargeImageIsScaledDownToThePixelCap() {
+    Tess4jOcrAdapter adapter = new Tess4jOcrAdapter(true, "spa", "", 10_000L);
+    BufferedImage large = new BufferedImage(400, 100, BufferedImage.TYPE_INT_RGB);
+    BufferedImage small = new BufferedImage(50, 50, BufferedImage.TYPE_INT_RGB);
+
+    BufferedImage bounded = adapter.boundedImage(large);
+
+    assertThat((long) bounded.getWidth() * bounded.getHeight()).isLessThanOrEqualTo(10_000L);
+    assertThat(bounded.getWidth()).isEqualTo(200);
+    assertThat(adapter.boundedImage(small)).isSameAs(small);
   }
 }

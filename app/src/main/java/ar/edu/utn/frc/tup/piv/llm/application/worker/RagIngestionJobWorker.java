@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
@@ -125,6 +126,9 @@ public class RagIngestionJobWorker {
   /** Detecta y decodifica diagramas del PDF (FILE, #3989). */
   private final DiagramSignalEnricher diagramEnricher;
 
+  /** OCR de una imagen publicada como material (FILE, contrato v1.3.0). */
+  private final ImageTextExtractor imageText;
+
   /** Valida tamaño y firma de un documento descargado (FILE). */
   private final DocumentUploadValidator uploadValidator;
 
@@ -158,6 +162,8 @@ public class RagIngestionJobWorker {
     this.documentExtraction = dependencies.extractors().documentExtraction();
     this.diagramEnricher =
         new DiagramSignalEnricher(dependencies.extractors().diagramDetector());
+    this.imageText =
+        new ImageTextExtractor(dependencies.extractors().ocr(), options.imageOcrBudget());
     this.uploadValidator = new DocumentUploadValidator(options.maxUploadBytes());
     this.failures = dependencies.failures();
     this.metrics = dependencies.metrics();
@@ -176,13 +182,15 @@ public class RagIngestionJobWorker {
    * @param downloads descargas de Cursos y del almacenamiento (FILE/VIDEO)
    * @param videoTranscript subtítulos del proveedor (VIDEO)
    * @param documentExtraction extracción de documentos (FILE)
-   * @param diagramDetector detección de diagramas del PDF (FILE) */
+   * @param diagramDetector detección de diagramas del PDF (FILE)
+   * @param ocr OCR de imágenes publicadas como material (FILE) */
   public record Extractors(
       UrlExtractionPort urlExtraction,
       Downloads downloads,
       VideoTranscriptPort videoTranscript,
       DocumentExtractionPort documentExtraction,
-      DiagramDetectionPort diagramDetector) {
+      DiagramDetectionPort diagramDetector,
+      OcrPort ocr) {
 
     /** Descargas de material.
      * @param courseContent descarga de transcripciones de Cursos (VIDEO)
@@ -208,9 +216,14 @@ public class RagIngestionJobWorker {
    * @param videoEnabled extracción de video habilitada
    * @param maxUploadBytes tope de bytes del documento
    * @param clock reloj inyectable
-   * @param backoff espera antes de cada reintento */
+   * @param backoff espera antes de cada reintento
+   * @param imageOcrBudget presupuesto máximo del OCR de una imagen */
   public record Options(
-      boolean videoEnabled, long maxUploadBytes, Clock clock, List<Duration> backoff) { }
+      boolean videoEnabled,
+      long maxUploadBytes,
+      Clock clock,
+      List<Duration> backoff,
+      Duration imageOcrBudget) { }
 
   /** Procesa todos los trabajos listos, uno por uno, hasta vaciar la cola. */
   @Scheduled(
@@ -342,6 +355,9 @@ public class RagIngestionJobWorker {
     // Antes de extraer: con la huella distinta no se indexa nada.
     uploadValidator.validateContentHash(job.source().contentHash(), downloaded.sha256());
     uploadValidator.validateDocumentSignature(downloaded.bytes(), mediaType);
+    if (SupportedMediaTypes.isImage(mediaType)) {
+      return new Extraction(imageText.extract(job, downloaded.bytes()), downloaded.bytes());
+    }
     return extractDocument(downloaded.bytes(), mediaType);
   }
 
