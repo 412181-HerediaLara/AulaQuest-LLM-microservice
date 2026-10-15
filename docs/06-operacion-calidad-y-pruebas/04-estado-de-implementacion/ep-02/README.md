@@ -4,6 +4,14 @@ Esta carpeta distingue el baseline del AI Gateway en `develop` del incremento ec
 camino de ejecución de los proveedores: resuelve un deployment administrado, aplica presupuesto,
 timeout, breaker y validación, y devuelve un resultado o error normalizado sin exponer detalles del
 SDK. La operación TUTOR además cuenta con routing A→B→C y failover controlado.
+La obligación de centralizar proveedores es arquitectónica: la matriz de consumidores del
+documento de entrada declara las excepciones del baseline y la cobertura económica real.
+
+## Entrada para lectores nuevos
+
+Empezar por la [arquitectura del AI Gateway](../../../02-arquitectura-y-plataforma/15-ai-gateway-y-economia-durable.md).
+Incluye mapas de clases, once diagramas y matriz de ownership. Esta carpeta conserva estado,
+operación y evidencia; los contratos públicos siguen en contracts y no cambian en este incremento.
 
 ## Índice
 
