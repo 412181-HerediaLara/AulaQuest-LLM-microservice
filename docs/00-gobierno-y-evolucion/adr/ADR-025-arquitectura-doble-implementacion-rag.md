@@ -2,7 +2,7 @@
 
 - **Estado:** Propuesto (2026-10-08) — redactado por pedido explícito del responsable de
   `LLM-EP09-SPIKE-01`. Congela la recomendación del spike
-  [`04 — RAG comparado`](../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-rag-deterministico.md);
+  [`04 — RAG comparado`](../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-de-rag.md);
   queda pendiente la **aceptación formal** por quien gobierna los ADR y el equipo (ver `Pendientes`).
 - **Fecha:** 2026-10-08
 - **Origen:** tarea **T7** de `LLM-EP09-SPIKE-01` (spike de la doble implementación de RAG), rama
@@ -235,7 +235,7 @@ Se adopta la **doble implementación** con el siguiente dictamen por caso:
 
 El **cómo** detallado —flujo completo, DDL `rag_chunks_lexical`, puertos `LexicalIndexPort` /
 `LexicalSearchPort` y plan de pruebas— vive en el spike
-[`04` §3.4 y §12](../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-rag-deterministico.md)
+[`04` §3.4 y §12](../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-de-rag.md)
 y **no se duplica acá**. Esta subsección fija a nivel de decisión las dos fases, los componentes del
 código vigente en cada paso y los puntos que no admiten improvisación (`AGENTS.md` §3).
 
@@ -455,7 +455,7 @@ servicio sólo tiene el camino vectorial. Las historias de ejecución son **HU-A
 
 ## Referencias
 
-- Informe comparado: [`04 — RAG comparado (SIN IA vs. CON IA vs. capa de decisiones con JEV)`](../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-rag-deterministico.md).
+- Informe comparado: [`04 — RAG comparado (SIN IA vs. CON IA vs. capa de decisiones con JEV)`](../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-de-rag.md).
 - Detalle del modo SIN IA y del dedup: spike `04` `§3` (motor léxico), `§6.3` (dedup de casi-duplicados) y `§12` (proceso operativo).
 - Contrato de ingesta con Tema 02: AsyncAPI [`llm-service-courses-service-material-ingestion.asyncapi.yaml`](../../contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml) y adenda borrador [`tema-02-adenda-ingesta-rag-borrador.md`](../../contracts/equipos/tema-02-adenda-ingesta-rag-borrador.md) (spike `04` §12.6; implementación H05, T13–T33).
 - Spike multifuente: [`02 — Spike RAG multifuente`](../../03-capacidades-de-ia/rag-e-ingesta/02-spike-rag-multifuente.md) y [`01 — Almacenamiento e ingesta`](../../03-capacidades-de-ia/rag-e-ingesta/01-almacenamiento-e-ingesta.md).

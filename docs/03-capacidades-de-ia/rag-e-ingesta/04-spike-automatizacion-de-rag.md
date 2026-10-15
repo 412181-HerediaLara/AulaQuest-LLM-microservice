@@ -1,4 +1,4 @@
-# Spike: RAG comparado (SIN IA vs. CON IA vs. capa de decisiones con JEV)
+# Spike 04 — Automatización de RAG (RAG comparado: SIN IA vs. CON IA vs. capa de decisiones con JEV)
 
 > **Tipo de documento:** Spike de investigación técnica, benchmarking y arquitectura comparada.
 > **Área:** Arquitectura de software y sistemas inteligentes.
@@ -58,6 +58,7 @@
 11. [Historias derivadas propuestas (CA5)](#11-historias-derivadas-propuestas-ca5)
 12. [Proceso operativo del RAG SIN IA](#12-proceso-operativo-del-rag-sin-ia)
     - 12.6. Contrato de entrada con Tema 02 (material por referencia autorizada)
+    - 12.7. Ampliación del contrato: multiformato, `source_type` y `visibility`
 13. [Referencias](#13-referencias)
 
 ---
@@ -2091,7 +2092,7 @@ camino léxico y devuelve el mismo contrato, registrando modalidad y motivo con
 | 4 | BM25 real (`pg_search`/`pg_fts`) o Lucene | Dependencia nueva | Solo si la calidad léxica medida no alcanza; aprobación explícita |
 | 5 | Payload de `COURSE_ARCHIVED` (retiro por cohorte archivada) | Acuerdo con Tema 02 | Bloqueado hasta que Cursos fije el payload (adenda §6.1; §12.6) |
 | 6 | Columnas `unit` / `topic` del material | DDL | Migración Flyway con aprobación explícita (`AGENTS.md` §3.1; H05 T33) |
-| 7 | `visibility` del material (teoría vs. soluciones) | Contrato / índice | En la adenda borrador, **ausente** del AsyncAPI publicado; conciliar antes de fijar el esquema (§12.6) |
+| 7 | `visibility` del material (teoría vs. soluciones) | **Interno de Tema 07** (no del contrato) | Decisión 2026-10-15: `visibility` lo marca Tema 07 internamente; **fuera** del contrato con Cursos y sin filtro de tutor por ahora; su origen aún está sin definir (§12.7.5) |
 
 ### 12.4. Notas de diseño (insumos de la revisión de referencia)
 
@@ -2173,7 +2174,7 @@ Lo genuinamente nuevo: **índice léxico + selector de motor**.
 | `object.bucket` + `object.key` | Referencia persistida (`object_ref = bucket/key`); el nombre final es solo para mostrar |
 | `object.uri` | URL **prefirmada de solo lectura** (30 min) para descargar el objeto; es un secreto, nunca se registra ni se devuelve |
 | `contentHash` (`SHA-256`) | Se recalcula sobre los bytes descargados; si no coincide → `HASH_MISMATCH` y no se indexa |
-| `sizeBytes` / `mediaType` | Rechazo temprano por tope y tipo (`application/pdf`; firma `%PDF-`) |
+| `sizeBytes` / `mediaType` / `sourceType` | Rechazo temprano por tope y tipo. `mediaType` pasa de `application/pdf` a un **enum de 12 MIME**; `sourceType` (`FILE`/`LINK`/`VIDEO`, default `FILE`) discrimina el tipo de material (§12.7) |
 | `fileName` | Se muestra en las citas ("Fuente: … Pág. …") |
 | `courseCohortId` | Clave de partición obligatoria y de auditoría; **es el `scope_id` del aislamiento** |
 | `unit` / `topic` | Habilita el retrieval por cobertura del generador (dependen de columnas nuevas; ver puntos abiertos) |
@@ -2200,8 +2201,10 @@ Lo genuinamente nuevo: **índice léxico + selector de motor**.
 |---|---|
 | Payload de `COURSE_ARCHIVED` | **Bloqueado** con Tema 02 (adenda §6.1); el caso de uso `RagMaterialRetirementService` ya existe |
 | Columnas `unit` / `topic` | Campo del contrato **sin columna**; requiere **migración** (aprobación `AGENTS.md` §3.1; H05 T33) |
-| `visibility` (`STUDENT` / `TEACHER`) | Presente en la **adenda borrador**, **ausente** del AsyncAPI publicado: el material `TEACHER` no debe llegar al tutor del alumno |
-| Tope de tamaño | **20 MB** en el AsyncAPI vs. **25 MB** en la adenda; conciliar antes de fijar el límite |
+| `visibility` (`STUDENT` / `TEACHER`) | **Ya no es del contrato**: lo marca Tema 07 internamente, sin filtro de tutor por ahora (§12.7.5) |
+| Tope de tamaño | **20 MB** confirmado para todos los formatos (2026-10-15); el `max-upload-bytes` de 25 MB es interno y no aplica a este flujo (§12.7) |
+| `media_type` multiformato | Ampliado a un **enum de 12 MIME** (ofimáticos, texto e imágenes); antes `const: application/pdf` (§12.7) |
+| `source_type` (`FILE`/`LINK`/`VIDEO`) | `LINK` y `VIDEO` **propuestos** (Cursos los implementará); campos `url` / `transcript_url` a confirmar (§12.7) |
 | B-7 (template vs. cohorte) | El AsyncAPI ya fija `courseCohortId` como partición, pero la pregunta template/cohorte sigue abierta con Tema 02 |
 
 **Flujo de ingesta (una vez / al cambiar el corpus), anclado al contrato:**
@@ -2216,6 +2219,458 @@ flowchart LR
     H -- "Sí" --> X["Extracción + chunking<br/>(FASE 1 de §12.1)"]
     X --> I["Indexar (vectores y/o léxico)<br/>persiste object_ref + content_hash"]
     I --> OK["MATERIAL_INDEXED<br/>(chunkCount)"]
+```
+
+---
+
+### 12.7. Ampliación del contrato: multiformato, `source_type` y `visibility`
+
+> **Qué es esta sección.** Continúa §12.6 y documenta la **ampliación del contrato de ingesta** para
+> cubrir los formatos que Cursos ya maneja, el campo `source_type` (`FILE`/`LINK`/`VIDEO`) y el
+> tratamiento de `visibility`. Es insumo para la issue con Tema 02 y para las tareas de código de
+> `LLM-EP09-H05`. **Este spike no crea tablas, migraciones ni dependencias**: registra el diseño, las
+> decisiones y las tareas; cada cambio de código/DDL se aprueba y ejecuta aparte (`AGENTS.md` §3).
+>
+> **Origen de la discusión:** 2026-10-15 (EP-09, H05). Cursos confirmó que maneja y publica, por el
+> **mismo flujo de transporte**, **PDF, Word, Excel, PowerPoint, CSV, TXT, PNG, JPG y WEBP** (máx
+> **20 MB**), y que implementará **LINK** y **VIDEO**. El contrato vigente solo admitía
+> `application/pdf` (`const`), así que cualquier otro material terminaba en la dead-letter de Tema 07.
+
+#### 12.7.1. Formatos y allowlist MIME
+
+| Formato | MIME |
+|---|---|
+| PDF | `application/pdf` |
+| Word | `application/msword`, `application/vnd.openxmlformats-officedocument.wordprocessingml.document` |
+| Excel | `application/vnd.ms-excel`, `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` |
+| PowerPoint | `application/vnd.ms-powerpoint`, `application/vnd.openxmlformats-officedocument.presentationml.presentation` |
+| CSV | `text/csv` |
+| TXT | `text/plain` |
+| PNG | `image/png` |
+| JPG | `image/jpeg` |
+| WEBP | `image/webp` |
+
+**OpenDocument y RTF quedan fuera**: el motor (Tika) los sabe leer, pero Cursos no los emite; el
+contrato se alinea a lo que Cursos envía, no a la capacidad máxima del motor.
+
+#### 12.7.2. Cómo viaja el material (evento ≠ transporte)
+
+Conviene separar dos cosas que suelen confundirse:
+
+1. **El evento `COURSE_MATERIAL_PUBLISHED`** es la **notificación**: Cursos publica un sobre Kafka con
+   el *descriptor* (`material_id`, `source_type`, `object.uri`, `content_hash`, `media_type`, …).
+   **El evento no lleva el archivo**, solo la referencia.
+2. **El transporte del archivo** son los bytes en el **bucket compartido**: Tema 07 los descarga con la
+   **URL prefirmada** (`object.uri`) y valida el **SHA-256** contra `content_hash`.
+
+El flujo (evento + descarga por URL prefirmada) **no cambia** para el material de tipo archivo: lo
+único que cambia es el **valor** de `media_type`. Todos los formatos viajan igual.
+
+#### 12.7.3. Cambio de contrato propuesto (v1.2.0 → v1.3.0)
+
+- **`media_type`**: `const: application/pdf` → **`enum`** de 12 MIME (§12.7.1).
+- **`source_type`** (nuevo, **opcional**, `default: FILE`): `FILE | LINK | VIDEO`.
+  - `FILE`: usa `object` + `content_hash` + `size_bytes` + `media_type` + `file_name`.
+  - `LINK` *(propuesto)*: usa `url` (página web externa).
+  - `VIDEO` *(propuesto)*: usa `url` (video) y, opcional, `transcript_url` (transcripción de Cursos).
+- **Requisitos condicionales** (JSON Schema `allOf` con `if/then`): `FILE` exige los campos de archivo;
+  `LINK`/`VIDEO` exigen `url`.
+- **Sin cambios**: envelope, headers, `object`, `content_hash`, `size_bytes` (máx 20 971 520),
+  `file_name`, `course_cohort_id`, `unit`, `topic`, `language`, `ownership`, `published_at`, y los
+  eventos de resultado (`MATERIAL_INDEXED` / `MATERIAL_INDEXING_FAILED`).
+- El contrato está en **dos** archivos y ambos deben quedar consistentes: el bilateral
+  [`llm-service-courses-service-material-ingestion.asyncapi.yaml`](../../contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml)
+  (el que lee el test de conformidad) y el principal
+  [`llm-service.asyncapi.yaml`](../../contracts/llm-service.asyncapi.yaml).
+- El contrato completo propuesto está en §12.7.11.
+
+#### 12.7.4. Qué falta en código (hueco real)
+
+El transporte (`ObjectDownloadPort` + `validateContentHash`) ya sirve a todos los formatos; **casi todo
+el trabajo está después de la descarga**:
+
+| Capa | Falta |
+|---|---|
+| `DocumentUploadValidator` | Allowlist de MIME (hoy `validatePdfMediaType` solo acepta PDF); firmas de imagen (PNG/JPEG/WEBP); regla explícita "texto: sin firma" |
+| `TikaDocumentExtractionAdapter` | Aceptar `text/csv` y `text/plain` |
+| Imágenes | No hay camino: `OcrPort` es PDF-page-based; falta `recognizeImage(byte[])` + branch por media type (imagen → OCR; OCR vacío → no se procesa) |
+| `RagIngestionJobWorker` | `extractFile` exige firma `%PDF-`; enriquecimiento de diagramas debe condicionarse a `isPdf` |
+| `CourseMaterialListener` | `rejectMetadata` exige `application/pdf`; **no parsea `source_type`** (hoy hardcodea `SourceType.FILE`) ni produce jobs LINK/VIDEO |
+| Conformidad | `MaterialIngestionContractConformanceTest` afirma `media_type.const == application/pdf`; hay que reescribirlo contra el enum |
+
+El motor interno **ya soporta LINK/VIDEO** (`SourceType`, migración V59, ramas `extract()` del worker,
+`UrlExtractionPort`, `VideoTranscriptPort`): la implementación es de **cableado**, no de motor nuevo.
+
+#### 12.7.5. `visibility` (interno de Tema 07 — diferido)
+
+Decisión 2026-10-15: `visibility` (`STUDENT` / `TEACHER`) **no va al contrato con Cursos**. Lo marca
+**Tema 07 internamente**, para otro proceso interno; su origen **aún está sin definir** y **no** se
+filtra el tutor por ahora. Por lo tanto:
+
+- No se agrega `visibility` al AsyncAPI (ni al bilateral ni al principal).
+- No se incluye en la issue con Cursos.
+- La migración `V100` (columna `visibility` en `rag_documents`/`rag_ingestion_jobs`) queda **reservada
+  para esa tarea interna**, fuera de este cambio. El cambio de `media_type` **no requiere migración**:
+  `media_type` ya existe como columna (`V89`, `VARCHAR(64)`), igual que `unit`/`topic` (`V97`).
+
+#### 12.7.6. Librerías nuevas y OCR de imágenes
+
+- **PNG/JPEG**: `ImageIO` los lee de fábrica → sin dependencia.
+- **WEBP**: Java 21 no lo lee con `ImageIO`. Dependencia autorizada:
+  `com.twelvemonkeys.imageio:imageio-webp` (en `app/pom.xml`), que se auto-registra por SPI y habilita
+  `ImageIO.read(...)`. Verificar con `./mvnw -pl app dependency:tree -Dincludes=com.twelvemonkeys`.
+- **OCR de imágenes**: extender `OcrPort` con `recognizeImage(byte[], Duration)` e implementarlo en
+  `Tess4jOcrAdapter` (decodificar con `ImageIO` → `BufferedImage` → `Tesseract`), reusando pool y
+  presupuesto.
+- **Despliegue**: el OCR está apagado por defecto (`llm.rag.ocr.enabled=false`) y depende del binario
+  Tesseract. Para indexar imágenes hay que **habilitar OCR** (`LLM_RAG_OCR_ENABLED=true`), tener
+  `tessdata`, y respetar `llm.rag.max-processing-ms` / `llm.rag.ocr.max-pixels`.
+
+#### 12.7.7. Casos de testeo
+
+- **`DocumentUploadValidatorTest`**: acepta cada MIME de la allowlist; rechaza tipos ajenos con
+  `UNSUPPORTED_MEDIA_TYPE`; acepta firmas PNG/JPEG/WEBP; texto sin firma no se rechaza por firma.
+- **`TikaDocumentExtractionAdapterTest`**: extrae CSV y TXT.
+- **`CourseMaterialListenerTest`**: cada `media_type` de la lista se encola; tipo fuera de la allowlist
+  → dead-letter; parseo de `source_type`.
+- **`RagIngestionJobWorkerTest`**: DOCX/PPTX se procesan; imagen → OCR → indexado; imagen sin texto →
+  no se procesa; no-PDF no dispara diagramas.
+- **`MaterialIngestionContractConformanceTest`**: `media_type` es enum y coincide con la allowlist.
+- **IT (Testcontainers)**: E2E PPTX y PNG por evento; `FlywaySchemaTest` (V100 cuando aplique).
+- **E2E**: casos de éxito y errores (`UNSUPPORTED_MEDIA_TYPE`, `HASH_MISMATCH`, `SIZE_LIMIT_EXCEEDED`,
+  dead-letter).
+
+#### 12.7.8. Guía de testeo de la documentación
+
+El contrato es **documentación ejecutable**:
+
+1. `./mvnw -pl app test -Dtest=MaterialIngestionContractConformanceTest` lee el YAML bilateral y lo
+   compara con el código (si divergen, el CI falla).
+2. Si se incorpora `@asyncapi/cli`: `npx @asyncapi/cli validate <archivo>` para ambos contratos.
+3. **Coherencia entre las dos copias** del contrato (bilateral y principal): mismo `enum` de
+   `media_type`, mismo `source_type`, mismo tope, misma `event_type` y required.
+4. Verificador de enlaces de
+   [`09-deteccion-de-repeticiones.md`](../../00-gobierno-y-evolucion/09-deteccion-de-repeticiones.md).
+5. Revisión narrativa: `03-operacion-y-contrato-de-ingesta.md`, `05-.../ep-09/ingesta.md` y `README.md`,
+   la adenda borrador y las menciones a "solo PDF".
+
+#### 12.7.9. Issue para Cursos (resumen)
+
+Se redacta una issue bilateral con: contexto, distinción evento/transporte, ampliación de `media_type`,
+`source_type` (LINK/VIDEO propuesto), qué necesitamos de Cursos, criterios de aceptación, ejemplos y el
+**contrato completo**. `LINK`/`VIDEO` quedan marcados **PROPUESTO** (no acordados aún con Tema 02).
+
+#### 12.7.10. Gate de calidad
+
+`git diff --check` → `./mvnw clean compile` → `./mvnw verify` → `./mvnw jacoco:report` (≥ 90 %), más la
+prueba focalizada de validator/listener/worker/OCR y el test de conformidad del contrato.
+
+#### 12.7.11. Contrato completo propuesto (v1.3.0)
+
+`llm-service-courses-service-material-ingestion.asyncapi.yaml` — versión `1.3.0`:
+
+```yaml
+asyncapi: 3.0.0
+info:
+  title: LLM Service and Courses Service — Material Ingestion
+  version: 1.3.0
+  description: >
+    Contrato de ingesta de material del curso entre courses-service (Tema 02, dueño del material)
+    y llm-service (Tema 07, dueño del índice RAG).
+
+    Canales: `courses.events` (COURSE_MATERIAL_PUBLISHED / COURSE_MATERIAL_RETIRED, publicados por
+    Tema 02 y consumidos por Tema 07) y `llm.events` (MATERIAL_INDEXED / MATERIAL_INDEXING_FAILED,
+    publicados por Tema 07 y consumidos por Tema 02).
+
+    Envelope de plataforma de seis campos con event_version = 1, JSON plano, event_type en
+    MAYÚSCULAS_CON_GUION_BAJO; los payloads de RAG usan snake_case. traceparent y X-Request-Id viajan
+    como headers Kafka, nunca dentro del payload. Message key: `course_cohort_id` al publicar material
+    y `material_id` al devolver el resultado.
+
+    El archivo es de Tema 02 y se lee por URL prefirmada de solo lectura; llm-service no guarda copia:
+    persiste referencia, hash SHA-256 declarado y chunks. La comparación del hash declarado contra los
+    bytes descargados está implementada (T7606): si difiere, el material queda fallido con HASH_MISMATCH.
+
+    El material puede llegar como archivo (source_type=FILE: documento ofimático PDF/Word/Excel/
+    PowerPoint, texto plano CSV/TXT o imagen PNG/JPG/WEBP, por object.uri prefirmada + content_hash +
+    size_bytes), como enlace (source_type=LINK: una URL externa) o como video (source_type=VIDEO: una
+    URL de video, con transcript_url opcional). La extracción depende del tipo: Tika para documentos y
+    texto, OCR para imágenes.
+
+    LINK y VIDEO están PROPUESTOS: se definen en este contrato para cuando Cursos los implemente; su
+    emisión y campos finales quedan a confirmar con Tema 02.
+
+    ESTADO: los cuatro eventos están implementados en llm-service. COURSE_MATERIAL_PUBLISHED y
+    COURSE_MATERIAL_RETIRED se consumen de `courses.events`; MATERIAL_INDEXED y MATERIAL_INDEXING_FAILED
+    se publican por el outbox en `llm.events`, con resultado terminal, clasificación de errores y key
+    `material_id`.
+defaultContentType: application/json
+servers:
+  eventBus:
+    host: event-bus:29092
+    protocol: kafka
+    description: >
+      Bus de la plataforma, dentro de su red de Docker. Variable KAFKA_BOOTSTRAP. group-id de
+      llm-service = tema-07-llm-service-group.
+  mesh:
+    host: tpi-plataforma.tail767776.ts.net:9092
+    protocol: kafka
+    description: El mismo bus visto desde la mesh (Tailscale).
+channels:
+  courses.events:
+    address: courses.events
+    x-topic-status: available
+    description: >
+      Dominio Cursos (Tema 02). courses-service publica; llm-service consume filtrando por event_type.
+      Message key = course_cohort_id.
+    messages:
+      courseMaterialPublished: { $ref: '#/components/messages/CourseMaterialPublished' }
+      courseMaterialRetired: { $ref: '#/components/messages/CourseMaterialRetired' }
+  llm.events:
+    address: llm.events
+    x-topic-status: available
+    description: >
+      Dominio Evaluación LLM (Tema 07). llm-service publica el resultado de la ingesta;
+      courses-service consume filtrando por event_type. Message key = material_id.
+    messages:
+      materialIndexed: { $ref: '#/components/messages/MaterialIndexed' }
+      materialIndexingFailed: { $ref: '#/components/messages/MaterialIndexingFailed' }
+operations:
+  consumeCourseMaterialPublished:
+    action: receive
+    channel: { $ref: '#/channels/courses.events' }
+    x-implementation-status: implemented
+    x-producer: tema-02-courses-service
+    x-message-key: course_cohort_id
+  consumeCourseMaterialRetired:
+    action: receive
+    channel: { $ref: '#/channels/courses.events' }
+    x-implementation-status: implemented
+    x-producer: tema-02-courses-service
+    x-message-key: course_cohort_id
+  publishMaterialIndexed:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    x-producer: tema-07-llm-service
+    x-message-key: material_id
+  publishMaterialIndexingFailed:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    x-producer: tema-07-llm-service
+    x-message-key: material_id
+components:
+  messages:
+    CourseMaterialPublished:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/CourseMaterialPublishedEvent' }
+    CourseMaterialRetired:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/CourseMaterialRetiredEvent' }
+    MaterialIndexed:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/MaterialIndexedEvent' }
+    MaterialIndexingFailed:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/MaterialIndexingFailedEvent' }
+  schemas:
+    MessageHeaders:
+      type: object
+      description: >
+        Headers del mensaje Kafka (no forman parte del envelope JSON). event_version va solo en el
+        envelope, no como header. La correlación nunca viaja en el payload.
+      required: [eventId, eventType, traceparent, X-Request-Id]
+      properties:
+        eventId: { type: string, format: uuid, description: "Repite envelope.event_id." }
+        eventType: { type: string, description: "Repite envelope.event_type." }
+        traceparent: { type: string, description: "W3C trace context válido: 00-<32 hex>-<16 hex>-<2 hex>." }
+        X-Request-Id: { type: string, minLength: 1, maxLength: 200, description: "Id de correlación obligatorio." }
+    Envelope:
+      type: object
+      description: >
+        Envelope común de plataforma: exactamente estos seis campos, todos obligatorios.
+      required: [event_id, event_type, event_version, timestamp, producer, payload]
+      additionalProperties: false
+      properties:
+        event_id: { type: string, format: uuid, description: "UUID único de esta instancia del evento." }
+        event_type:
+          type: string
+          pattern: '^[A-Z0-9_]+$'
+          description: "Hecho ya ocurrido, MAYÚSCULAS_CON_GUION_BAJO."
+        event_version: { type: integer, const: 1, description: "La plataforma acepta solo 1." }
+        timestamp: { type: string, format: date-time, pattern: 'Z$', description: "ISO-8601 UTC terminado en Z." }
+        producer:
+          type: string
+          pattern: '^tema-\d{2}-[a-z0-9-]+$'
+          description: "Microservicio emisor, formato tema-XX-service-name."
+        payload: { type: object }
+    MaterialObject:
+      type: object
+      description: >
+        Referencia al objeto en el almacenamiento compartido. `uri` es una URL prefirmada de solo
+        lectura, válida 30 minutos, y es un secreto: nunca se registra ni se devuelve al alumno.
+      required: [bucket, key, uri]
+      properties:
+        bucket: { type: string, default: course-materials, description: "Bucket de Tema 02." }
+        key:
+          type: string
+          pattern: '^cohorts/[^/]+/.+'
+          description: "cohorts/{course_cohort_id}/...; el nombre final es solo para mostrar, no forma parte de la identidad."
+        uri: { type: string, format: uri, description: "URL prefirmada de lectura, 30 minutos." }
+    ContentHash:
+      type: object
+      description: "Huella declarada del objeto; se compara contra los bytes descargados (HASH_MISMATCH si difiere)."
+      required: [algorithm, value]
+      properties:
+        algorithm: { type: string, const: SHA-256 }
+        value: { type: string, pattern: '^[a-fA-F0-9]{64}$' }
+    Ownership:
+      type: object
+      required: [uploaded_by, owner_service]
+      properties:
+        uploaded_by: { type: string, format: uuid, description: "Docente que publicó el material (auditoría)." }
+        owner_service: { type: string, const: courses-service }
+    CourseMaterialPublishedEvent:
+      description: >
+        Un material del curso pasó a READY. Key `course_cohort_id`. Tema 07 valida la forma del hash
+        declarado y lee el archivo por `object.uri`, sea documento ofimático, texto plano o imagen.
+        La extracción de texto depende del formato (Tika para documentos/texto, OCR para imágenes).
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: COURSE_MATERIAL_PUBLISHED }
+            payload:
+              type: object
+              required:
+                - material_id
+                - version
+                - course_cohort_id
+                - ownership
+                - published_at
+              properties:
+                material_id: { type: string, format: uuid, description: "Id estable del contenido en Cursos." }
+                version: { type: integer, minimum: 1, description: "En esta etapa siempre 1." }
+                source_type:
+                  type: string
+                  description: >
+                    Tipo de origen del material. FILE: archivo en el storage compartido (usa object,
+                    content_hash, size_bytes, media_type, file_name). LINK: página web externa (usa
+                    url). VIDEO: video con transcripción (usa url y transcript_url opcional). Si se
+                    omite, se asume FILE. LINK y VIDEO están PROPUESTOS (a confirmar con Cursos).
+                  enum: [FILE, LINK, VIDEO]
+                  default: FILE
+                object: { $ref: '#/components/schemas/MaterialObject' }
+                content_hash: { $ref: '#/components/schemas/ContentHash' }
+                size_bytes: { type: integer, minimum: 1, maximum: 20971520, description: "Tope efectivo 20 MB." }
+                media_type:
+                  type: string
+                  description: >
+                    Tipo declarado del material. Debe corresponder al formato real del objeto.
+                    Un tipo fuera de esta lista se rechaza con UNSUPPORTED_MEDIA_TYPE.
+                  enum:
+                    - application/pdf
+                    - application/msword
+                    - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+                    - application/vnd.ms-excel
+                    - application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+                    - application/vnd.ms-powerpoint
+                    - application/vnd.openxmlformats-officedocument.presentationml.presentation
+                    - text/csv
+                    - text/plain
+                    - image/png
+                    - image/jpeg
+                    - image/webp
+                file_name:
+                  type: string
+                  pattern: '^[^/\\]+$'
+                  description: "Nombre para mostrar; sin separadores de ruta."
+                url:
+                  type: string
+                  format: uri
+                  description: >
+                    LINK: URL de la página web a extraer. VIDEO: URL del video. PROPUESTO (a confirmar
+                    con Cursos).
+                transcript_url:
+                  type: string
+                  format: uri
+                  description: >
+                    VIDEO: URL del endpoint de transcripción de Cursos (opcional; si falta, Tema 07
+                    obtiene la transcripción de los subtítulos del proveedor). PROPUESTO.
+                course_cohort_id: { type: string, format: uuid, description: "Clave de partición y de auditoría." }
+                unit: { type: string, description: "Título de la sección; se omite si cuelga directo de la cohorte." }
+                topic: { type: string, description: "Título del contenido." }
+                language: { type: string, pattern: '^[a-z]{2}$', default: es, description: "ISO 639-1; por defecto es." }
+                ownership: { $ref: '#/components/schemas/Ownership' }
+                published_at: { type: string, format: date-time, pattern: 'Z$' }
+              # Requisitos condicionales por source_type. En JSON Schema, `properties` no obliga a que
+              # la propiedad exista: el `if` se cumple cuando source_type es FILE o está ausente (default).
+              allOf:
+                - if: { properties: { source_type: { const: FILE } } }
+                  then: { required: [object, content_hash, size_bytes, media_type, file_name] }
+                - if: { properties: { source_type: { const: LINK } } }
+                  then: { required: [url] }
+                - if: { properties: { source_type: { const: VIDEO } } }
+                  then: { required: [url] }
+    CourseMaterialRetiredEvent:
+      description: "Baja lógica de un material publicado. Key `course_cohort_id`. Tema 02 no borra el objeto sin haber emitido antes este evento."
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: COURSE_MATERIAL_RETIRED }
+            payload:
+              type: object
+              required: [material_id, version, course_cohort_id, retired_by, retired_at]
+              properties:
+                material_id: { type: string, format: uuid }
+                version: { type: integer, minimum: 1 }
+                course_cohort_id: { type: string, format: uuid, description: "Clave de partición y de auditoría." }
+                retired_by: { type: string, format: uuid }
+                retired_at: { type: string, format: date-time, pattern: 'Z$' }
+    MaterialIndexedEvent:
+      description: "Resultado terminal exitoso de la ingesta, publicado por el outbox. Key `material_id`."
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: MATERIAL_INDEXED }
+            payload:
+              type: object
+              required: [material_id, version, course_cohort_id, chunk_count]
+              properties:
+                material_id: { type: string, format: uuid }
+                version: { type: integer, minimum: 1 }
+                course_cohort_id: { type: string, format: uuid }
+                chunk_count: { type: integer, minimum: 0 }
+    MaterialIndexingFailedEvent:
+      description: >
+        Fallo terminal de la ingesta, publicado por el outbox. Key `material_id`. El registro
+        guarda el motivo, nunca el contenido.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: MATERIAL_INDEXING_FAILED }
+            payload:
+              type: object
+              required: [material_id, version, course_cohort_id, failure_reason]
+              properties:
+                material_id: { type: string, format: uuid }
+                version: { type: integer, minimum: 1 }
+                course_cohort_id: { type: string, format: uuid }
+                failure_reason:
+                  type: string
+                  enum:
+                    - OBJECT_NOT_FOUND
+                    - OBJECT_ACCESS_DENIED
+                    - HASH_MISMATCH
+                    - SIZE_LIMIT_EXCEEDED
+                    - UNSUPPORTED_MEDIA_TYPE
+                    - INVALID_FILE
+                    - EMBEDDING_UNAVAILABLE
+                    - QUALITY_CHECK_FAILED
 ```
 
 ---

@@ -167,7 +167,7 @@ Depende de: T2, T3 · Traza: CA3; Escenarios B4, D1.
 
 **Objetivo (SMART)**
 - **Específica:** consolidar el informe comparado de los tres modos con el dictamen por caso (qué implementar y por qué).
-- **Medible:** el informe [`04 — RAG comparado`](../../../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-rag-deterministico.md) existe en el repo con la comparación por ejes y el dictamen por modo.
+- **Medible:** el informe [`04 — RAG comparado`](../../../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-de-rag.md) existe en el repo con la comparación por ejes y el dictamen por modo.
 - **Alcanzable:** 1 h, una persona o pareja.
 - **Relevante:** sirve a CA1, CA2 y CA5; Escenarios D2–D3.
 - **Acotada en el tiempo:** 1 h.

@@ -6,7 +6,7 @@
 - **Tipo:** Spike (enabler; no acredita la **V** de INVEST como funcionalidad de usuario)
 - **Sprint:** S14 (previo al primer recorrido RAG completo) · **Estimación (plan):** ~16 h · **Puntos sugeridos (Fibonacci):** 5
 - **Dependencias:** ninguna historia depende de él; se relaciona con LLM-EP09-H01/H02 (ingesta/consulta) y H09 (operación)
-- **Insumo:** spike [`04 — RAG comparado (SIN IA vs. CON IA vs. capa de decisiones con JEV)`](../../../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-rag-deterministico.md)
+- **Insumo:** spike [`04 — RAG comparado (SIN IA vs. CON IA vs. capa de decisiones con JEV)`](../../../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-de-rag.md)
 - **Referente de producto:** *(a completar en Planning)*
 
 ---
