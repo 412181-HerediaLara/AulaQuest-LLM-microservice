@@ -368,6 +368,9 @@ public class RagIngestionJobWorker {
     // Rechazo temprano por metadatos declarados, antes de descargar (T19).
     uploadValidator.validateMediaType(mediaType);
     uploadValidator.validateDeclaredMaterialSize(job.source().sizeBytes());
+    if (SupportedMediaTypes.isImage(mediaType)) {
+      imageText.ensureAvailable();
+    }
     DownloadedObject downloaded = materials.fetch(job);
     // Antes de extraer: con la huella distinta no se indexa nada.
     uploadValidator.validateContentHash(job.source().contentHash(), downloaded.sha256());

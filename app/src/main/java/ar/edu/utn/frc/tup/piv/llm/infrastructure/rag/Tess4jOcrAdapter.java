@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrTimeoutException;
 import java.awt.image.BufferedImage;
 import java.time.Duration;
 import java.util.Optional;
@@ -88,7 +89,8 @@ public final class Tess4jOcrAdapter implements OcrPort {
       return Optional.empty();
     }
     return withinBudget(
-        () -> recognizeNow(pdfBytes, pageNumber), budget, "la página " + pageNumber);
+        () -> recognizeNow(pdfBytes, pageNumber), budget, "la página " + pageNumber,
+        Optional::empty);
   }
 
   @Override
@@ -96,17 +98,25 @@ public final class Tess4jOcrAdapter implements OcrPort {
     if (!enabled || imageBytes == null || imageBytes.length == 0) {
       return Optional.empty();
     }
-    return withinBudget(() -> recognizeImageNow(imageBytes), budget, "la imagen");
+    return withinBudget(() -> recognizeImageNow(imageBytes), budget, "la imagen", () -> {
+      throw new OcrTimeoutException("El OCR de la imagen excedió su presupuesto");
+    });
   }
 
-  /** Corre el OCR en un hilo aparte para poder cancelarlo si excede el
-   * presupuesto restante (B2); sin presupuesto corre en el hilo actual.
+  @Override
+  public boolean isEnabled() {
+    return enabled;
+  }
+
+  /** OCR en un hilo aparte, cancelable al vencer el presupuesto (B2).
    * @param ocr trabajo de render + Tesseract, que ya degrada sus fallos a vacío
-   * @param budget presupuesto máximo, o {@code null} sin tope
+   * @param budget presupuesto máximo, o {@code null} sin tope (corre acá)
    * @param target qué se reconoce, para los mensajes
-   * @return el texto reconocido, o vacío si vence el presupuesto o falla */
+   * @param onTimeout resultado al vencer: vacío (página) o excepción (imagen)
+   * @return el texto reconocido, o vacío si falla */
   private static Optional<String> withinBudget(
-      Supplier<Optional<String>> ocr, Duration budget, String target) {
+      Supplier<Optional<String>> ocr, Duration budget, String target,
+      Supplier<Optional<String>> onTimeout) {
     if (budget == null || budget.isZero() || budget.isNegative()) {
       return ocr.get();
     }
@@ -115,8 +125,8 @@ public final class Tess4jOcrAdapter implements OcrPort {
       return task.get(budget.toNanos(), TimeUnit.NANOSECONDS);
     } catch (TimeoutException timeout) {
       abandon(task);
-      LOG.warn("OCR excedió el presupuesto de {} ms en {}; se omite", budget.toMillis(), target);
-      return Optional.empty();
+      LOG.warn("OCR excedió el presupuesto de {} ms en {}", budget.toMillis(), target);
+      return onTimeout.get();
     } catch (InterruptedException interrupted) {
       abandon(task);
       Thread.currentThread().interrupt();

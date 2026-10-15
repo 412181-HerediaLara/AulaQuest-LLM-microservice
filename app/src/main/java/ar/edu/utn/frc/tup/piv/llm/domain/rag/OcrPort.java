@@ -21,17 +21,21 @@ public interface OcrPort {
     return recognize(pdfBytes, pageNumber, null);
   }
 
-  /** Reconoce el texto de una imagen suelta (PNG, JPEG o WEBP) publicada como
-   * material (contrato v1.3.0).
-   * @param imageBytes contenido crudo de la imagen
+  /** @param imageBytes imagen suelta del material (PNG, JPEG o WEBP)
    * @param budget presupuesto máximo, o {@code null} sin tope
    * @return el texto reconocido, o vacío si el OCR está apagado, no disponible,
-   *     la imagen no se puede leer, no tiene texto o se excede el presupuesto */
+   *     la imagen no se puede leer o no tiene texto
+   * @throws OcrTimeoutException si se excede el presupuesto */
   Optional<String> recognizeImage(byte[] imageBytes, Duration budget);
 
   /** @param imageBytes contenido crudo de la imagen
    * @return el texto reconocido, o vacío si no hay texto o el OCR no está */
   default Optional<String> recognizeImage(byte[] imageBytes) {
     return recognizeImage(imageBytes, null);
+  }
+
+  /** @return {@code false} si el OCR está apagado en este entorno */
+  default boolean isEnabled() {
+    return true;
   }
 }

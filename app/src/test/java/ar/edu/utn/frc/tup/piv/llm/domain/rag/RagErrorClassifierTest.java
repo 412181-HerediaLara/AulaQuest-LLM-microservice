@@ -68,6 +68,11 @@ class RagErrorClassifierTest {
   }
 
   @Test
+  void ocrTimeoutIsTransient() {
+    assertThat(classifier.isTransient(new OcrTimeoutException("OCR lento"))).isTrue();
+  }
+
+  @Test
   void embeddingTimeoutIsTransient() {
     assertThat(classifier.isTransient(new EmbeddingTimeoutException("el proveedor no responde")))
         .isTrue();

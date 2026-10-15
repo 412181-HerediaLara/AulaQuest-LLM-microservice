@@ -30,6 +30,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
@@ -507,6 +508,7 @@ class RagIngestionJobWorkerTest {
     onlyOneJob(png);
     byte[] bytes = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0};
     when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(bytes));
+    when(ocr.isEnabled()).thenReturn(true);
     when(ocr.recognizeImage(bytes, Duration.ofSeconds(30)))
         .thenReturn(Optional.of("  Patrón Saga: compensaciones  "));
     when(ingestion.ingestText(any(), anyList(), any()))
@@ -526,6 +528,7 @@ class RagIngestionJobWorkerTest {
     onlyOneJob(jpeg);
     byte[] bytes = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0};
     when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(bytes));
+    when(ocr.isEnabled()).thenReturn(true);
     when(ocr.recognizeImage(any(), any())).thenReturn(Optional.of("   "));
 
     worker.processNext();
@@ -534,6 +537,36 @@ class RagIngestionJobWorkerTest {
     verify(failures)
         .reportFailed(
             eq(jpeg), eq(1), any(), eq(RagIngestionJobWorker.QUALITY_BELOW_THRESHOLD));
+  }
+
+  @Test
+  void anImageIsRejectedBeforeDownloadingWhenOcrIsDisabled() {
+    // Sin OCR no es "imagen sin texto": este entorno no puede procesar imágenes.
+    RagIngestionJob png = fileJob("https://storage/obj?sig=1", "image/png", "pizarron.png");
+    onlyOneJob(png);
+    when(ocr.isEnabled()).thenReturn(false);
+
+    worker.processNext();
+
+    verify(objectDownload, never()).download(any(), any(), any());
+    verify(failures).discardAndReport(eq(png), eq(1), any(), eq("UNSUPPORTED_MEDIA_TYPE"));
+    verify(failures, never()).reportFailed(any(), anyInt(), any(), any());
+  }
+
+  @Test
+  void anOcrTimeoutIsTransientAndTheImageIsRetried() {
+    RagIngestionJob png = fileJob("https://storage/obj?sig=1", "image/png", "pizarron.png");
+    onlyOneJob(png);
+    byte[] bytes = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0};
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(bytes));
+    when(ocr.isEnabled()).thenReturn(true);
+    when(ocr.recognizeImage(any(), any())).thenThrow(new OcrTimeoutException("lento"));
+
+    worker.processNext();
+
+    verify(jobs).requeue(eq(png.id()), eq(1), any(OffsetDateTime.class), any());
+    verify(failures, never()).reportFailed(any(), anyInt(), any(), any());
+    verify(ingestion, never()).ingestText(any(), anyList(), any());
   }
 
   @Test

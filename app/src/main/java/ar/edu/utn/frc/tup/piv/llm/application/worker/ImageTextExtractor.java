@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialRejectionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
@@ -17,6 +18,9 @@ final class ImageTextExtractor {
   /** Regla de calidad que incumple una imagen sin texto. */
   static final String IMAGE_WITHOUT_TEXT = "IMAGE_WITHOUT_TEXT";
 
+  /** Código del contrato con el que se rechaza una imagen sin OCR disponible. */
+  static final String UNSUPPORTED_MEDIA_TYPE = "UNSUPPORTED_MEDIA_TYPE";
+
   /** OCR de la imagen. */
   private final OcrPort ocr;
 
@@ -30,11 +34,21 @@ final class ImageTextExtractor {
     this.budget = budgetParam;
   }
 
+  /** Sin OCR, una imagen no se puede indexar en este entorno: se rechaza antes
+   * de descargarla, en vez de reportarla como imagen sin texto.
+   * @throws MaterialRejectionException con {@code UNSUPPORTED_MEDIA_TYPE} */
+  void ensureAvailable() {
+    if (!ocr.isEnabled()) {
+      throw new MaterialRejectionException(
+          UNSUPPORTED_MEDIA_TYPE, "El OCR de imágenes no está habilitado en este entorno");
+    }
+  }
+
   /** @param job trabajo FILE de la imagen
    * @param bytes contenido de la imagen, ya validado
    * @return una página con el texto reconocido
-   * @throws IngestionQualityBelowThresholdException si el OCR no reconoce texto
-   *     (OCR apagado, imagen sin texto o presupuesto vencido) */
+   * @throws IngestionQualityBelowThresholdException si la imagen no tiene texto
+   *     (un OCR que no termina a tiempo propaga su timeout, que se reintenta) */
   List<ExtractedPage> extract(RagIngestionJob job, byte[] bytes) {
     Optional<String> text = ocr.recognizeImage(bytes, budget).map(String::strip);
     if (text.isEmpty() || text.get().isEmpty()) {

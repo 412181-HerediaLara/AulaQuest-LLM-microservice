@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrTimeoutException;
 
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
@@ -146,7 +149,22 @@ class Tess4jOcrAdapterTest {
 
     assertThat(adapter.recognizeImage(image("png", 8, 8))).isEmpty();
     assertThat(adapter.recognizeImage(image("jpg", 8, 8), Duration.ofSeconds(30))).isEmpty();
-    assertThat(adapter.recognizeImage(image("png", 8, 8), Duration.ofNanos(1))).isEmpty();
+  }
+
+  @Test
+  void anImageOverItsBudgetFailsAsATransientTimeout() throws Exception {
+    // Decodificar 30.000 x 30.000 px tarda ~1 s: con 1 ms de presupuesto vence seguro.
+    Tess4jOcrAdapter adapter = new Tess4jOcrAdapter(true, "spa", "", 1_000_000L);
+    byte[] slow = blankPng(30_000, 30_000);
+
+    assertThatThrownBy(() -> adapter.recognizeImage(slow, Duration.ofMillis(1)))
+        .isInstanceOf(OcrTimeoutException.class);
+  }
+
+  @Test
+  void theAdapterReportsWhetherOcrIsEnabled() {
+    assertThat(new Tess4jOcrAdapter(true, "spa", "", 25_000_000L).isEnabled()).isTrue();
+    assertThat(new Tess4jOcrAdapter(false, "spa", "", 25_000_000L).isEnabled()).isFalse();
   }
 
   @Test
