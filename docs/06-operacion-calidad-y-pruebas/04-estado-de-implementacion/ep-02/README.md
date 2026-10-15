@@ -39,12 +39,15 @@ operación y evidencia; los contratos públicos siguen en contracts y no cambian
 | Núcleo económico interno de Sprint 3 | Desactivado; baseline #182 integrado y esquema probado en PostgreSQL | `GatewayPhysicalAccounting`, V142–V144 y [matriz](economia-durable-pruebas.md) |
 | Presupuesto y bitácora general de uso | 🟡 | `GatewayBudget` y `GatewayUsageLog` siguen en memoria; no confundirlos con la auditoría durable de routing |
 
-La validación del baseline 74c719b5 aprobó 50 IT económicos PostgreSQL y registra 93,48 %
-de cobertura de instrucciones. Checkstyle y PMD pasaron en los diez módulos. El verify sigue
-**fallido** por RagAlertsPromtoolTest en Windows. El intento completo de IT tuvo dos referencias
-de versión incorrectas; se corrigieron y se repitieron los 50 económicos. El consolidado de XML
-contiene 1.037 aprobados y dos omitidos, sin equivaler a una repetición completa de la suite.
-La [matriz vigente](economia-durable-pruebas.md) separa estos resultados de los cortes anteriores.
+La repetición final sobre código de `041e084ea0686dde7e3b1eb896207e4273d53445` aprobó la suite
+completa: 1.039 IT, 1.037 aprobados y dos omitidos por falta de modelo ONNX local, sin fallos ni errores.
+Incluye 50 IT económicos PostgreSQL y 16 de compatibilidad; otros cinco tests de esquema/Flyway
+pasaron en la selección unitaria. Compilación, Checkstyle/PMD y control de cobertura aprobaron:
+93,48 % de instrucciones. El `verify` completo sigue **fallido** por RagAlertsPromtoolTest en
+Windows. Failsafe terminó con exit 0 y un aviso de cierre forzado del fork: el dump muestra
+Spring esperando detener componentes, con workers RAG esperando conexiones. Esto no acredita
+un cierre limpio de la JVM ni autoriza modificar RAG. La [matriz vigente](economia-durable-pruebas.md)
+conserva comandos, resultados y límites; los commits posteriores a esa cabeza técnica son documentales.
 
 ## Alcance de Sprint 2 y trazabilidad
 

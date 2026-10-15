@@ -15,7 +15,7 @@ separa evidencia y límites. Las pantallas de Tema 12 siguen en su
 
 Base V82, extendida por V138/V139 de #182 y V142–V144 económicas de esta rama.
 Solo metadatos de la llamada; **nunca** el texto del
-pedido, de la respuesta, soluciones ni credenciales.
+pedido, de la respuesta, soluciones ni material secreto de credenciales.
 
 | Columna | Obligatoria | Nota |
 |---|---|---|
@@ -135,7 +135,7 @@ como `UNKNOWN`, que no habilita gasto.
 ## Consultas de consumo (etapa 3)
 
 Seis endpoints bajo `/api/llm/admin/consumption/**`, publicados en
-[`llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml) (3.6.0). Solo ADMIN: el Gateway
+[`llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml) (versión vigente en el YAML). Solo ADMIN: el Gateway
 inyecta `X-User-Roles` y la sesión debe traer el scope `llm.golden-set.manage` (no hay un scope propio de
 consumo todavía). Sin identidad responde 401 y sin el rol 403.
 

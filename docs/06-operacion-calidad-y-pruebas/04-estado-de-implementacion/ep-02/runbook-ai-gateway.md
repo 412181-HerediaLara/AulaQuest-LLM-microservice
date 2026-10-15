@@ -333,6 +333,9 @@ Las alarmas de breaker/presupuesto legacy siguen siendo logs existentes.
 
 Procedimiento de lectura para un entorno local o de integración **ya autorizado** y con
 V142–V144 aplicadas. No se presume que esas tablas/versiones existan en producción.
+V141 propuesta por #187 exige coordinar orden de integración/aplicación antes de desplegar
+V142 o superior en un entorno compartido; dejar su número libre no resuelve por sí solo
+la secuencia. No modificar SQL ajeno o ya aplicado para evitar esa coordinación.
 
 1. Registrar request_id, gateway_operation_id y, si existe, economic_operation_id por el canal
    autorizado. Separar la identidad de la operación del id físico; varios intentos pueden ser

@@ -111,7 +111,7 @@ sequenceDiagram
   participant D as PhysicalAttemptPort/PostgreSQL
   participant A as Adapter del proveedor
   C->>M: función, contexto, plazo
-  M->>M: configuración y candidato elegible; root de operación
+  M->>M: configuración, candidato elegible y root de operación
   M->>G: Spec del candidato
   G->>G: budget, breaker, sesión física
   G->>W: captura AiCallScope y MDC
@@ -138,11 +138,13 @@ legacy; no se llama al puerto económico. No se guarda contenido de prompts ni r
 
 ```mermaid
 flowchart TD
-  F["Función y courseCohortId"] --> O{"¿Override utilizable del curso?"}
+  F["Función y courseCohortId"] --> O{"¿El puerto devuelve configuración del curso?"}
   O -->|sí| Course["Configuración del curso"]
   O -->|no| Global["Configuración global"]
-  Course --> Profile{"Perfil"}
-  Global --> Profile
+  Course --> Enabled{"¿Función habilitada?"}
+  Global --> Enabled
+  Enabled -->|no| Disabled["Rechazar configuración deshabilitada"]
+  Enabled -->|sí| Profile{"Perfil"}
   Profile -->|TUTOR| Chain["Cadena ordenada: principal, respaldo 1, respaldo 2"]
   Chain --> Limit{"¿Quedan candidato, plazo y capacidad de intento?"}
   Limit -->|no| Stop["Finalizar con error"]
@@ -160,7 +162,8 @@ flowchart TD
 
 `ModelCandidateChainPort` y `ModelCandidateEligibilityPort` aportan la cadena y elegibilidad;
 `RoutingObservability` registra el recorrido. La observación física no cambia prioridades,
-overrides, calibración o habilitación. No existe fallback silencioso de un secreto COURSE a
+overrides, calibración o habilitación. Una configuración devuelta pero deshabilitada se
+rechaza; no se elude recurriendo a la global. No existe fallback silencioso de un secreto COURSE a
 GLOBAL. Después de ACCESS_DENIED, TUTOR exige proveedor y referencia de credencial independientes.
 `FallbackInvocationExecutor` conserva la exclusión explícita de EVALUATOR.
 
@@ -270,12 +273,15 @@ sequenceDiagram
   L-->>E: EXPOSED y permiso nuevo, commit
   E->>P: ejecutar fuera de transacción
   P-->>E: resultado y uso
-  E->>L: record(evidencia)
-  E->>E: validar y comprobar deadline
+  E->>E: extraer uso y validar resultado
+  E->>L: record(VALID)
+  E->>E: comprobar deadline antes de confirmar
   E->>L: confirm(claim, intento VALID)
   L-->>E: CONFIRMED, un cargo
 ```
 
+El diagrama muestra la rama válida: ante fallo de proveedor o validación se guarda evidencia
+y se propaga el error sin confirmar. Un deadline agotado también impide confirmar.
 Este diagrama no describe un cobro habilitado en Tutor ni en otro módulo. Los flags y términos
 explícitos se exigen antes de usar el núcleo. No se debe envolver una invocación ya observada
 con otro wrapper que vuelva a preparar o registrar el mismo intento: la futura integración
@@ -369,6 +375,10 @@ La activación del evaluador por calibración de #186 es código del baseline, n
 | Vault / Picco e Identity | ProviderSecretStorePort y almacenamiento existentes de #182 | Picco conserva ABM/selección; Identity opera Vault; F7 de débitos/reportes requiere coordinación |
 | Streaming administrativo / Picco | Worker externo anterior al Gateway | Propagación de contexto económico pendiente; no habilitar observación general por inferencia |
 
+Los dueños indicados son roles funcionales: salvo los responsables identificados de Vault/ABM,
+se debe confirmar la persona de contacto en el equipo/Taiga antes de acordar cambios.
+No se deduce autorización de alcance del autor de un commit.
+
 La observación solo cubre recorridos que abren su sesión en GatewayExecutor y alcanzan el
 adapter con contexto. Un fake o adapter alternativo que no atraviesa ProviderInvocationGateway
 no prueba una llamada física real. Los fakes de test demuestran orquestación; los IT demuestran
@@ -385,6 +395,11 @@ SQL y conexiones reales. Una integración existente con IA no implica integraci�
 | Implementado pero no conectado | GatewayEconomicExecutor protegido, apertura histórica y reconciliación por puertos internos |
 | Bloqueado externamente | G177/F5, pagadores/tarifas, F7, piso de asignaciones y contratos de integración funcional |
 | Fuera del incremento | Administración nueva, Vault/ABM, CI compartida, despliegue/F8 y funcionalidades pedagógicas |
+
+La numeración no elimina la coordinación de despliegue: #187 propone V141. Si se aplicara
+V142 o superior antes de incorporar esa V141, el orden requeriría un plan con los dueños de
+ambas migraciones. Acordar el orden antes de integrar/aplicar; no resolverlo con out-of-order,
+repair o cambios sobre SQL ya aplicado. Esto no impide revisar el Draft desactivado.
 
 La apertura histórica es un corte explícito e inmutable con evidencia; no una importación
 automática de todo ai_call_log. La capacidad deriva de asignaciones/bolsa vigentes y retenciones;

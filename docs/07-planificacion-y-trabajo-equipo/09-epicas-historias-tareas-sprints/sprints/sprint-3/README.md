@@ -80,3 +80,23 @@ son V142–V144. Se conecta la observación física al Gateway con identidad por
 duplicar ai_call_log ni decidir pagadores o débitos F7. La matriz separa la evidencia de cada
 baseline y registra los gates pendientes; no se presume una activación económica.
 La integración de Calibración y del streaming administrativo requiere coordinación expresa.
+
+
+### Cierre del incremento para revisión Draft
+
+Se cierra el alcance técnico ya construido: no se agregan F5/G177, políticas monetarias,
+débitos reales, F7 completo ni integraciones funcionales ajenas. Ambos flags económicos
+permanecen apagados. La [entrada arquitectónica](../../../../02-arquitectura-y-plataforma/15-ai-gateway-y-economia-durable.md)
+aporta once diagramas, mapa de clases y ownership para la revisión del equipo.
+
+La repetición final completa aprobó 1.037 IT y omitió dos por falta de modelo ONNX; incluye
+50 económicos PostgreSQL y 16 de compatibilidad. Cinco pruebas adicionales de esquema
+aprobaron. Checkstyle, PMD, compilación y cobertura de instrucciones 93,48 % pasaron.
+**verify permanece fallido** por la invocación Bash/Windows de RagAlertsPromtoolTest;
+Failsafe aprobó con un aviso de cierre del fork pendiente de diagnóstico compartido.
+La matriz enlazada arriba conserva comandos y evidencia. Se prepara Draft para revisión,
+sin declarar listo para merge ni despliegue y sin modificar el estado de historias en Taiga.
+
+V141 propuesta por #187 exige acordar orden de integración/aplicación con V142–V144 antes
+de migrar entornos compartidos. La revisión Draft desactivada puede avanzar mientras se
+coordinan esos pendientes; no se ejecuta repair/out-of-order ni se altera SQL ajeno.
