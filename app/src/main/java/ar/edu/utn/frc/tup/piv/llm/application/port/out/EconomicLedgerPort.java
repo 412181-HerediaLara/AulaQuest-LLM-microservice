@@ -71,6 +71,8 @@ public interface EconomicLedgerPort {
   record AccountOpening(EconomicAccount account, Instant cutoff, BigDecimal historicalDebitUsd, String evidenceReference) {
     /** Escala del importe histórico. */
     private static final int AMOUNT_SCALE = 4;
+    /** Capacidad entera de NUMERIC(12,4), sin definir una tarifa. */
+    private static final int MONEY_INTEGER_DIGITS = 8;
     /** Longitud de referencia auditable. */
     private static final int REFERENCE_LENGTH = 128;
 
@@ -81,7 +83,9 @@ public interface EconomicLedgerPort {
       cutoff = cutoff.truncatedTo(ChronoUnit.MICROS);
       Objects.requireNonNull(historicalDebitUsd, "historicalDebitUsd");
       if (historicalDebitUsd.signum() < 0 || historicalDebitUsd.scale() > AMOUNT_SCALE
-          || evidenceReference == null || evidenceReference.isBlank() || evidenceReference.length() > REFERENCE_LENGTH) {
+          || historicalDebitUsd.precision() - historicalDebitUsd.scale() > MONEY_INTEGER_DIGITS
+          || evidenceReference == null || evidenceReference.isBlank() || evidenceReference.length() > REFERENCE_LENGTH
+          || evidenceReference.chars().anyMatch(Character::isISOControl)) {
         throw new IllegalArgumentException("Corte histórico inválido");
       }
     }

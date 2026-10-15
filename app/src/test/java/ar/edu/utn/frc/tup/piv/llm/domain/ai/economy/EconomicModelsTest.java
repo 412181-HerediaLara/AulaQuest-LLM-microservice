@@ -95,6 +95,19 @@ class EconomicModelsTest {
   }
 
   @Test
+  void historicalOpeningMatchesStorageBoundsAndRejectsControlCharacters() {
+    var account = new EconomicAccount(EconomicAccount.Kind.STUDENT, course, UUID.randomUUID());
+    var valid = new EconomicLedgerPort.AccountOpening(account, Instant.EPOCH, new BigDecimal("99999999.9999"), "synthetic");
+    assertEquals(new BigDecimal("99999999.9999"), valid.historicalDebitUsd());
+    assertThrows(IllegalArgumentException.class,
+        () -> new EconomicLedgerPort.AccountOpening(account, Instant.EPOCH, new BigDecimal("100000000"), "synthetic"));
+    assertThrows(IllegalArgumentException.class,
+        () -> new EconomicLedgerPort.AccountOpening(account, Instant.EPOCH, new BigDecimal("0.00001"), "synthetic"));
+    assertThrows(IllegalArgumentException.class,
+        () -> new EconomicLedgerPort.AccountOpening(account, Instant.EPOCH, BigDecimal.ZERO, "bad\nreference"));
+  }
+
+  @Test
   void protectsCapabilitiesAndInternalCommands() {
     var claim = new EconomicClaim(UUID.randomUUID(), UUID.randomUUID(), 1);
     assertFalse(claim.toString().contains(claim.token().toString()));
