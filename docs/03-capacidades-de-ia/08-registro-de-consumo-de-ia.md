@@ -1,28 +1,39 @@
-# 08 — Registro persistente de consumo de IA y sus consultas (Fase 1)
+# 08 — Registro de consumo de IA, calidad del costo y consultas
 
-> Cada llamada que pasa por el AI Gateway deja una fila en `llm.ai_call_log` con su costo exacto.
-> Es la base de las consultas de consumo y del reparto de dinero de la Fase 1 (informativa: no corta
-> ningún uso). Contrato de las pantallas, propuesto:
-> [`tema-12-consumo-ia-pantallas.md`](../contracts/equipos/tema-12-consumo-ia-pantallas.md).
-> Los endpoints de consulta ya están en el OpenAPI (ver "Consultas de consumo").
+> ai_call_log es el registro canónico de consumo físico. El camino legacy usa una cola y
+> cálculos/estimaciones; no garantiza una fila por cada invocación ni una factura exacta.
+> La feature económica de Sprint 3 añade un camino durable opt-in, con flags apagados.
+> Las consultas y contratos existentes siguen siendo informativos: no activan saldo.
+
+Para la arquitectura y los recorridos actuales, leer
+[AI Gateway interno](../02-arquitectura-y-plataforma/15-ai-gateway-y-economia-durable.md).
+La [matriz EP-02](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-02/economia-durable-pruebas.md)
+separa evidencia y límites. Las pantallas de Tema 12 siguen en su
+[contrato propuesto](../contracts/equipos/tema-12-consumo-ia-pantallas.md).
 
 ## Qué se guarda
 
-Migración `V82__ai_call_log_and_model_price.sql`. Solo metadatos de la llamada; **nunca** el texto del
+Base V82, extendida por V138/V139 de #182 y V142–V144 económicas de esta rama.
+Solo metadatos de la llamada; **nunca** el texto del
 pedido, de la respuesta, soluciones ni credenciales.
 
 | Columna | Obligatoria | Nota |
 |---|---|---|
-| `occurred_at` | Sí | Fin de la llamada, UTC |
+| `occurred_at` | Sí | Legacy: momento de escritura; durable: preparación anterior al adapter, UTC |
 | `function_key` | Sí | `TUTOR`, `EVALUATOR`, `MODERATOR`, `GENERATOR`, `EMBEDDING`, `SOCIAL_MODERATION`, `SOCIAL_MODERATION_QUEUE`, `SOCIAL_MODERATION_BATCH` |
 | `provider`, `model` | Sí | `unknown` si no se conocen |
 | `domain` | Sí | Lista cerrada; por defecto `unattributed` |
 | `course_cohort_id`, `user_id` | No | Sin curso la llamada se muestra como `PLATFORM` en las consultas |
 | `course_ai_enabled` | No | Solo con curso; lo resuelve `CourseAiEnabledPort` (hoy una propiedad global, ver abajo) |
-| `input_tokens`, `output_tokens` | Sí | Los del proveedor; estimados (caracteres / 4) si no los informa |
-| `cost_usd` | Sí | `NUMERIC(16,8)`, `0` en llamadas que no terminaron `OK` |
-| `latency_ms`, `outcome`, `attempts` | Sí | `outcome` es el de `GatewayUsageLog.Outcome` |
-| `request_id`, `traceparent` | No | Del MDC; `request_id` se corta a 128 caracteres |
+| `input_tokens`, `output_tokens` | No en esquema económico | Reportados, parciales, estimados o NULL; consultar usage_quality |
+| `cost_usd` | No en esquema económico | NUMERIC(24,8); NULL desconocido. Un error físico no significa costo cero |
+| `latency_ms`, `outcome`, `attempts` | Sí | Legacy usa GatewayUsageLog.Outcome; económico usa VALID/INVALID/FAILED/TIMEOUT/UNKNOWN |
+| `request_id`, `traceparent` | Requeridos por núcleo económico | Del MDC propagado; legacy puede truncar, el camino económico rechaza metadatos inválidos |
+| `gateway_operation_id`, `attempt_sequence`, `deployment_id` | Camino económico | Identidad/correlación y destino del intento |
+| `economic_operation_id` | Solo con ledger lógico | NULL en observación física sin cargo |
+| `attempt_state`, `usage_quality`, `cost_quality` | Sí, default LEGACY | Separan estado técnico, procedencia del uso y calidad del costo |
+| `credential_id`, `credential_scope` | Credencial efectiva cuando se conoce | Columnas de #182; GLOBAL/COURSE no decide el pagador lógico |
+| Snapshot de precio y `observed_at` | Camino económico | Tasas/origen/vigencia, referencia de reconciliación y última observación |
 
 El usuario es dato personal. La retención propuesta es de 13 meses de detalle; está pendiente de
 confirmar por el responsable de datos y **todavía no hay un proceso que borre filas vencidas**.
@@ -74,7 +85,9 @@ como texto y deja vacío el que no sea UUID.
 La llamada de TUTOR que hace el agente conserva su función (`TUTOR`) y se atribuye al dominio `agent`:
 la función y el dominio son cosas distintas.
 
-## Costo exacto
+## Cálculo legacy y costo físico con calidad explícita
+
+### Camino legacy: estimación informativa
 
 `AiCallCostCalculator` calcula con `BigDecimal` y 8 decimales:
 
@@ -86,14 +99,20 @@ la función y el dominio son cosas distintas.
 
 Si la base no responde al leer precios, usa el último precio conocido o el de la configuración.
 
-Cargar o cambiar un precio no requiere desplegar; es una fila nueva con su vigencia:
-
-```sql
-INSERT INTO llm.ai_model_price (provider, model, usd_per_1k_input, usd_per_1k_output, effective_from)
-VALUES ('openai-compatible', 'gpt-oss-120b', 0.000150, 0.000600, now());
-```
+Los precios del catálogo son datos administrados con vigencia. Este documento no autoriza
+cargas en producción ni fija valores monetarios oficiales.
 
 Rige el precio con `effective_from` más reciente que no sea futuro. Tabla vacía: nada cambia.
+
+### Camino durable opt-in de Sprint 3
+
+GatewayPhysicalAccounting consulta findSnapshot al preparar cada intento y conserva el precio
+con origen/vigencia. No usa los fallback monetarios anteriores como precio físico comprobado.
+Sin precio o con uso insuficiente conserva NULL y calidad UNKNOWN. CALCULATED es cálculo con
+tokens reportados y catálogo; ESTIMATED incluye estimación de uso. Ninguno prueba la factura real.
+Con el flag activo solo PhysicalAttemptPort escribe ese intento; AiCallLogWriter no lo duplica.
+Los reportes existentes agregan subtotales conocidos: necesitan el acuerdo F7 para presentar
+calidad y separación comercial GLOBAL/COURSE. No convertir UNKNOWN a consumo gratuito.
 
 ## Contadores del presupuesto diario
 
@@ -145,6 +164,12 @@ Reglas comunes:
   `llm.consumption.monthly-ceiling-usd` (20 por defecto).
 
 ### Saldo por proveedor y carga de fondos
+
+Límite F7 del incremento económico: las consultas legacy no implementan aquí la nueva
+liquidación por credencial comercial. La regla de descontar fondos globales solo por GLOBAL
+y de conservar el control de curso también con COURSE debe coordinarse con Picco. Estos
+reportes no deben confundirse con el saldo protegido de una cuenta del ledger.
+
 
 Migración `V88__ai_provider_funds.sql`: tabla `llm.ai_provider_funds` y el índice
 `ai_call_log_provider_time_idx` sobre `ai_call_log (provider, occurred_at)`.

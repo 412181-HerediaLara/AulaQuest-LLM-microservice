@@ -1,5 +1,9 @@
 # Sprint 3 — infraestructura económica interna del Gateway
 
+La [arquitectura canónica del Gateway](../../../02-arquitectura-y-plataforma/15-ai-gateway-y-economia-durable.md)
+explica componentes, once diagramas e integraciones. Este archivo conserva invariantes de
+implementación y antecedentes; no redefine contratos ni aprueba políticas de producto.
+
 ## Estado vigente — integración de develop y frontera física
 
 Baseline integrado: `origin/develop` en `74c719b583a7b36ed1662ebb327e231cbda133b1`,
@@ -120,6 +124,21 @@ La [matriz vigente](economia-durable-pruebas.md) separa estos resultados de los 
 
 La activación del evaluador por curso de #186 proviene del baseline de sus responsables;
 este incremento no cambia su funcionalidad.
+
+## Cierre acotado para revisión Draft
+
+| Categoría | Estado del incremento |
+|---|---|
+| Implementado y conectado opt-in | Registro físico por intento, uso/calidad, credencial y cierre técnico |
+| Implementado y probado sin caller funcional | Ledger lógico, fencing, apertura y reconciliación internas |
+| Desactivado deliberadamente | Ambos flags económicos, tarifas y cobros reales |
+| Pendiente externo | G177/F5, F7, pagadores, piso de asignaciones e integraciones funcionales |
+| Cierre de calidad | El resultado final y cualquier gate fallido se registran en la matriz |
+
+Estos pendientes no amplían esta PR ni condicionan su revisión Draft desactivada. No se
+conectan funcionalidades adicionales para intentar cerrar otras historias. Los antecedentes
+que siguen son cortes históricos: referencias antiguas a colisiones, Docker o callers no
+sustituyen el estado vigente de arriba.
 
 ## Antecedentes — alcance y control de ejecución
 

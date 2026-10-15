@@ -261,135 +261,171 @@ breaker y recovery está reunida en [US #4925](us4925-failover-smoke.md). Ese do
 comando focalizado, el smoke local y la distinción entre evidencia determinista y proveedor real.
 
 
-## Incremento económico de Sprint 3 (rama de desarrollo)
+## Economía durable de Sprint 3 — operación desactivada
 
-El [núcleo económico durable](economia-durable.md) agrega infraestructura interna desactivada.
-Su [evidencia y matriz](economia-durable-pruebas.md) distingue el PostgreSQL probado de las integraciones funcionales
-pendientes. No es una instrucción de activación ni modifica la política productiva del runbook.
+El [mapa arquitectónico](../../../02-arquitectura-y-plataforma/15-ai-gateway-y-economia-durable.md)
+explica las capas y diagramas. [Economía durable](economia-durable.md) detalla invariantes y
+[matriz de pruebas](economia-durable-pruebas.md) conserva los resultados por corte.
+Este runbook no autoriza cambios en producción ni activación de flags.
 
-Diagnóstico de lectura en un entorno aislado que haya aplicado las migraciones económicas
-locales de esta rama. Sus versiones V138/V139 colisionan ahora con #182 integrada y requieren
-coordinación antes de aplicar en un entorno compartido. La V138 de Picco no crea estas tablas;
-no se presumen presentes en producción:
+### Configuración y alcance efectivo
+
+| Propiedad / control | Estado y límite |
+|---|---|
+| llm.gateway.economy.observation-enabled | false por defecto; conecta escritura física síncrona en los recorridos cubiertos de GatewayExecutor |
+| llm.gateway.economy.charging-enabled | false por defecto; exige además observación; no existe un caller funcional que cobre |
+| llm.gateway.resilience.* | Política legacy de intentos, backoff y breaker existente; no se cambia para habilitar economía |
+| llm.gateway.tutor.max-candidates / max-attempts | Límites agregados TUTOR; deadline compartido por operación |
+| Precio del intento observado | Solo snapshot explícito de AiModelPricePort; ausente conserva costo desconocido, sin precio monetario por defecto |
+| Deadline del pendiente físico | Menor entre plazo restante y cinco minutos; sirve para clasificar incertidumbre, no para liberar saldo |
+| Lease lógico | 1–300.000 ms; duración técnica, no política de retención de dinero |
+| Transacción económica | Comandos separados, query timeout de dos segundos; no garantiza límite total de conexión/commit |
+| Recuperación / conciliación | Puertos internos, lotes 1–500; sin scheduler, HTTP ni consola pública nuevos |
+
+Los flags son independientes de Vault y del presupuesto de #177. No activarlos para compensar
+fallos de otros módulos. Sin observación continúa AiCallLogWriter con su cola legacy; con
+observación el mismo intento se registra únicamente por PhysicalAttemptPort, conservando
+buffer/métricas de diagnóstico. El registro físico no descuenta ai_provider_funds ni bolsa/alumno.
+
+### Estados y errores que conviene distinguir
+
+| Campo / señal | Interpretación |
+|---|---|
+| attempt_state=LEGACY | Registro del mecanismo previo; no tiene todas las garantías/metadatos económicos |
+| AUTHORIZED | Intención durable confirmada antes del adapter; no prueba envío ni costo cero |
+| OBSERVED | Existe evidencia; outcome y calidad todavía pueden ser UNKNOWN o TIMEOUT |
+| attempt_state=UNKNOWN | Pendiente físico vencido recuperado conservadoramente; no reenviar |
+| HELD | Reserva lógica sin autorización física; puede recuperarse al vencer |
+| EXPOSED | Se autorizó un intento; retención no liberable automáticamente por TTL |
+| CONFIRMED / RELEASED | Cargo lógico terminal / retención devuelta; no se reabren mediante UPDATE |
+| IDEMPOTENCY_CONFLICT | La identidad se reutilizó con términos, cuenta, fingerprint o destino diferentes |
+| STALE_CLAIM | Token/generación anteriores o lease vencido; el dueño anterior no puede confirmar |
+| ATTEMPT_IN_FLIGHT / UNCERTAIN_RESULT | No hay otro permiso de despacho; consultar evidencia antes de decidir |
+| MISSING_CONFIGURATION | Falta configuración/contexto explícitos; no inventar pagador, precio ni trazas |
+| INSUFFICIENT_BALANCE | Capacidad lógica insuficiente para la reserva; ningún cargo nuevo |
+| PERSISTENCE_UNAVAILABLE | Falló una frontera JDBC/commit; la incertidumbre depende de si hubo autorización/proveedor |
+
+Estos motivos son internos; no constituyen un contrato HTTP nuevo. La autorización pública
+continúa en los contratos y filtros existentes. Un request id económico admite hasta 128
+caracteres y traceparent hasta 255; faltantes, blancos o controles se rechazan. El contrato
+transversal permite request ids más largos: resolver esa compatibilidad con el dueño del
+contrato antes de activar observación general, sin truncamiento silencioso de la identidad.
+
+### Métricas disponibles
+
+| Nombre Micrometer | Etiquetas / uso |
+|---|---|
+| llm.gateway.economy.authorization | result=NEW/REPLAY; true nuevo es el único permiso de despacho |
+| llm.gateway.economy.persistence | result=OK/FAILED por frontera de persistencia |
+| llm.gateway.economy.rejections | command=RESERVE/AUTHORIZE/PREPARE/CONFIRM y reason tipado |
+| llm.gateway.economy.physical.observations | outcome y usage=REPORTED/ESTIMATED/UNKNOWN |
+| llm.gateway.economy.physical.cost.quality | quality=REPORTED/ESTIMATED/UNKNOWN; etiqueta métrica de procedencia, distinta de cost_quality SQL |
+| llm.gateway.economy.physical.calculated.usd | Suma diagnóstica de costos calculables observados; no libro contable |
+| llm.gateway.calls / latency / cost.usd / tokens | Diagnóstico legacy y su esquema de etiquetas existente; puede diferir del costo físico durable |
+
+Las métricas se reinician con la JVM y no reconstruyen saldo ni prueban una liquidación única.
+No llevan alumno, curso, request id, claves, prompts o respuestas como etiquetas económicas.
+No se agregaron reglas de alerta Prometheus: una alarma operativa por persistencia fallida,
+crecimiento de UNKNOWN o antigüedad de AUTHORIZED debe acordar umbral/ventana con Operación.
+Las alarmas de breaker/presupuesto legacy siguen siendo logs existentes.
+
+### Investigar una operación incierta
+
+Procedimiento de lectura para un entorno local o de integración **ya autorizado** y con
+V142–V144 aplicadas. No se presume que esas tablas/versiones existan en producción.
+
+1. Registrar request_id, gateway_operation_id y, si existe, economic_operation_id por el canal
+   autorizado. Separar la identidad de la operación del id físico; varios intentos pueden ser
+   failover legítimo. Restringir acceso a metadatos personales.
+2. Comprobar integridad de esquema y hora/deadline del entorno. No usar repair, out-of-order ni
+   modificar migraciones aplicadas. Una base experimental con V138/V139 o V140–V142 económicas
+   anteriores requiere base descartable limpia o plan específico aprobado.
+3. Leer filas/evidencia del intento y transiciones, sin claim_token, secretos, referencias de
+   Vault, prompts ni respuestas. Comparar destino real, secuencia, calidad y estado.
+4. Distinguir preparación no confirmada, commit sin acknowledgement y fallo posterior al
+   proveedor. Solo evidencia persistida permite resolver; una excepción no demuestra rollback.
+5. Mantener la retención EXPOSED y no reenviar. Documentar qué evidencia falta y su dueño
+   (Gateway, proveedor o integración). Preparar propuesta de reconciliación sin ejecutarla
+   fuera del entorno autorizado.
+
+Consulta agregada de lectura; no confundir costo desconocido con cero:
 
 ~~~sql
-SELECT state, count(*)
-FROM llm.gateway_economic_operations
-GROUP BY state;
-
-SELECT attempt_state, usage_quality, cost_quality, count(*)
+SELECT attempt_state, usage_quality, cost_quality, count(*) AS attempts,
+       count(*) FILTER (WHERE cost_usd IS NULL) AS missing_cost,
+       sum(cost_usd) AS known_cost_subtotal
 FROM llm.ai_call_log
 WHERE gateway_operation_id IS NOT NULL
 GROUP BY attempt_state, usage_quality, cost_quality;
 ~~~
 
-Revisar primero la identidad de operación y su
-historial; no consultar ni copiar claim_token para diagnosticar. El puerto Java interno ofrece
-pending(limit), recover(limit), recoverPhysical(limit) y reconcile(...). No hay endpoint,
-scheduler ni consola administrativa nuevos.
+known_cost_subtotal es un subtotal conocido. Un resultado con missing_cost > 0 no representa
+gasto total; tampoco lo representa convertir NULL a cero en una API de reporte.
 
-Un HELD vencido puede recuperarse sin gasto autorizado. Un EXPOSED o intento UNKNOWN requiere
-evidencia: no liberar por TTL, no reenviar con la misma identidad y no usar SUM(cost_usd) como
-prueba de costo total cuando hay valores desconocidos. Conservar la referencia que justifica
-cada reconciliación. La aprobación de su política y de una interfaz operativa queda pendiente.
-
-Ante una falla de persistencia, el permiso no habilita SDK si la preparación no terminó. Si la
-falla ocurre después del proveedor, la fila pendiente permite reconocer incertidumbre; no prueba
-que pueda reconstruirse el uso sin colaboración del proveedor. No hay spool alternativo con
-contenido ni claves. Mantener el cobro apagado y diagnosticar la base por los mecanismos del
-entorno; este incremento no despliega ni reconfigura infraestructura.
-
-
-Las fallas del adaptador se clasifican internamente como PERSISTENCE_UNAVAILABLE y conservan
-la causa. Una falla al recibir el resultado del commit puede dejar autorización durable: no
-deducir rollback, no repetir el callback y no liberar fondos por esa excepción. Consultar
-identidad/estado y conciliar con evidencia. El IT de pérdida de acknowledgement prueba este caso
-sobre un commit PostgreSQL real.
-
-La métrica llm.gateway.economy.rejections etiqueta solamente command
-(RESERVE/AUTHORIZE/PREPARE/CONFIRM) y reason tipado. Sirve para distinguir falta de capacidad,
-claim obsoleto, conflicto y persistencia; no reemplaza las filas ni permite calcular saldo.
-Los flags apagados se rechazan antes de consultar el ledger. Las métricas no registran causas
-arbitrarias, tokens de claim, credenciales ni datos de estudiantes.
-
-
-Diagnóstico agregado de la bitácora nueva, sin confundir costo desconocido con cero:
+Para una operación concreta, usar consultas parametrizadas en la herramienta autorizada:
 
 ~~~sql
-SELECT count(*) AS attempts,
-       count(*) FILTER (WHERE cost_quality = 'UNKNOWN') AS unknown_cost_attempts,
-       sum(cost_usd) AS known_cost_subtotal
+SELECT id, gateway_operation_id, economic_operation_id, attempt_sequence,
+       deployment_id, credential_id, credential_scope,
+       attempt_state, outcome, usage_quality, cost_quality,
+       input_tokens, output_tokens, cost_usd, price_source, price_effective_from,
+       dispatch_deadline, observed_at
 FROM llm.ai_call_log
-WHERE attempt_state <> 'LEGACY';
+WHERE gateway_operation_id = :operation_id
+ORDER BY attempt_sequence;
 ~~~
 
-known_cost_subtotal es solamente el subtotal disponible; no representa gasto total cuando
-unknown_cost_attempts es mayor que cero. No usar el contador Micrometer de costo calculado como
-fuente de liquidación o de reconstrucción después de un reinicio.
+El parámetro es un placeholder de la herramienta/JDBC, no una instrucción ejecutable tal cual
+en cualquier cliente. La atribución GLOBAL/COURSE identifica la credencial comercial; no decide
+quién paga lógicamente. No exportar ids de estudiantes o cursos sin necesidad/autorización.
 
-| Motivo interno | Diagnóstico del núcleo |
+### Detectar posibles duplicados
+
+El índice único de operación/secuencia protege el hecho físico; un replay no autoriza red.
+La siguiente consulta agregada debería devolver cero filas en un esquema válido:
+
+~~~sql
+SELECT gateway_operation_id, attempt_sequence, count(*) AS rows_per_attempt
+FROM llm.ai_call_log
+WHERE gateway_operation_id IS NOT NULL
+GROUP BY gateway_operation_id, attempt_sequence
+HAVING count(*) > 1;
+~~~
+
+Un A→B→C con secuencias distintas no es un duplicado. No sumar gateway_economic_events como
+si fueran consumo: son transiciones de auditoría. La unicidad lógica se consulta por
+(caller, operation, idempotency_key); confirmar repetido no crea otra operación.
+Un índice correcto tampoco demuestra exactamente un envío HTTP si el SDK/proveedor reintenta.
+
+### PostgreSQL caído y recuperación permitida
+
+| Frontera del fallo | Conducta del mecanismo y acción |
 |---|---|
-| IDEMPOTENCY_CONFLICT | Comparar comando/fingerprint y cuenta originales; una clave no puede cambiar de significado. |
-| STALE_CLAIM | El dueño perdió capacidad; revisar el estado durable antes de continuar con otro claim. |
-| ATTEMPT_IN_FLIGHT / UNCERTAIN_RESULT | No reenviar por TTL ni por replay; conservar exposición y buscar evidencia del intento. |
-| PERSISTENCE_UNAVAILABLE | Distinguir fallo previo al despacho de respuesta de commit perdida; consultar identidad estable cuando la base vuelva a responder. |
-| INSUFFICIENT_BALANCE | La reserva no cabe en la capacidad vigente; no se fabrica tarifa ni una asignación alternativa. |
+| Resolver secreto/validar antes de prepare | No hay fila física ni entrada al adapter; derivar fallos Vault a Picco, sin modificar su implementación |
+| Leer precio o preparar intento | Falla cerrada para observación protegida; no invoca proveedor ni usa la cola legacy como escape |
+| Commit de prepare con respuesta perdida | Puede existir AUTHORIZED; no dar por hecho rollback ni volver a llamar al proveedor |
+| Guardar evidencia después del proveedor | Puede quedar una intención sin evidencia; detener retries/failover económicos y conservar incertidumbre |
+| Recuperar HELD vencido | EconomicLedgerPort.recover puede liberar solo lo que no tuvo autorización física |
+| Recuperar AUTHORIZED vencido | recover/recoverPhysical lo marcan UNKNOWN conservando identidad; no reenvían |
+| Confirmar con claim vencido | Rechazo STALE_CLAIM; la evidencia tardía puede guardarse pero no concede cargo |
+| Conciliar saldo o precio | Requiere referencia explícita y política/autorización; no hacer UPDATE manual de estados |
 
-Estos motivos no fijan códigos HTTP públicos. La operación de apertura o conciliación y su
-autorización humana requieren el procedimiento acordado antes de activar el incremento.
+Los puertos implementados son pending(limit), recover(limit), recoverPhysical(limit),
+reconcile(operationId, generation, resolution, evidenceReference) y
+reconcilePrice(PriceResolution). No exponerlos por HTTP como atajo de operación.
+Una referencia debe describir evidencia verificable sin contener secretos ni contenido del alumno.
+Repetir una reconciliación idéntica es idempotente; cambiar su significado debe rechazarse.
 
+Antes de activar cobros falta acordar pagadores/tarifas, apertura por cohorte y piso de
+asignaciones. Antes de activar observación general faltan los contratos de contexto de
+Calibración y streaming administrativo, y revisión de calidad/presentación de reportes F7.
+No modificar otros módulos para completar esos acuerdos desde esta PR.
 
+### Gates y cierre de revisión
 
-## Registro físico durable — incremento Sprint 3 desactivado
-
-Esta capacidad pertenece a la feature económica, todavía sin activación ni despliegue.
-Su [diseño](economia-durable.md) y [matriz de pruebas](economia-durable-pruebas.md)
-distinguen los resultados actuales de los antecedentes de consolidación.
-
-Los defaults `llm.gateway.economy.observation-enabled=false` y
-`llm.gateway.economy.charging-enabled=false` se conservan. La observación conectada usa
-`ai_call_log` como única bitácora física y sustituye la escritura de AiCallLogWriter para
-el recorrido de GatewayExecutor. El buffer de llamadas y las métricas siguen siendo diagnósticos;
-el costo físico durable puede ser distinto del cálculo legacy y puede ser desconocido.
-
-| Señal | Interpretación | Acción interna |
-|---|---|---|
-| Sin fila después de fallo Vault/validación | No se autorizó entrada al adapter | Revisar dependencia con Picco; no inventar consumo ni modificar Vault |
-| AUTHORIZED vencido | Hubo intención durable; no prueba envío ni costo cero | Ejecutar recuperador interno acotado en un entorno autorizado; conserva UNKNOWN, sin resend |
-| TIMEOUT con tokens reportados | El proveedor respondió después del límite del llamador o se obtuvo evidencia tardía | Conservar la misma identidad, uso y precio; ningún cargo lógico automático |
-| UNKNOWN o costo NULL | Falta evidencia suficiente del uso o del precio | Conciliar con evidencia histórica por puerto interno; no sustituir NULL por cero |
-| PERSISTENCE_UNAVAILABLE | Falló preparación, evidencia o commit; el efecto puede ser incierto | Detener retries/failover económicos y diagnosticar PostgreSQL; no repetir envío |
-| Replays de prepare/authorize | La identidad ya tiene autorización | Nunca tratar false como permiso de red |
-| EXPOSED con claim vencido | Saldo lógico retenido y expuesto | No liberar por TTL; conciliación explícita con referencia y generación |
-
-Para diagnóstico local autorizado, consultar metadatos por request_id o gateway_operation_id:
-id, attempt_sequence, deployment_id, credential_id, credential_scope, attempt_state, outcome,
-usage_quality, cost_quality, precio aplicado y observed_at. No consultar ni exportar secretos,
-prompts o respuestas. Los eventos económicos son trazabilidad de transiciones, no otra tabla de
-consumo que deba sumarse. Este documento no autoriza ejecutar SQL ni migraciones en producción.
-
-V142/V143 pertenecen al ledger y la evidencia física; V144 protege la atribución inmutable de la
-credencial. V138/V139 conservan la implementación de Picco y V140 pertenece a Moderación.
-V141 está reservada a la propuesta de #187; no se incorpora su código pendiente. Un esquema experimental que hubiera
-aplicado las antiguas V138/V139 o V140–V142 económicas no se actualiza con repair ni out-of-order: usar una
-base descartable limpia o un plan de migración expresamente aprobado para ese entorno.
-
-La recuperación no tiene ruta HTTP pública ni scheduler habilitado. Continúan pendientes el
-acuerdo G177, la activación económica, los débitos F7 y la integración de Calibración/streaming
-administrativo. No se deben activar flags generales para cubrir esos recorridos por inferencia.
-La cobertura de lifecycle global y el fallo Windows de RagAlertsPromtoolTest se informan en la
-matriz; nunca se ocultan cambiando reglas o excluyendo tests.
-
-### Diagnóstico del gate local de este cierre
-
-En develop 74c719b5, verify falló en RagAlertsPromtoolTest al resolver bash de WSL con una
-ruta Windows (exit 127). El mismo script, sin cambios en este delta, pasó con Git Bash
-explícito en el corte anterior; esa ejecución manual no reemplaza el gate. Coordinar la
-corrección con el dueño de esa validación, sin editar pruebas RAG desde este incremento.
-
-Un cierre anterior con baseline 2f4cf94a produjo un dump que ubicó la espera en el shutdown
-de Hikari y un worker de ingestión RAG esperando conexión. Se conservaron el dump y los logs;
-no se atribuye una causa definitiva. No se reprodujo ese aviso en los 1.039 IT del nuevo
-baseline ni en la repetición de los 50 económicos. No se alteraron pools ni timeouts ajenos.
-La [matriz vigente](economia-durable-pruebas.md) distingue intentos fallidos, repeticiones,
-omisiones, comandos, cobertura y los gates que todavía impiden declarar lista la PR.
+La [matriz](economia-durable-pruebas.md) indica el HEAD técnico, comandos y resultados finales,
+con cortes históricos separados. El fallo de Promtool en Windows/WSL y cualquier omisión ONNX
+se informan explícitamente; una ejecución manual del script no convierte verify en verde.
+Los dumps de cierre se inspeccionan antes de atribuir causa; no se cambian pools o timeouts
+ajenos para ocultarlos. El estado Draft permite revisión del incremento desactivado, no lo
+convierte en una autorización de merge, despliegue o activación.
