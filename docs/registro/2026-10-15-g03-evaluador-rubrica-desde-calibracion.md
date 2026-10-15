@@ -30,6 +30,9 @@ fija cuando se enciende un interruptor nuevo; con el interruptor apagado (por de
 - `CalibratedRubricPort` / `CalibratedRubricAdapter` (JDBC, solo lectura).
 - `AttemptEvaluationService`: `PromptSources` suma `calibrated`; `null` (flag apagado) evalúa con la rúbrica
   configurada. El interruptor se lee en `AttemptEvaluationServiceConfig`; `EvaluationConfig` no cambia.
+- Documentación: variable en `ADR-003` y comentario de `rubric-version-id` en `application.yml`. El contrato con
+  Tema 05 (`docs/contracts/equipos/tema-05-desafios-practicos.md`, línea 292) **no se tocó**: sigue diciendo que la
+  rúbrica sale de `rubric-version-id`, cierto con el interruptor apagado; se ajusta con su conformidad.
 - Tests: `AttemptEvaluationFromCalibrationTest` (desafío, solo curso, sin calibración, 2 dimensiones, modular con
   interruptor apagado, interruptor apagado) y `CalibratedRubricAdapterIT` (precedencia y estados contra Postgres).
 

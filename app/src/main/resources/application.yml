@@ -183,7 +183,8 @@ llm:
       tokenizer-path: ${LLM_ONNX_LOCAL_TOKENIZER_PATH:}
   evaluation:
     # Evaluación de intentos cerrados (ATTEMPT_CLOSED → SCORE_*, ambos en llm.events).
-    # Sin mapa cohorte→curso, la rúbrica sale de acá: por defecto la plantilla institucional sembrada (V14).
+    # Rúbrica por defecto: la plantilla institucional sembrada (V14). Solo se usa con
+    # rubric-from-calibration.enabled=false; encendido, la rúbrica sale de la calibración vigente.
     rubric-version-id: ${LLM_EVALUATION_RUBRIC_VERSION_ID:10000000-0000-0000-0000-000000000002}
     timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:8000}
     retry-after-minutes: ${LLM_EVALUATION_RETRY_AFTER_MINUTES:30}
