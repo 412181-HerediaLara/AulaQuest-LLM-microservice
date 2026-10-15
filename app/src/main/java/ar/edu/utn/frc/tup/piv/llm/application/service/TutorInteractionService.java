@@ -55,6 +55,20 @@ public class TutorInteractionService {
   /** Estado de respuesta cuando el tutor respondió sin degradación. */
   private static final String STATE_COMPLETED = "completed";
 
+  /** Aviso fijo en español cuando el servicio o modelo del tutor no está disponible. */
+  public static final String UNAVAILABLE_MESSAGE_ES =
+      "El tutor no está disponible en este momento. Podés seguir intentando el desafío mientras"
+          + " se restablece.";
+
+  /** Aviso fijo en inglés cuando el servicio o modelo del tutor no está disponible. */
+  public static final String UNAVAILABLE_MESSAGE_EN =
+      "The tutor is currently unavailable. You can continue working on the"
+          + " challenge while it recovers.";
+
+  /** Aviso fijo bilingüe cuando el servicio o modelo del tutor no está disponible. */
+  public static final String UNAVAILABLE_MESSAGE =
+      UNAVAILABLE_MESSAGE_ES + " / " + UNAVAILABLE_MESSAGE_EN;
+
   /** Respaldo si `prompts/tutor/system-v1.txt` no se puede leer. */
   static final String DEFAULT_SYSTEM_PROMPT =
       TutorPromptTemplate.DEFAULT_SYSTEM_PROMPT;
@@ -214,6 +228,13 @@ public class TutorInteractionService {
         new TutorQuotaPolicy(new QuotaRegistry(), DEFAULT_MAX_MESSAGES_PER_CHALLENGE, true));
   }
 
+  /** Resuelve el mensaje de indisponibilidad según el idioma de la plataforma.
+   * @param language código de idioma ("es" o "en")
+   * @return mensaje de indisponibilidad en el idioma correspondiente */
+  public static String unavailableMessage(String language) {
+    return "en".equalsIgnoreCase(language) ? UNAVAILABLE_MESSAGE_EN : UNAVAILABLE_MESSAGE_ES;
+  }
+
   /** Responde una interacción de tutoría socrática (`POST
    * /api/llm/tutor/interactions`), validando guardarraíles de entrada y salida.
    * @param request mensaje del alumno, desafío/curso y metadatos de riesgo
@@ -241,7 +262,7 @@ public class TutorInteractionService {
     if (inputGuard.isSuspicious(request.message())) {
       Conversation conversation =
           existing != null ? existing : conversations.save(nuevaConversacion(request));
-      response = block(TutorIntentGate.Blocked.jailbreak(), request, conversation, traceId);
+      response = block(TutorIntentGate.Blocked.jailbreak(request.language()), request, conversation, traceId);
       guard = Guardrail.INPUT_SUSPICIOUS;
     } else {
       try {
@@ -481,7 +502,11 @@ public class TutorInteractionService {
       CallerIdentity actor) {
     var prompt =
         prompts.render(
-            request.challengeId(), request.message(), input.history(), input.fragments());
+            request.challengeId(),
+            request.message(),
+            input.history(),
+            input.fragments(),
+            request.language());
     String userPrompt = prompt.user();
     String system = prompt.system();
     long start = System.currentTimeMillis();
@@ -516,9 +541,7 @@ public class TutorInteractionService {
           failureKind(exception));
       return new InvocationOutcome(
           new Response(
-              "El tutor no está disponible en este momento. Podés seguir intentando el desafío mientras"
-                  + " se restablece. / The tutor is currently unavailable. You can continue working on the"
-                  + " challenge while it recovers.",
+              unavailableMessage(request.language()),
               "unavailable",
               conversation.id()),
           null,
@@ -584,8 +607,21 @@ public class TutorInteractionService {
 
     /** Mensaje y conversación asociada.
      * @param message consulta del alumno
-     * @param conversacionId conversación existente, si la hay */
-    public record Content(String message, UUID conversacionId) { }
+     * @param conversacionId conversación existente, si la hay
+     * @param language código de idioma de la plataforma o alumno */
+    public record Content(String message, UUID conversacionId, String language) {
+      /** Constructor de compatibilidad sin idioma (por defecto "es").
+       * @param messageParam consulta del alumno
+       * @param conversacionIdParam conversación existente, si la hay */
+      public Content(String messageParam, UUID conversacionIdParam) {
+        this(messageParam, conversacionIdParam, "es");
+      }
+
+      /** @return código de idioma normalizado */
+      public String language() {
+        return language != null && !language.isBlank() ? language : "es";
+      }
+    }
 
     /** Riesgo y dato de evaluación interna.
      * @param riskLevel nivel de riesgo aplicado
@@ -630,6 +666,11 @@ public class TutorInteractionService {
     /** @return solución esperada, si fue provista */
     public String expectedSolution() {
       return safety.expectedSolution();
+    }
+
+    /** @return idioma preferido del alumno ("es" o "en") */
+    public String language() {
+      return content != null ? content.language() : "es";
     }
 
     /** @return huella del pedido, para detectar una Idempotency-Key reusada */

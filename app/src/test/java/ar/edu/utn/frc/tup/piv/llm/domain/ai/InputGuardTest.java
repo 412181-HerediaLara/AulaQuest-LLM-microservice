@@ -135,4 +135,12 @@ class InputGuardTest {
         .contains("I cannot process that request in this way")
         .contains(" / ");
   }
+
+  @Test
+  void safeRedirectResolvesByPlatformLanguage() {
+    assertThat(InputGuard.safeRedirect("es")).isEqualTo(InputGuard.SAFE_REDIRECT_ES);
+    assertThat(InputGuard.safeRedirect("en")).isEqualTo(InputGuard.SAFE_REDIRECT_EN);
+    assertThat(InputGuard.safeRedirect(null)).isEqualTo(InputGuard.SAFE_REDIRECT_ES);
+    assertThat(InputGuard.safeRedirect("pt")).isEqualTo(InputGuard.SAFE_REDIRECT_ES);
+  }
 }

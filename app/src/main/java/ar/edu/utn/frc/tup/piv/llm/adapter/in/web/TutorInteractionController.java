@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TutorGatewayAuthorizat
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorInteractionService;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -39,22 +40,40 @@ public class TutorInteractionController {
 
   /** @param body datos de la interacción.
    * @param idempotencyKey clave de idempotencia para evitar duplicados.
+   * @param acceptLanguage cabecera HTTP estándar de idioma del alumno/plataforma.
    * @return la respuesta del tutor.
    * @throws IllegalArgumentException si faltan campos o {@code riskLevel}
    *     es inválido */
   @PostMapping("/interactions")
   public TutorInteractionResponse create(
       @RequestBody Request body,
-      @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
+      @RequestHeader("Idempotency-Key") UUID idempotencyKey,
+      @RequestHeader(value = "Accept-Language", required = false) String acceptLanguage) {
     var actor = authorization.requireLearner(body.learnerId());
     validate(body);
+    String language = normalizeLanguage(acceptLanguage);
     var request =
         new TutorInteractionService.Request(
             new TutorInteractionService.Request.Identity(
                 body.attemptId(), body.challengeId(), body.courseCohortId(), body.learnerId()),
-            new TutorInteractionService.Request.Content(body.message(), body.conversacionId()),
+            new TutorInteractionService.Request.Content(
+                body.message(), body.conversacionId(), language),
             new TutorInteractionService.Request.Safety(body.riskLevel(), body.expectedSolution()));
     return TutorInteractionResponse.from(service.respond(request, idempotencyKey, actor));
+  }
+
+  /** Normaliza el idioma preferido de la cabecera HTTP Accept-Language.
+   * @param acceptLanguage cabecera HTTP estándar
+   * @return código de idioma normalizado ("es" o "en") */
+  static String normalizeLanguage(String acceptLanguage) {
+    if (acceptLanguage == null || acceptLanguage.isBlank()) {
+      return "es";
+    }
+    String first = acceptLanguage.split("[,;]")[0].trim().toLowerCase(Locale.ROOT);
+    if (first.startsWith("en")) {
+      return "en";
+    }
+    return "es";
   }
 
   /** Valida los campos obligatorios y el valor de {@code riskLevel}.

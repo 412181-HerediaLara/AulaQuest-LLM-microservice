@@ -241,7 +241,7 @@ class TutorConversationAuditBddTest {
 
     var response = tutorService.respond(request, UUID.randomUUID(), actor);
 
-    assertThat(response.message()).isEqualTo(InputGuard.SAFE_REDIRECT);
+    assertThat(response.message()).isEqualTo(InputGuard.safeRedirect("es"));
 
     List<Message> turnos = messageRepo.findByConversationId(response.conversacionId());
     assertThat(turnos).hasSize(2);

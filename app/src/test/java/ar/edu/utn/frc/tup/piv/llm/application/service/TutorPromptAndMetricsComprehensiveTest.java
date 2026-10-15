@@ -116,7 +116,36 @@ class TutorPromptAndMetricsComprehensiveTest {
           .contains("MIMETISMO LINGÜÍSTICO")
           .contains("SÍNTESIS CROSS-LINGUAL")
           .contains("Si el material está en un idioma distinto")
-          .contains("síntesis cross-lingual");
+          .contains("síntesis cross-lingual")
+          .contains("fallback el idioma de la plataforma");
+    }
+
+    @Test
+    @DisplayName("GIVEN idioma ingles WHEN buildUserPrompt THEN incluye fallback de plataforma en ingles")
+    void givenEnglishLanguage_whenBuildUserPrompt_thenIncludesEnglishFallback() {
+      TutorPromptTemplate template =
+          new TutorPromptTemplate("system-v1.txt", "user-v1.txt");
+
+      String rendered =
+          template.buildUserPrompt("desafio-i18n", "int a = 10;", List.of(), List.of(), "en");
+
+      assertThat(rendered)
+          .contains("IDIOMA DE LA PLATAFORMA (fallback si la consulta es solo código o ambigua):")
+          .contains("en (inglés / English)");
+    }
+
+    @Test
+    @DisplayName("GIVEN idioma español por defecto WHEN buildUserPrompt THEN incluye fallback de plataforma en español")
+    void givenDefaultSpanish_whenBuildUserPrompt_thenIncludesSpanishFallback() {
+      TutorPromptTemplate template =
+          new TutorPromptTemplate("system-v1.txt", "user-v1.txt");
+
+      String rendered =
+          template.buildUserPrompt("desafio-i18n", "int a = 10;", List.of());
+
+      assertThat(rendered)
+          .contains("IDIOMA DE LA PLATAFORMA (fallback si la consulta es solo código o ambigua):")
+          .contains("es (español / Spanish)");
     }
 
     /**

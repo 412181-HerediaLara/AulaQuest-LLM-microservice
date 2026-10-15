@@ -70,7 +70,13 @@ final class TutorIntentGate {
 
     /** @return el corte del guardarraíl de entrada (capa 1), sin modelo */
     static Blocked jailbreak() {
-      return new Blocked(InputGuard.SAFE_REDIRECT, Message.INCIDENTE_JAILBREAK, null, null, 0L);
+      return jailbreak("es");
+    }
+
+    /** @param language idioma de la respuesta ("es" o "en")
+     * @return el corte del guardarraíl de entrada (capa 1) en el idioma indicado */
+    static Blocked jailbreak(String language) {
+      return new Blocked(InputGuard.safeRedirect(language), Message.INCIDENTE_JAILBREAK, null, null, 0L);
     }
 
     /** Origen "guardrail_input": no entran al historial ni al tope por desafío.

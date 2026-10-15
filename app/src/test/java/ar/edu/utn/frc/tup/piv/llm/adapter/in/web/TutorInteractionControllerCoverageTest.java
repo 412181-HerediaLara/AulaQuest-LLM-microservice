@@ -28,7 +28,7 @@ class TutorInteractionControllerCoverageTest {
         new TutorInteractionController.Request(
             null, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "hola", "low", null);
 
-    assertThatThrownBy(() -> controller.create(body, UUID.randomUUID()))
+    assertThatThrownBy(() -> controller.create(body, UUID.randomUUID(), null))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
@@ -45,7 +45,7 @@ class TutorInteractionControllerCoverageTest {
             "extremo",
             null);
 
-    assertThatThrownBy(() -> controller.create(body, UUID.randomUUID()))
+    assertThatThrownBy(() -> controller.create(body, UUID.randomUUID(), null))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
@@ -68,7 +68,7 @@ class TutorInteractionControllerCoverageTest {
             new TutorInteractionController.Request.Content("¿cómo ordeno?", null),
             new TutorInteractionController.Request.Safety("medium", "return x;"));
 
-    controller.create(body, UUID.randomUUID());
+    controller.create(body, UUID.randomUUID(), null);
 
     var captor = ArgumentCaptor.forClass(TutorInteractionService.Request.class);
     verify(service).respond(captor.capture(), any(), eq(actor));
@@ -79,6 +79,37 @@ class TutorInteractionControllerCoverageTest {
                     attemptId, challengeId, courseCohortId, learnerId),
                 new TutorInteractionService.Request.Content("¿cómo ordeno?", null),
                 new TutorInteractionService.Request.Safety("medium", "return x;")));
+  }
+
+  @Test
+  void mapsAcceptLanguageHeaderToServiceRequest() {
+    var service = mock(TutorInteractionService.class);
+    var authorization = mock(TutorGatewayAuthorization.class);
+    when(authorization.requireLearner(any())).thenReturn(actor);
+    when(service.respond(any(), any(), any()))
+        .thenReturn(new TutorInteractionService.Response("ok", "completed", null));
+    var controller = new TutorInteractionController(service, authorization);
+    var body =
+        new TutorInteractionController.Request(
+            new TutorInteractionController.Request.Identity(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()),
+            new TutorInteractionController.Request.Content("how do I sort?", null),
+            new TutorInteractionController.Request.Safety("low", null));
+
+    controller.create(body, UUID.randomUUID(), "en-US,en;q=0.9");
+
+    var captor = ArgumentCaptor.forClass(TutorInteractionService.Request.class);
+    verify(service).respond(captor.capture(), any(), eq(actor));
+    assertThat(captor.getValue().language()).isEqualTo("en");
+  }
+
+  @Test
+  void defaultsLanguageToSpanishWhenHeaderMissingOrUnknown() {
+    assertThat(TutorInteractionController.normalizeLanguage(null)).isEqualTo("es");
+    assertThat(TutorInteractionController.normalizeLanguage("")).isEqualTo("es");
+    assertThat(TutorInteractionController.normalizeLanguage("fr-FR,fr;q=0.9")).isEqualTo("es");
+    assertThat(TutorInteractionController.normalizeLanguage("es-AR,es;q=0.9")).isEqualTo("es");
+    assertThat(TutorInteractionController.normalizeLanguage("en-US,en;q=0.9")).isEqualTo("en");
   }
 
   private TutorInteractionController controllerWithValidIdentity() {
