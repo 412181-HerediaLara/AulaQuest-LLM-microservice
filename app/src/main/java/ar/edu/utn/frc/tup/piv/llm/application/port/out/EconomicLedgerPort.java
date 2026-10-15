@@ -101,8 +101,16 @@ public interface EconomicLedgerPort {
   /** Candidato físico explícito, sin secretos.
    * @param provider proveedor real
    * @param model modelo solicitado
-   * @param deploymentId deployment si se conoce */
-  record Target(String provider, String model, UUID deploymentId) {
+   * @param deploymentId deployment si se conoce
+   * @param credential credencial realmente resuelta, sin inferir pagador lógico */
+  record Target(String provider, String model, UUID deploymentId, CredentialAttribution credential) {
+    /** Constructor compatible para callers internos sin credencial resuelta.
+     * @param providerParam proveedor
+     * @param modelParam modelo
+     * @param deploymentParam deployment */
+    public Target(String providerParam, String modelParam, UUID deploymentParam) {
+      this(providerParam, modelParam, deploymentParam, null);
+    }
     /** Longitud máxima del proveedor. */
     private static final int PROVIDER_LENGTH = 64;
     /** Longitud del modelo compatible con la bitácora vigente. */
@@ -113,6 +121,19 @@ public interface EconomicLedgerPort {
       if (provider == null || provider.isBlank() || provider.length() > PROVIDER_LENGTH
           || model == null || model.isBlank() || model.length() > MODEL_LENGTH) {
         throw new IllegalArgumentException("Destino físico inválido");
+      }
+    }
+  }
+
+  /** Destino comercial comprobado, independiente de la cuenta lógica.
+   * @param id identidad pública de la credencial
+   * @param scope GLOBAL o COURSE, según su propietario */
+  record CredentialAttribution(UUID id, String scope) {
+    /** Solo admite alcances existentes en el esquema de #182. */
+    public CredentialAttribution {
+      Objects.requireNonNull(id, "id");
+      if (!"GLOBAL".equals(scope) && !"COURSE".equals(scope)) {
+        throw new IllegalArgumentException("Alcance de credencial inválido");
       }
     }
   }

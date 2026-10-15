@@ -24,11 +24,12 @@ final class EconomicAttempts {
         (id, occurred_at, function_key, provider, model, domain, course_cohort_id, user_id,
          input_tokens, output_tokens, cost_usd, latency_ms, outcome, attempts, request_id, traceparent,
          economic_operation_id, gateway_operation_id, dispatch_deadline, attempt_sequence, deployment_id,
-         attempt_state, usage_quality, cost_quality,
+         attempt_state, usage_quality, cost_quality, credential_id, credential_scope,
          price_input_per_1k, price_output_per_1k, price_source, price_effective_from)
       values (:id, clock_timestamp(), :function, :provider, :model, :domain, :course, :user,
          null, null, null, 0, 'UNKNOWN', 1, :request, :trace, :logical, :operation, :deadline, :sequence, :deployment,
-         'AUTHORIZED', 'UNKNOWN', 'UNKNOWN', :priceIn, :priceOut, :priceSource, :priceFrom)
+         'AUTHORIZED', 'UNKNOWN', 'UNKNOWN', :credential, cast(:scope as llm.provider_credential_scope),
+         :priceIn, :priceOut, :priceSource, :priceFrom)
       """;
   /** Acceso JDBC transaccional. */
   private final JdbcTemplate jdbc;
@@ -83,6 +84,8 @@ final class EconomicAttempts {
         .addValue("user", command.attribution().userId()).addValue("request", command.trace().requestId())
         .addValue("trace", command.trace().traceparent()).addValue("operation", command.id())
         .addValue("logical", logicalId).addValue("deadline", Timestamp.from(request.deadline()))
+        .addValue("credential", attempt.target().credential() == null ? null : attempt.target().credential().id())
+        .addValue("scope", attempt.target().credential() == null ? null : attempt.target().credential().scope())
         .addValue("sequence", attempt.ordinal()).addValue("deployment", attempt.target().deploymentId())
         .addValue("priceIn", price == null ? null : price.inputPerThousandUsd())
         .addValue("priceOut", price == null ? null : price.outputPerThousandUsd())

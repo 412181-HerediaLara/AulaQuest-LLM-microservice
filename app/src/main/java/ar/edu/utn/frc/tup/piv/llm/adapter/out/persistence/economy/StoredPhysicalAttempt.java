@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Attempt;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.CredentialAttribution;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Target;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
@@ -25,7 +26,9 @@ record StoredPhysicalAttempt(UUID operationId, PhysicalAttemptPort.Request reque
     PriceSnapshot price = rs.getBigDecimal("price_input_per_1k") == null ? null
         : new PriceSnapshot(rs.getBigDecimal("price_input_per_1k"), rs.getBigDecimal("price_output_per_1k"),
             rs.getString("price_source"), rs.getTimestamp("price_effective_from").toInstant());
-    var target = new Target(rs.getString("provider"), rs.getString("model"), rs.getObject("deployment_id", UUID.class));
+    var credentialId = rs.getObject("credential_id", UUID.class);
+    var credential = credentialId == null ? null : new CredentialAttribution(credentialId, rs.getString("credential_scope"));
+    var target = new Target(rs.getString("provider"), rs.getString("model"), rs.getObject("deployment_id", UUID.class), credential);
     var attempt = new Attempt(rs.getObject("id", UUID.class), rs.getInt("attempt_sequence"), target, price);
     var attribution = new AiCallAttribution(AiCallDomain.parse(rs.getString("domain")),
         rs.getObject("course_cohort_id", UUID.class), rs.getObject("user_id", UUID.class));
