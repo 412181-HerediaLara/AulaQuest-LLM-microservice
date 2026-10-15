@@ -287,6 +287,12 @@ llm:
       enabled: ${LLM_RAG_REINDEX_ENABLED:true}
       batch-size: ${LLM_RAG_REINDEX_BATCH_SIZE:32}
       poll-delay-ms: ${LLM_RAG_REINDEX_POLL_DELAY_MS:30000}
+    # Contrato de material v1.3.0: copia del material bajada al recibir el evento, mientras la URL
+    # prefirmada de Cursos sigue vigente (30 min). Se borra al cerrar el trabajo; las huérfanas, al vencer.
+    staging:
+      enabled: ${LLM_RAG_STAGING_ENABLED:true}
+      dir: ${LLM_RAG_STAGING_DIR:${java.io.tmpdir}/llm-rag-staging}
+      max-age-hours: ${LLM_RAG_STAGING_MAX_AGE_HOURS:24}
     max-upload-bytes: 26214400
     # Tope de páginas por documento: acota el OCR, los embeddings y los fragmentos
     # en memoria para que un PDF patológico no agote el contenedor.
