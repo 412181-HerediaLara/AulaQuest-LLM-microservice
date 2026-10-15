@@ -242,6 +242,35 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void anOfficeMediaTypeLongerThanSixtyFourCharactersIsPersisted() {
+    // El MIME de un .pptx mide 73 caracteres: no entraba en el VARCHAR(64) de V89.
+    String pptx = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+    RagIngestionJob job =
+        repository
+            .enqueue(
+                cohort,
+                new RagIngestionJob.Source(
+                    UUID.randomUUID().toString(),
+                    SourceType.FILE,
+                    "https://storage.internal/clase.pptx?sig=x",
+                    null,
+                    1,
+                    null,
+                    "course-materials/cohorts/x/clase.pptx",
+                    "a".repeat(64),
+                    pptx,
+                    "clase.pptx",
+                    2048L,
+                    null,
+                    null,
+                    null))
+            .orElseThrow();
+
+    assertThat(repository.findById(job.id()).orElseThrow().source().mediaType())
+        .isEqualTo(pptx);
+  }
+
+  @Test
   void descriptorUnitAndTopicSurviveQueueClaimAndRetry() {
     RagIngestionJob job = enqueuedDescriptor("Unidad 1", "Vectores");
 

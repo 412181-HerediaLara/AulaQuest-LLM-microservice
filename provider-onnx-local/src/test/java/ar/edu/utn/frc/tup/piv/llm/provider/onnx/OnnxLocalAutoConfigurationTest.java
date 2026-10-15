@@ -30,6 +30,33 @@ class OnnxLocalAutoConfigurationTest {
   }
 
   @Test
+  void aThreadCapStillRequiresTheModelFiles() {
+    contextRunner
+        .withPropertyValues(
+            "llm.provider.onnx-local.enabled=true", "llm.provider.onnx-local.threads=2")
+        .run(context -> assertThat(context)
+            .hasFailed()
+            .getFailure()
+            .rootCause()
+            .hasMessageContaining("llm.provider.onnx-local.model-path"));
+  }
+
+  @Test
+  void aThreadCapOnAFileThatIsNotAModelFailsAtStartup() {
+    contextRunner
+        .withPropertyValues(
+            "llm.provider.onnx-local.enabled=true",
+            "llm.provider.onnx-local.threads=2",
+            "llm.provider.onnx-local.model-path=pom.xml",
+            "llm.provider.onnx-local.tokenizer-path=pom.xml")
+        .run(context -> assertThat(context)
+            .hasFailed()
+            .getFailure()
+            .rootCause()
+            .isInstanceOf(ai.onnxruntime.OrtException.class));
+  }
+
+  @Test
   void failsAtStartupWhenTheTokenizerIsMissing() {
     contextRunner
         .withPropertyValues(

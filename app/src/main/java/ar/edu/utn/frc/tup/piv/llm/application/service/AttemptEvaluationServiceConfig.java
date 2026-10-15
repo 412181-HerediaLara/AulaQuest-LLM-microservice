@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationConfig;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.PromptSources;
@@ -38,11 +39,16 @@ public class AttemptEvaluationServiceConfig {
 
   /** @param rubrics repositorio de rúbricas
    * @param skills directivas de las skills activas del curso
+   * @param calibrated rúbrica de la calibración vigente
+   * @param fromCalibration si la rúbrica sale de la calibración; apagado, null
    * @return de dónde sale el prompt de sistema del evaluador */
   @Bean
   public PromptSources attemptEvaluationPromptSources(
-      EffectiveRubricConfigurationPort rubrics, EvaluatorSkillDirectives skills) {
-    return new PromptSources(rubrics, skills);
+      EffectiveRubricConfigurationPort rubrics,
+      EvaluatorSkillDirectives skills,
+      CalibratedRubricPort calibrated,
+      @Value("${llm.evaluation.rubric-from-calibration.enabled:false}") boolean fromCalibration) {
+    return new PromptSources(rubrics, skills, fromCalibration ? calibrated : null);
   }
 
   /** @param batchSize intentos diferidos que toma cada pasada del worker
