@@ -207,8 +207,9 @@ components:
                 media_type:
                   type: string
                   description: >
-                    Tipo MIME declarado. Se compara sin distinguir mayúsculas. CSV y TXT no tienen firma
-                    binaria: su integridad la da `content_hash`.
+                    Tipo MIME declarado. Cursos lo envía en minúsculas, igual que en esta lista (un
+                    validador estricto rechaza otra capitalización); llm-service además tolera mayúsculas.
+                    CSV y TXT no tienen firma binaria: su integridad la da `content_hash`.
                   enum:
                     - application/pdf
                     - application/msword
