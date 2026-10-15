@@ -51,7 +51,7 @@ public final class HumanPrincipalSupport {
     }
     GatewayCallerDetails details = GatewayIdentitySupport.detailsOf(auth);
     UUID actor = humanActor(auth, details);
-    return new CallerIdentity(auth.getName(), actor, details.requestId(), details.traceparent());
+    return CallerIdentity.ofUser(actor, details.requestId(), details.traceparent());
   }
 
   private static UUID humanActor(Authentication auth, GatewayCallerDetails details) {

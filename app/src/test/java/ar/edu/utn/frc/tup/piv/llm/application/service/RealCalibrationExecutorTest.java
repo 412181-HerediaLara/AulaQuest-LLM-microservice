@@ -29,6 +29,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationEvaluatorSkillsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -112,11 +113,11 @@ class RealCalibrationExecutorTest {
     return provider;
   }
 
-  private ProviderCredentialRepository.Credential activeCredential(UUID id) {
-    return new ProviderCredentialRepository.Credential(
-        new ProviderCredentialRepository.CredentialIdentity(id, "openai-compatible", "OpenAI"),
-        new ProviderCredentialRepository.CredentialSecrets(new byte[0], new byte[0], "sk-***"),
-        new ProviderCredentialRepository.CredentialStatus(Map.of(), "ACTIVE", Instant.now()));
+  private ProviderCredentialPort.Credential activeCredential(UUID id) {
+    return new ProviderCredentialPort.Credential(
+        new ProviderCredentialPort.CredentialIdentity(id, "openai-compatible", "OpenAI"),
+        new ProviderCredentialPort.CredentialSecrets(new byte[0], new byte[0], "sk-***"),
+        new ProviderCredentialPort.CredentialStatus(Map.of(), "ACTIVE", Instant.now()));
   }
 
   private RealCalibrationExecutor executorWithBudget(

@@ -47,6 +47,8 @@ llm:
     base-url: http://localhost:4300
     service-token: integration-test-token
   credentials:
+    # Sin Vault en este perfil: las keys se cifran localmente (ADR-027 solo lo admite acá).
+    store: local
     # Base64 de una clave AES de 32 bytes — la consume CalibrationFlowE2ETest, que no pasa por
     # AbstractIntegrationIT (que la inyecta vía @SpringBootTest(properties=...)).
     master-key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=

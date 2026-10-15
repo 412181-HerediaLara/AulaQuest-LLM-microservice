@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCatalogPort;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -13,7 +14,7 @@ import org.springframework.stereotype.Component;
 /** Selector Registry/Strategy. Una clave duplicada es un error de deployment,
  * nunca una elección arbitraria. */
 @Component
-public class ProviderRegistry implements ProviderAvailabilityPort {
+public class ProviderRegistry implements ProviderAvailabilityPort, ProviderCatalogPort {
   /** Adaptadores de proveedor instalados, indexados por clave normalizada. */
   private final Map<String, AiProviderAdapter> adapters;
 
@@ -34,6 +35,7 @@ public class ProviderRegistry implements ProviderAvailabilityPort {
    * @param providerKey clave del proveedor.
    * @return el adaptador instalado.
    * @throws ProviderException si la clave es inválida o no hay */
+  @Override
   public AiProviderAdapter required(String providerKey) {
     var adapter = adapters.get(normalize(providerKey));
     if (adapter == null) {
@@ -57,6 +59,7 @@ public class ProviderRegistry implements ProviderAvailabilityPort {
   /** Lista los descriptores de todos los adaptadores instalados, ordenados por
    * clave.
    * @return los descriptores instalados. */
+  @Override
   public List<ProviderDescriptor> descriptors() {
     return adapters.values().stream()
         .map(AiProviderAdapter::descriptor)

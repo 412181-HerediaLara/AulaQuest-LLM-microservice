@@ -24,4 +24,10 @@ public class ModelDeploymentService {
   public List<ModelDeploymentSummary> listEnabledDeployments() {
     return repository.listEnabledDeployments();
   }
+
+  /** @param courseCohortId curso
+   * @return modelos globales habilitados y los de las keys del curso (ADR-027) */
+  public List<ModelDeploymentSummary> listEnabledForCourse(java.util.UUID courseCohortId) {
+    return repository.listEnabledForCourse(courseCohortId);
+  }
 }

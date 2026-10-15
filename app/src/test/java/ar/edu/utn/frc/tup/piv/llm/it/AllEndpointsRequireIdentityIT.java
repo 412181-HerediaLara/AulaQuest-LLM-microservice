@@ -65,8 +65,10 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
           + "clasificacion-endpoints-m2m.md";
   // 193 + 7 rutas de CourseRubricPackController (packs de rúbrica configurables)
   // + 1 ruta nueva POST .../rubric-packs/{versionId}/derive-golden-set (wizard)
-  // + 1 ruta POST /admin/skill-incidents/{incidentId}/reprocess (reproceso admin).
-  private static final int INVENTARIO_ESPERADO = 239;
+  // + 1 ruta POST /admin/skill-incidents/{incidentId}/reprocess (reproceso admin)
+  // + 25 rutas de EP-02 (proveedores y modelos por curso: /courses/{courseId}/providers,
+  //   /secret-store/status, /provider-credentials..., /model-assignments..., /admin/course-model-overrides).
+  private static final int INVENTARIO_ESPERADO = 264;
   private static final int TOLERANCIA_INVENTARIO = 3;
   private static final String PAQUETE_SERVICIO = "ar.edu.utn.frc.tup.piv.llm";
   private static final Pattern VARIABLE_DE_RUTA = Pattern.compile("\\{[^}]+}");

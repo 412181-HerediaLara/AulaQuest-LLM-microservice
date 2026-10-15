@@ -78,6 +78,17 @@ public class ModerationDecisionJdbcRepository implements ModerationDecisionRepos
       LIMIT 1
       """;
 
+  /** Una decisión por su {@code decision_id} público, que se guarda en
+   * {@code incident_id} (contrato 1.2.0). */
+  private static final String BY_DECISION_ID_SQL =
+      """
+      SELECT d.message_id, d.decision, d.reason_code, d.classifier_used, d.latency_ms, d.incident_id,
+             d.content_hash, d.degradation_reason, d.severity, d.category
+      FROM llm.moderation_decisions d
+      WHERE d.incident_id = ?
+      LIMIT 1
+      """;
+
   /** Columnas que devuelven los INSERT ... RETURNING de EP-08. */
   private static final String RETURNING_COLUMNS =
       " RETURNING message_id, decision, reason_code, classifier_used, latency_ms, incident_id,"
@@ -281,6 +292,19 @@ public class ModerationDecisionJdbcRepository implements ModerationDecisionRepos
     try {
       return Optional.ofNullable(
           jdbcTemplate.queryForObject(LATEST_BY_KEY_SQL, rowMapper, idempotencyKey));
+    } catch (EmptyResultDataAccessException e) {
+      return Optional.empty();
+    }
+  }
+
+  /** No pensado para extensión.
+   * @param decisionId id público de la decisión
+   * @return la decisión, si existe */
+  @Override
+  public Optional<ModerationDecision> findByDecisionId(UUID decisionId) {
+    try {
+      return Optional.ofNullable(
+          jdbcTemplate.queryForObject(BY_DECISION_ID_SQL, rowMapper, decisionId));
     } catch (EmptyResultDataAccessException e) {
       return Optional.empty();
     }

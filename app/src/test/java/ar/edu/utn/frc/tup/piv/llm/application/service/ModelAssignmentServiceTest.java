@@ -70,13 +70,31 @@ class ModelAssignmentServiceTest {
   }
 
   @Test
-  void candidateReplacementRejectsRepeatedProvidersIgnoringCase() {
+  void candidateReplacementAcceptsTwoProvidersThatShareTheProtocol() {
+    // ADR-027: Groq y OpenRouter usan el mismo protocolo pero son proveedores configurados distintos.
     var fixture = fixture();
     UUID principal = UUID.randomUUID();
     UUID backup = UUID.randomUUID();
     when(fixture.candidates().lockDeployments(anyList())).thenReturn(
-        List.of(deployment(principal, "Fake", "ENABLED", "ACTIVE"),
-            deployment(backup, "fake", "ENABLED", "ACTIVE")));
+        List.of(deployment(principal, "openai-compatible", "ENABLED", "ACTIVE"),
+            deployment(backup, "OpenAI-Compatible", "ENABLED", "ACTIVE")));
+
+    var result = fixture.service().replaceCandidates(ModelFunction.TUTOR, principal,
+        List.of(new ModelAssignmentService.Backup(backup, 1)), actor());
+
+    assertThat(result.principalModelDeploymentId()).isEqualTo(principal);
+    verify(fixture.candidates()).insertBackup(ModelFunction.TUTOR, 1, backup);
+  }
+
+  @Test
+  void candidateReplacementRejectsTwoModelsOfTheSameConfiguredProvider() {
+    var fixture = fixture();
+    UUID principal = UUID.randomUUID();
+    UUID backup = UUID.randomUUID();
+    UUID credential = UUID.randomUUID();
+    when(fixture.candidates().lockDeployments(anyList())).thenReturn(
+        List.of(deployment(principal, credential, "Fake", "ENABLED", "ACTIVE"),
+            deployment(backup, credential, "fake", "ENABLED", "ACTIVE")));
 
     assertThatThrownBy(
             () -> fixture.service().replaceCandidates(ModelFunction.TUTOR, principal,
@@ -164,8 +182,13 @@ class ModelAssignmentServiceTest {
 
   private static ModelAssignmentCandidatePort.AdminDeployment deployment(
       UUID id, String provider, String deploymentState, String credentialState) {
-    return new ModelAssignmentCandidatePort.AdminDeployment(id, deploymentState, UUID.randomUUID(), provider,
-        credentialState, provider);
+    return deployment(id, UUID.randomUUID(), provider, deploymentState, credentialState);
+  }
+
+  private static ModelAssignmentCandidatePort.AdminDeployment deployment(
+      UUID id, UUID credential, String provider, String deploymentState, String credentialState) {
+    return new ModelAssignmentCandidatePort.AdminDeployment(id, deploymentState, credential, provider,
+        credentialState, provider, null);
   }
 
   private static CallerIdentity actor() {
