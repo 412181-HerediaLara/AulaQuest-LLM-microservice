@@ -211,10 +211,10 @@ credenciales, deployments y asignaciones sin pasar por `backoffice-service`.
    - El worker de reindexado agrupa los fragmentos por curso y vectoriza cada grupo con el modelo de
      ese curso.
    - Las búsquedas del chat RAG y del agente vectorizan la pregunta con el modelo del curso.
-5. **Pendiente:** activar el evaluador de un curso cuando su calibración se aprueba (paso
-   `PENDING_CALIBRATION` → `ACTIVE`). Hay que engancharlo al flujo de calibración del curso y
-   coordinarlo con quien lo mantiene. Hasta entonces, el evaluador personalizado queda guardado
-   pero no rige.
+5. **Activación del evaluador del curso (hecho, `feature/ep02-calibracion-evaluador-por-curso`):**
+   las corridas del curso calibran el evaluador que eligió el curso, y al activarse esa
+   calibración la fila pasa de `PENDING_CALIBRATION` a `ACTIVE` si el modelo también aprobó la
+   calibración base (ADR-018, D-4). Detalle en el diseño, §9.3.
 6. **Nota de costo:** al subir material, la ingesta todavía vectoriza con el modelo global. Si el
    curso tiene su propio modelo de embeddings, el reindexado corrige esos fragmentos solo, lo que
    cuesta una vectorización de más.

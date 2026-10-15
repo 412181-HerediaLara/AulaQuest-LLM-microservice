@@ -10,8 +10,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationStabilityGroup;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationResourceAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationRunService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseEvaluatorCalibrationService;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.HttpStatus;
@@ -41,6 +43,8 @@ public class CalibrationRunController {
 
   /** Fuente del modelo candidato asignado para calibrar. */
   private final ProviderCredentialRepository deployments;
+  /** Evaluador propio del curso, que se calibra antes que el global. */
+  private final CourseEvaluatorCalibrationService courseEvaluators;
 
   /** @param serviceParam servicio de corridas de calibración.
    * @param authorizationParam resolución de identidad del llamador.
@@ -61,18 +65,36 @@ public class CalibrationRunController {
    * @param deploymentsParam candidate deployment repository
    * @param resourceAuthorizationParam centralized policy
    */
-  @org.springframework.beans.factory.annotation.Autowired
   public CalibrationRunController(
       CalibrationRunService serviceParam,
       GoldenSetAuthorization authorizationParam,
       CourseAuthorization courseAuthorizationParam,
       ProviderCredentialRepository deploymentsParam,
       CalibrationResourceAuthorization resourceAuthorizationParam) {
+    this(serviceParam, authorizationParam, courseAuthorizationParam, deploymentsParam,
+        resourceAuthorizationParam, null);
+  }
+
+  /** @param serviceParam calibration runs service
+   * @param authorizationParam caller identity resolver
+   * @param courseAuthorizationParam compatibility course authorization
+   * @param deploymentsParam candidate deployment repository
+   * @param resourceAuthorizationParam centralized policy
+   * @param courseEvaluatorsParam course evaluator (ADR-027, diseño §9.3) */
+  @org.springframework.beans.factory.annotation.Autowired
+  public CalibrationRunController(
+      CalibrationRunService serviceParam,
+      GoldenSetAuthorization authorizationParam,
+      CourseAuthorization courseAuthorizationParam,
+      ProviderCredentialRepository deploymentsParam,
+      CalibrationResourceAuthorization resourceAuthorizationParam,
+      CourseEvaluatorCalibrationService courseEvaluatorsParam) {
     this.service = serviceParam;
     this.authorization = authorizationParam;
     this.courseAuthorization = courseAuthorizationParam;
     this.deployments = deploymentsParam;
     this.resourceAuthorization = resourceAuthorizationParam;
+    this.courseEvaluators = courseEvaluatorsParam;
   }
 
   /** Lista las corridas de calibración del curso.
@@ -105,9 +127,8 @@ public class CalibrationRunController {
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
     var actor = authorizeMutation(courseId);
     UUID target =
-        deployments
-            .calibrationTarget()
-            .map(ProviderCredentialRepository.Deployment::id)
+        courseEvaluator(courseId)
+            .or(() -> deployments.calibrationTarget().map(ProviderCredentialRepository.Deployment::id))
             .orElseThrow(
                 () ->
                     new IllegalStateException(
@@ -153,6 +174,12 @@ public class CalibrationRunController {
       @PathVariable UUID courseId, @PathVariable UUID runId) {
     authorize(courseId);
     return toRunResponse(service.get(courseId, runId));
+  }
+
+  /** @param courseId curso
+   * @return el evaluador que eligió el curso, si lo eligió */
+  private Optional<UUID> courseEvaluator(UUID courseId) {
+    return courseEvaluators == null ? Optional.empty() : courseEvaluators.courseEvaluator(courseId);
   }
 
   private CallerIdentity authorize(UUID courseId) {

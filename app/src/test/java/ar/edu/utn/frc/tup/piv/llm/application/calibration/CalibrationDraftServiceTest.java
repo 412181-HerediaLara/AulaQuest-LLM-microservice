@@ -57,6 +57,36 @@ class CalibrationDraftServiceTest {
   private final UUID challengeId = UUID.randomUUID();
   private final CallerIdentity actor = new CallerIdentity("gateway", ownerId, "req-1", "trace-1");
 
+  @Test
+  void startRun_courseEvaluator_isCalibratedInsteadOfTheGlobalCandidate() {
+    CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
+    when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
+    UUID rubricVer = UUID.randomUUID();
+    UUID goldenVer = UUID.randomUUID();
+    when(drafts.findResourceSelection(draftId))
+        .thenReturn(Optional.of(new ResourceSelection(rubricVer, goldenVer, null, List.of())));
+    UUID courseModel = UUID.randomUUID();
+    when(runDispatcher.courseEvaluator(courseId))
+        .thenReturn(Optional.of(new CalibrationDraftRunPort.DeploymentTarget(courseModel)));
+    when(runDispatcher.countCases(goldenVer)).thenReturn(5);
+    when(runDispatcher.find(courseId, draftId)).thenReturn(Optional.empty());
+    UUID runId = UUID.randomUUID();
+    when(runDispatcher.create(eq(courseId), eq(draftId), any(), any(), eq(ownerId)))
+        .thenReturn(new CalibrationDraftRun(runId, courseId, "COURSE", "QUEUED", 0,
+            rubricVer, goldenVer, courseModel, null, null, "DRAFT", Instant.now(), null, null, null,
+            null));
+    when(drafts.consume(draftId, 1))
+        .thenReturn(createDraft(CalibrationDraftState.CONSUMED, 2, "{}"));
+
+    service.startRun(courseId, draftId, UUID.randomUUID(), actor);
+
+    var target = org.mockito.ArgumentCaptor.forClass(CalibrationDraftRunPort.RunTarget.class);
+    verify(runDispatcher).create(eq(courseId), eq(draftId), target.capture(), any(), eq(ownerId));
+    assertThat(target.getValue().deploymentId()).isEqualTo(courseModel);
+    verify(budget).requireProviderCapabilities(draftId, courseModel);
+    verify(runDispatcher, org.mockito.Mockito.never()).calibrationTarget();
+  }
+
   @BeforeEach
   void setUp() {
     authorization = mock(CalibrationResourceAuthorization.class);

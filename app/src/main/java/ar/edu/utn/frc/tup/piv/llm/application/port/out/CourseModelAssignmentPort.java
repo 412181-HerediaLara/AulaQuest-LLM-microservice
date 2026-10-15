@@ -19,6 +19,14 @@ public interface CourseModelAssignmentPort {
    * @param actor usuario que la cambia */
   void replace(UUID course, String function, Assignment assignment, UUID actor);
 
+  /** Activa la asignación pendiente de calibración del curso, solo si su modelo
+   * principal es el que se calibró (ADR-027, diseño §9.3).
+   * @param course curso
+   * @param function función en minúscula
+   * @param deployment modelo con el que corrió la calibración activada
+   * @return si había una asignación pendiente con ese modelo y quedó activa */
+  boolean activatePending(UUID course, String function, UUID deployment);
+
   /** Vuelve a la configuración global (borra también los respaldos, en cascada).
    * @param course curso
    * @param function función en minúscula
