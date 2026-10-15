@@ -151,11 +151,13 @@ operations:
   publishCalibrationApproved:
     action: send
     channel: { $ref: '#/channels/llm.events' }
-    x-implementation-status: proposed
+    x-implementation-status: implemented
+    x-message-key: courseId
   publishCalibrationOutOfTolerance:
     action: send
     channel: { $ref: '#/channels/llm.events' }
-    x-implementation-status: proposed
+    x-implementation-status: implemented
+    x-message-key: courseId
   publishJailbreakIncident:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -517,12 +519,27 @@ components:
                 incidentId: { type: string, format: uuid }
                 occurredAt: { type: string, format: date-time }
     CalibrationResultEvent:
-      description: "PROPUESTO, no implementado todavía. Payload pendiente de definir."
+      description: >
+        Resultado de una corrida de calibración. eventType distingue CALIBRATION_APPROVED (cumple PAR-14)
+        de CALIBRATION_OUT_OF_TOLERANCE (no lo cumple); cada corrida publica exactamente uno. Los desvíos
+        son magnitudes absolutas (>= 0), en puntos 0-100.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
             eventType: { type: string, enum: [CALIBRATION_APPROVED, CALIBRATION_OUT_OF_TOLERANCE] }
+            payload:
+              type: object
+              additionalProperties: false
+              required: [calibrationRunId, courseId, deviationMetric, dimensionDeviations, occurredAt]
+              properties:
+                calibrationRunId: { type: string, format: uuid }
+                courseId: { type: string, format: uuid }
+                deviationMetric: { type: number, minimum: 0, maximum: 100 }
+                dimensionDeviations:
+                  type: object
+                  additionalProperties: { type: number, minimum: 0, maximum: 100 }
+                occurredAt: { type: string, format: date-time }
     JailbreakIncidentEvent:
       description: "PROPUESTO, no implementado todavía. Payload pendiente de definir."
       allOf:

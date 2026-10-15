@@ -21,7 +21,7 @@ Todo HTTP pasa por API Gateway. Errores: RFC 7807.
 | HTTP `/api/llm/courses/{courseId}/calibrations/**` | Crear corridas, consultar estado, previsualizar y activar una calibración. |
 | HTTP de auditoría, skills, rubric packs y shadow runs | Operar y auditar configuración pedagógica y de modelos. |
 | Kafka `administration.events` → `MODEL_CHANGED` | Declarado para notificar cambios de modelo al LLM. **Propuesto; sin listener implementado.** |
-| Kafka `llm.events` → `CALIBRATION_APPROVED`, `CALIBRATION_OUT_OF_TOLERANCE`, `JAILBREAK_INCIDENT_DETECTED` | Declarados para comunicar resultados e incidentes. **Propuestos; sin publicador ni payload cerrado.** |
+| Kafka `llm.events` → `CALIBRATION_APPROVED`, `CALIBRATION_OUT_OF_TOLERANCE`, `JAILBREAK_INCIDENT_DETECTED` | `CALIBRATION_APPROVED`/`CALIBRATION_OUT_OF_TOLERANCE` están **implementados** (v9.5.0): `calibration_run_id`, `course_id`, `deviation_metric`, `dimension_deviations`, `occurred_at`. `JAILBREAK_INCIDENT_DETECTED` sigue **propuesto**. |
 
 La API ejecutable exige principal humano (`ADMIN` o docente autorizado según recurso); no un M2M de `backoffice-service`.
 

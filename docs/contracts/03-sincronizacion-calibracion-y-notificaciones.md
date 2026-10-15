@@ -478,8 +478,8 @@ los eventos de dominio de abajo, igual que cualquier otro consumidor, y decide
 | `llm.events` | `SCORE_DEFERRED_RETRY_EXHAUSTED` | Un pendiente alcanza el límite de reintentos. | `evaluationId`, `course_id`, `challenge_id`, `attempt_id`, `attempt_count`, `occurred_at`. | `notification-service` (suscripción directa) y operación; por confirmar. |
 | `llm.events` | `EVALUATOR_UNAVAILABLE` / `EVALUATOR_RECOVERED` | Se abre o recupera una indisponibilidad total del evaluador. | `incident_id`, `deployment_id`, `reason_code`, `affectedCourseIds` sólo si se acuerda, `occurred_at`. | `notification-service` (suscripción directa); por confirmar. |
 
-`CALIBRATION_APPROVED` y `CALIBRATION_OUT_OF_TOLERANCE` (ya definidos en el
-AsyncAPI actual, topic `llm.events`) no equivalen a
+`CALIBRATION_APPROVED` y `CALIBRATION_OUT_OF_TOLERANCE` (definidos e
+implementados en el AsyncAPI v9.5.0, topic `llm.events`) no equivalen a
 `CALIBRATION_ACTIVATED`: los primeros confirman PAR-14 de una corrida; el
 segundo cambia el puntero de activación efectiva. Tampoco una suspensión
 equivale a una falla técnica de corrida. Los cuatro se mantienen como

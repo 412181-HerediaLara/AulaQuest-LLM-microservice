@@ -29,6 +29,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationEvaluatorSkillsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationResultEventPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
@@ -125,19 +126,28 @@ class RealCalibrationExecutorTest {
       ProviderCredentialRepository usage,
       CalibrationProviderPort gateway,
       GatewayBudgetPort budget) {
-    return new RealCalibrationExecutor(
-        runPort(runs), credentialPort(usage), gateway, json,
-        new CalibrationInferencePolicy(), mock(CalibrationEvaluatorSkillsPort.class), budget);
+    return executor(runs, usage, gateway, mock(CalibrationEvaluatorSkillsPort.class), budget);
   }
 
   private RealCalibrationExecutor executorWithoutSkillSetup(
       CalibrationRunRepository runs,
       ProviderCredentialRepository usage,
       CalibrationProviderPort gateway) {
-    var budget = budgetFor(UUID.randomUUID());
-    return new RealCalibrationExecutor(
-        runPort(runs), credentialPort(usage), gateway, json,
-        new CalibrationInferencePolicy(), mock(CalibrationEvaluatorSkillsPort.class), budget);
+    return executor(runs, usage, gateway, mock(CalibrationEvaluatorSkillsPort.class),
+        budgetFor(UUID.randomUUID()));
+  }
+
+  private RealCalibrationExecutor executor(
+      CalibrationRunRepository runs,
+      ProviderCredentialRepository usage,
+      CalibrationProviderPort gateway,
+      CalibrationEvaluatorSkillsPort skills,
+      GatewayBudgetPort budget) {
+    CalibrationRunExecutionPort port = runPort(runs);
+    return new RealCalibrationExecutor(port, credentialPort(usage), gateway,
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(), skills, budget),
+        new CalibrationResultPublisher(port, mock(CalibrationResultEventPort.class),
+            new CorrelationFactory()));
   }
 
   private CalibrationCredentialPort credentialPort(ProviderCredentialRepository repository) {
@@ -245,17 +255,18 @@ class RealCalibrationExecutorTest {
     var runs = mock(CalibrationRunRepository.class);
     var usage = mock(ProviderCredentialRepository.class);
     var gateway = provider();
-    var skills = mock(CalibrationEvaluatorSkillsPort.class);
-    var budget = mock(GatewayBudgetPort.class);
+    CalibrationRunExecutionPort port = runPort(runs);
+    var publisher = new CalibrationResultPublisher(port, mock(CalibrationResultEventPort.class),
+        new CorrelationFactory());
 
-    assertThatThrownBy(() -> new RealCalibrationExecutor(
-        runPort(runs), credentialPort(usage), null, json, new CalibrationInferencePolicy(),
-        mock(CalibrationEvaluatorSkillsPort.class), budget))
+    assertThatThrownBy(() -> new RealCalibrationExecutor(port, credentialPort(usage), null,
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(),
+            mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class)), publisher))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("provider es obligatorio");
-    assertThatThrownBy(() -> new RealCalibrationExecutor(
-        runPort(runs), credentialPort(usage), gateway, json,
-        new CalibrationInferencePolicy(), mock(CalibrationEvaluatorSkillsPort.class), null))
+    assertThatThrownBy(() -> new RealCalibrationExecutor(port, credentialPort(usage), gateway,
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(),
+            mock(CalibrationEvaluatorSkillsPort.class), null), publisher))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("budget es obligatorio");
   }
@@ -651,15 +662,7 @@ class RealCalibrationExecutorTest {
     UUID deploymentId = UUID.randomUUID();
     UUID credentialId = UUID.randomUUID();
     UUID caseId = UUID.randomUUID();
-    var executor =
-        new RealCalibrationExecutor(
-            runPort(runs),
-            credentialPort(usage),
-            gateway,
-            json,
-            new CalibrationInferencePolicy(),
-            skillRepository,
-            budgetFor(courseId));
+    var executor = executor(runs, usage, gateway, skillRepository, budgetFor(courseId));
 
     CalibrationRunRepository.Run run =
         new CalibrationRunRepository.Run(
@@ -755,15 +758,7 @@ class RealCalibrationExecutorTest {
     UUID deploymentId = UUID.randomUUID();
     UUID credentialId = UUID.randomUUID();
     UUID caseId = UUID.randomUUID();
-    var executor =
-        new RealCalibrationExecutor(
-            runPort(runs),
-            credentialPort(usage),
-            gateway,
-            json,
-            new CalibrationInferencePolicy(),
-            skillRepository,
-            budgetFor(courseId));
+    var executor = executor(runs, usage, gateway, skillRepository, budgetFor(courseId));
 
     CalibrationRunRepository.Run run =
         new CalibrationRunRepository.Run(
@@ -828,14 +823,8 @@ class RealCalibrationExecutorTest {
   @Test
   void parseScoresModular_validatesKeysAndNumberRanges() {
     var executor =
-        new RealCalibrationExecutor(
-            runPort(mock(CalibrationRunRepository.class)),
-            credentialPort(mock(ProviderCredentialRepository.class)),
-            provider(),
-            json,
-            new CalibrationInferencePolicy(),
-            mock(CalibrationEvaluatorSkillsPort.class),
-            mock(GatewayBudgetPort.class));
+        executor(mock(CalibrationRunRepository.class), mock(ProviderCredentialRepository.class),
+            provider(), mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class));
     List<String> keys = List.of("dim1", "dim2");
 
     Map<String, Integer> scores =

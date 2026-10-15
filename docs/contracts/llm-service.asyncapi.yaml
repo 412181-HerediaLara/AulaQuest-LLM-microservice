@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.4.0
+  version: 9.5.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -55,7 +55,8 @@ channels:
       SCORE_DEFERRED_RETRY_EXHAUSTED), `incident_id` para EVALUATOR_UNAVAILABLE y EVALUATOR_RECOVERED,
       para MODERATION_DECISION_RESOLVED y MODERATION_DECISION_EXPIRED, el valor del
       campo `message_id` de su payload (la key es el valor, no el nombre del campo); `course_id` para
-      CALIBRATION_ACTIVATED/CALIBRATION_SUSPENDED y `rubric_version_id` para otros CALIBRATION_*.
+      CALIBRATION_ACTIVATED/CALIBRATION_SUSPENDED y los eventos de resultado de calibración
+      (CALIBRATION_APPROVED/CALIBRATION_OUT_OF_TOLERANCE).
       ESTILOS: el envelope y los payloads de los eventos implementados en este tópico viajan en snake_case
       (v9.0.0). Los contratos propuestos de activación también declaran snake_case. Cada consumidor filtra por event_type.
       Dead Letter Topic oficial:
@@ -185,11 +186,20 @@ operations:
   publishCalibrationApproved:
     action: send
     channel: { $ref: '#/channels/llm.events' }
-    x-implementation-status: proposed
+    x-implementation-status: implemented
+    x-message-key: course_id
+    description: >
+      Lo emite el cierre de una corrida que cumple PAR-14, con los números del desvío. Cada corrida
+      publica exactamente uno de los dos eventos de resultado (APPROVED u OUT_OF_TOLERANCE); el event_id
+      es determinista por corrida y tipo de evento, de modo que reentregas sean idempotentes.
   publishCalibrationOutOfTolerance:
     action: send
     channel: { $ref: '#/channels/llm.events' }
-    x-implementation-status: proposed
+    x-implementation-status: implemented
+    x-message-key: course_id
+    description: >
+      Lo emite el cierre de una corrida que no cumple PAR-14, con los números del desvío. Comparte el
+      payload con CALIBRATION_APPROVED; el event_id determinista distingue el resultado.
   publishCalibrationActivated:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -613,12 +623,31 @@ components:
                 incident_id: { type: string, format: uuid }
                 occurred_at: { type: string, format: date-time }
     CalibrationResultEvent:
-      description: "PROPUESTO, no implementado todavía. Payload pendiente de definir."
+      description: >
+        Resultado de una corrida de calibración. event_type distingue CALIBRATION_APPROVED (cumple PAR-14)
+        de CALIBRATION_OUT_OF_TOLERANCE (no lo cumple); cada corrida publica exactamente uno. Los desvíos
+        son magnitudes absolutas (>= 0), en puntos 0-100: `deviation_metric` es el MAE del score final
+        ponderado y `dimension_deviations` el mayor desvío absoluto entre casos, por dimensión (clave en
+        minúscula). Sin transcripciones ni soluciones. Solo se emite para corridas con curso (`course_id`);
+        las corridas de plataforma (sin curso) no emiten el evento por ahora.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
             event_type: { type: string, enum: [CALIBRATION_APPROVED, CALIBRATION_OUT_OF_TOLERANCE] }
+            payload:
+              type: object
+              additionalProperties: false
+              required: [calibration_run_id, course_id, deviation_metric, dimension_deviations, occurred_at]
+              properties:
+                calibration_run_id: { type: string, format: uuid }
+                course_id: { type: string, format: uuid, description: "Curso-cohorte dueño de la corrida. También es la key del mensaje." }
+                deviation_metric: { type: number, minimum: 0, maximum: 100, description: "MAE absoluto del score final ponderado." }
+                dimension_deviations:
+                  type: object
+                  additionalProperties: { type: number, minimum: 0, maximum: 100 }
+                  description: "Mayor desvío absoluto entre casos, por dimensión (clave en minúscula)."
+                occurred_at: { type: string, format: date-time }
     CalibrationActivatedEvent:
       description: >
         Cada activación, incluso la reactivación histórica de una corrida, tiene su propio activation_id y un
@@ -827,6 +856,13 @@ components:
 
 # Historial de versiones
 
+# - **v9.5.0 (2026-10-15):** se declara implementado el resultado PAR-14 de una corrida de calibración:
+#   `CALIBRATION_APPROVED` y `CALIBRATION_OUT_OF_TOLERANCE` en `llm.events` (Key `course_id`, producer
+#   `tema-07-llm-service`), con payload snake_case `calibration_run_id`, `course_id`, `deviation_metric`
+#   (MAE absoluto del score final), `dimension_deviations` (mayor desvío absoluto entre casos, por
+#   dimensión) y `occurred_at`. Cada corrida publica exactamente uno de los dos; el `event_id` es
+#   determinista por corrida y tipo de evento. Cambio aditivo: completa el payload antes "pendiente"
+#   y no toca el envelope ni los payloads existentes.
 # - **v9.4.0 (2026-10-15):** se declara implementado el consumo de `MODERATION_DECISION_REVERSED` desde el
 #   tópico de chat `chat.events` (Key `message_id`, producer `tema-11-chat`), contrato de moderación §5.3: payload
 #   snake_case `message_id`, `decision_id`, `reversed_at`, solo métrica de falsos positivos. Cambio aditivo: nuevo
