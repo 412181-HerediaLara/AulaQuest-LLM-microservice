@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -361,16 +362,39 @@ class RagIngestionJobWorkerTest {
   }
 
   @Test
-  void aStagedCopyThatDoesNotMatchTheDeclaredHashIsRejected() {
-    RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
+  void aDamagedStagedCopyIsDiscardedAndTheMaterialIsDownloadedAgain() throws Exception {
+    byte[] pdf = "%PDF-1.7 apunte".getBytes(StandardCharsets.ISO_8859_1);
+    RagIngestionJob job = withDeclaredHashOf(fileJob("https://storage/obj?sig=1", 1), pdf);
     onlyOneJob(job);
     when(staging.get("c1-v1"))
         .thenReturn(Optional.of("%PDF-1.7 alterado".getBytes(StandardCharsets.ISO_8859_1)));
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req"))
+        .thenReturn(new DownloadedObject(pdf, job.source().contentHash()));
+    when(documentExtraction.extractTextWithPages(pdf))
+        .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, "apunte")), "apunte"));
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+
+    worker.processNext();
+
+    verify(objectDownload).download("https://storage/obj?sig=1", "tp", "req");
+    verify(failures).completeAndReport(any(), any(), anyInt());
+    verify(staging, atLeastOnce()).delete("c1-v1");
+  }
+
+  @Test
+  void aDamagedCopyAndADownloadThatStillMismatchAreRejected() {
+    RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
+    onlyOneJob(job);
+    byte[] altered = "%PDF-1.7 alterado".getBytes(StandardCharsets.ISO_8859_1);
+    when(staging.get("c1-v1")).thenReturn(Optional.of(altered));
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req"))
+        .thenReturn(new DownloadedObject(altered, "f".repeat(64)));
 
     worker.processNext();
 
     verify(failures).discardAndReport(eq(job), eq(1), any(), eq("HASH_MISMATCH"));
-    verify(staging).delete("c1-v1");
+    verify(staging, atLeastOnce()).delete("c1-v1");
   }
 
   @Test

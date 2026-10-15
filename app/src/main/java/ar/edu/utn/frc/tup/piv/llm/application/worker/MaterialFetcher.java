@@ -28,12 +28,18 @@ final class MaterialFetcher {
     this.staging = stagingParam;
   }
 
-  /** @param job trabajo FILE por referencia
+  /** Una copia cuya huella no coincide con la declarada (dañada en disco) se
+   * borra y se descarga por la URL; el worker valida la huella de lo que vuelva.
+   * @param job trabajo FILE por referencia
    * @return el binario y su SHA-256 */
   DownloadedObject fetch(RagIngestionJob job) {
     Optional<byte[]> staged = staging.get(key(job));
     if (staged.isPresent()) {
-      return new DownloadedObject(staged.get(), sha256(staged.get()));
+      String hash = sha256(staged.get());
+      if (hash.equalsIgnoreCase(job.source().contentHash())) {
+        return new DownloadedObject(staged.get(), hash);
+      }
+      staging.delete(key(job));
     }
     return objectDownload.download(job.url(), job.traceparent(), job.requestId());
   }
