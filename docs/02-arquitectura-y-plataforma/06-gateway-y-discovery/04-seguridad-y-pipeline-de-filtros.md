@@ -123,3 +123,22 @@ Cuando una petición no cumple los contratos del Gateway, este responde inmediat
 
 > [!NOTE]
 > Las autorizaciones funcionales de negocio (ej. *"este usuario no puede modificar este curso"*) devuelven `403 Forbidden` generado directamente por el **microservicio de negocio**, no por el Gateway.
+
+---
+
+## 5. Usuario del Gateway en la administración de IA (ADR-027)
+
+El front llama a llm-service por el Gateway con la sesión del usuario (`X-Principal-Type: user`).
+Para la administración de proveedores, credenciales, modelos y asignaciones, llm-service acepta
+dos tipos de llamador:
+
+| Llamador | Recursos | Regla |
+|---|---|---|
+| Usuario del Gateway | `/api/llm/admin/**` de proveedores, credenciales, modelos y evaluadores; `/api/llm/model-assignments/**` | Rol `ADMIN` en `X-User-Roles`. Sin ADMIN: 403. |
+| Usuario del Gateway | `/api/llm/courses/{courseId}/model-deployments` (y las rutas de IA del curso que se agreguen) | Rol `ADMIN`, o docente activo del curso según courses-service. Si no: 403. |
+| Servicio (`backoffice-service`) | Los mismos | La regla previa: servicio confiable, scope y ADMIN delegado. Se mantiene por compatibilidad. |
+
+- Implementación: `GatewayUserSupport.gatewayUser()` / `requireAdminUserOr(...)`,
+  `GoldenSetAuthorization.requireModelAdmin()` y `CourseAuthorization.requireCourseManager(...)`.
+- El bypass de workbench sigue el camino de servicio.
+- El golden set, la calibración y el consumo **no** cambian: siguen exigiendo el servicio confiable.

@@ -16,6 +16,10 @@ public final class KafkaTopics {
    * (`COURSE_MATERIAL_PUBLISHED`/`_RETIRED`). Message Key: courseCohortId. */
   public static final String COURSES_EVENTS = "courses.events";
 
+  /** Tópico del dominio Chat (Tema 11): de ahí entra la reversión de un bloqueo
+   * nuestro (`MODERATION_DECISION_REVERSED`). Message Key: message_id. */
+  public static final String CHAT_EVENTS = "chat.events";
+
   /** Tópico de eventos de evaluación usado por listeners y workers de resiliencia F5. */
   public static final String EVALUATION_EVENTS = "evaluation-events";
 

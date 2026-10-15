@@ -21,7 +21,7 @@ correctas y falló al guardarse: su MIME (71 caracteres) no entraba en `rag_inge
 | Copia del archivo | "llm-service no guarda copia" | copia temporal desde la recepción hasta indexar; se borra al terminar |
 | Tope | 20 MB | sin cambios |
 
-El AsyncAPI principal pasa a v9.4.0 con el mismo `CourseMaterialPublishedEvent`. Es compatible
+El AsyncAPI principal pasa a v9.5.0 con el mismo `CourseMaterialPublishedEvent`. Es compatible
 hacia atrás: un evento PDF de v1.2.0 sigue siendo válido.
 
 ## Qué cambia en el código

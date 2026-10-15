@@ -13,11 +13,12 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialController.Cr
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService.EncryptedSecret;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.Credential;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialIdentity;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialSecrets;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialStatus;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Credential;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialSecrets;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialStatus;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.provider.fake.FakeAutoConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.provider.fake.FakeProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
@@ -76,7 +77,7 @@ class ApiKeyCustodyTest {
     when(adapter.descriptor())
         .thenReturn(new ProviderDescriptor("openai", "OpenAI", "1.0", List.of(), null));
     when(registry.required("openai")).thenReturn(adapter);
-    when(repository.create(any(), any()))
+    when(repository.create(any(ProviderCredentialPort.StoredCredential.class), any()))
         .thenReturn(
             new Credential(
                 new CredentialIdentity(UUID.randomUUID(), "openai", "API OpenAI"),
@@ -84,10 +85,20 @@ class ApiKeyCustodyTest {
                 new CredentialStatus(Map.of("baseUrl", "x"), "ACTIVE", Instant.now())));
     var controller =
         new ProviderCredentialController(
-            new ProviderCredentialController.ProviderStack(repository, crypto, registry, gateway),
+            new ProviderCredentialController.ProviderStack(
+                repository,
+                new ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService(
+                    repository,
+                    mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence
+                        .ProviderCredentialAdminRepository.class),
+                    new LocalEncryptedSecretStore(crypto, json),
+                    registry),
+                registry,
+                gateway,
+                mock(ar.edu.utn.frc.tup.piv.llm.application.service
+                    .ProviderCredentialAdminService.class)),
             auth,
-            mock(EvaluatorModelEvents.class),
-            json);
+            mock(EvaluatorModelEvents.class));
 
     var response =
         controller.create(
@@ -96,12 +107,13 @@ class ApiKeyCustodyTest {
 
     assertThat(json.writeValueAsString(response)).doesNotContain(TEST_API_KEY);
     assertThat(response.toString()).doesNotContain(TEST_API_KEY);
-    var persisted = ArgumentCaptor.forClass(ProviderCredentialRepository.NewCredential.class);
+    var persisted = ArgumentCaptor.forClass(ProviderCredentialPort.StoredCredential.class);
     verify(repository).create(persisted.capture(), any());
-    var stored = persisted.getValue().encrypted();
-    assertThat(new String(stored.value(), java.nio.charset.StandardCharsets.ISO_8859_1))
+    var stored = (ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.LocalSecret)
+        persisted.getValue().secret();
+    assertThat(new String(stored.encryptedSecrets(), java.nio.charset.StandardCharsets.ISO_8859_1))
         .doesNotContain(TEST_API_KEY);
-    assertThat(crypto.decrypt(stored.value(), stored.nonce())).contains(TEST_API_KEY);
+    assertThat(crypto.decrypt(stored.encryptedSecrets(), stored.nonce())).contains(TEST_API_KEY);
   }
 
   @Test

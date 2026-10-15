@@ -15,4 +15,11 @@ public interface ModelDeploymentPort {
   /** Lists deployments enabled for model invocation.
    * @return enabled deployment summaries */
   List<ModelDeploymentSummary> listEnabledDeployments();
+
+  /** ADR-027: modelos globales habilitados más los de las keys del curso.
+   * @param courseCohortId curso de la llamada, o {@code null}
+   * @return despliegues habilitados para ese curso */
+  default List<ModelDeploymentSummary> listEnabledForCourse(UUID courseCohortId) {
+    return listEnabledDeployments();
+  }
 }

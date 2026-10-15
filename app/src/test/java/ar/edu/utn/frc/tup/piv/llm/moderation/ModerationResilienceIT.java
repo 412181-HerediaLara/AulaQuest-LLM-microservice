@@ -332,5 +332,12 @@ class ModerationResilienceIT {
         public Optional<ModerationDecision> findLatestByKey(String idempotencyKey) {
             return Optional.ofNullable(storage.get(idempotencyKey));
         }
+
+        @Override
+        public Optional<ModerationDecision> findByDecisionId(java.util.UUID decisionId) {
+            return storage.values().stream()
+                .filter(d -> decisionId.equals(d.getIncidentId()))
+                .findFirst();
+        }
   }
 }

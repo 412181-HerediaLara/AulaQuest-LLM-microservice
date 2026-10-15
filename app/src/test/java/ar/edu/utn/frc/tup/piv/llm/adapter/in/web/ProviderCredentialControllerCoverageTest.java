@@ -25,16 +25,17 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService.Encrypte
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderInvocationGateway;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.Credential;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialIdentity;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialSecrets;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialStatus;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Credential;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialSecrets;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialStatus;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.Deployment;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.DeploymentIdentity;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.DeploymentStatus;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.Usage;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
@@ -67,7 +68,8 @@ class ProviderCredentialControllerCoverageTest {
       ProviderInvocationGateway gateway,
       GoldenSetAuthorization auth,
       EvaluatorModelEvents events,
-      ObjectMapper json) {
+      ObjectMapper json,
+      ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService adminService) {
     static Harness build() {
       return build(new ObjectMapper());
     }
@@ -79,16 +81,26 @@ class ProviderCredentialControllerCoverageTest {
       ProviderInvocationGateway gateway = mock(ProviderInvocationGateway.class);
       GoldenSetAuthorization auth = mock(GoldenSetAuthorization.class);
       EvaluatorModelEvents events = mock(EvaluatorModelEvents.class);
+      var admin = mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialAdminRepository.class);
+      var adminService = mock(ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService.class);
       when(auth.require())
           .thenReturn(new CallerIdentity("admin-service", UUID.randomUUID(), "req-1", null));
       var controller =
           new ProviderCredentialController(
-              new ProviderCredentialController.ProviderStack(repository, crypto, registry, gateway),
+              new ProviderCredentialController.ProviderStack(
+                  repository,
+                  new ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService(
+                      repository,
+                      admin,
+                      new ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.LocalEncryptedSecretStore(crypto, json),
+                      registry),
+                  registry,
+                  gateway,
+                  adminService),
               auth,
-              events,
-              json);
+              events);
       return new Harness(
-          controller, repository, crypto, registry, gateway, auth, events, json);
+          controller, repository, crypto, registry, gateway, auth, events, json, adminService);
     }
   }
 
@@ -160,7 +172,7 @@ class ProviderCredentialControllerCoverageTest {
     var h = Harness.build();
     var summary =
         new ProviderCredentialRepository.CredentialSummary(
-            new ProviderCredentialRepository.CredentialIdentity(UUID.randomUUID(), "openai", "API OpenAI"),
+            new ProviderCredentialPort.CredentialIdentity(UUID.randomUUID(), "openai", "API OpenAI"),
             new ProviderCredentialRepository.CredentialSummaryDetails(
                 Map.of("baseUrl", "x"), "•••• total", "ACTIVE", Instant.now()));
     when(h.repository().list()).thenReturn(List.of(summary));
@@ -180,7 +192,7 @@ class ProviderCredentialControllerCoverageTest {
     when(h.registry().required("openai")).thenReturn(provider);
     when(h.crypto().encrypt(anyString()))
         .thenReturn(new EncryptedSecret("enc".getBytes(), new byte[] {7}));
-    when(h.repository().create(any(ProviderCredentialRepository.NewCredential.class), any()))
+    when(h.repository().create(any(ProviderCredentialPort.StoredCredential.class), any()))
         .thenReturn(saved);
 
     var result =
@@ -193,7 +205,13 @@ class ProviderCredentialControllerCoverageTest {
     assertThat(result.state()).isEqualTo("ACTIVE");
     assertThat(result.mask()).isEqualTo("•••• total");
     verify(h.repository())
-        .create(any(ProviderCredentialRepository.NewCredential.class), any());
+        .create(
+            org.mockito.ArgumentMatchers.argThat(
+                (ProviderCredentialPort.StoredCredential row) ->
+                    row.secret() instanceof ar.edu.utn.frc.tup.piv.llm.application.port.out
+                            .ProviderSecretStorePort.LocalSecret
+                        && row.courseCohortId() == null),
+            any());
   }
 
   @Test
@@ -203,17 +221,17 @@ class ProviderCredentialControllerCoverageTest {
     when(h.registry().required("openai")).thenReturn(provider);
     when(h.crypto().encrypt(anyString()))
         .thenReturn(new EncryptedSecret("".getBytes(), new byte[] {}));
-    when(h.repository().create(any(ProviderCredentialRepository.NewCredential.class), any()))
+    when(h.repository().create(any(ProviderCredentialPort.StoredCredential.class), any()))
         .thenAnswer(
             invocation -> {
               String displayName =
-                  invocation.<ProviderCredentialRepository.NewCredential>getArgument(0).name();
-              return new ProviderCredentialRepository.Credential(
-                  new ProviderCredentialRepository.CredentialIdentity(
+                  invocation.<ProviderCredentialPort.StoredCredential>getArgument(0).name();
+              return new ProviderCredentialPort.Credential(
+                  new ProviderCredentialPort.CredentialIdentity(
                       UUID.randomUUID(), "openai", displayName),
-                  new ProviderCredentialRepository.CredentialSecrets(
+                  new ProviderCredentialPort.CredentialSecrets(
                       new byte[] {1}, new byte[] {2}, "•••• total"),
-                  new ProviderCredentialRepository.CredentialStatus(
+                  new ProviderCredentialPort.CredentialStatus(
                       Map.of(), "ACTIVE", Instant.now()));
             });
 
@@ -247,7 +265,8 @@ class ProviderCredentialControllerCoverageTest {
 
     h.controller().disable(id);
 
-    verify(h.repository()).disable(id);
+    // ADR-027: quitar pasa por la regla de uso y borra la key del Vault.
+    verify(h.adminService()).remove(null, id);
   }
 
   @Test
