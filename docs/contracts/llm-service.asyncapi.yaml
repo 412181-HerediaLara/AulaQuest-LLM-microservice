@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.3.0
+  version: 9.4.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -710,7 +710,9 @@ components:
         owner_service: { type: string, const: courses-service }
     CourseMaterialPublishedEvent:
       description: >
-        Material PDF publicado por Courses. El envelope y el payload de RAG usan snake_case sin aliases.
+        Material publicado por Courses (documentos, texto o imágenes). El envelope y el payload de RAG usan
+        snake_case sin aliases. Espeja el contrato bilateral v1.3.0: un FILE (o un evento sin `source_type`)
+        exige objeto, hash, tamaño, tipo y nombre; LINK y VIDEO (propuestos) exigen `url`.
       allOf:
         - $ref: '#/components/schemas/EnvelopeEntrante'
         - type: object
@@ -718,16 +720,54 @@ components:
             event_type: { const: COURSE_MATERIAL_PUBLISHED }
             payload:
               type: object
-              required:
-                [material_id, version, object, content_hash, size_bytes, media_type, file_name,
-                 course_cohort_id, ownership, published_at]
+              required: [material_id, version, course_cohort_id, ownership, published_at]
+              allOf:
+                - if:
+                    properties: { source_type: { const: FILE } }
+                  then:
+                    required: [object, content_hash, size_bytes, media_type, file_name]
+                - if:
+                    not: { required: [source_type] }
+                  then:
+                    required: [object, content_hash, size_bytes, media_type, file_name]
+                - if:
+                    required: [source_type]
+                    properties: { source_type: { enum: [LINK, VIDEO] } }
+                  then:
+                    required: [url]
               properties:
                 material_id: { type: string, format: uuid }
                 version: { type: integer, minimum: 1 }
+                source_type:
+                  type: string
+                  enum: [FILE, LINK, VIDEO]
+                  default: FILE
+                  description: "Opcional, FILE por defecto. LINK y VIDEO propuestos, todavía no se consumen."
+                  x-proposed-values: [LINK, VIDEO]
                 object: { $ref: '#/components/schemas/CourseMaterialObject' }
                 content_hash: { $ref: '#/components/schemas/CourseMaterialContentHash' }
                 size_bytes: { type: integer, minimum: 1, maximum: 20971520 }
-                media_type: { type: string, const: application/pdf }
+                media_type:
+                  type: string
+                  enum:
+                    - application/pdf
+                    - application/msword
+                    - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+                    - application/vnd.ms-excel
+                    - application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+                    - application/vnd.ms-powerpoint
+                    - application/vnd.openxmlformats-officedocument.presentationml.presentation
+                    - text/csv
+                    - text/plain
+                    - image/png
+                    - image/jpeg
+                    - image/webp
+                url: { type: string, format: uri, description: "PROPUESTO. LINK o VIDEO.", x-status: proposed }
+                transcript_url:
+                  type: string
+                  format: uri
+                  description: "PROPUESTO. Transcripción del VIDEO; opcional."
+                  x-status: proposed
                 file_name: { type: string, pattern: '^[^/\\]+$' }
                 course_cohort_id: { type: string, format: uuid }
                 unit: { type: string, description: "Sección opcional del material." }
@@ -788,6 +828,11 @@ components:
 
 # Historial de versiones
 
+# - **v9.4.0 (2026-10-15):** `COURSE_MATERIAL_PUBLISHED` acepta los formatos del contrato bilateral de
+#   ingesta v1.3.0: `media_type` pasa de `const: application/pdf` a un enum de 12 tipos (PDF, Word, Excel,
+#   PowerPoint, CSV, TXT, PNG, JPG, WEBP). Se agrega `source_type` opcional (FILE por defecto) y los campos
+#   propuestos `url` y `transcript_url` para LINK/VIDEO, con requisitos condicionales. Compatible hacia atrás:
+#   un evento PDF de v9.3.0 sigue siendo válido.
 # - **v9.3.0 (2026-10-13):** alinea los eventos implementados `CALIBRATION_ACTIVATED` y
 #   `CALIBRATION_SUSPENDED` con el outbox: `event_id` determinista por activación y tipo,
 #   `activation_id` distinto y durable, payload snake_case, producer `tema-07-llm-service`, topic `llm.events`,
