@@ -121,7 +121,7 @@ adapter/in/web/LlmAdminAuthorization              ADMIN usuario | backoffice del
   2. reservar el `id`;
   3. escribir en el vault;
   4. insertar la fila.
-  
+
   Si el insert falla, se borra lo escrito en el vault (compensación).
 - `ProviderInvocationGateway.material()` pasa a resolver por el puerto, en vez de llamar directo a
   `EncryptedSecretService`.
