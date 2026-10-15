@@ -253,6 +253,52 @@ class CourseMaterialListenerTest {
   }
 
   @Test
+  void aDocxMaterialGoesToDeadLetterBecauseTheContractOnlyAdmitsPdf() {
+    UUID cohort = UUID.randomUUID();
+    // Caso real del server (2026-10-15): Cursos publicó un .docx, cuyo media_type
+    // (71 caracteres) no entra en rag_ingestion_jobs.media_type; no debe llegar al insert.
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace(
+                    "\"media_type\":\"application/pdf\"",
+                    "\"media_type\":\"application/vnd.openxmlformats-officedocument"
+                        + ".wordprocessingml.document\"")
+                .replace("apunte.pdf", "resumen backend.docx"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher)
+        .send(
+            eq(KafkaTopics.COURSES_EVENTS),
+            eq(cohort.toString()),
+            argThat(raw -> !raw.contains("https://storage.internal")),
+            eq("COURSE_MATERIAL_PUBLISHED con media_type distinto de application/pdf"));
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void anUnprocessableEventIsDeadLetteredWithThePresignedUrlRedacted() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, UUID.randomUUID()));
+
+    listener.deadLetterUnprocessable(cohort.toString(), body, "COURSE_EVENT_DATA_REJECTED");
+
+    ArgumentCaptor<String> raw = ArgumentCaptor.forClass(String.class);
+    verify(deadLetterPublisher)
+        .send(
+            eq(KafkaTopics.COURSES_EVENTS),
+            eq(cohort.toString()),
+            raw.capture(),
+            eq("COURSE_EVENT_DATA_REJECTED"));
+    assertThat(raw.getValue())
+        .contains(CourseMaterialListener.REDACTED_URI)
+        .doesNotContain("https://storage.internal");
+  }
+
+  @Test
   void duplicateEventsAreIgnoredAfterReservation() {
     when(consumedEvents.tryReserve(any(), any(), any(), any())).thenReturn(false);
     UUID cohort = UUID.randomUUID();

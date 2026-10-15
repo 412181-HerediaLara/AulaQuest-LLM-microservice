@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
+import ar.edu.utn.frc.tup.piv.llm.configuration.CourseMaterialKafkaConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
@@ -118,7 +119,10 @@ public class CourseMaterialListener {
   /** @param rawValue cuerpo crudo del mensaje Kafka (el envelope serializado)
    * @param key clave del mensaje Kafka (courseCohortId)
    * @param headers headers del mensaje, con traceparent y X-Request-Id */
-  @KafkaListener(topics = KafkaTopics.COURSES_EVENTS, groupId = CONSUMER_GROUP)
+  @KafkaListener(
+      topics = KafkaTopics.COURSES_EVENTS,
+      groupId = CONSUMER_GROUP,
+      containerFactory = CourseMaterialKafkaConfiguration.CONTAINER_FACTORY)
   @Transactional
   public void onMessage(
       @Payload String rawValue,
@@ -394,6 +398,15 @@ public class CourseMaterialListener {
    * @param reason motivo del descarte */
   private void deadLetter(String key, String rawValue, String reason) {
     deadLetterPublisher.send(KafkaTopics.COURSES_EVENTS, key, redactObjectUri(rawValue), reason);
+  }
+
+  /** Deja en dead-letter, con la URL redactada, un evento que la base rechazó;
+   * lo invoca el handler de errores Kafka.
+   * @param key clave del mensaje Kafka
+   * @param rawValue cuerpo crudo del mensaje
+   * @param reason motivo ciego del descarte */
+  public void deadLetterUnprocessable(String key, String rawValue, String reason) {
+    deadLetter(key, rawValue, reason);
   }
 
   /** @param rawValue cuerpo crudo del mensaje
