@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -12,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.worker.CalibrationRunWorker;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,7 +39,23 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void drainCalibrationQueue() {
-    while (runs.claimNextQueued().isPresent()) { }
+    seedEvaluatorBudgetPolicy();
+    while (true) {
+      var claimed = runs.claimNextQueued();
+      if (claimed.isEmpty()) {
+        return;
+      }
+      runs.fail(claimed.orElseThrow().id(), "TEST_DRAINED", "Fila residual de otro IT");
+    }
+  }
+
+  private void seedEvaluatorBudgetPolicy() {
+    jdbc.update("delete from llm.gateway_budget_policies where function_key = 'EVALUATOR'");
+    jdbc.update(
+        "insert into llm.gateway_budget_policies "
+            + "(policy_id, function_key, period_kind, max_calls, max_tokens, max_cost_usd, reason) "
+            + "values (?, 'EVALUATOR', 'UTC_DAY', 100000, 100000000, 100000.0, 'Platform Calibration IT')",
+        UUID.randomUUID());
   }
 
   @AfterEach
@@ -47,15 +65,61 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
     }
   }
 
+  /** Convierte el mapa plano histórico (PERFECT/BAD) al contrato WP10-B
+   * (schemaVersion/profileHash/scores[]) con el profileHash real exigido por el prompt,
+   * o devuelve {@code null} si el contenido no es ese formato. */
+  private static java.util.Map<String, Integer> flatScoresOf(String escapedJson) {
+    try {
+      var node = new com.fasterxml.jackson.databind.ObjectMapper()
+          .readTree(escapedJson.replace("\\\"", "\""));
+      if (!node.isObject() || node.isEmpty()) {
+        return null;
+      }
+      java.util.Map<String, Integer> result = new java.util.LinkedHashMap<>();
+      var fields = node.fields();
+      while (fields.hasNext()) {
+        var entry = fields.next();
+        if (!entry.getValue().isInt()) {
+          return null;
+        }
+        result.put(entry.getKey(), entry.getValue().asInt());
+      }
+      return result;
+    } catch (Exception malformed) {
+      return null;
+    }
+  }
+
   private void provider(int status, String content) throws Exception {
     server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext(
         "/v1/chat/completions",
         ex -> {
+          String request = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+          String responseContent = content;
+          if (status == 200) {
+            var flat = flatScoresOf(content);
+            if (flat != null) {
+              var match = java.util.regex.Pattern.compile("profileHash.*?([a-f0-9]{64})")
+                  .matcher(request);
+              String hash = match.find() ? match.group(1) : "invalid-profile-hash";
+              StringBuilder scores = new StringBuilder();
+              for (var entry : flat.entrySet()) {
+                if (scores.length() > 0) {
+                  scores.append(',');
+                }
+                scores.append("{\\\"unitId\\\":\\\"")
+                    .append(entry.getKey().toLowerCase(java.util.Locale.ROOT))
+                    .append("\\\",\\\"score\\\":").append(entry.getValue()).append('}');
+              }
+              responseContent = "{\\\"schemaVersion\\\":\\\"1.0\\\",\\\"profileHash\\\":\\\""
+                  + hash + "\\\",\\\"scores\\\":[" + scores + "]}";
+            }
+          }
           String payload =
               status == 200
                   ? "{\"choices\":[{\"message\":{\"content\":\""
-                      + content
+                      + responseContent
                       + "\"}}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5}}"
                   : "{}";
           byte[] b = payload.getBytes(StandardCharsets.UTF_8);
@@ -132,7 +196,7 @@ values (?, ?, ?, 'REVIEWED', cast(? as jsonb), cast(? as jsonb), 'Docente', cast
     UUID gid = seedPlatformGoldenSet();
 
     mvc.perform(
-            asAdmin(post("/api/llm/admin/institutional-calibration/profile"))
+            asHumanAdmin(post("/api/llm/admin/institutional-calibration/profile"))
                 .content(
                     "{\"rubric_version_id\":\"" + rid + "\",\"golden_set_version_id\":\"" + gid + "\"}"))
         .andExpect(status().isOk());
@@ -140,24 +204,24 @@ values (?, ?, ?, 'REVIEWED', cast(? as jsonb), cast(? as jsonb), 'Docente', cast
     UUID key = UUID.randomUUID();
     String runId =
         body(mvc.perform(
-                    asAdmin(post("/api/llm/admin/institutional-calibration/runs"))
+                    asHumanAdmin(post("/api/llm/admin/institutional-calibration/runs"))
                         .header("Idempotency-Key", key.toString()))
                 .andExpect(status().isAccepted()))
             .path("id")
             .asText();
 
-    worker.dispatch();
+    dispatchUntilFinished(runId);
 
     var detail =
         body(
-            mvc.perform(asAdmin(get("/api/llm/admin/institutional-calibration/runs/" + runId)))
+            mvc.perform(asHumanAdmin(get("/api/llm/admin/institutional-calibration/runs/" + runId)))
                 .andExpect(status().isOk()));
     assertThat(detail.path("run").path("state").asText()).isEqualTo("PASSED");
     assertThat(detail.path("dimension_errors").isEmpty()).isFalse();
 
     var runsList =
         body(
-            mvc.perform(asAdmin(get("/api/llm/admin/institutional-calibration/runs")))
+            mvc.perform(asHumanAdmin(get("/api/llm/admin/institutional-calibration/runs")))
                 .andExpect(status().isOk()));
     // La lista institucional es global y CalibrationPersistenceIT deja su propia corrida PLATFORM
     // en
@@ -185,7 +249,7 @@ values (?, ?, ?, 'REVIEWED', cast(? as jsonb), cast(? as jsonb), 'Docente', cast
     UUID gid = seedPlatformGoldenSet();
 
     mvc.perform(
-            asAdmin(post("/api/llm/admin/institutional-calibration/profile"))
+            asHumanAdmin(post("/api/llm/admin/institutional-calibration/profile"))
                 .content(
                     "{\"rubric_version_id\":\"" + rid + "\",\"golden_set_version_id\":\"" + gid + "\"}"))
         .andExpect(status().isOk());
@@ -193,18 +257,18 @@ values (?, ?, ?, 'REVIEWED', cast(? as jsonb), cast(? as jsonb), 'Docente', cast
     UUID key = UUID.randomUUID();
     String runId =
         body(mvc.perform(
-                    asAdmin(post("/api/llm/admin/institutional-calibration/runs"))
+                    asHumanAdmin(post("/api/llm/admin/institutional-calibration/runs"))
                         .header("Idempotency-Key", key.toString()))
                 .andExpect(status().isAccepted()))
             .path("id")
             .asText();
 
-    worker.dispatch();
+    dispatchUntilFinished(runId);
 
     var detail =
         body(
             mvc.perform(
-                    asAdmin(
+                    asHumanAdmin(
                         get("/api/llm/admin/institutional-calibration/runs/" + runId)))
                 .andExpect(status().isOk()));
     // Fuera de tolerancia → FAILED, con el desvío expuesto por dimensión.
@@ -227,5 +291,21 @@ values (?, ?, ?, 'REVIEWED', cast(? as jsonb), cast(? as jsonb), 'Docente', cast
         new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities(
             true, true, true, true, true, true, false, false),
         java.util.Map.of());
+  }
+
+  private void dispatchUntilFinished(String runId) {
+    UUID id = UUID.fromString(runId);
+    await()
+        .atMost(Duration.ofSeconds(20))
+        .pollInterval(Duration.ofMillis(100))
+        .untilAsserted(
+            () -> {
+              var run = runs.byId(id).orElseThrow();
+              if ("QUEUED".equals(run.state())) {
+                worker.dispatch();
+              }
+              assertThat(runs.byId(id).orElseThrow().state())
+                  .isIn("PASSED", "FAILED", "CANCELLED");
+            });
   }
 }

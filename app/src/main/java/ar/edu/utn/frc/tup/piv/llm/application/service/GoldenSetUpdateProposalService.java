@@ -1,10 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.GoldenSetUpdateProposalRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetUpdateProposalPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetUpdateProposal;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -12,23 +11,17 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class GoldenSetUpdateProposalService {
   /** Repositorio de propuestas de actualización de golden set por curso. */
-  private final GoldenSetUpdateProposalRepository proposals;
-  /** Acceso JDBC para resolver la familia de una versión de golden set
-   * publicada. */
-  private final JdbcTemplate jdbc;
+  private final GoldenSetUpdateProposalPort proposals;
   /** Dispara la expiración de calibraciones al publicarse una nueva versión
    * base. */
   private final CalibrationExpirationService expirations;
 
   /** @param proposalsParam repositorio de propuestas de actualización
-   * @param jdbcParam acceso JDBC para resolver la familia de la versión base
    * @param expirationsParam servicio de expiración de calibraciones */
   public GoldenSetUpdateProposalService(
-      GoldenSetUpdateProposalRepository proposalsParam,
-      JdbcTemplate jdbcParam,
+      GoldenSetUpdateProposalPort proposalsParam,
       CalibrationExpirationService expirationsParam) {
     this.proposals = proposalsParam;
-    this.jdbc = jdbcParam;
     this.expirations = expirationsParam;
   }
 
@@ -38,11 +31,7 @@ public class GoldenSetUpdateProposalService {
    * @return cantidad de cursos para los que se creó una propuesta */
   @Transactional
   public int proposeForPublishedBase(UUID baseVersionId) {
-    UUID familyId =
-        jdbc.queryForObject(
-            "select family_id from llm.golden_set_versions where id = ?",
-            UUID.class,
-            baseVersionId);
+    UUID familyId = proposals.familyOfBaseVersion(baseVersionId);
     expirations.expireByGoldenSet(familyId);
     return proposals.createForPublishedBase(baseVersionId);
   }

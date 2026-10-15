@@ -1,0 +1,35 @@
+:host {
+  display: contents;
+}
+
+.brand {
+  color: var(--text-primary);
+  text-decoration: none;
+}
+
+/* The brand lives in the rail on desktop. */
+@media (width > 820px) {
+  .brand {
+    visibility: hidden;
+  }
+}
+
+.title {
+  margin: 0;
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: auto;
+}
+
+@media (width <= 820px) {
+  .title {
+    display: none;
+  }
+}

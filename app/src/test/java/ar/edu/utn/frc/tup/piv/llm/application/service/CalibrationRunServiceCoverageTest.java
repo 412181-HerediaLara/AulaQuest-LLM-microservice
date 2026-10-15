@@ -10,32 +10,45 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationReproducibilityRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunTarget;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationStabilityGroup;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationReproducibilityPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunManagementPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetReferencePort;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class CalibrationRunServiceCoverageTest {
-  private final CalibrationRunRepository runs = mock(CalibrationRunRepository.class);
-  private final CalibrationReproducibilityRepository artifacts =
-      mock(CalibrationReproducibilityRepository.class);
-  private final AuditRepository audit = mock(AuditRepository.class);
-  private final CalibrationRunService service = new CalibrationRunService(runs, artifacts, audit);
+  private final CalibrationRunManagementPort runs = mock(CalibrationRunManagementPort.class);
+  private final CalibrationReproducibilityPort artifacts =
+      mock(CalibrationReproducibilityPort.class);
+  private final AuditRecordPort audit = mock(AuditRecordPort.class);
+  private final GoldenSetReferencePort goldenSets = mock(GoldenSetReferencePort.class);
+  private final EffectiveRubricConfigurationPort rubrics =
+      mock(EffectiveRubricConfigurationPort.class);
+  private final CalibrationRunService service =
+      new CalibrationRunService(runs, artifacts, audit, new ObjectMapper(), goldenSets, rubrics, null);
 
   @Test
   void returnsTheFirstRunWhenEnqueueingAStabilityGroup() {
     UUID course = UUID.randomUUID(), rubric = UUID.randomUUID(), golden = UUID.randomUUID();
     UUID deployment = UUID.randomUUID(), key = UUID.randomUUID();
-    var first = new CalibrationRunRepository.Run(UUID.randomUUID(), "QUEUED", 0);
-    var second = new CalibrationRunRepository.Run(UUID.randomUUID(), "QUEUED", 0);
+    when(goldenSets.countCases(golden)).thenReturn(3);
+    when(goldenSets.hasCompleteReferenceScores(eq(golden), any())).thenReturn(true);
+    when(rubrics.effectiveDimensions(rubric)).thenReturn(List.of());
+    var first = new CalibrationRunView(UUID.randomUUID(), "QUEUED", 0);
+    var second = new CalibrationRunView(UUID.randomUUID(), "QUEUED", 0);
     when(runs.createStability(
             eq(course),
-            eq(new CalibrationRunRepository.CalibrationTarget(rubric, golden, deployment)),
+            eq(new CalibrationRunTarget(rubric, golden, deployment)),
             eq(key),
             any(UUID.class),
             any()))
@@ -60,10 +73,27 @@ class CalibrationRunServiceCoverageTest {
   }
 
   @Test
+  void blocksAModularCalibrationWhenAGoldenSetMissesADimensionReference() {
+    UUID course = UUID.randomUUID(), rubric = UUID.randomUUID(), golden = UUID.randomUUID();
+    UUID deployment = UUID.randomUUID(), key = UUID.randomUUID();
+    when(goldenSets.countCases(golden)).thenReturn(3);
+    when(rubrics.effectiveDimensions(rubric)).thenReturn(List.of(
+        new RubricDraftService.DimensionCustomInput("argumentacion", "Argumentación", "Criterio",
+            null, java.math.BigDecimal.valueOf(100))));
+    when(goldenSets.hasCompleteReferenceScores(golden, List.of("argumentacion"))).thenReturn(false);
+    var actor = new CallerIdentity("courses-service", UUID.randomUUID(), "req-1", "trace-1");
+
+    assertThatThrownBy(() -> service.enqueue(new CalibrationRunService.EnqueueRequest(
+        course, rubric, golden, deployment, key, actor)))
+        .isInstanceOf(CalibrationRunService.IncompleteGoldenSetException.class)
+        .hasMessageContaining("referencias humanas completas");
+  }
+
+  @Test
   void findsARunWithinACourse() {
     UUID course = UUID.randomUUID(), runId = UUID.randomUUID();
     when(runs.find(course, runId))
-        .thenReturn(Optional.of(new CalibrationRunRepository.Run(runId, "PASSED", 100)));
+        .thenReturn(Optional.of(new CalibrationRunView(runId, "PASSED", 100)));
     assertThat(service.get(course, runId).id()).isEqualTo(runId);
   }
 
@@ -80,11 +110,11 @@ class CalibrationRunServiceCoverageTest {
   void listsRunsAndStabilityGroups() {
     UUID course = UUID.randomUUID(), runId = UUID.randomUUID(), groupId = UUID.randomUUID();
     when(runs.list(course))
-        .thenReturn(List.of(new CalibrationRunRepository.Run(runId, "RUNNING", 30)));
+        .thenReturn(List.of(new CalibrationRunView(runId, "RUNNING", 30)));
     when(runs.stabilityGroups(course))
         .thenReturn(
             List.of(
-                new CalibrationRunRepository.StabilityGroup(
+                new CalibrationStabilityGroup(
                     groupId, "RUNNING", null, java.time.Instant.now(), null, List.of())));
     assertThat(service.list(course)).hasSize(1);
     assertThat(service.stabilityGroups(course).get(0).id()).isEqualTo(groupId);

@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationPresetService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationPresetService.ClonedRubric;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationPresetService.PublishPresetCommand;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationPresetService.PresetSources;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.PresetDetail;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.PresetVisibility;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -96,8 +97,8 @@ class IdempotentReplayWireTest {
     PresetDetail replayed =
         service.publish(
             new PublishPresetCommand(
-                "Plantilla", "Descripción", "Ana", PresetVisibility.PUBLIC,
-                UUID.randomUUID(), null),
+                "Plantilla", "Descripción", "Ana", PresetVisibility.PUBLIC, null,
+                new PresetSources(UUID.randomUUID(), null)),
             actor,
             key);
     PresetDetailResponse response = PresetDetailResponse.from(replayed);
@@ -111,6 +112,7 @@ class IdempotentReplayWireTest {
             "author_user_id",
             "author_name",
             "visibility",
+            "course_id",
             "rubric_snapshot",
             "suggested_user_prompt",
             "golden_set_snapshot",
@@ -128,6 +130,23 @@ class IdempotentReplayWireTest {
   void anOldCamelCaseCloneRowReplaysAndLeavesThroughTheSnakeCaseDto() throws Exception {
     UUID presetId = UUID.randomUUID();
     UUID courseId = UUID.randomUUID();
+    when(memberships.membership(courseId, actor.delegatedUserId(), actor))
+        .thenReturn(new CourseMembershipPort.Membership("TEACHER", "ACTIVE"));
+    PresetDetail visiblePreset =
+        new PresetDetail(
+            presetId,
+            "Plantilla",
+            "Descripción",
+            actor.delegatedUserId(),
+            "Ana",
+            PresetVisibility.PUBLIC,
+            null,
+            mapper.readTree("{\"kind\":\"MODULAR_CUSTOM\",\"dimensions\":[]}"),
+            "Guía",
+            null,
+            java.time.Instant.parse("2026-09-27T10:00:00Z"));
+    when(presets.findByIdAndVisible(presetId, actor.delegatedUserId(), java.util.List.of(courseId)))
+        .thenReturn(Optional.of(visiblePreset));
     when(idempotency.replay(eq(OPERATION_CLONE), eq(actor), eq(key), anyString()))
         .thenReturn(Optional.of(mapper.readTree(LEGACY_CLONE)));
 

@@ -1,0 +1,18 @@
+.budget-panel { display: grid; gap: 1rem; }
+.budget-panel header p, .empty { color: var(--tpi-text-muted); }
+.function-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr)); gap: 1rem; }
+.function-card { display: grid; gap: .75rem; }
+.function-card h4, .history h4 { margin: 0; }
+.current { font-weight: 600; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.form-grid .reason { grid-column: 1 / -1; }
+.validation { color: var(--tpi-danger); }
+.confirm { display: block; }
+.confirm__values { display: grid; gap: .35rem; margin: .5rem 0; }
+.confirm__row { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: .5rem; }
+.confirm__row dt { font-weight: 600; }
+.confirm__row dd { margin: 0; }
+.confirm__actions { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: flex-end; }
+.history ol { display: grid; gap: .5rem; padding-left: 1.25rem; }
+.history li { display: grid; gap: .2rem; }
+@media (max-width: 40rem) { .form-grid { grid-template-columns: 1fr; } .form-grid .reason { grid-column: auto; } }

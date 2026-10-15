@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseGoldenSetReposit
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcCalibrationWorkflowStore;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationWorkflowService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -49,7 +50,7 @@ class ShadowPersistenceIT extends AbstractIntegrationIT {
   @Autowired TutorConversationShadowSource tutorSource;
   @Autowired CourseGoldenSetRepository golden;
   @Autowired CalibrationRunRepository runs;
-  @Autowired JdbcCalibrationWorkflowStore workflow;
+  @Autowired CalibrationWorkflowService workflow;
   @Autowired JdbcTemplate jdbc;
 
   /**
@@ -473,7 +474,7 @@ class ShadowPersistenceIT extends AbstractIntegrationIT {
 
     var created =
         mvc.perform(
-                asTeacher(post(path), course)
+                asHumanTeacher(post(path), course)
                     .header("Idempotency-Key", key.toString())
                     .content(requestBody))
             .andExpect(status().isAccepted());
@@ -483,15 +484,15 @@ class ShadowPersistenceIT extends AbstractIntegrationIT {
 
     var read =
         body(
-            mvc.perform(asTeacher(get(path + "/" + run.get("id").asText()), course))
+            mvc.perform(asHumanTeacher(get(path + "/" + run.get("id").asText()), course))
                 .andExpect(status().isOk()));
     assertThat(read.get("id").asText()).isEqualTo(run.get("id").asText());
     assertThat(
-            body(mvc.perform(asTeacher(get(path), course)).andExpect(status().isOk())).get("items"))
+            body(mvc.perform(asHumanTeacher(get(path), course)).andExpect(status().isOk())).get("items"))
         .hasSize(1);
 
     UUID stranger = UUID.randomUUID();
-    mvc.perform(asTeacher(get(path), stranger)).andExpect(status().isForbidden());
+    mvc.perform(asHumanTeacher(get(path), stranger)).andExpect(status().isForbidden());
   }
 
   private ModelInvocationResult result(int score) {

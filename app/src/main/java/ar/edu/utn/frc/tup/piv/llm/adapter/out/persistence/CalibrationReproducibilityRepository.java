@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationReproducibilityPort;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
@@ -10,7 +11,7 @@ import org.springframework.stereotype.Repository;
 
 /** Persistencia de las corridas de reproducibilidad de una calibración. */
 @Repository
-public class CalibrationReproducibilityRepository {
+public class CalibrationReproducibilityRepository implements CalibrationReproducibilityPort {
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate j;
 
@@ -25,6 +26,7 @@ public class CalibrationReproducibilityRepository {
    * @param run corrida de calibración a congelar.
    * @param parameters parámetros efectivos de la corrida.
    * @param prompt prompt efectivo usado. */
+  @Override
   public void snapshot(UUID run, JsonNode parameters, String prompt) {
     j.update(
         "update llm.calibration_runs set parameters=cast(? as jsonb),effective_prompt=? where id=?"

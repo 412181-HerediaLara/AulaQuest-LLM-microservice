@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.configuration;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.EvaluatorSkill;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService;
@@ -19,10 +21,10 @@ import org.springframework.stereotype.Component;
 @Component
 @Profile("workbench")
 public class WorkbenchCalibrationSeed implements ApplicationRunner {
-  /** Curso demo sobre el que se siembran rúbricas y golden sets. */
-  private static final UUID COURSE = UUID.fromString("22222222-2222-2222-2222-222222222222");
-  /** Actor demo usado como autor de todo lo sembrado. */
-  private static final UUID ACTOR = UUID.fromString("11111111-1111-1111-1111-111111111111");
+  /** Cohorte fixture que el Workbench ofrece al docente de laboratorio. */
+  private static final UUID COURSE = UUID.fromString("00000000-0000-4000-8000-000000000201");
+  /** Docente fixture, miembro de {@link #COURSE}, usado como autor de la semilla. */
+  private static final UUID ACTOR = UUID.fromString("00000000-0000-4000-8000-000000000002");
   /** Plantilla de rúbrica a partir de la cual se generan los borradores. */
   private static final UUID TEMPLATE = UUID.fromString("10000000-0000-0000-0000-000000000002");
   /** Perfil demo de caso golden-set con score excelente. */
@@ -44,20 +46,25 @@ public class WorkbenchCalibrationSeed implements ApplicationRunner {
   /** Usado para construir los nodos JSON de transcript/scores de cada caso
    * demo. */
   private final ObjectMapper json;
+  /** Repositorio de skills del evaluador para activar catálogo en curso demo. */
+  private final EvaluatorSkillRepository skillRepository;
 
   /** @param rubricsParam servicio de borradores de rúbrica
    * @param publicationParam servicio de publicación de rúbricas
    * @param goldenSetsParam servicio de golden sets
-   * @param jsonParam mapper usado */
+   * @param jsonParam mapper usado
+   * @param skillRepositoryParam repositorio de skills */
   public WorkbenchCalibrationSeed(
       RubricDraftService rubricsParam,
       RubricPublicationService publicationParam,
       CourseGoldenSetService goldenSetsParam,
-      ObjectMapper jsonParam) {
+      ObjectMapper jsonParam,
+      EvaluatorSkillRepository skillRepositoryParam) {
     this.rubrics = rubricsParam;
     this.publication = publicationParam;
     this.goldenSets = goldenSetsParam;
     this.json = jsonParam;
+    this.skillRepository = skillRepositoryParam;
   }
 
   /** Siembra, de forma idempotente, rúbricas publicadas y golden sets demo para
@@ -85,6 +92,11 @@ public class WorkbenchCalibrationSeed implements ApplicationRunner {
         actor,
         "Golden Set · Predominio regular",
         List.of(PROFILE_EXCELLENT, PROFILE_REGULAR, PROFILE_REGULAR, PROFILE_REGULAR, "poor"));
+    if (!skillRepository.hasCourseSkillAssignments(COURSE)) {
+      var catalog = skillRepository.listCatalog();
+      var allKeys = catalog.stream().map(EvaluatorSkill::skillKey).toList();
+      skillRepository.updateCourseSkills(COURSE, allKeys);
+    }
   }
 
   private void seedSet(CallerIdentity actor, String name, List<String> profiles) {

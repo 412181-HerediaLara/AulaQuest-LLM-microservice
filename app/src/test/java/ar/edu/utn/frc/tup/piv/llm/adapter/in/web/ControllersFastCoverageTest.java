@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.*;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.*;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.*;
 import ar.edu.utn.frc.tup.piv.llm.application.service.*;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationResourceAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -30,10 +31,11 @@ class ControllersFastCoverageTest {
     @Bean
     ProviderCredentialController.ProviderStack providerStack(
         ProviderCredentialRepository repository,
-        EncryptedSecretService crypto,
+        ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService credentials,
         ProviderRegistry registry,
-        ProviderInvocationGateway gateway) {
-      return new ProviderCredentialController.ProviderStack(repository, crypto, registry, gateway);
+        ProviderInvocationGateway gateway,
+        ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService admin) {
+      return new ProviderCredentialController.ProviderStack(repository, credentials, registry, gateway, admin);
     }
   }
 
@@ -41,13 +43,21 @@ class ControllersFastCoverageTest {
 
   @MockBean private CourseGoldenSetService courseGoldenSetService;
   @MockBean private CalibrationRunService calibrationRunService;
+  @MockBean
+  private ar.edu.utn.frc.tup.piv.llm.application.service.CourseEvaluatorCalibrationService
+      courseEvaluatorCalibrationService;
   @MockBean private ProviderCredentialRepository providerCredentialRepository;
   @MockBean private EncryptedSecretService encryptedSecretService;
+  @MockBean
+  private ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService providerCredentialService;
+  @MockBean
+  private ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService providerCredentialAdmin;
   @MockBean private ProviderRegistry providerRegistry;
   @MockBean private ProviderInvocationGateway providerInvocationGateway;
   @MockBean private EvaluatorModelEvents evaluatorModelEvents;
   @MockBean private GoldenSetAuthorization goldenSetAuthorization;
   @MockBean private CourseAuthorization courseAuthorization;
+  @MockBean private CalibrationResourceAuthorization calibrationResourceAuthorization;
   @MockBean private GatewayExecutor gatewayExecutor;
 
   @Test

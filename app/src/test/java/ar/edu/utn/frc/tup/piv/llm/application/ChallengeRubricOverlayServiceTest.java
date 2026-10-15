@@ -9,9 +9,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.ChallengeOverlayRow;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ChallengeRubricOverlayPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ChallengeRubricOverlayService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ChallengeRubricOverlayService.ChallengeOverlayVersion;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ChallengeRubricOverlayService.CreateDraftRequest;
@@ -29,7 +30,7 @@ import org.junit.jupiter.api.Test;
 
 class ChallengeRubricOverlayServiceTest {
   private final CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
-  private final RubricVersionRepository rubrics = mock(RubricVersionRepository.class);
+  private final ChallengeRubricOverlayPort rubrics = mock(ChallengeRubricOverlayPort.class);
   private final EffectiveRubricResolver resolver = mock(EffectiveRubricResolver.class);
   private final ChallengeRubricOverlayService service =
       new ChallengeRubricOverlayService(rubrics, resolver);
@@ -163,8 +164,8 @@ class ChallengeRubricOverlayServiceTest {
   void listAllByCourseMapsChallengeOverlays() {
     UUID course = UUID.randomUUID(), challenge = UUID.randomUUID();
     var v = version("Overlay A", "PUBLISHED", UUID.randomUUID());
-    when(rubrics.listOverlaysByCourse(course))
-        .thenReturn(List.of(new RubricVersionRepository.ChallengeRow(challenge, v)));
+    when(rubrics.findOverlaysByCourse(course))
+        .thenReturn(List.of(new ChallengeOverlayRow(challenge, v)));
     when(rubrics.rubricKindOf(v.id())).thenReturn("MODULAR_CUSTOM");
     when(rubrics.baselineVersionIdOf(v.id())).thenReturn(UUID.randomUUID());
 

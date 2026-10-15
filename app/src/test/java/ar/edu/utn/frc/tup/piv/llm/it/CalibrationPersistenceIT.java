@@ -22,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
 
 class CalibrationPersistenceIT extends AbstractIntegrationIT {
   static final UUID PLATFORM_RUBRIC = UUID.fromString("10000000-0000-0000-0000-000000000002");
@@ -31,6 +32,7 @@ class CalibrationPersistenceIT extends AbstractIntegrationIT {
   @Autowired CalibrationRunRepository runs;
   @Autowired ChallengeCalibrationAssignmentRepository assignments;
   @Autowired JdbcCalibrationWorkflowStore store;
+  @Autowired CalibrationWorkflowService workflow;
   @Autowired CourseEvaluationStatusRepository status;
   @Autowired CourseGoldenSetRepository golden;
   @Autowired JdbcTemplate jdbc;
@@ -38,8 +40,12 @@ class CalibrationPersistenceIT extends AbstractIntegrationIT {
   /** El claim es global: drena corridas en cola de otros ITs para reclamar solo las propias. */
   @BeforeEach
   void drainCalibrationQueue() {
-    while (runs.claimNextQueued().isPresent()) {
-      // se descartan (quedan RUNNING): no interesan a este test
+    while (true) {
+      var claimed = runs.claimNextQueued();
+      if (claimed.isEmpty()) {
+        return;
+      }
+      runs.fail(claimed.orElseThrow().id(), "TEST_DRAINED", "Fila residual de otro IT");
     }
   }
 
@@ -230,6 +236,7 @@ class CalibrationPersistenceIT extends AbstractIntegrationIT {
   }
 
   @Test
+  @Transactional
   void platformRunsProfileAndDoubleEvidence() throws Exception {
     UUID course = UUID.randomUUID();
     UUID dep = deployment(false);
@@ -398,7 +405,7 @@ class CalibrationPersistenceIT extends AbstractIntegrationIT {
     assertThat(store.isPassed(UUID.randomUUID(), run.id())).isFalse();
     assertThat(runs.byId(run.id()).orElseThrow().finishedAt()).isNotNull();
 
-    store.activate(course, run.id(), actor());
+    workflow.activate(course, run.id(), actor());
     var active = status.activeCalibration(course).orElseThrow();
     assertThat(active.calibrationRunId()).isEqualTo(run.id());
     assertThat(
@@ -450,7 +457,7 @@ class CalibrationPersistenceIT extends AbstractIntegrationIT {
     assertThat(assignments.migrate(UUID.randomUUID(), next.id(), Set.of(challenge2))).isZero();
 
     // re-activar otra corrida actualiza (upsert)
-    store.activate(course, next.id(), actor());
+    workflow.activate(course, next.id(), actor());
     assertThat(status.activeCalibration(course).orElseThrow().calibrationRunId())
         .isEqualTo(next.id());
 

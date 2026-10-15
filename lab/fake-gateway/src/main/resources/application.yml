@@ -1,0 +1,41 @@
+# Simulador de gateway para el laboratorio. Escucha solo en loopback: no debe exponerse a internet.
+server:
+  address: ${FAKE_GATEWAY_BIND:127.0.0.1}
+  port: ${FAKE_GATEWAY_PORT:8080}
+
+spring:
+  application:
+    name: fake-gateway
+  mvc:
+    problemdetails:
+      enabled: true
+
+fake-gateway:
+  # Secreto HS256 de LABORATORIO. Valida fu_at y los bearer M2M. Nunca usar un valor real.
+  jwt-secret: ${FAKE_GATEWAY_JWT_SECRET:lab-only-not-a-real-secret-0123456789}
+  cookie-max-age-seconds: 3600
+  upstream-timeout: 40s
+  routes:
+    # Emisión de token M2M: pública, sin identidad.
+    - name: platform-fixtures-token
+      pattern: /api/users/public/auth/token
+      upstream: ${PLATFORM_FIXTURES_URL:http://127.0.0.1:8091}
+      access: PUBLIC
+    - name: platform-fixtures-course
+      pattern: /api/course/**
+      upstream: ${PLATFORM_FIXTURES_URL:http://127.0.0.1:8091}
+      access: PRIVATE
+      audience: course-service
+      scope: course.enrollment.read
+    # Desafíos (contrato propuesto por LLM, pendiente de confirmar): lista de desafíos de una cohorte.
+    - name: platform-fixtures-challenge
+      pattern: /api/challenge/**
+      upstream: ${PLATFORM_FIXTURES_URL:http://127.0.0.1:8091}
+      access: PRIVATE
+      audience: challenge-service
+      scope: challenge.catalog.read
+    - name: llm-service
+      pattern: /api/llm/**
+      upstream: ${LLM_SERVICE_URL:http://127.0.0.1:8086}
+      access: PRIVATE
+      audience: llm-service

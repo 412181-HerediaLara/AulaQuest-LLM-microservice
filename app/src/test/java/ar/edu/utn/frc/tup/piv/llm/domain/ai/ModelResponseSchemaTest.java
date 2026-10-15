@@ -200,4 +200,13 @@ class ModelResponseSchemaTest {
         .isInstanceOf(InvalidModelResponseException.class)
         .hasMessageContaining("dimensiones");
   }
+
+  @Test
+  @DisplayName("una corrida con perfil rechaza puntajes legacy aunque falte profileHash")
+  void structuredProfileAlwaysRequiresItsEnvelope() {
+    var schema = ModelResponseSchema.structuredScores(List.of("dim1", "dim2"), "profile-123", false);
+
+    assertThatThrownBy(() -> schema.validate(ModelFunction.EVALUATOR, "{\"dim1\":90,\"dim2\":80}"))
+        .isInstanceOf(InvalidModelResponseException.class);
+  }
 }

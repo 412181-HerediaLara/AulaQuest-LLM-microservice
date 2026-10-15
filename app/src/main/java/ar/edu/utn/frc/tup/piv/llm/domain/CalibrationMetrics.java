@@ -11,10 +11,10 @@ public final class CalibrationMetrics {
   /** Divisor para convertir un peso porcentual (0-100) en factor (0-1). */
   private static final BigDecimal ONE_HUNDRED = BigDecimal.valueOf(100);
   /** MAE máximo aceptado para que una calibración se considere aprobada. */
-  private static final BigDecimal MAX_MAE = BigDecimal.valueOf(5);
+  public static final BigDecimal MAX_MAE = BigDecimal.valueOf(5);
   /** Error individual máximo, en cualquier dimensión y caso, para que la
    * calibración apruebe. */
-  private static final int MAX_INDIVIDUAL_ERROR = 10;
+  public static final int MAX_INDIVIDUAL_ERROR = 10;
   /** Escala decimal con la que se redondea el MAE final. */
   private static final int MAE_SCALE = 4;
   /** Score/peso máximo válido para una dimensión. */
@@ -124,7 +124,7 @@ public final class CalibrationMetrics {
   public static Result assessDynamic(
       List<Map<String, Integer>> humanScoresList,
       List<Map<String, Integer>> modelScoresList,
-      Map<String, Integer> weights) {
+      Map<String, BigDecimal> weights) {
     if (modelScoresList == null || modelScoresList.isEmpty()) {
       throw new IllegalArgumentException("A calibration needs at least one case");
     }
@@ -145,7 +145,7 @@ public final class CalibrationMetrics {
           int m = model.getOrDefault(dim, 0);
           int error = Math.abs(m - h);
           maxIndividualError = Math.max(maxIndividualError, error);
-          BigDecimal factor = BigDecimal.valueOf(entry.getValue()).divide(ONE_HUNDRED);
+          BigDecimal factor = entry.getValue().movePointLeft(2);
           humanFinal = humanFinal.add(BigDecimal.valueOf(h).multiply(factor));
           modelFinal = modelFinal.add(BigDecimal.valueOf(m).multiply(factor));
         }

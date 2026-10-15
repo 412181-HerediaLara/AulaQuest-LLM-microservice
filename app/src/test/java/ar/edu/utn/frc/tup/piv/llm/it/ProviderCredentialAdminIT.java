@@ -1,0 +1,148 @@
+package ar.edu.utn.frc.tup.piv.llm.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Transactional;
+
+/** ADR-027 de punta a punta contra Postgres real, como llega por el Gateway: la
+ * maqueta de Proveedores LLM (alta, probar, modelos, usado por, editar, rotar,
+ * quitar y estado). Transaccional para no cambiar asignaciones de otros ITs. */
+@Transactional
+class ProviderCredentialAdminIT extends AbstractIntegrationIT {
+  private static final String BASE = "/api/llm/admin";
+  private static final UUID ADMIN = UUID.randomUUID();
+
+  private static MockHttpServletRequestBuilder as(String role, MockHttpServletRequestBuilder request) {
+    return request
+        .header("X-Principal-Type", "user")
+        .header("X-User-Id", ADMIN.toString())
+        .header("X-User-Roles", role)
+        .contentType(MediaType.APPLICATION_JSON);
+  }
+
+  private static MockHttpServletRequestBuilder admin(MockHttpServletRequestBuilder request) {
+    return as("ADMIN", request);
+  }
+
+  private JsonNode body(MockHttpServletRequestBuilder request, int status) throws Exception {
+    var result = mvc.perform(request).andExpect(status().is(status)).andReturn();
+    String content = result.getResponse().getContentAsString();
+    return content.isEmpty() ? json.nullNode() : json.readTree(content);
+  }
+
+  private String create(String providerKey, String name, String configuration) throws Exception {
+    return body(admin(post(BASE + "/provider-credentials").content(
+        "{\"provider_key\":\"" + providerKey + "\",\"display_name\":\"" + name + "\",\"configuration\":"
+            + configuration + ",\"secrets\":{\"apiKey\":\"gsk_abcdefghij1234a91F\"}}")), 200).get("id").asText();
+  }
+
+  private static String unique(String name) {
+    return name + " " + UUID.randomUUID();
+  }
+
+  @Test
+  void theProvidersScreenEndToEnd() throws Exception {
+    String fakeName = unique("Fake");
+    String fake = create("fake", fakeName, "{}");
+
+    var probe = body(admin(post(BASE + "/provider-credentials/connection-test")
+        .content("{\"provider_key\":\"fake\",\"configuration\":{},\"secrets\":{}}")), 200);
+    assertThat(probe.get("latency_ms").asLong()).isNotNegative();
+    assertThat(probe.get("models")).isNotEmpty();
+    assertThat(body(admin(post(BASE + "/provider-credentials/" + fake + "/connection-test")), 200).get("models"))
+        .isNotEmpty();
+
+    String tutor = body(admin(post(BASE + "/provider-credentials/" + fake + "/models")
+        .content("{\"model_id\":\"fake-tutor-valid\"}")), 200).get("id").asText();
+    assertThat(body(admin(post(BASE + "/provider-credentials/" + fake + "/models")
+        .content("{\"model_id\":\"fake-tutor-valid\"}")), 200).get("id").asText()).isEqualTo(tutor);
+    String embed = body(admin(post(BASE + "/provider-credentials/" + fake + "/models")
+        .content("{\"model_id\":\"fake-embed\"}")), 200).get("kind").asText();
+    assertThat(embed).isEqualTo("embedding");
+    body(admin(post(BASE + "/provider-credentials/" + fake + "/models").content("{\"model_id\":\"fake-tres\"}")), 200);
+    var limit = body(admin(post(BASE + "/provider-credentials/" + fake + "/models")
+        .content("{\"model_id\":\"fake-cuatro\"}")), 409);
+    assertThat(limit.get("error").asText()).isEqualTo("model_limit");
+
+    mvc.perform(admin(put("/api/llm/model-assignments/moderator"))
+            .header("Idempotency-Key", UUID.randomUUID().toString())
+            .content("{\"model_deployment_id\":\"" + tutor + "\"}"))
+        .andExpect(status().isOk());
+
+    var cards = body(admin(get(BASE + "/provider-credentials")), 200).get("items");
+    JsonNode card = null;
+    for (JsonNode item : cards) {
+      if (item.get("id").asText().equals(fake)) {
+        card = item;
+      }
+    }
+    assertThat(card).isNotNull();
+    assertThat(card.get("models")).hasSize(3);
+    assertThat(card.get("usage").get(0).get("function").asText()).isEqualTo("MODERATOR");
+    assertThat(card.get("usage").get(0).get("role").asText()).isEqualTo("principal");
+
+    var inUse = body(admin(delete(BASE + "/provider-credentials/" + fake)), 409);
+    assertThat(inUse.get("error").asText()).isEqualTo("credential_in_use");
+    assertThat(inUse.get("usages").get(0).asText()).startsWith("MODERATOR · principal");
+    assertThat(body(admin(delete(BASE + "/model-deployments/" + tutor)), 409).get("error").asText())
+        .isEqualTo("credential_in_use");
+
+    var rotated = body(admin(put(BASE + "/provider-credentials/" + fake + "/secret").content("{\"secrets\":{}}")), 200);
+    assertThat(rotated.get("rotated_at").isNull()).isFalse();
+    assertThat(rotated.get("id").asText()).isEqualTo(fake);
+  }
+
+  @Test
+  void namesAndUrlsCannotRepeatAndEditingKeepsTheKey() throws Exception {
+    String url = "https://" + UUID.randomUUID() + ".example.com/v1";
+    String groqName = unique("Groq");
+    String groq = create("openai-compatible", groqName, "{\"baseUrl\":\"" + url + "\"}");
+
+    var sameUrl = body(admin(post(BASE + "/provider-credentials").content(
+        "{\"provider_key\":\"openai-compatible\",\"display_name\":\"" + unique("Otro") + "\",\"configuration\":"
+            + "{\"baseUrl\":\"" + url + "/\"},\"secrets\":{\"apiKey\":\"gsk_abcdefghij1234zzzz\"}}")), 409);
+    assertThat(sameUrl.get("field").asText()).isEqualTo("baseUrl");
+
+    var sameName = body(admin(post(BASE + "/provider-credentials").content(
+        "{\"provider_key\":\"anthropic\",\"display_name\":\"" + groqName.toUpperCase(java.util.Locale.ROOT)
+            + "\",\"configuration\":{},\"secrets\":{\"apiKey\":\"sk-ant-api03-xyz7Qx2\"}}")), 409);
+    assertThat(sameName.get("field").asText()).isEqualTo("display_name");
+
+    String renamed = unique("Groq tutor");
+    var edited = body(admin(patch(BASE + "/provider-credentials/" + groq)
+        .content("{\"display_name\":\"" + renamed + "\"}")), 200);
+    assertThat(edited.get("display_name").asText()).isEqualTo(renamed);
+    assertThat(edited.get("mask").asText()).isEqualTo("gsk_••••a91F");
+    assertThat(edited.get("configuration").get("baseUrl").asText()).isEqualTo(url);
+  }
+
+  @Test
+  void aFreeProviderIsRemovedAndOnlyAnAdminManagesProviders() throws Exception {
+    String fake = create("fake", unique("Fake libre"), "{}");
+    String model = body(admin(post(BASE + "/provider-credentials/" + fake + "/models")
+        .content("{\"model_id\":\"fake-libre\"}")), 200).get("id").asText();
+
+    mvc.perform(admin(delete(BASE + "/model-deployments/" + model))).andExpect(status().isNoContent());
+    mvc.perform(admin(delete(BASE + "/provider-credentials/" + fake))).andExpect(status().isOk());
+    body(admin(post(BASE + "/provider-credentials/" + fake + "/connection-test")), 404);
+
+    mvc.perform(as("PROFESSOR", patch(BASE + "/provider-credentials/" + fake).content("{}")))
+        .andExpect(status().isForbidden());
+    mvc.perform(admin(get(BASE + "/secret-store/status")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.store").value("LOCAL"))
+        .andExpect(jsonPath("$.reachable").value(true));
+  }
+}

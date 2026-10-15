@@ -1,0 +1,151 @@
+<section class="wb-metrics-table" aria-label="Métricas de precisión de la calibración">
+  @if (!hasMetrics()) {
+    <generic-empty-state title="Sin métricas disponibles" description="La calibración todavía no publicó métricas de precisión." />
+  } @else {
+    <div class="wb-metrics-table__summary">
+      <generic-card
+        class="wb-metrics-table__card"
+        [class.wb-metrics-table__card--pass]="maePass()"
+        [class.wb-metrics-table__card--fail]="!maePass()"
+      >
+        <h3 class="wb-metrics-table__card-title">MAE ponderado final</h3>
+        <p class="wb-metrics-table__value">{{ maeText() }}</p>
+        <p class="wb-metrics-table__threshold">
+          Umbral ≤ {{ maeThreshold }} — {{ maePass() ? 'Cumple' : 'Excede' }}
+        </p>
+      </generic-card>
+
+      <generic-card
+        class="wb-metrics-table__card"
+        [class.wb-metrics-table__card--pass]="maxErrorPass()"
+        [class.wb-metrics-table__card--fail]="!maxErrorPass()"
+      >
+        <h3 class="wb-metrics-table__card-title">Error individual máximo</h3>
+        <p class="wb-metrics-table__value">{{ maxIndividualError() ?? '—' }}</p>
+        <p class="wb-metrics-table__threshold">
+          Umbral ≤ {{ maxErrorThreshold }} — {{ maxErrorPass() ? 'Cumple' : 'Excede' }}
+        </p>
+      </generic-card>
+
+      <generic-card
+        class="wb-metrics-table__card wb-metrics-table__card--qualify"
+        [class.wb-metrics-table__card--pass]="qualified()"
+        [class.wb-metrics-table__card--fail]="!qualified()"
+      >
+        <h3 class="wb-metrics-table__card-title">Califica para activación</h3>
+        <p class="wb-metrics-table__value">{{ qualified() ? 'Sí' : 'No' }}</p>
+        <p class="wb-metrics-table__threshold">
+          Resultado: {{ backendPassed() ? 'Aprobada' : 'No aprobada' }}
+        </p>
+      </generic-card>
+    </div>
+
+    @if (disagreements().length > 0) {
+      <generic-callout class="wb-metrics-table__disagreements" tone="warning" title="Dónde se desvió el modelo">
+        <h3 class="wb-metrics-table__guidance-title">Dónde se desvió el modelo</h3>
+        <ul class="wb-metrics-table__guidance-list">
+          @for (row of disagreements(); track row.caseId + '::' + row.subcriterionId) {
+            <li>
+              Caso {{ row.caseNumber }} · {{ row.dimensionLabel }}: el docente puso
+              <strong>{{ row.humanScore }}</strong> y el modelo <strong>{{ row.modelScore }}</strong>
+              (diferencia de {{ row.absoluteError }}, tolerado hasta {{ row.threshold }}).
+              @if (reviewEnabled() && row.reviewable) {
+                <button genericButton variant="secondary" size="sm" type="button" class="wb-metrics-table__review" (click)="requestReview(row)">
+                  Revisar puntaje del docente
+                </button>
+              }
+            </li>
+          }
+        </ul>
+        <p class="wb-metrics-table__disagreements-hint">
+          Si el puntaje del docente no refleja bien la conversación, corregí el Golden Set. Si el modelo se
+          equivocó de forma repetida, probá con otro modelo o precisá las anclas de la rúbrica.
+        </p>
+      </generic-callout>
+    }
+
+    @if (!qualified()) {
+      <generic-callout class="wb-metrics-table__guidance" tone="warning" title="Qué podés hacer">
+        <h3 class="wb-metrics-table__guidance-title">Qué podés hacer</h3>
+        <ul class="wb-metrics-table__guidance-list">
+          <li>Probá con otro modelo, preferentemente uno que admita parámetros deterministas.</li>
+          <li>Revisá la rúbrica: cada nivel debe estar definido sin ambigüedad.</li>
+          <li>
+            Revisá el Golden Set: los puntajes docentes deben ser coherentes entre casos similares.
+          </li>
+        </ul>
+      </generic-callout>
+    }
+
+    <generic-disclosure class="wb-metrics-table__details" title="Ver desglose completo" [count]="rows().length">
+
+    <figure class="wb-metrics-table__chart">
+      <figcaption>Error máximo por dimensión</figcaption>
+      <svg
+        [attr.viewBox]="'0 0 ' + chart().width + ' ' + chart().height"
+        role="img"
+        aria-label="Error máximo por dimensión con línea de umbral 10"
+      >
+        @for (bar of chart().bars; track bar.key) {
+          <text class="wb-metrics-table__chart-label" x="4" [attr.y]="bar.y + 12">
+            {{ bar.label }}
+          </text>
+          <rect
+            class="wb-metrics-table__chart-track"
+            [attr.x]="bar.x"
+            [attr.y]="bar.y"
+            [attr.width]="chart().plotWidth"
+            [attr.height]="bar.height"
+          />
+          <rect
+            [attr.x]="bar.x"
+            [attr.y]="bar.y"
+            [attr.width]="bar.width"
+            [attr.height]="bar.height"
+            [attr.fill]="bar.color"
+          />
+        }
+        @if (chart().bars.length > 0) {
+          <line
+            class="wb-metrics-table__chart-threshold"
+            [attr.x1]="chart().thresholdX"
+            y1="0"
+            [attr.x2]="chart().thresholdX"
+            [attr.y2]="chart().height"
+          />
+        }
+      </svg>
+    </figure>
+
+    <div class="tpi-table-wrap">
+    <table class="wb-metrics-table__table">
+      <caption class="wb-metrics-table__caption">
+        Desglose por caso y dimensión
+      </caption>
+      <thead>
+        <tr>
+          <th scope="col">Caso</th>
+          <th scope="col">Dimensión</th>
+          <th scope="col">Humano</th>
+          <th scope="col">Modelo</th>
+          <th scope="col">Error</th>
+          <th scope="col">Umbral</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (row of rows(); track row.caseId + '::' + row.subcriterionId) {
+          <tr [class.wb-metrics-table__row--over]="row.overThreshold">
+            <td [attr.title]="row.caseId">Caso {{ row.caseNumber }}</td>
+            <td>{{ row.dimensionLabel }}</td>
+            <td>{{ row.humanScore }}</td>
+            <td>{{ row.modelScore }}</td>
+            <td data-testid="wb-metrics-error">{{ row.absoluteError }}</td>
+            <td>{{ row.threshold }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+    </div>
+    </generic-disclosure>
+  }
+</section>

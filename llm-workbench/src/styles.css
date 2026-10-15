@@ -1,0 +1,35 @@
+@import '@2026-p4-fe/ui/theme/tokens.css';
+@import '@2026-p4-fe/ui/theme.css';
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--tpi-font-family, var(--font-body, system-ui, sans-serif));
+  background-color: var(--tpi-bg);
+  color: var(--tpi-text);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  color: var(--tpi-text);
+}
+
+a {
+  color: inherit;
+}

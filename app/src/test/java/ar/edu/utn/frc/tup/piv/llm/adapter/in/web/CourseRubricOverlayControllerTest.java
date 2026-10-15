@@ -28,7 +28,7 @@ class CourseRubricOverlayControllerTest {
   void listAuthorizesAndDelegates() {
     UUID course = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
-    when(identityAuthorization.require()).thenReturn(actor);
+    when(identityAuthorization.requireHumanTeacher()).thenReturn(actor);
     var item =
         new ChallengeRubricOverlayService.CourseOverlayItem(
             UUID.randomUUID(),
@@ -46,6 +46,6 @@ class CourseRubricOverlayControllerTest {
 
     assertThat(page.items()).hasSize(1);
     assertThat(page.items().get(0).name()).isEqualTo("Overlay A");
-    verify(courseAuthorization).requireTeacher(course, actor);
+    verify(courseAuthorization).requireCourseTeacher(course, actor);
   }
 }

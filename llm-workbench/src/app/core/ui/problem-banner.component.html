@@ -1,0 +1,46 @@
+@if (problem(); as p) {
+  <section class="wb-problem-banner" role="alert" aria-live="assertive">
+    <generic-callout [tone]="p.status >= 500 ? 'danger' : 'warning'" [live]="false">
+    <div class="wb-problem-banner__body">
+      <header class="wb-problem-banner__header">
+        <span class="wb-problem-banner__status">HTTP {{ p.status }}</span>
+        @if (p.status !== 401 && p.code; as code) {
+          <span class="wb-problem-banner__code">{{ code }}</span>
+        }
+        @if (p.status !== 401 && p.title; as title) {
+          <span class="wb-problem-banner__title">{{ title }}</span>
+        }
+      </header>
+
+      <p class="wb-problem-banner__message">{{ message() }}</p>
+      @if (p.detail; as detail) {
+        @if (p.status !== 401 && detail !== message()) {
+          <p class="wb-problem-banner__detail">{{ detail }}</p>
+        }
+      }
+
+      @if (p.status === 401) {
+        <a class="wb-problem-banner__recovery" href="#wb-lab-session-selector" (click)="focusLabSessionSelector($event)">
+          Elegir perfil de laboratorio
+        </a>
+      }
+
+      @if (missingReferences().length > 0) {
+        <ul class="wb-problem-banner__refs">
+          @for (reference of missingReferences(); track reference) {
+            <li>{{ reference }}</li>
+          }
+        </ul>
+      }
+
+      @if (p.requestId; as requestId) {
+        <p class="wb-problem-banner__request">
+          requestId: <code>{{ requestId }}</code>
+        </p>
+      }
+    </div>
+
+    <generic-button action variant="secondary" [ariaLabel]="'Cerrar alerta'" (click)="dismiss.emit()">Cerrar</generic-button>
+    </generic-callout>
+  </section>
+}

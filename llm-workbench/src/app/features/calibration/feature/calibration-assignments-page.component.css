@@ -1,0 +1,25 @@
+.wb-assignments-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  padding: 1.5rem 0;
+}
+.wb-assignments-page__header {
+  margin-bottom: 0.5rem;
+}
+.wb-assignments-page__title {
+  margin: 0 0 0.5rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--tpi-text);
+}
+.wb-assignments-page__subtitle {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--tpi-text-secondary);
+}
+.wb-assignments-page__grid {
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+}

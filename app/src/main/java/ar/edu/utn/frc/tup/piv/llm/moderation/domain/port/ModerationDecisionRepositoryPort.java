@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.domain.port;
 
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import java.util.Optional;
+import java.util.UUID;
 
 /** Decisiones de moderación, append-only (H02-02): nada se edita. Un reintento
  * no crea fila ({@link #insertIfAbsent}); la decisión final de un PENDING es
@@ -56,4 +57,10 @@ public interface ModerationDecisionRepositoryPort {
   /** @param idempotencyKey clave de idempotencia
    * @return la decisión vigente, si existe */
   Optional<ModerationDecision> findLatestByKey(String idempotencyKey);
+
+  /** Busca una decisión por su {@code decision_id} público (el que viaja en la
+   * respuesta y en los eventos), por ejemplo el de una reversión de chat.
+   * @param decisionId id público de la decisión
+   * @return la decisión, si existe */
+  Optional<ModerationDecision> findByDecisionId(UUID decisionId);
 }

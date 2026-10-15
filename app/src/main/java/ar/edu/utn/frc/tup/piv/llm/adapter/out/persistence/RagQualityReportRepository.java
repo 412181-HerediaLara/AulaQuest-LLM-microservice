@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagQualityReportPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport;
 import java.time.OffsetDateTime;
 import java.util.Optional;
@@ -10,7 +11,7 @@ import org.springframework.stereotype.Repository;
 /** Persistencia JDBC del reporte de calidad de la ingesta (`rag_quality_reports`,
  * HU #3989, tarea 3995). */
 @Repository
-public class RagQualityReportRepository {
+public class RagQualityReportRepository implements RagQualityReportPort {
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -21,6 +22,7 @@ public class RagQualityReportRepository {
   }
 
   /** @param report reporte a persistir */
+  @Override
   public void save(QualityReport report) {
     jdbc.update(
         "insert into llm.rag_quality_reports (document_id, course_cohort_id, content_id, version,"
@@ -40,6 +42,7 @@ public class RagQualityReportRepository {
 
   /** @param documentId documento a consultar
    * @return el último reporte del documento, si existe */
+  @Override
   public Optional<QualityReport> findLatestByDocument(UUID documentId) {
     return jdbc
         .query(

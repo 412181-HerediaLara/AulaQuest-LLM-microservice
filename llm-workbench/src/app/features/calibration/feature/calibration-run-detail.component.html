@@ -1,0 +1,75 @@
+<section class="wb-run-detail">
+  <wb-run-monitor [courseId]="courseId()" [runId]="runId()" (activate)="openActivation()" />
+
+  <generic-button
+      variant="secondary"
+    type="button"
+    data-testid="wb-load-metrics"
+    [disabled]="!canLoadMetrics()"
+    (click)="loadMetrics()"
+  >
+    {{ metrics() ? 'Actualizar métricas' : 'Ver métricas de precisión' }}
+  </generic-button>
+
+  <wb-metrics-table
+    [metrics]="metrics()"
+    [reviewEnabled]="reviewAvailable()"
+    (reviewRequested)="openReview($event)"
+  />
+
+  @if (pending().length > 0) {
+    <section class="wb-run-detail__corrections" aria-label="Correcciones pendientes del Golden Set">
+      <h3 class="wb-run-detail__corrections-title">Correcciones al Golden Set ({{ pending().length }})</h3>
+      <ul class="wb-run-detail__corrections-list">
+        @for (item of pending(); track item.caseId + '::' + item.dimension) {
+          <li>
+            <strong>Caso {{ item.caseNumber }} · {{ item.dimensionLabel }}:</strong>
+            {{ item.from }} → {{ item.to }}. {{ item.reason }}
+            <generic-button type="button" variant="secondary" (click)="removeCorrection(item)">Quitar</generic-button>
+          </li>
+        }
+      </ul>
+      <p class="wb-run-detail__corrections-note">
+        Al publicar se crea una versión nueva del Golden Set con estos cambios y sus motivos. La versión
+        actual y las corridas anteriores no se modifican.
+      </p>
+      @if (correctionError(); as message) {
+        <p class="wb-run-detail__corrections-error" role="alert">{{ message }}</p>
+      }
+      <generic-button
+        type="button"
+        variant="primary"
+        [disabled]="publishing()"
+        (click)="publishAndRecalibrate()"
+      >
+        {{ publishing() ? 'Publicando…' : 'Publicar nueva versión y recalibrar' }}
+      </generic-button>
+    </section>
+  }
+
+  @if (reviewing(); as row) {
+    <wb-score-review-dialog
+      [row]="row"
+      [transcript]="reviewTranscript()"
+      [anchors]="reviewAnchors()"
+      (confirmed)="addCorrection($event)"
+      (cancelled)="closeReview()"
+    />
+  }
+
+  @if (activationVisible()) {
+    <wb-activation-dialog
+      [courseId]="courseId()"
+      [runId]="runId()"
+      [visible]="true"
+      (closed)="closeActivation()"
+      (activated)="onActivated($event)"
+    />
+  }
+
+  @if (activatedRunId(); as activatedId) {
+    <p class="wb-run-detail__success" data-testid="wb-activation-success" role="status">
+      Calibración activada: {{ activatedId }}
+    </p>
+  }
+</section>

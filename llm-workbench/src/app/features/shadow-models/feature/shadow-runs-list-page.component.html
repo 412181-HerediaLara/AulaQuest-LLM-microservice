@@ -1,0 +1,129 @@
+<section class="shadow-runs-page">
+  <nav class="detail-nav">
+    <generic-button type="button" (click)="goBack()">← Volver a Administración de Modelos</generic-button>
+  </nav>
+
+  <header class="page-header">
+    <div class="header-text">
+      <h2>Ejecuciones en Modo Shadow</h2>
+      <p class="subtitle">Replay informativo de una rúbrica candidata contra la baseline activa del curso. No emite scores ni activa nada.</p>
+    </div>
+
+    <generic-button type="button" (click)="showStartModal.set(true)">
+      + Iniciar Corrida Shadow
+    </generic-button>
+  </header>
+
+  @if (showStartModal()) {
+    <div cdkTrapFocus [cdkTrapFocusAutoCapture]="true">
+      <generic-drawer
+        [open]="true"
+        (openChange)="showStartModal.set($event)"
+        side="right"
+        size="lg"
+        title="Configurar Nueva Corrida Shadow"
+      >
+    <div class="form-grid">
+      <div class="form-group">
+        <generic-input
+          label="Rúbrica Candidata (rubricVersionId):"
+          placeholder="00000000-0000-4000-8000-000000000000"
+          [value]="candidateRubricVersionId()"
+          (valueChange)="candidateRubricVersionId.set($event)"
+        />
+      </div>
+
+      <div class="form-group">
+        <generic-select
+          label="Fuente:"
+          [options]="sourceOptions"
+          [value]="source()"
+          (valueChange)="onSourceChange($event)"
+        />
+      </div>
+
+      @if (source() === 'GOLDEN_SET') {
+        <div class="form-group">
+          <generic-input
+            label="Golden Set (goldenSetVersionId):"
+            placeholder="00000000-0000-4000-8000-000000000000"
+            [value]="goldenSetVersionId()"
+            (valueChange)="goldenSetVersionId.set($event)"
+          />
+        </div>
+      }
+
+      <div class="form-group">
+        <!-- TODO(ui-kit): generic-input no expone min/max; no se acotan las muestras a 1..100. -->
+        <generic-input
+          label="Muestras:"
+          type="number"
+          [value]="sampleSize().toString()"
+          (valueChange)="sampleSize.set(+$event)"
+        />
+      </div>
+
+      <div class="form-group">
+        <!-- TODO(ui-kit): generic-input no expone min/step; no se acota el umbral ni su paso de 0.01. -->
+        <generic-input
+          label="Umbral de divergencia (puntos):"
+          type="number"
+          [value]="divergenceThreshold().toString()"
+          (valueChange)="divergenceThreshold.set(+$event)"
+        />
+      </div>
+    </div>
+
+    <div class="drawer-actions">
+      <generic-button
+        type="button"
+        [disabled]="!candidateRubricVersionId().trim()"
+        (click)="onStartShadowRun()"
+      >
+        Lanzar Ejecución
+      </generic-button>
+      <generic-button type="button" (click)="showStartModal.set(false)">
+        Cancelar
+      </generic-button>
+    </div>
+      </generic-drawer>
+    </div>
+  }
+
+  @if (loading() && shadowRuns().length === 0) {
+    <p class="loading-hint">Cargando historial de shadow runs...</p>
+  } @else if (shadowRuns().length === 0) {
+    <p class="empty-hint">No hay ejecuciones shadow registradas para este curso.</p>
+  } @else {
+    <generic-table
+      [columns]="runColumns"
+      [rows]="runRows()"
+      [searchable]="false"
+      [pageSize]="runRows().length || 1"
+      emptyMessage="No hay ejecuciones shadow registradas para este curso."
+    >
+      <ng-template genericTableCell="id" let-row>
+        <span class="cell-id">{{ row['id'] | slice: 0: 8 }}...</span>
+      </ng-template>
+      <ng-template genericTableCell="state" let-row>
+        <generic-badge [tone]="runStateTone(row['state'])">{{ row['state'] }}</generic-badge>
+      </ng-template>
+      <ng-template genericTableCell="candidate" let-row>
+        <span class="cell-id">{{ row['candidate'] | slice: 0: 8 }}...</span>
+      </ng-template>
+      <ng-template genericTableCell="baseline" let-row>
+        <span class="cell-id">{{ row['baseline'] | slice: 0: 8 }}...</span>
+      </ng-template>
+      <ng-template genericTableCell="recommendation" let-row>
+        @if (row['hasSummary']) {
+          <span>{{ row['recommendation'] }}</span>
+          <span class="muted"> · MAE {{ row['mae'] | number: '1.1-1' }}</span>
+        } @else if (row['failureCode']) {
+          <span>{{ row['failureCode'] }}</span>
+        } @else {
+          <span class="muted">-</span>
+        }
+      </ng-template>
+    </generic-table>
+  }
+</section>

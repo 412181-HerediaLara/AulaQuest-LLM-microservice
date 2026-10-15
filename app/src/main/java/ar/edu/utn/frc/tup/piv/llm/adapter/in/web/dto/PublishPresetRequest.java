@@ -15,6 +15,7 @@ public record PublishPresetRequest(
     @NotBlank @Size(max = PublishPresetRequest.MAX_AUTHOR_LENGTH)
     @JsonProperty("author_name") String authorName,
     @NotNull PresetVisibility visibility,
+    @JsonProperty("course_id") UUID courseId,
     @NotNull @JsonProperty("source_rubric_version_id") UUID sourceRubricVersionId,
     @JsonProperty("source_golden_set_version_id") UUID sourceGoldenSetVersionId) {
   /** Largo máximo del título, igual a la columna {@code title}. */

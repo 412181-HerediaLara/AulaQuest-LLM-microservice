@@ -9,15 +9,16 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorSkillDirectivePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluatorSkillDirectives;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.PromptSources;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeferredEvaluationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorIncidentPort;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationExplanation;
+import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationExplanation;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationReviewFlagPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AttemptEvaluationPublicationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
@@ -51,7 +52,7 @@ import org.mockito.ArgumentCaptor;
 class AttemptEvaluationWithoutEvidenceTest {
   /** Sin skills: el prompt queda igual que antes de la US #7638. */
   private static final EvaluatorSkillDirectives NO_SKILLS =
-      new EvaluatorSkillDirectives(mock(EvaluatorSkillRepository.class), false, 500, 2000);
+      new EvaluatorSkillDirectives(mock(EvaluatorSkillDirectivePort.class), false, 500, 2000);
   private static final String NOT_EVALUATED = "SCORE_NOT_EVALUATED";
 
   private final ObjectMapper mapper = new ObjectMapper();
@@ -59,9 +60,9 @@ class AttemptEvaluationWithoutEvidenceTest {
   private final RubricVersionRepository rubrics = mock(RubricVersionRepository.class);
   private final ModelInvocationService models = mock(ModelInvocationService.class);
   private final KafkaEventProducer events = mock(KafkaEventProducer.class);
-  private final PublishedEvaluationRepository published = mock(PublishedEvaluationRepository.class);
-  private final DeferredEvaluationRepository deferredQueue = mock(DeferredEvaluationRepository.class);
-  private final EvaluatorIncidentRepository incidents = mock(EvaluatorIncidentRepository.class);
+  private final AttemptEvaluationPublicationPort published = mock(AttemptEvaluationPublicationPort.class);
+  private final DeferredEvaluationPort deferredQueue = mock(DeferredEvaluationPort.class);
+  private final EvaluatorIncidentPort incidents = mock(EvaluatorIncidentPort.class);
   private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
   private final EvaluationOutcomeRecorder outcomes =
       new EvaluationOutcomeRecorder(
@@ -83,7 +84,9 @@ class AttemptEvaluationWithoutEvidenceTest {
 
   @BeforeEach
   void appendInsertsByDefault() {
-    when(published.append(any(), any())).thenReturn(Optional.of(UUID.randomUUID()));
+    when(published.publish(
+        any(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class),
+        any(EvaluationExplanation.class))).thenReturn(Optional.of(UUID.randomUUID()));
   }
 
   @Test
@@ -99,7 +102,9 @@ class AttemptEvaluationWithoutEvidenceTest {
     assertThat(event.courseCohortId()).isEqualTo(attempt.courseCohortId());
     assertThat(event.learnerId()).isEqualTo(attempt.learnerId());
     verify(models, never()).invoke(any(), anyString(), anyString(), any(), any());
-    verify(published, never()).append(any(), any());
+    verify(published, never()).publish(
+        any(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class),
+        any(EvaluationExplanation.class));
     verify(events, never()).enqueue(any(), anyString(), eq("SCORE_CALCULATED"), any());
     verify(events, never()).enqueue(any(), anyString(), eq("SCORE_DEFERRED"), any());
     verify(deferredQueue, never()).enqueue(any(), anyString(), any());
@@ -141,7 +146,7 @@ class AttemptEvaluationWithoutEvidenceTest {
     assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
     assertThat(userPrompt.getValue()).contains("primera consulta").doesNotContain("pregunta caída");
     var explanation = ArgumentCaptor.forClass(EvaluationExplanation.class);
-    verify(published).append(any(), explanation.capture());
+    verify(published).publish(any(), explanation.capture());
     assertThat(explanation.getValue().transcriptJson()).contains("pregunta caída");
     verify(events, never()).enqueue(any(), anyString(), eq(NOT_EVALUATED), any());
   }

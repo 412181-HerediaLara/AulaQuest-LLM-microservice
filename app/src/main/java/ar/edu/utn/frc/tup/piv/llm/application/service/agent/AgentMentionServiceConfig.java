@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditLoggingPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
@@ -35,7 +35,7 @@ public class AgentMentionServiceConfig {
   }
 
   /** @param quotaRegistry control de cuotas diarias por alumno y función
-   * @param auditRepository repositorio de auditoría, o {@code null}
+   * @param auditRepository bitácora de auditoría, o {@code null}
    * @param metrics métricas de resultado de las menciones (#4051)
    * @param mentionLog registro persistente de menciones (#4049)
    * @param inFlightWaitMs espera por el mismo mensaje en proceso (#6686)
@@ -43,7 +43,7 @@ public class AgentMentionServiceConfig {
   @Bean
   public AgentMentionService.UsageTracking agentMentionUsageTracking(
       QuotaRegistry quotaRegistry,
-      @Autowired(required = false) AuditRepository auditRepository,
+      @Autowired(required = false) AuditLoggingPort auditRepository,
       AgentMentionMetrics metrics,
       AgentMentionLogPort mentionLog,
       @Value("${llm.agent.mentions.in-flight-wait-ms:2500}") long inFlightWaitMs) {

@@ -8,7 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 
 /** Activación/retiro atómico de versiones de material (HU #4008, tareas #4604 y #4664). */
 class RagVersionActivationServiceTest {
-  private final RagDocumentRepository documents = mock(RagDocumentRepository.class);
+  private final RagVersionActivationPort documents = mock(RagVersionActivationPort.class);
   private final RagQueryGuardrail guardrail = mock(RagQueryGuardrail.class);
   private final RagVersionActivationService service =
       new RagVersionActivationService(documents, guardrail);

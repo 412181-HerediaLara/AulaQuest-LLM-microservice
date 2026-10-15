@@ -1,0 +1,126 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunFailurePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.GatewayBudgetPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EvaluatorUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import java.time.Instant;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+
+/** Reserva, consume y libera la cuota agregada del evaluador de una corrida de
+ * calibración. */
+final class CalibrationQuotaReservation {
+  /** Logger para fallas al liberar una reserva. */
+  private static final Logger LOG = LoggerFactory.getLogger(CalibrationQuotaReservation.class);
+  /** Timeout de cada invocación al proveedor, en segundos. */
+  private static final int EVALUATION_TIMEOUT_SECONDS = 90;
+  /** Margen adicional del lease para guardar margen de cierre y conciliación. */
+  private static final int RESERVATION_LEASE_BUFFER_SECONDS = 60;
+  /** Reserva preventiva conservadora por caso para prompt y respuesta. */
+  private static final long RESERVED_TOKENS_PER_CASE = 4_000;
+  /** Costo preventivo fijo por invocación; el gateway no expone costo real. */
+  private static final double RESERVED_COST_USD_PER_CASE = 0.01;
+
+  /** Puerto de cuota agregada. */
+  private final GatewayBudgetPort budget;
+  /** Corridas, para cerrar una corrida cuya reserva se rechaza. */
+  private final CalibrationRunFailurePort runs;
+
+  /** @param budgetParam puerto de cuota agregada
+   * @param runsParam repositorio de corridas de calibración */
+  CalibrationQuotaReservation(
+      GatewayBudgetPort budgetParam, CalibrationRunFailurePort runsParam) {
+    this.budget = budgetParam;
+    this.runs = runsParam;
+  }
+
+  /** @param cases cantidad de casos de la corrida
+   * @return costo preventivo total, en USD */
+  static double costOf(int cases) {
+    return RESERVED_COST_USD_PER_CASE * cases;
+  }
+
+  /** Intenta reservar cuota; si se rechaza, cierra la corrida con su motivo.
+   * @param runId corrida a ejecutar
+   * @param courseId curso/cohorte propietario de la reserva
+   * @param caseCount cantidad de casos que ejecutará la corrida
+   * @return si puede avanzar y la reserva obtenida, si la hubo */
+  Attempt reserve(UUID runId, UUID courseId, int caseCount) {
+    // V72/V76 budgets are keyed by course-cohort. PLATFORM has no cohort,
+    // so it remains outside this enforcement scope.
+    if (courseId == null) {
+      return new Attempt(true, null);
+    }
+    // Reserve a conservative 4k tokens and USD 0.01 per case; provider
+    // replies expose token counts but not a reliable price at this layer.
+    var request =
+        new GatewayBudgetPort.ReservationRequest(
+            ModelFunction.EVALUATOR,
+            null,
+            runId,
+            courseId,
+            caseCount,
+            RESERVED_TOKENS_PER_CASE * caseCount,
+            costOf(caseCount),
+            Instant.now()
+                .plusSeconds(
+                    (long) EVALUATION_TIMEOUT_SECONDS * caseCount
+                        + RESERVATION_LEASE_BUFFER_SECONDS),
+            MDC.get(TraceContext.REQUEST_ID_MDC_KEY),
+            MDC.get(TraceContext.TRACEPARENT_MDC_KEY));
+    try {
+      var reservation = budget.reserve(request);
+      if (reservation.status() == ar.edu.utn.frc.tup.piv.llm.domain.gateway.BudgetReservation.Status.CONSUMED) {
+        return new Attempt(false, reservation.reservationId());
+      }
+      return new Attempt(true, reservation.reservationId());
+    } catch (BudgetExceededException rejected) {
+      fail(
+          runId,
+          "QUOTA_EXCEEDED",
+          "La cuota agregada del evaluador no permite iniciar la calibración.");
+    } catch (EvaluatorUnavailableException unavailable) {
+      fail(
+          runId,
+          "EVALUATOR_UNAVAILABLE",
+          "El evaluador no está disponible para iniciar la calibración.");
+    }
+    return new Attempt(false, null);
+  }
+
+  /** Applies measured usage to a previously accepted reservation.
+   * @param reservationId reservation to consume
+   * @param usage measured usage for the completed run */
+  void consume(UUID reservationId, GatewayBudgetPort.Usage usage) {
+    budget.consume(reservationId, usage);
+  }
+
+  /** Libera la reserva sin propagar una falla de liberación.
+   * @param runId corrida a la que pertenece
+   * @param reservationId reserva a liberar */
+  void release(UUID runId, UUID reservationId) {
+    try {
+      budget.release(reservationId);
+    } catch (RuntimeException releaseFailure) {
+      LOG.warn(
+          "Could not release calibration budget reservation for run {}",
+          runId,
+          releaseFailure);
+    }
+  }
+
+  private void fail(UUID runId, String code, String detail) {
+    runs.fail(runId, code, detail);
+    runs.refreshStability(runId);
+  }
+
+  /** Resultado de intentar reservar cuota.
+   * @param proceed si la corrida puede avanzar
+   * @param reservationId reserva obtenida, o nulo si no hizo falta */
+  record Attempt(boolean proceed, UUID reservationId) { }
+}
