@@ -147,7 +147,13 @@ services:
       # Imágenes del material (PNG, JPG, WEBP) y páginas escaneadas: OCR con el Tesseract de la imagen.
       LLM_RAG_OCR_ENABLED: "${LLM_RAG_OCR_ENABLED:-true}"
       # Copia del material bajada al recibir el evento, antes de que venza la URL de Cursos (30 min).
-      LLM_RAG_STAGING_DIR: "/var/lib/llm/rag-staging"
+      # Si se cambia, el volumen llm-rag-staging tiene que montarse en la misma ruta.
+      LLM_RAG_STAGING_DIR: "${LLM_RAG_STAGING_DIR:-/var/lib/llm/rag-staging}"
+      # Tope total del staging; si se llena, no se guarda la copia y el worker descarga por la URL.
+      LLM_RAG_STAGING_MAX_TOTAL_MB: "${LLM_RAG_STAGING_MAX_TOTAL_MB:-500}"
+      # Heap de Java: la mitad del mem_limit (el resto queda para ONNX y Tesseract, que usan
+      # memoria nativa). Tras 1 min sin actividad Java libera lo que no usa y se lo devuelve al sistema.
+      JAVA_TOOL_OPTIONS: "${LLM_JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=50 -XX:G1PeriodicGCInterval=60000}"
       # Moderación de chat (EP-08): claves de los clasificadores. Sin ellas ninguno se registra y toda decisión
       # sale PENDING hasta vencer. omni toma la clave contextual; el safeguard de Groq reusa GROQ_API_KEY salvo
       # que se defina una propia.
@@ -172,10 +178,11 @@ services:
       - ${LLM_ONNX_MODEL_DIR:-./models/multilingual-e5-base}:/models/multilingual-e5-base:ro
       # Copias temporales del material hasta indexarlo; sobreviven a un reinicio del contenedor.
       - llm-rag-staging:/var/lib/llm/rag-staging
-    # Techo de memoria: el servicio usa ~0,7 GiB y ONNX suma ~0,6 GiB (pico medido 1,2 GiB).
+    # Techo de memoria: el servicio usa ~0,9 GiB y ONNX suma ~0,6 GiB (pico medido 1,2 GiB);
+    # 4 GiB deja margen para OCR de imágenes y Tika con Office grandes (server 2: 15 GiB).
     # Sin tope de CPU del contenedor: lo pesado (ONNX) ya está acotado con LLM_ONNX_LOCAL_THREADS.
-    mem_limit: "${LLM_MEM_LIMIT:-2g}"
-    memswap_limit: "${LLM_MEM_LIMIT:-2g}"
+    mem_limit: "${LLM_MEM_LIMIT:-4g}"
+    memswap_limit: "${LLM_MEM_LIMIT:-4g}"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:${MANAGEMENT_PORT:-8087}/actuator/health | grep -q UP"]
       interval: 10s

@@ -196,6 +196,11 @@ Por eso, apenas se confirma el encolado, el archivo se descarga y queda una copi
 recalcula su SHA-256. La borra al cerrar el trabajo; las copias huérfanas se borran a las 24 h. Si la
 descarga anticipada falla, el worker descarga como antes.
 
+La descarga corre en 2 hilos propios con una cola de 16, no en el consumidor de Kafka: una ráfaga de
+materiales no frena `courses.events`. Con la cola llena, o con el staging por encima de
+`LLM_RAG_STAGING_MAX_TOTAL_MB` (500), no se guarda la copia y descarga el worker. Si el worker cierra
+el trabajo mientras se descargaba, la copia se borra enseguida.
+
 **Errores de base.** Si la base rechaza un evento de `courses.events` (por ejemplo, un valor que no
 entra en una columna), va a `event_dead_letter` sin reintentos y con la URL redactada. Si la base
 está caída, se reintenta sin tope.
@@ -208,4 +213,5 @@ está caída, se reintenta sin tope.
 | `LLM_RAG_EMBEDDINGTIMEOUTMS` | 90 000 | Un lote de 16 tarda ~19-30 s con ONNX limitado: margen ×3 |
 | `LLM_RAG_REINDEX_BATCH_SIZE` | 16 | Con 32, el reindexado entraba justo en el timeout |
 | `LLM_TUTOR_RETRIEVAL_TIMEOUT_MS` | 3 000 | Si la búsqueda tarda más (ingesta pesada), el tutor responde sin material |
-| `mem_limit` | 2 GiB | Servicio ~0,7 GiB + ONNX ~0,6 GiB (pico medido 1,2 GiB) |
+| `mem_limit` | 4 GiB | Servicio ~0,9 GiB + ONNX ~0,6 GiB (pico medido 1,2 GiB); el resto queda de margen para OCR de imágenes y Office grandes |
+| `JAVA_TOOL_OPTIONS` | `-XX:MaxRAMPercentage=50 -XX:G1PeriodicGCInterval=60000` | Heap de ~2 GiB (el resto queda para ONNX y Tesseract, que usan memoria nativa); tras 1 min sin actividad Java devuelve la memoria que no usa |
