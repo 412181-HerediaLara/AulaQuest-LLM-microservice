@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationConfig;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.PromptSources;
@@ -19,6 +20,7 @@ public class AttemptEvaluationServiceConfig {
    * @param retryAfterMinutes minutos sugeridos de reintento
    * @param modularRubricsEnabled si se evalúa con rúbricas modulares
    * @param minLeakChars caracteres seguidos de la rúbrica que cuentan como fuga
+   * @param rubricFromCalibration si la rúbrica sale de la calibración vigente
    * @return la configuración de evaluación agrupada */
   @Bean
   public EvaluationConfig attemptEvaluationConfig(
@@ -27,22 +29,28 @@ public class AttemptEvaluationServiceConfig {
       @Value("${llm.evaluation.timeout-ms:8000}") long timeoutMs,
       @Value("${llm.evaluation.retry-after-minutes:30}") long retryAfterMinutes,
       @Value("${llm.evaluation.modular-rubrics.enabled:false}") boolean modularRubricsEnabled,
-      @Value("${llm.evaluation.output-guard.min-leak-chars:40}") int minLeakChars) {
+      @Value("${llm.evaluation.output-guard.min-leak-chars:40}") int minLeakChars,
+      @Value("${llm.evaluation.rubric-from-calibration.enabled:false}")
+          boolean rubricFromCalibration) {
     return new EvaluationConfig(
         rubricVersionIdParam,
         Duration.ofMillis(timeoutMs),
         Duration.ofMinutes(retryAfterMinutes),
         modularRubricsEnabled,
-        minLeakChars);
+        minLeakChars,
+        rubricFromCalibration);
   }
 
   /** @param rubrics repositorio de rúbricas
    * @param skills directivas de las skills activas del curso
+   * @param calibrated rúbrica de la calibración vigente
    * @return de dónde sale el prompt de sistema del evaluador */
   @Bean
   public PromptSources attemptEvaluationPromptSources(
-      EffectiveRubricConfigurationPort rubrics, EvaluatorSkillDirectives skills) {
-    return new PromptSources(rubrics, skills);
+      EffectiveRubricConfigurationPort rubrics,
+      EvaluatorSkillDirectives skills,
+      CalibratedRubricPort calibrated) {
+    return new PromptSources(rubrics, skills, calibrated);
   }
 
   /** @param batchSize intentos diferidos que toma cada pasada del worker
