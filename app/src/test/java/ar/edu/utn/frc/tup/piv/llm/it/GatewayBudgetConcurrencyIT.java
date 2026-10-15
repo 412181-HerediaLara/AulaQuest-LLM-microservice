@@ -15,6 +15,7 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -387,7 +388,7 @@ class GatewayBudgetConcurrencyIT extends AbstractIntegrationIT {
   void expiresHeldReservationsWithExpiredLease() {
     insertPolicy("EVALUATOR", 100, 100000L, 100.0);
     UUID cohortId = UUID.randomUUID();
-    Instant leaseUntil = Instant.now().minusSeconds(60);
+    Instant leaseUntil = Instant.now().minusSeconds(60).truncatedTo(ChronoUnit.MICROS);
 
     ReservationRequest request = new ReservationRequest(
         ModelFunction.EVALUATOR,

@@ -21,7 +21,14 @@ class JdbcVerificationRepositoryIT extends AbstractIntegrationIT {
 
   @Test
   void storesLatestFingerprintAndCountsSuccessfulObservationsIncludingUnknownValues() {
-    UUID deploymentId = fakeDeployment("evaluator");
+    // Despliegue propio y exclusivo del test: el deploy fake compartido de "evaluator" acumula
+    // observaciones que registran otros ITs al invocar al proveedor, y volvería no hermético el
+    // conteo. Al crear su propia fila, el test sólo cuenta las observaciones que él mismo inserta.
+    UUID deploymentId = UUID.randomUUID();
+    jdbc.update("insert into llm.model_deployments (id, credential_id, provider_key,"
+        + " adapter_version, model_id, model_version, capabilities, evaluator_state)"
+        + " values (?, ?, 'fake', '1', ?, 'v1', '{}'::jsonb, 'CANDIDATE')",
+        deploymentId, FAKE_CREDENTIAL, "repos-observation-" + deploymentId);
     try {
       deployments.recordObservation(deploymentId, "fp-first");
       deployments.recordObservation(deploymentId, "  fp-second  ");
@@ -39,6 +46,7 @@ class JdbcVerificationRepositoryIT extends AbstractIntegrationIT {
     } finally {
       jdbc.update("delete from llm.model_deployment_fingerprint_observations where deployment_id=?",
           deploymentId);
+      jdbc.update("delete from llm.model_deployments where id=?", deploymentId);
     }
   }
 

@@ -16,6 +16,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,6 +41,26 @@ class HistoricalCalibrationReactivationConcurrencyIT extends AbstractIntegration
   private final List<UUID> createdAdapters = new ArrayList<>();
   private final List<UUID> createdRubrics = new ArrayList<>();
   private final List<UUID> createdGoldens = new ArrayList<>();
+  private final List<UUID> preexistingActiveEvaluators = new ArrayList<>();
+
+  /**
+   * El índice único global {@code model_deployments_one_global_evaluator_active} admite un solo
+   * deployment con {@code evaluator_state='ACTIVE'} en toda la BD compartida. Otros ITs (p. ej.
+   * {@code PlatformCalibrationIT}, que activa el target global tras una corrida PASSED) pueden
+   * dejar uno activo. Para que este test sea hermético se recuerdan y desactivan las filas activas
+   * antes de correr, y se restauran después.
+   */
+  @BeforeEach
+  void deactivatePreexistingGlobalEvaluators() {
+    preexistingActiveEvaluators.clear();
+    preexistingActiveEvaluators.addAll(
+        jdbc.queryForList(
+            "select id from llm.model_deployments where evaluator_state = 'ACTIVE'", UUID.class));
+    if (!preexistingActiveEvaluators.isEmpty()) {
+      jdbc.update(
+          "update llm.model_deployments set evaluator_state = 'CANDIDATE' where evaluator_state = 'ACTIVE'");
+    }
+  }
 
   @AfterEach
   void cleanUp() {
@@ -55,9 +76,10 @@ class HistoricalCalibrationReactivationConcurrencyIT extends AbstractIntegration
     }
     // rubric_version_v2 y golden_set_versions son append-only por trigger prevent_published_version_mutation
 
-    // Restaurar el evaluator de test por defecto en active
-    UUID fakeEvaluator = fakeDeployment("evaluator");
-    jdbc.update("update llm.model_deployments set evaluator_state = 'ACTIVE' where id = ?", fakeEvaluator);
+    // Restaurar exactamente el estado activo que había antes del test (lo que otros ITs dejaron).
+    for (UUID active : preexistingActiveEvaluators) {
+      jdbc.update("update llm.model_deployments set evaluator_state = 'ACTIVE' where id = ?", active);
+    }
 
     createdCourses.clear();
     createdRuns.clear();
@@ -65,6 +87,7 @@ class HistoricalCalibrationReactivationConcurrencyIT extends AbstractIntegration
     createdAdapters.clear();
     createdRubrics.clear();
     createdGoldens.clear();
+    preexistingActiveEvaluators.clear();
   }
 
   @Test

@@ -26,4 +26,3 @@ Todo HTTP pasa por API Gateway. Errores: RFC 7807.
 - `docs/contracts/llm-service.openapi.yaml`
 - `docs/contracts/llm-service.asyncapi.yaml`
 - `docs/contracts/equipos/tema-02-cursos-y-matricula.md`
-
