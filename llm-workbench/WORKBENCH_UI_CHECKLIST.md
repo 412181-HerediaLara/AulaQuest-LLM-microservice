@@ -1,6 +1,6 @@
 # Checklist de correcciones — Workbench LLM
 
-Auditoría Impeccable: 11 de octubre de 2026.  
+Auditoría Impeccable: 11 de octubre de 2026.
 Estado inicial: 25/40. Las tareas se ordenan por impacto en el flujo de profesor.
 
 ## P1 — Bloqueos y comprensión del flujo
