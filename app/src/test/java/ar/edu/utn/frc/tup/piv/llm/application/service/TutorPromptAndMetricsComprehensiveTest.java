@@ -92,7 +92,7 @@ class TutorPromptAndMetricsComprehensiveTest {
     }
 
     @Test
-    @DisplayName("GIVEN plantilla v1 WHEN buildUserPrompt THEN incluye directiva de mimetismo de idioma")
+    @DisplayName("GIVEN plantilla v1 WHEN buildUserPrompt THEN incluye directiva de mimetismo y síntesis cross-lingual")
     void givenTemplateV1_whenBuildUserPrompt_thenIncludesLanguageMimetismDirective() {
       TutorPromptTemplate template =
           new TutorPromptTemplate("system-v1.txt", "user-v1.txt");
@@ -102,7 +102,8 @@ class TutorPromptAndMetricsComprehensiveTest {
       assertThat(rendered)
           .contains("en el mismo idioma en que el alumno formula su consulta:");
       assertThat(template.buildSystemPrompt())
-          .contains("MIMETISMO LINGÜÍSTICO");
+          .contains("MIMETISMO LINGÜÍSTICO")
+          .contains("SÍNTESIS CROSS-LINGUAL");
     }
 
     @Test
@@ -113,7 +114,9 @@ class TutorPromptAndMetricsComprehensiveTest {
 
       assertThat(template.buildSystemPrompt())
           .contains("MIMETISMO LINGÜÍSTICO")
-          .contains("Si el material está en un idioma distinto");
+          .contains("SÍNTESIS CROSS-LINGUAL")
+          .contains("Si el material está en un idioma distinto")
+          .contains("síntesis cross-lingual");
     }
 
     /**
