@@ -115,7 +115,7 @@ public class RagIngestionJobWorker {
   /** Descarga binarios y transcripciones de Cursos por el Gateway (VIDEO). */
   private final CourseContentPort courseContent;
 
-  /** Obtiene el material por referencia: copia del staging o URL prefirmada (FILE, T17). */
+  /** Material por referencia: copia del staging o URL prefirmada (T17). */
   private final MaterialFetcher materials;
 
   /** Extrae la transcripción de subtítulos de un video (VIDEO). */
@@ -163,11 +163,12 @@ public class RagIngestionJobWorker {
             dependencies.extractors().downloads().objectDownload(),
             dependencies.extractors().downloads().staging());
     this.videoTranscript = dependencies.extractors().videoTranscript();
-    this.documentExtraction = dependencies.extractors().documentExtraction();
+    this.documentExtraction = dependencies.extractors().documents().extraction();
     this.diagramEnricher =
-        new DiagramSignalEnricher(dependencies.extractors().diagramDetector());
+        new DiagramSignalEnricher(dependencies.extractors().documents().diagramDetector());
     this.imageText =
-        new ImageTextExtractor(dependencies.extractors().ocr(), options.imageOcrBudget());
+        new ImageTextExtractor(
+            dependencies.extractors().documents().ocr(), options.imageOcrBudget());
     this.uploadValidator = new DocumentUploadValidator(options.maxUploadBytes());
     this.failures = dependencies.failures();
     this.metrics = dependencies.metrics();
@@ -185,16 +186,21 @@ public class RagIngestionJobWorker {
    * @param urlExtraction extractor de enlaces (LINK)
    * @param downloads descargas de Cursos y del almacenamiento (FILE/VIDEO)
    * @param videoTranscript subtítulos del proveedor (VIDEO)
-   * @param documentExtraction extracción de documentos (FILE)
-   * @param diagramDetector detección de diagramas del PDF (FILE)
-   * @param ocr OCR de imágenes publicadas como material (FILE) */
+   * @param documents extractores de archivos (FILE) */
   public record Extractors(
       UrlExtractionPort urlExtraction,
       Downloads downloads,
       VideoTranscriptPort videoTranscript,
-      DocumentExtractionPort documentExtraction,
-      DiagramDetectionPort diagramDetector,
-      OcrPort ocr) {
+      Documents documents) {
+
+    /** Extractores de archivos.
+     * @param extraction texto y páginas de documentos y texto plano
+     * @param diagramDetector detección de diagramas del PDF
+     * @param ocr OCR de imágenes publicadas como material */
+    public record Documents(
+        DocumentExtractionPort extraction,
+        DiagramDetectionPort diagramDetector,
+        OcrPort ocr) { }
 
     /** Descargas de material.
      * @param courseContent descarga de transcripciones de Cursos (VIDEO)

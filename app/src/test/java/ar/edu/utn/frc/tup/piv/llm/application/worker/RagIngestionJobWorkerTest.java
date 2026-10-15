@@ -110,9 +110,8 @@ class RagIngestionJobWorkerTest {
                 new RagIngestionJobWorker.Extractors.Downloads(
                     courseContent, objectDownload, staging),
                 videoTranscript,
-                documentExtraction,
-                diagramDetection,
-                ocr),
+                new RagIngestionJobWorker.Extractors.Documents(
+                    documentExtraction, diagramDetection, ocr)),
             failures,
             new RagMetrics()),
         new RagIngestionJobWorker.Options(

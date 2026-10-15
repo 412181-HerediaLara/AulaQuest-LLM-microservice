@@ -30,7 +30,7 @@ public interface OcrPort {
   Optional<String> recognizeImage(byte[] imageBytes, Duration budget);
 
   /** @param imageBytes contenido crudo de la imagen
-   * @return el texto reconocido, o vacío como en {@link #recognizeImage(byte[], Duration)} */
+   * @return el texto reconocido, o vacío si no hay texto o el OCR no está */
   default Optional<String> recognizeImage(byte[] imageBytes) {
     return recognizeImage(imageBytes, null);
   }

@@ -60,23 +60,32 @@ public class RagIngestionJobWorkerConfig {
     return new RagIngestionJobWorker.Extractors.Downloads(courseContent, objectDownload, staging);
   }
 
+  /** @param documentExtraction extracción de documentos y texto (FILE)
+   * @param diagramDetector detección de diagramas del PDF (FILE)
+   * @param ocr OCR de imágenes publicadas como material (FILE)
+   * @return extractores de archivos */
+  @Bean
+  public RagIngestionJobWorker.Extractors.Documents ragIngestionDocumentExtractors(
+      DocumentExtractionPort documentExtraction,
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort diagramDetector,
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort ocr) {
+    return new RagIngestionJobWorker.Extractors.Documents(
+        documentExtraction, diagramDetector, ocr);
+  }
+
   /** @param urlExtraction extractor de enlaces (LINK)
    * @param downloads descargas de Cursos y del almacenamiento
    * @param videoTranscript subtítulos del proveedor (VIDEO)
-   * @param documentExtraction extracción de documentos (FILE)
-   * @param diagramDetector detección de diagramas del PDF (FILE)
-   * @param ocr OCR de imágenes publicadas como material (FILE)
+   * @param documents extractores de archivos (FILE)
    * @return extractores por tipo de material */
   @Bean
   public RagIngestionJobWorker.Extractors ragIngestionJobExtractors(
       UrlExtractionPort urlExtraction,
       RagIngestionJobWorker.Extractors.Downloads downloads,
       VideoTranscriptPort videoTranscript,
-      DocumentExtractionPort documentExtraction,
-      ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort diagramDetector,
-      ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort ocr) {
+      RagIngestionJobWorker.Extractors.Documents documents) {
     return new RagIngestionJobWorker.Extractors(
-        urlExtraction, downloads, videoTranscript, documentExtraction, diagramDetector, ocr);
+        urlExtraction, downloads, videoTranscript, documents);
   }
 
   /** @param jobs cola interna de trabajos
@@ -99,8 +108,7 @@ public class RagIngestionJobWorkerConfig {
    * @param maxUploadBytes tope de bytes del documento
    * @param clock reloj único del servicio
    * @param backoffMs espera antes de cada reintento, en milisegundos
-   * @param maxProcessingMs presupuesto de OCR de un material, el mismo de las
-   *     páginas escaneadas de un PDF
+   * @param maxProcessingMs presupuesto de OCR de una imagen, en milisegundos
    * @return opciones de ejecución agrupadas */
   @Bean
   public RagIngestionJobWorker.Options ragIngestionJobOptions(
