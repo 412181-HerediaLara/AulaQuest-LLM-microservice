@@ -40,7 +40,7 @@
 
 | # | Cambio | Prioridad |
 |---|---|---|
-| G02-1 | **Token en JSON.** `ServiceTokenProvider` manda `application/x-www-form-urlencoded` con `client_id`, `client_secret` y `grant_type`; Users exige JSON `{clientId, clientSecret, grantType, scope, audience}`. Afecta también al cliente de directorio de Users, que usa el mismo provider | **Bloqueante** |
+| G02-1 | **Token en JSON y en `snake_case`.** Users (`ClientCredentialsRequest`) espera `application/json` con `{client_id, client_secret, grant_type, scope, audience}`. Con `21f2df2` ya va en JSON pero en camelCase, y Users responde `400` ("client_id: must not be blank"). Falta `@JsonProperty("client_id")`, `@JsonProperty("client_secret")` y `@JsonProperty("grant_type")` en `ServiceTokenRequest`. Afecta también al cliente de directorio de Users, que usa el mismo provider | **Bloqueante** |
 | G02-2 | **Desplegar `develop` en el server** después de G02-1 | **Bloqueante** |
 | G02-3 | **Diccionario (`V40`):** pasar a `SUSPECT` `mierda`, `lpm`, `puta`/`puto`, `hdp`, `concha`/`conchudo` y variantes (hoy causan los 11 bloqueos indebidos); agregar `SUSPECT` de autolesión; cubrir amenazas veladas, coerción y odio sin insultos con regex sobre el texto normalizado, no con frases fijas. Medir con el script de G03-2 | Alta |
 | G02-4 | **Headers `traceparent` y `X-Request-Id` en los eventos de `chat.events`.** `ModerationOutboxWorker` publica sin headers, y el contrato los exige (§5.1): sin ellos, `llm-service` manda cada `REVERSED` a `event_dead_letter` | Alta |

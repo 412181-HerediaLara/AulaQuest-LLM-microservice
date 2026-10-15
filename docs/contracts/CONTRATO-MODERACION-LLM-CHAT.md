@@ -566,7 +566,7 @@ INT-05 (punta a punta), INT-06 (circuito humano).
 
 | # | Qué falta o qué se hizo | Prioridad | Estado |
 |--:|---|---|---|
-| C-1 | **Token de servicio en JSON.** `ServiceTokenProvider` lo pide como `application/x-www-form-urlencoded` (`client_id`, `client_secret`, `grant_type`) y Users responde `415`; espera JSON `{clientId, clientSecret, grantType, scope, audience}`. Por eso chat nunca llegó a llamarnos. Afecta también al cliente de directorio de Users | Bloqueante | Pendiente |
+| C-1 | **Token de servicio en JSON y en `snake_case`.** Users (`ClientCredentialsRequest`) espera `application/json` con `{client_id, client_secret, grant_type, scope, audience}`. Primero se mandaba como formulario (`415`); con `21f2df2` va en JSON pero en camelCase (`clientId`…) y Users responde `400` ("client_id: must not be blank", logs del 15/10 04:44). Falta `@JsonProperty` en snake_case en `ServiceTokenRequest`. Afecta también al cliente de directorio de Users | Bloqueante | Pendiente (JSON hecho; falta snake_case) |
 | C-2 | **Desplegar `develop` en el server** después de C-1 | Bloqueante | Pendiente |
 | C-3 | Diccionario `V40` según D-8: pasar a `SUSPECT` `mierda`, `lpm`, `puta`/`puto`, `hdp`, `concha`/`conchudo` (causan los 11 bloqueos indebidos del corpus); agregar autolesión; cubrir amenazas veladas, coerción y odio sin insultos con regex sobre el texto normalizado. Aceptación con el script de la fila 11 (D-9) | Alta | Pendiente (`V39` ya pasó 64 insultos a `SUSPECT` y sumó frases de amenaza: llegan 80 de 160 casos, contra 3 de 160 antes) |
 | C-4 | Headers `traceparent` y `X-Request-Id` en los eventos de `chat.events` (§5.1). `ModerationOutboxWorker` publica sin headers, y sin ellos cada `REVERSED` va a `event_dead_letter` | Alta | Pendiente |
