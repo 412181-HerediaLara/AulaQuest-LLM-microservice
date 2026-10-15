@@ -31,10 +31,10 @@ export const OPENAI_COMPATIBLE_BASE_URL_PRESETS: readonly BaseUrlPreset[] = [
   { label: 'DeepSeek', url: 'https://api.deepseek.com/v1' }
 ];
 
-/** Etiqueta que advierte que el modelo no admite los parámetros deterministas. */
 /** Cantidad de tarjetas de candidato que admite el backend. */
 const CANDIDATE_SLOTS: readonly number[] = [1, 2, 3];
 
+/** Etiqueta que advierte que el modelo no admite los parámetros deterministas. */
 const NON_DETERMINISTIC_LABEL = 'sin parámetros deterministas';
 
 /**
