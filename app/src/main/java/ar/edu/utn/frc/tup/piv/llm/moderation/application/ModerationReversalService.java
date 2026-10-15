@@ -11,6 +11,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** Registra que un docente o ADMIN revirtió en chat un bloqueo nuestro
  * ({@code MODERATION_DECISION_REVERSED}, contrato §5.3). Solo es una métrica de
@@ -74,7 +76,7 @@ public class ModerationReversalService {
     String provider = orUnknown(decision.getClassifierUsed());
     String severity = orUnknown(wireSeverity(decision.getSeverity()));
     if (meters != null) {
-      meters.counter(FALSE_POSITIVES, "provider", provider, "severity", severity).increment();
+      countAfterCommit(provider, severity);
     }
     LOG.info(
         "Falso positivo registrado [decision_id={}, provider={}, severity={}]",
@@ -82,6 +84,27 @@ public class ModerationReversalService {
         provider,
         severity);
     return Outcome.COUNTED;
+  }
+
+  /** Micrometer no es transaccional: dentro de la transacción del consumidor se
+   * cuenta recién al confirmar, así un commit fallido y su reentrega no suman dos
+   * veces. Fuera de una transacción se cuenta en el acto.
+   * @param provider etiqueta de proveedor
+   * @param severity etiqueta de severidad en el cable */
+  private void countAfterCommit(String provider, String severity) {
+    Runnable count =
+        () -> meters.counter(FALSE_POSITIVES, "provider", provider, "severity", severity).increment();
+    if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+      count.run();
+      return;
+    }
+    TransactionSynchronizationManager.registerSynchronization(
+        new TransactionSynchronization() {
+          @Override
+          public void afterCommit() {
+            count.run();
+          }
+        });
   }
 
   private static String wireSeverity(String stored) {

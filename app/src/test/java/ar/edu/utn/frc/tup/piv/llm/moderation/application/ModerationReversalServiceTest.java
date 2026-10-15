@@ -13,6 +13,8 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 class ModerationReversalServiceTest {
 
@@ -90,6 +92,44 @@ class ModerationReversalServiceTest {
 
     assertThat(service.record(id)).isEqualTo(ModerationReversalService.Outcome.NOT_A_BLOCK);
     assertThat(meters.find(ModerationReversalService.FALSE_POSITIVES).counter()).isNull();
+  }
+
+  @Test
+  void insideATransactionCountsOnlyAfterCommit() {
+    UUID id = UUID.randomUUID();
+    when(decisions.findByDecisionId(id))
+        .thenReturn(Optional.of(decision(ModerationDecisionEnum.BLOCK, "llama-guard", "ALTA")));
+
+    TransactionSynchronizationManager.initSynchronization();
+    try {
+      assertThat(service.record(id)).isEqualTo(ModerationReversalService.Outcome.COUNTED);
+      assertThat(count("llama-guard", "HIGH")).isZero();
+
+      TransactionSynchronizationManager.getSynchronizations()
+          .forEach(TransactionSynchronization::afterCommit);
+    } finally {
+      TransactionSynchronizationManager.clearSynchronization();
+    }
+
+    assertThat(count("llama-guard", "HIGH")).isEqualTo(1.0);
+  }
+
+  @Test
+  void rolledBackTransactionDoesNotCount() {
+    UUID id = UUID.randomUUID();
+    when(decisions.findByDecisionId(id))
+        .thenReturn(Optional.of(decision(ModerationDecisionEnum.BLOCK, "llama-guard", "ALTA")));
+
+    TransactionSynchronizationManager.initSynchronization();
+    try {
+      service.record(id);
+      TransactionSynchronizationManager.getSynchronizations()
+          .forEach(s -> s.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
+    } finally {
+      TransactionSynchronizationManager.clearSynchronization();
+    }
+
+    assertThat(count("llama-guard", "HIGH")).isZero();
   }
 
   @Test
