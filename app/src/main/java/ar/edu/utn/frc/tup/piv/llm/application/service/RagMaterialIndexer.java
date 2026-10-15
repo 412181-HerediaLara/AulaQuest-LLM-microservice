@@ -205,7 +205,8 @@ public class RagMaterialIndexer {
     UUID documentId = UUID.randomUUID();
     List<DocumentChunk> chunks =
         new ArrayList<>(chunker.createChunks(courseCohortId, documentId, fileName, pages));
-    byte[] pdf = pdfBytes(job, bytes);
+    // Diagramas, tablas y OCR de páginas leen un PDF con PDFBox (contrato v1.3.0).
+    byte[] pdf = SupportedMediaTypes.pdfOnly(job.source().mediaType(), bytes);
     List<ExtractedPage> classifiedPages =
         appendVisualChunks(courseCohortId, documentId, fileName, pdf, pages, chunks);
     List<RagPage> classified = pageClassification.classify(classifiedPages);
@@ -335,17 +336,6 @@ public class RagMaterialIndexer {
               RagVersionAuditPort.Actor.system(),
               "Primera versión del material: entra activa"));
     }
-  }
-
-  /** Diagramas, tablas y OCR de páginas leen un PDF con PDFBox: con un ofimático,
-   * un texto o una imagen (contrato v1.3.0) no aplican. Un job sin tipo declarado
-   * (anterior al contrato) se trata como antes.
-   * @param job trabajo en proceso
-   * @param bytes binario del material, o {@code null}
-   * @return los bytes si son de un PDF, o {@code null} */
-  private static byte[] pdfBytes(RagIngestionJob job, byte[] bytes) {
-    String mediaType = job.source().mediaType();
-    return mediaType == null || SupportedMediaTypes.isPdf(mediaType) ? bytes : null;
   }
 
   // Diagramas y tablas del PDF recién extraído (HU #3989); sin bytes, no hay.

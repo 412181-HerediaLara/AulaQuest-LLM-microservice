@@ -81,6 +81,16 @@ public final class SupportedMediaTypes {
     return PDF.equals(canonical(mediaType));
   }
 
+  /** Los pasos que leen un PDF con PDFBox (diagramas, tablas, OCR de páginas)
+   * no aplican a otro formato. Sin tipo declarado (job anterior al contrato),
+   * los bytes se tratan como antes.
+   * @param mediaType tipo declarado, o {@code null}
+   * @param bytes binario del material, o {@code null}
+   * @return los bytes si son de un PDF o sin tipo declarado; si no, {@code null} */
+  public static byte[] pdfOnly(String mediaType, byte[] bytes) {
+    return mediaType == null || isPdf(mediaType) ? bytes : null;
+  }
+
   /** @param mediaType tipo declarado
    * @return {@code true} si es CSV o texto plano */
   public static boolean isText(String mediaType) {

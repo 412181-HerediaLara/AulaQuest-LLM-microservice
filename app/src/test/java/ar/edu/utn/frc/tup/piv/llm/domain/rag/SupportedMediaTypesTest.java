@@ -45,6 +45,16 @@ class SupportedMediaTypesTest {
   }
 
   @Test
+  void onlyPdfOrUndeclaredMaterialKeepsItsBytesForThePdfSteps() {
+    byte[] bytes = {1, 2, 3};
+
+    assertThat(SupportedMediaTypes.pdfOnly("Application/PDF", bytes)).isSameAs(bytes);
+    assertThat(SupportedMediaTypes.pdfOnly(null, bytes)).isSameAs(bytes);
+    assertThat(SupportedMediaTypes.pdfOnly(SupportedMediaTypes.DOCX, bytes)).isNull();
+    assertThat(SupportedMediaTypes.pdfOnly(SupportedMediaTypes.PNG, bytes)).isNull();
+  }
+
+  @Test
   void familiesDoNotOverlap() {
     assertThat(SupportedMediaTypes.isText(SupportedMediaTypes.PNG)).isFalse();
     assertThat(SupportedMediaTypes.isImage(SupportedMediaTypes.CSV)).isFalse();
