@@ -387,6 +387,8 @@ public class RagIngestionJobWorker {
     if (SupportedMediaTypes.isPdf(mediaType)) {
       return extractPdf(bytes);
     }
+    uploadValidator.validateDetectedOfficeType(
+        mediaType, documentExtraction.detectMediaType(bytes));
     try {
       return new Extraction(documentExtraction.extractTextWithPages(bytes).pages(), bytes);
     } catch (IOException readFailure) {

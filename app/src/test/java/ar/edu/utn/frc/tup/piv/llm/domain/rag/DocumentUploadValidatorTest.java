@@ -146,6 +146,28 @@ class DocumentUploadValidatorTest {
   }
 
   @Test
+  void anOfficeFileWhoseDetectedTypeIsAnotherOfficeTypeIsInvalid() {
+    assertThatThrownBy(
+            () -> validator.validateDetectedOfficeType(SupportedMediaTypes.DOCX, SupportedMediaTypes.XLSX))
+        .isInstanceOfSatisfying(
+            MaterialRejectionException.class, e -> assertThat(e.code()).isEqualTo("INVALID_FILE"));
+    assertThatThrownBy(
+            () -> validator.validateDetectedOfficeType(SupportedMediaTypes.PPT, SupportedMediaTypes.DOC))
+        .isInstanceOf(MaterialRejectionException.class);
+  }
+
+  @Test
+  void aMatchingUnknownOrGenericDetectedTypeIsAccepted() {
+    assertThatCode(() -> {
+      validator.validateDetectedOfficeType("Application/VND.ms-excel", SupportedMediaTypes.XLS);
+      validator.validateDetectedOfficeType(SupportedMediaTypes.DOCX, null);
+      validator.validateDetectedOfficeType(SupportedMediaTypes.DOCX, "application/x-tika-ooxml");
+      validator.validateDetectedOfficeType(SupportedMediaTypes.CSV, "text/plain");
+      validator.validateDetectedOfficeType(null, SupportedMediaTypes.DOCX);
+    }).doesNotThrowAnyException();
+  }
+
+  @Test
   void validateDocumentSignatureMatchesTheDeclaredType() {
     byte[] pdf = "%PDF-1.7".getBytes(StandardCharsets.ISO_8859_1);
     byte[] zip = "PK\u0003\u0004docx".getBytes(StandardCharsets.ISO_8859_1);

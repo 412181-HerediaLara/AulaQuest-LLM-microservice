@@ -84,6 +84,14 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
     this.maxPages = maxPagesParam;
   }
 
+  /** Detecta el tipo por contenido (no por extensión ni por lo declarado).
+   * @param documentBytes contenido crudo del documento
+   * @return el tipo MIME detectado, o {@code null} si no hay bytes */
+  @Override
+  public String detectMediaType(byte[] documentBytes) {
+    return documentBytes == null || documentBytes.length == 0 ? null : tika.detect(documentBytes);
+  }
+
   /** Extrae el texto página por página, del PDF, DOCX o PPTX.
    * @param documentBytes contenido crudo del documento subido
    * @return texto extraído y paginado, sin las páginas en blanco

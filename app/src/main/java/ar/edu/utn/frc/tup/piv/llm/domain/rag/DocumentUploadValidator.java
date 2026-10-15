@@ -120,6 +120,23 @@ public final class DocumentUploadValidator {
     }
   }
 
+  /** La firma solo distingue ZIP de OLE2: un .xlsx declarado como .docx la
+   * pasa. Si el contenido es otro ofimático del contrato, se rechaza.
+   * @param mediaType tipo declarado
+   * @param detectedType tipo detectado por contenido, o {@code null}
+   * @throws MaterialRejectionException con {@code INVALID_FILE} */
+  public void validateDetectedOfficeType(String mediaType, String detectedType) {
+    String declared = SupportedMediaTypes.canonical(mediaType);
+    String detected = SupportedMediaTypes.canonical(detectedType);
+    if (declared != null && detected != null
+        && SupportedMediaTypes.OFFICE.contains(declared)
+        && SupportedMediaTypes.OFFICE.contains(detected)
+        && !declared.equals(detected)) {
+      throw new MaterialRejectionException(
+          INVALID_FILE, "El material declarado como " + declared + " es en realidad " + detected);
+    }
+  }
+
   private static String describe(String fileName) {
     return (fileName == null || fileName.isBlank())
         ? "El archivo"

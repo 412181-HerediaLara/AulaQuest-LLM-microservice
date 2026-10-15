@@ -537,6 +537,26 @@ class RagIngestionJobWorkerTest {
   }
 
   @Test
+  void aDeclaredDocxWhoseContentIsAWorkbookIsRejectedAsInvalidFile() throws Exception {
+    // La firma solo distingue ZIP de OLE2: el tipo real lo da la detección por contenido.
+    RagIngestionJob docx =
+        fileJob(
+            "https://storage/obj?sig=1",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "f.docx");
+    onlyOneJob(docx);
+    byte[] bytes = "PK\u0003\u0004xl/workbook.xml".getBytes(StandardCharsets.ISO_8859_1);
+    when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(bytes));
+    when(documentExtraction.detectMediaType(bytes))
+        .thenReturn("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+
+    worker.processNext();
+
+    verify(failures).discardAndReport(eq(docx), eq(1), any(), eq("INVALID_FILE"));
+    verify(documentExtraction, never()).extractTextWithPages(any());
+  }
+
+  @Test
   void aDeclaredDocxWhoseBytesAreAPdfIsRejectedAsInvalidFile() {
     RagIngestionJob docx =
         fileJob(

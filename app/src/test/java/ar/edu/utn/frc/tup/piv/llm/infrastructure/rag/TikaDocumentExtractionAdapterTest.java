@@ -45,6 +45,14 @@ class TikaDocumentExtractionAdapterTest {
   }
 
   @Test
+  void detectsTheRealOfficeTypeFromTheContent() throws Exception {
+    assertThat(adapter.detectMediaType(minimalDocx("Hola")))
+        .isEqualTo("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    assertThat(adapter.detectMediaType(null)).isNull();
+    assertThat(adapter.detectMediaType(new byte[0])).isNull();
+  }
+
+  @Test
   void extractsALegacyExcelWorkbookFromTheMaterialContract() throws Exception {
     // .xls (OLE2): Tika debe detectarlo como application/vnd.ms-excel, no como un
     // contenedor genérico, para que no quede afuera de la lista blanca.
