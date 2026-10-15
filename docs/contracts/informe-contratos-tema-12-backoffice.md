@@ -45,4 +45,3 @@ La API ejecutable exige principal humano (`ADMIN` o docente autorizado según re
 - `docs/contracts/llm-service.openapi.yaml`
 - `docs/contracts/llm-service.asyncapi.yaml`
 - `docs/contracts/equipos/tema-12-backoffice-admin.md`
-
