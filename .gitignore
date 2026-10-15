@@ -63,6 +63,8 @@ app/src/test/resources/moderation/recorded/
 /docs/auditoria-calibracion/
 /.claude/
 /.agents/
+/.codex/
+/.impeccable/
 /.github/skills/
 /.github/agents/
 /.github/hooks/
