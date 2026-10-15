@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.3.0
+  version: 9.4.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -91,6 +91,17 @@ channels:
       courseArchived: { $ref: '#/components/messages/CourseArchived' }
       materialPublished: { $ref: '#/components/messages/CourseMaterialPublished' }
       materialRetired: { $ref: '#/components/messages/CourseMaterialRetired' }
+  chat.events:
+    address: chat.events
+    x-topic-status: available
+    description: >
+      Dominio Chat (Tema 11). Consumido por llm-service solo para MODERATION_DECISION_REVERSED (contrato de
+      moderación §5.3): un docente o ADMIN revirtió en chat un bloqueo de llm-service. Key: message_id. El tópico
+      mezcla eventos de chat: llm-service filtra por event_type, ignora el resto e ignora sin dead-letter un
+      cuerpo que no es JSON. Acepta solo producer `tema-11-chat`; un REVERSED sin los headers de correlación o de
+      otro productor va a la tabla event_dead_letter.
+    messages:
+      moderationDecisionReversed: { $ref: '#/components/messages/ModerationDecisionReversed' }
   administration.events:
     address: administration.events
     x-topic-status: available
@@ -117,6 +128,11 @@ operations:
     channel: { $ref: '#/channels/courses.events' }
     x-implementation-status: implemented
     x-message-key: course_cohort_id
+  consumeModerationDecisionReversed:
+    action: receive
+    channel: { $ref: '#/channels/chat.events' }
+    x-implementation-status: implemented
+    x-message-key: message_id
   consumeModelChanged:
     action: receive
     channel: { $ref: '#/channels/administration.events' }
@@ -257,6 +273,9 @@ components:
     ModerationDecisionExpired:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/ModerationDecisionExpiredEvent' }
+    ModerationDecisionReversed:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ModerationDecisionReversedEvent' }
     CourseMaterialPublished:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/CourseMaterialPublishedEvent' }
@@ -689,6 +708,26 @@ components:
                 message_id: { type: string, description: 'idempotency_key del POST /decisions (es el id del mensaje de chat).' }
                 decision_id: { type: string, format: uuid, description: 'decision_id de la fila PENDING que quedó sin resolver.' }
                 expired_at: { type: string, format: date-time }
+    ModerationDecisionReversedEvent:
+      description: >
+        EP-08, lo emite chat (producer `tema-11-chat`) cuando un docente o ADMIN revierte un bloqueo de llm-service
+        (acepta una apelación o libera el mensaje). llm-service lo usa solo como métrica de falsos positivos por
+        proveedor y severidad (`llm.moderation.false_positive`): nunca cambia ni reabre la decisión y no hay respuesta.
+        Se deduplica por event_id; un decision_id desconocido o que no es un BLOCK se descarta y se registra. Sin
+        texto. Payload y sobre en snake_case.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: MODERATION_DECISION_REVERSED }
+            producer: { const: tema-11-chat }
+            payload:
+              type: object
+              required: [message_id, decision_id, reversed_at]
+              properties:
+                message_id: { type: string, description: 'Id del mensaje de chat (idempotency_key del POST /decisions).' }
+                decision_id: { type: string, format: uuid, description: 'decision_id de la decisión FINAL (la de la respuesta o la de RESOLVED), no la del PENDING.' }
+                reversed_at: { type: string, format: date-time, description: 'ISO-8601 UTC terminado en Z.' }
     CourseMaterialObject:
       type: object
       required: [bucket, key, uri]
@@ -788,6 +827,10 @@ components:
 
 # Historial de versiones
 
+# - **v9.4.0 (2026-10-15):** se declara implementado el consumo de `MODERATION_DECISION_REVERSED` desde el
+#   tópico de chat `chat.events` (Key `message_id`, producer `tema-11-chat`), contrato de moderación §5.3: payload
+#   snake_case `message_id`, `decision_id`, `reversed_at`, solo métrica de falsos positivos. Cambio aditivo: nuevo
+#   canal consumido; no toca canales, keys ni payloads existentes, ni el envelope.
 # - **v9.3.0 (2026-10-13):** alinea los eventos implementados `CALIBRATION_ACTIVATED` y
 #   `CALIBRATION_SUSPENDED` con el outbox: `event_id` determinista por activación y tipo,
 #   `activation_id` distinto y durable, payload snake_case, producer `tema-07-llm-service`, topic `llm.events`,
