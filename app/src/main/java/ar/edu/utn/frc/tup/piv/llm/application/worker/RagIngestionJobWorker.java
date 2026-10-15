@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialStagingPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
@@ -114,8 +115,8 @@ public class RagIngestionJobWorker {
   /** Descarga binarios y transcripciones de Cursos por el Gateway (VIDEO). */
   private final CourseContentPort courseContent;
 
-  /** Descarga el PDF por la URL prefirmada del almacenamiento (FILE, T17). */
-  private final ObjectDownloadPort objectDownload;
+  /** Obtiene el material por referencia: copia del staging o URL prefirmada (FILE, T17). */
+  private final MaterialFetcher materials;
 
   /** Extrae la transcripción de subtítulos de un video (VIDEO). */
   private final VideoTranscriptPort videoTranscript;
@@ -157,7 +158,10 @@ public class RagIngestionJobWorker {
     this.ingestion = dependencies.ingestion();
     this.urlExtraction = dependencies.extractors().urlExtraction();
     this.courseContent = dependencies.extractors().downloads().courseContent();
-    this.objectDownload = dependencies.extractors().downloads().objectDownload();
+    this.materials =
+        new MaterialFetcher(
+            dependencies.extractors().downloads().objectDownload(),
+            dependencies.extractors().downloads().staging());
     this.videoTranscript = dependencies.extractors().videoTranscript();
     this.documentExtraction = dependencies.extractors().documentExtraction();
     this.diagramEnricher =
@@ -194,9 +198,12 @@ public class RagIngestionJobWorker {
 
     /** Descargas de material.
      * @param courseContent descarga de transcripciones de Cursos (VIDEO)
-     * @param objectDownload descarga el PDF por URL prefirmada (FILE, T17) */
+     * @param objectDownload descarga el material por URL prefirmada (FILE, T17)
+     * @param staging copia del material bajada al recibir el evento (FILE) */
     public record Downloads(
-        CourseContentPort courseContent, ObjectDownloadPort objectDownload) { }
+        CourseContentPort courseContent,
+        ObjectDownloadPort objectDownload,
+        MaterialStagingPort staging) { }
   }
 
   /** Colaboradores de extracción, indexado y reporte de fallos del worker.
@@ -280,6 +287,7 @@ public class RagIngestionJobWorker {
       MDC.put(TraceContext.TRACEPARENT_MDC_KEY, job.traceparent());
     }
     MDC.put(TraceContext.COURSE_COHORT_ID_MDC_KEY, job.courseCohortId().toString());
+    boolean requeued = false;
     try {
       if (job.sourceType() == SourceType.VIDEO && !videoEnabled) {
         discardPermanently(
@@ -311,8 +319,12 @@ public class RagIngestionJobWorker {
       metrics.recordIngestionDuration(
           RagMaterialMetricContext.from(job).orElse(null),
           Duration.ofNanos(System.nanoTime() - start), job.sourceType().name(), "failure");
-      handleFailure(job, failure);
+      requeued = handleFailure(job, failure);
     } finally {
+      if (!requeued) {
+        // Cerrado (indexado, fallido o descartado): la copia ya no se usa.
+        materials.release(job);
+      }
       MDC.remove(TraceContext.REQUEST_ID_MDC_KEY);
       MDC.remove(TraceContext.TRACEPARENT_MDC_KEY);
       MDC.remove(TraceContext.COURSE_COHORT_ID_MDC_KEY);
@@ -350,8 +362,7 @@ public class RagIngestionJobWorker {
     // Rechazo temprano por metadatos declarados, antes de descargar (T19).
     uploadValidator.validateMediaType(mediaType);
     uploadValidator.validateDeclaredMaterialSize(job.source().sizeBytes());
-    DownloadedObject downloaded =
-        objectDownload.download(job.url(), job.traceparent(), job.requestId());
+    DownloadedObject downloaded = materials.fetch(job);
     // Antes de extraer: con la huella distinta no se indexa nada.
     uploadValidator.validateContentHash(job.source().contentHash(), downloaded.sha256());
     uploadValidator.validateDocumentSignature(downloaded.bytes(), mediaType);
@@ -409,14 +420,15 @@ public class RagIngestionJobWorker {
   }
 
   /** @param job trabajo fallido
-   * @param failure fallo capturado */
-  private void handleFailure(RagIngestionJob job, RuntimeException failure) {
+   * @param failure fallo capturado
+   * @return {@code true} si el trabajo volvió a la cola para reintentarse */
+  private boolean handleFailure(RagIngestionJob job, RuntimeException failure) {
     if (failure instanceof RagMaterialIndexer.MaterialRemovedException) {
       // El listener ya dejó el trabajo en DEAD_LETTER al procesar la baja. No se
       // reintenta ni se emite evento: un INDEXING_FAILED por un material
       // deliberadamente retirado sería ruido para Tema 02.
       LOG.info("Ingesta abortada, el material fue dado de baja [jobId={}]", job.id());
-      return;
+      return false;
     }
     int attempts = job.attempts() + 1;
     String errorCode = failureClassifier.lastErrorCode(failure);
@@ -426,7 +438,7 @@ public class RagIngestionJobWorker {
       // (#7610); si es anterior al contrato se reintenta por la API.
       LOG.warn("Ingesta RAG: material bajo umbral de calidad, queda FAILED [jobId={}]", job.id());
       failures.reportFailed(job, attempts, errorCode, QUALITY_BELOW_THRESHOLD);
-      return;
+      return false;
     }
     boolean transientFailure = failureClassifier.isTransient(failure);
     if (transientFailure && attempts < MAX_ATTEMPTS) {
@@ -440,15 +452,16 @@ public class RagIngestionJobWorker {
       jobs.requeue(job.id(), attempts, OffsetDateTime.now(clock).plus(wait), errorCode);
       metrics.recordJobStateTransition(
           RagMaterialMetricContext.from(job).orElse(null), RagJobState.QUEUED);
-    } else {
-      discardPermanently(
-          job,
-          attempts,
-          errorCode,
-          transientFailure
-              ? RagJobFailureClassifier.exhaustedDetails(failure)
-              : RagJobFailureClassifier.stableDetails(failure));
+      return true;
     }
+    discardPermanently(
+        job,
+        attempts,
+        errorCode,
+        transientFailure
+            ? RagJobFailureClassifier.exhaustedDetails(failure)
+            : RagJobFailureClassifier.stableDetails(failure));
+    return false;
   }
 
   /** @param attempts intentos ya consumidos, incluyendo este

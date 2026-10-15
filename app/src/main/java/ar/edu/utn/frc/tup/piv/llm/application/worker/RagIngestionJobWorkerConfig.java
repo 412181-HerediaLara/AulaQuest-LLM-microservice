@@ -49,12 +49,15 @@ public class RagIngestionJobWorkerConfig {
   }
 
   /** @param courseContent descarga de transcripciones de Cursos (VIDEO)
-   * @param objectDownload descarga el PDF por URL prefirmada (T17)
+   * @param objectDownload descarga el material por URL prefirmada (T17)
+   * @param staging copia del material bajada al recibir el evento
    * @return descargas de material usadas por los extractores */
   @Bean
   public RagIngestionJobWorker.Extractors.Downloads ragIngestionExtractorsDownloads(
-      CourseContentPort courseContent, ObjectDownloadPort objectDownload) {
-    return new RagIngestionJobWorker.Extractors.Downloads(courseContent, objectDownload);
+      CourseContentPort courseContent,
+      ObjectDownloadPort objectDownload,
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialStagingPort staging) {
+    return new RagIngestionJobWorker.Extractors.Downloads(courseContent, objectDownload, staging);
   }
 
   /** @param urlExtraction extractor de enlaces (LINK)

@@ -25,6 +25,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialStagingPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
@@ -75,6 +76,7 @@ class RagIngestionJobWorkerTest {
   private DocumentExtractionPort documentExtraction;
   private final DiagramDetectionPort diagramDetection = mock(DiagramDetectionPort.class);
   private final OcrPort ocr = mock(OcrPort.class);
+  private final MaterialStagingPort staging = mock(MaterialStagingPort.class);
   private RagIngestionFailureReporter failures;
   private Clock clock;
   private RagIngestionJobWorker worker;
@@ -105,7 +107,8 @@ class RagIngestionJobWorkerTest {
             ingestion,
             new RagIngestionJobWorker.Extractors(
                 urlExtraction,
-                new RagIngestionJobWorker.Extractors.Downloads(courseContent, objectDownload),
+                new RagIngestionJobWorker.Extractors.Downloads(
+                    courseContent, objectDownload, staging),
                 videoTranscript,
                 documentExtraction,
                 diagramDetection,
@@ -334,6 +337,70 @@ class RagIngestionJobWorkerTest {
       verify(failures).discardAndReport(eq(job), eq(1), any(), eq("OBJECT_ACCESS_DENIED"));
       verify(jobs, never()).requeue(any(), anyInt(), any(), any());
     }
+  }
+
+  @Test
+  void aMaterialStagedOnReceiptIsIndexedWithoutDownloadingAgain() throws Exception {
+    // La URL ya puede estar vencida: el archivo se bajó al recibir el evento.
+    RagIngestionJob job = fileJob("https://storage/obj?sig=expired", 1);
+    onlyOneJob(job);
+    byte[] pdf = "%PDF-1.7 apunte".getBytes(StandardCharsets.ISO_8859_1);
+    RagIngestionJob staged = withDeclaredHashOf(job, pdf);
+    onlyOneJob(staged);
+    when(staging.get("c1-v1")).thenReturn(Optional.of(pdf));
+    when(documentExtraction.extractTextWithPages(pdf))
+        .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, "apunte")), "apunte"));
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+
+    worker.processNext();
+
+    verify(objectDownload, never()).download(any(), any(), any());
+    verify(failures).completeAndReport(any(), any(), anyInt());
+    verify(staging).delete("c1-v1");
+  }
+
+  @Test
+  void aStagedCopyThatDoesNotMatchTheDeclaredHashIsRejected() {
+    RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
+    onlyOneJob(job);
+    when(staging.get("c1-v1"))
+        .thenReturn(Optional.of("%PDF-1.7 alterado".getBytes(StandardCharsets.ISO_8859_1)));
+
+    worker.processNext();
+
+    verify(failures).discardAndReport(eq(job), eq(1), any(), eq("HASH_MISMATCH"));
+    verify(staging).delete("c1-v1");
+  }
+
+  @Test
+  void aRequeuedJobKeepsItsStagedCopyForTheRetry() {
+    RagIngestionJob job = fileJob("https://storage/obj?sig=1", 1);
+    onlyOneJob(job);
+    when(objectDownload.download(any(), any(), any()))
+        .thenThrow(new ObjectDownloadException("El almacenamiento rechazó la descarga", 503));
+
+    worker.processNext();
+
+    verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
+    verify(staging, never()).delete(any());
+  }
+
+  /** @return el mismo trabajo con la huella declarada de {@code bytes} */
+  private static RagIngestionJob withDeclaredHashOf(RagIngestionJob job, byte[] bytes)
+      throws Exception {
+    String sha256 =
+        java.util.HexFormat.of()
+            .formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+    RagIngestionJob.Source source = job.source();
+    return new RagIngestionJob(
+        job.identity(),
+        new RagIngestionJob.Source(
+            source.contentId(), source.sourceType(), source.url(), source.transcriptUrl(),
+            source.version(), source.correlation(), source.objectRef(), sha256,
+            source.mediaType(), source.fileName(), source.sizeBytes(), source.unit(),
+            source.topic(), source.language()),
+        job.progress());
   }
 
   @Test
