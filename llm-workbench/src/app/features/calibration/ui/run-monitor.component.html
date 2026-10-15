@@ -1,0 +1,29 @@
+<section class="wb-run-monitor" aria-label="Monitor de corrida de calibración">
+  <header class="wb-run-monitor__header">
+    <div class="wb-run-monitor__identity"><h2 class="wb-run-monitor__title">Corrida de calibración</h2><code class="wb-run-monitor__id">{{ run()?.id ?? '—' }}</code></div>
+    <generic-badge [tone]="badgeTone()">{{ badgeLabel() }}</generic-badge>
+  </header>
+  <generic-progress [value]="progressPercent()" [max]="100" label="Progreso de la corrida" />
+  <wb-run-timeline [state]="state()" [createdAt]="run()?.createdAt ?? null" [updatedAt]="lastChangeAt()" [notApproved]="accuracyNotMet()" />
+  <p class="wb-run-monitor__progress-label" data-testid="wb-run-progress">{{ progressPercent() }} % de los casos evaluados</p>
+  @if (accuracyNotMet()) {
+    <generic-callout tone="warning" title="No alcanzó la precisión requerida">
+      @if (failureDetail(); as detail) { <p>{{ detail }}</p> }
+      <p>La corrida terminó sin errores técnicos. Abajo ves en qué casos el modelo se alejó del criterio docente.</p>
+    </generic-callout>
+  }
+  @if (technicalFailure()) {
+    <generic-callout tone="danger" title="La corrida falló">
+      @if (failureReason(); as reason) { <p>{{ reason }}</p> }
+      @if (failureDetail(); as detail) { <p>{{ detail }}</p> }
+      <p>No existe reintento automático: iniciá una nueva calibración desde el asistente.</p>
+    </generic-callout>
+  }
+  @if (problem(); as error) { <generic-callout tone="danger">{{ error.detail ?? 'Ocurrió un error.' }}</generic-callout> }
+  <footer class="wb-run-monitor__actions">
+    <generic-button type="button" variant="secondary" (click)="refresh()">Actualizar estado</generic-button>
+    @if (isPassed() && canActivate()) { <generic-button type="button" (click)="requestActivation()">Activar calibración</generic-button> }
+    <!-- D-155/D-156: sin botón de cancelar corrida ni de reintento automático. -->
+  </footer>
+  @if (loading()) { <generic-spinner label="Actualizando el estado de la corrida…" /> }
+</section>

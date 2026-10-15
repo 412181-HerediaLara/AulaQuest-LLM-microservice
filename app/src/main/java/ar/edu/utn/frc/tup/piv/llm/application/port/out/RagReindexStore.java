@@ -26,8 +26,16 @@ public interface RagReindexStore {
   Map<UUID, Integer> pendingByDocument(Collection<UUID> documentIds);
 
   /** @param id fragmento
-   * @param content texto a vectorizar */
-  record PendingChunk(UUID id, String content) { }
+   * @param content texto a vectorizar
+   * @param courseCohortId curso del documento: define el modelo (ADR-027) */
+  record PendingChunk(UUID id, String content, UUID courseCohortId) {
+    /** Sin curso: se vectoriza con el modelo global.
+     * @param idParam fragmento
+     * @param contentParam texto a vectorizar */
+    public PendingChunk(UUID idParam, String contentParam) {
+      this(idParam, contentParam, null);
+    }
+  }
 
   /** @param id fragmento
    * @param vector vector nuevo

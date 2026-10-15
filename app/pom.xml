@@ -29,11 +29,14 @@
     <dependency><groupId>ar.edu.utn.frc.tup.piv</groupId><artifactId>llm-provider-anthropic</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>ar.edu.utn.frc.tup.piv</groupId><artifactId>llm-provider-gemini</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>ar.edu.utn.frc.tup.piv</groupId><artifactId>llm-provider-onnx-local</artifactId><version>${project.version}</version></dependency>
+    <!-- ADR-027: API keys de proveedores en el Vault de la plataforma (KV v2 + AppRole); versión del BOM de Spring Cloud -->
+    <dependency><groupId>org.springframework.vault</groupId><artifactId>spring-vault-core</artifactId></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
     <dependency><groupId>org.testcontainers</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-testcontainers</artifactId><scope>test</scope></dependency>
     <dependency><groupId>org.testcontainers</groupId><artifactId>postgresql</artifactId><scope>test</scope></dependency>
     <dependency><groupId>org.testcontainers</groupId><artifactId>kafka</artifactId><scope>test</scope></dependency>
+    <dependency><groupId>org.testcontainers</groupId><artifactId>vault</artifactId><scope>test</scope></dependency>
     <dependency><groupId>software.amazon.awssdk</groupId><artifactId>s3</artifactId><scope>test</scope></dependency>
     <dependency><groupId>software.amazon.awssdk</groupId><artifactId>url-connection-client</artifactId><scope>test</scope></dependency>
     <dependency><groupId>com.tngtech.archunit</groupId><artifactId>archunit-junit5</artifactId><version>1.4.1</version><scope>test</scope></dependency>

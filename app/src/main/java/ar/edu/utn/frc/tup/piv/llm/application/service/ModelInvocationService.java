@@ -157,13 +157,21 @@ public class ModelInvocationService {
   }
 
   private FunctionModelConfiguration requireEnabledConfig(ModelFunction function) {
-    var config = configs.findConfiguration(function).orElseThrow(() -> configurationFailure(
-        function, FUNCTION_LABEL_PREFIX + name(function) + " no tiene modelo asignado"));
+    var config = configurationFor(function).orElseThrow(
+        () -> configurationFailure(
+            function, FUNCTION_LABEL_PREFIX + name(function) + " no tiene modelo asignado"));
     if (!config.enabled()) {
       throw configurationFailure(function,
           FUNCTION_LABEL_PREFIX + name(function) + " está deshabilitada");
     }
     return config;
+  }
+
+  // ADR-027: la configuración del curso; si no la personalizó, la global.
+  private Optional<FunctionModelConfiguration> configurationFor(ModelFunction function) {
+    var course = AiCallScope.current().courseCohortId();
+    return course == null ? configs.findConfiguration(function)
+        : configs.findConfiguration(function, course).or(() -> configs.findConfiguration(function));
   }
 
   private ModelInvocationResult invokeWithFallback(
@@ -313,7 +321,9 @@ public class ModelInvocationService {
     var trail = new RoutingAuditTrail();
     try {
       var routing = tutorRouting.orElseThrow();
-      var chain = routing.chains().loadRuntime(ModelFunction.TUTOR);
+      var course = AiCallScope.current().courseCohortId();
+      var courseChain = course == null ? null : routing.chains().loadRuntime(ModelFunction.TUTOR, course);
+      var chain = courseChain != null ? courseChain : routing.chains().loadRuntime(ModelFunction.TUTOR);
       if (!chain.enabled()) {
         throw configurationFailure(ModelFunction.TUTOR, "La función tutor está deshabilitada");
       }

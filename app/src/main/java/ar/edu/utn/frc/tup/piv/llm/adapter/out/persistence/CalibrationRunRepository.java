@@ -23,6 +23,7 @@ import org.springframework.stereotype.Repository;
 public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunHistoryPort,
     ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunFailurePort,
     ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunTargetsPort,
+    ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunDeploymentPort,
     CalibrationRunQueuePort, CalibrationRunExecutionPort,
     ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunProgressPort {
   /** Expected affected row count for a single-run update. */
@@ -173,6 +174,21 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
     return find(courseId, runId).map(run ->
         new ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunTargets(
             run.rubricVersionId(), run.goldenSetVersionId()));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<UUID> deployment(UUID courseId, UUID runId) {
+    return find(courseId, runId).map(run -> run.targets().modelDeploymentId());
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public boolean hasPassedBaseCalibration(UUID deploymentId) {
+    return Boolean.TRUE.equals(jdbc.queryForObject(
+        "select exists(select 1 from llm.calibration_runs where stage='PLATFORM' and course_id is null"
+            + " and model_deployment_id=? and state='PASSED')",
+        Boolean.class, deploymentId));
   }
 
   /** @param course course owning the group

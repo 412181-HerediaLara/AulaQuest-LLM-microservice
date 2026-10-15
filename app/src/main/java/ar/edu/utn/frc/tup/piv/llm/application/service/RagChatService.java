@@ -4,6 +4,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagChatAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagChatDocumentQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
@@ -291,7 +294,10 @@ public class RagChatService {
 
     EmbeddingResult queryEmbedding;
     try {
-      queryEmbedding = embeddings.embed(request.pregunta(), embeddingTimeout);
+      // ADR-027: la pregunta se vectoriza con el modelo de embeddings del curso.
+      queryEmbedding = AiCallScope.with(
+          new AiCallAttribution(AiCallDomain.RAG, request.courseCohortId(), null),
+          () -> embeddings.embed(request.pregunta(), embeddingTimeout));
     } catch (EmbeddingTimeoutException | InvalidEmbeddingException exception) {
       return new Response(
           new Answer(

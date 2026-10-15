@@ -32,6 +32,9 @@ servicios o dependencias.
 13. [Moderación: guion de la demo del panel](13-moderacion-guion-demo-panel.md): cómo mostrar en unos
    20 minutos el panel de IAs, el chat simulado y las pestañas Corpus y Política (editar el corpus,
    calibrar, activar y volver atrás), y qué se verificó.
+14. [API keys en el Vault y modelos por curso](14-api-keys-vault-y-modelos-por-curso.md): diseño de
+   ADR-027. Keys de proveedor en el Vault de la plataforma, alcance global y por curso, rotación
+   sin perder modelos, override de modelo por función y curso, y autorización desde el front.
 
 ## Cómo leerla
 

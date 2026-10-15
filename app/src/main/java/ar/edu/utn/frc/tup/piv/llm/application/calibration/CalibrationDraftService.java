@@ -245,7 +245,8 @@ public class CalibrationDraftService {
     if (selection.rubricVersionId() == null || selection.goldenSetVersionId() == null) {
       throw new IllegalArgumentException("DRAFT_INCOMPLETE");
     }
-    CalibrationDraftRunPort.DeploymentTarget deployment = runDispatcher.calibrationTarget()
+    CalibrationDraftRunPort.DeploymentTarget deployment = runDispatcher.courseEvaluator(courseId)
+        .or(runDispatcher::calibrationTarget)
         .orElseThrow(CalibrationDraftService::providerLimitsUnavailable);
     budget.requireProviderCapabilities(draftId, deployment.id());
     int caseCount = runDispatcher.countCases(selection.goldenSetVersionId());

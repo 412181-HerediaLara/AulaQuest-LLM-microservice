@@ -10,6 +10,10 @@ public interface CalibrationDraftRunPort {
   /** @return current deployment eligible for calibration */
   Optional<DeploymentTarget> calibrationTarget();
 
+  /** @param courseId course scope
+   * @return the evaluator the course chose (ADR-027, diseño §9.3) */
+  Optional<DeploymentTarget> courseEvaluator(UUID courseId);
+
   /** @param goldenSetVersionId selected Golden Set
    * @return number of published cases */
   int countCases(UUID goldenSetVersionId);

@@ -1,0 +1,6 @@
+:host { min-width: 0; }
+.wb-lab-session { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tpi-space-2, 0.5rem) var(--tpi-space-3, 0.75rem); min-width: 0; }
+.wb-lab-session__role { display: inline-flex; align-items: center; padding: var(--tpi-space-1, 0.15rem) var(--tpi-space-2, 0.5rem); border-radius: var(--tpi-radius-sm, 0.25rem); font-size: var(--tpi-font-size-xs, 0.72rem); font-weight: 700; letter-spacing: 0.03em; color: var(--tpi-color-text, inherit); background: var(--tpi-color-surface-muted, transparent); border: 1px solid var(--tpi-color-border, currentColor); }
+.wb-lab-session__status, .wb-lab-session__error { font-size: var(--tpi-font-size-sm, 0.78rem); }
+.wb-lab-session__error { color: var(--tpi-color-danger, inherit); }
+@media (max-width: 54rem) { .wb-lab-session { display: block; } .wb-lab-session__role { display: none; } }

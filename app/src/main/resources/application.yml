@@ -57,6 +57,18 @@ management:
         enabled: true
       show-details: never
 llm:
+  # ADR-027: todas las API keys de proveedores van al Vault de la plataforma. "local" (cifrado con
+  # LLM_CREDENTIALS_MASTER_KEY) solo se admite con los perfiles test y workbench.
+  credentials:
+    store: ${LLM_CREDENTIALS_STORE:vault}
+    cache-ttl: ${LLM_CREDENTIALS_CACHE_TTL:PT5M}
+  vault:
+    uri: ${VAULT_ADDR:}
+    ca-cert: ${VAULT_CACERT:}
+    role-id-file: ${LLM_VAULT_ROLE_ID_FILE:/vault/auth/role_id}
+    secret-id-file: ${LLM_VAULT_SECRET_ID_FILE:/vault/auth/secret_id}
+    kv-mount: ${LLM_VAULT_KV_MOUNT:secret}
+    path-prefix: ${LLM_VAULT_PATH_PREFIX:tpi/g03/llm-providers}
   # Consumo y costo de IA: cada llamada del Gateway queda en llm.ai_call_log.
   consumption:
     # Techo mensual global en USD, contra el que el resumen del administrador mide el gasto.
@@ -171,7 +183,8 @@ llm:
       tokenizer-path: ${LLM_ONNX_LOCAL_TOKENIZER_PATH:}
   evaluation:
     # Evaluación de intentos cerrados (ATTEMPT_CLOSED → SCORE_*, ambos en llm.events).
-    # Sin mapa cohorte→curso, la rúbrica sale de acá: por defecto la plantilla institucional sembrada (V14).
+    # Rúbrica por defecto: la plantilla institucional sembrada (V14). Solo se usa con
+    # rubric-from-calibration.enabled=false; encendido, la rúbrica sale de la calibración vigente.
     rubric-version-id: ${LLM_EVALUATION_RUBRIC_VERSION_ID:10000000-0000-0000-0000-000000000002}
     timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:8000}
     retry-after-minutes: ${LLM_EVALUATION_RETRY_AFTER_MINUTES:30}
@@ -208,6 +221,11 @@ llm:
     # y SCORE_CALCULATED sigue saliendo con las 5 claves institucionales.
     modular-rubrics:
       enabled: ${LLM_EVALUATION_MODULAR_RUBRICS_ENABLED:false}
+    # La rúbrica sale de la calibración vigente (del desafío o, si no hay, del curso) y no de
+    # rubric-version-id. Sin calibración no hay rúbrica por defecto: el intento se difiere
+    # (RUBRIC_UNAVAILABLE) y deferred-retry lo retoma. Apagado: se usa rubric-version-id.
+    rubric-from-calibration:
+      enabled: ${LLM_EVALUATION_RUBRIC_FROM_CALIBRATION_ENABLED:false}
     # US #4993: una justificación que reproduce al menos esta cantidad de caracteres seguidos de un
     # criterio o ancla de la rúbrica se trata como fuga y el intento se difiere (INVALID_MODEL_RESPONSE).
     # Si `llm.evaluator.justification.leaks` sube por citas legítimas, se sube este valor.

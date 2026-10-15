@@ -1,0 +1,41 @@
+<nav class="sidebar" aria-label="Navegación principal del Workbench">
+  <a class="brand" [routerLink]="homePath()" aria-label="Inicio del Workbench">WB</a>
+
+  <ul class="group" role="list">
+    @for (item of navigation().primary; track item.path) {
+      <li>
+        <ng-container
+          [ngTemplateOutlet]="railItem"
+          [ngTemplateOutletContext]="{ $implicit: item }"
+        />
+      </li>
+    }
+  </ul>
+
+  @if (navigation().secondary.length) {
+    <ul class="group secondary" role="list" aria-label="Configuración">
+      @for (item of navigation().secondary; track item.path) {
+        <li>
+          <ng-container
+            [ngTemplateOutlet]="railItem"
+            [ngTemplateOutletContext]="{ $implicit: item }"
+          />
+        </li>
+      }
+    </ul>
+  }
+</nav>
+
+<ng-template #railItem let-item>
+  <a
+    class="tpi-rail-item"
+    [routerLink]="item.path"
+    [attr.aria-current]="isActive(item) ? 'page' : null"
+    [attr.data-tooltip]="item.label"
+    [attr.aria-label]="item.label"
+  >
+    <svg class="tpi-icon" aria-hidden="true" focusable="false">
+      <use [attr.href]="'#nav-' + item.icon" />
+    </svg>
+  </a>
+</ng-template>

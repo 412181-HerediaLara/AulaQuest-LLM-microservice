@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationTrace;
 import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationVersionData;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AttemptEvaluationPublicationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
@@ -32,11 +33,11 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 
-/** Evalúa un intento cerrado (`ATTEMPT_CLOSED`, Tema 05) con la función
- * EVALUATOR y publica `SCORE_CALCULATED`, `SCORE_DEFERRED` si no se pudo
- * evaluar o `SCORE_NOT_EVALUATED` si no hay evidencia. La rúbrica sale de
- * config (no de la calibración del curso: no hay mapeo cohorte→curso). Debe
- * llamarse dentro de la transacción del consumidor (encola en el outbox).
+/** Evalúa un intento cerrado (`ATTEMPT_CLOSED`, Tema 05) con EVALUATOR y
+ * publica `SCORE_CALCULATED`, `SCORE_DEFERRED` o `SCORE_NOT_EVALUATED`. La
+ * rúbrica sale de config o, si hay {@link CalibratedRubricPort}, de la
+ * calibración vigente; sin ella se difiere. Va dentro de la transacción del
+ * consumidor (encola en el outbox).
  * @see AttemptEvidenceGate */
 @Service
 public class AttemptEvaluationService {
@@ -88,6 +89,8 @@ public class AttemptEvaluationService {
   private final AttemptEvidenceGate evidence;
   /** Directivas de las skills activas del curso (US #7638). */
   private final EvaluatorSkillDirectives skillDirectives;
+  /** Rúbrica de la calibración vigente; null si no se configuró. */
+  private final CalibratedRubricPort calibratedRubrics;
 
   /** Resultado de intentar evaluar un intento; el worker de reintentos lo usa
    * para contar el reintento. */
@@ -229,9 +232,22 @@ public class AttemptEvaluationService {
   /** De dónde sale el prompt de sistema: la rúbrica configurada y las skills
    * activas del curso del intento.
    * @param rubrics repositorio de rúbricas
-   * @param skills directivas de las skills activas del curso */
+   * @param skills directivas de las skills activas del curso
+   * @param calibrated rúbrica de la calibración vigente; null evalúa con la
+   *     rúbrica configurada */
   public record PromptSources(
-      EffectiveRubricConfigurationPort rubrics, EvaluatorSkillDirectives skills) { }
+      EffectiveRubricConfigurationPort rubrics,
+      EvaluatorSkillDirectives skills,
+      CalibratedRubricPort calibrated) {
+
+    /** Fuentes sin selección por calibración.
+     * @param rubricsParam repositorio de rúbricas
+     * @param skillsParam directivas de las skills activas del curso */
+    public PromptSources(
+        EffectiveRubricConfigurationPort rubricsParam, EvaluatorSkillDirectives skillsParam) {
+      this(rubricsParam, skillsParam, null);
+    }
+  }
 
   /** @param sources rúbricas y directivas de skills del prompt
    * @param modelsParam invocación al modelo evaluador
@@ -248,6 +264,7 @@ public class AttemptEvaluationService {
       EvaluationOutcomeRecorder outcomesParam) {
     this.rubrics = sources.rubrics();
     this.skillDirectives = sources.skills();
+    this.calibratedRubrics = sources.calibrated();
     this.models = modelsParam;
     this.published = publishedParam;
     this.mapper = mapperParam;
@@ -304,11 +321,12 @@ public class AttemptEvaluationService {
 
   private EvaluationOutcome score(ClosedAttempt attempt, JsonNode usable, Instant start) {
     try {
+      UUID versionId = rubricVersionFor(attempt);
       EffectiveRubric effectiveRubric;
       try {
-        effectiveRubric = resolveEffectiveRubric(rubricVersionId);
+        effectiveRubric = resolveEffectiveRubric(versionId);
       } catch (RuntimeException e) {
-        throw new Deferral(RUBRIC_UNAVAILABLE, "la rúbrica " + rubricVersionId + " no define dimensiones válidas: " + e.getMessage(), e);
+        throw new Deferral(RUBRIC_UNAVAILABLE, "la rúbrica " + versionId + " no define dimensiones válidas: " + e.getMessage(), e);
       }
       // Las skills activas del curso se suman al prompt de sistema; sin skills,
       // o con el interruptor apagado, el prompt queda igual.
@@ -333,6 +351,27 @@ public class AttemptEvaluationService {
    * @param attempt intento que no se pudo evaluar */
   public void deferAfterUnexpectedFailure(ClosedAttempt attempt) {
     outcomes.recordUnexpectedFailure(attempt, Instant.now().plus(retryAfter));
+  }
+
+  /** Con el interruptor apagado, la rúbrica configurada; encendido, la de la
+   * calibración vigente, y sin ella no hay rúbrica por defecto: se difiere y el
+   * reintento automático lo retoma cuando exista.
+   * @param attempt intento a evaluar
+   * @return versión de rúbrica con la que evaluarlo */
+  private UUID rubricVersionFor(ClosedAttempt attempt) {
+    if (calibratedRubrics == null) {
+      return rubricVersionId;
+    }
+    return calibratedRubrics
+        .rubricVersionOf(attempt.challengeId(), attempt.courseCohortId())
+        .orElseThrow(
+            () ->
+                new Deferral(
+                    RUBRIC_UNAVAILABLE,
+                    "sin calibración vigente para el desafío "
+                        + attempt.challengeId()
+                        + " ni para el curso "
+                        + attempt.courseCohortId()));
   }
 
   private EffectiveRubric resolveEffectiveRubric(UUID versionId) {
@@ -449,7 +488,7 @@ public class AttemptEvaluationService {
         new ScoreCalculated(
             new AttemptIdentity(attempt.attemptId(), attempt.courseCohortId(), attempt.learnerId()),
             new ScoreDetails(
-                rubricVersionId,
+                rubric.rubricVersionId(),
                 rubric.rubricKind(),
                 score.overall(),
                 dimensions,

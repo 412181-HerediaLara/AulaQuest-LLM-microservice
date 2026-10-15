@@ -1,0 +1,12 @@
+.rubric-editor-container { display: grid; gap: 1.5rem; max-width: 76rem; }
+.editor-header { display: flex; align-items: end; justify-content: space-between; gap: 1rem; padding-bottom: 1rem; border-bottom: 1px solid var(--tpi-border); }
+.header-left { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
+.header-left h2 { margin: 0; color: var(--tpi-text); font-family: var(--tpi-font-family); font-size: 1.8rem; }
+.version-tag { color: var(--tpi-text-secondary); font-size: .9rem; font-weight: 500; }
+.header-actions { display: flex; gap: .5rem; }
+.weights-summary { display: grid; gap: .65rem; }
+.dimensions-list { display: grid; gap: .9rem; }
+.dimensions-list h3 { margin: 0; color: var(--tpi-text); font-size: 1.2rem; }
+.dimensions-grid { display: grid; gap: 1rem; }
+.loading-state { max-width: 42rem; }
+@media (max-width: 48rem) { .editor-header { align-items: start; flex-direction: column; } }

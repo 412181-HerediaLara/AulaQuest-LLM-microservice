@@ -1,0 +1,31 @@
+<div cdkTrapFocus [cdkTrapFocusAutoCapture]="true">
+<generic-drawer [open]="true" [dismissable]="true" size="lg" title="Importar Casos en Lote (JSON)" closeLabel="Cerrar" (closed)="cancelRequested.emit()">
+  <div class="dialog-body">
+    <p class="help-text">
+      Pegá un arreglo JSON. Cada caso requiere: roles de transcript exactamente
+      <code>STUDENT</code>/<code>TUTOR</code>, <code>challengeContext.statement</code> no vacío,
+      <code>author</code> no vacío, y las 5 dimensiones completas en <code>reference_scores</code>
+      (0 a 100).
+    </p>
+    <generic-callout title="¿Querés generarlo con tu IA?">
+      <p>Copiá un prompt para pedirle casos con este formato. Revisá siempre el contenido antes de importarlo.</p>
+      <div class="guide-actions">
+        <generic-button variant="secondary" (click)="copy(generationPrompt)">Copiar prompt modelo</generic-button>
+        <generic-button variant="secondary" (click)="copy(exampleJson)">Copiar plantilla JSON</generic-button>
+        <generic-button variant="secondary" (click)="useTemplate()">Usar plantilla aquí</generic-button>
+      </div>
+      <generic-disclosure title="Ver texto para copiar manualmente">
+        <h5>Prompt modelo</h5><pre>{{ generationPrompt }}</pre>
+        <h5>Plantilla JSON</h5><pre>{{ exampleJson }}</pre>
+      </generic-disclosure>
+      @if (copyMessage(); as message) { <p class="copy-message" role="status">{{ message }}</p> }
+    </generic-callout>
+    <generic-textarea label="Contenido JSON" [rows]="10" placeholder="Pegá aquí el arreglo JSON generado por tu IA." [(value)]="jsonContent" />
+    @if (parseError(); as error) { <generic-callout tone="danger" role="alert">{{ error }}</generic-callout> }
+  </div>
+  <div footer class="dialog-actions">
+    <generic-button variant="secondary" (click)="cancelRequested.emit()">Cancelar</generic-button>
+    <generic-button [disabled]="!jsonContent().trim()" (click)="onProcess()">Validar y Enviar Lote</generic-button>
+  </div>
+</generic-drawer>
+</div>

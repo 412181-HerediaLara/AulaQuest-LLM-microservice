@@ -625,6 +625,12 @@ class AgentMentionControllerIT {
     public Optional<Config> find(ModelFunction function) {
       return Optional.of(new Config(DEPLOYMENT_SIMULADO, true));
     }
+
+    // ADR-027: sin personalizaciones por curso en este escenario, rige la global.
+    @Override
+    public Optional<Config> find(ModelFunction function, UUID courseCohortId) {
+      return find(function);
+    }
   }
 
   private static class StubModerationUseCase implements ModerationDecisionUseCase {

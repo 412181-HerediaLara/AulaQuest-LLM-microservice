@@ -63,20 +63,27 @@ Reemplaza la tabla de ADR-001 §4. **Obligatoria** = sin default en `application
 |---|---|---|
 | `SERVER_PORT` / `MANAGEMENT_PORT` | 8086 / 8087 | Puerto de la API / del actuator |
 | `SPRING_DATASOURCE_URL` / `_USERNAME` / `_PASSWORD` | ver `.env.example` | PostgreSQL 16 **con pgvector** (`pgvector/pgvector:pg16`): sin la extensión `vector` el servicio no arranca (`PgVectorRequiredCallback` corta antes de migrar) |
-| `LLM_CREDENTIALS_MASTER_KEY` | — (obligatoria en compose) | Clave AES-256 base64 para credenciales de proveedores |
+| `LLM_CREDENTIALS_MASTER_KEY` | — (obligatoria en compose) | Clave AES-256 base64. Desde ADR-027 solo descifra credenciales viejas para migrarlas al Vault y la siembra del modo fake |
+| `LLM_CREDENTIALS_STORE` | `vault` | Dónde se guardan las API keys nuevas. `local` solo con los perfiles `test` y `workbench` (ADR-027) |
+| `LLM_CREDENTIALS_CACHE_TTL` | `PT5M` | Cuánto vive en memoria una key leída del Vault; nunca más de 5 minutos |
+| `VAULT_ADDR` | — (obligatoria fuera de `test`/`workbench`) | Vault de la plataforma, por ejemplo `https://tpi-vault.tail767776.ts.net:8200` (ADR-027) |
+| `VAULT_CACERT` | vacío | PEM de la CA de la plataforma; vacío solo con el Vault de desarrollo sin TLS |
+| `LLM_VAULT_ROLE_ID_FILE` / `LLM_VAULT_SECRET_ID_FILE` | `/vault/auth/role_id` / `/vault/auth/secret_id` | Archivos del AppRole `g03` |
+| `LLM_VAULT_KV_MOUNT` / `LLM_VAULT_PATH_PREFIX` | `secret` / `tpi/g03/llm-providers` | Montaje KV v2 y prefijo de rutas dentro del espacio del equipo |
 | `EUREKA_URL` | `http://localhost:8761/eureka/` | Registro en discovery |
 | `GATEWAY_URL` | `http://api-gateway:8080` | Llamadas micro-a-micro |
 | `APP_CLIENT_ID` / `APP_CLIENT_SECRET` | `llm-service` / vacío | Credenciales M2M |
 | `JWKS_URL` / `JWKS_REFRESH_MS` | users-service / 300000 | Estado del JWKS |
 | `TRUST_UNSIGNED_BEARER` | `false` | Solo dev/tests (ver ADR-001 §3) |
 | `LLM_COURSES_BASE_URL` | **obligatoria** (`http://localhost:4300` solo con perfil `workbench`) | Base del courses-service, por Gateway |
-| `LLM_COURSES_SERVICE_TOKEN` | **obligatoria** (`local-gateway-m2m-token` solo con `workbench`) | Token M2M para courses-service |
+| `LLM_COURSES_SERVICE_TOKEN` | vacía | Token M2M estático opcional para courses-service; vacía activa la emisión renovable M2M |
 | `GROQ_API_KEY` / `GROQ_MODEL` / `GROQ_BASE_URL` | vacío / ver `.env.example` | Proveedor LLM de prueba |
 | `LLM_ONNX_LOCAL_ENABLED` / `_MODEL_ID` / `_MODEL_PATH` / `_TOKENIZER_PATH` | `false` / `multilingual-e5-base` / vacío / vacío | Proveedor de embeddings en proceso (ADR-023). Con `ENABLED=true` las dos rutas son obligatorias: el modelo se carga al arrancar y el servicio no levanta si faltan los archivos |
 | `LLM_RAG_REINDEX_ENABLED` / `_BATCH_SIZE` / `_POLL_DELAY_MS` | `true` / 32 / 30000 | Worker de reindexado del RAG (#3948): completa fragmentos pendientes de embedding y reembebe los de otro modelo |
 | `LLM_GATEWAY_MAX_ATTEMPTS` / `_BACKOFF_MS` | 3 / 200 | Reintentos hacia proveedores |
 | `LLM_GATEWAY_BREAKER_MIN_CALLS` / `_FAILURE_RATE` / `_OPEN_WAIT_S` | 5 / 50 / 30 | Circuit breaker hacia proveedores |
 | `LLM_EVALUATION_RUBRIC_VERSION_ID` / `_TIMEOUT_MS` / `_RETRY_AFTER_MINUTES` | `10000000-0000-0000-0000-000000000002` / 8000 / 30 | Evaluación de intentos |
+| `LLM_EVALUATION_RUBRIC_FROM_CALIBRATION_ENABLED` | `false` | La rúbrica del intento sale de la calibración vigente (desafío, luego curso); sin ella se difiere. Apagado se usa `LLM_EVALUATION_RUBRIC_VERSION_ID` |
 | `LLM_MODERATION_CONTEXTUAL_URL` / `_API_KEY` / `_MODEL` | — | Clasificador contextual de moderación |
 | `NOTIFICATIONS_ENABLED` / `NOTIFICATIONS_MODERATION_EVENTS_PATH` | `true` / `/api/notifications/v1/moderation-events` | Aviso de decisiones de moderación |
 | `KAFKA_BOOTSTRAP` / `LLM_KAFKA_ENABLED` / `LLM_KAFKA_OUTBOX_POLL_MS` | `event-bus:29092` / `false` / `2000` | Broker Kafka; relay y consumidores solo corren con `LLM_KAFKA_ENABLED=true` (ADR-002) |
@@ -85,5 +92,5 @@ Reemplaza la tabla de ADR-001 §4. **Obligatoria** = sin default en `application
 ## Consecuencias
 
 - El ADR vuelve a describir el código. ADR-001 conserva su texto, con un encabezado que lo declara parcialmente superado.
-- Sin `LLM_COURSES_BASE_URL` y `LLM_COURSES_SERVICE_TOKEN` (fuera del perfil `workbench`) el servicio no arranca: hay que declararlas en cualquier despliegue.
+- Sin `LLM_COURSES_BASE_URL` el servicio no arranca fuera de `workbench`. `LLM_COURSES_SERVICE_TOKEN` puede quedar vacía para obtener un token renovable mediante `client_credentials`; los despliegues que usan un token M2M estático deben declararla.
 - La entrada ADR-019 del registro consolidado quedó histórica; esta decisión la reemplaza para `llm-service`.

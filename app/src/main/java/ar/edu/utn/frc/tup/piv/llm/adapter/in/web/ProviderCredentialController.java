@@ -6,11 +6,13 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.ModelDescriptorRes
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.ProviderDescriptorResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.UsageResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderInvocationGateway;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -19,7 +21,6 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.time.Duration;
@@ -66,8 +67,8 @@ public class ProviderCredentialController {
   /** Credenciales y modelos desplegados por proveedor. */
   private final ProviderCredentialRepository repository;
 
-  /** Cifra los secretos de las credenciales antes de persistirlos. */
-  private final EncryptedSecretService crypto;
+  /** Alta de credenciales: la API key va al Vault. */
+  private final ProviderCredentialService credentialService;
 
   /** Catálogo de adaptadores de proveedor instalados. */
   private final ProviderRegistry registry;
@@ -82,59 +83,55 @@ public class ProviderCredentialController {
   /** Difunde por SSE los cambios de modelo activo. */
   private final EvaluatorModelEvents events;
 
-  /** Serializa los secretos de credenciales antes de cifrarlos. */
-  private final ObjectMapper json;
-
   /** Aplica presupuesto, circuit breaker y registro de uso a las llamadas de
    * prueba. */
   private final GatewayExecutor executor;
 
-  /** Colaboradores de infraestructura de proveedores, agrupados para no inflar
-   * el constructor.
-   * @param repository credenciales y modelos desplegados por proveedor.
-   * @param crypto cifrado de secretos de credenciales.
+  /** Usos, modelos y baja de proveedores (ADR-027). */
+  private final ProviderCredentialAdminService adminService;
+
+  /** @param repository credenciales y modelos desplegados por proveedor.
+   * @param credentials alta de credenciales con la key en el Vault.
    * @param registry catálogo de adaptadores de proveedor instalados.
-   * @param gateway invocación de modelos de proveedor para pruebas */
+   * @param gateway invocación de modelos de proveedor para pruebas
+   * @param admin usos, modelos y baja de proveedores (ADR-027) */
   public record ProviderStack(
       ProviderCredentialRepository repository,
-      EncryptedSecretService crypto,
+      ProviderCredentialService credentials,
       ProviderRegistry registry,
-      ProviderInvocationGateway gateway) { }
+      ProviderInvocationGateway gateway,
+      ProviderCredentialAdminService admin) { }
 
   /** @param providers colaboradores de infraestructura de proveedores.
    * @param authorizationParam resolución de identidad del llamador.
    * @param eventsParam difusión SSE de cambios de modelo activo.
-   * @param jsonParam serializador usado para cifrar secretos.
    * @param executorParam ejecutor de gateway */
   @org.springframework.beans.factory.annotation.Autowired
   public ProviderCredentialController(
       ProviderStack providers,
       GoldenSetAuthorization authorizationParam,
       EvaluatorModelEvents eventsParam,
-      ObjectMapper jsonParam,
       GatewayExecutor executorParam) {
     this.repository = providers.repository();
     this.executor = executorParam;
-    this.crypto = providers.crypto();
+    this.credentialService = providers.credentials();
+    this.adminService = providers.admin();
     this.registry = providers.registry();
     this.gateway = providers.gateway();
     this.authorization = authorizationParam;
     this.events = eventsParam;
-    this.json = jsonParam;
   }
 
   /** Compatibilidad: sin gateway efectivo (presupuesto, breaker y registro de
    * uso desactivados).
    * @param providers colaboradores de infraestructura de proveedores.
    * @param authorizationParam resolución de identidad del llamador.
-   * @param eventsParam difusión SSE de cambios de modelo activo.
-   * @param jsonParam serializador usado para cifrar secretos. */
+   * @param eventsParam difusión SSE de cambios de modelo activo. */
   public ProviderCredentialController(
       ProviderStack providers,
       GoldenSetAuthorization authorizationParam,
-      EvaluatorModelEvents eventsParam,
-      ObjectMapper jsonParam) {
-    this(providers, authorizationParam, eventsParam, jsonParam, GatewayExecutor.disabled());
+      EvaluatorModelEvents eventsParam) {
+    this(providers, authorizationParam, eventsParam, GatewayExecutor.disabled());
   }
 
   /** @param providerKey clave del proveedor a probar.
@@ -188,8 +185,7 @@ public class ProviderCredentialController {
   @GetMapping("/provider-credentials")
   public CredentialPage credentials() {
     authorize();
-    return new CredentialPage(
-        repository.list().stream().map(ProviderCredentialController::toSummary).toList());
+    return new CredentialPage(repository.list().stream().map(this::toSummary).toList());
   }
 
   /** Crea una nueva credencial de proveedor, validándola contra el adaptador
@@ -206,28 +202,21 @@ public class ProviderCredentialController {
         request.configuration() == null ? Map.of() : Map.copyOf(request.configuration());
     Map<String, String> secrets =
         request.secrets() == null ? Map.of() : Map.copyOf(request.secrets());
-    var material =
-        new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial(
-            adapter.descriptor().key(), configuration, secrets);
+    var material = new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial(
+        adapter.descriptor().key(), configuration, secrets);
     try {
       adapter.validate(material);
     } catch (ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException failure) {
       throw ProviderInvocationGateway.redacted(failure, material);
     }
-    String encrypted;
-    try {
-      encrypted = json.writeValueAsString(secrets);
-    } catch (Exception exception) {
-      throw new IllegalArgumentException("secrets inválidos", exception);
-    }
     var saved =
-        repository.create(
-            new ProviderCredentialRepository.NewCredential(
-                adapter.descriptor().key(),
-                request.displayName().trim(),
-                configuration,
-                crypto.encrypt(encrypted),
-                "•••• configurada"),
+        credentialService.create(
+            new ProviderCredentialService.NewCredentialCommand(
+                request.providerKey(),
+                request.displayName(),
+                request.configuration() == null ? Map.of() : request.configuration(),
+                request.secrets() == null ? Map.of() : request.secrets(),
+                null),
             actor.delegatedUserId());
     return new CredentialSummaryResponse(
         saved.id(),
@@ -236,16 +225,20 @@ public class ProviderCredentialController {
         saved.configuration(),
         saved.mask(),
         saved.state(),
-        saved.createdAt());
+        saved.createdAt(),
+        null,
+        List.of(),
+        List.of());
   }
 
-  /** Deshabilita una credencial de proveedor.
-   * @param id credencial a deshabilitar.
+  /** Quita un proveedor que ninguna función usa (409 si alguna lo usa): borra
+   * su key del Vault, archiva sus modelos y lo deshabilita (ADR-027).
+   * @param id proveedor a quitar.
    */
   @DeleteMapping("/provider-credentials/{id}")
   public void disable(@PathVariable UUID id) {
     authorize();
-    repository.disable(id);
+    adminService.remove(null, id);
   }
 
   /** Consulta al proveedor qué modelos están disponibles con la credencial.
@@ -482,8 +475,7 @@ public class ProviderCredentialController {
     return toUsage(repository.usage(id));
   }
 
-  private static CredentialSummaryResponse toSummary(
-      ProviderCredentialRepository.CredentialSummary summary) {
+  private CredentialSummaryResponse toSummary(ProviderCredentialRepository.CredentialSummary summary) {
     return new CredentialSummaryResponse(
         summary.id(),
         summary.providerKey(),
@@ -491,7 +483,14 @@ public class ProviderCredentialController {
         summary.configuration(),
         summary.mask(),
         summary.state(),
-        summary.createdAt());
+        summary.createdAt(),
+        summary.rotatedAt(),
+        adminService.models(summary.id()).stream()
+            .map(m -> new CredentialSummaryResponse.Model(m.id(), m.modelId(), m.kind())).toList(),
+        adminService.usages(summary.id()).stream()
+            .map(u -> new CredentialSummaryResponse.Usage(
+                u.function(), u.role(), u.deploymentId(), u.modelId(), u.courseCohortId()))
+            .toList());
   }
 
   private static DeploymentResponse toDeployment(
@@ -514,7 +513,7 @@ public class ProviderCredentialController {
         usage.inputTokens(), usage.outputTokens(), usage.adminTests(), usage.evaluations());
   }
 
-  private ProviderCredentialRepository.Credential credential(UUID id) {
+  private ProviderCredentialPort.Credential credential(UUID id) {
     return repository
         .get(id)
         .filter(value -> "ACTIVE".equals(value.state()))

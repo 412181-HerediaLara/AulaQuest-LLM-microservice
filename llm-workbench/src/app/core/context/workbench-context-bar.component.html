@@ -1,0 +1,40 @@
+<div class="context-bar">
+  <generic-badge
+    [tone]="store.isLive() ? 'success' : 'neutral'"
+    appearance="soft"
+    [attr.aria-label]="'Modo de datos ' + store.mode()"
+  >
+    {{ store.mode() }}
+  </generic-badge>
+
+  <wb-lab-session-picker />
+
+  <generic-select
+    class="course-select"
+    label="Curso"
+    [options]="courseOptions()"
+    [value]="store.courseId()"
+    [disabled]="cohorts.status() === 'loading' || cohorts.cohorts().length === 0"
+    (valueChange)="onCourseChange($event)"
+  />
+
+  @if (cohorts.status() === 'error') {
+    <generic-callout tone="danger" class="cohorts-error">
+      No se pudieron cargar los cursos
+      @if (cohorts.errorStatus(); as code) {
+        ({{ code }})
+      }.
+      <generic-button action variant="secondary" size="sm" (click)="onRetryCohorts()">
+        Reintentar
+      </generic-button>
+    </generic-callout>
+  }
+
+  <generic-button variant="secondary" size="sm" (click)="onToggleMode()">
+    Cambiar a {{ store.isMock() ? 'LIVE' : 'MOCK' }}
+  </generic-button>
+
+  @if (store.traceId(); as traceId) {
+    <span class="trace" title="traceId de la sesión">trace {{ traceId.slice(0, 8) }}</span>
+  }
+</div>

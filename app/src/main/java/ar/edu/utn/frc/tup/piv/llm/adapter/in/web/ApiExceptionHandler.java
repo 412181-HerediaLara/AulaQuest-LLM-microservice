@@ -272,6 +272,60 @@ public final class ApiExceptionHandler {
     return p;
   }
 
+  /** Nombre o URL repetidos en el mismo alcance: 409 con el campo a marcar.
+   * @param exception conflicto con el campo del formulario.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 409. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialConflictException.class)
+  ProblemDetail credentialConflict(
+      ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialConflictException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "credential_duplicated");
+    p.setProperty("field", exception.field());
+    return p;
+  }
+
+  /** Proveedor o modelo en uso: 409 con las funciones que lo usan.
+   * @param exception uso que impide quitarlo.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 409. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialInUseException.class)
+  ProblemDetail credentialInUse(
+      ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialInUseException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "credential_in_use");
+    p.setProperty("usages", exception.usages());
+    return p;
+  }
+
+  /** El proveedor ya tiene sus 3 modelos: 409.
+   * @param exception límite alcanzado.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 409. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.application.exception.ModelLimitException.class)
+  ProblemDetail modelLimit(
+      ar.edu.utn.frc.tup.piv.llm.application.exception.ModelLimitException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "model_limit");
+    return p;
+  }
+
+  /** El Vault no respondió: 503 sin detalle interno; no se guardó nada (ADR-027 §11).
+   * @param exception falla del almacén de claves.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 503. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.application.exception.SecretStoreUnavailableException.class)
+  ProblemDetail secretStoreUnavailable(
+      ar.edu.utn.frc.tup.piv.llm.application.exception.SecretStoreUnavailableException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.SERVICE_UNAVAILABLE, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "secret_store_unavailable");
+    return p;
+  }
+
   @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException.class)
   ProblemDetail providerUnavailable(
       ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException exception,
