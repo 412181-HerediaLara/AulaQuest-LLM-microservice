@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
@@ -25,6 +26,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -39,6 +41,11 @@ class RagMaterialPrefetcherTest {
   private final List<Runnable> scheduled = new ArrayList<>();
   private final RagMaterialPrefetcher prefetcher =
       new RagMaterialPrefetcher(download, staging, jobs, scheduled::add);
+
+  @BeforeEach
+  void stagingHasRoom() {
+    when(staging.accepts(anyLong())).thenReturn(true);
+  }
 
   @AfterEach
   void clearSynchronization() {
@@ -152,6 +159,18 @@ class RagMaterialPrefetcherTest {
   }
 
   @Test
+  void nothingIsDownloadedWhenTheStagingCannotKeepTheCopy() {
+    when(staging.accepts(10L)).thenReturn(false);
+    RagIngestionJob job = queuedJob(RagJobState.QUEUED);
+
+    prefetcher.prefetchAfterCommit(job);
+    runScheduled();
+
+    verifyNoInteractions(download);
+    verify(staging, never()).put(any(), any());
+  }
+
+  @Test
   void aFailedDownloadIsLeftToTheWorker() {
     when(download.download(any(), any(), any()))
         .thenThrow(new ObjectDownloadException("vencida", 403));
@@ -171,7 +190,8 @@ class RagMaterialPrefetcherTest {
     prefetcher.prefetchAfterCommit(job(SourceType.FILE, "application/pdf", " "));
 
     assertThat(scheduled).isEmpty();
-    verifyNoInteractions(download, staging, jobs);
+    verify(staging, never()).put(any(), any());
+    verifyNoInteractions(download, jobs);
   }
 
   @Test

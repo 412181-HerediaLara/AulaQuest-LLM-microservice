@@ -26,6 +26,11 @@ public interface MaterialStagingPort {
    * @return el contenido guardado, o vacío si no hay copia */
   Optional<byte[]> get(String key);
 
+  /** @param sizeBytes tamaño declarado del material
+   * @return {@code true} si hoy hay lugar para guardar una copia de ese tamaño;
+   *     sin lugar, conviene no descargar de antemano */
+  boolean accepts(long sizeBytes);
+
   /** Borra la copia, si existe.
    * @param key clave de {@link #key(String, int)} */
   void delete(String key);
@@ -41,6 +46,11 @@ public interface MaterialStagingPort {
       @Override
       public Optional<byte[]> get(String key) {
         return Optional.empty();
+      }
+
+      @Override
+      public boolean accepts(long sizeBytes) {
+        return false;
       }
 
       @Override

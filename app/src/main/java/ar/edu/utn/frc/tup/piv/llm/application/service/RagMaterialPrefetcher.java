@@ -100,7 +100,9 @@ public class RagMaterialPrefetcher {
   /** @param job trabajo FILE por referencia con URL vigente */
   void prefetch(RagIngestionJob job) {
     try {
-      if (!isQueued(job)) {
+      if (!isQueued(job) || !staging.accepts(declaredSize(job))) {
+        // Ya lo tomó el worker, o no habría dónde guardar la copia: descargar
+        // ahora solo duplicaría la descarga que igual hace el worker.
         return;
       }
       DownloadedObject downloaded =
@@ -124,6 +126,11 @@ public class RagMaterialPrefetcher {
           job.version(),
           failure.getClass().getSimpleName());
     }
+  }
+
+  private static long declaredSize(RagIngestionJob job) {
+    Long size = job.source().sizeBytes();
+    return size == null ? 0L : size;
   }
 
   private boolean isQueued(RagIngestionJob job) {

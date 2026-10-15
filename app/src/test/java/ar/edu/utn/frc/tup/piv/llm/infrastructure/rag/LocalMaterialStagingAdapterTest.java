@@ -113,6 +113,25 @@ class LocalMaterialStagingAdapterTest {
   }
 
   @Test
+  void theStagingOnlyAcceptsCopiesThatFitUnderTheCap() {
+    LocalMaterialStagingAdapter staging = adapter(true);
+
+    assertThat(staging.accepts(700 * 1024)).isTrue();
+    staging.put("a-v1", new byte[700 * 1024]);
+    assertThat(staging.accepts(700 * 1024)).isFalse();
+    assertThat(staging.accepts(100 * 1024)).isTrue();
+    assertThat(adapter(false).accepts(1)).isFalse();
+  }
+
+  @Test
+  void aStagingThatCannotBeMeasuredAcceptsNothing() throws IOException {
+    Path file = Files.write(directory.resolve("no-es-directorio"), new byte[] {1});
+
+    assertThat(new LocalMaterialStagingAdapter(true, file.toString(), 24, 1, Clock.systemUTC())
+        .accepts(1)).isFalse();
+  }
+
+  @Test
   void theDisabledPortNeverStoresAnything() {
     MaterialStagingPort disabled = MaterialStagingPort.disabled();
 
@@ -120,5 +139,6 @@ class LocalMaterialStagingAdapterTest {
     disabled.delete("m-v1");
 
     assertThat(disabled.get("m-v1")).isEmpty();
+    assertThat(disabled.accepts(1)).isFalse();
   }
 }

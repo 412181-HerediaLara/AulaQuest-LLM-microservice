@@ -89,6 +89,20 @@ public final class LocalMaterialStagingAdapter implements MaterialStagingPort {
   }
 
   @Override
+  public boolean accepts(long sizeBytes) {
+    if (!enabled) {
+      return false;
+    }
+    try {
+      Files.createDirectories(directory);
+      return stagedBytes() + sizeBytes <= maxTotalBytes;
+    } catch (IOException | RuntimeException failure) {
+      LOG.warn("No se pudo medir el staging de material: {}", failure.getMessage());
+      return false;
+    }
+  }
+
+  @Override
   public Optional<byte[]> get(String key) {
     if (!enabled || !isSafe(key)) {
       return Optional.empty();
