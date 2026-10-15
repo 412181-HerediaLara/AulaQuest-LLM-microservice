@@ -50,3 +50,12 @@ privados no se publican ni se convierten en documentación normativa.
   infraestructura. Las pruebas PostgreSQL se escribirán sin declarar garantías empíricas hasta
   ejecutarlas con un motor real.
 - Sin proveedores comerciales, push, PR, escrituras de Taiga ni acceso a producción.
+
+## Evidencia F1
+
+- Modelos puros de cuenta, intención, tarifa explícita, claim, estado, uso y precio.
+- Puerto de ledger separado de observación física; ambos conservan identidades estables.
+- Uso parcial conservado: se guarda el conteo conocido, sin calcular un costo completo.
+- Cinco tests de invariantes ejecutados sin fallos; compilación correcta.
+- Checkstyle y PMD del módulo app correctos tras ajustar código y documentación.
+- No hay selección de pagador, tarifa productiva ni contrato público nuevo.
