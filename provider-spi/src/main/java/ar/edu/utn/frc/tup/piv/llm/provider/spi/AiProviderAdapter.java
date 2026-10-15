@@ -48,4 +48,12 @@ public interface AiProviderAdapter {
     throw new ProviderException(
         "UNSUPPORTED_OPERATION", "El proveedor " + descriptor().key() + " no genera embeddings");
   }
+
+  /** Por defecto todos los modelos tienen las capacidades del proveedor; los
+   * adapters cuyos modelos difieren (p. ej. de razonamiento) lo sobrescriben.
+   * @param modelId modelo a invocar
+   * @return parámetros de inferencia que ese modelo realmente admite */
+  default ProviderCapabilities capabilitiesFor(String modelId) {
+    return descriptor().capabilities();
+  }
 }

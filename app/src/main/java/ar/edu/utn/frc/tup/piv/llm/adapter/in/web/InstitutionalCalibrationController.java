@@ -54,7 +54,7 @@ public class InstitutionalCalibrationController {
    * @throws IllegalStateException si no hay perfil institucional */
   @GetMapping("/profile")
   public InstitutionalProfileResponse profile() {
-    authorization.requireInstitutionalManager();
+    authorization.requireHumanAdminOrInstitutionalManager();
     return toProfileResponse(
         runs.profile()
             .orElseThrow(() -> new IllegalStateException("No hay perfil institucional configurado")));
@@ -66,7 +66,7 @@ public class InstitutionalCalibrationController {
    */
   @PostMapping("/profile")
   public void configure(@RequestBody ProfileRequest request) {
-    CallerIdentity actor = authorization.requireInstitutionalManager();
+    CallerIdentity actor = authorization.requireHumanAdminOrInstitutionalManager();
     runs.profile(request.goldenSetVersionId(), request.rubricVersionId(), actor.delegatedUserId());
   }
 
@@ -74,7 +74,7 @@ public class InstitutionalCalibrationController {
    * @return página con las corridas institucionales. */
   @GetMapping("/runs")
   public Page list() {
-    authorization.requireInstitutionalManager();
+    authorization.requireHumanAdminOrInstitutionalManager();
     return new Page(toRunResponses(runs.listPlatform()));
   }
 
@@ -86,7 +86,7 @@ public class InstitutionalCalibrationController {
   @PostMapping("/runs")
   public ResponseEntity<CalibrationRunResponse> create(
       @RequestHeader("Idempotency-Key") UUID key) {
-    CallerIdentity actor = authorization.requireInstitutionalManager();
+    CallerIdentity actor = authorization.requireHumanAdminOrInstitutionalManager();
     var profile =
         runs.profile()
             .orElseThrow(
@@ -115,7 +115,7 @@ public class InstitutionalCalibrationController {
    * @throws IllegalStateException si no existe o no es institucional */
   @GetMapping("/runs/{runId}")
   public RunDetail get(@PathVariable UUID runId) {
-    authorization.requireInstitutionalManager();
+    authorization.requireHumanAdminOrInstitutionalManager();
     var run =
         runs.byId(runId)
             .filter(r -> "PLATFORM".equals(r.stage()))

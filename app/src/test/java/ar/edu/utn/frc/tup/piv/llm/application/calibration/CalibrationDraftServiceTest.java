@@ -1,0 +1,368 @@
+package ar.edu.utn.frc.tup.piv.llm.application.calibration;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseMembershipFixtures;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillAuthorizationPort;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationDraftRun;
+import ar.edu.utn.frc.tup.piv.llm.application.port.in.SkillManagementUseCase;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationRunService;
+import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft;
+import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftIdentity;
+import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftProgress;
+import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftTimestamps;
+import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.TargetType;
+import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraftState;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.server.ResponseStatusException;
+
+class CalibrationDraftServiceTest {
+
+  private CalibrationResourceAuthorization authorization;
+  private CalibrationDraftPort drafts;
+  private CalibrationAuditPort audit;
+  private SkillManagementUseCase skills;
+  private CalibrationBudgetService budget;
+  private CalibrationDraftRunPort runDispatcher;
+
+  private CalibrationDraftService service;
+  private ar.edu.utn.frc.tup.piv.llm.application.skill.CalibrationSkillProfileSnapshotService
+      skillProfileSnapshots;
+  private final UUID profileSnapshotId = UUID.randomUUID();
+
+  private final UUID courseId = UUID.randomUUID();
+  private final UUID ownerId = UUID.randomUUID();
+  private final UUID draftId = UUID.randomUUID();
+  private final UUID challengeId = UUID.randomUUID();
+  private final CallerIdentity actor = new CallerIdentity("gateway", ownerId, "req-1", "trace-1");
+
+  @BeforeEach
+  void setUp() {
+    authorization = mock(CalibrationResourceAuthorization.class);
+    drafts = mock(CalibrationDraftPort.class);
+    audit = mock(CalibrationAuditPort.class);
+    skills = mock(SkillManagementUseCase.class);
+    budget = mock(CalibrationBudgetService.class);
+    skillProfileSnapshots = mock(
+        ar.edu.utn.frc.tup.piv.llm.application.skill.CalibrationSkillProfileSnapshotService.class);
+    when(skillProfileSnapshots.capture(any())).thenReturn(profileSnapshotId);
+
+    runDispatcher = mock(CalibrationDraftRunPort.class);
+
+    service = new CalibrationDraftService(
+        authorization, drafts, audit, skills, budget, runDispatcher, skillProfileSnapshots);
+  }
+
+  private CalibrationDraft createDraft(CalibrationDraftState state, long revision, String baseline) {
+    Instant now = Instant.now();
+    return new CalibrationDraft(
+        new DraftIdentity(draftId, new DraftScope(courseId, null), TargetType.COURSE, ownerId),
+        new DraftProgress(revision, state, baseline),
+        new DraftTimestamps(now, now, state == CalibrationDraftState.CONSUMED ? now : null));
+  }
+
+  @Test
+  void create_courseTarget_success() {
+    when(drafts.create(any(), any())).thenAnswer(inv -> inv.getArgument(0));
+
+    CalibrationDraft created = service.create(courseId, null, "{\"key\":\"val\"}", null, actor);
+
+    assertThat(created.courseId()).isEqualTo(courseId);
+    assertThat(created.targetType()).isEqualTo(TargetType.COURSE);
+    assertThat(created.revision()).isEqualTo(0);
+    verify(authorization).requireCourseMutation(courseId, actor);
+    verify(drafts).create(any(), any());
+    verify(audit).append(any());
+  }
+
+  @Test
+  void create_challengeTarget_setsChallengeScope() {
+    when(drafts.create(any(), any())).thenAnswer(inv -> inv.getArgument(0));
+
+    CalibrationDraft created = service.create(courseId, challengeId, "{}", null, actor);
+
+    assertThat(created.challengeId()).isEqualTo(challengeId);
+    assertThat(created.targetType()).isEqualTo(TargetType.CHALLENGE);
+  }
+
+  @Test
+  void create_invalidBaseline_throwsIllegalArgument() {
+    assertThatThrownBy(() -> service.create(courseId, null, "not-json", null, actor))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> service.create(courseId, null, null, null, actor))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> service.create(courseId, null, "[]", null, actor))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void get_byCourseAndDraftId_auditsAndReturns() {
+    CalibrationDraft draft = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
+    when(authorization.requireDraftOwner(courseId, draftId, actor)).thenReturn(draft);
+
+    CalibrationDraft result = service.get(courseId, draftId, actor);
+
+    assertThat(result).isSameAs(draft);
+    verify(audit).append(any());
+  }
+
+  @Test
+  void get_byDraftId_auditsAndReturns() {
+    CalibrationDraft draft = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
+    when(authorization.requireDraftOwner(draftId, actor)).thenReturn(draft);
+
+    CalibrationDraft result = service.get(draftId, actor);
+
+    assertThat(result).isSameAs(draft);
+    verify(audit).append(any());
+  }
+
+  @Test
+  void getResourceSelection_success() {
+    CalibrationDraft draft = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
+    when(authorization.requireDraftOwner(draftId, actor)).thenReturn(draft);
+
+    ResourceSelection selection = new ResourceSelection(UUID.randomUUID(), UUID.randomUUID(), challengeId, List.of());
+    when(drafts.findResourceSelection(draftId)).thenReturn(Optional.of(selection));
+
+    ResourceSelection result = service.getResourceSelection(draftId, actor);
+
+    assertThat(result).isSameAs(selection);
+    verify(audit).append(any());
+  }
+
+  @Test
+  void update_success() {
+    CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 0, "{}");
+    when(authorization.requireDraftMutation(draftId, actor)).thenReturn(current);
+
+    CalibrationDraft updated = createDraft(CalibrationDraftState.DRAFT, 1, "{\"k\":\"v\"}");
+    when(drafts.update(eq(draftId), eq(0L), eq("{\"k\":\"v\"}"), any())).thenReturn(updated);
+
+    CalibrationDraft result = service.update(draftId, 0, "{\"k\":\"v\"}", null, actor);
+
+    assertThat(result).isSameAs(updated);
+    verify(audit).append(any());
+  }
+
+  @Test
+  void update_whenConsumed_throwsIllegalState() {
+    CalibrationDraft consumed = createDraft(CalibrationDraftState.CONSUMED, 1, "{}");
+    when(authorization.requireDraftMutation(draftId, actor)).thenReturn(consumed);
+
+    assertThatThrownBy(() -> service.update(draftId, 1, "{}", null, actor))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Calibration draft is no longer editable");
+  }
+
+  @Test
+  void uploadSkill_success() {
+    CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 2, "{}");
+    when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
+
+    ResourceSelection sel = new ResourceSelection(null, null, null, List.of());
+    when(drafts.findResourceSelection(draftId)).thenReturn(Optional.of(sel));
+
+    UUID skillVersionId = UUID.randomUUID();
+    when(skills.create(any())).thenReturn(new SkillManagementUseCase.Result(
+        skillVersionId, UUID.randomUUID(), "k", "name", "desc", 1, "# text", "hash",
+        ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState.AVAILABLE, courseId));
+
+    CalibrationDraft updatedDraft = createDraft(CalibrationDraftState.DRAFT, 3, "{}");
+    when(drafts.update(eq(draftId), eq(2L), any(), any())).thenReturn(updatedDraft);
+
+    CalibrationDraftService.DraftSkillUploadCommand cmd = new CalibrationDraftService.DraftSkillUploadCommand(
+        courseId, draftId, 2, "k", "name", "desc", "# text", actor);
+
+    var res = service.uploadSkill(cmd);
+
+    assertThat(res.skillVersionId()).isEqualTo(skillVersionId);
+    assertThat(res.revision()).isEqualTo(3);
+    verify(budget).validateSkillUpload(eq(courseId), eq("# text"), any());
+  }
+
+  @Test
+  void uploadSkill_revisionConflict_throwsIllegalState() {
+    CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 5, "{}");
+    when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
+
+    CalibrationDraftService.DraftSkillUploadCommand cmd = new CalibrationDraftService.DraftSkillUploadCommand(
+        courseId, draftId, 2, "k", "name", "desc", "# text", actor);
+
+    assertThatThrownBy(() -> service.uploadSkill(cmd))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("Calibration draft revision conflict");
+  }
+
+  @Test
+  void consume_success() {
+    CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
+    when(authorization.requireDraftMutation(draftId, actor)).thenReturn(current);
+
+    CalibrationDraft consumed = createDraft(CalibrationDraftState.CONSUMED, 2, "{}");
+    when(drafts.consume(draftId, 1)).thenReturn(consumed);
+
+    CalibrationDraft result = service.consume(draftId, 1, actor);
+
+    assertThat(result.state()).isEqualTo(CalibrationDraftState.CONSUMED);
+  }
+
+  @Test
+  void abandon_success() {
+    CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
+    when(authorization.requireDraftMutation(draftId, actor)).thenReturn(current);
+
+    CalibrationDraft abandoned = createDraft(CalibrationDraftState.ABANDONED, 2, "{}");
+    when(drafts.abandon(draftId, 1)).thenReturn(abandoned);
+
+    CalibrationDraft result = service.abandon(draftId, 1, "REASON", actor);
+
+    assertThat(result.state()).isEqualTo(CalibrationDraftState.ABANDONED);
+  }
+
+  @Test
+  void startRun_incompleteDraft_throwsIllegalArgument() {
+    CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
+    when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
+    when(drafts.findResourceSelection(draftId)).thenReturn(Optional.of(new ResourceSelection(null, null, null, List.of())));
+
+    assertThatThrownBy(() -> service.startRun(courseId, draftId, UUID.randomUUID(), actor))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("DRAFT_INCOMPLETE");
+  }
+
+  @Test
+  void startRun_goldenSetTooFewCases_throwsIncompleteGoldenSetException() {
+    CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
+    when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
+
+    UUID rubricVer = UUID.randomUUID();
+    UUID goldenVer = UUID.randomUUID();
+    when(drafts.findResourceSelection(draftId)).thenReturn(Optional.of(new ResourceSelection(rubricVer, goldenVer, null, List.of())));
+
+    UUID depId = UUID.randomUUID();
+    when(runDispatcher.calibrationTarget()).thenReturn(Optional.of(
+        new CalibrationDraftRunPort.DeploymentTarget(depId)));
+    when(runDispatcher.countCases(goldenVer)).thenReturn(2); // < MIN_GOLDEN_SET_CASES (3)
+
+    assertThatThrownBy(() -> service.startRun(courseId, draftId, UUID.randomUUID(), actor))
+        .isInstanceOf(CalibrationRunService.IncompleteGoldenSetException.class);
+  }
+
+  @Test
+  void startRun_success_enqueuesAndConsumesDraft() {
+    CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
+    when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
+
+    UUID rubricVer = UUID.randomUUID();
+    UUID goldenVer = UUID.randomUUID();
+    when(drafts.findResourceSelection(draftId)).thenReturn(Optional.of(new ResourceSelection(rubricVer, goldenVer, null, List.of())));
+
+    UUID depId = UUID.randomUUID();
+    when(runDispatcher.calibrationTarget()).thenReturn(Optional.of(
+        new CalibrationDraftRunPort.DeploymentTarget(depId)));
+    when(runDispatcher.countCases(goldenVer)).thenReturn(5);
+
+    UUID idempotencyKey = UUID.randomUUID();
+    UUID runId = UUID.randomUUID();
+    CalibrationDraftRun run = new CalibrationDraftRun(runId, courseId, "COURSE", "QUEUED", 0,
+        rubricVer, goldenVer, depId, null, null, "DRAFT", Instant.now(), null, null, null, null);
+    when(runDispatcher.find(courseId, draftId)).thenReturn(Optional.empty());
+    when(runDispatcher.create(eq(courseId), eq(draftId), any(), eq(idempotencyKey), eq(ownerId)))
+        .thenReturn(run);
+
+    CalibrationDraft consumed = createDraft(CalibrationDraftState.CONSUMED, 2, "{}");
+    when(drafts.consume(draftId, 1)).thenReturn(consumed);
+
+    var res = service.startRun(courseId, draftId, idempotencyKey, actor);
+
+    assertThat(res.id()).isEqualTo(runId);
+    verify(drafts).consume(draftId, 1);
+    verify(runDispatcher).snapshot(runId);
+    verify(skillProfileSnapshots).capture(any());
+    verify(runDispatcher).bindEffectiveProfile(runId, profileSnapshotId);
+  }
+
+  @Test
+  void startRun_idempotent_returnsExistingRun() {
+    CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
+    when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
+
+    UUID rubricVer = UUID.randomUUID();
+    UUID goldenVer = UUID.randomUUID();
+    when(drafts.findResourceSelection(draftId)).thenReturn(Optional.of(new ResourceSelection(rubricVer, goldenVer, null, List.of())));
+
+    UUID depId = UUID.randomUUID();
+    when(runDispatcher.calibrationTarget()).thenReturn(Optional.of(
+        new CalibrationDraftRunPort.DeploymentTarget(depId)));
+    when(runDispatcher.countCases(goldenVer)).thenReturn(5);
+
+    UUID runId = UUID.randomUUID();
+    CalibrationDraftRun run = new CalibrationDraftRun(runId, courseId, "COURSE", "QUEUED", 0,
+        rubricVer, goldenVer, depId, null, null, "DRAFT", Instant.now(), null, null, null, null);
+    when(runDispatcher.find(courseId, draftId)).thenReturn(Optional.of(run));
+
+    var res = service.startRun(courseId, draftId, UUID.randomUUID(), actor);
+
+    assertThat(res.id()).isEqualTo(runId);
+  }
+
+  @Test
+  void adminQueries_listAndGet_requireAdminAndAudit() {
+    CalibrationDraft draft = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
+    when(drafts.findPage(0, 10)).thenReturn(List.of(draft));
+    when(drafts.countAll()).thenReturn(1L);
+    when(drafts.findById(draftId)).thenReturn(Optional.of(draft));
+
+    var page = service.listAdmin(0, 10, "audit reason", actor);
+    assertThat(page.items()).hasSize(1);
+    verify(authorization).requireAdmin(actor);
+    verify(audit).append(any());
+
+    var one = service.getAdmin(draftId, "audit reason", actor);
+    assertThat(one.draftId()).isEqualTo(draftId);
+
+    assertThatThrownBy(() -> service.listAdmin(0, 10, "", actor))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void readOnlyTeacherCannotCreateOrAbandonDrafts() {
+    var readOnlyAuthorization = new CalibrationResourceAuthorization(
+        CourseMembershipFixtures.readOnlyTeacher(), drafts, mock(SkillAuthorizationPort.class));
+    var readOnlyService = new CalibrationDraftService(
+        readOnlyAuthorization, drafts, audit, skills, budget, runDispatcher);
+    when(drafts.findById(draftId))
+        .thenReturn(Optional.of(createDraft(CalibrationDraftState.DRAFT, 1, "{}")));
+
+    CourseMembershipFixtures.assertWriteForbidden(
+        () -> readOnlyService.create(courseId, null, "{\"key\":\"val\"}", null, actor));
+    CourseMembershipFixtures.assertWriteForbidden(
+        () -> readOnlyService.abandon(draftId, 1, "REASON", actor));
+
+    verify(drafts, never()).create(any(), any());
+    verify(drafts, never()).abandon(any(), anyLong());
+    verifyNoInteractions(audit);
+  }
+}

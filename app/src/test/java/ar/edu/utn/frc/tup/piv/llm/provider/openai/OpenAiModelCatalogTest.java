@@ -1,0 +1,72 @@
+package ar.edu.utn.frc.tup.piv.llm.provider.openai;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+class OpenAiModelCatalogTest {
+  private static final ProviderCapabilities BASE =
+      new ProviderCapabilities(true, true, true, true, true, true, false, true);
+
+  @ParameterizedTest
+  @ValueSource(strings = {"gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-5-mini", "o3-mini",
+      "llama-3.3-70b-versatile", "deepseek-chat", "openai/gpt-4o-mini"})
+  void keepsChatModels(String id) {
+    assertThat(OpenAiModelCatalog.isChatModel(id)).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"text-embedding-3-small", "whisper-1", "tts-1", "gpt-4o-mini-tts",
+      "gpt-4o-transcribe", "dall-e-3", "gpt-image-1", "omni-moderation-latest",
+      "gpt-4o-realtime-preview", "gpt-4o-audio-preview", "llama-guard-3-8b", "davinci-002",
+      "gpt-4o-search-preview", "gpt-5-codex", "  ", ""})
+  void discardsModelsThatDoNotChat(String id) {
+    assertThat(OpenAiModelCatalog.isChatModel(id)).isFalse();
+  }
+
+  @Test
+  void discardsNullIds() {
+    assertThat(OpenAiModelCatalog.isChatModel(null)).isFalse();
+    assertThat(OpenAiModelCatalog.isReasoningModel(null)).isFalse();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"o1", "o3-mini", "o4-mini", "gpt-5", "gpt-5-mini", "gpt-5.1",
+      "GPT-5-NANO", "openai/gpt-5-mini"})
+  void detectsReasoningModels(String id) {
+    assertThat(OpenAiModelCatalog.isReasoningModel(id)).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"gpt-4o", "gpt-4.1", "gpt-4o-mini", "llama-3.3-70b-versatile",
+      "gpt-50", "ollama3"})
+  void doesNotTreatOtherModelsAsReasoning(String id) {
+    assertThat(OpenAiModelCatalog.isReasoningModel(id)).isFalse();
+  }
+
+  @Test
+  void gptFiveChatLatestKeepsSamplingCapabilities() {
+    assertThat(OpenAiModelCatalog.isChatModel("gpt-5-chat-latest")).isTrue();
+    assertThat(OpenAiModelCatalog.isReasoningModel("gpt-5-chat-latest")).isFalse();
+    assertThat(OpenAiModelCatalog.capabilitiesFor("gpt-5-chat-latest", BASE)).isEqualTo(BASE);
+  }
+
+  @Test
+  void reasoningModelsDropTemperatureTopPAndSeed() {
+    var caps = OpenAiModelCatalog.capabilitiesFor("gpt-5-mini", BASE);
+
+    assertThat(caps.temperature()).isFalse();
+    assertThat(caps.topP()).isFalse();
+    assertThat(caps.seed()).isFalse();
+    assertThat(caps.structuredJson()).isTrue();
+    assertThat(caps.providerFingerprint()).isTrue();
+  }
+
+  @Test
+  void regularModelsKeepTheProviderCapabilities() {
+    assertThat(OpenAiModelCatalog.capabilitiesFor("gpt-4o", BASE)).isEqualTo(BASE);
+  }
+}

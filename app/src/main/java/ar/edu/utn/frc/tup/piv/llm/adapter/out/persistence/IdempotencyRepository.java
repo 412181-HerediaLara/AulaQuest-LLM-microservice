@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Optional;
@@ -11,7 +12,7 @@ import org.springframework.stereotype.Repository;
 
 /** Registro de claves de idempotencia para no reprocesar comandos duplicados. */
 @Repository
-public class IdempotencyRepository {
+public class IdempotencyRepository implements VerificationIdempotencyPort {
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
@@ -30,6 +31,7 @@ public class IdempotencyRepository {
    * @param key clave de idempotencia.
    * @param hash hash del payload de la petición.
    * @return vacío si es la primera vez, o la respuesta ya completada */
+  @Override
   public Optional<JsonNode> replay(String operation, CallerIdentity actor, UUID key, String hash) {
     // "on conflict do nothing" y no capturar DuplicateKeyException: en
     // PostgreSQL esa violación aborta la transacción y el select fallaría.
@@ -82,6 +84,7 @@ public class IdempotencyRepository {
    * @param key clave de idempotencia.
    * @param resourceId recurso creado por la operación.
    * @param response cuerpo de la respuesta a guardar para futuras */
+  @Override
   public void complete(
       String operation, CallerIdentity actor, UUID key, UUID resourceId, JsonNode response) {
     jdbc.update(
@@ -100,6 +103,7 @@ public class IdempotencyRepository {
    * @param operation nombre de la operación
    * @param actor identidad del llamador
    * @param key clave de idempotencia */
+  @Override
   public void release(String operation, CallerIdentity actor, UUID key) {
     if (key == null || actor == null) {
       return;

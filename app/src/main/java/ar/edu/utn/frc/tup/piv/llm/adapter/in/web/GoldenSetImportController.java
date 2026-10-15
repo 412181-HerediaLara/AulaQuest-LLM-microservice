@@ -54,7 +54,7 @@ public class GoldenSetImportController {
       @PathVariable UUID courseId,
       @RequestBody ImportRequest r,
       @RequestHeader("Idempotency-Key") UUID key) {
-    var a = auth(courseId);
+    var a = authForMutation(courseId);
     return ResponseEntity.status(HttpStatus.CREATED)
         .body(
             ImportBatchResponse.from(
@@ -78,7 +78,7 @@ public class GoldenSetImportController {
   @PostMapping("/{batchId}/validate")
   public ImportBatchResponse validate(
       @PathVariable UUID courseId, @PathVariable UUID batchId) {
-    auth(courseId);
+    authForMutation(courseId);
     return ImportBatchResponse.from(service.validate(courseId, batchId));
   }
 
@@ -94,7 +94,7 @@ public class GoldenSetImportController {
       @PathVariable UUID batchId,
       @PathVariable int rowNumber,
       @RequestBody JsonNode p) {
-    auth(courseId);
+    authForMutation(courseId);
     service.replaceRow(courseId, batchId, rowNumber, toInternalRow(p));
   }
 
@@ -106,14 +106,14 @@ public class GoldenSetImportController {
   @PostMapping("/{batchId}/commit")
   public ResponseEntity<Void> commit(
       @PathVariable UUID courseId, @PathVariable UUID batchId) {
-    var actor = auth(courseId);
+    var actor = authForMutation(courseId);
     service.commit(courseId, batchId, actor);
     return ResponseEntity.status(HttpStatus.CREATED).build();
   }
 
-  private CallerIdentity auth(UUID c) {
-    var a = identity.require();
-    courses.requireTeacher(c, a);
+  private CallerIdentity authForMutation(UUID c) {
+    var a = identity.requireHumanTeacherOrService();
+    courses.requireCourseMutation(c, a);
     return a;
   }
 

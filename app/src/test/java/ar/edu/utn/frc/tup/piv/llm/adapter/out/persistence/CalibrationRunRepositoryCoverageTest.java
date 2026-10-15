@@ -179,6 +179,20 @@ class CalibrationRunRepositoryCoverageTest {
             eq(course),
             eq(golden),
             eq(course));
+    verify(jdbc)
+        .update(
+            contains("f.deleted_at is null"),
+            any(UUID.class),
+            eq(course),
+            eq(rubric),
+            eq(golden),
+            eq(deployment),
+            eq(actor),
+            eq(key),
+            eq(rubric),
+            eq(course),
+            eq(golden),
+            eq(course));
   }
 
   @Test

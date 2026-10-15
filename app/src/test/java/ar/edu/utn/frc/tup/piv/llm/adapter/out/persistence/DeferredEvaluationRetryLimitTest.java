@@ -1,19 +1,24 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredAttempt;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.UUID;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 
 /** Límite configurable de reintentos de un intento diferido (US #5002, tarea #5027). */
 class DeferredEvaluationRetryLimitTest {
@@ -22,7 +27,10 @@ class DeferredEvaluationRetryLimitTest {
 
   @Test
   void aQueuedAttemptGetsTheConfiguredLimit() {
-    var repository = new DeferredEvaluationRepository(jdbc, mapper, 3);
+    when(jdbc.queryForObject(anyString(), any(RowMapper.class)))
+        .thenReturn(new DeferredEvaluationRepository.DeferredRetryPolicy(
+            3, Duration.ofMinutes(5), Duration.ofHours(4)));
+    var repository = new DeferredEvaluationRepository(jdbc, mapper);
     var attempt =
         new DeferredAttempt(
             UUID.randomUUID(),
@@ -36,14 +44,17 @@ class DeferredEvaluationRetryLimitTest {
 
     var sql = ArgumentCaptor.forClass(String.class);
     var args = ArgumentCaptor.forClass(Object[].class);
-    verify(jdbc).update(sql.capture(), args.capture());
-    assertThat(sql.getValue()).contains("max_retries");
-    assertThat(args.getValue()[args.getValue().length - 1]).isEqualTo(3);
+    verify(jdbc, times(2)).update(sql.capture(), args.capture());
+    assertThat(sql.getAllValues().getFirst()).contains("max_retries");
+    assertThat(args.getAllValues().getFirst()).contains(3);
   }
 
   @Test
   void aQueuedAttemptStoresItsChallengeToRevalidateTheCalibrationOnRetry() {
-    var repository = new DeferredEvaluationRepository(jdbc, mapper, 3);
+    when(jdbc.queryForObject(anyString(), any(RowMapper.class)))
+        .thenReturn(new DeferredEvaluationRepository.DeferredRetryPolicy(
+            3, Duration.ofMinutes(5), Duration.ofHours(4)));
+    var repository = new DeferredEvaluationRepository(jdbc, mapper);
     var challengeId = UUID.randomUUID();
     var attempt =
         new DeferredAttempt(
@@ -58,16 +69,18 @@ class DeferredEvaluationRetryLimitTest {
 
     var sql = ArgumentCaptor.forClass(String.class);
     var args = ArgumentCaptor.forClass(Object[].class);
-    verify(jdbc).update(sql.capture(), args.capture());
-    assertThat(sql.getValue()).contains("challenge_id");
-    assertThat(args.getValue()).contains(challengeId);
+    verify(jdbc, times(2)).update(sql.capture(), args.capture());
+    assertThat(sql.getAllValues().getFirst()).contains("challenge_id");
+    assertThat(args.getAllValues().getFirst()).contains(challengeId);
   }
 
-  @ParameterizedTest
-  @ValueSource(ints = {0, -1})
-  void aNonPositiveLimitIsRejectedNamingTheProperty(int limit) {
-    assertThatThrownBy(() -> new DeferredEvaluationRepository(jdbc, mapper, limit))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("llm.evaluation.deferred-retry.max-retries=" + limit);
+  @Test
+  void policyComesFromTheDatabaseInsteadOfAPropertyDefault() {
+    when(jdbc.queryForObject(anyString(), any(RowMapper.class)))
+        .thenReturn(new DeferredEvaluationRepository.DeferredRetryPolicy(
+            3, Duration.ofMinutes(5), Duration.ofHours(4)));
+    var repository = new DeferredEvaluationRepository(jdbc, mapper);
+
+    assertThat(repository.currentPolicy().maxRetries()).isEqualTo(3);
   }
 }

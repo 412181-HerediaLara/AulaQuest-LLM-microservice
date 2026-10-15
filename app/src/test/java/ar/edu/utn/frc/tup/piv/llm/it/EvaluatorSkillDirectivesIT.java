@@ -39,11 +39,10 @@ class EvaluatorSkillDirectivesIT extends AbstractIntegrationIT {
   void aCourseWithoutOverridesGetsTheSkillsEnabledByDefault() {
     var resolved = enabled().resolve(UUID.randomUUID());
 
-    assertThat(resolved.section())
-        .contains("[Revisor de Calidad de Código]")
-        .contains("[Verificador de Pruebas Automatizadas]")
-        .doesNotContain("[Detector de Autonomía Pedagógica]")
-        .doesNotContain("[Inspector de Arquitectura]");
+    assertThat(resolved.instructions())
+        .containsExactly(
+            "Analiza la claridad de nombres, descomposición de métodos y ausencia de duplicaciones.",
+            "Verifica si la solución incluye casos de prueba unitarios, límites y verificación de excepciones.");
   }
 
   @Test

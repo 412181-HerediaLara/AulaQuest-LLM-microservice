@@ -31,6 +31,8 @@ class DeferredRetryCalibrationGateIT extends AbstractIntegrationIT {
   @BeforeEach
   void cleanStateAndTurnTheGateOn() {
     jdbc.update("DELETE FROM llm.event_outbox");
+    jdbc.update("DELETE FROM llm.deferred_evaluation_resumptions");
+    jdbc.update("DELETE FROM llm.deferred_evaluation_failures");
     jdbc.update("DELETE FROM llm.deferred_evaluations");
     jdbc.update("DELETE FROM llm.evaluator_incidents");
     ReflectionTestUtils.setField(availability, "gateEnabled", true);
@@ -87,7 +89,8 @@ class DeferredRetryCalibrationGateIT extends AbstractIntegrationIT {
     jdbc.update("DELETE FROM llm.active_calibrations WHERE course_id = ?", courseId);
     jdbc.update(
         "UPDATE llm.deferred_evaluations SET state = 'DEFERRED', transcript = ?::jsonb,"
-            + " next_retry_at = now() - interval '1 second' WHERE attempt_id = ?",
+            + " next_retry_at = now() - interval '1 second',"
+            + " next_attempt_at = now() - interval '1 second' WHERE attempt_id = ?",
         "[{\"role\":\"user\",\"content\":\"hola\"}]",
         attempt.attemptId());
 
@@ -147,7 +150,8 @@ class DeferredRetryCalibrationGateIT extends AbstractIntegrationIT {
   private void evaluatorUpAndDue(ClosedAttempt attempt) {
     seedFakeFunctionAssignment("evaluator", "fake-evaluator-v1");
     jdbc.update(
-        "UPDATE llm.deferred_evaluations SET next_retry_at = now() - interval '1 second'"
+        "UPDATE llm.deferred_evaluations SET next_retry_at = now() - interval '1 second',"
+            + " next_attempt_at = now() - interval '1 second'"
             + " WHERE attempt_id = ?",
         attempt.attemptId());
   }

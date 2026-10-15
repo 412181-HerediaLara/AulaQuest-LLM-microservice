@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorInteractionAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -38,7 +38,9 @@ public class TutorInteractionConfig {
    * @return idempotencia, auditoría y mapper agrupados */
   @Bean
   public TutorInteractionService.Bookkeeping tutorBookkeeping(
-      IdempotencyRepository idempotency, AuditRepository audit, ObjectMapper mapper) {
+      VerificationIdempotencyPort idempotency,
+      TutorInteractionAuditPort audit,
+      ObjectMapper mapper) {
     return new TutorInteractionService.Bookkeeping(idempotency, audit, mapper);
   }
 }

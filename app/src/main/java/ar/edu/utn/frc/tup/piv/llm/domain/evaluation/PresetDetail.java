@@ -13,6 +13,7 @@ public record PresetDetail(
     UUID authorUserId,
     String authorName,
     PresetVisibility visibility,
+    UUID courseId,
     JsonNode rubricSnapshot,
     String suggestedUserPrompt,
     JsonNode goldenSetSnapshot,

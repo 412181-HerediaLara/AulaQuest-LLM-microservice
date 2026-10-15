@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import java.math.BigDecimal;
 import java.util.UUID;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationCaseResultData;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCaseResultPort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -10,13 +12,27 @@ import org.springframework.stereotype.Repository;
  * 0 resultados). Una fila por caso del golden set evaluado en un run de
  * calibración. */
 @Repository
-public class CalibrationCaseResultRepository {
+public class CalibrationCaseResultRepository implements CalibrationCaseResultPort {
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
   /** @param jdbcParam plantilla JDBC del datasource propio del servicio. */
   public CalibrationCaseResultRepository(JdbcTemplate jdbcParam) {
     this.jdbc = jdbcParam;
+  }
+
+  /** Persiste el resultado de dominio de un caso de calibración.
+   * @param data resultado calculado a persistir */
+  @Override
+  public void record(CalibrationCaseResultData data) {
+    record(
+        new CaseResult(
+            new CaseIdentity(data.identity().runId(), data.identity().caseId()),
+            new Scores(
+                data.scores().modelScoresJson(),
+                data.scores().humanFinalScore(),
+                data.scores().modelFinalScore()),
+            new Errors(data.errors().dimensionErrorsJson(), data.errors().finalError())));
   }
 
   /** Identificadores de una evaluación de caso.

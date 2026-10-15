@@ -46,8 +46,8 @@ public class SyntheticGoldenSetController {
   public ResponseEntity<SyntheticProposalResponse> propose(
       @PathVariable UUID courseId,
       @RequestBody(required = false) ProposeRequest request) {
-    var actor = authorization.require();
-    courseAuthorization.requireTeacher(courseId, actor);
+    var actor = authorization.requireHumanTeacherOrService();
+    courseAuthorization.requireCourseMutation(courseId, actor);
     int count = request != null && request.count() != null ? request.count() : 2;
     var result = service.propose(courseId, count);
     return ResponseEntity.accepted().body(SyntheticProposalResponse.from(result));

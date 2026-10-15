@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.DeclareFunds;
 import ar.edu.utn.frc.tup.piv.llm.application.model.FundsBalance;
@@ -9,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderFundsEntry;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderUsage;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiProviderFundsPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EnabledModelDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.FundsAmount;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UnknownConsumptionProviderException;
@@ -44,7 +44,7 @@ public class AiProviderFundsService {
   /** Fondos declarados por proveedor. */
   private final AiProviderFundsPort funds;
   /** Despliegues, para reconocer proveedores aun sin uso. */
-  private final ModelDeploymentRepository deployments;
+  private final EnabledModelDeploymentPort deployments;
   /** Nombres para mostrar de los proveedores. */
   private final ProviderNames names;
   /** Idempotencia y auditoria de la carga. */
@@ -61,7 +61,7 @@ public class AiProviderFundsService {
   public AiProviderFundsService(
       AiConsumptionQueryPort queriesParam,
       AiProviderFundsPort fundsParam,
-      ModelDeploymentRepository deploymentsParam,
+      EnabledModelDeploymentPort deploymentsParam,
       ProviderNames namesParam,
       FundsBookkeeping bookkeepingParam,
       Clock clockParam) {

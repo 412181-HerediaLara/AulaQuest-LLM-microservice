@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.piv.llm.provider.openai;
 
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.CredentialField;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
@@ -12,20 +11,10 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureNormalizer;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import dev.langchain4j.exception.AuthenticationException;
-import dev.langchain4j.exception.HttpException;
-import dev.langchain4j.exception.InternalServerException;
-import dev.langchain4j.exception.InvalidRequestException;
-import dev.langchain4j.exception.ModelNotFoundException;
-import dev.langchain4j.exception.RateLimitException;
-import dev.langchain4j.exception.TimeoutException;
-import dev.langchain4j.exception.UnresolvedModelServerException;
-import dev.langchain4j.model.openai.OpenAiChatModel;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -33,6 +22,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 /** Adapter para OpenAI, Groq y cualquier endpoint con el contrato de OpenAI
  * chat-completions. */
@@ -54,16 +44,29 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   private static final int HTTP_SUCCESS_UPPER_BOUND_EXCLUSIVE = 300;
   /** Serializador JSON para armar/parsear payloads de la API OpenAI-compatible. */
   private final ObjectMapper json;
+  /** Transporte HTTP que ejecuta la solicitud y devuelve el cuerpo de la respuesta. */
+  private final Function<HttpRequest, String> responseTransport;
   /** Cliente HTTP usado para las llamadas que no pasan por el SDK de LangChain4j. */
   private final HttpClient http =
       HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS)).build();
 
   /** Embeddings por HTTP (#3952). */
   private final OpenAiEmbeddingsClient embeddings;
+  /** Construye las solicitudes de chat conforme al contrato OpenAI-compatible. */
+  private final OpenAiCompatibleRequestFactory requests;
+  /** Lee respuestas de chat y conserva los metadatos informados por el proveedor. */
+  private final OpenAiCompatibleResponseParser responses;
 
   OpenAiCompatibleProviderAdapter(ObjectMapper jsonParam) {
+    this(jsonParam, null);
+  }
+
+  OpenAiCompatibleProviderAdapter(ObjectMapper jsonParam, Function<HttpRequest, String> transport) {
     this.json = jsonParam;
     this.embeddings = new OpenAiEmbeddingsClient(jsonParam, http);
+    this.responseTransport = transport == null ? this::send : transport;
+    this.requests = new OpenAiCompatibleRequestFactory(jsonParam);
+    this.responses = new OpenAiCompatibleResponseParser(jsonParam);
   }
 
   @Override
@@ -134,9 +137,9 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
               .build();
       JsonNode values = json.readTree(send(request)).path("data");
       return values.findValuesAsText("id").stream()
-          .filter(value -> !value.isBlank())
+          .filter(OpenAiModelCatalog::isChatModel)
           .sorted()
-          .map(value -> new ModelDescriptor(value, value, null, CAPABILITIES, Map.of()))
+          .map(value -> new ModelDescriptor(value, value, null, capabilitiesFor(value), Map.of()))
           .toList();
     } catch (java.io.IOException exception) {
       throw new ProviderException(
@@ -145,36 +148,19 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   }
 
   @Override
+  public ProviderCapabilities capabilitiesFor(String modelId) {
+    return OpenAiModelCatalog.capabilitiesFor(modelId, CAPABILITIES);
+  }
+
+  @Override
   public ProviderReply invoke(
       ProviderCredentialMaterial credential, ProviderInvocation invocation) {
     validate(credential);
     try {
-      InferenceSettings settings = invocation.settings();
-      var builder =
-          OpenAiChatModel.builder()
-              .baseUrl(baseUrl(credential))
-              .apiKey(credential.secret(API_KEY_FIELD))
-              .modelName(invocation.modelId())
-              .timeout(invocation.effectiveTimeout())
-              .maxCompletionTokens(settings.maxOutputTokens())
-              .logRequests(false)
-              .logResponses(false);
-      if (settings.temperature() != null) {
-        builder.temperature(settings.temperature());
-      }
-      if (settings.topP() != null) {
-        builder.topP(settings.topP());
-      }
-      if (settings.seed() != null) {
-        builder.seed(Math.toIntExact(settings.seed()));
-      }
-      if (!invocation.providerRetriesAllowed()) {
-        builder.maxRetries(0);
-      }
-      return new ProviderReply(builder.build().chat(invocation.prompt()), 0, 0, null);
+      HttpRequest request = requests.create(baseUrl(credential), credential.secret(API_KEY_FIELD), invocation);
+      return responses.parse(responseTransport.apply(request));
     } catch (Exception exception) {
-      throw ProviderFailureNormalizer.normalize(
-          "El proveedor OpenAI compatible no pudo responder", exception, OpenAiCompatibleProviderAdapter::sdkSignal);
+      throw OpenAiCompatibleFailureMapper.normalize(exception);
     }
   }
 
@@ -193,20 +179,6 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   }
 
 
-  private static ProviderFailure sdkSignal(Throwable cause) {
-    return switch (cause) {
-      case HttpException http -> ProviderFailure.http(http.statusCode());
-      case AuthenticationException access -> ProviderFailure.of(ProviderFailureCategory.ACCESS_DENIED);
-      case ModelNotFoundException missing -> ProviderFailure.of(ProviderFailureCategory.RESOURCE_NOT_FOUND);
-      case InvalidRequestException request -> ProviderFailure.of(ProviderFailureCategory.INVALID_REQUEST);
-      case RateLimitException capacity -> ProviderFailure.of(ProviderFailureCategory.CAPACITY_LIMITED);
-      case TimeoutException timeout -> ProviderFailure.of(ProviderFailureCategory.TIMEOUT);
-      case InternalServerException processing -> ProviderFailure.of(ProviderFailureCategory.PROVIDER_FAILURE);
-      case UnresolvedModelServerException address -> ProviderFailure.of(ProviderFailureCategory.TRANSPORT_FAILURE);
-      default -> ProviderFailure.UNKNOWN;
-    };
-  }
-
   private static ProviderException invalidBaseUrl(Throwable cause) {
     return new ProviderException("INVALID_CONFIGURATION", "baseUrl debe ser una URL HTTPS válida", cause,
         ProviderFailure.of(ProviderFailureCategory.INVALID_CONFIGURATION));
@@ -214,7 +186,7 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
 
   private String baseUrl(ProviderCredentialMaterial credential) {
     String value = credential.configuration("baseUrl").replaceFirst("/+$", "");
-    return value.endsWith("/v1") ? value : value + "/v1";
+    return value.endsWith("/v1") || value.endsWith("/openai") ? value : value + "/v1";
   }
 
   private String send(HttpRequest request) {
@@ -224,7 +196,8 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
           || response.statusCode() >= HTTP_SUCCESS_UPPER_BOUND_EXCLUSIVE) {
         throw new ProviderException(
             "PROVIDER_HTTP_" + response.statusCode(),
-            "El proveedor respondió HTTP " + response.statusCode());
+            "El proveedor respondió HTTP " + response.statusCode(), null,
+            ProviderFailure.http(response.statusCode()));
       }
       return response.body();
     } catch (java.io.IOException exception) {

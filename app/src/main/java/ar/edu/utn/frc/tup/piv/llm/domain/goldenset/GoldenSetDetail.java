@@ -11,7 +11,18 @@ public record GoldenSetDetail(
     int version,
     String state,
     UUID basedOnVersionId,
-    List<CaseItem> cases) {
+    List<CaseItem> cases,
+    UUID preparedForRubricVersionId,
+    List<String> preparedDimensionKeys) {
+
+  /** Compatibilidad: callers que no conocen la relación con un pack de rúbrica.
+   * @param casesParam casos del golden set
+   */
+  public GoldenSetDetail(UUID idParam, UUID familyIdParam, String nameParam, int versionParam,
+      String stateParam, UUID basedOnVersionIdParam, List<CaseItem> casesParam) {
+    this(idParam, familyIdParam, nameParam, versionParam, stateParam, basedOnVersionIdParam, casesParam,
+        null, List.of());
+  }
 
   public record CaseItem(UUID id, int order, JsonNode transcript, JsonNode referenceScores) { }
 }

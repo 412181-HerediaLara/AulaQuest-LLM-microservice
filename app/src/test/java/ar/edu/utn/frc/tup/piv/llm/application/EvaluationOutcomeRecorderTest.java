@@ -11,11 +11,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredAttempt;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredEvaluationEntry;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.RetrySchedule;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository.EvaluatorIncident;
+import ar.edu.utn.frc.tup.piv.llm.application.model.DeferredRetryAttempt;
+import ar.edu.utn.frc.tup.piv.llm.application.model.DeferredRetryEntry;
+import ar.edu.utn.frc.tup.piv.llm.application.model.OpenEvaluatorIncident;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeferredEvaluationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorIncidentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationReviewFlagPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
@@ -38,8 +38,8 @@ import org.mockito.ArgumentCaptor;
 class EvaluationOutcomeRecorderTest {
 
   private final KafkaEventProducer events = mock(KafkaEventProducer.class);
-  private final DeferredEvaluationRepository deferred = mock(DeferredEvaluationRepository.class);
-  private final EvaluatorIncidentRepository incidents = mock(EvaluatorIncidentRepository.class);
+  private final DeferredEvaluationPort deferred = mock(DeferredEvaluationPort.class);
+  private final EvaluatorIncidentPort incidents = mock(EvaluatorIncidentPort.class);
   private final EvaluationReviewFlagPort reviewFlags = mock(EvaluationReviewFlagPort.class);
   private final EvaluationAvailabilityService availability =
       mock(EvaluationAvailabilityService.class);
@@ -58,13 +58,13 @@ class EvaluationOutcomeRecorderTest {
 
   @Test
   void aModelThatIsDownOpensAnIncidentAndAnnouncesItKeyedByTheIncident() {
-    var incident = new EvaluatorIncident(UUID.randomUUID(), "OPEN", "MODEL_UNAVAILABLE", null, Instant.now());
+    var incident = new OpenEvaluatorIncident(UUID.randomUUID(), null, "MODEL_UNAVAILABLE", Instant.now());
     when(incidents.openIncidentIfNone("MODEL_UNAVAILABLE", null)).thenReturn(Optional.of(incident));
     when(deferred.countOpenByIncident(incident.id())).thenReturn(1);
 
     recorder.recordDeferred(attempt, "MODEL_UNAVAILABLE", retryFrom);
 
-    var queued = ArgumentCaptor.forClass(DeferredAttempt.class);
+    var queued = ArgumentCaptor.forClass(DeferredRetryAttempt.class);
     verify(deferred).enqueue(queued.capture(), eq("MODEL_UNAVAILABLE"), eq(retryFrom));
     assertThat(queued.getValue().incidentId()).isEqualTo(incident.id());
     var payload = ArgumentCaptor.forClass(Object.class);
@@ -83,13 +83,13 @@ class EvaluationOutcomeRecorderTest {
 
   @Test
   void aSecondFailureJoinsTheOpenIncidentWithoutAnnouncingItAgain() {
-    var open = new EvaluatorIncident(UUID.randomUUID(), "OPEN", "MODEL_UNAVAILABLE", null, Instant.now());
+    var open = new OpenEvaluatorIncident(UUID.randomUUID(), null, "MODEL_UNAVAILABLE", Instant.now());
     when(incidents.openIncidentIfNone("MODEL_UNAVAILABLE", null)).thenReturn(Optional.empty());
     when(incidents.findOpenIncident()).thenReturn(Optional.of(open));
 
     recorder.recordDeferred(attempt, "MODEL_UNAVAILABLE", retryFrom);
 
-    var queued = ArgumentCaptor.forClass(DeferredAttempt.class);
+    var queued = ArgumentCaptor.forClass(DeferredRetryAttempt.class);
     verify(deferred).enqueue(queued.capture(), eq("MODEL_UNAVAILABLE"), eq(retryFrom));
     assertThat(queued.getValue().incidentId()).isEqualTo(open.id());
     verify(events, never())
@@ -221,7 +221,7 @@ class EvaluationOutcomeRecorderTest {
   void anUnexpectedFailureQueuesTheAttemptWithItsTranscriptAndPublishesNothing() {
     recorder.recordUnexpectedFailure(attempt, retryFrom);
 
-    var queued = ArgumentCaptor.forClass(DeferredAttempt.class);
+    var queued = ArgumentCaptor.forClass(DeferredRetryAttempt.class);
     verify(deferred)
         .enqueue(queued.capture(), eq(EvaluationOutcomeRecorder.UNEXPECTED_ERROR), eq(retryFrom));
     assertThat(queued.getValue().attemptId()).isEqualTo(attempt.attemptId());
@@ -238,7 +238,7 @@ class EvaluationOutcomeRecorderTest {
   void aDeferredAttemptIsQueuedWithItsChallengeSoTheRetryCanRevalidateTheCalibration() {
     recorder.recordDeferred(attempt, "INVALID_MODEL_RESPONSE", retryFrom);
 
-    var queued = ArgumentCaptor.forClass(DeferredAttempt.class);
+    var queued = ArgumentCaptor.forClass(DeferredRetryAttempt.class);
     verify(deferred).enqueue(queued.capture(), eq("INVALID_MODEL_RESPONSE"), eq(retryFrom));
     assertThat(queued.getValue().challengeId()).isEqualTo(attempt.challengeId());
   }
@@ -290,9 +290,9 @@ class EvaluationOutcomeRecorderTest {
     return score;
   }
 
-  private DeferredEvaluationEntry exhaustedEntry(UUID incidentId) {
-    return new DeferredEvaluationEntry(
-        new DeferredAttempt(
+  private DeferredRetryEntry exhaustedEntry(UUID incidentId) {
+    return new DeferredRetryEntry(
+        new DeferredRetryAttempt(
             attempt.attemptId(),
             attempt.courseCohortId(),
             attempt.learnerId(),
@@ -300,9 +300,7 @@ class EvaluationOutcomeRecorderTest {
             null,
             incidentId),
         5,
-        5,
         DeferredEvaluationRepository.RETRY_EXHAUSTED,
-        "MODEL_UNAVAILABLE",
-        new RetrySchedule(Instant.now(), null));
+        null);
   }
 }

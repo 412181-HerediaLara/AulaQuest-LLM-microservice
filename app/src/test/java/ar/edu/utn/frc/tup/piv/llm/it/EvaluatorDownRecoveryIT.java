@@ -38,6 +38,8 @@ class EvaluatorDownRecoveryIT extends AbstractIntegrationIT {
   @BeforeEach
   void cleanState() {
     jdbc.update("DELETE FROM llm.event_outbox");
+    jdbc.update("DELETE FROM llm.deferred_evaluation_resumptions");
+    jdbc.update("DELETE FROM llm.deferred_evaluation_failures");
     jdbc.update("DELETE FROM llm.deferred_evaluations");
     jdbc.update("DELETE FROM llm.evaluator_incidents");
     originalRubricId = (UUID) ReflectionTestUtils.getField(evaluation, "rubricVersionId");
@@ -375,7 +377,8 @@ class EvaluatorDownRecoveryIT extends AbstractIntegrationIT {
   private void makeDue(ClosedAttempt... attempts) {
     for (ClosedAttempt attempt : attempts) {
       jdbc.update(
-          "UPDATE llm.deferred_evaluations SET next_retry_at = now() - interval '1 second'"
+          "UPDATE llm.deferred_evaluations SET next_retry_at = now() - interval '1 second',"
+              + " next_attempt_at = now() - interval '1 second'"
               + " WHERE attempt_id = ?",
           attempt.attemptId());
     }

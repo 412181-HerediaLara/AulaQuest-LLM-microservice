@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationServiceTestFactory;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -55,7 +56,7 @@ class TutorPreCandidateDeadlineTest {
       ticker.addAndGet(Duration.ofSeconds(1).toNanos());
       return new ModelCandidateChainPort.RuntimeChain(ModelFunction.TUTOR, true, List.of(candidate));
     });
-    var service = new ModelInvocationService(configs, deployments, List.of(adapter), executor, chains, eligibility);
+    var service = ModelInvocationServiceTestFactory.create(configs, deployments, List.of(adapter), executor, chains, eligibility);
 
     assertThatThrownBy(() -> service.invoke(ModelFunction.TUTOR, "system", "pregunta",
         Duration.ofSeconds(1))).isInstanceOf(ModelTimeoutException.class);
@@ -69,7 +70,7 @@ class TutorPreCandidateDeadlineTest {
   @Test
   void subMillisecondConfiguredTimeoutIsRejectedBeforeConfigurationLookup() {
     var configs = mock(FunctionModelConfigRepository.class);
-    var service = new ModelInvocationService(configs, mock(ModelDeploymentRepository.class),
+    var service = ModelInvocationServiceTestFactory.create(configs, mock(ModelDeploymentRepository.class),
         mock(ModelInvocationPort.class));
 
     assertThatThrownBy(() -> service.invoke(ModelFunction.TUTOR, "system", "pregunta",
@@ -105,7 +106,7 @@ class TutorPreCandidateDeadlineTest {
     when(eligibility.isEligible(second)).thenReturn(true);
     when(adapter.invoke(any(ResolvedModelInvocation.class)))
         .thenReturn(new ModelInvocationResult("ok", "provider-b", "model-b"));
-    var service = new ModelInvocationService(configs, deployments, List.of(adapter), executor, chains, eligibility);
+    var service = ModelInvocationServiceTestFactory.create(configs, deployments, List.of(adapter), executor, chains, eligibility);
 
     assertThat(service.invoke(ModelFunction.TUTOR, "system", "pregunta", Duration.ofMillis(2500)).text())
         .isEqualTo("ok");
@@ -147,7 +148,7 @@ class TutorPreCandidateDeadlineTest {
       }
       return new ModelInvocationResult("ok", "provider-b", "model-b");
     });
-    var service = new ModelInvocationService(configs, deployments, List.of(adapter), executor, chains, eligibility);
+    var service = ModelInvocationServiceTestFactory.create(configs, deployments, List.of(adapter), executor, chains, eligibility);
 
     assertThat(service.invoke(ModelFunction.TUTOR, "system", "pregunta", Duration.ofMillis(2500)).text())
         .isEqualTo("ok");

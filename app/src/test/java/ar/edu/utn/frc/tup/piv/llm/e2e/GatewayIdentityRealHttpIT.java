@@ -2,6 +2,9 @@ package ar.edu.utn.frc.tup.piv.llm.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
@@ -65,13 +68,12 @@ class GatewayIdentityRealHttpIT {
     UUID courseId = UUID.randomUUID();
     UUID teacherId = UUID.randomUUID();
     when(courseMembershipPort.membership(any(), any(), any()))
-        .thenReturn(new CourseMembershipPort.Membership("TEACHER", "ACTIVE"));
+        .thenReturn(new CourseMembershipPort.Membership("TEACHER", "ACTIVE", true, true));
 
     HttpHeaders headers = new HttpHeaders();
-    headers.set("X-Principal-Type", "service");
-    headers.set("X-Service-Id", "backoffice-service");
-    headers.set("X-Service-Scopes", "llm.golden-set.manage");
-    headers.set("X-Delegated-User", teacherId.toString());
+    headers.set("X-Principal-Type", "user");
+    headers.set("X-User-Id", teacherId.toString());
+    headers.set("X-User-Roles", "PROFESSOR");
     headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
 
     var response =
@@ -84,6 +86,47 @@ class GatewayIdentityRealHttpIT {
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
   }
 
+  /**
+   * Un {@code X-Delegated-User} forjado no cambia nada: la misma petición de usuario humano da la
+   * misma respuesta con o sin él, y la identidad resuelta sigue siendo la de {@code X-User-Id}.
+   */
+  @Test
+  void forgedDelegatedUserHeaderBehavesLikeAbsentOne() {
+    UUID courseId = UUID.randomUUID();
+    UUID teacherId = UUID.randomUUID();
+    when(courseMembershipPort.membership(any(), any(), any()))
+        .thenReturn(new CourseMembershipPort.Membership("TEACHER", "ACTIVE", true, true));
+    String url = "http://localhost:" + port + "/api/llm/courses/" + courseId + "/golden-sets";
+
+    HttpHeaders sinForjado = humanHeaders(teacherId);
+    HttpHeaders conForjado = humanHeaders(teacherId);
+    conForjado.set("X-Delegated-User", UUID.randomUUID().toString());
+
+    var sin =
+        restTemplate.exchange(
+            url, HttpMethod.POST, new HttpEntity<>("{\"name\":\"IT Golden Set sin\"}", sinForjado), String.class);
+    var con =
+        restTemplate.exchange(
+            url, HttpMethod.POST, new HttpEntity<>("{\"name\":\"IT Golden Set con\"}", conForjado), String.class);
+
+    assertThat(con.getStatusCode()).isEqualTo(sin.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    verify(courseMembershipPort, times(2)).membership(any(), eq(teacherId), any());
+  }
+
+  private static HttpHeaders humanHeaders(UUID userId) {
+    HttpHeaders headers = new HttpHeaders();
+    headers.set("X-Principal-Type", "user");
+    headers.set("X-User-Id", userId.toString());
+    headers.set("X-User-Roles", "PROFESSOR");
+    headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
+    return headers;
+  }
+
+  /**
+   * Un servicio no confiable sigue rechazado aunque llegue un {@code X-Delegated-User} forjado: ese
+   * header ya no existe en producción y el filtro lo ignora; el rechazo depende solo de
+   * {@code X-Service-Id}.
+   */
   @Test
   void anUntrustedServiceIsStillRejectedOverRealHttp() {
     UUID courseId = UUID.randomUUID();
@@ -91,6 +134,7 @@ class GatewayIdentityRealHttpIT {
     headers.set("X-Principal-Type", "service");
     headers.set("X-Service-Id", "not-admin-service");
     headers.set("X-Service-Scopes", "llm.golden-set.manage");
+    // Header forjado/obsoleto: debe ignorarse.
     headers.set("X-Delegated-User", UUID.randomUUID().toString());
     headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
 
@@ -102,56 +146,5 @@ class GatewayIdentityRealHttpIT {
             String.class);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
-  }
-
-  private HttpStatus callAs(
-      String service, String scope, String delegated, HttpMethod method, String path, String body) {
-    HttpHeaders headers = new HttpHeaders();
-    headers.set("X-Principal-Type", "service");
-    headers.set("X-Service-Id", service);
-    headers.set("X-Service-Scopes", scope);
-    if (delegated != null) {
-      headers.set("X-Delegated-User", delegated);
-    }
-    headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
-    return HttpStatus.valueOf(
-        restTemplate
-            .exchange(
-                "http://localhost:" + port + path, method, new HttpEntity<>(body, headers), String.class)
-            .getStatusCode()
-            .value());
-  }
-
-  @Test
-  void backOfficeIsAcceptedAsDelegatedAdminOnlyInTheTwoDelegatedGroups() {
-    String teacher = UUID.randomUUID().toString();
-    String profile = "/api/llm/admin/institutional-calibration/profile";
-    String assignment = "/api/llm/model-assignments/EVALUATOR";
-    String institutional = "llm.institutional-calibration.manage";
-    String assignments = "llm.model-assignment.manage";
-
-    assertThat(callAs("backoffice-service", institutional, teacher, HttpMethod.GET, profile, null))
-        .isNotIn(HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN);
-    assertThat(callAs("backoffice-service", assignments, teacher, HttpMethod.GET, assignment, null))
-        .isNotIn(HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN);
-
-    assertThat(callAs("courses-service", institutional, teacher, HttpMethod.GET, profile, null))
-        .isIn(HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN);
-    assertThat(callAs("backoffice-service", institutional, null, HttpMethod.GET, profile, null))
-        .isEqualTo(HttpStatus.FORBIDDEN);
-    assertThat(callAs("backoffice-service", institutional, "no-uuid", HttpMethod.GET, profile, null))
-        .isEqualTo(HttpStatus.FORBIDDEN);
-    assertThat(callAs("backoffice-service", "otro.scope", teacher, HttpMethod.GET, profile, null))
-        .isEqualTo(HttpStatus.UNAUTHORIZED);
-
-    assertThat(
-            callAs(
-                "backoffice-service",
-                "llm.golden-set.manage",
-                teacher,
-                HttpMethod.GET,
-                "/api/llm/admin/rag/benchmark/runs/" + UUID.randomUUID(),
-                null))
-        .isEqualTo(HttpStatus.FORBIDDEN);
   }
 }

@@ -13,13 +13,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CoursePool;
 import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumptionPage;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseBudgetPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.UserConsumptionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -41,7 +41,7 @@ class UserConsumptionServiceTest {
 
   private final AiConsumptionQueryPort queries = mock(AiConsumptionQueryPort.class);
   private final CourseBudgetPort budgets = mock(CourseBudgetPort.class);
-  private final AuditRepository auditLog = mock(AuditRepository.class);
+  private final UserConsumptionAuditPort auditLog = mock(UserConsumptionAuditPort.class);
   private UserConsumptionService service;
 
   @BeforeEach

@@ -20,9 +20,15 @@ class CalibrationStateMachineTest {
 
   @Test
   void transition_shouldAllowTheRemainingLegalSteps() {
-    assertThat(CalibrationStateMachine.transition(QUEUED, CANCELLED)).isEqualTo(CANCELLED);
     assertThat(CalibrationStateMachine.transition(RUNNING, FAILED)).isEqualTo(FAILED);
-    assertThat(CalibrationStateMachine.transition(RUNNING, CANCELLED)).isEqualTo(CANCELLED);
+  }
+
+  @Test
+  void currentCalibrationLifecycleAllowsCancellationBeforeAndDuringExecution() {
+    assertThatThrownBy(() -> CalibrationStateMachine.transition(QUEUED, CANCELLED))
+        .isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> CalibrationStateMachine.transition(RUNNING, CANCELLED))
+        .isInstanceOf(IllegalStateException.class);
   }
 
   @Test

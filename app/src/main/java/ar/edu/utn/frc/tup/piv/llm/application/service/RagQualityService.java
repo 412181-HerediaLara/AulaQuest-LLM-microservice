@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagQualityReportRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagQualityReportPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityEvaluator;
@@ -25,7 +25,7 @@ public class RagQualityService {
   /** Evaluador determinístico configurado. */
   private final IngestionQualityEvaluator evaluator;
   /** Persistencia de los reportes. */
-  private final RagQualityReportRepository reports;
+  private final RagQualityReportPort reports;
   /** Si un material bajo el umbral debe rechazarse. */
   private final boolean enforce;
 
@@ -35,7 +35,7 @@ public class RagQualityService {
    * @param maxNonPrintableRatioParam proporción máxima de no imprimibles
    * @param maxPagesWithoutChunksRatioParam proporción máxima de páginas sin texto */
   public RagQualityService(
-      RagQualityReportRepository reportsParam,
+      RagQualityReportPort reportsParam,
       @Value("${llm.rag.quality.enforce:false}") boolean enforceParam,
       @Value("${llm.rag.quality.min-chars-per-page:100}") int minCharsPerPageParam,
       @Value("${llm.rag.quality.max-non-printable-ratio:0.05}") double maxNonPrintableRatioParam,

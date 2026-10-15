@@ -1,8 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagChatAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagChatDocumentQueryPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
@@ -91,7 +91,7 @@ public class RagChatService {
   private final EmbeddingInvocationService embeddings;
   /** Repositorio de documentos RAG, para validar las fuentes autorizadas del
    * curso. */
-  private final RagDocumentRepository documents;
+  private final RagChatDocumentQueryPort documents;
   /** Política de respaldo vigente (editable por ADMIN, #3955). */
   private final SupportPolicyPort supportPolicies;
   /** Repositorio de conversaciones. */
@@ -101,9 +101,9 @@ public class RagChatService {
   /** Guardarraíles de la consulta y caché de respuestas en memoria. */
   private final RagQueryGuardrail guardrail;
   /** Registro de auditoría de cada respuesta del chat RAG. */
-  private final AuditRepository audit;
+  private final RagChatAuditPort audit;
   /** Repositorio de idempotencia, para no duplicar respuestas en reintentos. */
-  private final IdempotencyRepository idempotency;
+  private final VerificationIdempotencyPort idempotency;
   /** Mapper Jackson usado para persistir/leer el payload idempotente. */
   private final ObjectMapper mapper;
   /** Métricas de consulta y retrieval RAG (#4010). */
@@ -132,7 +132,7 @@ public class RagChatService {
   public record RagRetrieval(
       EmbeddingInvocationService embeddings,
       VectorStorePort vectorStore,
-      RagDocumentRepository documents,
+      RagChatDocumentQueryPort documents,
       SupportPolicyPort supportPolicies) { }
 
   /** Auditoría, idempotencia y métricas: se registran al completar la operación.
@@ -141,8 +141,8 @@ public class RagChatService {
    * @param mapper mapper Jackson para el payload idempotente
    * @param metrics abstenciones por motivo (#3962) */
   public record Bookkeeping(
-      AuditRepository audit,
-      IdempotencyRepository idempotency,
+      RagChatAuditPort audit,
+      VerificationIdempotencyPort idempotency,
       ObjectMapper mapper,
       RagMetrics metrics) {
     /** Sin métricas: no cuenta abstenciones.
@@ -150,7 +150,7 @@ public class RagChatService {
      * @param idempotencyParam repositorio de idempotencia
      * @param mapperParam mapper Jackson para el payload idempotente */
     public Bookkeeping(
-        AuditRepository auditParam, IdempotencyRepository idempotencyParam,
+        RagChatAuditPort auditParam, VerificationIdempotencyPort idempotencyParam,
         ObjectMapper mapperParam) {
       this(auditParam, idempotencyParam, mapperParam, new RagMetrics());
     }

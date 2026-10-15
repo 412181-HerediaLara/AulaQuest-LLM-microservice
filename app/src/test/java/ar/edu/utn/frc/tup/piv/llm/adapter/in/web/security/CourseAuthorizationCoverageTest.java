@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -21,7 +22,7 @@ class CourseAuthorizationCoverageTest {
 
   @Test
   void rejectsANullCourse() {
-    var authorization = new CourseAuthorization(memberships, true);
+    var authorization = new CourseAuthorization(memberships);
 
     assertForbidden(
         () ->
@@ -32,7 +33,7 @@ class CourseAuthorizationCoverageTest {
 
   @Test
   void rejectsANullActor() {
-    var authorization = new CourseAuthorization(memberships, true);
+    var authorization = new CourseAuthorization(memberships);
 
     assertForbidden(() -> authorization.requireTeacher(UUID.randomUUID(), null));
     verify(memberships, never()).membership(any(), any(), any());
@@ -40,7 +41,7 @@ class CourseAuthorizationCoverageTest {
 
   @Test
   void rejectsAnActorWithoutDelegatedUser() {
-    var authorization = new CourseAuthorization(memberships, true);
+    var authorization = new CourseAuthorization(memberships);
 
     assertForbidden(
         () ->
@@ -51,7 +52,7 @@ class CourseAuthorizationCoverageTest {
 
   @Test
   void rejectsWhenMembershipIsNotAnActiveTeacher() {
-    var authorization = new CourseAuthorization(memberships, true);
+    var authorization = new CourseAuthorization(memberships);
     when(memberships.membership(any(), any(), any()))
         .thenReturn(new CourseMembershipPort.Membership("STUDENT", "ACTIVE"));
 
@@ -60,6 +61,78 @@ class CourseAuthorizationCoverageTest {
             authorization.requireTeacher(
                 UUID.randomUUID(),
                 new CallerIdentity("x", UUID.randomUUID(), null, null)));
+  }
+
+  @Test
+  void allowsActiveTeacherProfessorAndGestor() {
+    var authorization = new CourseAuthorization(memberships);
+    UUID courseId = UUID.randomUUID();
+    CallerIdentity actor = new CallerIdentity("x", UUID.randomUUID(), null, null);
+
+    when(memberships.membership(any(), any(), any()))
+        .thenReturn(new CourseMembershipPort.Membership("PROFESSOR", "ACTIVE", true, true))
+        .thenReturn(new CourseMembershipPort.Membership("GESTOR", "ACTIVE", true, true))
+        .thenReturn(new CourseMembershipPort.Membership("PROFESSOR_READ_ONLY", "ACTIVE", true, false));
+
+    assertThatCode(() -> authorization.requireCourseTeacher(courseId, actor)).doesNotThrowAnyException();
+    assertThatCode(() -> authorization.requireCourseTeacher(courseId, actor)).doesNotThrowAnyException();
+    assertThatCode(() -> authorization.requireCourseTeacher(courseId, actor)).doesNotThrowAnyException();
+  }
+
+  @Test
+  void requireCourseMutationAcceptsActiveTeacherWithCanWrite() {
+    var authorization = new CourseAuthorization(memberships);
+    UUID courseId = UUID.randomUUID();
+    CallerIdentity actor = new CallerIdentity("x", UUID.randomUUID(), null, null);
+
+    when(memberships.membership(any(), any(), any()))
+        .thenReturn(new CourseMembershipPort.Membership("PROFESSOR", "ACTIVE", true, true))
+        .thenReturn(new CourseMembershipPort.Membership("GESTOR", "ACTIVE", true, true));
+
+    assertThatCode(() -> authorization.requireCourseMutation(courseId, actor)).doesNotThrowAnyException();
+    assertThatCode(() -> authorization.requireCourseMutation(courseId, actor)).doesNotThrowAnyException();
+  }
+
+  @Test
+  void requireCourseMutationRejectsProfessorReadOnlyOrCanWriteFalse() {
+    var authorization = new CourseAuthorization(memberships);
+    UUID courseId = UUID.randomUUID();
+    CallerIdentity actor = new CallerIdentity("x", UUID.randomUUID(), null, null);
+
+    when(memberships.membership(any(), any(), any()))
+        .thenReturn(new CourseMembershipPort.Membership("PROFESSOR_READ_ONLY", "ACTIVE", true, false))
+        .thenReturn(new CourseMembershipPort.Membership("PROFESSOR", "ACTIVE", true, false))
+        .thenReturn(new CourseMembershipPort.Membership("STUDENT", "ACTIVE", true, false));
+
+    assertThatThrownBy(() -> authorization.requireCourseMutation(courseId, actor))
+        .isInstanceOfSatisfying(
+            ResponseStatusException.class,
+            exception -> {
+              assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+              assertThat(exception.getReason())
+                  .isEqualTo("El actor no tiene permisos de escritura en este curso");
+            });
+    assertForbidden(() -> authorization.requireCourseMutation(courseId, actor));
+    assertForbidden(() -> authorization.requireCourseMutation(courseId, actor));
+  }
+
+  @Test
+  void requireCourseMutationRejectsMissingWritePermission() {
+    var authorization = new CourseAuthorization(memberships);
+    when(memberships.membership(any(), any(), any()))
+        .thenReturn(new CourseMembershipPort.Membership("PROFESSOR", "ACTIVE", true, null));
+
+    assertForbidden(() -> authorization.requireCourseMutation(UUID.randomUUID(),
+        new CallerIdentity("x", UUID.randomUUID(), null, null)));
+  }
+
+  @Test
+  void requireCourseMutationRejectsNullInputs() {
+    var authorization = new CourseAuthorization(memberships);
+
+    assertForbidden(() -> authorization.requireCourseMutation(null, new CallerIdentity("x", UUID.randomUUID(), null, null)));
+    assertForbidden(() -> authorization.requireCourseMutation(UUID.randomUUID(), null));
+    assertForbidden(() -> authorization.requireCourseMutation(UUID.randomUUID(), new CallerIdentity("x", null, null, null)));
   }
 
   private static void assertForbidden(

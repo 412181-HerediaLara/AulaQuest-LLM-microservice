@@ -46,9 +46,8 @@ public final class CalibrationStateMachine {
 
   private static Set<CalibrationState> allowed(CalibrationState state) {
     return switch (state) {
-      case QUEUED -> EnumSet.of(CalibrationState.RUNNING, CalibrationState.CANCELLED);
-      case RUNNING ->
-          EnumSet.of(CalibrationState.PASSED, CalibrationState.FAILED, CalibrationState.CANCELLED);
+      case QUEUED -> EnumSet.of(CalibrationState.RUNNING);
+      case RUNNING -> EnumSet.of(CalibrationState.PASSED, CalibrationState.FAILED);
       case PASSED, FAILED, CANCELLED -> EnumSet.noneOf(CalibrationState.class);
     };
   }

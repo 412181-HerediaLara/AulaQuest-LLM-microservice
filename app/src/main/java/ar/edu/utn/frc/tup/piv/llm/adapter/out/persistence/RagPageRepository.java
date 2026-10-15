@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractionRoute;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.PageType;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagPage;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagPageStore;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -12,7 +13,7 @@ import org.springframework.stereotype.Repository;
  * HU #3989, tarea 3990). Reemplaza la clasificación previa del documento para
  * que una reindexación no acumule filas obsoletas. */
 @Repository
-public class RagPageRepository {
+public class RagPageRepository implements RagPageStore {
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -42,6 +43,7 @@ public class RagPageRepository {
   /** Reemplaza las páginas de un documento por las recién clasificadas.
    * @param documentId documento cuyas páginas se persisten
    * @param pages páginas clasificadas, en orden */
+  @Override
   public void replaceAll(UUID documentId, List<RagPage> pages) {
     jdbc.update("delete from llm.rag_pages where document_id = ?", documentId);
     if (pages == null || pages.isEmpty()) {
