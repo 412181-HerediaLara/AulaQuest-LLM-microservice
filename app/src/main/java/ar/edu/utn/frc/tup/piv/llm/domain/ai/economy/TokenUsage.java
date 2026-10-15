@@ -23,6 +23,35 @@ public record TokenUsage(Integer inputTokens, Integer outputTokens, Quality qual
     }
   }
 
+
+  /** Mejora la evidencia sin perder conteos de mayor calidad.
+   * @param incoming observación posterior
+   * @return conteos combinados o la evidencia más confiable */
+  public TokenUsage refine(TokenUsage incoming) {
+    Objects.requireNonNull(incoming, "incoming");
+    if (quality == Quality.UNKNOWN) {
+      return incoming;
+    }
+    if (incoming.quality == Quality.UNKNOWN) {
+      return this;
+    }
+    if (quality != incoming.quality) {
+      return quality == Quality.REPORTED ? this : incoming;
+    }
+    return new TokenUsage(mergeCount(inputTokens, incoming.inputTokens),
+        mergeCount(outputTokens, incoming.outputTokens), quality);
+  }
+
+  private static Integer mergeCount(Integer previous, Integer incoming) {
+    if (previous == null) {
+      return incoming;
+    }
+    if (incoming == null || previous.equals(incoming)) {
+      return previous;
+    }
+    throw new EconomicFailure(EconomicFailure.Reason.INVALID_EVIDENCE);
+  }
+
   /** @return ausencia explícita de uso */
   public static TokenUsage unknown() {
     return new TokenUsage(null, null, Quality.UNKNOWN);

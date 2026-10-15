@@ -20,6 +20,29 @@ public record PhysicalEvidence(Outcome outcome, TokenUsage usage, long latencyMs
     }
   }
 
+
+  /** Refina resultado y uso sin degradar hechos ya conocidos.
+   * @param incoming observación posterior
+   * @return evidencia idempotente y monotónica en calidad */
+  public PhysicalEvidence refine(PhysicalEvidence incoming) {
+    Objects.requireNonNull(incoming, "incoming");
+    boolean previousUncertain = uncertain(outcome);
+    boolean incomingUncertain = uncertain(incoming.outcome);
+    if (outcome != incoming.outcome && !previousUncertain && !incomingUncertain) {
+      throw new EconomicFailure(EconomicFailure.Reason.INVALID_EVIDENCE);
+    }
+    Outcome result = outcome;
+    if (previousUncertain && (!incomingUncertain || incoming.outcome == Outcome.TIMEOUT)) {
+      result = incoming.outcome;
+    }
+    long latency = !previousUncertain && incomingUncertain ? latencyMs : Math.max(latencyMs, incoming.latencyMs);
+    return new PhysicalEvidence(result, usage.refine(incoming.usage), latency);
+  }
+
+  private static boolean uncertain(Outcome value) {
+    return value == Outcome.UNKNOWN || value == Outcome.TIMEOUT;
+  }
+
   /** Costo físico calculado con el snapshot del despacho.
    * @param price precio explícito o null si falta
    * @return costo conocido/estimado o null */
