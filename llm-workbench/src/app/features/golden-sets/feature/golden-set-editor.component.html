@@ -1,0 +1,69 @@
+@if (detail(); as set) {
+  <section class="editor-container">
+    <header class="editor-header">
+      <div class="header-left">
+        <generic-button variant="secondary" (click)="goBack()">← Volver a Golden Sets</generic-button>
+        <h2>{{ set.name }} <span class="version-tag">v{{ set.version }}</span></h2>
+        <generic-badge [tone]="set.state === 'PUBLISHED' ? 'success' : 'gold'">{{ set.state }}</generic-badge>
+      </div>
+      <div class="header-actions">
+        @if (isDraft()) {
+          <generic-button variant="secondary" (click)="showImportDialog.set(true)">Importar Lote</generic-button>
+          <generic-button variant="secondary" (click)="newCase()">+ Agregar Caso Manual</generic-button>
+          <generic-button [disabled]="!canPublish()" [title]="!canPublish() ? 'Se requieren entre 3 y 5 casos para publicar' : 'Publicar versión inmutable'" (click)="onPublish()">Publicar Golden Set</generic-button>
+        }
+      </div>
+    </header>
+
+    @if (isDraft() && (cases().length < 3 || cases().length > 5)) {
+      <generic-callout tone="warning">
+        <strong>ℹ️ Requisito de publicación:</strong> Este Golden Set tiene {{ cases().length }} casos. Se requieren estrictamente entre 3 y 5 casos para poder publicarlo.
+      </generic-callout>
+    }
+
+    <section class="cases-container">
+      <h3>Casos de Prueba ({{ cases().length }})</h3>
+      @if (cases().length === 0) {
+        <generic-empty-state title="No hay casos" description="No hay casos registrados en este Golden Set todavía." />
+      } @else {
+        <div class="cases-grid">
+          @for (c of cases(); track c.id) {
+            <generic-card class="case-card">
+              <div class="case-card-header">
+                <span class="case-order">Caso #{{ c.order + 1 }}</span>
+                <span>{{ c.source || 'manual' }}</span>
+                <generic-button variant="secondary" (click)="editCase(c)">Editar referencias</generic-button>
+              </div>
+              <div class="chat-transcript">
+                @for (msg of c.transcript; track $index) {
+                  <div class="chat-bubble" [class.bubble-student]="msg.role === 'STUDENT'" [class.bubble-assistant]="msg.role === 'TUTOR'">
+                    <span class="role-label">{{ msg.role === 'STUDENT' ? 'Estudiante' : 'Bot Tutor' }}</span>
+                    <p class="msg-content">{{ msg.content }}</p>
+                  </div>
+                }
+              </div>
+              <div class="scores-summary">
+                <h5>Puntajes de Referencia:</h5>
+                <div class="scores-tags">
+                  @for (entry of c.referenceScores | keyvalue; track entry.key) {
+                    <generic-badge tone="neutral"><strong>{{ entry.key }}:</strong> {{ entry.value }}</generic-badge>
+                  }
+                </div>
+              </div>
+            </generic-card>
+          }
+        </div>
+      }
+    </section>
+  </section>
+
+  @if (showCaseDialog()) {
+    <wb-case-form-dialog [initialCase]="editingCase()" (save)="onSaveCase($event)" (cancelRequested)="closeCaseDialog()" />
+  }
+  @if (showImportDialog()) {
+    @if (importError(); as error) { <generic-callout tone="danger" title="No se pudo importar" role="alert">{{ error }}</generic-callout> }
+    <wb-batch-import-dialog [versionId]="versionId()" (importData)="onImportBatch($event)" (cancelRequested)="showImportDialog.set(false); importError.set(null)" />
+  }
+} @else {
+  <generic-spinner label="Cargando detalle del Golden Set..." />
+}

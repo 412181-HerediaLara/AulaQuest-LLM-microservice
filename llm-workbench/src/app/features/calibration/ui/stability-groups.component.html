@@ -1,0 +1,20 @@
+<section class="wb-stability-groups" aria-label="Grupos de estabilidad de corridas">
+  @if (!hasGroups()) {
+    <generic-empty-state title="Sin grupos de estabilidad" description="Todavía no hay corridas comparables para agrupar." />
+  } @else {
+    <header class="wb-stability-groups__header"><h2 class="wb-stability-groups__title">Estabilidad de corridas</h2><span class="wb-stability-groups__count">{{ groupCount() }} grupo(s)</span></header>
+    <p class="wb-stability-groups__help">Cada grupo reúne corridas hechas con la misma configuración. La variación del error indica cuánto cambió la distancia entre la nota del modelo y la del docente: cuanto más cerca de 0, más predecible es el modelo.</p>
+    @if (problem(); as error) { <generic-callout tone="danger">{{ error.detail ?? 'Ocurrió un error.' }}</generic-callout> }
+    <ul class="wb-stability-groups__list" role="list">
+      @for (group of groupViews(); track group.groupKey; let i = $index) {
+        <li class="wb-stability-groups__item" [attr.data-tone]="group.tone">
+          <header class="wb-stability-groups__item-header"><span class="wb-stability-groups__spread">Grupo {{ i + 1 }}</span><span class="wb-stability-groups__variation">Variación del error: {{ group.maeSpread }} {{ group.maeSpread === 1 ? 'punto' : 'puntos' }}</span><generic-badge [tone]="group.stable ? 'success' : group.tone === 'warning' ? 'gold' : 'danger'">{{ group.stable ? 'Estable' : 'Variable' }}</generic-badge></header>
+          <div class="wb-stability-groups__bar" role="img" [attr.aria-label]="'Variación del error ' + group.maeSpread"><span class="wb-stability-groups__bar-fill" [style.width.%]="group.spreadPercent"></span></div>
+          <p class="wb-stability-groups__meta">{{ group.runCount }} corridas comparables</p>
+          <ul class="wb-stability-groups__runs" role="list">@for (run of group.runs; track run.id) { <li class="wb-stability-groups__run"><code class="wb-stability-groups__run-id" [attr.title]="'Corrida ' + run.id">#{{ shortId(run.id) }}</code><generic-badge>{{ statusLabel(run.state) }}</generic-badge><span class="wb-stability-groups__run-date">{{ run.updatedAt | dateEs }}</span></li> }</ul>
+        </li>
+      }
+    </ul>
+  }
+  @if (loading()) { <generic-spinner label="Cargando grupos de estabilidad…" /> }
+</section>

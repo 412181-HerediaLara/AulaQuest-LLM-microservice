@@ -1,0 +1,25 @@
+.rubrics-page { display: grid; gap: 1.5rem; }
+.page-header { display: flex; align-items: end; justify-content: space-between; gap: 1.5rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--tpi-border); }
+.header-text { max-width: 42rem; }
+.header-text h2 { margin: 0; color: var(--tpi-text); font-family: var(--tpi-font-family); font-size: 2rem; font-weight: 650; line-height: 1.1; }
+.subtitle { margin: .6rem 0 0; color: var(--tpi-text-secondary); line-height: 1.55; }
+.create-card { display: grid; gap: 1rem; }
+.create-card h4 { margin: 0; color: var(--tpi-text); font-family: var(--tpi-font-family); font-size: 1.2rem; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.form-group { min-width: 0; }
+.assistant-guide { display: grid; gap: .75rem; }
+.assistant-guide h5, .assistant-guide p { margin: 0; }
+.assistant-guide h5 { color: var(--tpi-text); font-size: .95rem; }
+.assistant-guide p { margin-top: .3rem; color: var(--tpi-text-secondary); font-size: .85rem; }
+.guide-actions, .form-actions { display: flex; flex-wrap: wrap; gap: .65rem; }
+.guide-message { margin-top: .5rem !important; }
+.guide-source pre { max-height: 12rem; overflow: auto; padding: .65rem; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--tpi-bg); border: 1px solid var(--tpi-border); border-radius: .4rem; }
+.rubrics-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: 1rem; }
+.rubric-card { display: grid; align-content: start; gap: .75rem; min-width: 0; }
+.rubric-header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.rubric-header h4 { margin: 0; color: var(--tpi-text); font-family: var(--tpi-font-family); font-size: 1.2rem; }
+.rubric-meta { display: flex; flex-wrap: wrap; gap: .5rem; color: var(--tpi-text-secondary); font-size: .8rem; }
+.template-label { padding: .15rem .5rem; border-radius: .3rem; background: var(--tpi-bg); color: var(--tpi-text-secondary); }
+.card-footer { margin-top: auto; padding-top: .5rem; border-top: 1px solid var(--tpi-border); }
+:focus-visible { outline: 3px solid var(--tpi-primary); outline-offset: 2px; }
+@media (max-width: 48rem) { .page-header { align-items: start; flex-direction: column; } .form-grid { grid-template-columns: 1fr; } }

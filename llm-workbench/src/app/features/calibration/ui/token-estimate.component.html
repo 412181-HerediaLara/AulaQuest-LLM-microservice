@@ -1,0 +1,8 @@
+<section [class]="'wb-token-estimate wb-token-estimate--' + tone()" aria-live="polite">
+  <header class="wb-token-estimate__header"><h3 class="wb-token-estimate__title">Presupuesto de contexto (D-153)</h3><generic-badge [tone]="tone() === 'danger' ? 'danger' : tone() === 'warning' ? 'gold' : 'success'">{{ statusLabel() }}</generic-badge></header>
+  <generic-progress [value]="percentUsed()" [max]="100" label="Uso del presupuesto de tokens" />
+  <dl class="wb-token-estimate__components">@for (line of components(); track line.key) { <div class="wb-token-estimate__component"><dt class="wb-token-estimate__component-label">{{ line.label }}</dt><dd class="wb-token-estimate__component-value">{{ formatTokens(line.tokens) }} tokens</dd></div> }</dl>
+  <p class="wb-token-estimate__total">Total estimado: <strong>{{ formatTokens(totalTokens()) }}</strong> tokens <span class="wb-token-estimate__limits">· Advertencia {{ formatTokens(warningLimitTokens()) }} · Máximo {{ formatTokens(hardLimitTokens()) }}</span></p>
+  @if (tone() === 'warning') { <generic-callout tone="warning">La estimación supera el límite de advertencia. Revisá las skills adjuntas o el caso de prueba antes de iniciar.</generic-callout> }
+  @if (tone() === 'danger') { <generic-callout tone="danger">La estimación excede el límite máximo de contexto. El backend rechazará la corrida: reducí el perfil antes de continuar.</generic-callout> }
+</section>

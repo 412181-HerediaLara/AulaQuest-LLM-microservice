@@ -1,0 +1,11 @@
+.drawer-body { display: flex; flex-direction: column; gap: 1.5rem; padding: 1rem; color: var(--tpi-text); }
+.meta-section, .versions-section { display: flex; flex-direction: column; gap: 1rem; }
+.description { margin: 0; color: var(--tpi-text-secondary); font-size: 0.95rem; line-height: 1.5; }
+.tags-row, .section-actions, .box-actions, .version-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.form-box { display: flex; flex-direction: column; gap: 0.75rem; }
+.section-title-row, .version-header { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; }
+.section-title-row h3 { margin: 0; color: var(--tpi-text); }
+.versions-list { display: flex; flex-direction: column; gap: 0.75rem; }
+.version-card { display: flex; flex-direction: column; gap: 0.75rem; }
+.version-header strong { color: var(--tpi-text); }
+pre { max-height: 15rem; overflow: auto; margin: 0.75rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--tpi-text); }

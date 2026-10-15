@@ -1,0 +1,81 @@
+.wb-run-timeline {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wb-run-timeline__step {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: 0.5rem;
+  background: var(--border-default);
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.wb-run-timeline__step--reached {
+  background: var(--border-default);
+  color: var(--text-primary);
+}
+
+.wb-run-timeline__step--current {
+  outline: 2px solid currentColor;
+}
+
+.wb-run-timeline__step[data-tone='success'] {
+  background: color-mix(in srgb, var(--accent-success-fill) 16%, var(--bg-surface));
+  color: var(--accent-success-fill);
+}
+
+.wb-run-timeline__step[data-tone='danger'] {
+  background: color-mix(in srgb, var(--accent-danger-fill) 12%, var(--bg-surface));
+  color: var(--accent-danger-fill);
+}
+
+.wb-run-timeline__step[data-tone='warning'] {
+  background: color-mix(in srgb, var(--accent-gold-fill) 18%, var(--bg-surface));
+  color: var(--accent-gold-fill);
+}
+
+.wb-run-timeline__dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+.wb-run-timeline__label {
+  font-weight: 600;
+}
+
+.wb-run-timeline__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin: 1rem 0 0;
+}
+
+.wb-run-timeline__meta-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.wb-run-timeline__meta-item dt {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.wb-run-timeline__meta-item dd {
+  margin: 0;
+  font-weight: 600;
+  color: var(--text-primary);
+}

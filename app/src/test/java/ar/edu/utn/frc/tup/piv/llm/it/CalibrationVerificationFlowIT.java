@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -78,15 +79,35 @@ class CalibrationVerificationFlowIT extends AbstractIntegrationIT {
     }
     // rubric_version_v2 y golden_set_versions son append-only por trigger prevent_published_version_mutation
 
-    // Restaurar evaluador por defecto
-    UUID fakeEvaluator = fakeDeployment("evaluator");
-    jdbc.update("update llm.model_deployments set evaluator_state = 'ACTIVE' where id = ?", fakeEvaluator);
+    restoreDefaultActiveEvaluator();
 
     createdCohorts.clear();
     createdDeployments.clear();
     createdAdapters.clear();
     createdRubrics.clear();
     createdGoldens.clear();
+  }
+
+  /** Deja el evaluador fake como único {@code ACTIVE} antes de cada test: el cuerpo de los casos
+   * inserta o activa su propio deployment y necesita que no haya otro {@code ACTIVE} que viole el
+   * índice único de V17. */
+  @BeforeEach
+  void seedDefaultActiveEvaluator() {
+    restoreDefaultActiveEvaluator();
+  }
+
+  /**
+   * Fija el evaluador fake por defecto como el único deployment {@code ACTIVE} de la base
+   * compartida. El índice único global {@code model_deployments_one_global_evaluator_active} (V17)
+   * admite uno solo y los ITs comparten el mismo PostgreSQL, por lo que primero se libera cualquier
+   * {@code ACTIVE} ajeno y recién después se activa el fake.
+   */
+  private void restoreDefaultActiveEvaluator() {
+    UUID fakeEvaluator = fakeDeployment("evaluator");
+    jdbc.update(
+        "update llm.model_deployments set evaluator_state = 'CANDIDATE' where evaluator_state = 'ACTIVE' and id <> ?",
+        fakeEvaluator);
+    jdbc.update("update llm.model_deployments set evaluator_state = 'ACTIVE' where id = ?", fakeEvaluator);
   }
 
   // ==========================================

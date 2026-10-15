@@ -48,9 +48,11 @@ llm-workbench/.angular/
 llm-workbench/out-tsc/
 llm-workbench/test-results/
 llm-workbench/playwright-report/
+llm-workbench/coverage/
 labs/**/node_modules/
 labs/**/dist/
 labs/**/.angular/
+/.angular/
 
 # plantilla local de tpi-system-compose (se re-trae fresca con up.sh, no se versiona)
 .tpi/platform/
@@ -62,6 +64,8 @@ app/src/test/resources/moderation/recorded/
 /docs/auditoria-calibracion/
 /.claude/
 /.agents/
+/.codex/
+/.impeccable/
 /.github/skills/
 /.github/agents/
 /.github/hooks/

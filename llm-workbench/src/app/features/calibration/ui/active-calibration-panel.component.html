@@ -1,0 +1,54 @@
+<section class="wb-active-calibration" aria-label="Calibración activa">
+  <header class="wb-active-calibration__header">
+    <h3 class="wb-active-calibration__title">Calibración activa</h3>
+    <button genericButton variant="secondary"
+      type="button"
+      class="wb-active-calibration__refresh"
+      [disabled]="loading()"
+      (click)="load()"
+    >
+      {{ loading() ? 'Consultando…' : 'Actualizar' }}
+    </button>
+  </header>
+
+  @if (loading()) {
+    <generic-spinner label="Consultando calibración activa…" />
+  } @else if (hasError()) {
+    <generic-callout tone="danger">
+      <p class="wb-active-calibration__error-text">{{ errorMessage() }}</p>
+    </generic-callout>
+  } @else if (active(); as current) {
+    <dl class="wb-active-calibration__grid">
+      <div class="wb-active-calibration__row">
+        <dt class="wb-active-calibration__label">Corrida</dt>
+        <dd class="wb-active-calibration__value"><code>{{ current.runId }}</code></dd>
+      </div>
+      <div class="wb-active-calibration__row">
+        <dt class="wb-active-calibration__label">Versión de rúbrica</dt>
+        <dd class="wb-active-calibration__value"><code>{{ current.rubricVersionId }}</code></dd>
+      </div>
+      <div class="wb-active-calibration__row">
+        <dt class="wb-active-calibration__label">Versión de golden set</dt>
+        <dd class="wb-active-calibration__value"><code>{{ current.goldenSetVersionId }}</code></dd>
+      </div>
+      <div class="wb-active-calibration__row">
+        <dt class="wb-active-calibration__label">Activada el</dt>
+        <dd class="wb-active-calibration__value">{{ current.activatedAt | dateEs }}</dd>
+      </div>
+      <div class="wb-active-calibration__row">
+        <dt class="wb-active-calibration__label">Activada por</dt>
+        <dd class="wb-active-calibration__value"><code>{{ current.activatedBy }}</code></dd>
+      </div>
+    </dl>
+  } @else {
+    <generic-empty-state class="wb-active-calibration__empty" title="Sin calibración activa" [description]="emptyMessage">
+      <button genericButton action variant="primary"
+        type="button"
+        class="wb-active-calibration__cta"
+        (click)="goToWizard()"
+      >
+        Ir al Wizard de calibración
+      </button>
+    </generic-empty-state>
+  }
+</section>

@@ -70,7 +70,7 @@ Reemplaza la tabla de ADR-001 §4. **Obligatoria** = sin default en `application
 | `JWKS_URL` / `JWKS_REFRESH_MS` | users-service / 300000 | Estado del JWKS |
 | `TRUST_UNSIGNED_BEARER` | `false` | Solo dev/tests (ver ADR-001 §3) |
 | `LLM_COURSES_BASE_URL` | **obligatoria** (`http://localhost:4300` solo con perfil `workbench`) | Base del courses-service, por Gateway |
-| `LLM_COURSES_SERVICE_TOKEN` | **obligatoria** (`local-gateway-m2m-token` solo con `workbench`) | Token M2M para courses-service |
+| `LLM_COURSES_SERVICE_TOKEN` | vacía | Token M2M estático opcional para courses-service; vacía activa la emisión renovable M2M |
 | `GROQ_API_KEY` / `GROQ_MODEL` / `GROQ_BASE_URL` | vacío / ver `.env.example` | Proveedor LLM de prueba |
 | `LLM_ONNX_LOCAL_ENABLED` / `_MODEL_ID` / `_MODEL_PATH` / `_TOKENIZER_PATH` | `false` / `multilingual-e5-base` / vacío / vacío | Proveedor de embeddings en proceso (ADR-023). Con `ENABLED=true` las dos rutas son obligatorias: el modelo se carga al arrancar y el servicio no levanta si faltan los archivos |
 | `LLM_RAG_REINDEX_ENABLED` / `_BATCH_SIZE` / `_POLL_DELAY_MS` | `true` / 32 / 30000 | Worker de reindexado del RAG (#3948): completa fragmentos pendientes de embedding y reembebe los de otro modelo |
@@ -85,5 +85,5 @@ Reemplaza la tabla de ADR-001 §4. **Obligatoria** = sin default en `application
 ## Consecuencias
 
 - El ADR vuelve a describir el código. ADR-001 conserva su texto, con un encabezado que lo declara parcialmente superado.
-- Sin `LLM_COURSES_BASE_URL` y `LLM_COURSES_SERVICE_TOKEN` (fuera del perfil `workbench`) el servicio no arranca: hay que declararlas en cualquier despliegue.
+- Sin `LLM_COURSES_BASE_URL` el servicio no arranca fuera de `workbench`. `LLM_COURSES_SERVICE_TOKEN` puede quedar vacía para obtener un token renovable mediante `client_credentials`; los despliegues que usan un token M2M estático deben declararla.
 - La entrada ADR-019 del registro consolidado quedó histórica; esta decisión la reemplaza para `llm-service`.

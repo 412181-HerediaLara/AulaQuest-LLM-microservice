@@ -1,0 +1,73 @@
+<section class="golden-sets-page">
+  <header class="page-header">
+    <div class="header-text">
+      <h2>Golden Sets del Curso</h2>
+      <p class="subtitle">Casos de prueba calibrados con rúbricas de referencia para evaluar modelos de lenguaje.</p>
+    </div>
+    <generic-button (click)="showCreateForm.set(true)">+ Nuevo Borrador de Golden Set</generic-button>
+  </header>
+
+  @if (showCreateForm()) {
+    <generic-card class="create-card">
+      <h4>Crear Nuevo Borrador</h4>
+      <div class="form-row">
+        <generic-input label="Nombre del Golden Set (ej. Casos de recursión y edge-cases)..." hideLabel placeholder="Nombre del Golden Set (ej. Casos de recursión y edge-cases)..." [(value)]="newSetName" />
+        <generic-button [disabled]="!newSetName().trim()" (click)="onCreateDraft()">Crear Borrador</generic-button>
+        <generic-button variant="secondary" (click)="showCreateForm.set(false)">Cancelar</generic-button>
+      </div>
+    </generic-card>
+  }
+
+  <div class="sets-toolbar" aria-label="Filtrar Golden Sets">
+    <generic-search-field label="Buscar Golden Set" placeholder="Buscar Golden Set" [value]="query()" (valueChange)="setQuery($event)" />
+    <generic-segmented label="Filtrar por estado" [options]="filterOptions" [value]="stateFilter()" (valueChange)="setFilter($event)" />
+    <generic-view-toggle groupLabel="Presentación de los Golden Sets" [(mode)]="viewMode" />
+  </div>
+
+  @if (loading() && sets().length === 0) {
+    <generic-spinner label="Cargando Golden Sets..." />
+  } @else if (groups().length === 0) {
+    <generic-empty-state title="No hay Golden Sets" description="No hay Golden Sets en este curso. Podés crear un borrador o minar interacciones abajo." />
+  } @else {
+    <div class="sets-grid" [class.list-view]="viewMode() === 'list'">
+      @for (group of visibleGroups(); track group.versions[0]?.familyId) {
+        <section class="set-family">
+          <h3>{{ group.name }}</h3>
+          <p>{{ group.versions.length }} {{ group.versions.length === 1 ? 'versión' : 'versiones' }} · la más reciente aparece primero</p>
+          @for (set of group.versions; track set.id) {
+            <generic-card class="set-card">
+              <div class="set-header">
+                <h4>{{ set.name }}</h4>
+                <generic-badge [tone]="set.state === 'PUBLISHED' ? 'success' : 'gold'">{{ set.state === 'PUBLISHED' ? 'Versión publicada' : 'Borrador editable' }}</generic-badge>
+              </div>
+              <div class="set-meta">
+                <span>Versión {{ set.version }}</span>
+                <span>{{ set.cases.length }} casos</span>
+              </div>
+              @if (set.createdAt; as createdAt) {
+                <p class="set-origin">
+                  Última modificación: {{ createdAt | dateEs }}
+                  @if (set.createdByUserId; as createdBy) { · Responsable: <code>{{ createdBy.slice(0, 8) }}</code> }
+                </p>
+              }
+              <generic-button variant="secondary" (click)="onSelectSet(set)">Abrir editor y casos →</generic-button>
+            </generic-card>
+          }
+        </section>
+      }
+    </div>
+    <generic-pagination
+      noun="familias de Golden Sets"
+      [total]="groups().length"
+      [page]="page()"
+      [pageSize]="pageSize()"
+      [pageSizeOptions]="pageSizeOptions"
+      (pageChange)="page.set($event)"
+      (pageSizeChange)="pageSize.set($event); page.set(0)"
+    />
+  }
+
+  <div class="mining-section">
+    <wb-interaction-mining-panel [interactions]="interactions()" (promote)="onPromoteInteraction($event)" />
+  </div>
+</section>
