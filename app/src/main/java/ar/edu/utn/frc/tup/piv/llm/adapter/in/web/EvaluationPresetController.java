@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationPresetService;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.PresetVisibility;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.UUID;
@@ -46,32 +47,42 @@ public class EvaluationPresetController {
   }
 
   /** @param q texto a buscar en título o descripción, opcional.
+   * @param courseId curso opcional para incluir presets COURSE.
    * @param page número de página (desde 0).
    * @param size tamaño de página.
    * @return plantillas públicas y privadas propias. */
   @GetMapping
   public PresetPageResponse list(
       @RequestParam(required = false) String q,
+      @RequestParam(name = "course_id", required = false) UUID courseId,
       @RequestParam(defaultValue = "0") int page,
       @RequestParam(defaultValue = "20") int size) {
-    return PresetPageResponse.from(service.findAvailable(authorization.require(), q, page, size));
+    return PresetPageResponse.from(service.findAvailable(authorization.requireHumanTeacher(), courseId, q, page, size));
   }
 
   /** @param id plantilla buscada.
+   * @param courseId curso opcional para leer un preset COURSE.
    * @return la plantilla completa si es visible para el llamador. */
   @GetMapping("/{id}")
-  public PresetDetailResponse get(@PathVariable UUID id) {
-    return PresetDetailResponse.from(service.findById(id, authorization.require()));
+  public PresetDetailResponse get(
+      @PathVariable UUID id, @RequestParam(name = "course_id", required = false) UUID courseId) {
+    return PresetDetailResponse.from(service.findById(id, courseId, authorization.requireHumanTeacher()));
   }
 
-  /** @param request datos de la plantilla.
+  /** Una plantilla COURSE escribe en el curso destino: exige escritura, no solo
+   * docencia. Las visibilidades sin curso (PUBLIC, PRIVATE) siguen solo con
+   * docencia humana.
+   * @param request datos de la plantilla.
    * @param idempotencyKey clave de idempotencia.
    * @return 201 con la plantilla creada. */
   @PostMapping
   public ResponseEntity<PresetDetailResponse> publish(
       @Valid @RequestBody PublishPresetRequest request,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
-    CallerIdentity actor = authorization.require();
+    CallerIdentity actor = authorization.requireHumanTeacher();
+    if (request.visibility() == PresetVisibility.COURSE && request.courseId() != null) {
+      courseAuthorization.requireCourseMutation(request.courseId(), actor);
+    }
     PresetDetailResponse created =
         PresetDetailResponse.from(
             service.publish(
@@ -80,8 +91,9 @@ public class EvaluationPresetController {
                     request.description(),
                     request.authorName(),
                     request.visibility(),
-                    request.sourceRubricVersionId(),
-                    request.sourceGoldenSetVersionId()),
+                    request.courseId(),
+                    new EvaluationPresetService.PresetSources(
+                        request.sourceRubricVersionId(), request.sourceGoldenSetVersionId())),
                 actor,
                 idempotencyKey));
     return ResponseEntity.created(URI.create("/api/llm/evaluation-presets/" + created.id())).body(created);
@@ -96,8 +108,8 @@ public class EvaluationPresetController {
       @PathVariable UUID id,
       @PathVariable UUID courseId,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
-    CallerIdentity actor = authorization.require();
-    courseAuthorization.requireTeacher(courseId, actor);
+    CallerIdentity actor = authorization.requireHumanTeacher();
+    courseAuthorization.requireCourseMutation(courseId, actor);
     ClonedRubricResponse created =
         ClonedRubricResponse.from(service.clonePresetToCourse(id, courseId, actor, idempotencyKey));
     return ResponseEntity.created(URI.create("/api/llm/courses/" + courseId + "/rubrics/" + created.id()))

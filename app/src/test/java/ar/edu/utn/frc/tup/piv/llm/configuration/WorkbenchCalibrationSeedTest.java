@@ -10,6 +10,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.EvaluatorSkill;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.RubricVersion;
@@ -23,7 +25,7 @@ import org.junit.jupiter.api.Test;
 
 class WorkbenchCalibrationSeedTest {
 
-  private static final UUID COURSE = UUID.fromString("22222222-2222-2222-2222-222222222222");
+  private static final UUID COURSE = UUID.fromString("00000000-0000-4000-8000-000000000201");
   private static final UUID TEMPLATE = UUID.fromString("10000000-0000-0000-0000-000000000002");
 
   @Test
@@ -31,7 +33,8 @@ class WorkbenchCalibrationSeedTest {
     var rubrics = mock(RubricDraftService.class);
     var publication = mock(RubricPublicationService.class);
     var goldenSets = mock(CourseGoldenSetService.class);
-    var seed = new WorkbenchCalibrationSeed(rubrics, publication, goldenSets, new ObjectMapper());
+    var skills = mock(EvaluatorSkillRepository.class);
+    var seed = new WorkbenchCalibrationSeed(rubrics, publication, goldenSets, new ObjectMapper(), skills);
     when(rubrics.list(COURSE)).thenReturn(List.of());
     when(rubrics.createFromTemplate(eq(COURSE), eq(TEMPLATE), anyString(), any()))
         .thenAnswer(
@@ -62,6 +65,7 @@ class WorkbenchCalibrationSeedTest {
     verify(goldenSets, times(3)).createDraft(eq(COURSE), anyString(), any());
     verify(goldenSets, times(15)).addCase(eq(COURSE), any(), any(), any());
     verify(goldenSets, times(3)).publish(eq(COURSE), any(), any());
+    verify(skills).updateCourseSkills(eq(COURSE), any());
   }
 
   @Test
@@ -69,7 +73,35 @@ class WorkbenchCalibrationSeedTest {
     var rubrics = mock(RubricDraftService.class);
     var publication = mock(RubricPublicationService.class);
     var goldenSets = mock(CourseGoldenSetService.class);
-    var seed = new WorkbenchCalibrationSeed(rubrics, publication, goldenSets, new ObjectMapper());
+    var skills = mock(EvaluatorSkillRepository.class);
+    var seed = new WorkbenchCalibrationSeed(rubrics, publication, goldenSets, new ObjectMapper(), skills);
+    when(rubrics.list(COURSE))
+        .thenReturn(List.of(versionOf("Exigente"), versionOf("Normal"), versionOf("Permisiva")));
+    when(goldenSets.list(COURSE))
+        .thenReturn(
+            List.of(
+                viewOf("Golden Set · Predominio excelente"),
+                viewOf("Golden Set · Distribución equilibrada"),
+                viewOf("Golden Set · Predominio regular")));
+    when(skills.hasCourseSkillAssignments(COURSE)).thenReturn(true);
+
+    seed.run(null);
+
+    verify(rubrics, never()).createFromTemplate(any(), any(), anyString(), any());
+    verify(publication, never()).publish(any(), any(), any());
+    verify(goldenSets, never()).createDraft(any(), anyString(), any());
+    verify(goldenSets, never()).addCase(any(), any(), any(), any());
+    verify(goldenSets, never()).publish(any(), any(), any());
+    verify(skills, never()).updateCourseSkills(any(), any());
+  }
+
+  @Test
+  void associatesAllCatalogSkillsToDemoCourse() {
+    var rubrics = mock(RubricDraftService.class);
+    var publication = mock(RubricPublicationService.class);
+    var goldenSets = mock(CourseGoldenSetService.class);
+    var skills = mock(EvaluatorSkillRepository.class);
+    var seed = new WorkbenchCalibrationSeed(rubrics, publication, goldenSets, new ObjectMapper(), skills);
     when(rubrics.list(COURSE))
         .thenReturn(List.of(versionOf("Exigente"), versionOf("Normal"), versionOf("Permisiva")));
     when(goldenSets.list(COURSE))
@@ -79,13 +111,13 @@ class WorkbenchCalibrationSeedTest {
                 viewOf("Golden Set · Distribución equilibrada"),
                 viewOf("Golden Set · Predominio regular")));
 
+    var skill1 = new EvaluatorSkill("skill-1", "Skill 1", "Desc 1", "PROMPT", "inst 1", true);
+    var skill2 = new EvaluatorSkill("skill-2", "Skill 2", "Desc 2", "PROMPT", "inst 2", false);
+    when(skills.listCatalog()).thenReturn(List.of(skill1, skill2));
+
     seed.run(null);
 
-    verify(rubrics, never()).createFromTemplate(any(), any(), anyString(), any());
-    verify(publication, never()).publish(any(), any(), any());
-    verify(goldenSets, never()).createDraft(any(), anyString(), any());
-    verify(goldenSets, never()).addCase(any(), any(), any(), any());
-    verify(goldenSets, never()).publish(any(), any(), any());
+    verify(skills).updateCourseSkills(COURSE, List.of("skill-1", "skill-2"));
   }
 
   private static RubricVersion versionOf(String name) {

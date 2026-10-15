@@ -27,9 +27,11 @@
 
 - Todo endpoint se expone exclusivamente bajo `/api/llm/**` mediante API
   Gateway; no se habilitan puertos directos entre microservicios.
-- Las operaciones requieren JWT M2M con `aud=llm-service` y scope mínimo. La
-  identidad delegada, curso y tenancy se validan desde los headers/token del
-  Gateway; no se confía en valores de identidad enviados en el body.
+- Las operaciones M2M requieren JWT con `aud=llm-service` y scope mínimo. El
+  Gateway inyecta exclusivamente el principal de usuario o el de servicio; no
+  existe identidad delegada. Los identificadores funcionales del body (por
+  ejemplo, alumno, curso o desafío) no sustituyen la autorización del
+  principal y se validan según el caso de uso.
 - `traceparent` y `X-Request-Id` son headers obligatorios. La respuesta replica
   `X-Request-Id`.
 - Toda escritura requiere `Idempotency-Key` UUID. La misma clave, operación,
@@ -65,7 +67,7 @@ explícitamente.
 | Tutor | `POST /tutor/interactions` desde `practice-service`: contexto del intento y mensaje. | Respuesta pedagógica; nunca corrección académica ni solución esperada. |
 | Rúbricas | Plantillas institucionales y rúbricas versionadas por curso. | Borradores/versiones, dimensiones, pesos y estado. |
 | Golden Set | Versiones, casos, importaciones, anonimización y casos sintéticos. | Golden Sets, lotes, resultados de validación y propuestas. |
-| Calibración actual | Crear/listar/consultar corridas, preview y activación. | Corrida, métricas PAR-14, preview, calibración activa y asignaciones. |
+| Calibración actual | El servicio dueño del flujo solicita crear/listar/consultar corridas, preview y activación. LLM no consulta un catálogo externo para decidir si debe calibrar. | Corrida, métricas PAR-14, preview, calibración activa y asignaciones. |
 | Evaluaciones pendientes | Consulta por curso. | Página de pendientes en el modelo histórico actual. |
 | Modelos y proveedores | Administración de credenciales, deployments y modelo evaluador. | Recursos administrativos y modelos disponibles. |
 
@@ -180,11 +182,12 @@ editar OpenAPI.
 
 | Consumidor/servidor | Llamada que realiza LLM | Datos mínimos requeridos | Estado |
 |---|---|---|---|
-| `courses-service` | `GET /api/courses/{courseCohortId}/members/{userId}` por Gateway. | Cohorte, usuario, rol y estado de membresía. | Pendiente de aprobación de Courses. |
+| `course-service` | `GET /api/course/course-cohorts/{courseCohortId}/membership?user_id={userId}` por Gateway, con `client_credentials` (`aud=course-service`, scope `course.enrollment.read`). | Cohorte, estado, rol y permisos efectivos de membresía. | Implementado en el LLM (`GatewayCoursesMembershipClient`); confirmación final pendiente del dueño de Courses. |
 
-LLM no consulta ni escribe directamente en `challenges-service`. La selección y
-estado de desafíos se obtienen mediante los contratos que acuerde el dueño del
-catálogo, sin acceder a su base de datos.
+LLM no consulta ni escribe directamente en `engine-challenge-service`. El
+microservicio que solicita una calibración decide si corresponde hacerlo y la
+invoca con `llm.calibration.manage`; LLM procesa el recurso identificado sin
+inferir publicación ni requisitos desde un catálogo ajeno.
 
 ### 2.5 Contrato interno con AI Gateway — PROPUESTO
 
@@ -237,7 +240,7 @@ como operaciones `receive`. Por la regla "un dominio = un tópico" de `contratos
 al dominio LLM entra por `llm.events` y lo de otros dominios se lee de su propio tópico (`courses.events`).
 LLM rechaza eventos inválidos sin efecto parcial y los guarda en su tabla `event_dead_letter`.
 
-### 3.3 Eventos nuevos propuestos por Skills y calibración
+### 3.3 Eventos de Skills y calibración
 
 **Un evento por hecho, no un evento por consumidor** (`KAFKA_EVENT_STANDARD.md`
 §7): no se publica un evento de dominio y, además, uno separado sólo para que
@@ -246,13 +249,19 @@ hecho de negocio en dos eventos. `notification-service` se suscribe
 directamente a los eventos de abajo, igual que cualquier otro consumidor, y
 decide él mismo destinatarios y severidad.
 
-| Topic propuesto | `event_type` | Hecho | `payload` mínimo propuesto | Consumidores a acordar |
+| Topic | `event_type` | Hecho | `payload` mínimo | Consumidores previstos |
 |---|---|---|---|---|
-| `llm.events` | `CALIBRATION_ACTIVATED` | Se crea o reemplaza una activación. | `activationId`, alcance, `course_id`, `challenge_id` opcional, `calibrationRunId`. | Servicios que proyectan disponibilidad. |
-| `llm.events` | `CALIBRATION_SUSPENDED` | Una activación deja de ser apta. | `activationId`, alcance, recurso, `reason_code` (`RECALIBRATION_REQUIRED` \| `SECURITY_SUSPENDED`). | Consumidores de estado y `notification-service` (suscripción directa). |
+| `llm.events` | `CALIBRATION_ACTIVATED` | Se crea o reemplaza una activación. | `activation_id`, `scope`, `course_id`, `challenge_id` nullable, `calibration_run_id`, `occurred_at`. | Servicios que proyectan disponibilidad; `notification-service`. |
+| `llm.events` | `CALIBRATION_SUSPENDED` | Una activación deja de ser apta. | `activation_id`, `scope`, `course_id`, `challenge_id` nullable, `reason_code` (`NEW_RUBRIC_VERSION` \| `NEW_GOLDEN_SET_VERSION` \| `TIME_LIMIT_EXCEEDED` \| `SKILLS_CHANGED`), `occurred_at`. | Consumidores de estado y `notification-service` (suscripción directa). |
 | `llm.events` | `SCORE_DEFERRED_RETRY_EXHAUSTED` | Un pendiente llega al límite. | `evaluationId`, intento, curso, desafío, contador. | `notification-service` (suscripción directa) y operación. |
 | `llm.events` | `EVALUATOR_UNAVAILABLE` | Se abre indisponibilidad total del evaluador. | `incident_id`, deployment, `reason_code`, recursos afectados sólo si se acuerda. | `notification-service` (suscripción directa). |
 | `llm.events` | `EVALUATOR_RECOVERED` | Se recupera una indisponibilidad. | `incident_id`, deployment, fecha. | `notification-service` (suscripción directa). |
+
+Cada evento usa un `event_id` UUID propio por hecho. `activation_id` identifica la instancia durable de activación y
+se conserva al suspenderla. Reactivar una corrida histórica crea otra instancia y emite `CALIBRATION_ACTIVATED`;
+`event_id` es determinista por `(activation_id, event_type)` para deduplicar reentregas. Los consumidores no deben
+deduplicar por curso y corrida. El contrato ejecutable y el outbox coinciden en topic `llm.events`, producer
+`tema-07-llm-service` y payload snake_case.
 
 `CALIBRATION_APPROVED` no equivale a `CALIBRATION_ACTIVATED`: la primera
 confirma PAR-14 de una corrida; la segunda cambia el puntero efectivo. Tampoco
@@ -276,7 +285,7 @@ lectura ni intenta entregar avisos. Falta acordar con ese equipo: la creación d
    `course_cohort_id` de eventos existentes.
 4. Decidir la evolución de cinco dimensiones fijas hacia dimensiones/subcriterios
    extensibles antes de alterar schemas de scores o Golden Set.
-5. Acordar los eventos recibidos con `practice-service` y `courses-service`, y
+5. Acordar los eventos recibidos con `practice-service` y `course-service`, y
    qué eventos de dominio consume directamente `notification-service`.
 6. Al aprobar, actualizar el YAML correspondiente, el documento por equipo y
    las pruebas de contrato en el mismo cambio. Un `event_type` ya publicado no

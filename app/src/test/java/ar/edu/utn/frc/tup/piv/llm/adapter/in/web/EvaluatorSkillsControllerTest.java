@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -10,14 +11,18 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.EvaluatorSkillsController.EvaluatorSkillResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.EvaluatorSkillsController.UnknownSkillKeyException;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.EvaluatorSkillsController.UpdateCourseSkillsRequest;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationResourceAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.CourseSkillView;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.EvaluatorSkill;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.EvaluatorSkillsController.CloneSkillRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.EvaluatorSkillsController.SkillContentResponse;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluatorSkillsService;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,6 +35,7 @@ class EvaluatorSkillsControllerTest {
   private EvaluatorSkillRepository repository;
   private EvaluatorSkillsService skillsService;
   private GoldenSetAuthorization authorization;
+  private CalibrationResourceAuthorization resourceAuthorization;
   private CourseAuthorization courseAuthorization;
   private EvaluatorSkillsController controller;
 
@@ -42,10 +48,11 @@ class EvaluatorSkillsControllerTest {
     repository = mock(EvaluatorSkillRepository.class);
     skillsService = mock(EvaluatorSkillsService.class);
     authorization = mock(GoldenSetAuthorization.class);
+    resourceAuthorization = mock(CalibrationResourceAuthorization.class);
     courseAuthorization = mock(CourseAuthorization.class);
     controller =
         new EvaluatorSkillsController(
-            repository, skillsService, authorization, courseAuthorization);
+            repository, skillsService, authorization, courseAuthorization, resourceAuthorization);
   }
 
   @Test
@@ -87,15 +94,16 @@ class EvaluatorSkillsControllerTest {
     assertThat(skills.get(1).skillKey()).isEqualTo("code-syntax");
     assertThat(skills.get(1).isActive()).isFalse();
     verify(authorization).require();
-    verify(courseAuthorization).requireTeacher(courseId, actor);
+    verify(courseAuthorization).requireCourseTeacher(courseId, actor);
   }
 
   @Test
   void updateCourseSkills_authorizesTeacherAndUpdatesSkills() {
     UUID courseId = UUID.randomUUID();
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.isHumanCaller()).thenReturn(true);
+    when(authorization.requireHumanTeacher()).thenReturn(actor);
     List<String> activeKeys = List.of("rubric-alignment");
-    when(repository.allKeysExist(activeKeys)).thenReturn(true);
+    when(repository.allKeysExist(activeKeys, actor.delegatedUserId())).thenReturn(true);
     when(repository.findCourseSkills(courseId))
         .thenReturn(
             List.of(
@@ -109,16 +117,17 @@ class EvaluatorSkillsControllerTest {
     assertThat(response).hasSize(1);
     assertThat(response.get(0).skillKey()).isEqualTo("rubric-alignment");
     assertThat(response.get(0).isActive()).isTrue();
-    verify(skillsService).replaceCourseSkills(courseId, activeKeys);
-    verify(courseAuthorization).requireTeacher(courseId, actor);
+    verify(skillsService).replaceCourseSkills(courseId, activeKeys, actor.delegatedUserId());
+    verify(resourceAuthorization).requireCourseMutation(courseId, actor);
   }
 
   @Test
   void updateCourseSkills_throwsUnknownSkillKeyExceptionWhenKeyDoesNotExist() {
     UUID courseId = UUID.randomUUID();
-    when(authorization.require()).thenReturn(actor);
+    when(authorization.isHumanCaller()).thenReturn(true);
+    when(authorization.requireHumanTeacher()).thenReturn(actor);
     List<String> activeKeys = List.of("invalid-skill-key");
-    when(repository.allKeysExist(activeKeys)).thenReturn(false);
+    when(repository.allKeysExist(activeKeys, actor.delegatedUserId())).thenReturn(false);
 
     UpdateCourseSkillsRequest request = new UpdateCourseSkillsRequest(activeKeys);
 
@@ -148,10 +157,135 @@ class EvaluatorSkillsControllerTest {
     when(authorization.require()).thenReturn(actor);
     doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "No es docente"))
         .when(courseAuthorization)
-        .requireTeacher(courseId, actor);
+        .requireCourseTeacher(courseId, actor);
 
     assertThatThrownBy(() -> controller.listCourseSkills(courseId))
         .isInstanceOf(ResponseStatusException.class)
         .matches(e -> ((ResponseStatusException) e).getStatusCode() == HttpStatus.FORBIDDEN);
+  }
+
+  @Test
+  void getSkillContent_returnsInstructionWhenAuthorized() {
+    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    EvaluatorSkill skill = new EvaluatorSkill("k1", "N1", "D1", "PROMPT", "inst-1", true);
+    when(repository.findByKey("k1")).thenReturn(Optional.of(skill));
+    when(repository.getSystemInstruction("k1", actor.delegatedUserId()))
+        .thenReturn(Optional.of("inst-1"));
+
+    SkillContentResponse content = controller.getSkillContent("k1");
+
+    assertThat(content.skillKey()).isEqualTo("k1");
+    assertThat(content.systemInstruction()).isEqualTo("inst-1");
+  }
+
+  @Test
+  void getSkillContent_distinguishesMissingSkillFromUnauthorizedPrivateSkill() {
+    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(repository.findByKey("unknown")).thenReturn(Optional.empty());
+    when(repository.findByKey("priv")).thenReturn(Optional.of(new EvaluatorSkill(
+        "priv", "Priv", "D", "PROMPT", "inst", false, UUID.randomUUID(), 1, "PRIVATE",
+        "AVAILABLE", null, null, 0, null, null, false)));
+
+    var unknown = catchThrowable(() -> controller.getSkillContent("unknown"));
+    var privateSkill = catchThrowable(() -> controller.getSkillContent("priv"));
+
+    assertThat(unknown).isInstanceOf(ResponseStatusException.class);
+    assertThat(privateSkill).isInstanceOf(ResponseStatusException.class);
+    assertThat(((ResponseStatusException) unknown).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(((ResponseStatusException) privateSkill).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+  }
+
+  @Test
+  void getSkillContent_throwsForbiddenWhenUserNotAuthorizedForPrivateSkill() {
+    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    EvaluatorSkill skill = new EvaluatorSkill("priv", "Priv", "D", "PROMPT", "inst", false);
+    when(repository.findByKey("priv")).thenReturn(Optional.of(skill));
+    when(repository.getSystemInstruction("priv", actor.delegatedUserId())).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> controller.getSkillContent("priv"))
+        .isInstanceOf(ResponseStatusException.class)
+        .matches(e -> ((ResponseStatusException) e).getStatusCode() == HttpStatus.FORBIDDEN);
+  }
+
+  @Test
+  void cloneSkill_createsPrivateCloneForAuthorizedTeacher() {
+    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    EvaluatorSkill base = new EvaluatorSkill("base", "Base", "Desc", "PROMPT", "inst", true);
+    when(repository.findByKey("base")).thenReturn(Optional.of(base));
+    EvaluatorSkill clone = new EvaluatorSkill("custom-1", "Custom", "Desc", "PROMPT", "inst", false);
+    when(repository.cloneSkill("base", "custom-1", "Custom", actor.delegatedUserId()))
+        .thenReturn(clone);
+
+    EvaluatorSkillResponse response =
+        controller.cloneSkill("base", new CloneSkillRequest("custom-1", "Custom"));
+
+    assertThat(response.skillKey()).isEqualTo("custom-1");
+  }
+
+  @Test
+  void cloneSkill_validatesInput() {
+    when(authorization.requireHumanTeacher()).thenReturn(actor);
+
+    assertThatThrownBy(() -> controller.cloneSkill("base", new CloneSkillRequest("", "Name")))
+        .isInstanceOf(ResponseStatusException.class)
+        .matches(e -> ((ResponseStatusException) e).getStatusCode() == HttpStatus.UNPROCESSABLE_ENTITY);
+
+    assertThatThrownBy(() -> controller.cloneSkill("base", new CloneSkillRequest(null, "Name")))
+        .isInstanceOf(ResponseStatusException.class)
+        .matches(e -> ((ResponseStatusException) e).getStatusCode() == HttpStatus.UNPROCESSABLE_ENTITY);
+  }
+
+  @Test
+  void favoriteEndpoints_handleFavoriteFlow() {
+    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(repository.findByKey("k1")).thenReturn(Optional.of(new EvaluatorSkill("k1", "N1", "D", "T", "I", true)));
+
+    controller.addFavorite("k1");
+    verify(repository).addFavorite(actor.delegatedUserId(), "k1", 1);
+
+    controller.removeFavorite("k1");
+    verify(repository).removeFavorite(actor.delegatedUserId(), "k1");
+
+    when(repository.findFavorites(actor.delegatedUserId()))
+        .thenReturn(List.of(new EvaluatorSkillRepository.SkillFavoriteView(
+            actor.delegatedUserId(), "k1", 1, "N1", "D", 1, true, true)));
+
+    var favs = controller.listFavorites();
+    assertThat(favs).hasSize(1);
+    assertThat(favs.get(0).skillKey()).isEqualTo("k1");
+  }
+
+  @Test
+  void addFavorite_allowsExistingPrivateSkillOwnedByAnotherUser() {
+    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    UUID otherAuthor = UUID.randomUUID();
+    when(repository.findByKey("private")).thenReturn(Optional.of(new EvaluatorSkill(
+        "private", "Private", "D", "T", "I", false, otherAuthor, 1, "PRIVATE",
+        "AVAILABLE", null, null, 0, null, null, false)));
+
+    controller.addFavorite("private");
+
+    verify(repository).addFavorite(actor.delegatedUserId(), "private", 1);
+  }
+
+  @Test
+  void addFavorite_allowsPrivateSkillOwnedByCaller() {
+    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(repository.findByKey("own-private")).thenReturn(Optional.of(new EvaluatorSkill(
+        "own-private", "Private", "D", "T", "I", false, actor.delegatedUserId(), 2, "PRIVATE",
+        "AVAILABLE", null, null, 0, null, null, false)));
+
+    controller.addFavorite("own-private");
+
+    verify(repository).addFavorite(actor.delegatedUserId(), "own-private", 2);
+  }
+
+  @Test
+  void listAvailableTags_returnsTagsFromRepository() {
+    when(authorization.requireHumanTeacher()).thenReturn(actor);
+    when(repository.listAvailableTags(actor.delegatedUserId())).thenReturn(List.of("rubric", "code"));
+
+    List<String> tags = controller.listTags();
+    assertThat(tags).containsExactly("rubric", "code");
   }
 }

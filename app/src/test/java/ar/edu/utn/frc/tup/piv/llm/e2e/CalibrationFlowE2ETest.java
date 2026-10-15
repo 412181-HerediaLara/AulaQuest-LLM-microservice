@@ -61,16 +61,15 @@ class CalibrationFlowE2ETest {
     UUID courseId = UUID.randomUUID();
     UUID teacherId = UUID.randomUUID();
     when(courseMembershipPort.membership(any(), any(), any()))
-        .thenReturn(new CourseMembershipPort.Membership("TEACHER", "ACTIVE"));
+        .thenReturn(new CourseMembershipPort.Membership("TEACHER", "ACTIVE", true, true));
 
     MvcResult result =
         mockMvc
             .perform(
                 post("/api/llm/courses/" + courseId + "/golden-sets")
-                    .header("X-Principal-Type", "service")
-                    .header("X-Service-Id", "backoffice-service")
-                    .header("X-Service-Scopes", "llm.golden-set.manage")
-                    .header("X-Delegated-User", teacherId.toString())
+                    .header("X-Principal-Type", "user")
+                    .header("X-User-Id", teacherId.toString())
+                    .header("X-User-Roles", "PROFESSOR")
                     .contentType(MediaType.APPLICATION_JSON)
                     .content(
                         """

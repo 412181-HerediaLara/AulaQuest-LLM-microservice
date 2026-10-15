@@ -10,7 +10,8 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
-| 2026-10-14 | [api-keys-vault-y-modelos-por-curso](2026-10-14-api-keys-vault-y-modelos-por-curso.md) | ADR-027: todas las API keys de proveedores van al Vault de la plataforma; keys y modelos por función también por curso (docente o ADMIN); el front llama por el Gateway; OpenAPI aditivo y migraciones V99/V100 |
+| 2026-10-14 | [api-keys-vault-y-modelos-por-curso](2026-10-14-api-keys-vault-y-modelos-por-curso.md) | ADR-027: todas las API keys de proveedores van al Vault de la plataforma; keys y modelos por función también por curso (docente o ADMIN); el front llama por el Gateway; OpenAPI aditivo y migraciones V138/V139 |
+| 2026-10-13 | [token-courses-workbench](2026-10-13-token-courses-workbench.md) | Workbench deja vacío el token estático de Courses para activar `client_credentials`; ADR-003 deja de afirmar que existe un token de fallback fijo |
 | 2026-10-13 | [onnx-default-embeddings](2026-10-13-onnx-default-embeddings.md) | El equipo adopta ONNX local como proveedor de embeddings por defecto (Opción A de ADR-023): ADR-006 recobra vigencia y ADR-026 pasa a revertir; la prueba de recursos en el pod (F. Soria) queda pendiente de formalizar |
 | 2026-10-13 | [adr-025-revision-rag](2026-10-13-adr-025-revision-rag.md) | El `ADR-025` (carpeta `adr/`, doble RAG) se sincroniza con la medición de embeddings, ADR-026 y 3 de los 4 puntos del contrato con Tema 02; **no** cierra el modo SIN IA ni la decisión estructural |
 | 2026-10-13 | [numeracion-adr-colision](2026-10-13-numeracion-adr-colision.md) | Hallazgo: los `ADR-024`/`ADR-025` del registro narrado y de la carpeta `adr/` colisionan; se adopta la regla "serie + número" y se difiere la renumeración |

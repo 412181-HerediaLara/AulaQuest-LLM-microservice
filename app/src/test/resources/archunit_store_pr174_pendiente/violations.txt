@@ -1,0 +1,10 @@
+# PR #174 application-to-adapter pending snapshot.
+#
+# Measured 2026-10-13 on the integrated branch (F3 + G3 grupo A + G3 grupo B):
+# with this store emptied, applicationAdapterDependenciesAddedByPr174DoNotGrow
+# reports zero violations introduced by PR #174 over the origin/develop store
+# (archunit_store_develop). The G3 port migrations retired every dependency the
+# PR had added, so no accepted debt line remains.
+#
+# This snapshot may only shrink; it must never receive a line that is not a real
+# measured application-to-adapter dependency of the PR.

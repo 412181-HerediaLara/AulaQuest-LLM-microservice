@@ -46,6 +46,8 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("${app.api.private-path}/rag")
 public class RagController {
+  /** Message prefix returned when a document source does not exist. */
+  private static final String MISSING_SOURCE_MESSAGE = "Fuente no encontrada: ";
   /** Nombre de cable del parámetro {@code course_cohort_id}. */
   private static final String COURSE_COHORT_ID_PARAM = "course_cohort_id";
 
@@ -128,7 +130,7 @@ public class RagController {
       @RequestHeader("Idempotency-Key") UUID idempotencyKey)
       throws IOException {
     CallerIdentity actor = authorization.require();
-    courseAuthorization.requireTeacher(courseCohortId, actor);
+    courseAuthorization.requireCourseMutation(courseCohortId, actor);
     // Corta por tamaño antes de materializar el archivo en memoria (#669).
     ingestion.validateDeclaredUploadSize(file.getSize(), file.getOriginalFilename());
     RagDocument document =
@@ -151,7 +153,7 @@ public class RagController {
       @RequestHeader("Idempotency-Key") UUID idempotencyKey)
       throws IOException {
     CallerIdentity actor = authorization.require();
-    courseAuthorization.requireTeacher(courseCohortId, actor);
+    courseAuthorization.requireCourseMutation(courseCohortId, actor);
     RagDocument document = ingestion.uploadSample(courseCohortId, idempotencyKey, actor);
     return ResponseEntity.status(HttpStatus.CREATED).body(RagDocumentResponse.from(document));
   }
@@ -170,7 +172,7 @@ public class RagController {
             .map(RagDocument::courseCohortId)
             .orElseThrow(() -> new RagDocumentNotFoundException(id));
     try {
-      courseAuthorization.requireTeacher(courseCohortId, actor);
+      courseAuthorization.requireCourseMutation(courseCohortId, actor);
     } catch (ResponseStatusException forbidden) {
       var notFound = new RagDocumentNotFoundException(id);
       notFound.initCause(forbidden);
@@ -217,8 +219,8 @@ public class RagController {
             .orElseThrow(
                 () ->
                     new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Fuente no encontrada: " + id));
-    requireTeacherOrNotFound(doc.courseCohortId(), actor, id);
+                        HttpStatus.NOT_FOUND, MISSING_SOURCE_MESSAGE + id));
+    requireCourseMutationOrNotFound(doc.courseCohortId(), actor, id);
     RagDocument activated =
         versionActivation.activate(id, doc.courseCohortId(), auditActor(actor));
     int pending = pending(List.of(activated.id())).getOrDefault(activated.id(), 0);
@@ -269,7 +271,7 @@ public class RagController {
       @PathVariable UUID id,
       @RequestBody DiagramDecodeRequest result) {
     CallerIdentity actor = authorization.require();
-    authorizeDocument(id, actor);
+    authorizeDocumentMutation(id, actor);
     ingestion.indexDiagram(id, result.toDomain());
     return ResponseEntity.status(HttpStatus.CREATED).build();
   }
@@ -320,7 +322,7 @@ public class RagController {
                     new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Trabajo de ingesta no encontrado: " + id));
     try {
-      courseAuthorization.requireTeacher(job.courseCohortId(), actor);
+      courseAuthorization.requireCourseMutation(job.courseCohortId(), actor);
     } catch (ResponseStatusException forbidden) {
       throw new ResponseStatusException(
           HttpStatus.NOT_FOUND, "Trabajo de ingesta no encontrado: " + id, forbidden);
@@ -352,8 +354,17 @@ public class RagController {
             .orElseThrow(
                 () ->
                     new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Fuente no encontrada: " + id));
+                        HttpStatus.NOT_FOUND, MISSING_SOURCE_MESSAGE + id));
     requireTeacherOrNotFound(document.courseCohortId(), actor, id);
+  }
+
+  private void authorizeDocumentMutation(UUID id, CallerIdentity actor) {
+    RagDocument document =
+        ingestion
+            .get(id)
+            .orElseThrow(
+                () -> new ResponseStatusException(HttpStatus.NOT_FOUND, MISSING_SOURCE_MESSAGE + id));
+    requireCourseMutationOrNotFound(document.courseCohortId(), actor, id);
   }
 
   /** Exige rol docente sobre la cohorte de una fuente; si el actor no lo tiene,
@@ -362,9 +373,19 @@ public class RagController {
    * @param courseCohortId cohorte propietaria de la fuente
    * @param actor identidad del llamador
    * @param id id de la fuente, para el mensaje de no encontrada */
+  private void requireCourseMutationOrNotFound(UUID courseCohortId, CallerIdentity actor, UUID id) {
+    try {
+      courseAuthorization.requireCourseMutation(courseCohortId, actor);
+    } catch (ResponseStatusException forbidden) {
+      var notFound = new RagDocumentNotFoundException(id);
+      notFound.initCause(forbidden);
+      throw notFound;
+    }
+  }
+
   private void requireTeacherOrNotFound(UUID courseCohortId, CallerIdentity actor, UUID id) {
     try {
-      courseAuthorization.requireTeacher(courseCohortId, actor);
+      courseAuthorization.requireCourseTeacher(courseCohortId, actor);
     } catch (ResponseStatusException forbidden) {
       var notFound = new RagDocumentNotFoundException(id);
       notFound.initCause(forbidden);
@@ -376,7 +397,7 @@ public class RagController {
     return ingestion
         .getPdfBytes(id)
         .orElseThrow(
-            () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Fuente no encontrada: " + id));
+            () -> new ResponseStatusException(HttpStatus.NOT_FOUND, MISSING_SOURCE_MESSAGE + id));
   }
 
   /** Espejo de `RagChatRequest` del contrato v1.

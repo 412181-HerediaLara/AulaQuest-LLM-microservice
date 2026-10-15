@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -55,6 +56,31 @@ public class FunctionModelConfigRepository implements FunctionModelAssignmentPor
         .stream()
         .findFirst();
     return course.isPresent() ? course : find(function);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<UUID> findDeploymentId(ModelFunction function) {
+    return find(function).map(Config::modelDeploymentId);
+  }
+
+  /** Finds the function assignment as an application model.
+   * @param function configured model function
+   * @return configuration when assigned */
+  @Override
+  public Optional<FunctionModelConfiguration> findConfiguration(ModelFunction function) {
+    return find(function)
+        .map(config -> new FunctionModelConfiguration(config.modelDeploymentId(), config.enabled()));
+  }
+
+  /** ADR-027: la del curso si la reemplazó; si no, la global.
+   * @param function función a consultar
+   * @param courseCohortId curso de la llamada, o {@code null}
+   * @return la configuración que rige para ese curso */
+  @Override
+  public Optional<FunctionModelConfiguration> findConfiguration(ModelFunction function, UUID courseCohortId) {
+    return find(function, courseCohortId)
+        .map(config -> new FunctionModelConfiguration(config.modelDeploymentId(), config.enabled()));
   }
 
   /** {@inheritDoc} */

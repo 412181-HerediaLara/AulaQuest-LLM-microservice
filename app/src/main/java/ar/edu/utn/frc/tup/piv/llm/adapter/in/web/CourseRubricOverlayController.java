@@ -46,8 +46,8 @@ public class CourseRubricOverlayController {
    */
   @GetMapping("/rubric-overlays")
   public CourseOverlayPage list(@PathVariable UUID courseId) {
-    var actor = authorization.require();
-    courseAuthorization.requireTeacher(courseId, actor);
+    var actor = authorization.requireHumanTeacher();
+    courseAuthorization.requireCourseTeacher(courseId, actor);
     return new CourseOverlayPage(
         overlayService.listAllByCourse(courseId).stream()
             .map(CourseOverlayItemResponse::from)

@@ -1,7 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialDocumentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialIndexerQueuePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionWorkerQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
@@ -41,8 +42,8 @@ public class RagIngestionJobWorkerConfig {
   @Bean
   public RagMaterialIndexer.Stores ragMaterialIndexerStores(
       VectorStorePort vectorStore,
-      RagDocumentRepository documents,
-      RagIngestionJobRepository jobs,
+      RagMaterialDocumentPort documents,
+      RagMaterialIndexerQueuePort jobs,
       RagMaterialIndexer.Writers writers) {
     return new RagMaterialIndexer.Stores(vectorStore, documents, jobs, writers);
   }
@@ -81,7 +82,7 @@ public class RagIngestionJobWorkerConfig {
    * @return colaboradores de extracción, indexado y reporte agrupados */
   @Bean
   public RagIngestionJobWorker.Dependencies ragIngestionJobDependencies(
-      RagIngestionJobRepository jobs,
+      RagIngestionWorkerQueuePort jobs,
       RagMaterialIndexer ingestion,
       RagIngestionJobWorker.Extractors extractors,
       RagIngestionFailureReporter failures,

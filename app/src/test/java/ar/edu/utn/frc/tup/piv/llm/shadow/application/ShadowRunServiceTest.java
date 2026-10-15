@@ -8,9 +8,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ShadowRunAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.shadow.domain.ShadowRun;
 import java.time.OffsetDateTime;
 import java.util.Optional;
@@ -20,7 +20,7 @@ import org.mockito.ArgumentCaptor;
 
 class ShadowRunServiceTest {
   private final ShadowRunStore store = mock(ShadowRunStore.class);
-  private final AuditRepository audit = mock(AuditRepository.class);
+  private final ShadowRunAuditPort audit = mock(ShadowRunAuditPort.class);
   private final ShadowRunService service = new ShadowRunService(store, audit, 100, 10);
   private final UUID course = UUID.randomUUID();
   private final UUID baseline = UUID.randomUUID();

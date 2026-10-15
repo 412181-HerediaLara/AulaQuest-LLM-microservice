@@ -76,7 +76,7 @@ class ShadowRunControllerTest {
 
   @Test
   void createRequiresATeacherOfTheCourseAndAnswersAccepted() {
-    when(auth.require()).thenReturn(actor);
+    when(auth.requireHumanTeacher()).thenReturn(actor);
     var candidate = UUID.randomUUID();
     var key = UUID.randomUUID();
     var queued = run(ShadowRun.State.QUEUED);
@@ -91,12 +91,29 @@ class ShadowRunControllerTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
     assertThat(response.getBody()).isEqualTo(ShadowRunResponse.from(queued));
-    verify(courses).requireTeacher(course, actor);
+    verify(courses).requireCourseMutation(course, actor);
+  }
+
+  @Test
+  void readOnlyProfessorCannotCreateShadowRun() {
+    when(auth.requireHumanTeacher()).thenReturn(actor);
+    org.mockito.Mockito.doThrow(new org.springframework.web.server.ResponseStatusException(
+            HttpStatus.FORBIDDEN, "El actor no tiene permisos de escritura en este curso"))
+        .when(courses).requireCourseMutation(course, actor);
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+        controller.create(
+            course,
+            new ShadowRunController.Request(
+                UUID.randomUUID(), ShadowRun.Source.TUTOR_CONVERSATIONS, null, 10, null),
+            UUID.randomUUID()))
+        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+        .hasMessageContaining("El actor no tiene permisos de escritura en este curso");
   }
 
   @Test
   void listAndGetAlsoRequireATeacherOfTheCourse() {
-    when(auth.require()).thenReturn(actor);
+    when(auth.requireHumanTeacher()).thenReturn(actor);
     var r = run(ShadowRun.State.COMPLETED);
     when(service.list(course)).thenReturn(List.of(r));
     when(service.get(course, r.id())).thenReturn(r);
@@ -104,7 +121,7 @@ class ShadowRunControllerTest {
     assertThat(controller.list(course).items())
         .containsExactly(ShadowRunResponse.from(r));
     assertThat(controller.get(course, r.id())).isEqualTo(ShadowRunResponse.from(r));
-    verify(courses, org.mockito.Mockito.times(2)).requireTeacher(course, actor);
+    verify(courses, org.mockito.Mockito.times(2)).requireCourseTeacher(course, actor);
   }
 
   @Test

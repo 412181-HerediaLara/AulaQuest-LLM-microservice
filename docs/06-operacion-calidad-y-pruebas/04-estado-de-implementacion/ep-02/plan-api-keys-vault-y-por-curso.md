@@ -107,7 +107,7 @@ credenciales, deployments y asignaciones sin pasar por `backoffice-service`.
 > (dependencia) y 0.5 (OpenAPI) se dieron el 2026-10-14, junto con la decisión de que **todas las API
 > keys van al Vault**.
 
-1. **Migración `V99__provider_credentials_vault_and_scope.sql`:** alcance, origen del secreto,
+1. **Migración `V138__provider_credentials_vault_and_scope.sql`:** alcance, origen del secreto,
    referencia y versión, "rotada el", "editada por" y CHECK de coherencia, más
    `credential_id`/`credential_scope` en `ai_call_log`. Nombre y URL repetidos quedan en la API (ver
    Diseño §6.1).
@@ -134,7 +134,7 @@ credenciales, deployments y asignaciones sin pasar por `backoffice-service`.
 **Verificación:**
 - `VaultSecretStoreIT` corre contra un Vault 2.1.1 real con el AppRole g03: escribe, lee, versiona
   y borra, y **no puede** escribir fuera de `tpi/g03/*`.
-- `ProviderCredentialVaultSchemaIT` corre contra Postgres real: la V99, sus restricciones y la
+- `ProviderCredentialVaultSchemaIT` corre contra Postgres real: la V138, sus restricciones y la
   migración del legado una sola vez.
 
 ---
@@ -170,7 +170,7 @@ credenciales, deployments y asignaciones sin pasar por `backoffice-service`.
 ## F5 — Credenciales por curso
 
 > ✅ **Hecho** en `feature/ep02-api-keys-vault-por-curso`. No necesitó migración: el alcance por
-> curso ya estaba en la V99.
+> curso ya estaba en la V138.
 
 1. `CourseProviderCredentialController` (`/courses/{courseId}/provider-credentials/**`,
    `/courses/{courseId}/model-deployments/{id}`). Reutiliza `ProviderCredentialService` y
@@ -187,10 +187,10 @@ credenciales, deployments y asignaciones sin pasar por `backoffice-service`.
 
 ## F6 — Modelos por función, por curso
 
-> ✅ **Hecho** en `feature/ep02-api-keys-vault-por-curso`. La migración `V100` (§6.2) se aprobó el
+> ✅ **Hecho** en `feature/ep02-api-keys-vault-por-curso`. La migración `V139` (§6.2) se aprobó el
 > 2026-10-14.
 
-1. `V100__course_function_model_overrides.sql`: `course_function_model_config` y
+1. `V139__course_function_model_overrides.sql`: `course_function_model_config` y
    `course_function_model_backups`.
 2. **Resolución al invocar, sin cambiar firmas:** el curso sale del `AiCallScope` que ya abren el
    tutor, el evaluador, el RAG y el agente.

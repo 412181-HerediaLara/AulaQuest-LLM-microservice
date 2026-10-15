@@ -1,9 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricPublicationAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricVersionManagementPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.RubricValidator;
 import java.util.List;
 import java.util.UUID;
@@ -16,9 +16,9 @@ public class RubricPublicationService {
   /** Puntaje máximo aceptado para una ancla de referencia. */
   private static final int MAX_REFERENCE_SCORE = 100;
   /** Repositorio de versiones de rúbrica. */
-  private final RubricVersionRepository rubrics;
+  private final RubricVersionManagementPort rubrics;
   /** Registro de auditoría de publicaciones. */
-  private final AuditRepository audit;
+  private final RubricPublicationAuditPort audit;
   /** Dispara la expiración de calibraciones cuando se publica una nueva versión. */
   private final CalibrationExpirationService expirations;
 
@@ -26,8 +26,8 @@ public class RubricPublicationService {
    * @param auditParam registro de auditoría
    * @param expirationsParam servicio de expiración de calibraciones */
   public RubricPublicationService(
-      RubricVersionRepository rubricsParam,
-      AuditRepository auditParam,
+      RubricVersionManagementPort rubricsParam,
+      RubricPublicationAuditPort auditParam,
       CalibrationExpirationService expirationsParam) {
     this.rubrics = rubricsParam;
     this.audit = auditParam;

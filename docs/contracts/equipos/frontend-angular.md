@@ -1,5 +1,11 @@
 # Front End — Angular — contratos
 
+## Alineación de contratos de PR #174
+
+La referencia HTTP vigente es OpenAPI **3.13.0**. Las operaciones que heredaban seguridad global ahora declaran `gatewayUser`, `gatewayService` o ambas alternativas según los guards verificados. Las rutas existentes de moderation y generation conservan `serviceJwt` fuera de este cambio. La versión incorpora la ejecución de borradores de calibración, diagnostics autenticados, telemetría del Gateway y operaciones de documento RAG (muestra, retiro, chunks, imágenes y diagramas). `GET /public/ping` no forma parte del contrato privado. Los nombres JSON HTTP siguen el schema (snake_case salvo campos que el contrato conserva explícitamente en camelCase). Las respuestas administrativas y de calibración que antes apuntaban a `ApiObject` o `ApiPage` ahora usan schemas específicos, de modo que el workbench genera clientes tipados. Los nombres wire que siguen fuera de este contrato pertenecen a otra frontera (mentions del agente, consola de moderación local) y quedan enumerados con su motivo en `ContractCoherenceTest`.
+
+Las diferencias detectadas al cotejar el scanner con el contrato y el resultado de la validación están registradas en [`2026-10-13-pr174-h6-alineacion-contratos.md`](../../registro/2026-10-13-pr174-h6-alineacion-contratos.md).
+
 > Este documento es la vista de integración para Front End. Los estados de UX y el contrato del
 > componente tienen una única fuente normativa en [Operación e ingeniería §6–§7](../../06-operacion-calidad-y-pruebas/01-operacion-e-ingenieria.md#6-qué-ve-el-usuario-cuando-algo-falla);
 > aquí se conserva únicamente la relación con las pantallas y sus consumidores.

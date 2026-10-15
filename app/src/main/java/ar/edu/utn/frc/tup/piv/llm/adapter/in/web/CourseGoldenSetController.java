@@ -5,12 +5,15 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.CourseGoldenSetVi
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.GoldenSetCaseInputRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.GoldenSetCaseSummaryResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.GoldenSetDetailResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.GoldenSetDetailsBatchRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.GoldenSetDetailsBatchResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService;
 import java.net.URI;
 import java.util.List;
 import java.util.UUID;
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -61,8 +64,8 @@ public class CourseGoldenSetController {
   public ResponseEntity<CourseGoldenSetVersionResponse> copyFromBase(
       @PathVariable UUID courseId,
       @PathVariable UUID baseVersionId) {
-    var actor = authorization.require();
-    courseAuthorization.requireTeacher(courseId, actor);
+    var actor = authorization.requireHumanTeacherOrService();
+    courseAuthorization.requireCourseMutation(courseId, actor);
     var copy = service.copyFromPublishedBase(courseId, baseVersionId, actor);
     return ResponseEntity.created(
             URI.create(COURSES_PATH + courseId + GOLDEN_SETS_SEGMENT + copy.id()))
@@ -74,8 +77,8 @@ public class CourseGoldenSetController {
    * @return página con las versiones del golden set. */
   @GetMapping
   public GoldenSetPage list(@PathVariable UUID courseId) {
-    var actor = authorization.require();
-    courseAuthorization.requireTeacher(courseId, actor);
+    var actor = authorization.requireHumanTeacherOrService();
+    courseAuthorization.requireCourseTeacher(courseId, actor);
     return new GoldenSetPage(
         service.list(courseId).stream().map(CourseGoldenSetViewResponse::from).toList());
   }
@@ -88,8 +91,8 @@ public class CourseGoldenSetController {
   public ResponseEntity<CourseGoldenSetVersionResponse> create(
       @PathVariable UUID courseId,
       @RequestBody CreateGoldenSetDraft request) {
-    var actor = authorization.require();
-    courseAuthorization.requireTeacher(courseId, actor);
+    var actor = authorization.requireHumanTeacherOrService();
+    courseAuthorization.requireCourseMutation(courseId, actor);
     var created = service.createDraft(courseId, request.name(), actor);
     return ResponseEntity.created(
             URI.create(COURSES_PATH + courseId + GOLDEN_SETS_SEGMENT + created.id()))
@@ -106,8 +109,8 @@ public class CourseGoldenSetController {
       @PathVariable UUID courseId,
       @PathVariable UUID versionId,
       @RequestBody GoldenSetCaseInputRequest input) {
-    var actor = authorization.require();
-    courseAuthorization.requireTeacher(courseId, actor);
+    var actor = authorization.requireHumanTeacherOrService();
+    courseAuthorization.requireCourseMutation(courseId, actor);
     var created = service.addCase(courseId, versionId, input.toInput(), actor);
     return ResponseEntity.created(
             URI.create(
@@ -128,9 +131,23 @@ public class CourseGoldenSetController {
   public GoldenSetDetailResponse get(
       @PathVariable UUID courseId,
       @PathVariable UUID versionId) {
-    var actor = authorization.require();
-    courseAuthorization.requireTeacher(courseId, actor);
+    var actor = authorization.requireHumanTeacherOrService();
+    courseAuthorization.requireCourseTeacher(courseId, actor);
     return GoldenSetDetailResponse.from(service.get(courseId, versionId));
+  }
+
+  /** Obtiene en una sola lectura los detalles de varias versiones del curso.
+   * @param courseId curso propietario.
+   * @param request versiones publicadas solicitadas.
+   * @return detalles con sus casos, en el orden recibido.
+   */
+  @PostMapping("/details:batch")
+  public GoldenSetDetailsBatchResponse getDetailsBatch(
+      @PathVariable UUID courseId,
+      @Valid @RequestBody GoldenSetDetailsBatchRequest request) {
+    var actor = authorization.requireHumanTeacherOrService();
+    courseAuthorization.requireCourseTeacher(courseId, actor);
+    return GoldenSetDetailsBatchResponse.from(service.getDetails(courseId, request.versionIds()));
   }
 
   /** @param courseId curso propietario del golden set.
@@ -144,8 +161,8 @@ public class CourseGoldenSetController {
       @PathVariable UUID versionId,
       @PathVariable UUID caseId,
       @RequestBody GoldenSetCaseInputRequest input) {
-    var actor = authorization.require();
-    courseAuthorization.requireTeacher(courseId, actor);
+    var actor = authorization.requireHumanTeacherOrService();
+    courseAuthorization.requireCourseMutation(courseId, actor);
     return GoldenSetCaseSummaryResponse.from(
         service.updateCase(courseId, versionId, caseId, input.toInput(), actor));
   }
@@ -158,8 +175,8 @@ public class CourseGoldenSetController {
   public ResponseEntity<Void> publish(
       @PathVariable UUID courseId,
       @PathVariable UUID versionId) {
-    var actor = authorization.require();
-    courseAuthorization.requireTeacher(courseId, actor);
+    var actor = authorization.requireHumanTeacherOrService();
+    courseAuthorization.requireCourseMutation(courseId, actor);
     service.publish(courseId, versionId, actor);
     return ResponseEntity.ok().build();
   }
@@ -172,8 +189,8 @@ public class CourseGoldenSetController {
   public ResponseEntity<CourseGoldenSetVersionResponse> createNextVersion(
       @PathVariable UUID courseId,
       @PathVariable UUID versionId) {
-    var actor = authorization.require();
-    courseAuthorization.requireTeacher(courseId, actor);
+    var actor = authorization.requireHumanTeacherOrService();
+    courseAuthorization.requireCourseMutation(courseId, actor);
     var created = service.createNextVersion(courseId, versionId, actor);
     return ResponseEntity.created(
             URI.create(COURSES_PATH + courseId + GOLDEN_SETS_SEGMENT + created.id()))
@@ -189,8 +206,8 @@ public class CourseGoldenSetController {
   public ResponseEntity<Void> deleteUnusedDraft(
       @PathVariable UUID courseId,
       @PathVariable UUID versionId) {
-    var actor = authorization.require();
-    courseAuthorization.requireTeacher(courseId, actor);
+    var actor = authorization.requireHumanTeacherOrService();
+    courseAuthorization.requireCourseMutation(courseId, actor);
     service.deleteUnusedDraft(courseId, versionId, actor);
     return ResponseEntity.noContent().build();
   }

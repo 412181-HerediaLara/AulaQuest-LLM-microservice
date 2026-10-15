@@ -1,9 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseMembershipFixtures.assertWriteForbidden;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseMembershipFixtures.readOnlyTeacher;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -32,7 +36,7 @@ class GoldenSetImportControllerTest {
         actorId = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("gateway", actorId, null, null);
-    when(identity.require()).thenReturn(actor);
+    when(identity.requireHumanTeacherOrService()).thenReturn(actor);
     var row =
         JsonNodeFactory.instance
             .objectNode()
@@ -54,8 +58,8 @@ class GoldenSetImportControllerTest {
     assertThat(internalRow.has("reference_scores")).isFalse();
     assertThat(internalRow.has("scoreJustifications")).isTrue();
     assertThat(internalRow.has("score_justifications")).isFalse();
-    verify(identity).require();
-    verify(courses).requireTeacher(course, actor);
+    verify(identity).requireHumanTeacherOrService();
+    verify(courses).requireCourseMutation(course, actor);
   }
 
   @Test
@@ -66,7 +70,7 @@ class GoldenSetImportControllerTest {
     var controller = new GoldenSetImportController(service, identity, courses);
     UUID course = UUID.randomUUID(), batch = UUID.randomUUID(), actorId = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
-    when(identity.require()).thenReturn(new CallerIdentity("gateway", actorId, null, null));
+    when(identity.requireHumanTeacherOrService()).thenReturn(new CallerIdentity("gateway", actorId, null, null));
     var expected = new ImportBatch(batch, null, null, "READY", 0);
     when(service.validate(course, batch)).thenReturn(expected);
 
@@ -84,7 +88,7 @@ class GoldenSetImportControllerTest {
     var controller = new GoldenSetImportController(service, identity, courses);
     UUID course = UUID.randomUUID(), batch = UUID.randomUUID(), actorId = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
-    when(identity.require()).thenReturn(new CallerIdentity("gateway", actorId, null, null));
+    when(identity.requireHumanTeacherOrService()).thenReturn(new CallerIdentity("gateway", actorId, null, null));
     var payload = JsonNodeFactory.instance.objectNode().put("reference_scores", 80);
 
     controller.replace(course, batch, 1, payload);
@@ -104,11 +108,65 @@ class GoldenSetImportControllerTest {
     UUID course = UUID.randomUUID(), batch = UUID.randomUUID(), actorId = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("gateway", actorId, null, null);
-    when(identity.require()).thenReturn(actor);
+    when(identity.requireHumanTeacherOrService()).thenReturn(actor);
 
     var response = controller.commit(course, batch);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
     verify(service).commit(course, batch, actor);
+  }
+
+  @Test
+  void aReadOnlyTeacherCannotCreateAnImportBatch() {
+    var service = mock(GoldenSetImportService.class);
+    var identity = mock(GoldenSetAuthorization.class);
+    var controller = new GoldenSetImportController(service, identity, readOnlyTeacher());
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID();
+    when(identity.requireHumanTeacherOrService())
+        .thenReturn(new CallerIdentity("gateway", UUID.randomUUID(), null, null));
+    var request = new GoldenSetImportController.ImportRequest(version, "JSON", List.of());
+
+    assertWriteForbidden(() -> controller.create(course, request, UUID.randomUUID()));
+    verify(service, never()).create(any());
+  }
+
+  @Test
+  void aReadOnlyTeacherCannotValidateABatch() {
+    var service = mock(GoldenSetImportService.class);
+    var identity = mock(GoldenSetAuthorization.class);
+    var controller = new GoldenSetImportController(service, identity, readOnlyTeacher());
+    UUID course = UUID.randomUUID(), batch = UUID.randomUUID();
+    when(identity.requireHumanTeacherOrService())
+        .thenReturn(new CallerIdentity("gateway", UUID.randomUUID(), null, null));
+
+    assertWriteForbidden(() -> controller.validate(course, batch));
+    verify(service, never()).validate(any(), any());
+  }
+
+  @Test
+  void aReadOnlyTeacherCannotReplaceARow() {
+    var service = mock(GoldenSetImportService.class);
+    var identity = mock(GoldenSetAuthorization.class);
+    var controller = new GoldenSetImportController(service, identity, readOnlyTeacher());
+    UUID course = UUID.randomUUID(), batch = UUID.randomUUID();
+    when(identity.requireHumanTeacherOrService())
+        .thenReturn(new CallerIdentity("gateway", UUID.randomUUID(), null, null));
+    var payload = JsonNodeFactory.instance.objectNode().put("reference_scores", 80);
+
+    assertWriteForbidden(() -> controller.replace(course, batch, 1, payload));
+    verify(service, never()).replaceRow(any(), any(), anyInt(), any());
+  }
+
+  @Test
+  void aReadOnlyTeacherCannotCommitABatch() {
+    var service = mock(GoldenSetImportService.class);
+    var identity = mock(GoldenSetAuthorization.class);
+    var controller = new GoldenSetImportController(service, identity, readOnlyTeacher());
+    UUID course = UUID.randomUUID(), batch = UUID.randomUUID();
+    when(identity.requireHumanTeacherOrService())
+        .thenReturn(new CallerIdentity("gateway", UUID.randomUUID(), null, null));
+
+    assertWriteForbidden(() -> controller.commit(course, batch));
+    verify(service, never()).commit(any(), any(), any());
   }
 }

@@ -105,7 +105,7 @@ class RagControllerTest {
     assertThat(response.getBody().fileName()).isEqualTo(expected.fileName());
     InOrder order = Mockito.inOrder(authorization, courses, ingestion);
     order.verify(authorization).require();
-    order.verify(courses).requireTeacher(courseCohortId, actor);
+    order.verify(courses).requireCourseMutation(courseCohortId, actor);
     order
         .verify(ingestion)
         .upload(
@@ -136,7 +136,7 @@ class RagControllerTest {
     assertThat(response.getStatusCode().value()).isEqualTo(201);
     assertThat(response.getBody().fileName()).isEqualTo(expected.fileName());
     verify(authorization).require();
-    verify(courses).requireTeacher(courseCohortId, actor);
+    verify(courses).requireCourseMutation(courseCohortId, actor);
     verify(ingestion).uploadSample(courseCohortId, idempotencyKey, actor);
   }
 
@@ -176,7 +176,7 @@ class RagControllerTest {
     assertThat(body.pageCount()).isEqualTo(5);
     assertThat(body.chunkCount()).isEqualTo(3);
     assertThat(body.previewText()).isEqualTo("preview");
-    verify(courses).requireTeacher(courseCohortId, actor);
+    verify(courses).requireCourseMutation(courseCohortId, actor);
   }
 
   @Test
@@ -197,7 +197,7 @@ class RagControllerTest {
     assertThat(response.getStatusCode().value()).isEqualTo(204);
     var order = Mockito.inOrder(authorization, courses, versionActivation);
     order.verify(authorization).require();
-    order.verify(courses).requireTeacher(document.courseCohortId(), actor);
+    order.verify(courses).requireCourseMutation(document.courseCohortId(), actor);
     order.verify(versionActivation)
         .retire(eq(document.id()), eq(document.courseCohortId()), any(), any());
   }
@@ -217,7 +217,7 @@ class RagControllerTest {
                 org.springframework.http.HttpStatus.FORBIDDEN,
                 "El actor no puede administrar este curso"))
         .when(courses)
-        .requireTeacher(document.courseCohortId(), actor);
+        .requireCourseMutation(document.courseCohortId(), actor);
     RagController controller =
         new RagController(ingestion, mock(RagChatService.class), authorization, courses, new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), versionActivation));
 
@@ -244,7 +244,7 @@ class RagControllerTest {
         .isInstanceOf(RagDocumentNotFoundException.class)
         .hasMessageContaining(id.toString());
     verify(courses, never())
-        .requireTeacher(any(UUID.class), any(CallerIdentity.class));
+        .requireCourseMutation(any(UUID.class), any(CallerIdentity.class));
     verify(versionActivation, never()).retire(any(), any(), any(), any());
   }
 
@@ -261,7 +261,7 @@ class RagControllerTest {
     org.mockito.Mockito.doThrow(
             new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN))
         .when(courses)
-        .requireTeacher(any(UUID.class), any(CallerIdentity.class));
+        .requireCourseMutation(any(UUID.class), any(CallerIdentity.class));
     RagController controller =
         new RagController(ingestion, mock(RagChatService.class), authorization, courses, new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), versionActivation));
 
@@ -417,6 +417,7 @@ class RagControllerTest {
   void authorizesBeforeIndexingADiagram() {
     var ingestion = mock(RagIngestionService.class);
     var authorization = mock(RagGatewayAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
     var headers = new HttpHeaders();
     when(authorization.require()).thenReturn(actor);
     UUID id = UUID.randomUUID();
@@ -427,13 +428,14 @@ class RagControllerTest {
             ingestion,
             mock(RagChatService.class),
             authorization,
-            mock(CourseAuthorization.class),
+            courses,
             new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
 
     var request = DiagramDecodeRequest.from(result);
     var response = controller.indexDiagram(id, request);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
+    verify(courses).requireCourseMutation(any(UUID.class), ArgumentMatchers.eq(actor));
     verify(ingestion).indexDiagram(id, result);
   }
 
@@ -503,7 +505,7 @@ class RagControllerTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody()).isEqualTo(QualityReportResponse.from(report));
-    verify(courses).requireTeacher(doc.courseCohortId(), actor);
+    verify(courses).requireCourseTeacher(doc.courseCohortId(), actor);
     verify(ingestion).getQualityReport(id);
   }
 
@@ -557,7 +559,7 @@ class RagControllerTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody()).isEqualTo(RagDocumentViewResponse.from(activatedDoc, 0));
-    verify(courses).requireTeacher(doc.courseCohortId(), actor);
+    verify(courses).requireCourseMutation(doc.courseCohortId(), actor);
     verify(versionActivation).activate(eq(id), eq(doc.courseCohortId()), any());
   }
 
@@ -662,7 +664,7 @@ class RagControllerTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody().state()).isEqualTo("QUEUED");
-    verify(courses).requireTeacher(cohortId, actor);
+    verify(courses).requireCourseMutation(cohortId, actor);
     verify(jobs).retryFailed(jobId);
   }
 
@@ -787,7 +789,10 @@ class RagControllerTest {
     // El actor no administra la cohorte del recurso: debe verse como 404, no 403.
     Mockito.doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN))
         .when(courses)
-        .requireTeacher(any(UUID.class), ArgumentMatchers.eq(actor));
+        .requireCourseTeacher(any(UUID.class), ArgumentMatchers.eq(actor));
+    Mockito.doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN))
+        .when(courses)
+        .requireCourseMutation(any(UUID.class), ArgumentMatchers.eq(actor));
     RagController controller =
         new RagController(
             ingestion, mock(RagChatService.class), authorization, courses,

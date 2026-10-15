@@ -88,7 +88,7 @@ public class RubricController {
   public ResponseEntity<RubricVersionResponse> create(
       @PathVariable UUID courseId,
       @Valid @RequestBody CreateFromTemplateRequest input) {
-    var actor = authorize(courseId);
+    var actor = authorizeMutation(courseId);
     var created =
         draftService.createFromTemplate(courseId, input.templateVersionId(), input.name(), actor);
     return ResponseEntity.created(
@@ -113,7 +113,7 @@ public class RubricController {
       @PathVariable UUID versionId,
       @RequestHeader("If-Match") long revision,
       @Valid @RequestBody RubricInputRequest input) {
-    var actor = authorize(courseId);
+    var actor = authorizeMutation(courseId);
     return RubricVersionResponse.from(
         draftService.autosave(courseId, versionId, revision, input.toCommand(), actor));
   }
@@ -126,7 +126,7 @@ public class RubricController {
   public ResponseEntity<RubricVersionResponse> createNextVersion(
       @PathVariable UUID courseId,
       @PathVariable UUID versionId) {
-    var actor = authorize(courseId);
+    var actor = authorizeMutation(courseId);
     var created = draftService.createNextVersion(courseId, versionId, actor);
     return ResponseEntity.created(
             java.net.URI.create("/api/llm/courses/" + courseId + "/rubrics/" + created.id()))
@@ -141,15 +141,22 @@ public class RubricController {
   public ResponseEntity<Void> publish(
       @PathVariable UUID courseId,
       @PathVariable UUID versionId) {
-    var actor = authorize(courseId);
+    var actor = authorizeMutation(courseId);
     publicationService.publish(courseId, versionId, actor);
     return ResponseEntity.noContent().build();
   }
 
   private ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity authorize(
       UUID courseId) {
-    var actor = authorization.require();
-    courseAuthorization.requireTeacher(courseId, actor);
+    var actor = authorization.requireHumanTeacherOrService();
+    courseAuthorization.requireCourseTeacher(courseId, actor);
+    return actor;
+  }
+
+  private ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity authorizeMutation(
+      UUID courseId) {
+    var actor = authorization.requireHumanTeacherOrService();
+    courseAuthorization.requireCourseMutation(courseId, actor);
     return actor;
   }
 

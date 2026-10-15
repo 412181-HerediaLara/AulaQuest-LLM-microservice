@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationServiceTestFactory;
+import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doReturn;
@@ -245,8 +247,8 @@ class ModelInvocationGatewayPolicyTest {
     var configs = mock(FunctionModelConfigRepository.class);
     var deployments = mock(ModelDeploymentRepository.class);
     var cfg1 = asignado(deployments, "fake", "m", "1", true);
-    when(configs.find(ModelFunction.TUTOR)).thenReturn(Optional.of(cfg1));
-    when(configs.find(ModelFunction.EVALUATOR)).thenReturn(Optional.of(cfg1));
+    when(configs.findConfiguration(ModelFunction.TUTOR)).thenReturn(Optional.of(cfg1));
+    when(configs.findConfiguration(ModelFunction.EVALUATOR)).thenReturn(Optional.of(cfg1));
     ModelInvocationPort port =
         new ModelInvocationPort() {
           public ModelInvocationResult invoke(ResolvedModelInvocation r) {
@@ -261,7 +263,7 @@ class ModelInvocationGatewayPolicyTest {
             return "m";
           }
         };
-    return new ModelInvocationService(configs, deployments, List.of(port), policy, budget, usage);
+    return ModelInvocationServiceTestFactory.create(configs, deployments, List.of(port), policy, budget, usage);
   }
 
   @Test
@@ -278,10 +280,12 @@ class ModelInvocationGatewayPolicyTest {
   @Test
   void embeddingsGoThroughTheSamePolicy() {
     var calls = new AtomicInteger();
-    var configs = mock(FunctionModelConfigRepository.class);
+    var configs = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort.class);
     var deployments = mock(ModelDeploymentRepository.class);
     var cfg2 = asignado(deployments, "fake", "emb", "1", true);
-    when(configs.find(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg2));
+    when(configs.findConfiguration(ModelFunction.EMBEDDING))
+        .thenReturn(Optional.of(new ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration(
+            cfg2.modelDeploymentId(), cfg2.enabled())));
     ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingPort port =
         new ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingPort() {
           public ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult embed(String text) {
@@ -351,7 +355,7 @@ class ModelInvocationGatewayPolicyTest {
    * leen de {@code ModelDeploymentRepository}. Registra el despliegue en el mock y devuelve el
    * Config correspondiente.
    */
-  private static FunctionModelConfigRepository.Config asignado(
+  private static FunctionModelConfiguration asignado(
       ModelDeploymentRepository deployments,
       String provider,
       String modelId,
@@ -366,6 +370,6 @@ class ModelInvocationGatewayPolicyTest {
                     deploymentId, provider, modelId, modelVersion, "ENABLED")))
         .when(deployments)
         .byId(deploymentId);
-    return new FunctionModelConfigRepository.Config(deploymentId, enabled);
+    return new FunctionModelConfiguration(deploymentId, enabled);
   }
 }

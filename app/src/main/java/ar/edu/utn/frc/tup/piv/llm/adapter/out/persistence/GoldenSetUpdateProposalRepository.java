@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetUpdateProposalPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetUpdateProposal;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -9,7 +10,7 @@ import org.springframework.stereotype.Repository;
 
 /** Persistencia de las propuestas de actualización de golden-set. */
 @Repository
-public class GoldenSetUpdateProposalRepository {
+public class GoldenSetUpdateProposalRepository implements GoldenSetUpdateProposalPort {
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
@@ -18,10 +19,20 @@ public class GoldenSetUpdateProposalRepository {
     this.jdbc = jdbcParam;
   }
 
+  /** Finds the family that owns a published base version.
+   * @param baseVersionId published base version
+   * @return owning family identifier */
+  @Override
+  public UUID familyOfBaseVersion(UUID baseVersionId) {
+    return jdbc.queryForObject(
+        "select family_id from llm.golden_set_versions where id = ?", UUID.class, baseVersionId);
+  }
+
   /** Creates one pending notification per eligible course, without modifying
    * course Golden Set.
    * @param baseVersionId versión base institucional publicada que disparó
    * @return cantidad de propuestas creadas. */
+  @Override
   public int createForPublishedBase(UUID baseVersionId) {
     return jdbc.update(
         """
@@ -44,6 +55,7 @@ on conflict (course_id, base_version_id) do nothing
   /** Lista las propuestas de actualización de golden set pendientes.
    * @param courseId curso a consultar.
    * @return propuestas pendientes del curso. */
+  @Override
   public List<GoldenSetUpdateProposal> pendingForCourse(UUID courseId) {
     return jdbc.query(
         """

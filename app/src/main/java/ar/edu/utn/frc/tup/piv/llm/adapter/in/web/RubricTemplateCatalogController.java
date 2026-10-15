@@ -31,7 +31,7 @@ public class RubricTemplateCatalogController {
    * @return página con las plantillas publicadas. */
   @GetMapping
   public TemplatePage list() {
-    authorization.require();
+    authorization.requireHumanTeacher();
     return new TemplatePage(
         templates.list().stream()
             .filter(item -> "PUBLISHED".equals(item.state()))

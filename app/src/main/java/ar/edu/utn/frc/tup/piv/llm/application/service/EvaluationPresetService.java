@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationPresetCatalogPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.PresetDetail;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.PresetPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.PresetVisibility;
@@ -51,6 +52,8 @@ public class EvaluationPresetService {
 
   /** Persistencia de plantillas y del clonado. */
   private final EvaluationPresetRepository presets;
+  /** Catálogo visible al usuario y al conjunto de cursos autorizados. */
+  private final EvaluationPresetCatalogPort catalog;
   /** Registro de claves de idempotencia. */
   private final IdempotencyRepository idempotency;
   /** Auditoría de publicaciones y clonados. */
@@ -72,6 +75,7 @@ public class EvaluationPresetService {
       CourseMembershipPort membershipsParam,
       ObjectMapper mapperParam) {
     this.presets = presetsParam;
+    this.catalog = presetsParam;
     this.idempotency = idempotencyParam;
     this.audit = auditParam;
     this.memberships = membershipsParam;
@@ -82,15 +86,30 @@ public class EvaluationPresetService {
    * @param query texto a buscar, opcional.
    * @param page número de página (desde 0).
    * @param size tamaño de página (1..100).
-   * @return página de plantillas públicas y privadas propias. */
+   * @return visible preset page. */
   @Transactional(readOnly = true)
   public PresetPage findAvailable(CallerIdentity actor, String query, int page, int size) {
+    return findAvailable(actor, null, query, page, size);
+  }
+
+  /** @param actor caller
+   * @param courseId authorized COURSE scope
+   * @param query text filter
+   * @param page zero-based page
+   * @param size bounded size
+   * @return visible preset page */
+  @Transactional(readOnly = true)
+  public PresetPage findAvailable(
+      CallerIdentity actor, UUID courseId, String query, int page, int size) {
     if (page < 0 || size < 1 || size > MAX_PAGE_SIZE) {
       throw new IllegalArgumentException("page debe ser >= 0 y size entre 1 y 100");
     }
-    int total = presets.countAvailable(actor.delegatedUserId(), query);
+    List<UUID> courseIds = CoursePresetAccess.authorizedCourseIds(courseId, actor, memberships);
+    int total = catalog.countAvailable(actor.delegatedUserId(), courseIds, query);
     return new PresetPage(
-        total == 0 ? List.of() : presets.findAvailable(actor.delegatedUserId(), query, page, size),
+        total == 0
+            ? List.of()
+            : catalog.findAvailable(actor.delegatedUserId(), courseIds, query, page, size),
         total,
         page,
         size);
@@ -101,8 +120,20 @@ public class EvaluationPresetService {
    * @return la plantilla completa; una privada ajena da 404, como inexistente. */
   @Transactional(readOnly = true)
   public PresetDetail findById(UUID id, CallerIdentity actor) {
-    return presets
-        .findByIdAndVisible(id, actor.delegatedUserId())
+    return findById(id, null, actor);
+  }
+
+  /** Reads a visible preset, optionally including one authorized course.
+   * @param id preset identifier
+   * @param courseId optional course scope for COURSE visibility
+   * @param actor authenticated caller
+   * @return visible preset
+   */
+  @Transactional(readOnly = true)
+  public PresetDetail findById(UUID id, UUID courseId, CallerIdentity actor) {
+    return catalog
+        .findByIdAndVisible(id, actor.delegatedUserId(),
+            CoursePresetAccess.authorizedCourseIds(courseId, actor, memberships))
         .orElseThrow(() -> new ResourceNotFoundException("La plantilla no existe"));
   }
 
@@ -114,6 +145,16 @@ public class EvaluationPresetService {
    * @return la plantilla creada, o la misma respuesta si la clave se repite. */
   @Transactional
   public PresetDetail publish(PublishPresetCommand command, CallerIdentity actor, UUID idempotencyKey) {
+    if (command.visibility() == PresetVisibility.COURSE && command.courseId() == null) {
+      throw new InvalidPresetVisibilityException("COURSE requiere course_id");
+    }
+    if (command.visibility() != PresetVisibility.COURSE && command.courseId() != null) {
+      throw new InvalidPresetVisibilityException("course_id solo corresponde a visibilidad COURSE");
+    }
+    if (command.visibility() == PresetVisibility.COURSE
+        && !memberships.membership(command.courseId(), actor.delegatedUserId(), actor).isActiveCourseTeacher()) {
+      throw new CourseVisibilityException("COURSE requiere un curso administrable por el actor");
+    }
     Optional<JsonNode> replay =
         idempotency.replay(OPERATION_PUBLISH, actor, idempotencyKey, sha256(mapper.valueToTree(command).toString()));
     if (replay.isPresent()) {
@@ -121,7 +162,7 @@ public class EvaluationPresetService {
     }
     RubricSource rubric =
         presets
-            .findPublishedModularRubric(command.sourceRubricVersionId())
+            .findPublishedModularRubric(command.sources().rubricVersionId())
             .orElseThrow(
                 () -> new IllegalArgumentException(
                     "La rúbrica origen debe ser una rúbrica modular publicada de un curso"));
@@ -136,10 +177,10 @@ public class EvaluationPresetService {
     rubricSnapshot.set("dimensions", rubric.dimensions());
     requireWithinLimit(rubricSnapshot);
     ObjectNode goldenSetSnapshot = null;
-    if (command.sourceGoldenSetVersionId() != null) {
+    if (command.sources().goldenSetVersionId() != null) {
       GoldenSetSource goldenSet =
           presets
-              .findPublishedGoldenSet(command.sourceGoldenSetVersionId())
+              .findPublishedGoldenSet(command.sources().goldenSetVersionId())
               .orElseThrow(() -> new IllegalArgumentException("El Golden Set origen debe estar publicado"));
       if (!rubric.courseId().equals(goldenSet.courseId())) {
         throw new IllegalArgumentException("La rúbrica y el Golden Set deben pertenecer al mismo curso");
@@ -157,6 +198,7 @@ public class EvaluationPresetService {
             actor.delegatedUserId(),
             command.authorName().trim(),
             command.visibility(),
+            command.courseId(),
             rubricSnapshot,
             userPrompt,
             goldenSetSnapshot,
@@ -164,10 +206,11 @@ public class EvaluationPresetService {
     presets.save(preset);
     ObjectNode details = mapper.createObjectNode();
     details.put("sourceCourseId", rubric.courseId().toString());
-    details.put("sourceRubricVersionId", command.sourceRubricVersionId().toString());
+    details.put("sourceRubricVersionId", command.sources().rubricVersionId().toString());
     details.put(
         "sourceGoldenSetVersionId",
-        command.sourceGoldenSetVersionId() == null ? null : command.sourceGoldenSetVersionId().toString());
+        command.sources().goldenSetVersionId() == null
+            ? null : command.sources().goldenSetVersionId().toString());
     audit.record("PUBLISH", RESOURCE_TYPE, preset.id(), actor, details.toString());
     idempotency.complete(OPERATION_PUBLISH, actor, idempotencyKey, preset.id(), mapper.valueToTree(preset));
     return preset;
@@ -184,12 +227,12 @@ public class EvaluationPresetService {
       UUID presetId, UUID targetCourseId, CallerIdentity actor, UUID idempotencyKey) {
     // Crea borradores nuevos (rúbrica MODULAR_CUSTOM y, si hay, Golden Set) en
     // el curso destino. La plantilla de origen no se modifica.
+    PresetDetail preset = findById(presetId, targetCourseId, actor);
     Optional<JsonNode> replay =
         idempotency.replay(OPERATION_CLONE, actor, idempotencyKey, sha256(presetId + "|" + targetCourseId));
     if (replay.isPresent()) {
       return convert(replay.get(), ClonedRubric.class);
     }
-    PresetDetail preset = findById(presetId, actor);
     RubricSnapshot rubric = convert(preset.rubricSnapshot(), RubricSnapshot.class);
     ClonedDraft draft =
         presets.createModularRubricDraft(
@@ -250,19 +293,23 @@ public class EvaluationPresetService {
     }
   }
 
-  /** @param title título visible.
-   * @param description descripción.
-   * @param authorName nombre del autor.
-   * @param visibility visibilidad.
-   * @param sourceRubricVersionId rúbrica modular publicada de origen.
-   * @param sourceGoldenSetVersionId Golden Set del mismo curso, opcional. */
+  /** @param title title
+   * @param description details
+   * @param authorName author
+   * @param visibility scope
+   * @param courseId course
+   * @param sources source version identifiers */
   public record PublishPresetCommand(
       String title,
       String description,
       String authorName,
       PresetVisibility visibility,
-      UUID sourceRubricVersionId,
-      UUID sourceGoldenSetVersionId) { }
+      UUID courseId,
+      PresetSources sources) { }
+
+  /** @param rubricVersionId published rubric version
+   * @param goldenSetVersionId optional published Golden Set version */
+  public record PresetSources(UUID rubricVersionId, UUID goldenSetVersionId) { }
 
   // Borrador creado por el clonado, con la forma de RubricVersion del contrato
   // (state DRAFT, rubricKind MODULAR_CUSTOM).
@@ -277,13 +324,35 @@ public class EvaluationPresetService {
       String userPrompt,
       List<RubricDraftService.DimensionCustomInput> customDimensions) { }
 
-  /** El snapshot supera el tamaño permitido; responde 422 como dato inválido. */
-  public static class SnapshotSizeException extends IllegalArgumentException {
+  /** El snapshot supera el tamaño permitido; responde 413. */
+  public static class SnapshotSizeException extends RuntimeException {
     /** Versión de serialización, fija porque la clase no persiste estado. */
     private static final long serialVersionUID = 1L;
 
     /** @param message detalle expuesto en la respuesta. */
     public SnapshotSizeException(String message) {
+      super(message);
+    }
+  }
+
+  /** COURSE visibility requires an active teacher membership for the course. */
+  public static class CourseVisibilityException extends RuntimeException {
+    /** Serialización estable para la excepción de aplicación. */
+    private static final long serialVersionUID = 1L;
+
+    /** @param message motivo del rechazo. */
+    public CourseVisibilityException(String message) {
+      super(message);
+    }
+  }
+
+  /** Invalid relationship between visibility and course id. */
+  public static class InvalidPresetVisibilityException extends IllegalArgumentException {
+    /** Serialización estable para la excepción de validación. */
+    private static final long serialVersionUID = 1L;
+
+    /** @param message motivo de la validación. */
+    public InvalidPresetVisibilityException(String message) {
       super(message);
     }
   }

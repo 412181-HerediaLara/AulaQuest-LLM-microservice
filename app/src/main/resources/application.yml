@@ -127,6 +127,12 @@ llm:
       poll-delay-ms: ${LLM_GENERATOR_JOBS_POLL_DELAY_MS:2000}
       simulated-delay: ${LLM_GENERATOR_JOBS_SIMULATED_DELAY:0s}
   gateway:
+    # Límites diarios provisorios de calibración, período UTC_DAY; ADMIN puede versionarlos por API.
+    budget:
+      evaluator:
+        max-calls: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_CALLS:1000}
+        max-tokens: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_TOKENS:2000000}
+        max-cost-usd: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_COST_USD:20.00}
     # Servicio confiable de la API administrativa (rúbricas, golden sets, calibración, credenciales,
     # modelos): Back Office (Tema 12). El generador y el resto de los dominios tienen el suyo.
     trusted-service: backoffice-service
@@ -206,11 +212,6 @@ llm:
       delay-ms: ${LLM_EVALUATION_DEFERRED_RETRY_DELAY_MS:60000}
       initial-delay-ms: ${LLM_EVALUATION_DEFERRED_RETRY_INITIAL_DELAY_MS:60000}
       batch-size: ${LLM_EVALUATION_DEFERRED_RETRY_BATCH_SIZE:10}
-      max-backoff-minutes: ${LLM_EVALUATION_DEFERRED_RETRY_MAX_BACKOFF_MINUTES:240}
-      # US #5002: reintentos que recibe un intento diferido antes de quedar RETRY_EXHAUSTED. Debe ser
-      # mayor que cero. Vale para las filas que se encolan desde el cambio; las ya encoladas conservan
-      # el límite con que entraron.
-      max-retries: ${LLM_EVALUATION_DEFERRED_RETRY_MAX_RETRIES:5}
       # Una fila RUNNING más vieja que esto se considera abandonada (el proceso murió a mitad del
       # reintento) y vuelve a la cola. Debe superar con holgura el timeout del modelo (8 s).
       lease-minutes: ${LLM_EVALUATION_DEFERRED_RETRY_LEASE_MINUTES:10}
@@ -280,7 +281,12 @@ llm:
       timeout-ms: ${LLM_TUTOR_INTENT_CLASSIFIER_TIMEOUT_MS:1000}
   courses:
     base-url: ${LLM_COURSES_BASE_URL}
-    service-token: ${LLM_COURSES_SERVICE_TOKEN}
+    service-token: ${LLM_COURSES_SERVICE_TOKEN:}
+    token-uri: ${LLM_COURSES_TOKEN_URI:/api/users/public/auth/token}
+  users:
+    base-url: ${LLM_USERS_BASE_URL:http://api-gateway}
+  context-budget:
+    limit-tokens: ${LLM_SKILLS_CONTEXT_LIMIT_TOKENS:8192}
   rag:
     trusted-service: practice-service
     required-scope: llm.rag.query
@@ -348,6 +354,17 @@ llm:
     # Espera antes de cada reintento de un fallo transitorio, indexada por intento:
     # 30 s, 2 min y 5 min. A cuarto fallo el trabajo va a DLQ (US #4446).
     ingestion-backoff-ms: ${LLM_RAG_INGESTION_BACKOFF_MS:30000,120000,300000}
+  skills:
+    sanitizer:
+      # 128 KiB UTF-8 por versión; el dominio devuelve SKILL_CONTENT_TOO_LARGE sin eco del payload.
+      max-bytes: ${LLM_SKILLS_MAX_MARKDOWN_BYTES:131072}
+      # Regex CASE_INSENSITIVE; cada entrada es una regla extensible (DANGEROUS_PATTERN_N).
+      # Se ignoran fences y code spans antes de evaluar estos patrones.
+      dangerous-patterns:
+        - '(?i)(?<![a-z])(?:exec(?:ute)?\s+(?:command|script)|shell\s+(?:command|script)|bash\s+-c|powershell\s+-command|cmd\.exe|processbuilder|runtime\.getruntime)(?![a-z])'
+        - '(?i)(?<![a-z])(?:curl|wget|netcat|\bnc\b|socket|http\s+client|fetch\s*\()'
+        - '(?i)(?:api[_ -]?key|secret[_ -]?key|password|bearer\s+token|private[_ -]?key|credentials?)\s*[:=]'
+        - '(?i)(?:ignore\s+(?:all\s+)?previous|reveal\s+(?:the\s+)?system\s+prompt|bypass\s+(?:the\s+)?guardrail)'
   moderation:
     trusted-service: chat-service
     required-scope: llm.moderation.decide
@@ -452,6 +469,12 @@ llm:
     # con LLM_KAFKA_ENABLED=true (ver compose.yaml, servicio "kafka-local"; bus real: event-bus:29092).
     enabled: ${LLM_KAFKA_ENABLED:false}
     outbox-poll-ms: ${LLM_KAFKA_OUTBOX_POLL_MS:2000}
+    # Registro de recursos requeridos (Fase 6 WP2). El topic real provisto por Cursos NO
+    # está confirmado, así que no hay default: con LLM_KAFKA_ENABLED=true y sin
+    # llm.kafka.required-resources.topic, el consumidor no se construye (falla explícita,
+    # sin suscribirse a un topic inventado). Al confirmarlo, definir:
+    #   llm.kafka.required-resources.topic: <topic-real-de-cursos>
+    #   llm.kafka.required-resources.consumer-group: ${LLM_REQUIRED_RESOURCES_CONSUMER_GROUP:llm-required-resources}
     # US #367·CA3: días que se conservan las filas ya publicadas de llm.event_outbox antes de purgarlas,
     # y cada cuánto corre la purga (por defecto, una vez al día).
     outbox-retention-days: ${LLM_KAFKA_OUTBOX_RETENTION_DAYS:30}
@@ -465,6 +488,16 @@ llm:
     # ids, no la transcripción), así que esos intentos quedarían sin score. Resolverlo requiere una
     # tarea aparte (misma raíz que #761).
     calibration-gate-enabled: ${LLM_EVALUATIONS_CALIBRATION_GATE_ENABLED:false}
+  notifications:
+    # F5: habilitar solo tras acordar el directorio Gateway y el topic con Notificaciones.
+    enabled: ${LLM_NOTIFICATIONS_ENABLED:false}
+    recipients-path: ${LLM_NOTIFICATIONS_RECIPIENTS_PATH:}
+    # Token exclusivo para resolver destinatarios en el Gateway; no se consulta autoridad ADMIN allí.
+    recipients-service-token: ${LLM_NOTIFICATIONS_RECIPIENTS_SERVICE_TOKEN:}
+    recipients-timeout-ms: ${LLM_NOTIFICATIONS_RECIPIENTS_TIMEOUT_MS:2000}
+    retry-backoff-ms: ${LLM_NOTIFICATIONS_RETRY_BACKOFF_MS:5000}
+    topic: ${LLM_NOTIFICATIONS_TOPIC:notification-events}
+    score-applied-confirmation.enabled: ${LLM_NOTIFICATIONS_SCORE_APPLIED_CONFIRMATION_ENABLED:false}
 resilience4j:
   circuitbreaker:
     instances:

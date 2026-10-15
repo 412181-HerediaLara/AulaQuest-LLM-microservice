@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ActiveCalibration;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ChallengeAssignment;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.PendingEvaluation;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluationStatusPort;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -12,7 +13,7 @@ import org.springframework.stereotype.Repository;
 
 /** Read models for the teacher's course-scoped evaluator overview. */
 @Repository
-public class CourseEvaluationStatusRepository {
+public class CourseEvaluationStatusRepository implements CourseEvaluationStatusPort {
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
@@ -29,6 +30,7 @@ public class CourseEvaluationStatusRepository {
    * @param courseId curso a consultar.
    * @return la calibración activa, si existe.
    */
+  @Override
   public Optional<ActiveCalibration> activeCalibration(UUID courseId) {
     return jdbc
         .query(
@@ -50,6 +52,7 @@ public class CourseEvaluationStatusRepository {
    * @param courseId curso a consultar.
    * @return las asignaciones del curso, más recientes primero.
    */
+  @Override
   public List<ChallengeAssignment> assignments(UUID courseId) {
     return jdbc.query(
         "select challenge_id, calibration_run_id, locked_at from"
@@ -69,6 +72,7 @@ public class CourseEvaluationStatusRepository {
    * @param courseId curso a consultar.
    * @return las evaluaciones pendientes del curso, más recientes primero.
    */
+  @Override
   public List<PendingEvaluation> pendingEvaluations(UUID courseId) {
     return jdbc.query(
         """

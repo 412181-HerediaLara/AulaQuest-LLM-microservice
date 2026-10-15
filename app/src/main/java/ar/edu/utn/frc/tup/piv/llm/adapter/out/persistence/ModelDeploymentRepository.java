@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EnabledModelDeploymentPort;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -9,7 +11,8 @@ import org.springframework.stereotype.Repository;
 
 /** Persistencia de los despliegues de modelo habilitados por curso. */
 @Repository
-public class ModelDeploymentRepository {
+public class ModelDeploymentRepository
+    implements ModelDeploymentPort, EnabledModelDeploymentPort {
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
@@ -20,6 +23,7 @@ public class ModelDeploymentRepository {
 
   /** Lista los modelos desplegados habilitados.
    * @return los modelos habilitados, ordenados por proveedor y modelo */
+  @Override
   public List<ModelDeploymentSummary> listEnabledDeployments() {
     try {
       List<ModelDeploymentSummary> list =
@@ -49,6 +53,7 @@ public class ModelDeploymentRepository {
    * habilitados y los de las keys de su curso.
    * @param courseCohortId curso
    * @return modelos habilitados para el curso */
+  @Override
   public List<ModelDeploymentSummary> listEnabledForCourse(UUID courseCohortId) {
     return jdbc.query(
         "select d.id, c.provider_key, d.model_id, d.model_version, d.state::text "
@@ -71,6 +76,7 @@ public class ModelDeploymentRepository {
    * leen desde acá y ya no desde {@code function_model_config}.
    * @param deploymentId despliegue a resolver.
    * @return el despliegue si existe. */
+  @Override
   public Optional<ModelDeploymentSummary> byId(UUID deploymentId) {
     return jdbc
         .query(

@@ -80,8 +80,8 @@ public class CourseEvaluationStatusController {
   }
 
   private void authorize(UUID courseId) {
-    var actor = identity.require();
-    courses.requireTeacher(courseId, actor);
+    var actor = identity.isHumanCaller() ? identity.requireHumanTeacher() : identity.require();
+    courses.requireCourseTeacher(courseId, actor);
   }
 
   public record AssignmentPage(List<ChallengeAssignmentResponse> items) { }

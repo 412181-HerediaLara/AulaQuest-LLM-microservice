@@ -4,11 +4,13 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseGoldenSetRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetDetailsPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetView;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetDetail;
+import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetBatchLimits;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
 import java.util.UUID;
@@ -16,6 +18,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 /** Gestiona los golden sets de curso: casos, versiones y publicación. */
 @Service
@@ -38,6 +42,8 @@ public class CourseGoldenSetService {
   private static final String AUDIT_ENTITY_VERSION = "golden-set-version";
   /** Repositorio del golden set por curso. */
   private final CourseGoldenSetRepository goldenSets;
+  /** Loads a batch of version details through the application boundary. */
+  private final CourseGoldenSetDetailsPort details;
   /** Registro de auditoría de publicación/borrado; puede ser {@code null} en
    * tests. */
   private final AuditRepository audit;
@@ -54,6 +60,7 @@ public class CourseGoldenSetService {
       AuditRepository auditParam,
       CalibrationExpirationService expirationsParam) {
     this.goldenSets = goldenSetsParam;
+    this.details = goldenSetsParam;
     this.audit = auditParam;
     this.expirations = expirationsParam;
   }
@@ -221,6 +228,32 @@ public class CourseGoldenSetService {
         .orElseThrow(() -> new ResourceNotFoundException("El Golden Set no existe en el curso"));
   }
 
+  /** Obtiene varios detalles publicados del curso mediante una lectura agregada.
+   * @param courseId curso propietario.
+   * @param versionIds versiones solicitadas.
+   * @return detalles en el orden de entrada.
+   */
+  @Transactional(readOnly = true)
+  public List<GoldenSetDetail> getDetails(UUID courseId, List<UUID> versionIds) {
+    if (versionIds == null
+        || versionIds.isEmpty()
+        || versionIds.size() > GoldenSetBatchLimits.MAX_VERSION_IDS) {
+      throw new IllegalArgumentException("versionIds debe contener entre 1 y 100 versiones");
+    }
+    if (versionIds.stream().distinct().count() != versionIds.size()) {
+      throw new IllegalArgumentException("versionIds no debe contener valores duplicados");
+    }
+    List<GoldenSetDetail> versionDetails = details.findDetails(courseId, versionIds);
+    if (versionDetails.size() != versionIds.size()) {
+      throw new ResourceNotFoundException("Una o más versiones no existen en el curso");
+    }
+    if (versionDetails.stream().anyMatch(detail -> !"PUBLISHED".equals(detail.state()))) {
+      throw new ResponseStatusException(
+          HttpStatus.UNPROCESSABLE_ENTITY, "Todas las versiones deben estar publicadas");
+    }
+    return versionDetails;
+  }
+
   /** @param courseId curso propietario
    * @param versionId versión de golden set
    * @param caseId caso a actualizar
@@ -311,12 +344,25 @@ public class CourseGoldenSetService {
     if (scores == null || scores.isMissingNode() || scores.isNull()) {
       throw new InvalidReferenceScoresException("referenceScores");
     }
-    for (String key : List.of("AUTONOMY", "CLARITY", "PROGRESSION", "COMPLIANCE", "EFFICIENCY")) {
-      if (!scores.path(key).canConvertToInt()
-          || scores.path(key).asInt() < 0
-          || scores.path(key).asInt() > MAX_REFERENCE_SCORE) {
-        throw new InvalidReferenceScoresException(key);
+    if (!scores.isObject() || scores.isEmpty()) {
+      throw new InvalidReferenceScoresException("referenceScores");
+    }
+    var fields = scores.fields();
+    var keys = new java.util.HashSet<String>();
+    while (fields.hasNext()) {
+      var field = fields.next();
+      keys.add(field.getKey());
+      if (field.getKey().isBlank()
+          || !field.getValue().canConvertToInt()
+          || field.getValue().asInt() < 0
+          || field.getValue().asInt() > MAX_REFERENCE_SCORE) {
+        throw new InvalidReferenceScoresException(field.getKey());
       }
+    }
+    var institutional = java.util.Set.of(
+        "AUTONOMY", "CLARITY", "PROGRESSION", "COMPLIANCE", "EFFICIENCY");
+    if (institutional.containsAll(keys) && !keys.containsAll(institutional)) {
+      throw new InvalidReferenceScoresException("referenceScores");
     }
   }
 

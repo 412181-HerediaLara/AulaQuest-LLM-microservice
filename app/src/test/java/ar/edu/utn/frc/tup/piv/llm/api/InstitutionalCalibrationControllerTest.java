@@ -38,7 +38,7 @@ class InstitutionalCalibrationControllerTest {
   private final UUID actor = UUID.randomUUID();
 
   InstitutionalCalibrationControllerTest() {
-    when(auth.requireInstitutionalManager())
+    when(auth.requireHumanAdminOrInstitutionalManager())
         .thenReturn(new CallerIdentity("svc", actor, "req", null));
   }
 

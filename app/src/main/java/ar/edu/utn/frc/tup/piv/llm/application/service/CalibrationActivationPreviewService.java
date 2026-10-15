@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ChallengeCalibrationAssignmentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationActivationPreviewPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.CalibrationMigrationPreview;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -10,10 +10,10 @@ import org.springframework.stereotype.Service;
 @Service
 public class CalibrationActivationPreviewService {
   /** Repositorio de asignaciones calibración↔desafío. */
-  private final ChallengeCalibrationAssignmentRepository r;
+  private final CalibrationActivationPreviewPort r;
 
   /** @param rParam repositorio de asignaciones calibración↔desafío */
-  public CalibrationActivationPreviewService(ChallengeCalibrationAssignmentRepository rParam) {
+  public CalibrationActivationPreviewService(CalibrationActivationPreviewPort rParam) {
     this.r = rParam;
   }
 

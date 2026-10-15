@@ -16,7 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** V99 (ADR-027): en la base queda la referencia al Vault, nunca la key, y las
+/** V138 (ADR-027): en la base queda la referencia al Vault, nunca la key, y las
  * credenciales tienen alcance global o de un curso. */
 class ProviderCredentialVaultSchemaIT extends AbstractIntegrationIT {
   @Autowired private ProviderCredentialRepository repository;

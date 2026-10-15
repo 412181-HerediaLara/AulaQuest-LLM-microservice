@@ -36,6 +36,7 @@ build/
 # --- del backend llm-service ---
 **/target/
 **/.DS_Store
+*.class
 .idea/
 .env
 .env.*
@@ -44,9 +45,14 @@ build/
 llm-workbench/node_modules/
 llm-workbench/dist/
 llm-workbench/.angular/
+llm-workbench/out-tsc/
+llm-workbench/test-results/
+llm-workbench/playwright-report/
+llm-workbench/coverage/
 labs/**/node_modules/
 labs/**/dist/
 labs/**/.angular/
+/.angular/
 
 # plantilla local de tpi-system-compose (se re-trae fresca con up.sh, no se versiona)
 .tpi/platform/
@@ -55,5 +61,16 @@ labs/**/.angular/
 # proveedor cumpla las metas (H05-05); ahí se agrega el archivo con `git add -f` o se quita esta línea
 app/src/test/resources/moderation/recorded/
 
+/docs/auditoria-calibracion/
+/.claude/
+/.agents/
+/.codex/
+/.impeccable/
+/.github/skills/
+/.github/agents/
+/.github/hooks/
+/HANDOFF.md
+/compose.raspi-db.yaml
+/Plan_skills_calibracion.md
 # ADR-027: credenciales del AppRole g03 del Vault (role_id, secret_id, ca.pem). Nunca se commitean.
 .vault/

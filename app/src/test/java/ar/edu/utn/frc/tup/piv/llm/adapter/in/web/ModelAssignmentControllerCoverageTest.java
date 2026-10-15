@@ -195,7 +195,7 @@ class ModelAssignmentControllerCoverageTest {
     UUID userId = UUID.randomUUID();
     var auth = new UsernamePasswordAuthenticationToken(userId.toString(), "n/a",
         roles.stream().map(role -> new SimpleGrantedAuthority("ROLE_" + role)).toList());
-    auth.setDetails(new GatewayCallerDetails(null, "request", "trace", Set.of(), roles));
+    auth.setDetails(new GatewayCallerDetails(userId.toString(), "request", "trace", Set.of(), roles));
     SecurityContextHolder.getContext().setAuthentication(auth);
     return userId;
   }

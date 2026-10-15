@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayUserSupport;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelAssignmentService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -107,8 +107,11 @@ public final class ModelAssignmentController {
   }
 
   private ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity authorize() {
-    return GatewayUserSupport.requireAdminUserOr(() -> GatewayIdentitySupport.requireAdminAndScope(
-        trustedService, requiredScope, adminDelegatingServices));
+    if (HumanPrincipalSupport.isHumanCaller()) {
+      return HumanPrincipalSupport.requireUserWithRole("ADMIN");
+    }
+    return GatewayIdentitySupport.requireAdminAndScope(
+        trustedService, requiredScope, adminDelegatingServices);
   }
 
   private static ModelFunction tutorOnly(ModelFunction function) {

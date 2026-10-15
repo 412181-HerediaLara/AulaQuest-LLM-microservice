@@ -8,7 +8,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Modelos por función de cada curso (ADR-027 §4, V100): sin fila el curso usa
+/** Modelos por función de cada curso (ADR-027 §4, V139): sin fila el curso usa
  * la configuración global; volver a la global es borrar la fila. */
 @Repository
 public class CourseModelAssignmentRepository {

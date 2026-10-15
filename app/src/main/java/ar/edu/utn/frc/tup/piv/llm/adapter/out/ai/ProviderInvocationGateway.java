@@ -7,30 +7,57 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddingRequest;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeploymentVerificationPort;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
+import java.net.ConnectException;
+import java.net.SocketException;
+import java.net.UnknownHostException;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Set;
+import java.util.UUID;
 import java.util.function.Consumer;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClientResponseException;
 
 /** Core gateway: decrypts only at the boundary and delegates to the selected
  * Strategy. */
 @Component
 public class ProviderInvocationGateway {
+  /** Código de fallo para operaciones no soportadas por un proveedor. */
+  private static final String UNSUPPORTED_OPERATION = "UNSUPPORTED_OPERATION";
   /** Catálogo de adaptadores de proveedor instalados. */
   private final ProviderRegistry registry;
 
   /** Único camino para leer en claro los secretos de una credencial. */
   private final ProviderSecretStorePort secretStore;
 
-  /** @param registryParam catálogo de adaptadores de proveedor instalados.
+  /** Durable live provider observations. */
+  private final DeploymentVerificationPort deploymentObservations;
+
+  /** Atajo con el puerto de secretos y sin observaciones de despliegue.
+   * @param registryParam catálogo de adaptadores de proveedor instalados.
    * @param secretStoreParam almacén de secretos de las credenciales. */
-  @Autowired
   public ProviderInvocationGateway(ProviderRegistry registryParam, ProviderSecretStorePort secretStoreParam) {
+    this(registryParam, secretStoreParam, null);
+  }
+
+  /** Constructor con el puerto de secretos y las observaciones de despliegue.
+   * @param registryParam catálogo de adaptadores de proveedor instalados.
+   * @param secretStoreParam almacén de secretos de las credenciales.
+   * @param observationsParam puerto de observaciones de despliegue. */
+  @Autowired
+  public ProviderInvocationGateway(ProviderRegistry registryParam, ProviderSecretStorePort secretStoreParam,
+      DeploymentVerificationPort observationsParam) {
     this.registry = registryParam;
     this.secretStore = secretStoreParam;
+    this.deploymentObservations = observationsParam;
   }
 
   /** Atajo con el almacén local (secretos cifrados con la clave maestra).
@@ -39,7 +66,17 @@ public class ProviderInvocationGateway {
    * @param jsonParam deserializador de secretos. */
   public ProviderInvocationGateway(
       ProviderRegistry registryParam, EncryptedSecretService secretsParam, ObjectMapper jsonParam) {
-    this(registryParam, new LocalEncryptedSecretStore(secretsParam, jsonParam));
+    this(registryParam, new LocalEncryptedSecretStore(secretsParam, jsonParam), null);
+  }
+
+  /** Almacén local con observaciones de despliegue.
+   * @param registryParam catálogo de adaptadores de proveedor instalados.
+   * @param secretsParam servicio de descifrado de secretos.
+   * @param jsonParam deserializador de secretos.
+   * @param observationsParam puerto de observaciones de despliegue. */
+  public ProviderInvocationGateway(ProviderRegistry registryParam, EncryptedSecretService secretsParam,
+      ObjectMapper jsonParam, DeploymentVerificationPort observationsParam) {
+    this(registryParam, new LocalEncryptedSecretStore(secretsParam, jsonParam), observationsParam);
   }
 
   /** @param credential credencial a usar (secretos descifrados recién acá)
@@ -57,6 +94,20 @@ public class ProviderInvocationGateway {
     return invoke(credential, new ProviderInvocation(modelId, prompt, settings, timeout));
   }
 
+  /** Invokes a provider and persists its reported fingerprint for this deployment.
+   * @param deploymentId persisted model deployment identity
+   * @param credential resolved provider credentials
+   * @param invocation neutral provider request
+   * @return provider response */
+  public ProviderReply invoke(UUID deploymentId,
+      ProviderCredentialRepository.Credential credential, ProviderInvocation invocation) {
+    ProviderReply reply = invoke(credential, invocation);
+    if (deploymentObservations != null && deploymentId != null) {
+      deploymentObservations.recordObservation(deploymentId, reply.providerFingerprint());
+    }
+    return reply;
+  }
+
   /** @param credential credencial resuelta
    * @param invocation opciones neutrales de la llamada al provider
    * @return respuesta del proveedor */
@@ -65,8 +116,12 @@ public class ProviderInvocationGateway {
       ProviderInvocation invocation) {
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
-    adapter.validate(material);
-    return adapter.invoke(material, invocation);
+    try {
+      adapter.validate(material);
+      return adapter.invoke(material, invocation);
+    } catch (RuntimeException failure) {
+      throw redacted(failure, material);
+    }
   }
 
   /** @param credential credencial a usar (secretos descifrados recién acá)
@@ -79,12 +134,32 @@ public class ProviderInvocationGateway {
       Consumer<String> onDelta) {
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
-    adapter.validate(material);
-    return adapter.stream(
-        material,
-        new ProviderInvocation(
-            invocation.modelId(), invocation.prompt(), invocation.settings(), invocation.timeout()),
-        onDelta);
+    try {
+      adapter.validate(material);
+      return adapter.stream(
+          material,
+          new ProviderInvocation(
+              invocation.modelId(), invocation.prompt(), invocation.settings(), invocation.timeout()),
+          onDelta);
+    } catch (RuntimeException failure) {
+      throw redacted(failure, material);
+    }
+  }
+
+  /** Persists the completed stream's provider fingerprint.
+   * @param deploymentId persisted deployment identity
+   * @param credential resolved provider credentials
+   * @param invocation neutral provider request
+   * @param onDelta callback for response fragments
+   * @return completed provider response */
+  public ProviderReply stream(UUID deploymentId,
+      ProviderCredentialRepository.Credential credential, StreamInvocation invocation,
+      Consumer<String> onDelta) {
+    ProviderReply reply = stream(credential, invocation, onDelta);
+    if (deploymentObservations != null && deploymentId != null) {
+      deploymentObservations.recordObservation(deploymentId, reply.providerFingerprint());
+    }
+    return reply;
   }
 
   /** @param credential credencial a usar (secretos descifrados recién acá)
@@ -97,39 +172,58 @@ public class ProviderInvocationGateway {
     try {
       adapter.validate(material);
       return adapter.embed(material, request);
+    } catch (ProviderException failure) {
+      if (UNSUPPORTED_OPERATION.equals(failure.code())) {
+        throw failure;
+      }
+      throw redacted(failure, material);
     } catch (RuntimeException failure) {
       throw redacted(failure, material);
     }
   }
 
-  /** El proveedor puede meter la credencial en su error (#3946): sale con los
-   * secretos en {@code ****}, sin la causa (solo su tipo) y con igual código.
+  /** El proveedor puede incluir secretos, headers o su body en el error: no se
+   * publica ningún detalle del proveedor.
    * @param failure error del proveedor
    * @param material credencial descifrada de la invocación
    * @return el error equivalente, sin valores secretos */
-  static ProviderException redacted(RuntimeException failure, ProviderCredentialMaterial material) {
-    StringBuilder message = new StringBuilder(redact(failure.getMessage(), material));
-    if (failure.getCause() != null) {
-      message.append(" (causa: ").append(failure.getCause().getClass().getSimpleName()).append(')');
+  public static ProviderException redacted(
+      RuntimeException failure, ProviderCredentialMaterial material) {
+    ProviderException provider = providerCause(failure);
+    if (provider != null) {
+      return new ProviderException(provider.code(), "El proveedor no pudo completar la operación",
+          null, provider.metadata());
     }
-    // La categoría y la metadata segura se conservan: el Gateway decide
-    // reintentos y breaker con ellas.
-    return failure instanceof ProviderException provider
-        ? new ProviderException(provider.code(), message.toString(), null, provider.metadata())
-        : new ProviderException("PROVIDER_INVOCATION_FAILED", message.toString());
+    ProviderFailure metadata = failureMetadata(failure);
+    String code = metadata.httpStatus() == null
+        ? (metadata.category() == ProviderFailureCategory.TRANSPORT_FAILURE
+            ? "PROVIDER_CONNECTION_FAILED" : "PROVIDER_INVOCATION_FAILED")
+        : "PROVIDER_HTTP_" + metadata.httpStatus();
+    return new ProviderException(code, "El proveedor no pudo completar la operación", null, metadata);
   }
 
-  private static String redact(String text, ProviderCredentialMaterial material) {
-    if (text == null) {
-      return "El proveedor no pudo responder";
-    }
-    String safe = text;
-    for (String secret : material.secrets().values()) {
-      if (secret != null && !secret.isBlank()) {
-        safe = safe.replace(secret, "****");
+  private static ProviderException providerCause(Throwable failure) {
+    Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+    for (Throwable cause = failure; cause != null && visited.add(cause); cause = cause.getCause()) {
+      if (cause instanceof ProviderException provider) {
+        return provider;
       }
     }
-    return safe;
+    return null;
+  }
+
+  private static ProviderFailure failureMetadata(Throwable failure) {
+    Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+    for (Throwable cause = failure; cause != null && visited.add(cause); cause = cause.getCause()) {
+      if (cause instanceof RestClientResponseException response) {
+        return ProviderFailure.http(response.getStatusCode().value());
+      }
+      if (cause instanceof ConnectException || cause instanceof SocketException
+          || cause instanceof UnknownHostException) {
+        return ProviderFailure.of(ProviderFailureCategory.TRANSPORT_FAILURE);
+      }
+    }
+    return ProviderFailure.UNKNOWN;
   }
 
   /** @param modelId modelo a invocar.

@@ -1,0 +1,20 @@
+<a class="skip-link" href="#main" (click)="skipToMain($event)">Saltar al contenido</a>
+<wb-nav-icon-sprite />
+
+<div class="shell">
+  <wb-sidebar [navigation]="navigation" />
+  <div class="shell-col">
+    <wb-topbar [homePath]="navigation.primary[0].path" />
+    <section class="context-strip" aria-label="Sesión de trabajo">
+      <wb-workbench-context-bar />
+    </section>
+    <wb-problem-banner [problem]="problem()" (dismiss)="dismissProblem()" />
+    <main id="main" class="content" tabindex="-1" #main>
+      @for (epoch of [sessionEpoch()]; track epoch) {
+        <router-outlet />
+      }
+    </main>
+  </div>
+</div>
+
+<wb-bottom-nav [items]="navigation.primary" [secondary]="navigation.secondary" />

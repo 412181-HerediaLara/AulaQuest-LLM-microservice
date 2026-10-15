@@ -70,7 +70,7 @@ public class CalibrationActivationController {
   @PostMapping("/activate-preview")
   public ActivationPreview preview(
       @PathVariable UUID courseId, @PathVariable UUID runId) {
-    authorize(courseId);
+    authorizeMutation(courseId);
     var preview = previews.preview(courseId, runId);
     String token = confirmations.issue(courseId, runId, Set.copyOf(preview.migrable()));
     return new ActivationPreview(token, preview.migrable(), preview.locked());
@@ -86,7 +86,7 @@ public class CalibrationActivationController {
       @PathVariable UUID courseId,
       @PathVariable UUID runId,
       @RequestBody ActivationInput input) {
-    CallerIdentity actor = authorize(courseId);
+    CallerIdentity actor = authorizeMutation(courseId);
     activation.activateAndMigrate(
         courseId, runId, actor, input.previewToken(), input.challengeIds());
     return status
@@ -97,9 +97,9 @@ public class CalibrationActivationController {
             () -> new IllegalStateException("No se pudo recuperar la calibración activada"));
   }
 
-  private CallerIdentity authorize(UUID courseId) {
-    var actor = identity.require();
-    courses.requireTeacher(courseId, actor);
+  private CallerIdentity authorizeMutation(UUID courseId) {
+    var actor = identity.requireHumanTeacherOrService();
+    courses.requireCourseMutation(courseId, actor);
     return actor;
   }
 

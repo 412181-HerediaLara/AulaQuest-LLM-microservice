@@ -1,5 +1,7 @@
 # Verificación — Golden Set, rúbrica y calibración v2 (post `605f381`)
 
+> **Nota 2026-10-10 (histórico, no reescrito):** `X-Delegated-User` y `X-Teacher-Course-Ids` fueron reemplazados por `X-User-Id`/`X-User-Roles` (humano) y `X-Service-Id`/`X-Service-Scopes` (M2M, excluyentes); la elegibilidad contra el catálogo de Desafíos (`GatewayChallengeCatalogClient`, `422 Challenge is not eligible`) fue retirada. Ver `docs/contracts/requisitos-a-otros-micros.md` para el estado vigente.
+
 > **Qué es.** Reemplaza a [ep-03-s1-verificacion.md](ep-03-s1-verificacion.md) (marcada
 > obsoleta) como la verificación vigente del código de `llm-service`/`llm-workbench` tras el
 > merge de `605f381` (ver [decision-605f381.md](decision-605f381.md)). Contrasta lo que hay

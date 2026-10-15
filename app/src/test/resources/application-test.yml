@@ -4,11 +4,28 @@ eureka:
     register-with-eureka: false
     fetch-registry: false
 
+# Los ITs comparten un único PostgreSQL Testcontainers, pero Spring crea contextos
+# distintos según sus mocks y propiedades. El pool por defecto (10 conexiones y
+# 10 idle) podía superar max_connections=100 al acumularse esos contextos.
+spring:
+  datasource:
+    hikari:
+      maximum-pool-size: 4
+      minimum-idle: 0
+
 # `main` agregó llm.courses.* sin default en application.yml a propósito: el despliegue debe
 # definirlos (compose.yaml los inyecta). No tenía ITs que levantaran el contexto, así que nadie
 # notó que los 99 ITs de `dev` no pueden arrancar sin estos valores. Se fijan acá y no en
 # application.yml para que producción siga fallando rápido si faltan.
 llm:
+  calibrations:
+    # Los contextos en caché de ITs con propiedades propias no deben despachar corridas de fondo:
+    # los ITs de calibración las despachan a mano y compiten con ese worker.
+    dispatch-delay-ms: 3600000
+  moderation:
+    queue:
+      # Igual que arriba: el worker de re-moderación de contextos ajenos reclamaría TODA la cola.
+      poll-delay-ms: 3600000
   provider:
     fake:
       enabled: true

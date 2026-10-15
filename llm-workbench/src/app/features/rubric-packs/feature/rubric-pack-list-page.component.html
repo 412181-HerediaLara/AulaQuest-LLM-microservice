@@ -1,0 +1,39 @@
+<section class="packs-page">
+  <header class="packs-page__hero">
+    <div class="packs-page__intro">
+      <p class="packs-page__eyebrow">Diseño de evaluación</p>
+      <h2>Packs de rúbrica</h2>
+      <p>Definí las dimensiones con las que vas a calibrar. Cada pack conserva su propio Golden Set de referencia.</p>
+    </div>
+    <div class="packs-page__actions" aria-label="Crear un pack">
+      <generic-button (click)="create()">
+        <span aria-hidden="true">＋</span> Crear pack
+      </generic-button>
+      <generic-button variant="secondary" (click)="createFromInstitutional()">
+        Usar rúbrica publicada
+      </generic-button>
+    </div>
+    <p class="packs-page__creation-help"><strong>Crear pack</strong> empieza sin criterios. <strong>Usar rúbrica publicada</strong> copia sus dimensiones a un borrador editable; la rúbrica original no cambia.</p>
+  </header>
+  @if (error(); as problem) { <generic-callout tone="danger">{{ problem }}</generic-callout> }
+  @if (loading()) { <p class="packs-page__loading">Cargando packs…</p> }
+  <div class="packs-grid">
+    @for (pack of cards(); track pack.id) {
+      <generic-card class="pack-card">
+        <span class="pack-card__topline"><generic-badge [tone]="pack.state === 'PUBLISHED' ? 'success' : 'neutral'">{{ pack.state === 'PUBLISHED' ? 'Publicado' : 'Borrador' }}</generic-badge><span>v{{ pack.version }}</span></span>
+        <strong>{{ pack.name }}</strong>
+        <span class="pack-card__description">{{ pack.dimensions.length }} {{ pack.dimensions.length === 1 ? 'dimensión' : 'dimensiones' }} configuradas</span>
+        <span class="pack-card__golden-set">Golden Set · {{ pack.goldenSetStatus }}</span>
+        <span class="pack-card__readiness">{{ pack.readiness }}</span>
+        <generic-button variant="link" (click)="open(pack)">{{ pack.nextAction }} <span aria-hidden="true">→</span></generic-button>
+        <div class="pack-card__actions" role="group" [attr.aria-label]="'Acciones para ' + pack.name">
+          <generic-button variant="secondary" [ariaLabel]="'Editar y renombrar ' + pack.name" (click)="open(pack)">Editar y renombrar</generic-button>
+          <generic-button variant="secondary" [ariaLabel]="'Nueva versión de ' + pack.name" (click)="createVersion(pack, $event)">Nueva versión</generic-button>
+          @if (pack.state === 'DRAFT') {
+            <generic-button variant="danger" [ariaLabel]="'Retirar ' + pack.name" (click)="retire(pack, $event)">Retirar</generic-button>
+          }
+        </div>
+      </generic-card>
+    } @empty { <generic-empty-state title="Tu primer pack empieza acá" description="Crealo vacío para definir criterios propios, o tomá una rúbrica publicada como punto de partida." /> }
+  </div>
+</section>

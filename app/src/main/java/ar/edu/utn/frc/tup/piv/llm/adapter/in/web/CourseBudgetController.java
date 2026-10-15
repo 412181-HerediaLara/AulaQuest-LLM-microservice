@@ -117,7 +117,7 @@ public class CourseBudgetController {
       @RequestBody AllocationRequest body) {
     UUID course = uuid(COURSE, courseId);
     CallerIdentity actor = authorization.require();
-    courses.requireTeacher(course, actor);
+    courses.requireCourseMutation(course, actor);
     var command =
         new AssignAllocation(
             course,
@@ -140,7 +140,7 @@ public class CourseBudgetController {
       @RequestBody BulkAllocationRequest body) {
     UUID course = uuid(COURSE, courseId);
     CallerIdentity actor = authorization.require();
-    courses.requireTeacher(course, actor);
+    courses.requireCourseMutation(course, actor);
     List<String> raw = body.studentIds() == null ? List.of() : body.studentIds();
     var command =
         new AssignAllocation(
