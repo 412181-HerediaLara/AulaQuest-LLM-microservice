@@ -337,3 +337,56 @@ fuente de liquidación o de reconstrucción después de un reinicio.
 
 Estos motivos no fijan códigos HTTP públicos. La operación de apertura o conciliación y su
 autorización humana requieren el procedimiento acordado antes de activar el incremento.
+
+
+
+## Registro físico durable — incremento Sprint 3 desactivado
+
+Esta capacidad pertenece a la feature económica, todavía sin activación ni despliegue.
+Su [diseño](economia-durable.md) y [matriz de pruebas](economia-durable-pruebas.md)
+distinguen los resultados actuales de los antecedentes de consolidación.
+
+Los defaults `llm.gateway.economy.observation-enabled=false` y
+`llm.gateway.economy.charging-enabled=false` se conservan. La observación conectada usa
+`ai_call_log` como única bitácora física y sustituye la escritura de AiCallLogWriter para
+el recorrido de GatewayExecutor. El buffer de llamadas y las métricas siguen siendo diagnósticos;
+el costo físico durable puede ser distinto del cálculo legacy y puede ser desconocido.
+
+| Señal | Interpretación | Acción interna |
+|---|---|---|
+| Sin fila después de fallo Vault/validación | No se autorizó entrada al adapter | Revisar dependencia con Picco; no inventar consumo ni modificar Vault |
+| AUTHORIZED vencido | Hubo intención durable; no prueba envío ni costo cero | Ejecutar recuperador interno acotado en un entorno autorizado; conserva UNKNOWN, sin resend |
+| TIMEOUT con tokens reportados | El proveedor respondió después del límite del llamador o se obtuvo evidencia tardía | Conservar la misma identidad, uso y precio; ningún cargo lógico automático |
+| UNKNOWN o costo NULL | Falta evidencia suficiente del uso o del precio | Conciliar con evidencia histórica por puerto interno; no sustituir NULL por cero |
+| PERSISTENCE_UNAVAILABLE | Falló preparación, evidencia o commit; el efecto puede ser incierto | Detener retries/failover económicos y diagnosticar PostgreSQL; no repetir envío |
+| Replays de prepare/authorize | La identidad ya tiene autorización | Nunca tratar false como permiso de red |
+| EXPOSED con claim vencido | Saldo lógico retenido y expuesto | No liberar por TTL; conciliación explícita con referencia y generación |
+
+Para diagnóstico local autorizado, consultar metadatos por request_id o gateway_operation_id:
+id, attempt_sequence, deployment_id, credential_id, credential_scope, attempt_state, outcome,
+usage_quality, cost_quality, precio aplicado y observed_at. No consultar ni exportar secretos,
+prompts o respuestas. Los eventos económicos son trazabilidad de transiciones, no otra tabla de
+consumo que deba sumarse. Este documento no autoriza ejecutar SQL ni migraciones en producción.
+
+V140/V141 pertenecen al ledger y la evidencia física; V142 protege la atribución inmutable de la
+credencial. V138/V139 conservan la implementación de Picco. Un esquema experimental que hubiera
+aplicado las antiguas V138/V139 económicas no se actualiza con repair ni out-of-order: usar una
+base descartable limpia o un plan de migración expresamente aprobado para ese entorno.
+
+La recuperación no tiene ruta HTTP pública ni scheduler habilitado. Continúan pendientes el
+acuerdo G177, la activación económica, los débitos F7 y la integración de Calibración/streaming
+administrativo. No se deben activar flags generales para cubrir esos recorridos por inferencia.
+La cobertura de lifecycle global y el fallo Windows de RagAlertsPromtoolTest se informan en la
+matriz; nunca se ocultan cambiando reglas o excluyendo tests.
+
+### Diagnóstico del gate local de este cierre
+
+El verify completo falló en RagAlertsPromtoolTest al resolver bash de WSL con una ruta Windows
+(exit 127). El mismo script pasó con Git Bash explícito y una variable limitada al proceso;
+la ejecución manual no reemplaza el gate. Coordinar la corrección con el dueño de esa validación,
+sin editar pruebas RAG desde este incremento.
+
+Failsafe completó las aserciones y devolvió exit 0, pero avisó cierre forzado del fork. El dump
+del cierre actual ubica la espera en el shutdown de Hikari y un worker de ingestión RAG esperando
+conexión. Conservar dump y logs; no reducir tiempos ni cambiar pools ajenos para ocultar la espera.
+La [matriz vigente](economia-durable-pruebas.md) registra los contadores, omisiones y cobertura.

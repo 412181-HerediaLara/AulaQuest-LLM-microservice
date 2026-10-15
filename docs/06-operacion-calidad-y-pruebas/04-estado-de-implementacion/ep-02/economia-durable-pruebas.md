@@ -1,5 +1,156 @@
 # Economía durable — matriz y evidencia del incremento
 
+## Validación vigente — baseline combinado con #182
+
+Baseline: `2f4cf94ad42f968effae4a1aecc5f56e985fd10f`. Código productivo:
+`89ac1a23922b768cef1c73c358c15b1e44b2bc61`.
+Las cifras siguientes corresponden a esta integración; los resultados históricos conservados
+más abajo no se usan para validar el esquema combinado.
+
+| Control focal | Resultado |
+|---|---|
+| Regresión ampliada inicial Gateway/adapters/modelos | 352 casos, cero fallos, errores u omisiones; antecedente anterior al fix HALF_OPEN |
+| Cierre focal tras corregir admisión temprana | 308 casos, cero fallos, errores u omisiones; no se suman a los anteriores por solapamiento |
+| EconomicLedgerIT | 31 escenarios PostgreSQL reales, aprobados con V138/V139 de Picco + V140–V142 propias |
+| GatewayPhysicalAccountingIT | 18 escenarios PostgreSQL reales, aprobados |
+| GatewayEconomicUpgradeIT | 1 escenario de upgrade V139→V142, aprobado; preserva datos y checksums de #182 |
+| Checkstyle y PMD del reactor | Cero violaciones; reglas, exclusiones y umbrales intactos |
+| clean compile desde raíz | BUILD SUCCESS; targets/reportes previos preservados fuera del árbol |
+| Gate completo y cobertura finales | verify falló en RagAlertsPromtoolTest; JaCoCo 93,45 % de instrucciones; detalle de cierre debajo |
+
+El conjunto focal PostgreSQL totaliza **50 IT**, sin fallos, errores ni omisiones.
+Usa tres bases descartables independientes, sin tocar el servidor ni el worktree #7903.
+Se añadieron además regresiones de configuración/precio/replay y conteo de métricas al gate final.
+No se utilizan proveedores comerciales, claves reales, repair ni out-of-order.
+
+### Cierre de validación del 15/10/2026
+
+Código productivo en `89ac1a23`; la última modificación de test es `2f977bb6`.
+El cierre documental no altera el código ejecutado. Docker estuvo disponible y los IT
+utilizaron PostgreSQL/Flyway reales en contenedores locales descartables.
+
+| Gate / conjunto | Resultado comprobado |
+|---|---|
+| `git diff --check` y `clean compile` desde raíz | Aprobados |
+| `verify` completo desde raíz | **Falló**: 5.445 casos unitarios, un fallo, cero errores y 14 omisiones preexistentes |
+| Desglose de ese verify | app: 5.406 / 1 fallo / 13 omitidos; provider-fake: 26 aprobados; provider-onnx-local: 13 / 1 omitido |
+| Checkstyle y PMD del reactor | Aprobados, cero violaciones; sin cambios de reglas ni exclusiones |
+| Todos los IT, ejecución predeterminada | 1.035 casos: 1.005 aprobados, cero fallos/errores y 30 omitidos por condiciones existentes |
+| IT opt-in con `-Dintegration=true` | 28 aprobados, cero omisiones; son parte de los 1.035, no casos adicionales |
+| Consolidado IT por clase + nombre de caso | **1.033 aprobados, dos omitidos**, cero fallos/errores entre 1.035 casos únicos |
+| FlywaySchemaTest y V1IsolatedSchemaTest con integration=true | Cinco aprobados, sin omisiones |
+| Subconjunto económico PostgreSQL | 50 aprobados: ledger 31, recorrido físico 18, upgrade 1 |
+| Subconjunto de compatibilidad #182 | 13 aprobados: VaultSecretStoreIT 3, CourseProviderModelsIT 1, CredentialFlowIT 2, ProviderCredentialAdminIT 3, ProviderCredentialVaultSchemaIT 4 |
+| `jacoco:report` y `jacoco:check@check` finales | Aprobados; 2.082 clases analizadas; requisito vigente intacto |
+| Cobertura de instrucciones de app | **93,45 %**: 154.971 cubiertas / 165.835 totales |
+| Cobertura de líneas y ramas de app | 93,67 % (29.898 / 31.920); 81,46 % (9.458 / 11.610), respectivamente |
+
+Las dos omisiones IT restantes son de RagQualityCalibrationIT: falta
+`LLM_ONNX_LOCAL_MODEL_PATH`. Las otras 28 condiciones se ejecutaron expresamente en el bloque
+opt-in. No se añadieron omisiones, exclusiones ni proveedores facturables.
+Los subconjuntos económicos y #182 se solapan con el total y no deben sumarse.
+El 96,63 % previo pertenece a un baseline menor: no es la cobertura del código combinado.
+
+El primer bloque opt-in detectó la expectativa histórica de FlywaySchemaTest que terminaba en
+V137. Se actualizó únicamente la lista esperada hasta V142, incluidas V138/V139 ya integradas;
+se conservaron las verificaciones de checksums, huellas de dos bases limpias y huecos intencionales.
+La repetición completa de los dos tests Flyway y los 28 IT opt-in pasó.
+
+#### Gate que impide declarar lista la PR
+
+El fallo único de verify es RagAlertsPromtoolTest: invoca `bash` con la ruta Windows del script.
+En este equipo resuelve a `C:\Windows\system32\bash.exe` y termina con 127.
+La ejecución explícita del mismo script mediante Git Bash pasó (exit 0), con
+`MSYS_NO_PATHCONV=1` limitado al proceso. Esto diagnostica el entorno; **no convierte verify
+en aprobado**. No se modificaron RAG, el test ni sus scripts, ni se deshabilitó la prueba.
+
+Failsafe terminó con BUILD SUCCESS y exit 0, pero el run predeterminado emitió un aviso de
+cierre forzado del fork tras 30 segundos. El dump `2026-10-15T14-20-48_168-jvmRun1.dump`
+muestra el hilo principal esperando ApplicationShutdownHooks y el shutdown hook de Spring
+esperando ThreadPoolExecutor.awaitTermination dentro de HikariPool.shutdown/HikariDataSource.close.
+Un worker scheduling-1 esperaba conexión Hikari durante RagIngestionFailureReporter /
+RagIngestionJobWorker. Este dump permite ubicar la espera, sin atribuir una causa definitiva.
+No se alteraron pools, workers ajenos ni timeouts de infraestructura para ocultarla.
+
+Se preservaron los logs, XML de Surefire/Failsafe predeterminados y opt-in, JaCoCo y el dump
+en el directorio administrativo local de Git del worktree, fuera de los archivos versionados.
+El resumen Failsafe del último selector contiene solo 28 casos; el consolidado usa los XML por
+identidad, preservando por separado el resumen de los 1.035 originales.
+La rama conserva ambos flags apagados y no se declara lista para PR mientras verify siga rojo.
+
+### Matriz nueva del recorrido físico
+
+Todas las filas siguientes pertenecen a GatewayPhysicalAccountingIT y utilizan PostgreSQL/Flyway
+reales. Los proveedores y ProviderSecretStorePort se simulan; no simulan la atomicidad SQL.
+
+| Escenario | Invariante demostrada |
+|---|---|
+| Credencial COURSE, curso propagado y snapshot | Una fila canónica; tokens reportados, precio con origen y costo calculado; cero llamadas al writer legacy |
+| GLOBAL y cero reportado | Cero real se distingue de ausencia; precio desconocido conserva NULL |
+| Uso ausente y parcial | Estimación etiquetada; no se completan conteos parciales reportados inventando tokens |
+| Vault o validate falla antes del despacho | Cero intentos físicos y cero llamadas al proveedor |
+| Respuesta funcional inválida | Conserva uso, cierra INVALID y no se degrada a éxito |
+| Candidatos explícitos correlacionados | Tres identidades físicas, una operación, ninguna cuenta/cargo lógico |
+| Timeout y respuesta tardía | Misma fila/id, TIMEOUT conservado y tokens tardíos durables |
+| DB rechaza prepare | No invoca proveedor ni writer legacy |
+| Commit de prepare sin acknowledgement | Fila AUTHORIZED persiste, sin otro envío ni identidad |
+| Flag apagado | Cero llamadas al puerto físico; conserva el writer previo |
+| Inmutabilidad/replay de credencial | La identidad comercial no puede reescribirse o reutilizarse con otro destino |
+| Worker TUTOR y streaming | Conserva curso, deployment y una identidad física |
+| Lote de embeddings | Una fila por llamada del adapter; tokens de lote no se multiplican por vector |
+| Retry legacy explícito | Nuevo intento, mismo root, evidencia del fallo previo conservada |
+| Falla guardando evidencia del proveedor | Intención durable pendiente; no se reenvía la llamada |
+| Resolución de secretos después del timeout | No entra al adapter ni inventa una llamada física |
+| Selector TUTOR + LangChain runtime A503→B429→C | Tres providers/deployments/credenciales reales del fixture, un root, scopes GLOBAL/COURSE/GLOBAL y ningún duplicado |
+| Fallo económico durante TUTOR | STOP, sin avanzar al siguiente candidato para eludir persistencia |
+
+GatewayEconomicUpgradeIT parte del esquema de develop a V139, crea una credencial COURSE/VAULT,
+un deployment, un override TUTOR y una fila histórica con costo/uso. Aplica únicamente las tres
+migraciones propias, ejecuta validate y comprueba conservación de valores, constraints de Picco,
+checksums V138/V139 y estado LEGACY. EconomicLedgerIT y GatewayPhysicalAccountingIT demuestran
+también el arranque desde una base vacía con todo el esquema combinado.
+
+AiCallScopeTest prueba restauración de atribución, MDC y correlación física incluso si falla
+un worker reutilizado. GatewayPhysicalAccountingTest cubre flag apagado sin consultas de precio,
+scope/traza ausentes, fallo de consulta de precio, replay sin autorización y costo métrico único.
+GatewayEconomicAdmissionFailureTest demuestra devolución del permiso HALF_OPEN con el breaker real,
+diagnóstico único y cero consultas de precio/persistencia ante traza ausente. El fallo se
+reprodujo antes del fix; la misma prueba pasó después.
+Estas pruebas unitarias complementan los IT; no se presentan como garantía de concurrencia.
+
+### Reproducción del bloque integrado
+
+Desde la raíz del worktree, Java 21 y Docker accesible:
+
+~~~powershell
+git diff --check
+.\mvnw.cmd clean compile
+.\mvnw.cmd verify
+.\mvnw.cmd -pl app -am test '-Dtest=GatewayEconomicAdmissionFailureTest,GatewayPhysicalAccountingTest,GatewayEconomicExecutorTest,AiCallScopeTest' '-Dsurefire.failIfNoSpecifiedTests=false' checkstyle:check pmd:check jacoco:prepare-agent-integration@prepare-agent-integration failsafe:integration-test failsafe:verify
+.\mvnw.cmd jacoco:report
+.\mvnw.cmd -pl app jacoco:check@check
+~~~
+
+El comando adicional ejecuta todos los IT y recompila el reactor antes de Failsafe. Se utiliza
+cuando el verify se detiene en unitarios; no equivale a un verify aprobado ni omite sus fallos.
+Para aislar los 50 IT económicos se puede añadir el selector
+`-Dit.test=EconomicLedgerIT,GatewayEconomicUpgradeIT,GatewayPhysicalAccountingIT` a ese comando.
+No usar goals de Failsafe aislados contra SNAPSHOT antiguos instalados en .m2.
+
+Para repetir las condiciones opt-in y la comprobación de esquema desde la raíz:
+
+~~~powershell
+.\mvnw.cmd -pl app -am test '-Dtest=FlywaySchemaTest,V1IsolatedSchemaTest' '-Dsurefire.failIfNoSpecifiedTests=false' '-Dintegration=true' jacoco:prepare-agent-integration@prepare-agent-integration failsafe:integration-test failsafe:verify '-Dit.test=CalibrationCharacterizationIT,CalibrationHierarchyIT,CalibrationRebaseExpirationIT,V102MigrationIT,V103MigrationIT,V45MigrationIT,V70MigrationIT,V75MigrationIT,V76MigrationIT,V77MigrationIT,V79MigrationIT,V80MigrationIT,V99ToV116UpgradeIT,VersionedSkillsIT' '-Dfailsafe.failIfNoSpecifiedTests=false'
+.\mvnw.cmd jacoco:report
+.\mvnw.cmd -pl app jacoco:check@check
+~~~
+
+## Antecedentes anteriores a integrar develop
+
+Los estados de colisión V138/V139, falta de conexión física y cobertura indicados desde aquí
+pertenecen exclusivamente al corte histórico previo. El bloque vigente de arriba los reemplaza.
+
+
 Corte local: 15/10/2026. Base de creación: 310ff4be2d30cd070737dbab09a4f32f529a8d05.
 Remoto inicial: 243c8c4e6723b2e42f0813e8486629e998cfd63c. Revalidación final:
 2f4cf94ad42f968effae4a1aecc5f56e985fd10f, con #182 integrada. Ninguno se mezcló en la feature.

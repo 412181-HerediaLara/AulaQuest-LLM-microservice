@@ -1,6 +1,122 @@
 # Sprint 3 — infraestructura económica interna del Gateway
 
-## Alcance y control de ejecución
+## Estado vigente — integración de develop y frontera física
+
+Baseline integrado: `origin/develop` en `2f4cf94ad42f968effae4a1aecc5f56e985fd10f`,
+que contiene #182. Se aplicó el rebase indicado por el workflow; se conservaron los quince
+commits propios mediante referencias locales de preservación y range-diff. Los cuatro cambios
+Angular 21 → 22 de AGENTS.md entraron con autorización puntual del usuario. CLAUDE.md no se editó.
+
+Las migraciones propias definitivas de este bloque son **V140**, **V141** y **V142**.
+Las V138/V139 de Picco se preservan sin cambios. V97 de #7903 no se importa.
+Las secciones de evidencia previas conservadas más abajo describen cortes históricos: las colisiones y la ausencia
+de conexión física allí mencionadas quedaron superadas por este bloque, sin validar retroactivamente
+esos resultados contra otro código.
+
+### Recorrido conectado y responsabilidad de cada frontera
+
+1. `ModelInvocationService` abre una correlación técnica por operación, sin decidir pagador.
+   La identidad se comparte entre candidatos y retries explícitos; EVALUATOR conserva su único
+   deployment y TUTOR conserva su selector, deadline, prioridades y elegibilidad.
+2. `GatewayExecutor` mantiene la admisión presupuestaria y el breaker existentes. Con observación
+   habilitada abre una sesión por intento, antes de crear el worker.
+3. `AiCallScope.propagate` lleva atribución, curso, correlación física y MDC al worker de
+   `callOnce` y `TutorTimedCall`, restaurando el contexto anterior incluso ante errores.
+   El contexto físico complementa AiCallScope; no lo reemplaza.
+4. `ProviderInvocationGateway` conserva ProviderSecretStorePort, resolución de Vault, validación
+   de credenciales, transportes HTTP y observaciones de fingerprint integrados. Solo después de
+   resolver y validar la credencial, `PhysicalProviderCall` prepara el intento en PostgreSQL.
+5. El intento registra proveedor/modelo/deployment y la credencial realmente utilizada.
+   `credential_scope` deriva de su propietario resuelto GLOBAL/COURSE; no de un header del
+   cliente ni de la cuenta lógica. Se reutilizan las columnas y el enum de V138.
+6. La preparación confirma la fila AUTHORIZED antes de entrar al adapter. Un replay, un fallo
+   de lectura/escritura o la pérdida del acknowledgement no permiten despacho. Después de una
+   resolución de secretos tardía se vuelve a comprobar el cierre y el plazo, evitando iniciar
+   un intento cuando el llamador ya agotó su espera.
+7. El worker guarda el uso antes de la normalización funcional. El Gateway cierra VALID o
+   INVALID después de validar; un timeout conserva incertidumbre. Una respuesta tardía refina
+   uso y costo de la misma identidad, conserva TIMEOUT y no confirma saldo.
+8. Con observación habilitada, GatewayUsageLog conserva buffer y métricas y desactiva su
+   escritura por AiCallLogWriter. Rechazos de breaker, presupuesto o resolución de secretos
+   no generan falsas filas físicas. No se usa su cola descartable para hechos económicos.
+
+`GatewayPhysicalAccounting` es el adaptador de ejecución del recorrido real; reutiliza
+PhysicalAttemptPort y la misma bitácora que GatewayEconomicExecutor. No introduce otro ledger
+ni liquida cuentas de alumno/curso. `EconomicFailure` es un guardarraíl: corta retries y
+failover para impedir eludir una falla contable.
+
+### Cierre del permiso ante rechazo económico temprano
+
+Los rechazos económicos anteriores al worker se convierten en NonTransient para reutilizar
+el cierre legacy: devuelven permiso HALF_OPEN, producen un único diagnóstico y no reintentan
+ni acceden al proveedor. La regresión GatewayEconomicAdmissionFailureTest usa el breaker real:
+reprodujo permiso retenido antes de corregir y pasó después. LegacyTimedCall contiene el
+worker extraído del ejecutor, conservando su algoritmo, timeout, clasificación e interrupción.
+La extracción responde al gate de complejidad y no cambia las políticas de TUTOR/EVALUATOR.
+
+GatewayEconomicExecutor conserva su puerto interno protegido, sin caller funcional nuevo.
+Una futura integración lógica debe reutilizar identidad y autorización de la misma fila:
+no envolver una llamada ya observada con otro escritor o wrapper independiente.
+
+### Uso, precio, incertidumbre e identidad
+
+- Chat y streaming distinguen cero reportado, uso parcial y ausencia. Si ambos conteos faltan,
+  la estimación local chars/4 queda etiquetada ESTIMATED; un reporte parcial conserva sus nulls.
+- Embeddings conserva el contrato legado: inputTokens=0 es ambiguo y se trata como estimación;
+  el lote se registra una sola vez, con su deployment, sin multiplicar tokens por vector.
+- El precio se toma exclusivamente de AiModelPricePort.findSnapshot al preparar: tasas, vigencia
+  e identidad del catálogo. No se usa el precio de configuración legacy como precio físico
+  comprobado. Precio ausente o uso insuficiente conserva cost_usd=NULL y calidad UNKNOWN.
+- Una respuesta HTTP de error comprobada se registra FAILED. Un fallo de transporte no prueba
+  ausencia de consumo: queda UNKNOWN. Los timeouts no equivalen a costo cero.
+- V142 protege la pareja credential_id/credential_scope y su inmutabilidad en intentos económicos.
+  No modifica la resolución de credenciales ni las constraints administrativas de Picco.
+- AiCallLogRepository y AiConsumptionRepository reconocen VALID como éxito, conservando
+  compatibilidad con OK histórico sin cambiar sus DTOs o contratos públicos.
+- No hay garantía de exactamente un envío físico: la autorización precede al adapter, y un SDK
+  puede efectuar varias requests internas. Los chats integrados usan el transporte HTTP vigente;
+  los retries internos de otros adapters requieren distinguirse del retry explícito del Gateway.
+- Los requests físicos necesitan X-Request-Id y traceparent presentes en MDC. Su ausencia rechaza
+  el intento observado; no se inventa correlación ni se permite gasto protegido sin configuración.
+- La cota transaccional de dos segundos no garantiza un deadline extremo a extremo de conexión
+  y commit. Un fallo de persistencia posterior al proveedor puede dejar AUTHORIZED sin evidencia:
+  se recupera como UNKNOWN, sin reenvío automático.
+
+### Compatibilidad comprobable y pendientes de F7
+
+El handover utilizado es la síntesis aportada por el usuario, contrastada con ADR-027,
+arquitectura 14, el plan de API keys y el registro del 14/10 integrados. No se afirma haber
+leído un documento externo de 652 líneas.
+
+La atribución física y la durabilidad pertenecen al Gateway. Picco mantiene Vault, ABM,
+selección administrativa, configuración por curso y frontend. Este bloque no descuenta
+ai_provider_funds ni course_ai_budget, ni decide la distribución entre bolsa y asignaciones.
+El acuerdo F7 debe precisar esos débitos y la presentación de calidad/desglose en reportes.
+COURSE cambia la facturación comercial, no elimina el control presupuestario interno.
+
+La cobertura conectada exige pasar por GatewayExecutor. El adapter de Calibración invoca
+ProviderInvocationGateway por su contrato específico y permanece fuera de esta conexión:
+necesita coordinación con su dueño para aportar sesión/identidad/admisión sin duplicar su consumo.
+El streaming administrativo crea además un worker antes del Gateway; la propagación de su
+contexto externo pertenece a esa integración con Picco y no se modifica unilateralmente.
+Estos límites impiden considerar autorizada una activación general de observación.
+Las estimaciones/sumas legacy tampoco son un contrato de costo total si existen UNKNOWN.
+
+Siguen bloqueados F5/G177, el piso de asignaciones conectado al administrador, los pagadores,
+las tarifas, la apertura por cohorte, la política monetaria de incertidumbre y la activación.
+Ambos flags conservan default false; no hay OpenAPI definitivo nuevo, rutas de reconciliación,
+scheduler económico, F8, cambios de servidor o migraciones productivas.
+
+### Evidencia final de este bloque
+
+La validación final del esquema combinado aprobó 50 IT económicos PostgreSQL y, en la
+suite consolidada, 1.033 IT con dos omisiones ONNX existentes. JaCoCo informa 93,45 % de
+instrucciones; Checkstyle y PMD no registran violaciones. El verify completo sigue **fallido**
+por RagAlertsPromtoolTest al resolver bash en Windows: no implica una PR lista.
+Los contadores, comandos y diagnóstico de cierre Failsafe están en la
+[matriz vigente](economia-durable-pruebas.md).
+
+## Antecedentes — alcance y control de ejecución
 
 Incremento en desarrollo, sin activación de cobros ni rutas HTTP nuevas. No constituye una
 aprobación de K1, ADR-027, tarifas o pagadores. Las cuentas de curso y alumno son identidades
