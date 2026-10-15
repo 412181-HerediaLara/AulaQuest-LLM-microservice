@@ -9,6 +9,9 @@ import org.springframework.stereotype.Component;
 /** Métricas diagnósticas, independientes de la liquidación monetaria. */
 @Component
 public final class EconomicTelemetry {
+  /** Registro con etiquetas de cardinalidad acotada. */
+  private final MeterRegistry registry;
+
   /** Comandos internos sin identidades de cardinalidad abierta. */
   public enum Command {
     /** Reserva lógica. */
@@ -27,8 +30,6 @@ public final class EconomicTelemetry {
     registry.counter("llm.gateway.economy.rejections", "command", command.name(), "reason", reason.name()).increment();
   }
 
-  /** Registro con etiquetas de cardinalidad acotada. */
-  private final MeterRegistry registry;
 
   /** @param registryParam registro del servicio */
   public EconomicTelemetry(MeterRegistry registryParam) {
