@@ -22,7 +22,7 @@ class LocalMaterialStagingAdapterTest {
 
   private LocalMaterialStagingAdapter adapter(boolean enabled) {
     return new LocalMaterialStagingAdapter(
-        enabled, directory.toString(), 24, Clock.fixed(NOW, ZoneOffset.UTC));
+        enabled, directory.toString(), 24, 1, Clock.fixed(NOW, ZoneOffset.UTC));
   }
 
   @Test
@@ -89,12 +89,27 @@ class LocalMaterialStagingAdapterTest {
   void anUnwritableDirectoryDegradesWithoutThrowing() throws IOException {
     Path file = Files.write(directory.resolve("no-es-directorio"), new byte[] {1});
     LocalMaterialStagingAdapter staging =
-        new LocalMaterialStagingAdapter(true, file.toString(), 24, Clock.systemUTC());
+        new LocalMaterialStagingAdapter(true, file.toString(), 24, 1, Clock.systemUTC());
 
     staging.put("m-v1", new byte[] {1});
 
     assertThat(staging.get("m-v1")).isEmpty();
     staging.purgeExpired();
+  }
+
+  @Test
+  void aCopyThatWouldExceedTheTotalCapIsNotStaged() {
+    LocalMaterialStagingAdapter staging = adapter(true);
+    byte[] large = new byte[700 * 1024];
+
+    staging.put("a-v1", large);
+    staging.put("b-v1", large);
+
+    assertThat(staging.get("a-v1")).isPresent();
+    assertThat(staging.get("b-v1")).isEmpty();
+    staging.delete("a-v1");
+    staging.put("b-v1", large);
+    assertThat(staging.get("b-v1")).isPresent();
   }
 
   @Test

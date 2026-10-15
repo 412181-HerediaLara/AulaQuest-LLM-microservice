@@ -33,27 +33,35 @@ public final class LocalMaterialStagingAdapter implements MaterialStagingPort {
   /** Extensión de las copias. */
   private static final String SUFFIX = ".bin";
 
+  /** Bytes en un megabyte. */
+  private static final long BYTES_PER_MB = 1024L * 1024L;
+
   /** Interruptor del staging. */
   private final boolean enabled;
   /** Directorio de las copias. */
   private final Path directory;
   /** Antigüedad a partir de la cual una copia se considera huérfana. */
   private final Duration maxAge;
+  /** Tope de bytes de todas las copias juntas, para no llenar el disco. */
+  private final long maxTotalBytes;
   /** Reloj inyectable para la limpieza. */
   private final Clock clock;
 
   /** @param enabledParam interruptor del staging
    * @param directoryParam directorio de las copias
    * @param maxAgeHoursParam horas tras las cuales una copia huérfana se borra
+   * @param maxTotalMbParam tope de MB de todas las copias juntas
    * @param clockParam reloj del servicio */
   public LocalMaterialStagingAdapter(
       @Value("${llm.rag.staging.enabled:true}") boolean enabledParam,
       @Value("${llm.rag.staging.dir:${java.io.tmpdir}/llm-rag-staging}") String directoryParam,
       @Value("${llm.rag.staging.max-age-hours:24}") long maxAgeHoursParam,
+      @Value("${llm.rag.staging.max-total-mb:500}") long maxTotalMbParam,
       Clock clockParam) {
     this.enabled = enabledParam;
     this.directory = Path.of(directoryParam);
     this.maxAge = Duration.ofHours(maxAgeHoursParam);
+    this.maxTotalBytes = maxTotalMbParam * BYTES_PER_MB;
     this.clock = clockParam;
   }
 
@@ -65,6 +73,11 @@ public final class LocalMaterialStagingAdapter implements MaterialStagingPort {
     try {
       Files.createDirectories(directory);
       purgeExpired();
+      if (stagedBytes() + bytes.length > maxTotalBytes) {
+        // Sin copia el worker descarga por la URL, como antes del staging.
+        LOG.warn("Staging de material lleno; no se guarda la copia de {}", key);
+        return;
+      }
       Path temporary = Files.createTempFile(directory, key, ".tmp");
       Files.write(temporary, bytes);
       Files.move(temporary, file(key), StandardCopyOption.REPLACE_EXISTING,
@@ -113,6 +126,21 @@ public final class LocalMaterialStagingAdapter implements MaterialStagingPort {
       files.filter(path -> isOlderThan(path, limit)).forEach(this::deleteQuietly);
     } catch (IOException failure) {
       LOG.warn("No se pudo limpiar el staging de material: {}", failure.getMessage());
+    }
+  }
+
+  /** @return bytes que ocupan hoy las copias (y temporales a medio escribir) */
+  long stagedBytes() throws IOException {
+    try (Stream<Path> files = Files.list(directory)) {
+      return files.mapToLong(LocalMaterialStagingAdapter::sizeOrZero).sum();
+    }
+  }
+
+  private static long sizeOrZero(Path path) {
+    try {
+      return Files.size(path);
+    } catch (IOException failure) {
+      return 0L;
     }
   }
 

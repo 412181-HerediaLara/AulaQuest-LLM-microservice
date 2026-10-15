@@ -305,6 +305,8 @@ llm:
       enabled: ${LLM_RAG_STAGING_ENABLED:true}
       dir: ${LLM_RAG_STAGING_DIR:${java.io.tmpdir}/llm-rag-staging}
       max-age-hours: ${LLM_RAG_STAGING_MAX_AGE_HOURS:24}
+      # Tope de todas las copias juntas; lleno, no se guarda la copia y el worker descarga por la URL.
+      max-total-mb: ${LLM_RAG_STAGING_MAX_TOTAL_MB:500}
     max-upload-bytes: 26214400
     # Tope de páginas por documento: acota el OCR, los embeddings y los fragmentos
     # en memoria para que un PDF patológico no agote el contenedor.
