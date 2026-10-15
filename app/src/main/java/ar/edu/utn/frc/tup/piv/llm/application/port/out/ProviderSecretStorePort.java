@@ -21,6 +21,16 @@ public interface ProviderSecretStorePort {
    * @param handle referencia devuelta por {@link #store} */
   void destroy(SecretHandle handle);
 
+  /** @return si las altas se escriben en el Vault de la plataforma */
+  default boolean writesToVault() {
+    return false;
+  }
+
+  /** @return si el Vault responde; {@code false} si no está configurado */
+  default boolean vaultReachable() {
+    return false;
+  }
+
   /** @param credentialId credencial dueña de los secretos
    * @param courseCohortId curso de la credencial, o {@code null} si es global */
   record SecretSlot(UUID credentialId, UUID courseCohortId) { }

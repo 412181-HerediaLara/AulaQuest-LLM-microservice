@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderInvocationGateway;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
@@ -512,7 +513,7 @@ public class ProviderCredentialController {
         usage.inputTokens(), usage.outputTokens(), usage.adminTests(), usage.evaluations());
   }
 
-  private ProviderCredentialRepository.Credential credential(UUID id) {
+  private ProviderCredentialPort.Credential credential(UUID id) {
     return repository
         .get(id)
         .filter(value -> "ACTIVE".equals(value.state()))

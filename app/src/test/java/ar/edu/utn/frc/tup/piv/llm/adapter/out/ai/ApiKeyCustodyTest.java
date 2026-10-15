@@ -13,11 +13,12 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialController.Cr
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService.EncryptedSecret;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.Credential;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialIdentity;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialSecrets;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialStatus;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Credential;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialSecrets;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialStatus;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.provider.fake.FakeAutoConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.provider.fake.FakeProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
@@ -76,7 +77,7 @@ class ApiKeyCustodyTest {
     when(adapter.descriptor())
         .thenReturn(new ProviderDescriptor("openai", "OpenAI", "1.0", List.of(), null));
     when(registry.required("openai")).thenReturn(adapter);
-    when(repository.create(any(ProviderCredentialRepository.StoredCredential.class), any()))
+    when(repository.create(any(ProviderCredentialPort.StoredCredential.class), any()))
         .thenReturn(
             new Credential(
                 new CredentialIdentity(UUID.randomUUID(), "openai", "API OpenAI"),
@@ -106,7 +107,7 @@ class ApiKeyCustodyTest {
 
     assertThat(json.writeValueAsString(response)).doesNotContain(TEST_API_KEY);
     assertThat(response.toString()).doesNotContain(TEST_API_KEY);
-    var persisted = ArgumentCaptor.forClass(ProviderCredentialRepository.StoredCredential.class);
+    var persisted = ArgumentCaptor.forClass(ProviderCredentialPort.StoredCredential.class);
     verify(repository).create(persisted.capture(), any());
     var stored = (ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.LocalSecret)
         persisted.getValue().secret();

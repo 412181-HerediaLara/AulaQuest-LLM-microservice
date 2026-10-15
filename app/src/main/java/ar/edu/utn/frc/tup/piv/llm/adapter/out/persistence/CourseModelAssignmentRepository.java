@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -8,10 +9,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Modelos por función de cada curso (ADR-027 §4, V139): sin fila el curso usa
- * la configuración global; volver a la global es borrar la fila. */
+/** Adaptador JDBC de las asignaciones de modelo por curso (ADR-027 §4, V139). */
 @Repository
-public class CourseModelAssignmentRepository {
+public class CourseModelAssignmentRepository implements CourseModelAssignmentPort {
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
@@ -23,6 +23,7 @@ public class CourseModelAssignmentRepository {
   /** @param course curso
    * @param function función en minúscula ({@code tutor}, {@code embedding}…)
    * @return la asignación del curso, si la reemplazó */
+  @Override
   public Optional<Assignment> find(UUID course, String function) {
     var rows = jdbc.query(
         "select model_deployment_id,activation_state from llm.course_function_model_config"
@@ -45,6 +46,7 @@ public class CourseModelAssignmentRepository {
    * @param assignment principal, respaldos en orden y estado de activación
    * @param actor usuario que la cambia */
   @Transactional
+  @Override
   public void replace(UUID course, String function, Assignment assignment, UUID actor) {
     jdbc.update(
         "insert into llm.course_function_model_config(course_cohort_id,function,model_deployment_id,"
@@ -67,6 +69,7 @@ public class CourseModelAssignmentRepository {
    * @param course curso
    * @param function función en minúscula
    * @return si había una asignación del curso */
+  @Override
   public boolean delete(UUID course, String function) {
     return jdbc.update("delete from llm.course_function_model_config where course_cohort_id=? and function=?",
         course, function) > 0;
@@ -74,6 +77,7 @@ public class CourseModelAssignmentRepository {
 
   /** Indicador "N cursos lo personalizan" de Modelos LLM.
    * @return qué cursos reemplazan cada función */
+  @Override
   public List<CourseOverride> overrides() {
     return jdbc.query(
         "select upper(function) fn,course_cohort_id,activation_state from llm.course_function_model_config"
@@ -85,6 +89,7 @@ public class CourseModelAssignmentRepository {
   /** Datos para validar que un modelo se puede usar en un curso.
    * @param deploymentIds modelos a validar
    * @return estado, credencial, curso de la credencial y tipo de cada modelo */
+  @Override
   public List<Candidate> candidates(List<UUID> deploymentIds) {
     if (deploymentIds.isEmpty()) {
       return List.of();
@@ -103,26 +108,4 @@ public class CourseModelAssignmentRepository {
             rs.getString("kind").toLowerCase(Locale.ROOT)),
         deploymentIds.toArray());
   }
-
-  /** @param principal modelo principal
-   * @param backups respaldos en orden de prioridad
-   * @param activationState {@code ACTIVE} o {@code PENDING_CALIBRATION} */
-  public record Assignment(UUID principal, List<UUID> backups, String activationState) {
-    /** Copia defensiva de los respaldos. */
-    public Assignment {
-      backups = List.copyOf(backups);
-    }
-  }
-
-  /** @param function función en mayúscula
-   * @param courseCohortId curso que la reemplaza
-   * @param activationState estado de activación */
-  public record CourseOverride(String function, UUID courseCohortId, String activationState) { }
-
-  /** @param id modelo
-   * @param usable si el modelo y su credencial están habilitados
-   * @param credentialId proveedor configurado
-   * @param courseCohortId curso de la credencial, o {@code null} si es global
-   * @param kind {@code chat} o {@code embedding} */
-  public record Candidate(UUID id, boolean usable, UUID credentialId, UUID courseCohortId, String kind) { }
 }

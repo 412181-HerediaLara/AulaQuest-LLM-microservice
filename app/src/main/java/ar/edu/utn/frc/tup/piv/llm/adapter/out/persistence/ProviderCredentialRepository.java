@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.LocalSecret;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretHandle;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.VaultSecret;
@@ -22,7 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** Persistencia de credenciales y deployments neutrales al provider. El
  * comportamiento de los providers pertenece a módulos SPI. */
 @Repository
-public class ProviderCredentialRepository {
+public class ProviderCredentialRepository implements ProviderCredentialPort {
   /** Cantidad máxima de tarjetas de modelo candidato disponibles. */
   private static final int MAX_CANDIDATE_SLOT = 3;
   /** Filas afectadas esperadas de un `update` puntual por id. */
@@ -71,6 +72,7 @@ public class ProviderCredentialRepository {
    * @param input id reservado, curso, datos y referencia al secreto
    * @param actor usuario que crea la credencial
    * @return la credencial creada */
+  @Override
   public Credential create(StoredCredential input, UUID actor) {
     SecretColumns columns = SecretColumns.of(input.secret());
     jdbc.update(
@@ -138,6 +140,7 @@ public class ProviderCredentialRepository {
   /** Obtiene una credencial por id, con sus secretos aún cifrados.
    * @param id credencial a buscar.
    * @return la credencial si existe. */
+  @Override
   public Optional<Credential> get(UUID id) {
     return jdbc
         .query(
@@ -154,6 +157,7 @@ public class ProviderCredentialRepository {
   /** Deshabilita una credencial de proveedor activa.
    * @param id credencial a deshabilitar.
    * @throws IllegalStateException si la credencial no está activa. */
+  @Override
   public void disable(UUID id) {
     if (jdbc.update(
             "update llm.provider_credentials set state='DISABLED',replaced_at=now() where id=? and"
@@ -320,6 +324,7 @@ public class ProviderCredentialRepository {
    * activo.
    * @param id modelo candidato a archivar.
    * @throws IllegalStateException si el candidato no existe. */
+  @Override
   public void archiveCandidate(UUID id) {
     if (jdbc.update(
             "update llm.model_deployments set"
@@ -436,68 +441,6 @@ public class ProviderCredentialRepository {
     }
   }
 
-  /** Identidad visible de una credencial: id, proveedor y nombre.
-   * @param id id de la credencial
-   * @param providerKey clave del proveedor
-   * @param displayName nombre visible de la credencial */
-  public record CredentialIdentity(UUID id, String providerKey, String displayName) { }
-
-  /** @param encryptedSecrets secretos cifrados (solo legado local)
-   * @param nonce nonce usado para cifrar los secretos (solo legado local)
-   * @param mask máscara mostrable de los secretos
-   * @param secretRef ruta en el Vault, o {@code null} si es local
-   * @param secretVersion versión en el Vault, o {@code null} si es local */
-  public record CredentialSecrets(
-      byte[] encryptedSecrets, byte[] nonce, String mask, String secretRef, Integer secretVersion) {
-    /** Secretos cifrados localmente (legado).
-     * @param encryptedParam secretos cifrados
-     * @param nonceParam nonce usado para cifrar
-     * @param maskParam máscara mostrable */
-    public CredentialSecrets(byte[] encryptedParam, byte[] nonceParam, String maskParam) {
-      this(encryptedParam, nonceParam, maskParam, null, null);
-    }
-
-    /** @return dónde leer los secretos: el Vault si hay ruta, si no el cifrado local */
-    public SecretHandle handle() {
-      return secretRef == null ? new LocalSecret(encryptedSecrets, nonce) : new VaultSecret(secretRef, secretVersion);
-    }
-  }
-
-  /** @param configuration configuración pública (no sensible)
-   * @param state estado de la credencial
-   * @param createdAt fecha de creación
-   * @param courseCohortId curso dueño, o {@code null} si es global
-   * @param rotatedAt última rotación de la clave, o {@code null} */
-  public record CredentialStatus(
-      Map<String, String> configuration, String state, Instant createdAt, UUID courseCohortId, Instant rotatedAt) {
-    /** Credencial global sin rotaciones.
-     * @param configurationParam configuración pública
-     * @param stateParam estado de la credencial
-     * @param createdAtParam fecha de creación */
-    public CredentialStatus(Map<String, String> configurationParam, String stateParam, Instant createdAtParam) {
-      this(configurationParam, stateParam, createdAtParam, null, null);
-    }
-  }
-
-  /** @param identity id reservado antes de escribir el secreto, protocolo y nombre
-   * @param courseCohortId curso dueño, o {@code null} si es global
-   * @param configuration configuración pública
-   * @param secret referencia al secreto guardado
-   * @param mask máscara mostrable */
-  public record StoredCredential(
-      CredentialIdentity identity, UUID courseCohortId, Map<String, String> configuration, SecretHandle secret,
-      String mask) {
-    /** @return id reservado de la credencial */
-    public UUID id() {
-      return identity.id();
-    }
-
-    /** @return nombre visible */
-    public String name() {
-      return identity.displayName();
-    }
-  }
-
   /** Columnas de la fila según dónde está el secreto.
    * @param encrypted secretos cifrados, solo si es local
    * @param nonce nonce del cifrado, solo si es local
@@ -510,67 +453,6 @@ public class ProviderCredentialRepository {
         case LocalSecret local -> new SecretColumns(local.encryptedSecrets(), local.nonce(), "LOCAL", null, null);
         case VaultSecret vault -> new SecretColumns(null, null, "VAULT", vault.path(), vault.version());
       };
-    }
-  }
-
-  /** Credencial completa, con sus secretos ya cifrados.
-   * @param identity id, proveedor y nombre visible
-   * @param secrets secretos cifrados, nonce y máscara mostrable
-   * @param status configuración pública, estado y fecha de creación */
-  public record Credential(CredentialIdentity identity, CredentialSecrets secrets, CredentialStatus status) {
-    /** @return id de la credencial */
-    public UUID id() {
-      return identity.id();
-    }
-
-    /** @return clave del proveedor */
-    public String providerKey() {
-      return identity.providerKey();
-    }
-
-    /** @return nombre visible de la credencial */
-    public String displayName() {
-      return identity.displayName();
-    }
-
-    /** @return configuración pública (no sensible) */
-    public Map<String, String> configuration() {
-      return status.configuration();
-    }
-
-    /** @return secretos cifrados */
-    public byte[] encryptedSecrets() {
-      return secrets.encryptedSecrets();
-    }
-
-    /** @return nonce usado para cifrar los secretos */
-    public byte[] nonce() {
-      return secrets.nonce();
-    }
-
-    /** @return máscara mostrable de los secretos */
-    public String mask() {
-      return secrets.mask();
-    }
-
-    /** @return dónde leer los secretos de la credencial */
-    public SecretHandle secretHandle() {
-      return secrets.handle();
-    }
-
-    /** @return curso dueño, o {@code null} si es global */
-    public UUID courseCohortId() {
-      return status.courseCohortId();
-    }
-
-    /** @return estado de la credencial */
-    public String state() {
-      return status.state();
-    }
-
-    /** @return fecha de creación */
-    public Instant createdAt() {
-      return status.createdAt();
     }
   }
 

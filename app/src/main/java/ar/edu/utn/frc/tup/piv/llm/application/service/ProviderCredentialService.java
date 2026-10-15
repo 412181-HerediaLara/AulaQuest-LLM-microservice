@@ -1,12 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialAdminRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.Credential;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialIdentity;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.StoredCredential;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialConflictException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCatalogPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialAdminPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Credential;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.StoredCredential;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretSlot;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.CredentialField;
@@ -32,24 +32,24 @@ public class ProviderCredentialService {
   private static final int VISIBLE = 4;
 
   /** Credenciales y modelos por proveedor. */
-  private final ProviderCredentialRepository repository;
+  private final ProviderCredentialPort repository;
 
   /** Unicidad de nombre y URL por alcance. */
-  private final ProviderCredentialAdminRepository admin;
+  private final ProviderCredentialAdminPort admin;
 
   /** Dónde se guardan las API keys. */
   private final ProviderSecretStorePort secrets;
 
   /** Protocolos instalados. */
-  private final ProviderRegistry registry;
+  private final ProviderCatalogPort registry;
 
   /** @param repositoryParam credenciales y modelos
    * @param adminParam unicidad de nombre y URL
    * @param secretsParam almacén de API keys
    * @param registryParam protocolos instalados */
   public ProviderCredentialService(
-      ProviderCredentialRepository repositoryParam, ProviderCredentialAdminRepository adminParam,
-      ProviderSecretStorePort secretsParam, ProviderRegistry registryParam) {
+      ProviderCredentialPort repositoryParam, ProviderCredentialAdminPort adminParam,
+      ProviderSecretStorePort secretsParam, ProviderCatalogPort registryParam) {
     this.repository = repositoryParam;
     this.admin = adminParam;
     this.secrets = secretsParam;

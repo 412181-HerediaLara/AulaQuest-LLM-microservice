@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
@@ -86,7 +86,7 @@ public class ProviderInvocationGateway {
    * @param timeout timeout de la llamada.
    * @return la respuesta del proveedor. */
   public ProviderReply invoke(
-      ProviderCredentialRepository.Credential credential,
+      ProviderCredentialPort.Credential credential,
       String modelId,
       String prompt,
       InferenceSettings settings,
@@ -100,7 +100,7 @@ public class ProviderInvocationGateway {
    * @param invocation neutral provider request
    * @return provider response */
   public ProviderReply invoke(UUID deploymentId,
-      ProviderCredentialRepository.Credential credential, ProviderInvocation invocation) {
+      ProviderCredentialPort.Credential credential, ProviderInvocation invocation) {
     ProviderReply reply = invoke(credential, invocation);
     if (deploymentObservations != null && deploymentId != null) {
       deploymentObservations.recordObservation(deploymentId, reply.providerFingerprint());
@@ -112,7 +112,7 @@ public class ProviderInvocationGateway {
    * @param invocation opciones neutrales de la llamada al provider
    * @return respuesta del proveedor */
   public ProviderReply invoke(
-      ProviderCredentialRepository.Credential credential,
+      ProviderCredentialPort.Credential credential,
       ProviderInvocation invocation) {
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
@@ -129,7 +129,7 @@ public class ProviderInvocationGateway {
    * @param onDelta callback invocado con cada fragmento de la respuesta.
    * @return la respuesta completa del proveedor, una vez terminado */
   public ProviderReply stream(
-      ProviderCredentialRepository.Credential credential,
+      ProviderCredentialPort.Credential credential,
       StreamInvocation invocation,
       Consumer<String> onDelta) {
     var adapter = registry.required(credential.providerKey());
@@ -153,7 +153,7 @@ public class ProviderInvocationGateway {
    * @param onDelta callback for response fragments
    * @return completed provider response */
   public ProviderReply stream(UUID deploymentId,
-      ProviderCredentialRepository.Credential credential, StreamInvocation invocation,
+      ProviderCredentialPort.Credential credential, StreamInvocation invocation,
       Consumer<String> onDelta) {
     ProviderReply reply = stream(credential, invocation, onDelta);
     if (deploymentObservations != null && deploymentId != null) {
@@ -166,7 +166,7 @@ public class ProviderInvocationGateway {
    * @param request modelo, textos y rol de los textos.
    * @return un vector por texto, en el mismo orden. */
   public ProviderEmbeddings embed(
-      ProviderCredentialRepository.Credential credential, ProviderEmbeddingRequest request) {
+      ProviderCredentialPort.Credential credential, ProviderEmbeddingRequest request) {
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     try {
@@ -238,7 +238,7 @@ public class ProviderInvocationGateway {
    * @param credential credencial cuyos secretos se descifran.
    * @return el material listo para invocar al proveedor.
    * @throws ProviderException si no se puede descifrar o deserializar */
-  public ProviderCredentialMaterial material(ProviderCredentialRepository.Credential credential) {
+  public ProviderCredentialMaterial material(ProviderCredentialPort.Credential credential) {
     try {
       var secrets =
           secretStore.resolve(

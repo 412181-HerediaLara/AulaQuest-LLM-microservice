@@ -1,10 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationModelCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderReply;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationProviderPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import org.springframework.stereotype.Component;
 import java.util.UUID;
@@ -31,12 +31,12 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
   public CalibrationProviderReply invoke(UUID deploymentId,
       ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationCredential credential,
       CalibrationProviderInvocation invocation) {
-    var persistenceCredential = new ProviderCredentialRepository.Credential(
-        new ProviderCredentialRepository.CredentialIdentity(
+    var persistenceCredential = new ProviderCredentialPort.Credential(
+        new ProviderCredentialPort.CredentialIdentity(
             credential.identity().id(), credential.identity().providerKey(), credential.identity().displayName()),
-        new ProviderCredentialRepository.CredentialSecrets(
+        new ProviderCredentialPort.CredentialSecrets(
             credential.secrets().encryptedSecrets(), credential.secrets().nonce(), credential.secrets().mask()),
-        new ProviderCredentialRepository.CredentialStatus(
+        new ProviderCredentialPort.CredentialStatus(
             credential.status().configuration(), credential.status().state(), credential.status().createdAt()));
     var reply = gateway.invoke(deploymentId, persistenceCredential,
         new ProviderInvocation(invocation.modelId(), invocation.prompt(), invocation.settings(),

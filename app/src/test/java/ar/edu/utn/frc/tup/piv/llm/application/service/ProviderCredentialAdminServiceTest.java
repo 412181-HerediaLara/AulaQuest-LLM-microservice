@@ -16,14 +16,16 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.RoutingSecretStore;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialAdminRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.Credential;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialIdentity;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialSecrets;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.CredentialStatus;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialAdminPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Credential;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialSecrets;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialStatus;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialInUseException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelLimitException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretSlot;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.VaultSecret;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
@@ -127,7 +129,7 @@ class ProviderCredentialAdminServiceTest {
   void aProviderInUseCannotBeRemovedAndSaysWhoUsesIt() {
     stored("anthropic", Map.of(), "ACTIVE", null);
     when(admin.usages(ID)).thenReturn(List.of(
-        new ProviderCredentialAdminRepository.Usage("TUTOR", "respaldo 1", UUID.randomUUID(), "claude-haiku-5-5", null)));
+        new ProviderCredentialAdminPort.Usage("TUTOR", "respaldo 1", UUID.randomUUID(), "claude-haiku-5-5", null)));
 
     assertThatThrownBy(() -> service.remove(null, ID))
         .isInstanceOfSatisfying(CredentialInUseException.class,
@@ -176,7 +178,7 @@ class ProviderCredentialAdminServiceTest {
     assertThat(result.models()).extracting(ProviderCredentialAdminService.DiscoveredModel::kind)
         .containsExactly("chat", "embedding");
     verify(secrets, never()).store(any(), any());
-    verify(repository, never()).create(any(ProviderCredentialRepository.StoredCredential.class), any());
+    verify(repository, never()).create(any(ProviderCredentialPort.StoredCredential.class), any());
   }
 
   @Test
@@ -194,10 +196,10 @@ class ProviderCredentialAdminServiceTest {
   @Test
   void aProviderAcceptsUpToThreeModelsAndRegisteringOneTwiceReturnsTheSameOne() {
     stored("anthropic", Map.of(), "ACTIVE", null);
-    var sonnet = new ProviderCredentialAdminRepository.Model(UUID.randomUUID(), "claude-sonnet-5-5", "chat");
+    var sonnet = new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-sonnet-5-5", "chat");
     when(admin.models(ID)).thenReturn(List.of(sonnet));
     when(admin.register(ID, "anthropic", "claude-haiku-5-5", "chat"))
-        .thenReturn(new ProviderCredentialAdminRepository.Model(UUID.randomUUID(), "claude-haiku-5-5", "chat"));
+        .thenReturn(new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-haiku-5-5", "chat"));
 
     assertThat(service.registerModel(null, ID, "claude-sonnet-5-5", null).id()).isEqualTo(sonnet.id());
     assertThat(service.registerModel(null, ID, " claude-haiku-5-5 ", null).modelId()).isEqualTo("claude-haiku-5-5");
@@ -226,7 +228,7 @@ class ProviderCredentialAdminServiceTest {
     when(admin.activeCredentialIds(course)).thenReturn(List.of(ID));
     when(admin.models(ID)).thenReturn(List.of());
     when(admin.usages(ID)).thenReturn(List.of(
-        new ProviderCredentialAdminRepository.Usage("TUTOR", "principal", UUID.randomUUID(), "claude", course)));
+        new ProviderCredentialAdminPort.Usage("TUTOR", "principal", UUID.randomUUID(), "claude", course)));
 
     var cards = service.cards(course);
 
@@ -240,7 +242,7 @@ class ProviderCredentialAdminServiceTest {
     UUID course = UUID.randomUUID();
     stored("anthropic", Map.of(), "ACTIVE", null);
     when(admin.usages(ID)).thenReturn(List.of(
-        new ProviderCredentialAdminRepository.Usage("TUTOR", "principal", UUID.randomUUID(), "claude", course)));
+        new ProviderCredentialAdminPort.Usage("TUTOR", "principal", UUID.randomUUID(), "claude", course)));
 
     assertThatThrownBy(() -> service.remove(null, ID)).isInstanceOfSatisfying(CredentialInUseException.class,
         e -> assertThat(e.usages()).containsExactly("TUTOR · principal · claude · curso " + course));
@@ -277,9 +279,9 @@ class ProviderCredentialAdminServiceTest {
   @Test
   void listsModelsAndUsagesForTheCard() {
     UUID deployment = UUID.randomUUID();
-    when(admin.models(ID)).thenReturn(List.of(new ProviderCredentialAdminRepository.Model(deployment, "m", "chat")));
+    when(admin.models(ID)).thenReturn(List.of(new ProviderCredentialAdminPort.Model(deployment, "m", "chat")));
     when(admin.usages(ID)).thenReturn(
-        List.of(new ProviderCredentialAdminRepository.Usage("MODERATOR", "principal", deployment, "m", null)));
+        List.of(new ProviderCredentialAdminPort.Usage("MODERATOR", "principal", deployment, "m", null)));
 
     assertThat(service.models(ID)).containsExactly(new ProviderCredentialAdminService.RegisteredModel(deployment, "m", "chat"));
     assertThat(service.usages(ID))

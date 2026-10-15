@@ -10,9 +10,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseModelAssignmentRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseModelAssignmentRepository.Assignment;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseModelAssignmentRepository.Candidate;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort.Assignment;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort.Candidate;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -26,7 +26,7 @@ class CourseModelAssignmentServiceTest {
   private static final UUID COURSE = UUID.randomUUID();
   private static final UUID ACTOR = UUID.randomUUID();
 
-  private final CourseModelAssignmentRepository courses = mock(CourseModelAssignmentRepository.class);
+  private final CourseModelAssignmentPort courses = mock(CourseModelAssignmentPort.class);
   private final ModelCandidateChainPort global = mock(ModelCandidateChainPort.class);
   private final CourseModelAssignmentService service = new CourseModelAssignmentService(courses, global);
 
@@ -130,7 +130,7 @@ class CourseModelAssignmentServiceTest {
   void resettingGoesBackToTheGlobalAndOverridesFeedTheAdminIndicator() {
     when(global.loadRuntime(ModelFunction.TUTOR)).thenThrow(new IllegalStateException("sin modelo"));
     when(courses.overrides()).thenReturn(List.of(
-        new CourseModelAssignmentRepository.CourseOverride("TUTOR", COURSE, "ACTIVE")));
+        new CourseModelAssignmentPort.CourseOverride("TUTOR", COURSE, "ACTIVE")));
 
     assertThat(service.reset(COURSE, ModelFunction.TUTOR).source()).isEqualTo("GLOBAL");
     verify(courses).delete(COURSE, "tutor");

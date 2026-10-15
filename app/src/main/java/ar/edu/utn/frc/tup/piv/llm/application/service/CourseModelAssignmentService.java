@@ -1,8 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseModelAssignmentRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseModelAssignmentRepository.Assignment;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseModelAssignmentRepository.Candidate;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort.Assignment;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort.Candidate;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.ArrayList;
@@ -32,7 +32,7 @@ public class CourseModelAssignmentService {
   private static final String ACTIVE = "ACTIVE";
 
   /** Asignaciones por curso. */
-  private final CourseModelAssignmentRepository courses;
+  private final CourseModelAssignmentPort courses;
 
   /** Configuración global, para mostrar lo que hereda el curso. */
   private final ModelCandidateChainPort globalChains;
@@ -40,7 +40,7 @@ public class CourseModelAssignmentService {
   /** @param coursesParam asignaciones por curso
    * @param globalChainsParam cadenas globales */
   public CourseModelAssignmentService(
-      CourseModelAssignmentRepository coursesParam, ModelCandidateChainPort globalChainsParam) {
+      CourseModelAssignmentPort coursesParam, ModelCandidateChainPort globalChainsParam) {
     this.courses = coursesParam;
     this.globalChains = globalChainsParam;
   }

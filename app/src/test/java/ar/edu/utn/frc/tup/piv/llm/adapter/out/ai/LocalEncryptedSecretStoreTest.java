@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.LocalSecret;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
@@ -109,11 +110,11 @@ class LocalEncryptedSecretStoreTest {
             ProviderException.class, e -> assertThat(e.code()).isEqualTo("INVALID_CREDENTIAL"));
   }
 
-  private static ProviderCredentialRepository.Credential credential() {
-    return new ProviderCredentialRepository.Credential(
-        new ProviderCredentialRepository.CredentialIdentity(UUID.randomUUID(), "openai-compatible", "Groq"),
-        new ProviderCredentialRepository.CredentialSecrets(new byte[] {1}, new byte[] {2}, "•••• configurada"),
-        new ProviderCredentialRepository.CredentialStatus(
+  private static ProviderCredentialPort.Credential credential() {
+    return new ProviderCredentialPort.Credential(
+        new ProviderCredentialPort.CredentialIdentity(UUID.randomUUID(), "openai-compatible", "Groq"),
+        new ProviderCredentialPort.CredentialSecrets(new byte[] {1}, new byte[] {2}, "•••• configurada"),
+        new ProviderCredentialPort.CredentialStatus(
             Map.of("baseUrl", "https://api.groq.com/openai/v1"), "ACTIVE", Instant.now()));
   }
 }

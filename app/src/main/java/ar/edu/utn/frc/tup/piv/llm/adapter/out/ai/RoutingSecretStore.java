@@ -56,11 +56,13 @@ public class RoutingSecretStore implements ProviderSecretStorePort {
   }
 
   /** @return si el Vault responde; falso si no está configurado */
+  @Override
   public boolean vaultReachable() {
     return vault != null && vault.reachable();
   }
 
   /** @return si las altas nuevas van al Vault */
+  @Override
   public boolean writesToVault() {
     return writeToVault;
   }

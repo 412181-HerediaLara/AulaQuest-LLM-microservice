@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseModelAssignmentService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService;
@@ -53,10 +54,10 @@ class CourseControllersTest {
 
   @Test
   void courseKeysAreCreatedListedAndManagedInsideTheCourse() {
-    when(credentials.create(any(), eq(ACTOR))).thenReturn(new ProviderCredentialRepository.Credential(
-        new ProviderCredentialRepository.CredentialIdentity(ID, "gemini", "Gemini del curso"),
-        new ProviderCredentialRepository.CredentialSecrets(null, null, "AIza••••1234", "p", 1),
-        new ProviderCredentialRepository.CredentialStatus(Map.of(), "ACTIVE", Instant.now(), COURSE, null)));
+    when(credentials.create(any(), eq(ACTOR))).thenReturn(new ProviderCredentialPort.Credential(
+        new ProviderCredentialPort.CredentialIdentity(ID, "gemini", "Gemini del curso"),
+        new ProviderCredentialPort.CredentialSecrets(null, null, "AIza••••1234", "p", 1),
+        new ProviderCredentialPort.CredentialStatus(Map.of(), "ACTIVE", Instant.now(), COURSE, null)));
     when(admin.cards(COURSE)).thenReturn(List.of(new ProviderCredentialAdminService.CredentialCard(view(), List.of(), List.of())));
     when(admin.update(eq(COURSE), eq(ID), any(), eq(ACTOR))).thenReturn(view());
     when(admin.rotate(COURSE, ID, Map.of("apiKey", "AIza-nueva"), ACTOR)).thenReturn(view());

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialAdminPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.LocalSecret;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretHandle;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.VaultSecret;
@@ -11,10 +12,9 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Mantenimiento de credenciales de la maqueta de Proveedores LLM (ADR-027):
- * unicidad, edición, rotación, usos y modelos registrados por proveedor. */
+/** Adaptador JDBC de mantenimiento de credenciales (ADR-027). */
 @Repository
-public class ProviderCredentialAdminRepository {
+public class ProviderCredentialAdminRepository implements ProviderCredentialAdminPort {
   /** Filas afectadas esperadas de un {@code update} puntual por id. */
   private static final int ONE_ROW = 1;
 
@@ -40,6 +40,7 @@ public class ProviderCredentialAdminRepository {
    * @param name nombre a buscar, sin distinguir mayúsculas
    * @param excludeId credencial que se está editando, o {@code null}
    * @return si otra credencial activa del alcance ya usa ese nombre */
+  @Override
   public boolean nameTaken(UUID courseCohortId, String name, UUID excludeId) {
     return Boolean.TRUE.equals(jdbc.queryForObject(
         "select exists(select 1 from llm.provider_credentials where state='ACTIVE' and lower(display_name)=lower(?)"
@@ -52,6 +53,7 @@ public class ProviderCredentialAdminRepository {
    * @param baseUrl URL base, comparada sin la barra final
    * @param excludeId credencial que se está editando, o {@code null}
    * @return si otra credencial activa del alcance ya usa ese protocolo y URL */
+  @Override
   public boolean endpointTaken(UUID courseCohortId, String providerKey, String baseUrl, UUID excludeId) {
     return Boolean.TRUE.equals(jdbc.queryForObject(
         "select exists(select 1 from llm.provider_credentials where state='ACTIVE' and provider_key=?"
@@ -65,6 +67,7 @@ public class ProviderCredentialAdminRepository {
    * @param configuration configuración pública nueva
    * @param actor usuario que la edita
    * @throws IllegalStateException si la credencial no está activa */
+  @Override
   public void updateDetails(UUID id, String name, Map<String, String> configuration, UUID actor) {
     requireOne(jdbc.update(
         "update llm.provider_credentials set display_name=?,public_configuration=cast(? as jsonb),"
@@ -78,6 +81,7 @@ public class ProviderCredentialAdminRepository {
    * @param mask máscara de la key nueva
    * @param actor usuario que rota
    * @throws IllegalStateException si no está activa */
+  @Override
   public void rotate(UUID id, SecretHandle secret, String mask, UUID actor) {
     String set = "secret_mask=?,rotated_at=now(),updated_at=now(),updated_by_user_id=? where id=? and state='ACTIVE'";
     int updated = switch (secret) {
@@ -95,6 +99,7 @@ public class ProviderCredentialAdminRepository {
 
   /** Archiva los modelos de una credencial que se quita, liberando sus lugares.
    * @param credentialId credencial que se quita */
+  @Override
   public void archiveModelsOf(UUID credentialId) {
     jdbc.update(
         "update llm.model_deployments set candidate_archived_at=now(),candidate_slot=null,calibration_target=false"
@@ -104,6 +109,7 @@ public class ProviderCredentialAdminRepository {
 
   /** @param course curso
    * @return credenciales activas del curso, de la más vieja a la más nueva */
+  @Override
   public List<UUID> activeCredentialIds(UUID course) {
     return jdbc.queryForList(
         "select id from llm.provider_credentials where state='ACTIVE' and course_cohort_id=? order by created_at",
@@ -113,6 +119,7 @@ public class ProviderCredentialAdminRepository {
   /** Qué funciones usan los modelos de la credencial (columna "Usado por").
    * @param credentialId credencial
    * @return usos ordenados por función y prioridad */
+  @Override
   public List<Usage> usages(UUID credentialId) {
     return jdbc.query(
         "select upper(f.function) fn,'principal' role,0 prio,d.id,d.model_id,null::uuid course"
@@ -138,6 +145,7 @@ public class ProviderCredentialAdminRepository {
 
   /** @param deploymentId modelo registrado
    * @return funciones que lo usan como principal o respaldo */
+  @Override
   public List<String> deploymentUsages(UUID deploymentId) {
     return jdbc.queryForList(
         "select upper(function)||' · principal' from llm.function_model_config where model_deployment_id=?"
@@ -152,6 +160,7 @@ public class ProviderCredentialAdminRepository {
 
   /** @param credentialId credencial
    * @return modelos registrados (no archivados), del más viejo al más nuevo */
+  @Override
   public List<Model> models(UUID credentialId) {
     return jdbc.query(
         "select id,model_id,coalesce(capabilities->>'kind','chat') kind from llm.model_deployments"
@@ -166,6 +175,7 @@ public class ProviderCredentialAdminRepository {
    * @param modelId modelo del proveedor
    * @param kind {@code chat} o {@code embedding}
    * @return el modelo registrado */
+  @Override
   public Model register(UUID credentialId, String providerKey, String modelId, String kind) {
     UUID id = UUID.randomUUID();
     jdbc.update(
@@ -177,6 +187,7 @@ public class ProviderCredentialAdminRepository {
 
   /** @param deploymentId modelo registrado
    * @return la credencial dueña, o {@code null} si no existe o está archivado */
+  @Override
   public UUID credentialOf(UUID deploymentId) {
     return jdbc.query(
             "select credential_id from llm.model_deployments where id=? and candidate_archived_at is null",
@@ -198,15 +209,4 @@ public class ProviderCredentialAdminRepository {
     }
   }
 
-  /** @param function función, por ejemplo {@code TUTOR}
-   * @param role {@code principal}, {@code respaldo N} o {@code candidato}
-   * @param deploymentId modelo registrado
-   * @param modelId modelo del proveedor
-   * @param courseCohortId curso que lo usa, o {@code null} si es global */
-  public record Usage(String function, String role, UUID deploymentId, String modelId, UUID courseCohortId) { }
-
-  /** @param id modelo registrado
-   * @param modelId modelo del proveedor
-   * @param kind {@code chat} o {@code embedding} */
-  public record Model(UUID id, String modelId, String kind) { }
 }
