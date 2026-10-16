@@ -241,8 +241,13 @@ llm-service decide con esta tabla:
 | Recurso | Quién puede |
 |---|---|
 | `/api/llm/admin/**` de credenciales, modelos y asignaciones globales | Usuario con rol `ADMIN`, o `backoffice-service` con el scope actual y un ADMIN delegado (compatibilidad) |
-| `/api/llm/courses/{courseId}/provider-credentials/**` y `/model-assignments/**` | Docente activo del curso (`CourseAuthorization.requireTeacher`) o usuario `ADMIN` |
-| `GET /api/llm/courses/{courseId}/model-deployments` | Igual que hoy (docente del curso), y también ADMIN |
+| Lectura de la IA del curso: `GET` de `/api/llm/courses/{courseId}/providers`, `/secret-store/status`, `/provider-credentials`, `/model-assignments` y `/model-deployments` | Usuario `ADMIN`, o docente activo del curso con los roles que informa Cursos: `PROFESSOR`, `GESTOR`, `PROFESSOR_READ_ONLY`, `TEACHER` o `DOCENTE` (`CourseAuthorization.requireCourseManager`) |
+| Cambios en la IA del curso: crear, editar, rotar y quitar keys, probar conexión, registrar y quitar modelos, asignar y volver a lo global | Usuario `ADMIN`, o docente activo con `can_write = true` en Cursos y rol de escritura (`PROFESSOR`, `GESTOR`, `TEACHER` o `DOCENTE`) (`CourseAuthorization.requireCourseEditor`) |
+
+> **HU 10108 (2026-10-16):** antes los dos casos usaban `requireTeacher`, que solo aceptaba
+> `TEACHER` y `DOCENTE`. Cursos informa `PROFESSOR` o `GESTOR`, así que ningún profe real podía
+> entrar, y tampoco se miraba el permiso de escritura. Ahora usa las mismas reglas que golden sets
+> y rúbricas del curso (`isActiveCourseTeacher` y `canMutate`).
 
 - Se implementa como un `LlmAdminAuthorization` nuevo que reutiliza
   `GatewayIdentitySupport.detailsOf(auth).userRoles()`.

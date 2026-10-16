@@ -163,6 +163,9 @@ que el formulario no asume OpenAI:
 ### IA del curso (Curso → Configuración → IA del curso)
 
 Lo usa el **docente activo del curso** o un ADMIN; llm-service lo verifica con courses-service.
+Cualquier docente activo (incluido el de solo lectura) ve la configuración; para cambiarla
+(keys, pruebas de conexión, modelos y asignaciones) hace falta permiso de escritura en el curso.
+Sin ese permiso, llm-service responde 403 "El actor no tiene permisos de escritura en este curso".
 `{courseId}` es el `cohortId` de la ruta del front. Las formas son las mismas que las globales.
 
 **Claves del curso:** solo se ven y se usan en ese curso. Van al Vault en la ruta del curso.

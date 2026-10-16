@@ -58,7 +58,7 @@ public class CourseModelAssignmentController {
   @PutMapping("${app.api.private-path}/courses/{courseId}/model-assignments/{function}")
   public AssignmentView assign(
       @PathVariable UUID courseId, @PathVariable String function, @Valid @RequestBody AssignmentRequest request) {
-    var actor = courses.requireCourseManager(courseId, authorization::require);
+    var actor = courses.requireCourseEditor(courseId, authorization::require);
     List<UUID> chain = new java.util.ArrayList<>();
     chain.add(request.principal());
     if (request.backups() != null) {
@@ -74,7 +74,7 @@ public class CourseModelAssignmentController {
    * @return la función como queda */
   @DeleteMapping("${app.api.private-path}/courses/{courseId}/model-assignments/{function}")
   public AssignmentView reset(@PathVariable UUID courseId, @PathVariable String function) {
-    courses.requireCourseManager(courseId, authorization::require);
+    courses.requireCourseEditor(courseId, authorization::require);
     return view(service.reset(courseId, parse(function)));
   }
 
