@@ -172,6 +172,26 @@ class RagMaterialIndexerTest {
   }
 
   @Test
+  void theIndexerDelegatesImageClassificationForImageMaterials() {
+    RagIngestionJob job = imageJob();
+    byte[] bytes = {(byte) 0x89, 'P', 'N', 'G'};
+    stubFullIngestion(job, false);
+
+    indexer.ingestText(job, List.of(new ExtractedPage(1, "texto reconocido de la imagen")), bytes);
+
+    verify(visualIndexer).classifyImageChunks(any(), eq("image/png"), eq(bytes), anyList());
+  }
+
+  private RagIngestionJob imageJob() {
+    return new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
+        new RagIngestionJob.Source(
+            "cnt-img", SourceType.FILE, "http://example.com/f.png", null, 1, null,
+            null, null, "image/png", "f.png", 4L, null, null, null),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
+  }
+
+  @Test
   void newVersionOfAnExistingMaterialEntersInactiveWithoutAutoReplacing() {
     RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 2);
     List<ExtractedPage> pages =

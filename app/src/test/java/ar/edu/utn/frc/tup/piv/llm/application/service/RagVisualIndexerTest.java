@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractionRoute;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectStoragePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.PageType;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
@@ -38,6 +39,59 @@ class RagVisualIndexerTest {
         new TextChunker(chunkSize, chunkSize / 5, 20),
         new RagVisualIndexer.Timeouts(Duration.ofMillis(100), maxOcrDuration),
         new RagMetrics());
+  }
+
+  private RagVisualIndexer indexerWith(ObjectStoragePort storage) {
+    return new RagVisualIndexer(
+        new RagVisualIndexer.Ports(
+            mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort.class),
+            mock(EmbeddingInvocationService.class),
+            mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.TableExtractionPort.class),
+            mock(OcrPort.class),
+            storage),
+        new TextChunker(200, 40, 20),
+        new RagVisualIndexer.Timeouts(Duration.ofMillis(100), Duration.ZERO),
+        new RagMetrics());
+  }
+
+  @Test
+  void classifiesImageChunksAsFiguresWithTheStoredReference() {
+    ObjectStoragePort storage = mock(ObjectStoragePort.class);
+    when(storage.put(any(), any())).thenReturn(Optional.of("figure/doc/image.png"));
+    RagVisualIndexer indexer = indexerWith(storage);
+    List<DocumentChunk> chunks = new ArrayList<>();
+    chunks.add(DocumentChunk.nuevo(courseCohortId, documentId, "foto.png", 1, 0, "texto"));
+
+    indexer.classifyImageChunks(
+        new RagVisualIndexer.Source(courseCohortId, documentId, "foto.png"),
+        "image/png",
+        new byte[] {1, 2, 3},
+        chunks);
+
+    assertThat(chunks)
+        .allSatisfy(
+            chunk -> {
+              assertThat(chunk.pageType()).isEqualTo("FIGURE");
+              assertThat(chunk.imageRef()).isEqualTo("figure/doc/image.png");
+            });
+    verify(storage).put(any(), eq("figure/" + documentId + "/image.png"));
+  }
+
+  @Test
+  void aNonImageMaterialKeepsItsChunksUnclassified() {
+    ObjectStoragePort storage = mock(ObjectStoragePort.class);
+    RagVisualIndexer indexer = indexerWith(storage);
+    List<DocumentChunk> chunks = new ArrayList<>();
+    chunks.add(DocumentChunk.nuevo(courseCohortId, documentId, "apunte.pdf", 1, 0, "texto"));
+
+    indexer.classifyImageChunks(
+        new RagVisualIndexer.Source(courseCohortId, documentId, "apunte.pdf"),
+        "application/pdf",
+        new byte[] {1},
+        chunks);
+
+    assertThat(chunks).allSatisfy(chunk -> assertThat(chunk.pageType()).isNull());
+    verify(storage, never()).put(any(), any());
   }
 
   @Test

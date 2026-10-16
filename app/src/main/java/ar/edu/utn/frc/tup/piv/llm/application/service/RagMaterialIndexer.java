@@ -205,6 +205,13 @@ public class RagMaterialIndexer {
     UUID documentId = UUID.randomUUID();
     List<DocumentChunk> chunks =
         new ArrayList<>(chunker.createChunks(courseCohortId, documentId, fileName, pages));
+    // Un material de imagen se cita como figura (contrato v1.3.0): el indexador
+    // visual guarda la imagen y marca sus chunks como FIGURE.
+    visualIndexer.classifyImageChunks(
+        new RagVisualIndexer.Source(courseCohortId, documentId, fileName),
+        job.source().mediaType(),
+        bytes,
+        chunks);
     // Diagramas, tablas y OCR de páginas leen un PDF con PDFBox (contrato v1.3.0).
     byte[] pdf = SupportedMediaTypes.pdfOnly(job.source().mediaType(), bytes);
     List<ExtractedPage> classifiedPages =
