@@ -38,20 +38,27 @@ Sin migraciones, sin DDL, sin dependencias nuevas. El contrato de `ATTEMPT_CLOSE
   caso feliz no emite rechazos), `AttemptClosedRejectionNotifierTest` (cable snake_case con nulos explícitos y sin
   transcript, fallback de la key, ids que no son UUID), `AttemptClosedRejectedAsyncApiContractTest` (el YAML y el
   código coinciden) y `RequestIdAsyncApiContractTest` actualizado a 9.6.0.
+- Docs para Tema 05, con el evento marcado como propuesto: `docs/contracts/equipos/llm-service-contrato-para-desafios-practicos.md`
+  (§6 y tabla «Garantías»), `docs/contracts/equipos/tema-05-desafios-practicos.md` (tabla de rechazos y
+  pendiente de dead-letter), `docs/contracts/equipos/tema-05-skill-integrar-llm-service/SKILL.md`,
+  `docs/07-planificacion-y-trabajo-equipo/11-equipos/tema-05-desafios-practicos/pendientes.md` y
+  `docs/06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-05/estado-integracion-attempt-closed.md`.
 
 ## 4. Qué tiene que confirmar Tema 05
 
 1. Que va a consumir `ATTEMPT_CLOSED_REJECTED` de `llm.events` filtrando por `event_type`, con la key descrita.
 2. Que acepta el enum de `reason_code`; los valores nuevos se agregarían solo de forma aditiva.
 3. Que deduplica por `original_event_id`, porque la entrega es *at-least-once*.
-4. Qué hace con el intento: reenviar un `ATTEMPT_CLOSED` corregido con un `event_id` nuevo, o marcarlo con error.
-5. Hasta que confirme, la operación queda marcada en el AsyncAPI como propuesta a Tema 05.
+4. Qué hace con el intento. Puede reenviarlo corregido: con el mismo `event_id` si el rechazo fue del envelope
+   o de los headers (todavía no se reservó), o con uno nuevo si fue `INVALID_PAYLOAD` o
+   `CALIBRATION_NOT_ASSIGNED`. Si no, lo marca con error.
+5. Hasta que confirme, la operación queda marcada en el AsyncAPI y en los docs como propuesta a Tema 05.
 
 ## 5. Abierto
 
-- `docs/contracts/equipos/tema-05-desafios-practicos.md` (filas de la tabla de rechazos y el punto 🟡
-  «Reintentos / dead-letter») sigue diciendo que el rechazo queda solo en `event_dead_letter`. Se actualiza
-  cuando Tema 05 dé su conformidad.
+- El Anexo B de `llm-service-contrato-para-desafios-practicos.md` es un extracto viejo del AsyncAPI (v5.0.1):
+  no trae ni `SCORE_NOT_EVALUATED` ni `ATTEMPT_CLOSED_REJECTED`. No se tocó porque regenerarlo excede este
+  cambio; mientras tanto, la guía remite al schema completo.
 
 ## 6. Evidencia de prueba (2026-10-16)
 

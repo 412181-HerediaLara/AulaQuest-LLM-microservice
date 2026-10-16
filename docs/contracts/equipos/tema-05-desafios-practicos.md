@@ -341,8 +341,8 @@ Comportamiento a tener en cuenta:
 |---|---|
 | `event_id` repetido | Se ignora (idempotencia por `event_id`), no se vuelve a publicar el score |
 | `event_type` distinto de `ATTEMPT_CLOSED` en `llm.events` (incluidos nuestros `SCORE_*`) | Se ignora sin registrarlo |
-| `event_version` ausente o distinto de `1` | Queda en la tabla `event_dead_letter`, no se evalúa |
-| Falta `attempt_id`, `course_cohort_id` o `learner_id`, no son UUID, o `transcript` no es un array | Queda en la tabla `event_dead_letter` (no publicamos en `llm.events.DLT`), no se evalúa |
+| `event_version` ausente o distinto de `1` | Queda en la tabla `event_dead_letter`, no se evalúa; se publica `ATTEMPT_CLOSED_REJECTED` con `INVALID_EVENT_VERSION` (propuesto) |
+| Falta `attempt_id`, `course_cohort_id` o `learner_id`, no son UUID, o `transcript` no es un array | Queda en la tabla `event_dead_letter` (no publicamos en `llm.events.DLT`), no se evalúa; se publica `ATTEMPT_CLOSED_REJECTED` con `INVALID_PAYLOAD` (propuesto) |
 | El evaluador no responde o responde algo inválido | Se publica `SCORE_DEFERRED` con `reason` (`MODEL_UNAVAILABLE`, `INVALID_MODEL_RESPONSE` o `RUBRIC_UNAVAILABLE`) y `retry_from` |
 
 ### Cómo probar la conexión
@@ -383,7 +383,7 @@ Registro vivo de lo que hay que acordar con Tema 05 sobre eventos. Detalle y che
 | Campos de `AttemptClosed` (incl. forma del `transcript`); envelope de seis campos con `event_version: 1` | 🟡 schema publicado, falta que lo validen |
 | Tópico `llm.events` para entrada y salida, y `event_type` de `SCORE_CALCULATED` / `SCORE_DEFERRED` | 🔴 `llm.events` asignado en `contratos-kafka` pero no creado en el broker; hay que confirmar con Notificaciones que el `ATTEMPT_CLOSED` va por ahí; 🟡 `event_type` a confirmar como consumidores |
 | Fuente del evento de ediciones/tests del IDE (Tema 05 vs Tema 06) | 🔴 sin decidir |
-| Reintentos / dead-letter ante `AttemptClosed` inválido o duplicado (tabla `event_dead_letter`; no publicamos en `llm.events.DLT`) | 🟡 a acordar |
+| Reintentos / dead-letter ante `AttemptClosed` inválido o duplicado (tabla `event_dead_letter` más el aviso `ATTEMPT_CLOSED_REJECTED` en `llm.events`, AsyncAPI 9.6.0; no publicamos en `llm.events.DLT`) | 🟡 propuesto, falta su conformidad |
 | Payload de `SCORE_CALCULATED` / `SCORE_DEFERRED` | 🟡 implementado y publicado en el AsyncAPI como provisorio, falta que lo validen |
 | Cohorte → curso → rúbrica activa | 🔴 hoy se usa siempre la plantilla institucional; hace falta un mapa de cohorte a curso |
 | _(nuevos temas)_ | agregar acá |

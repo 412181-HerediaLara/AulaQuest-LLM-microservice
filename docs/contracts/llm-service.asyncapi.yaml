@@ -584,7 +584,8 @@ components:
         original_event_id. INVALID_PAYLOAD y CALIBRATION_NOT_ASSIGNED se anuncian una sola vez por event_id. La
         correlación (traceparent, X-Request-Id) es la del mensaje rechazado; si el rechazo es INVALID_TRACEPARENT
         o INVALID_REQUEST_ID, el evento sale con un traceparent raíz o un X-Request-Id nuevo. Para reintentar,
-        Tema 05 reenvía un ATTEMPT_CLOSED corregido con un event_id nuevo.
+        Tema 05 reenvía el ATTEMPT_CLOSED corregido: con el mismo event_id si el rechazo fue del envelope o de
+        los headers (no se reservó), y con un event_id nuevo si fue INVALID_PAYLOAD o CALIBRATION_NOT_ASSIGNED.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
