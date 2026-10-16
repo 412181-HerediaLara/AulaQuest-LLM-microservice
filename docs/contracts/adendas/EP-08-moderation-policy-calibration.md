@@ -132,7 +132,7 @@ las que deciden bloquean la activación**, las demás son informativas.
               calls_per_minute: {type: number, description: 'Ritmo con el que se estima el tiempo; sale de la configuración'}
               estimated_minutes: {type: number, description: 'Ausente si no falta nada'}
               running: {type: boolean}
-              stopped_reason: {type: string, enum: [RATE_LIMITED, PROVIDER_DOWN], description: 'Por qué se detuvo la última corrida de esta instancia'}
+              stopped_reason: {type: string, enum: [RATE_LIMITED, PROVIDER_DOWN, BUDGET_EXHAUSTED, BREAKER_OPEN], description: 'Por qué se detuvo la última corrida de esta instancia. BUDGET_EXHAUSTED y BREAKER_OPEN solo aparecen con llm.moderation.via-gateway=true'}
     ModerationPolicyCalibration:
       type: object
       required: [providers]
@@ -211,7 +211,9 @@ Componentes de respuesta (mismo estilo que los de la 3.8.0): `ModerationPolicyRe
   da 409). Solo las respuestas que faltan a un proveedor que decide dan 409 `responses_missing`.
 - **Sin proveedores que decidan** (ninguno habilitado, o el primero del ruteo no se puede examinar, por ejemplo uno falso)
   no se puede previsualizar (422 `provider_not_enabled`) ni activar (422 `exam_missing`).
-- **Un 429** se reconoce porque el mensaje de la excepción del cliente HTTP empieza con `429`; cualquier otra falla se informa
-  como `PROVIDER_DOWN`. El mensaje nunca se registra: puede traer texto del proveedor.
+- **Un 429** se reconoce porque el mensaje de la excepción del cliente HTTP empieza con `429`. Con
+  `llm.moderation.via-gateway=true`, el presupuesto diario del lote agotado se informa `BUDGET_EXHAUSTED` y el breaker abierto
+  del gateway `BREAKER_OPEN`; cualquier otra falla se informa como `PROVIDER_DOWN`. El mensaje nunca se registra: puede traer
+  texto del proveedor.
 - **Sobre `omni-moderation-latest`:** el proveedor puede cambiar lo que hay detrás de ese nombre sin avisar y el caché seguiría
   devolviendo respuestas viejas; `oldest_response_at` muestra su antigüedad. Un "volver a pedir" manual queda para más adelante.

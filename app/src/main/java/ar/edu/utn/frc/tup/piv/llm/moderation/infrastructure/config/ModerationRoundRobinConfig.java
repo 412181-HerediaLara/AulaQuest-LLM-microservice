@@ -145,7 +145,7 @@ public class ModerationRoundRobinConfig {
     return gatewayRouter(
         classifiersOf(classifiers, replay),
         replay.getIfAvailable() == null,
-        gateway.availability(),
+        gateway.queueAvailability(),
         routing,
         c -> gateway.queue(c, workerTimeoutMs));
   }

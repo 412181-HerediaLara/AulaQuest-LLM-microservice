@@ -24,7 +24,9 @@ class ModerationGatewayProvidersTest {
     assertThat(ModerationGatewayProviders.keyOf("llama-guard", ModelFunction.SOCIAL_MODERATION))
         .isEqualTo("groq-moderation");
     assertThat(ModerationGatewayProviders.keyOf("llama-guard", ModelFunction.SOCIAL_MODERATION_QUEUE))
-        .isEqualTo("groq-moderation");
+        .isEqualTo("groq-moderation-queue");
+    assertThat(ModerationGatewayProviders.keyOf("omni-moderation", ModelFunction.SOCIAL_MODERATION_QUEUE))
+        .isEqualTo("openai-moderation-queue");
     assertThat(ModerationGatewayProviders.keyOf("custom", ModelFunction.SOCIAL_MODERATION_BATCH))
         .isEqualTo("custom-moderation-batch");
   }

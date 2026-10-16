@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.application;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.CompletionScope;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ResponsesStatus;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
@@ -48,6 +50,10 @@ public class ModerationResponseCompletionService {
   static final String RATE_LIMITED = "RATE_LIMITED";
   /** Una corrida se detuvo porque el proveedor falló. */
   static final String PROVIDER_DOWN = "PROVIDER_DOWN";
+  /** Una corrida se detuvo porque se agotó el presupuesto diario del lote. */
+  static final String BUDGET_EXHAUSTED = "BUDGET_EXHAUSTED";
+  /** Una corrida se detuvo porque el breaker del proveedor está abierto. */
+  static final String BREAKER_OPEN = "BREAKER_OPEN";
 
   /** Proveedores habilitados. */
   private final ModerationProvidersPort providers;
@@ -208,15 +214,19 @@ public class ModerationResponseCompletionService {
     }
   }
 
-  /** El mensaje de un HTTP 429 empieza con el código; no se importa el cliente
-   * HTTP a esta capa. Con el AI Gateway el 429 llega envuelto, así que se mira
-   * la cadena de causas. El mensaje puede traer texto del proveedor: solo se
-   * mira el prefijo y nunca se registra.
+  /** Recorre la cadena de causas (el gateway envuelve): presupuesto, breaker y
+   * 429 por prefijo del mensaje, que nunca se registra.
    * @param failure por qué falló la llamada
-   * @return RATE_LIMITED si fue un 429, si no PROVIDER_DOWN */
+   * @return BUDGET_EXHAUSTED, BREAKER_OPEN, RATE_LIMITED o PROVIDER_DOWN */
   static String reasonOf(RuntimeException failure) {
     Throwable current = failure;
     for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++) {
+      if (current instanceof BudgetExceededException) {
+        return BUDGET_EXHAUSTED;
+      }
+      if (current instanceof ProviderUnavailableException) {
+        return BREAKER_OPEN;
+      }
       String message = current.getMessage();
       if (message != null && message.startsWith("429")) {
         return RATE_LIMITED;

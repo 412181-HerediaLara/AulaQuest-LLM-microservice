@@ -43,6 +43,24 @@ class ModerationStoppedReasonTest {
   }
 
   @Test
+  void anExhaustedGatewayBudgetIsReportedAsSuch() {
+    RuntimeException budget = new ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException(
+        ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.SOCIAL_MODERATION_BATCH, "agotado");
+
+    assertThat(ModerationResponseCompletionService.reasonOf(budget))
+        .isEqualTo(ModerationResponseCompletionService.BUDGET_EXHAUSTED);
+  }
+
+  @Test
+  void anOpenGatewayBreakerIsReportedAsSuchEvenWhenWrapped() {
+    RuntimeException wrapped = new IllegalStateException("x",
+        new ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException("circuit breaker abierto"));
+
+    assertThat(ModerationResponseCompletionService.reasonOf(wrapped))
+        .isEqualTo(ModerationResponseCompletionService.BREAKER_OPEN);
+  }
+
+  @Test
   void aCauseCycleDoesNotLoopForever() {
     RuntimeException first = new RuntimeException("a");
     RuntimeException second = new RuntimeException("b", first);

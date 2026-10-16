@@ -188,6 +188,8 @@ llm:
         openai-moderation: 0.0
         groq-moderation-batch: 0.0006
         openai-moderation-batch: 0.0
+        groq-moderation-queue: 0.0006
+        openai-moderation-queue: 0.0
         fake: 0.0
         onnx-local: 0.0
   provider:
@@ -411,8 +413,8 @@ llm:
     # prendido, corren dentro del AI Gateway (funciones SOCIAL_MODERATION y SOCIAL_MODERATION_BATCH)
     # y su breaker, presupuesto y registro de uso son los del gateway. Apagarlo para revertir.
     # Con el flag prendido el breaker es el de llm.gateway.resilience.* (compartido con el tutor, mismos
-    # defaults): llm.moderation.resilience.* deja de aplicar, salvo call-timeout-ms. Los lotes tienen
-    # su propio breaker (clave *-batch) para que un corte del chat no frene la calibración.
+    # defaults): llm.moderation.resilience.* deja de aplicar, salvo call-timeout-ms. La cola (*-queue) y
+    # los lotes (*-batch) tienen su propio breaker para que un proveedor lento ahí no corte el chat.
     via-gateway: ${LLM_MODERATION_VIA_GATEWAY:false}
     gateway:
       batch-timeout-ms: ${LLM_MODERATION_GATEWAY_BATCH_TIMEOUT_MS:10000}  # calibración, vista previa y corpus

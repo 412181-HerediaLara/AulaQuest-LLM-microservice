@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.gateway;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationAvailabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
@@ -44,6 +45,11 @@ public class ModerationGatewayFactory {
     return gatewayAvailability;
   }
 
+  /** @return disponibilidad según el breaker propio de la cola */
+  public ModerationAvailabilityPort queueAvailability() {
+    return gatewayAvailability.queue();
+  }
+
   /** Para el router en vivo y el de la cola.
    * @param classifier clasificador real
    * @param timeoutMs timeout propio en ms, o null para el general
@@ -54,7 +60,7 @@ public class ModerationGatewayFactory {
         classifier, executor, ModelFunction.SOCIAL_MODERATION, timeout);
   }
 
-  /** Para la cola de re-moderación (presupuesto propio, mismo breaker que el chat).
+  /** Para la cola de re-moderación (presupuesto y breaker propios).
    * @param classifier clasificador real
    * @param timeoutMs timeout de cada proveedor en la cola, en ms
    * @return el clasificador dentro del gateway, como SOCIAL_MODERATION_QUEUE */

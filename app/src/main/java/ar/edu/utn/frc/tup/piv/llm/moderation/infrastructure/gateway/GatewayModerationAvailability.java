@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.gateway;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationAvailabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationBreakerStatePort;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
@@ -47,7 +48,17 @@ public class GatewayModerationAvailability
    * @return false solo si su breaker está abierto y sin espera vencida */
   @Override
   public boolean isAvailable(String provider) {
-    CircuitBreaker.State state = state(provider);
+    return available(state(provider));
+  }
+
+  /** Disponibilidad para la cola de re-moderación, que tiene su propio breaker.
+   * @return disponibilidad según el breaker de la cola de cada proveedor */
+  public ModerationAvailabilityPort queue() {
+    return provider -> available(stateOfKey(
+        ModerationGatewayProviders.keyOf(provider, ModelFunction.SOCIAL_MODERATION_QUEUE)));
+  }
+
+  private static boolean available(CircuitBreaker.State state) {
     return state == CircuitBreaker.State.CLOSED || state == CircuitBreaker.State.HALF_OPEN;
   }
 
@@ -61,9 +72,11 @@ public class GatewayModerationAvailability
   }
 
   private CircuitBreaker.State state(String provider) {
-    return executor
-        .breakerState(ModerationGatewayProviders.keyOf(provider))
-        .orElse(CircuitBreaker.State.CLOSED);
+    return stateOfKey(ModerationGatewayProviders.keyOf(provider));
+  }
+
+  private CircuitBreaker.State stateOfKey(String key) {
+    return executor.breakerState(key).orElse(CircuitBreaker.State.CLOSED);
   }
 
   /** @param state estado del breaker

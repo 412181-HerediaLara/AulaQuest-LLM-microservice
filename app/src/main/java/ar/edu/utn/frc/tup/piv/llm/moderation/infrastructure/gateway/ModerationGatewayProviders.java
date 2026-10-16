@@ -19,6 +19,8 @@ public final class ModerationGatewayProviders {
   public static final String OPENAI_KEY = "openai-moderation";
   /** Sufijo de la clave de los lotes. */
   private static final String BATCH_SUFFIX = "-batch";
+  /** Sufijo de la clave de la cola de re-moderación. */
+  private static final String QUEUE_SUFFIX = "-queue";
   /** Sufijo de la clave de un proveedor de moderación sin mapeo. */
   private static final String FALLBACK_SUFFIX = "-moderation";
   /** Id de proveedor de moderación → clave del gateway. */
@@ -34,11 +36,16 @@ public final class ModerationGatewayProviders {
 
   /** @param providerId id del proveedor de moderación
    * @param function función del gateway con la que se lo llama
-   * @return la clave de breaker y de costo; los lotes usan una propia, así que
-   *     un corte en el chat no frena la calibración ni al revés */
+   * @return la clave de breaker y de costo; la cola y los lotes usan una propia,
+   *     así que un proveedor lento en la cola o en la calibración no abre el
+   *     breaker del chat, ni al revés */
   public static String keyOf(String providerId, ModelFunction function) {
     String key = keyOf(providerId);
-    return function == ModelFunction.SOCIAL_MODERATION_BATCH ? key + BATCH_SUFFIX : key;
+    return switch (function) {
+      case SOCIAL_MODERATION_BATCH -> key + BATCH_SUFFIX;
+      case SOCIAL_MODERATION_QUEUE -> key + QUEUE_SUFFIX;
+      default -> key;
+    };
   }
 
   /** @param providerId id del proveedor de moderación

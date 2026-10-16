@@ -183,7 +183,7 @@ class ModerationGatewayWiringTest {
   }
 
   @Test
-  void theQueueRouterUsesItsOwnBudgetAndTheSameBreakerAsTheChat() {
+  void theQueueRouterUsesItsOwnBudget() {
     GatewayBudget budget = new GatewayBudget();
     budget.setLimit(ModelFunction.SOCIAL_MODERATION, new GatewayBudget.Limit(1, java.math.BigDecimal.TEN));
     GatewayExecutor limited = new GatewayExecutor(
@@ -199,6 +199,27 @@ class ModerationGatewayWiringTest {
     assertThat(queue.classify(REQUEST).flagged()).isFalse();
     assertThat(budget.snapshot(ModelFunction.SOCIAL_MODERATION_QUEUE).calls()).isEqualTo(1);
     assertThat(budget.snapshot(ModelFunction.SOCIAL_MODERATION).calls()).isEqualTo(1);
+  }
+
+  @Test
+  void aFailingQueueProviderOpensOnlyTheQueueBreaker() {
+    GatewayExecutor strict = new GatewayExecutor(
+        new GatewayPolicy(1, Duration.ZERO, 2, 50f, Duration.ofSeconds(30)), new GatewayBudget(),
+        new GatewayUsageLog());
+    var availability = new GatewayModerationAvailability(strict, null);
+    var factory = new ModerationGatewayFactory(strict, availability, 300, 10_000);
+    var failing = new Fake("llama-guard", () -> {
+      throw new IllegalStateException("503");
+    });
+    var queue = factory.queue(failing, 3000);
+
+    for (int i = 0; i < 2; i++) {
+      assertThatThrownBy(() -> queue.classify(REQUEST)).isInstanceOf(RuntimeException.class);
+    }
+
+    assertThat(factory.queueAvailability().isAvailable("llama-guard")).isFalse();
+    assertThat(availability.isAvailable("llama-guard")).isTrue();
+    assertThat(strict.breakerState("groq-moderation")).isEmpty();
   }
 
   @Test

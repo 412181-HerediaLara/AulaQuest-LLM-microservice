@@ -287,7 +287,7 @@ anterior, con su propio breaker (`llm.moderation.resilience.*`); apagarlo es el 
 | Uso | Función | Clave de breaker y de costo (Groq / OpenAI) |
 |---|---|---|
 | Chat en vivo | `SOCIAL_MODERATION` | `groq-moderation` / `openai-moderation` |
-| Cola de re-moderación | `SOCIAL_MODERATION_QUEUE` | la misma del chat: un proveedor caído lo está para los dos |
+| Cola de re-moderación | `SOCIAL_MODERATION_QUEUE` | `groq-moderation-queue` / `openai-moderation-queue`: un proveedor lento en la cola (timeout 5 s) no abre el breaker del chat |
 | Calibración, completado de respuestas y corpus | `SOCIAL_MODERATION_BATCH` | `groq-moderation-batch` / `openai-moderation-batch` |
 
 - **Presupuesto diario** por función, en `llm.gateway.budget.limits.<función>` (`max-calls`, `max-cost-usd`).
@@ -295,10 +295,24 @@ anterior, con su propio breaker (`llm.moderation.resilience.*`); apagarlo es el 
   siguiente (queda PENDING, nunca ALLOW). Fijarlos con el volumen real antes de prender el flag. La cola tiene el suyo
   para poder rescatar los PENDING aunque el del chat se agote.
 - **Breaker**: el del gateway (`llm.gateway.resilience.*`, compartido con el tutor). `llm.moderation.resilience.*` deja
-  de aplicar, salvo `call-timeout-ms`. En HALF_OPEN el gateway permite 1 llamada de prueba (el breaker anterior, 3).
+  de aplicar, salvo `call-timeout-ms`. En HALF_OPEN el gateway permite 1 llamada de prueba (el breaker anterior, 3):
+  con varios mensajes a la vez, los que no obtienen el permiso pasan al siguiente proveedor del Round Robin. Antes de
+  prender el flag hay que medir latencia y aperturas del breaker en staging. El breaker siempre está activo con la
+  configuración del servicio; solo queda deshabilitado con `GatewayExecutor.disabled()` (pruebas), y ahí ningún
+  proveedor figura caído.
 - **Precios**: `llm.gateway.pricing.usd-per-1k-tokens` necesita una entrada por cada clave de la tabla; sin precio el
-  costo se registra en 0. `openai-moderation*` es `0.0` a propósito (se asume gratuita).
-- **Panel y métrica**: `llm.moderation.breaker.state` y el panel del Round Robin leen el breaker del gateway sin
-  consumir permisos; un breaker abierto cuya espera venció figura `HALF_OPEN`.
-- **Reversión**: apagar el flag evita filas nuevas, pero las `SOCIAL_MODERATION*` ya escritas en `ai_call_log` hacen
-  fallar `AiCallLogRepository` en una versión anterior (`ModelFunction.valueOf`). Tenerlo en cuenta antes de volver atrás.
+  costo se registra en 0. `openai-moderation*` es `0.0` a propósito: se asume gratuita la API de moderaciones de
+  OpenAI. **Pendiente:** confirmarlo contra la facturación de la cuenta antes de prender el flag.
+- **Panel y métrica**: `llm.moderation.breaker.state` y el panel del Round Robin leen el breaker del chat del gateway
+  sin consumir permisos; un breaker abierto cuya espera venció figura `HALF_OPEN`. Los breakers de la cola y del lote
+  no aparecen en el panel.
+- **Corridas en lote detenidas** (`stopped_reason`): `RATE_LIMITED` (429), `BUDGET_EXHAUSTED` (presupuesto del lote
+  agotado), `BREAKER_OPEN` (breaker del lote abierto) o `PROVIDER_DOWN` (cualquier otra falla).
+- **Reversión**: hay dos niveles.
+  1. **Apagar el flag** (`LLM_MODERATION_VIA_GATEWAY=false`) es el rollback normal: no cambia código y deja de escribir
+     filas nuevas. Las filas `SOCIAL_MODERATION*` ya escritas se siguen leyendo bien, porque el código las conoce.
+  2. **Volver a una versión del servicio anterior a este cambio** rompe la lectura de `ai_call_log`: el código viejo no
+     conoce esas funciones y `ModelFunction.valueOf` falla en `/usage/calls` y en las consultas de consumo. Antes de
+     desplegar una versión anterior hay que decidir con el dueño de los datos qué hacer con esas filas (exportarlas y
+     quitarlas, o desplegar primero una versión que las tolere). Esto no se puede resolver desde este cambio, porque el
+     código que falla es el viejo.

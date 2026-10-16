@@ -30,6 +30,10 @@ class ModerationGatewayPricingTest {
           assertThat(groq).isEqualByComparingTo(new BigDecimal("0.00054480"));
           assertThat(calculator.cost("groq-moderation-batch", "openai/gpt-oss-safeguard-20b", 812, 96))
               .isEqualByComparingTo(new BigDecimal("0.00054480"));
+          assertThat(calculator.cost("groq-moderation-queue", "openai/gpt-oss-safeguard-20b", 812, 96))
+              .isEqualByComparingTo(new BigDecimal("0.00054480"));
+          assertThat(context.getBean(GatewayProperties.class).getPricing().getUsdPer1kTokens())
+              .containsKeys("groq-moderation-queue", "openai-moderation-queue");
           assertThat(context.getBean(GatewayProperties.class).getPricing().getUsdPer1kTokens())
               .containsKeys(ModerationGatewayProviders.GROQ_KEY, ModerationGatewayProviders.OPENAI_KEY,
                   "openai-compatible");

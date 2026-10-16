@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.13.0
+  version: 3.14.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA; no expone corrección académica ni soluciones esperadas.
@@ -4047,7 +4047,7 @@ components:
               calls_per_minute: {type: number, description: 'Ritmo con el que se estima el tiempo; ausente si no está configurado'}
               estimated_minutes: {type: number, description: 'Ausente si no hay ritmo o no falta nada'}
               running: {type: boolean}
-              stopped_reason: {type: string, enum: [RATE_LIMITED, PROVIDER_DOWN], description: 'Por qué se detuvo la última corrida de esta instancia'}
+              stopped_reason: {type: string, enum: [RATE_LIMITED, PROVIDER_DOWN, BUDGET_EXHAUSTED, BREAKER_OPEN], description: 'Por qué se detuvo la última corrida de esta instancia. BUDGET_EXHAUSTED y BREAKER_OPEN solo aparecen con llm.moderation.via-gateway=true'}
     ModerationPolicyCalibration:
       type: object
       required: [providers]
