@@ -180,6 +180,25 @@ class MyKeysAndCourseSetupIT extends AbstractIntegrationIT {
         + "\",\"model_id\":\"fake-tutor-valid\",\"functions\":[\"tutor\"]}"), 403);
   }
 
+  @Test
+  void retryingUsarEnEsteCursoWithTheSameIdempotencyKeyDoesNotLoadTheKeyTwice() throws Exception {
+    UUID ana = UUID.randomUUID();
+    String base = "/api/llm/courses/" + teachingCourse();
+    String name = "Reintento " + UUID.randomUUID();
+    String body = "{\"new_credential\":" + fakeKey(name) + ",\"model_id\":\"fake-tutor-valid\",\"functions\":[\"tutor\"]}";
+    String key = UUID.randomUUID().toString();
+
+    var first = teacher(ana, post(base + "/ai-setup").header("Idempotency-Key", key).content(body), 200);
+    var again = teacher(ana, post(base + "/ai-setup").header("Idempotency-Key", key).content(body), 200);
+
+    assertThat(again.get("credential_id")).isEqualTo(first.get("credential_id"));
+    assertThat(values(teacher(ana, get(ME + "/provider-credentials"), 200).get("items"), "display_name"))
+        .containsOnlyOnce(name);
+    // La misma clave con otro pedido no se reutiliza.
+    teacher(ana, post(base + "/ai-setup").header("Idempotency-Key", key).content(body.replace("tutor\"]",
+        "moderator\"]")), 422);
+  }
+
   /** Sin la transacción del test: el pedido abre y deshace la suya, como en producción. */
   @Test
   @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)

@@ -73,6 +73,9 @@ llm:
   # se prende para desarrollo con un servidor de modelos local (Ollama, LM Studio); nunca en el server.
   providers:
     allow-private-endpoints: ${LLM_PROVIDERS_ALLOW_PRIVATE_ENDPOINTS:false}
+    # "Probar conexión" por usuario y por minuto (HU 10087); 0 lo apaga.
+    connection-test:
+      max-per-minute: ${LLM_PROVIDERS_CONNECTION_TEST_MAX_PER_MINUTE:10}
   # Consumo y costo de IA: cada llamada del Gateway queda en llm.ai_call_log.
   consumption:
     # Techo mensual global en USD, contra el que el resumen del administrador mide el gasto.

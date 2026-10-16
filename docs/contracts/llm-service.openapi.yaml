@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.15.0
+  version: 3.16.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 3.16.0 (aditivo)
+
+    `POST /courses/{courseId}/ai-setup` acepta `Idempotency-Key` opcional: repetir el pedido con la misma clave devuelve la primera respuesta en lugar de cargar otra key (la misma clave con otro cuerpo responde 422). "Probar conexión" (las seis rutas `.../connection-test`) tiene un tope por usuario y por minuto (`llm.providers.connection-test.max-per-minute`, 10 por defecto): al pasarlo responde 429 `rate_limited` con `Retry-After`.
 
     ## Cambios de la 3.15.0 (aditivo)
 
@@ -628,7 +632,7 @@ paths:
       operationId: testNewMyProviderConnection
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTestInput'}}}}
-      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RateLimited'}}
   /me/provider-credentials/{credentialId}:
     patch:
       summary: Edit the name or configuration of one of my keys without touching the key
@@ -657,7 +661,7 @@ paths:
       operationId: testMyProviderConnection
       security: [{gatewayUser: []}]
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RateLimited'}}
   /me/provider-credentials/{credentialId}/models:
     post:
       summary: Register a model of one of my keys (up to 3 per key); the teacher or the admin is who enables models (decision of 16/10)
@@ -679,7 +683,7 @@ paths:
       description: 'Only an active teacher of the course with write permission, and only with their own keys. With new_credential the key is tried and saved as one of my keys; if anything fails afterwards nothing stays (the Vault key is deleted). The evaluator stays PENDING_CALIBRATION. The last assignment wins and records who made it and when.'
       operationId: applyCourseAiSetup
       security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseAiSetupInput'}}}}
       responses: {'200': {description: Key, model and how each function stays, content: {application/json: {schema: {$ref: '#/components/schemas/CourseAiSetupResult'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/consumption/credentials:
@@ -739,7 +743,7 @@ paths:
       operationId: testNewCourseProviderConnection
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTestInput'}}}}
-      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RateLimited'}}
   /courses/{courseId}/provider-credentials/{credentialId}:
     patch:
       summary: Edit the name or configuration of a course key without touching the key
@@ -764,7 +768,7 @@ paths:
       summary: Test a stored course key with its key from the Vault
       operationId: testCourseProviderConnection
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RateLimited'}}
   /courses/{courseId}/provider-credentials/{credentialId}/models:
     post:
       summary: Register a model of a course key (up to 3 per key)
@@ -1006,7 +1010,7 @@ paths:
       summary: Try a key before saving it (nothing is stored); returns latency and the models the provider offers
       operationId: testNewProviderConnection
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTestInput'}}}}
-      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '422': {description: 'The provider rejected the key or the configuration', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '422': {description: 'The provider rejected the key or the configuration', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RateLimited'}}
   /admin/provider-credentials/{credentialId}:
     patch:
       summary: Edit the name or the public configuration (e.g. base URL) without touching the key
@@ -1032,7 +1036,7 @@ paths:
       summary: Test a stored provider with its key from the Vault
       operationId: testProviderConnection
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RateLimited'}}
   /admin/provider-credentials/{credentialId}/models:
     post:
       summary: Register a model of the provider so a function can use it (up to 3 per provider); registering it again returns the same one
@@ -3640,6 +3644,12 @@ components:
     gatewayService: {type: apiKey, in: header, name: X-Service-Id, description: 'Principal M2M que el API Gateway valida e inyecta con X-Principal-Type: service y sus scopes autorizados en X-Service-Scopes. El cliente no envía estas cabeceras.'}
   parameters:
     IdempotencyKey: {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
+    OptionalIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: 'Optional. Repeating the request with the same key returns the first response instead of applying it again; the same key with another body answers 422.'
+      schema: {type: string, format: uuid}
     ModelAssignmentIdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -3680,6 +3690,10 @@ components:
     CalibrationInput: {required: true, content: {application/json: {schema: {type: object, required: [rubric_version_id, golden_set_version_id], properties: {rubric_version_id: {type: string, format: uuid}, golden_set_version_id: {type: string, format: uuid}}}}}}
     ActivationInput: {required: true, content: {application/json: {schema: {type: object, required: [preview_token, challenge_ids], properties: {preview_token: {type: string}, challenge_ids: {type: array, items: {type: string, format: uuid}}}}}}}
   responses:
+    RateLimited:
+      description: 'Too many connection tests in the last minute for this user (HU 10087). Retry-After says how many seconds to wait; the problem carries error=rate_limited and retry_after.'
+      headers: {Retry-After: {schema: {type: integer, minimum: 1}}}
+      content: {application/problem+json: {schema: {type: object}}}
     Problem: {description: RFC 7807 Problem Details}
     GenerationForbidden:
       description: El usuario no tiene el rol PROFESSOR o, con el control de membresía activo, no es docente de esa cohorte; la respuesta es la misma para un curso ajeno y para uno inexistente.

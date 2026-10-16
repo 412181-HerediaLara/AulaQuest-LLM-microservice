@@ -39,6 +39,10 @@ llm:
     # Los ITs hablan con proveedores de mentira en localhost. Producción no lo admite (HU 10087);
     # ProviderEndpointGuardIT apaga esto para probar el rechazo.
     allow-private-endpoints: true
+    # Los ITs comparten usuario y contexto: el tope por minuto los haría depender del orden.
+    # ConnectionTestRateLimitIT lo prende para probarlo.
+    connection-test:
+      max-per-minute: 0
   # El worker de reindexado (#3948) cambiaría vectores en segundo plano mientras otros ITs los leen;
   # sus tests lo invocan directo.
   rag:
