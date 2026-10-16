@@ -6,10 +6,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagSupportSettingsRepository;
+import ar.edu.utn.frc.tup.piv.llm.configuration.RagSupportLabDefaultsSeed;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
@@ -19,6 +21,10 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
   private static final String URL = "/api/llm/admin/rag/support-policy";
 
   @Autowired RagSupportSettingsRepository settings;
+
+  /** El seed real del contexto de test: si el perfil o el flag del provider fake dejaran de
+   * activarlo, la inyección falla y el test lo delata. */
+  @Autowired RagSupportLabDefaultsSeed labSeed;
 
   /** La base es compartida entre ITs: vuelve al estado que deja el seed de laboratorio. */
   @AfterEach
@@ -39,13 +45,31 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void theLabSeedLowersTheThresholdButKeepsTheOtherMigrationDefaults() throws Exception {
+  void theLabSeedMakesTheLabPermissiveWithoutOverridingTopK() throws Exception {
+    // Un estado más duro que el de laboratorio: no depende del default exacto de V145.
+    jdbc.update(
+        "update llm.rag_support_settings set min_score = 0.9, top_k = 8, min_chunks = 3,"
+            + " exclude_suspect_chunks = false, updated_by_user_id = null where id = 1");
+    labSeed.run(new DefaultApplicationArguments());
+
     var view = body(mvc.perform(asRagAdmin(get(URL))).andExpect(status().isOk()));
 
     assertThat(view.get("min_score").asDouble()).isEqualTo(-1.0);
     assertThat(view.get("top_k").asInt()).isEqualTo(8);
     assertThat(view.get("min_chunks").asInt()).isEqualTo(1);
     assertThat(view.hasNonNull("updated_by")).isFalse();
+  }
+
+  /** Cubre el borde del guard: si el umbral ya está en el piso (-1) pero min_chunks quedó
+   * arriba (p. ej. reconexión con el default de V145), el seed igual lo alinea. */
+  @Test
+  void theLabSeedRealignsMinChunksWhenTheThresholdIsAlreadyAtTheFloor() {
+    jdbc.update(
+        "update llm.rag_support_settings set min_score = -1, top_k = 8, min_chunks = 2,"
+            + " exclude_suspect_chunks = false, updated_by_user_id = null where id = 1");
+
+    assertThat(settings.lowerThresholdIfNeverEdited(-1.0, 1)).isTrue();
+    assertThat(settings.current().minChunks()).isEqualTo(1);
   }
 
   @Test
@@ -66,7 +90,7 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
     mvc.perform(asRagAdmin(put(URL)).content("{\"min_score\":0.9,\"top_k\":8,\"min_chunks\":1}"))
         .andExpect(status().isOk());
 
-    assertThat(settings.lowerThresholdIfNeverEdited(-1.0)).isFalse();
+    assertThat(settings.lowerThresholdIfNeverEdited(-1.0, 1)).isFalse();
     assertThat(settings.current().minScore()).isEqualTo(0.9);
   }
 
