@@ -35,6 +35,15 @@ servicios o dependencias.
 14. [API keys en el Vault y modelos por curso](14-api-keys-vault-y-modelos-por-curso.md): diseño de
    ADR-027. Keys de proveedor en el Vault de la plataforma, alcance global y por curso, rotación
    sin perder modelos, override de modelo por función y curso, y autorización desde el front.
+15. [Moderación: moderador configurable en el backoffice](15-moderacion-backoffice-configurable.md):
+   qué configura el ADMIN, versiones, recalibración con elección y conexiones con llm-service y chat,
+   con su [maqueta](15-moderacion-backoffice-configurable-maqueta.html). Propuesta para revisión; no hay código.
+16. [Moderación: capacidad con mucho volumen](16-moderacion-capacidad-y-volumen.md): qué pasa cuando el
+   diccionario corregido manda mucho a la IA, qué protecciones hay y qué falta (cupo por proveedor, cola,
+   Gateway, reintentos de chat, prueba de carga). Propuesta.
+17. [Moderación: orden de los proveedores](17-moderacion-orden-de-proveedores.md): orden propuesto
+   (determinístico, triage opcional con JEV, IA principal paga, respaldo gratis, cola), costos y panel de
+   proveedores. Propuesta con decisiones abiertas.
 
 ## Cómo leerla
 
