@@ -18,12 +18,19 @@ public class RagMaterialIngestionService {
   /** Métricas de observabilidad RAG (#4009). */
   private final RagMetrics metrics;
 
+  /** Descarga el material al encolarlo, mientras la URL sigue vigente. */
+  private final RagMaterialPrefetcher prefetcher;
+
   /** @param jobsParam cola interna de trabajos
-   * @param metricsParam métricas de observabilidad RAG */
+   * @param metricsParam métricas de observabilidad RAG
+   * @param prefetcherParam descarga del material al encolarlo */
   public RagMaterialIngestionService(
-      RagMaterialIngestionQueuePort jobsParam, RagMetrics metricsParam) {
+      RagMaterialIngestionQueuePort jobsParam,
+      RagMetrics metricsParam,
+      RagMaterialPrefetcher prefetcherParam) {
     this.jobs = jobsParam;
     this.metrics = metricsParam;
+    this.prefetcher = prefetcherParam;
   }
 
   /** @param courseCohortId cohorte propietaria
@@ -31,8 +38,11 @@ public class RagMaterialIngestionService {
    * @return el trabajo encolado, o vacío si ese material ya tenía uno pendiente */
   public Optional<RagIngestionJob> enqueue(UUID courseCohortId, RagIngestionJob.Source source) {
     Optional<RagIngestionJob> enqueued = jobs.enqueue(courseCohortId, source);
-    enqueued.ifPresent(job -> metrics.recordJobStateTransition(
-        RagMaterialMetricContext.from(job).orElse(null), RagJobState.QUEUED));
+    enqueued.ifPresent(job -> {
+      metrics.recordJobStateTransition(
+          RagMaterialMetricContext.from(job).orElse(null), RagJobState.QUEUED);
+      prefetcher.prefetchAfterCommit(job);
+    });
     return enqueued;
   }
 

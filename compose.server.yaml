@@ -140,6 +140,33 @@ services:
       # RAG: hosts internos admitidos como destino de las URLs prefirmadas del material (host o host:puerto,
       # separados por coma). Vacío, el Garage de plataforma (IP de tailnet) se rechaza y no se indexa nada.
       LLM_RAG_PRESIGNED_ALLOWED_HOSTS: "${LLM_RAG_PRESIGNED_ALLOWED_HOSTS:-}"
+      # RAG con embeddings locales (ADR-023). Con ONNX encendido, el modelo se monta desde
+      # LLM_ONNX_MODEL_DIR (ver .env.example) y las rutas apuntan adentro del contenedor.
+      LLM_ONNX_LOCAL_ENABLED: "${LLM_ONNX_LOCAL_ENABLED:-false}"
+      LLM_ONNX_LOCAL_MODEL_ID: "${LLM_ONNX_LOCAL_MODEL_ID:-multilingual-e5-base}"
+      LLM_ONNX_LOCAL_MODEL_PATH: "${LLM_ONNX_LOCAL_MODEL_PATH:-/models/multilingual-e5-base/model_quantized.onnx}"
+      LLM_ONNX_LOCAL_TOKENIZER_PATH: "${LLM_ONNX_LOCAL_TOKENIZER_PATH:-/models/multilingual-e5-base/tokenizer.json}"
+      # Tope de hilos de ONNX: limita solo los embeddings, no todo el servicio (el tutor, la moderación y
+      # Kafka siguen con la CPU libre). 2 hilos: ~19-30 s por lote de 16 fragmentos medidos con 1 CPU.
+      LLM_ONNX_LOCAL_THREADS: "${LLM_ONNX_LOCAL_THREADS:-2}"
+      # Timeout de cada lote de embeddings. 90 s deja margen x3 sobre lo medido con el tope de hilos;
+      # el reindexado (lotes de 32) entra justo, así que su lote se baja a 16.
+      LLM_RAG_EMBEDDINGTIMEOUTMS: "${LLM_RAG_EMBEDDINGTIMEOUTMS:-90000}"
+      LLM_RAG_REINDEX_BATCH_SIZE: "${LLM_RAG_REINDEX_BATCH_SIZE:-16}"
+      # El tutor consulta el RAG. Si la búsqueda no responde en 3 s (por ejemplo, durante una ingesta
+      # pesada) contesta sin material, igual que antes, en lugar de colgar la respuesta.
+      LLM_TUTOR_RETRIEVAL_ENABLED: "${LLM_TUTOR_RETRIEVAL_ENABLED:-true}"
+      LLM_TUTOR_RETRIEVAL_TIMEOUT_MS: "${LLM_TUTOR_RETRIEVAL_TIMEOUT_MS:-3000}"
+      # Imágenes del material (PNG, JPG, WEBP) y páginas escaneadas: OCR con el Tesseract de la imagen.
+      LLM_RAG_OCR_ENABLED: "${LLM_RAG_OCR_ENABLED:-true}"
+      # Copia del material bajada al recibir el evento, antes de que venza la URL de Cursos (30 min).
+      # Si se cambia, el volumen llm-rag-staging tiene que montarse en la misma ruta.
+      LLM_RAG_STAGING_DIR: "${LLM_RAG_STAGING_DIR:-/var/lib/llm/rag-staging}"
+      # Tope total del staging; si se llena, no se guarda la copia y el worker descarga por la URL.
+      LLM_RAG_STAGING_MAX_TOTAL_MB: "${LLM_RAG_STAGING_MAX_TOTAL_MB:-500}"
+      # Heap de Java: la mitad del mem_limit (el resto queda para ONNX y Tesseract, que usan
+      # memoria nativa). Tras 1 min sin actividad Java libera lo que no usa y se lo devuelve al sistema.
+      JAVA_TOOL_OPTIONS: "${LLM_JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=50 -XX:G1PeriodicGCInterval=60000}"
       # Moderación de chat (EP-08): claves de los clasificadores. Sin ellas ninguno se registra y toda decisión
       # sale PENDING hasta vencer. omni toma la clave contextual; el safeguard de Groq reusa GROQ_API_KEY salvo
       # que se defina una propia.
@@ -160,6 +187,15 @@ services:
       - ./.vault/ca.pem:/vault/tls/ca.pem:ro
       # Material del modo prueba del generador; por defecto /dev/null (no se usa).
       - ${LLM_GENERATOR_DEMO_MATERIAL_FILE:-/dev/null}:/etc/llm/generator-material.json:ro
+      # Modelo ONNX (no se versiona); solo lectura. Si ONNX está apagado, el directorio no se usa.
+      - ${LLM_ONNX_MODEL_DIR:-./models/multilingual-e5-base}:/models/multilingual-e5-base:ro
+      # Copias temporales del material hasta indexarlo; sobreviven a un reinicio del contenedor.
+      - llm-rag-staging:/var/lib/llm/rag-staging
+    # Techo de memoria: el servicio usa ~0,9 GiB y ONNX suma ~0,6 GiB (pico medido 1,2 GiB);
+    # 4 GiB deja margen para OCR de imágenes y Tika con Office grandes (server 2: 15 GiB).
+    # Sin tope de CPU del contenedor: lo pesado (ONNX) ya está acotado con LLM_ONNX_LOCAL_THREADS.
+    mem_limit: "${LLM_MEM_LIMIT:-4g}"
+    memswap_limit: "${LLM_MEM_LIMIT:-4g}"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:${MANAGEMENT_PORT:-8087}/actuator/health | grep -q UP"]
       interval: 10s
@@ -173,3 +209,4 @@ volumes:
   llm-postgres-data:
     name: ${LLM_PG_VOLUME:-llm-service_llm-postgres-data}
   mesh_state:
+  llm-rag-staging:
