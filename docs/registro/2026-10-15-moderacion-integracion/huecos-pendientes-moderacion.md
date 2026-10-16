@@ -19,7 +19,7 @@ Documentos de referencia:
 
 - Informe de integración y de soluciones del 2026-10-14 (D1-D5, G1-G3, C1-C16, L1-L7, F1-F3): se entregaron fuera del repo; el estado vigente de cada punto está en este archivo.
 - `.skill-hub/chat-service-moderation-contract.md`: espejo del contrato (D-8, D-9).
-- `docs/02-arquitectura-y-plataforma/15-moderacion-backoffice-configurable.md`: propuesta del moderador configurable en el backoffice, con su maqueta (PR de propuestas).
+- `docs/02-arquitectura-y-plataforma/15-moderacion-backoffice-configurable.md`: propuesta del moderador configurable en el backoffice, con su maqueta (propuesta).
 - `scripts/moderacion/prueba-cruzada-java/`: la prueba cruzada con el código real de chat (sección A).
 
 ---
@@ -231,13 +231,13 @@ El detalle de cada corrección se entregó fuera del repo, en el informe de solu
 | B6 | P2 | G02 + backoffice | Puede existir otra pantalla de diccionario: el código dice que el backoffice publica `DICTIONARY-UPDATED`. Confirmar antes de construir |
 | B7 | P2 | G03 | La validación de la cadena de tiempos entre servicios no existe (proyecciones y eventos de activación) |
 | B8 | P2 | Ambos | Las migraciones nuevas de las dos bases necesitan aprobación (`AGENTS.md` §3) |
-| B9 | P3 | G03 | La maqueta (`docs/02-arquitectura-y-plataforma/15-moderacion-backoffice-configurable-maqueta.html`, PR de propuestas) todavía no muestra la matriz de la prueba cruzada; la spec sí la incluye |
+| B9 | P3 | G03 | La maqueta (`docs/02-arquitectura-y-plataforma/15-moderacion-backoffice-configurable-maqueta.html`, propuesta) todavía no muestra la matriz de la prueba cruzada; la spec sí la incluye |
 
 ---
 
 ## D. Capacidad con mucho volumen
 
-Detalle y solución en `docs/02-arquitectura-y-plataforma/16-moderacion-capacidad-y-volumen.md` (PR de propuestas). Con la PR #176 el volumen ya es real: los
+Detalle y solución en `docs/02-arquitectura-y-plataforma/16-moderacion-capacidad-y-volumen.md` (propuesta). Con la PR #176 el volumen ya es real: los
 candidatos pasan de 3 a 80 de cada 160 casos.
 
 | Id | Prio | Dueño | Hueco |
@@ -250,7 +250,7 @@ candidatos pasan de 3 a 80 de cada 160 casos.
 | V6 | P2 | G02 + G03 | Cada consulta ocupa un hilo hasta 2,1 s; en chat, además, dentro de una transacción (C11) |
 | V7 | P1 | G03 | No hay meta de capacidad ni prueba de carga (RF-NFR-03 exige 120 sesiones) |
 | V8 | P2 | G03 | No hay alerta de saturación para el admin |
-| V9 | P1 | G03 + equipo | El proveedor principal gratuito aguanta ~2 consultas por minuto y omni gratis tiene un tope de 5.000 por día: en un pico de examen se agotan. Definir clave paga y tope de gasto (`docs/02-arquitectura-y-plataforma/17-moderacion-orden-de-proveedores.md` §9, PR de propuestas) |
+| V9 | P1 | G03 + equipo | El proveedor principal gratuito aguanta ~2 consultas por minuto y omni gratis tiene un tope de 5.000 por día: en un pico de examen se agotan. Definir clave paga y tope de gasto (`docs/02-arquitectura-y-plataforma/17-moderacion-orden-de-proveedores.md` §9, propuesta) |
 
 ---
 
@@ -265,5 +265,5 @@ candidatos pasan de 3 a 80 de cada 160 casos.
 5. **Recalibrar con lo que llega de verdad:** X6, después de las etapas 3 y 4.
 6. **Completar el contrato:** C10-C14, L1, L3, L4, F1, F2, X8, V4, V6, V8.
 7. **Backoffice:** B2-B9, en el orden de fases de la spec (§9), sumando el panel de proveedores de
-   `docs/02-arquitectura-y-plataforma/17-moderacion-orden-de-proveedores.md` (PR de propuestas).
+   `docs/02-arquitectura-y-plataforma/17-moderacion-orden-de-proveedores.md` (propuesta).
 8. **Limpieza:** C16, L5, L7, F3, G3.

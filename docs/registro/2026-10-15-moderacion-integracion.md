@@ -23,9 +23,12 @@ una respuesta con `reason_code`/`incident_id`. Esa versión ya no describía ni 
 2. **Prueba cruzada con el código real de chat**: `scripts/moderacion/prueba-cruzada-java/`. Da el mismo resultado
    que `scripts/moderacion/medir_diccionario.py`, así que confirma que la réplica en Python es fiel.
 3. **Huecos pendientes** en `2026-10-15-moderacion-integracion/huecos-pendientes-moderacion.md`.
-4. Las **propuestas** que salieron de la revisión (moderador configurable en el backoffice, capacidad con mucho
-   volumen y orden de los proveedores) van en una PR aparte, como `docs/02-arquitectura-y-plataforma/15` a `17`,
-   porque tienen decisiones abiertas y el equipo todavía no las revisó.
+4. Las **propuestas** que salieron de la revisión van en `docs/02-arquitectura-y-plataforma/`, marcadas como
+   propuesta porque tienen decisiones abiertas y el equipo todavía no las revisó:
+   [`15`](../02-arquitectura-y-plataforma/15-moderacion-backoffice-configurable.md) moderador configurable en el
+   backoffice (con maqueta), [`16`](../02-arquitectura-y-plataforma/16-moderacion-capacidad-y-volumen.md)
+   capacidad con mucho volumen y [`17`](../02-arquitectura-y-plataforma/17-moderacion-orden-de-proveedores.md)
+   orden de los proveedores.
 
 ## Hallazgos principales
 
