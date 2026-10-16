@@ -101,8 +101,10 @@ public class AiCorrectionRefiner {
     double measured = similarity.getObject()
         .similarity(question.studentAnswer(), question.references());
     return switch (bands.classify(measured)) {
-      case ACCEPT -> decided(true, false, ReviewReason.SEMANTIC_MATCH, base);
-      case REJECT -> decided(false, false, ReviewReason.SEMANTIC_MISMATCH, base);
+      // Como acordó H01, solo el juez con confianza alta saca la respuesta de la
+      // revisión: la similitud sugiere, pero el docente confirma.
+      case ACCEPT -> decided(true, true, ReviewReason.SEMANTIC_MATCH, base);
+      case REJECT -> decided(false, true, ReviewReason.SEMANTIC_MISMATCH, base);
       case GRAY -> judged(question, base);
     };
   }

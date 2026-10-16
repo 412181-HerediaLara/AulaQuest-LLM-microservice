@@ -80,7 +80,7 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
     mvc.perform(correction(body(PARAPHRASE, approvedOrigin()), UUID.randomUUID()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.correct").value(true))
-        .andExpect(jsonPath("$.needs_review").value(false))
+        .andExpect(jsonPath("$.needs_review").value(true))
         .andExpect(jsonPath("$.review_reason").value("SEMANTIC_MATCH"))
         .andExpect(jsonPath("$.correction_path").value("AI"))
         .andExpect(jsonPath("$.corrector_version").value("open-answer-ai-v1"));

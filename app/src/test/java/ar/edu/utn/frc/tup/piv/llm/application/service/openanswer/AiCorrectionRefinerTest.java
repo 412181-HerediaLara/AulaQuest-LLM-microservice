@@ -53,7 +53,7 @@ class AiCorrectionRefinerTest {
     when(modes.modeOf(COURSE)).thenReturn(CourseAiMode.AI_ENABLED);
   }
 
-  // CA1: una paráfrasis que supera el umbral se acepta sin llamar al modelo.
+  // CA1: una paráfrasis que supera el umbral se acepta sin llamar al modelo; el docente confirma.
   @Test
   void aParaphraseAboveTheAcceptThresholdIsAcceptedWithoutTheJudge() {
     when(similarity.similarity(ANSWER, List.of(FRAGMENT))).thenReturn(0.9);
@@ -61,14 +61,14 @@ class AiCorrectionRefinerTest {
     var verdict = refiner.refine(question(false), PARTIAL).orElseThrow();
 
     assertThat(verdict.correct()).isTrue();
-    assertThat(verdict.needsReview()).isFalse();
+    assertThat(verdict.needsReview()).isTrue();
     assertThat(verdict.reason()).isEqualTo(ReviewReason.SEMANTIC_MATCH);
     assertThat(verdict.coverage()).isEqualTo(PARTIAL.coverage());
     assertThat(verdict.matchedTerms()).isEqualTo(PARTIAL.matchedTerms());
     verifyNoInteractions(judge);
   }
 
-  // CA2: una respuesta claramente distinta se rechaza sin llamar al modelo.
+  // CA2: una respuesta claramente distinta se rechaza sin llamar al modelo; el docente confirma.
   @Test
   void aClearlyDifferentAnswerIsRejectedWithoutTheJudge() {
     when(similarity.similarity(ANSWER, List.of(FRAGMENT))).thenReturn(0.3);
@@ -76,7 +76,7 @@ class AiCorrectionRefinerTest {
     var verdict = refiner.refine(question(false), PARTIAL).orElseThrow();
 
     assertThat(verdict.correct()).isFalse();
-    assertThat(verdict.needsReview()).isFalse();
+    assertThat(verdict.needsReview()).isTrue();
     assertThat(verdict.reason()).isEqualTo(ReviewReason.SEMANTIC_MISMATCH);
     verifyNoInteractions(judge);
   }

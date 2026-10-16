@@ -223,7 +223,7 @@ class OpenAnswerCorrectionServiceTest {
   void aDecisionOfTheAiPathIsAnsweredStoredAndCountedAsAi() {
     var strict = new OpenAnswerCorrectionCommand.Tolerance(0.95, null, null);
     var semantic = new CorrectionVerdict(
-        true, false, ReviewReason.SEMANTIC_MATCH, 0.8, List.of("aislamiento"), List.of());
+        true, true, ReviewReason.SEMANTIC_MATCH, 0.8, List.of("aislamiento"), List.of());
     when(refiner.refine(any(), any())).thenReturn(Optional.of(semantic));
 
     var result = service.correct(command(GOOD_ANSWER, null, strict), KEY, CALLER);

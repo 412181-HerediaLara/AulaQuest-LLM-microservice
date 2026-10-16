@@ -120,7 +120,7 @@ omitidos, errores `application/problem+json` con `error` y `request_id`.
 | Campo | Qué significa |
 |---|---|
 | `correct` | Sugerencia: la respuesta parece correcta. **No es una nota** |
-| `needs_review` | Siempre `true` en el camino sin IA. En el camino con IA, solo con `JUDGED_LOW_CONFIDENCE` |
+| `needs_review` | Siempre `true`, salvo con `JUDGED_CONFIDENT` en el camino con IA. El docente tiene que confirmar |
 | `review_reason` | `FULL_COVERAGE`, `PARTIAL_COVERAGE`, `NO_COVERAGE` o `NO_SUPPORT` sin IA; con IA, los de la segunda tabla |
 | `correction_path` | Qué camino resolvió: `NO_AI` o `AI` (solo en un curso con IA, H02) |
 | `reference_kind` | De dónde salió el material: `GENERATOR_SOURCE` (por `origin`), `STATEMENT_SEARCH` (búsqueda por enunciado) o `NONE` |
@@ -141,8 +141,8 @@ Camino con IA (LLM-EP12-H02), solo para lo que el camino sin IA dejó en `PARTIA
 
 | `review_reason` | Cuándo | `correct` | `needs_review` |
 |---|---|---|---|
-| `SEMANTIC_MATCH` | La similitud por embeddings con el material llega al umbral de aceptación | `true` | `false` |
-| `SEMANTIC_MISMATCH` | La similitud queda debajo del umbral de rechazo | `false` | `false` |
+| `SEMANTIC_MATCH` | La similitud por embeddings con el material llega al umbral de aceptación | `true` | `true` |
+| `SEMANTIC_MISMATCH` | La similitud queda debajo del umbral de rechazo | `false` | `true` |
 | `JUDGED_CONFIDENT` | Zona gris: decidió el modelo juez con confianza suficiente | la del juez | `false` |
 | `JUDGED_LOW_CONFIDENCE` | Zona gris: el juez no estuvo seguro | `false` | `true` |
 
@@ -261,8 +261,8 @@ inventada** (HU91 · CA3).
   significado de `correct` o de `needs_review`, cambiar la ruta, los status o los códigos `error`.
 - **Lo que suma LLM-EP12-H02 (camino con IA), sin romper:**
   - `correction_path: AI` cuando el curso está en modo `AI_ENABLED`;
-  - `needs_review` puede ser `false` cuando la decisión es clara: por similitud fuera de la zona
-    gris o por el juez con confianza alta (sección 4.3);
+  - `needs_review` puede ser `false` solo cuando el modelo juez tiene confianza alta
+    (`JUDGED_CONFIDENT`); la similitud sugiere, pero el docente confirma (sección 4.3);
   - cuatro valores nuevos de `review_reason`. Por ahora no viaja la confianza ni una justificación
     del juez.
   En un curso `NO_AI` o sin dato de modo, la respuesta es la de esta versión. Si el proveedor falla,

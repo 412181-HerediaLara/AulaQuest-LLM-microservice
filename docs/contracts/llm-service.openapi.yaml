@@ -8,7 +8,7 @@ info:
 
     ## Cambios de la 3.15.0 (aditivo)
 
-    `POST /v1/courses/{courseCohortId}/open-answer-corrections` suma el camino con IA (LLM-EP12-H02), sin campos nuevos en el pedido. En un curso con IA, solo lo que las reglas sin IA dejan en duda (`PARTIAL_COVERAGE` o `NO_COVERAGE`) se compara por embeddings con el material y, en la zona gris, lo decide un modelo juez, todo por el AI Gateway. `correction_path` suma `AI` y `review_reason` suma `SEMANTIC_MATCH`, `SEMANTIC_MISMATCH`, `JUDGED_CONFIDENT` y `JUDGED_LOW_CONFIDENCE`. En el camino con IA `needs_review` es `false` salvo con `JUDGED_LOW_CONFIDENCE`. Si la IA falla, la respuesta es la del camino sin IA. Apagado salvo `llm.open-answer.ai.enabled=true`.
+    `POST /v1/courses/{courseCohortId}/open-answer-corrections` suma el camino con IA (LLM-EP12-H02), sin campos nuevos en el pedido. En un curso con IA, solo lo que las reglas sin IA dejan en duda (`PARTIAL_COVERAGE` o `NO_COVERAGE`) se compara por embeddings con el material y, en la zona gris, lo decide un modelo juez, todo por el AI Gateway. `correction_path` suma `AI` y `review_reason` suma `SEMANTIC_MATCH`, `SEMANTIC_MISMATCH`, `JUDGED_CONFIDENT` y `JUDGED_LOW_CONFIDENCE`. Como en el camino sin IA, `needs_review` sigue en `true`, salvo con `JUDGED_CONFIDENT`: solo el juez con confianza alta saca la respuesta de la revisión. Si la IA falla, la respuesta es la del camino sin IA. Apagado salvo `llm.open-answer.ai.enabled=true`.
 
     ## Cambios de la 3.14.0 (aditivo)
 
@@ -4500,7 +4500,7 @@ components:
       required: [correct, needs_review, review_reason, correction_path, reference_kind, matched_terms, missing_terms, suspect_answer, corrector_version]
       properties:
         correct: { type: boolean, description: La respuesta parece correcta. }
-        needs_review: { type: boolean, description: El docente tiene que revisarla. Siempre true en el camino sin IA; en el camino con IA solo con JUDGED_LOW_CONFIDENCE. }
+        needs_review: { type: boolean, description: El docente tiene que revisarla. Siempre true, salvo con JUDGED_CONFIDENT en el camino con IA. }
         review_reason: { type: string, enum: [FULL_COVERAGE, PARTIAL_COVERAGE, NO_COVERAGE, NO_SUPPORT, SEMANTIC_MATCH, SEMANTIC_MISMATCH, JUDGED_CONFIDENT, JUDGED_LOW_CONFIDENCE], description: Motivo de la revisión. Los cuatro últimos solo en el camino con IA. Un valor desconocido se trata como revisar. }
         correction_path: { type: string, enum: [NO_AI, AI], description: Camino que la resolvió. AI solo en un curso con IA y con el camino encendido (LLM-EP12-H02). }
         reference_kind: { type: string, enum: [GENERATOR_SOURCE, STATEMENT_SEARCH, NONE], description: De dónde salió el material. }

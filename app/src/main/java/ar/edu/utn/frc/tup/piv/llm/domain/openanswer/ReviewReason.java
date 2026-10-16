@@ -13,9 +13,9 @@ public enum ReviewReason {
   NO_COVERAGE,
   /** No hay material de referencia que respalde la pregunta. */
   NO_SUPPORT,
-  /** Con IA: la similitud con el material alcanza para aceptarla. */
+  /** Con IA: la similitud con el material sugiere aceptarla; el docente confirma. */
   SEMANTIC_MATCH,
-  /** Con IA: la similitud con el material queda bajo el umbral de rechazo. */
+  /** Con IA: la similitud queda bajo el umbral de rechazo; el docente confirma. */
   SEMANTIC_MISMATCH,
   /** Con IA: en la zona gris decidió el modelo juez con confianza suficiente. */
   JUDGED_CONFIDENT,
