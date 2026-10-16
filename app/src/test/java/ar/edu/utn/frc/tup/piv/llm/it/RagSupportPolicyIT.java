@@ -6,10 +6,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagSupportSettingsRepository;
+import ar.edu.utn.frc.tup.piv.llm.configuration.RagSupportLabDefaultsSeed;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
@@ -19,6 +21,10 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
   private static final String URL = "/api/llm/admin/rag/support-policy";
 
   @Autowired RagSupportSettingsRepository settings;
+
+  /** El seed real del contexto de test: si el perfil o el flag del provider fake dejaran de
+   * activarlo, la inyección falla y el test lo delata. */
+  @Autowired RagSupportLabDefaultsSeed labSeed;
 
   /** La base es compartida entre ITs: vuelve al estado que deja el seed de laboratorio. */
   @AfterEach
@@ -44,7 +50,7 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
     jdbc.update(
         "update llm.rag_support_settings set min_score = 0.9, top_k = 8, min_chunks = 3,"
             + " exclude_suspect_chunks = false, updated_by_user_id = null where id = 1");
-    assertThat(settings.lowerThresholdIfNeverEdited(-1.0, 1)).isTrue();
+    labSeed.run(new DefaultApplicationArguments());
 
     var view = body(mvc.perform(asRagAdmin(get(URL))).andExpect(status().isOk()));
 
