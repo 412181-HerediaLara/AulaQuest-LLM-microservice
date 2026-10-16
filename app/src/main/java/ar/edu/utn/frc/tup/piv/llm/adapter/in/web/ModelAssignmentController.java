@@ -24,11 +24,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/model-assignments")
 public final class ModelAssignmentController {
-  /** Funciones con modelo asignable (CHECK de function_model_config). La
-   * moderación social no está: la rutea su propio Round Robin. */
-  private static final Set<ModelFunction> ASSIGNABLE = java.util.EnumSet.of(
-      ModelFunction.TUTOR, ModelFunction.EVALUATOR, ModelFunction.MODERATOR,
-      ModelFunction.GENERATOR, ModelFunction.EMBEDDING);
   /** Resuelve la identidad del llamador a partir de las cabeceras. */
   private final ModelAssignmentService assignments;
   /** Identificador del servicio administrativo confiable. */
@@ -128,7 +123,8 @@ public final class ModelAssignmentController {
 
   private ModelFunction parse(String raw) {
     String normalized = raw.toUpperCase(Locale.ROOT);
-    return ASSIGNABLE.stream()
+    return java.util.Arrays.stream(ModelFunction.values())
+        .filter(ModelFunction::assignable)
         .filter(function -> function.name().equals(normalized))
         .findFirst()
         .orElseThrow(() -> new IllegalArgumentException("Función desconocida: " + raw));

@@ -136,7 +136,7 @@ llm:
       # Límites diarios que pisan los de GatewayBudget (función en minúsculas con guiones). Solo se
       # declaran los de moderación social: el chat y la cola tienen presupuesto aparte del lote, y al
       # agotarse el del chat ningún mensaje se modera hasta el día siguiente (quedan PENDING). Valores
-      # altos y provisorios: fijarlos con el volumen real antes de prender via-gateway.
+      # altos y provisorios (via-gateway está prendido por defecto): ajustarlos con el volumen real medido.
       limits:
         social-moderation:
           max-calls: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_MAX_CALLS:100000}

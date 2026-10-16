@@ -28,5 +28,13 @@ public enum ModelFunction {
   SOCIAL_MODERATION_QUEUE,
   /** Moderación social en lote (calibración, vista previa y grabación del
    * corpus): presupuesto aparte para que un lote no agote el del chat. */
-  SOCIAL_MODERATION_BATCH
+  SOCIAL_MODERATION_BATCH;
+
+  /** La moderación social no tiene modelo asignable: la rutea su propio
+   * Round Robin y no figura en el CHECK de function_model_config.
+   * @return true si la función admite un modelo asignado */
+  public boolean assignable() {
+    return this != SOCIAL_MODERATION && this != SOCIAL_MODERATION_QUEUE
+        && this != SOCIAL_MODERATION_BATCH;
+  }
 }

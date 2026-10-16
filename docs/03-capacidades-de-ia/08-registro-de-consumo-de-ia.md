@@ -67,7 +67,7 @@ como texto y deja vacío el que no sea UUID.
 | Evaluador de intentos | `evaluator` | `AttemptEvaluationService.invokeModel` | Atribuye curso y alumno |
 | Generador | `generator` | `QuestionDraftProducer` y `DraftReviewService` (regeneración) | Atribuye curso y docente |
 | RAG | `rag` | — | Propuesta al dueño: [propuesta-atribucion-consumo-rag.md](../contracts/equipos/propuesta-atribucion-consumo-rag.md) |
-| Moderación del chat | `moderation` | `ModerationCandidateDecisionService` y `ModerationRemoderationWorker` | Con `llm.moderation.via-gateway=true` atribuye curso y emisor; apagado no pasa por el Gateway (ver abajo) |
+| Moderación del chat | `moderation` | `ModerationCandidateDecisionService` y `ModerationRemoderationWorker` | Atribuye curso y emisor (`llm.moderation.via-gateway`, `true` por defecto); con `false` no pasa por el Gateway (ver abajo) |
 | Corrector de abiertas | `open_answer_grader` | — | No hay código en el servicio todavía |
 | Calibración y evaluación en sombra | — | — | Sin curso: quedan `unattributed` |
 
@@ -280,9 +280,15 @@ Decisión y riesgos de privacidad:
 
 ## Moderación social vía AI Gateway (MOD-H08)
 
-Con `llm.moderation.via-gateway=true` (variable `LLM_MODERATION_VIA_GATEWAY`, por defecto `false`) los
-clasificadores de moderación del chat corren dentro de `GatewayExecutor.run`. Apagado rige el camino
-anterior, con su propio breaker (`llm.moderation.resilience.*`); apagarlo es el rollback.
+Con `llm.moderation.via-gateway=true` (variable `LLM_MODERATION_VIA_GATEWAY`, **por defecto `true`**) los
+clasificadores de moderación del chat corren dentro de `GatewayExecutor.run`. Con `false` rige el camino
+anterior, con su propio breaker (`llm.moderation.resilience.*`); ponerlo en `false` es el rollback, sin cambiar
+código.
+
+**Riesgos aceptados al prenderlo por defecto** (decisión del equipo, sin las verificaciones de abajo hechas):
+los topes diarios son provisorios, la latencia y las aperturas del breaker no se midieron en staging y el precio
+`0.0` de omni no se confirmó contra la facturación. Si alguno falla en producción, la mitigación inmediata es
+`LLM_MODERATION_VIA_GATEWAY=false` y reiniciar.
 
 | Uso | Función | Clave de breaker y de costo (Groq / OpenAI) |
 |---|---|---|
@@ -292,17 +298,17 @@ anterior, con su propio breaker (`llm.moderation.resilience.*`); apagarlo es el 
 
 - **Presupuesto diario** por función, en `llm.gateway.budget.limits.<función>` (`max-calls`, `max-cost-usd`).
   Los valores por defecto son altos y provisorios: al agotarse el del chat ningún mensaje se modera hasta el día
-  siguiente (queda PENDING, nunca ALLOW). Fijarlos con el volumen real antes de prender el flag. La cola tiene el suyo
+  siguiente (queda PENDING, nunca ALLOW). Ajustarlos con el volumen real en cuanto se mida. La cola tiene el suyo
   para poder rescatar los PENDING aunque el del chat se agote.
 - **Breaker**: el del gateway (`llm.gateway.resilience.*`, compartido con el tutor). `llm.moderation.resilience.*` deja
   de aplicar, salvo `call-timeout-ms`. En HALF_OPEN el gateway permite 1 llamada de prueba (el breaker anterior, 3):
-  con varios mensajes a la vez, los que no obtienen el permiso pasan al siguiente proveedor del Round Robin. Antes de
-  prender el flag hay que medir latencia y aperturas del breaker en staging. El breaker siempre está activo con la
+  con varios mensajes a la vez, los que no obtienen el permiso pasan al siguiente proveedor del Round Robin.
+  **Pendiente:** medir latencia y aperturas del breaker en staging. El breaker siempre está activo con la
   configuración del servicio; solo queda deshabilitado con `GatewayExecutor.disabled()` (pruebas), y ahí ningún
   proveedor figura caído.
 - **Precios**: `llm.gateway.pricing.usd-per-1k-tokens` necesita una entrada por cada clave de la tabla; sin precio el
   costo se registra en 0. `openai-moderation*` es `0.0` a propósito: se asume gratuita la API de moderaciones de
-  OpenAI. **Pendiente:** confirmarlo contra la facturación de la cuenta antes de prender el flag.
+  OpenAI. **Pendiente:** confirmarlo contra la facturación de la cuenta.
 - **Panel y métrica**: `llm.moderation.breaker.state` y el panel del Round Robin leen el breaker del chat del gateway
   sin consumir permisos; un breaker abierto cuya espera venció figura `HALF_OPEN`. Los breakers de la cola y del lote
   no aparecen en el panel.
