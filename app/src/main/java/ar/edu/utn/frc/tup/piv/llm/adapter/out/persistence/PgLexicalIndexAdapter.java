@@ -30,7 +30,7 @@ public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPor
 
   /** No-op bajo la Opción B del ADR-025: {@code content_tsv} es una columna
    * generada que se mantiene sola al insertar la fila del fragmento (la escribe
-   * {@link VectorStorePort}); este método es el punto de extensión para un motor
+   * {@link ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort}); este método es el punto de extensión para un motor
    * externo (Lucene) que sí requiera indexación explícita.
    * @param documentId documento cuyos fragmentos se indexan
    * @param chunks fragmentos a indexar */
@@ -41,7 +41,7 @@ public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPor
   }
 
   /** No-op bajo la Opción B del ADR-025: el ciclo de vida del fragmento lo
-   * gobierna {@link VectorStorePort#deleteChunks(UUID)}, que borra la fila y con
+   * gobierna {@link ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort#deleteChunks(UUID)}, que borra la fila y con
    * ella su {@code content_tsv}.
    * @param documentId documento cuyos fragmentos se eliminan */
   @Override
