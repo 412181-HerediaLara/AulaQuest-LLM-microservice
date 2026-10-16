@@ -16,19 +16,19 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * #3999 · V142 con Postgres real y Flyway programático: sin contexto Spring,
+ * #3999 · V143 con Postgres real y Flyway programático: sin contexto Spring,
  * para observar la migración pura y no el estado que además baja el seed de
  * laboratorio ({@code -1}). Una base nueva arranca en {@code 0.818 / 8 / 2} y
  * sin editor; no pisa una fila con editor ni toca {@code updated_at}.
  */
-@DisplayName("RAG · #3999 — Default calibrado de la política de respaldo (V142)")
+@DisplayName("RAG · #3999 — Default calibrado de la política de respaldo (V143)")
 class RagSupportPolicyDefaultMigrationIT {
 
   private static final double CALIBRATED_MIN_SCORE = 0.818;
   private static final int CALIBRATED_TOP_K = 8;
   private static final int CALIBRATED_MIN_CHUNKS = 2;
   private static final String MIGRATION =
-      "db/migration/V142__rag_support_policy_calibrated_defaults.sql";
+      "db/migration/V143__rag_support_policy_calibrated_defaults.sql";
 
   @Test
   void aFreshBaseStartsWithTheCalibratedPolicyAndTheMigrationNeverOverwritesAnAdminEdit()

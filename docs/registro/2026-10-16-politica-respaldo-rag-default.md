@@ -1,4 +1,4 @@
-# Política de respaldo del RAG: default calibrado de fábrica (V142)
+# Política de respaldo del RAG: default calibrado de fábrica (V143)
 
 Fecha: 2026-10-16. Épica EP-09 (RAG). Tarea #3999. Rama `feature/rag-support-policy-default`.
 
@@ -20,7 +20,7 @@ puede mezclar o inventar.
 
 ## Regla vigente
 
-- La migración **`V142__rag_support_policy_calibrated_defaults.sql`** promueve a default de fábrica
+- La migración **`V143__rag_support_policy_calibrated_defaults.sql`** promueve a default de fábrica
   `min_score = 0.818`, `top_k = 8`, `min_chunks = 2`, con la guarda `updated_by_user_id IS NULL`:
   **solo pisa la fila si ningún ADMIN la editó**. En producción la fila ya está editada por API, así
   que no cambia nada; no se toca `updated_at` (la fila sigue siendo «valores iniciales, nunca
@@ -58,7 +58,7 @@ el harness histórico (`top_k = 8`, `min_chunks = 1`).
 ## Fuentes
 
 - `app/src/main/resources/db/migration/V56__rag_support_settings.sql`
-- `app/src/main/resources/db/migration/V142__rag_support_policy_calibrated_defaults.sql`
+- `app/src/main/resources/db/migration/V143__rag_support_policy_calibrated_defaults.sql`
 - `app/.../domain/rag/SupportPolicy.java`, `app/.../adapter/out/persistence/RagSupportSettingsRepository.java`
 - `app/.../configuration/RagSupportLabDefaultsSeed.java`
 - Benchmark RAG de #3999 (14 casos, `multilingual-e5-base` ONNX).

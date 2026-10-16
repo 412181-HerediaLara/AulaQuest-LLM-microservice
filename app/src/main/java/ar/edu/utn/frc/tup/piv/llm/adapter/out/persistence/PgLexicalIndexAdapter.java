@@ -1,0 +1,128 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalIndexPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalScoreNormalizer;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalSearchPort;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/** Adaptador léxico con FTS nativo de PostgreSQL (LLM-EP09-H10, T2):
+ * {@code tsvector} generado + GIN sobre {@code llm.rag_chunks} (Opción B del
+ * ADR-025), con el score normalizado UNA vez a {@code [0,1]} en el dominio
+ * ({@link LexicalScoreNormalizer}). El aislamiento por cohorte va en el servidor
+ * por JOIN con {@code rag_documents} ({@code course_cohort_id} + {@code active}),
+ * igual que el retrieval vectorial: nunca cruza cohortes. */
+@Repository
+public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPort {
+
+  /** Acceso JDBC a la base propia del servicio. */
+  private final JdbcTemplate jdbc;
+
+  /** @param jdbcParam plantilla JDBC del datasource propio del servicio */
+  public PgLexicalIndexAdapter(JdbcTemplate jdbcParam) {
+    this.jdbc = jdbcParam;
+  }
+
+  /** No-op bajo la Opción B del ADR-025: {@code content_tsv} es una columna
+   * generada que se mantiene sola al insertar la fila del fragmento (la escribe
+   * {@code VectorStorePort}); este método es el punto de extensión para un motor
+   * externo (Lucene) que sí requiera indexación explícita.
+   * @param documentId documento cuyos fragmentos se indexan
+   * @param chunks fragmentos a indexar */
+  @Override
+  public void indexChunks(UUID documentId, List<DocumentChunk> chunks) {
+    // El índice léxico de PostgreSQL es una columna generada de rag_chunks:
+    // no hay nada que hacer por fuera de la escritura de la fila.
+  }
+
+  /** No-op bajo la Opción B del ADR-025: el ciclo de vida del fragmento lo
+   * gobierna {@code VectorStorePort#deleteChunks(UUID)}, que borra la fila y con
+   * ella su {@code content_tsv}.
+   * @param documentId documento cuyos fragmentos se eliminan */
+  @Override
+  public void deleteChunks(UUID documentId) {
+    // Ídem indexChunks: borrar la fila elimina el artefacto léxico.
+  }
+
+  /** @param documentId documento cuyos fragmentos se listan
+   * @return los fragmentos del documento con su sección, ordenados por índice */
+  @Override
+  public List<DocumentChunk> getChunks(UUID documentId) {
+    return jdbc.query(
+        "select c.id, d.course_cohort_id, c.document_id, c.document_name, c.page_number,"
+            + " c.chunk_index, c.content, c.section_title, c.page_type, c.image_ref from"
+            + " llm.rag_chunks c join llm.rag_documents d on d.id = c.document_id"
+            + " where c.document_id = ? order by c.chunk_index asc",
+        (rs, row) -> mapChunk(rs, 0.0),
+        documentId);
+  }
+
+  /** @param courseCohortId cohorte propietaria
+   * @param documentIds documentos autorizados
+   * @param query texto de la consulta
+   * @param topK cantidad máxima de fragmentos
+   * @return los fragmentos con mayor ranking, con el score normalizado */
+  @Override
+  public List<DocumentChunk> searchTopK(
+      UUID courseCohortId, List<UUID> documentIds, String query, int topK) {
+    if (courseCohortId == null
+        || documentIds == null
+        || documentIds.isEmpty()
+        || query == null
+        || query.isBlank()
+        || topK <= 0) {
+      return Collections.emptyList();
+    }
+
+    // El rank de ts_rank_cd no está acotado; se normaliza UNA sola vez a [0,1) en
+    // el dominio (LexicalScoreNormalizer). No usar el flag `32` de Postgres acá:
+    // ese flag ya aplica x/(x+1) y duplicaría la normalización (capando el score
+    // en 0,5, por debajo de un min_score calibrado).
+    String inSql = String.join(",", Collections.nCopies(documentIds.size(), "?"));
+    String sql =
+        "select c.id, d.course_cohort_id, c.document_id, c.document_name, c.page_number,"
+            + " c.chunk_index, c.content, c.section_title, c.page_type, c.image_ref,"
+            + " ts_rank_cd(c.content_tsv, plainto_tsquery('spanish', ?)) as rank from"
+            + " llm.rag_chunks c join llm.rag_documents d on d.id = c.document_id and"
+            + " d.active = true and d.course_cohort_id = ? where c.document_id in ("
+            + inSql
+            + ") and c.content_tsv @@ plainto_tsquery('spanish', ?)"
+            + " order by rank desc limit ?";
+
+    List<Object> params = new ArrayList<>();
+    params.add(query);
+    params.add(courseCohortId);
+    params.addAll(documentIds);
+    params.add(query);
+    params.add(topK);
+
+    return jdbc.query(
+        sql,
+        (rs, row) -> mapChunk(rs, LexicalScoreNormalizer.normalize(rs.getDouble("rank"))),
+        params.toArray());
+  }
+
+  private static DocumentChunk mapChunk(java.sql.ResultSet rs, double score)
+      throws java.sql.SQLException {
+    return DocumentChunk.of(
+        new DocumentChunk.Identity(
+            rs.getObject("id", UUID.class),
+            rs.getObject("course_cohort_id", UUID.class),
+            rs.getObject("document_id", UUID.class)),
+        new DocumentChunk.Location(
+            rs.getString("document_name"),
+            rs.getInt("page_number"),
+            rs.getInt("chunk_index"),
+            rs.getString("section_title")),
+        new DocumentChunk.Content(
+            rs.getString("content"),
+            score,
+            rs.getString("page_type"),
+            rs.getString("image_ref")));
+  }
+}

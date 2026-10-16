@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
  * calibrado haría que el laboratorio y los tests se abstengan siempre. En
  * dev/test asegura min_score = -1 y min_chunks = 1 (solo si ningún ADMIN editó
  * la configuración: nunca pisa un valor elegido a mano, mismo criterio que
- * {@link FakeFunctionDefaultsSeed}). Tras V142 el default de fábrica es
+ * {@link FakeFunctionDefaultsSeed}). Tras V143 el default de fábrica es
  * 0.818 / 8 / 2; este seed lo vuelve permisivo. */
 @Component
 @Profile({"dev", "test"})
