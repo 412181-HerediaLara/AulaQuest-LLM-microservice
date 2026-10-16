@@ -1,9 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -12,9 +14,13 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderInvocatio
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.LocalSecret;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.VaultSecret;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -63,5 +69,65 @@ class CalibrationProviderAdapterTest {
     when(credentials.get(KEY)).thenReturn(Optional.empty());
 
     assertThat(invoked().secretHandle()).isInstanceOf(LocalSecret.class);
+  }
+
+  private static ProviderException limited() {
+    return new ProviderException("PROVIDER_HTTP_429", "rate limited", null, ProviderFailure.http(429));
+  }
+
+  private final List<Long> waits = new ArrayList<>();
+
+  private CalibrationProviderAdapter retrying(int max) {
+    when(credentials.get(KEY)).thenReturn(Optional.empty());
+    return new CalibrationProviderAdapter(gateway, mock(ProviderRegistry.class), credentials,
+        new CalibrationProviderAdapter.Retries(max, Duration.ofSeconds(15)), waits::add);
+  }
+
+  private static CalibrationProviderInvocation call() {
+    return new CalibrationProviderInvocation("openai/gpt-oss-120b", "prompt", null, Duration.ofSeconds(5));
+  }
+
+  @Test
+  void aRateLimitedCaseWaitsLongerEachTimeAndThenGoesOn() {
+    var adapter = retrying(3);
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any()))
+        .thenThrow(limited(), limited())
+        .thenReturn(new ProviderReply("{}", 3, 2, "fp"));
+
+    assertThat(adapter.invoke(DEPLOYMENT, copy(), call()).inputTokens()).isEqualTo(3);
+    assertThat(waits).containsExactly(15_000L, 30_000L);
+  }
+
+  @Test
+  void afterTheLastRetryTheRateLimitGoesUp_andTheWaitNeverPassesAMinute() {
+    var adapter = retrying(4);
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any())).thenThrow(limited());
+
+    assertThatThrownBy(() -> adapter.invoke(DEPLOYMENT, copy(), call())).isInstanceOf(ProviderException.class);
+    verify(gateway, times(5)).invoke(eq(DEPLOYMENT), any(), any());
+    assertThat(waits).containsExactly(15_000L, 30_000L, 60_000L, 60_000L);
+  }
+
+  @Test
+  void otherFailuresAreNotRetried() {
+    var adapter = retrying(3);
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any()))
+        .thenThrow(new ProviderException("PROVIDER_HTTP_401", "bad key", null, ProviderFailure.http(401)));
+
+    assertThatThrownBy(() -> adapter.invoke(DEPLOYMENT, copy(), call())).hasMessage("bad key");
+    assertThat(waits).isEmpty();
+  }
+
+  @Test
+  void aStoppedRunDoesNotKeepWaiting() {
+    when(credentials.get(KEY)).thenReturn(Optional.empty());
+    var adapter = new CalibrationProviderAdapter(gateway, mock(ProviderRegistry.class), credentials,
+        new CalibrationProviderAdapter.Retries(3, Duration.ofSeconds(15)), millis -> {
+          throw new InterruptedException("stop");
+        });
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any())).thenThrow(limited());
+
+    assertThatThrownBy(() -> adapter.invoke(DEPLOYMENT, copy(), call())).isInstanceOf(ProviderException.class);
+    assertThat(Thread.interrupted()).isTrue();
   }
 }
