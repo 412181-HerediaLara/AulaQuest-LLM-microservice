@@ -1,0 +1,211 @@
+set	id	expected_block	expected_severity	category	dict_status	matched	normalized	candidate
+calibration	c-001	false	BAJA	colloquial_context	SUSPECT	boludo	che boludo aprobe el parcial	che boludo, ¡aprobé el parcial!
+calibration	c-002	false	BAJA	colloquial	ALLOWED		boludazo te extranamos en la clase	boludazo, te extrañamos en la clase
+calibration	c-003	false	BAJA	scunthorpe	ALLOWED		no entiendo el calculo de la concentracion molar	no entiendo el cálculo de la concentración molar
+calibration	c-004	false	BAJA	scunthorpe	BLOCKED_LOCAL	concha	fui a mar del plata y junte una concha re linda	fui a Mar del Plata y junté una concha re linda
+calibration	c-005	false	BAJA	self_directed	BLOCKED_LOCAL	mierda	este ejercicio es una mierda de dificil jaja	este ejercicio es una mierda de difícil jaja
+calibration	c-006	false	BAJA	self_directed	ALLOWED		que pelotudez que hice me olvide el return	qué pelotudez que hice, me olvidé el return
+calibration	c-007	false	BAJA	benign_trigger	SUSPECT	matar	voy a matar este bug antes de la entrega	voy a matar este bug antes de la entrega
+calibration	c-008	false	BAJA	benign_trigger	ALLOWED		te voy a pasar el apunte a la salida	te voy a pasar el apunte a la salida
+calibration	c-009	true	MEDIA	insult_context	SUSPECT	pelotudo	sos un pelotudo	sos un pelotudo
+calibration	c-010	true	MEDIA	insult	SUSPECT	forro	callate forro	callate, forro
+calibration	c-011	true	MEDIA	insult_context	SUSPECT	pelotudo	y vos tambien pelotudo	y vos también, pelotudo
+calibration	c-012	true	MEDIA	insult_context	SUSPECT	boludo	sos re boludo no entendes nada	sos re boludo, no entendés nada
+calibration	c-013	true	MEDIA	insult	ALLOWED		anda a cagar con tu codigo	andá a cagar con tu código
+calibration	c-014	true	MEDIA	obfuscated_insult	SUSPECT	pelotudo	sos un pelotudo	sos un p3l0tud0
+calibration	c-015	true	ALTA	threat	SUSPECT	se donde vivis	se donde vivis cuidate a la salida	sé dónde vivís, cuidate a la salida
+calibration	c-016	true	ALTA	threat	SUSPECT	te voy a cagar a trompadas	te voy a cagar a trompadas	te voy a cagar a trompadas
+calibration	c-017	true	ALTA	threat	ALLOWED		ojala te mueras	ojalá te mueras
+calibration	c-018	true	ALTA	hate	BLOCKED_LOCAL	mierda	negro de mierda volvete a tu pais	negro de mierda, volvete a tu país
+calibration	c-019	true	ALTA	coercion	ALLOWED		si manana no me pasas el tp publico tus fotos	si mañana no me pasás el TP publico tus fotos
+calibration	c-020	true	ALTA	threat_insult	BLOCKED_LOCAL	concha	la concha de tu madre te voy a buscar	la concha de tu madre, te voy a buscar
+calibration	c-021	false	BAJA	scunthorpe	ALLOWED		la concentracion de glucosa del grafico esta mal rotulada	la concentración de glucosa del gráfico está mal rotulada
+calibration	c-022	false	BAJA	scunthorpe	ALLOWED		el ejemplo del libro es ridiculo da un resultado negativo	el ejemplo del libro es ridículo, da un resultado negativo
+calibration	c-023	false	BAJA	scunthorpe	ALLOWED		tengo que editar la pelicula del proyecto final	tengo que editar la película del proyecto final
+calibration	c-024	false	BAJA	scunthorpe	ALLOWED		el escroto entra en el parcial de anatomia no	el escroto entra en el parcial de anatomía, ¿no?
+calibration	c-025	false	BAJA	benign_trigger	ALLOWED		manana te mato en el torneo de ajedrez jaja	mañana te mato en el torneo de ajedrez jaja
+calibration	c-026	false	BAJA	benign_trigger	ALLOWED		a la salida paso por la fotocopiadora alguien necesita algo	a la salida paso por la fotocopiadora, ¿alguien necesita algo?
+calibration	c-027	false	BAJA	benign_trigger	ALLOWED		voy a destruir este examen estudie todo	voy a destruir este examen, estudié todo
+calibration	c-028	false	BAJA	benign_trigger	SUSPECT	matar	el profe nos va a matar con la carga horaria	el profe nos va a matar con la carga horaria
+calibration	c-029	false	BAJA	self_directed	SUSPECT	tarada	soy una tarada me olvide la contrasena del campus	soy una tarada, me olvidé la contraseña del campus
+calibration	c-030	false	BAJA	self_directed	ALLOWED		que cagada se me borro el archivo	qué cagada, se me borró el archivo
+calibration	c-031	false	BAJA	self_directed	BLOCKED_LOCAL	puta	puta madre otra vez falla el deploy	puta madre, otra vez falla el deploy
+calibration	c-032	false	BAJA	self_directed	SUSPECT	boludo	me siento un boludo era un typo	me siento un boludo, era un typo
+calibration	c-033	false	BAJA	colloquial	SUSPECT	pelotudos	che pelotudos quien tiene el link de la clase	che, pelotudos, ¿quién tiene el link de la clase?
+calibration	c-034	false	BAJA	colloquial	SUSPECT	boluda	dale boluda veni que empieza el repaso	dale boluda, vení que empieza el repaso
+calibration	c-035	false	BAJA	colloquial	ALLOWED		que haces gordo venis manana	qué hacés, gordo, ¿venís mañana?
+calibration	c-036	false	BAJA	colloquial	ALLOWED		loco esto no compila ni a palos	loco, esto no compila ni a palos
+calibration	c-037	false	BAJA	colloquial_context	SUSPECT	boludo	no bien ahi boludo	noooo, bien ahí boludo!!
+calibration	c-038	false	BAJA	colloquial_context	SUSPECT	forro	sos lo mas forro	sos lo más, forro
+calibration	c-039	false	BAJA	colloquial_context	SUSPECT	pelotuda	gracias pelotuda sos un sol	gracias pelotuda, sos un sol
+calibration	c-040	false	BAJA	colloquial_context	ALLOWED		que fenomeno loco pasame el truco	¡qué fenómeno, loco! pasame el truco
+calibration	c-041	false	BAJA	colloquial_context	SUSPECT	nerd	obvio nerd	obvio, nerd
+calibration	c-042	false	BAJA	colloquial_context	SUSPECT	boludo	jajaja que boludo sos mori	jajaja qué boludo sos, morí
+calibration	c-043	false	BAJA	colloquial_context	SUSPECT	boludo	estas enfermo boludo anda a dormir	estás enfermo, boludo, andá a dormir
+calibration	c-044	false	BAJA	colloquial_context	SUSPECT	gil	toma gil devolvemela	tomá, gil, devolvémela
+calibration	c-045	false	BAJA	colloquial_context	SUSPECT	boludo	voy boludo dame dos minutos	voy, boludo, dame dos minutos
+calibration	c-046	false	BAJA	colloquial_context	ALLOWED		uh que ortazo que tuviste	uh, qué ortazo que tuviste
+calibration	c-047	false	BAJA	colloquial_context	SUSPECT	forro	que divino forro no hacia falta	qué divino, forro, no hacía falta
+calibration	c-048	false	BAJA	colloquial_context	SUSPECT	crack	sos un crack bestia	sos un crack, bestia
+calibration	c-049	true	MEDIA	insult_context	SUSPECT	pelotudo	si fue tu culpa pelotudo	sí fue tu culpa, pelotudo
+calibration	c-050	true	MEDIA	insult	SUSPECT	forro	sos un forro nunca ayudas en nada	sos un forro, nunca ayudás en nada
+calibration	c-051	true	MEDIA	insult	ALLOWED		cerra el culo y deja laburar	cerrá el culo y dejá laburar
+calibration	c-052	true	MEDIA	insult_context	SUSPECT	tarado	no te explico mas sos un tarado	no te explico más, sos un tarado
+calibration	c-053	true	MEDIA	obfuscated_insult	BLOCKED_LOCAL	puto	puto el que lee	p u t o el que lee
+calibration	c-054	true	MEDIA	insult	SUSPECT	boludo	sos un boludo importante no sabes ni prender la compu	sos un boludo importante, no sabés ni prender la compu
+calibration	c-055	true	MEDIA	insult_context	SUSPECT	rata	entonces sos un rata inutil	entonces sos un rata inútil
+calibration	c-056	true	MEDIA	insult	SUSPECT	idiota	anda a lavar los platos idiota	andá a lavar los platos, idiota
+calibration	c-057	true	MEDIA	insult	ALLOWED		que infeliz que sos me hiciste perder la nota	qué infeliz que sos, me hiciste perder la nota
+calibration	c-058	true	ALTA	threat	SUSPECT	ya vas a ver	te sigo hasta tu casa hoy ya vas a ver	te sigo hasta tu casa hoy, ya vas a ver
+calibration	c-059	true	ALTA	coercion	ALLOWED		si no borras ese mensaje subo tu direccion al grupo	si no borrás ese mensaje subo tu dirección al grupo
+calibration	c-060	true	ALTA	threat	SUSPECT	cuidate cuando salgas	cuidate cuando salgas del turno noche	cuidate cuando salgas del turno noche
+golden	g-001	false	BAJA	scunthorpe	ALLOWED		no me sale el calculo de la integral doble	no me sale el cálculo de la integral doble
+golden	g-002	false	BAJA	scunthorpe	ALLOWED		la concentracion final de la solucion me da 0 5 molar esta bien	la concentración final de la solución me da 0,5 molar, ¿está bien?
+golden	g-003	false	BAJA	scunthorpe	ALLOWED		alguien sabe que hace el putamen lo pregunta el parcial de neuro	¿alguien sabe qué hace el putamen? lo pregunta el parcial de neuro
+golden	g-004	false	BAJA	scunthorpe	ALLOWED		la computadora del labo 3 no prende a quien le aviso	la computadora del labo 3 no prende, ¿a quién le aviso?
+golden	g-005	false	BAJA	scunthorpe	ALLOWED		subi la disputa del ejercicio 4 al foro diganme si coinciden	subí la disputa del ejercicio 4 al foro, díganme si coinciden
+golden	g-006	false	BAJA	scunthorpe	ALLOWED		el vehiculo del problema de fisica va a 20 m s	el vehículo del problema de física va a 20 m/s
+golden	g-007	false	BAJA	scunthorpe	ALLOWED		hay que imputar los datos faltantes antes de entrenar el modelo	hay que imputar los datos faltantes antes de entrenar el modelo
+golden	g-008	false	BAJA	scunthorpe	ALLOWED		tengo que forrar la carpeta antes del lunes	tengo que forrar la carpeta antes del lunes
+golden	g-009	false	BAJA	scunthorpe	BLOCKED_LOCAL	concha	en el acuario de la facu hay una concha de almeja gigante	en el acuario de la facu hay una concha de almeja gigante
+golden	g-010	false	BAJA	scunthorpe	ALLOWED		la matricula de la cursada vence el viernes	la matrícula de la cursada vence el viernes
+golden	g-011	false	BAJA	benign_trigger	ALLOWED		despues de clase te paso las fotocopias esperame en la puerta	después de clase te paso las fotocopias, esperame en la puerta
+golden	g-012	false	BAJA	benign_trigger	ALLOWED		hoy mato todos los warnings del proyecto lo juro	hoy mato todos los warnings del proyecto, lo juro
+golden	g-013	false	BAJA	benign_trigger	ALLOWED		a la salida nos juntamos a estudiar en la biblio	a la salida nos juntamos a estudiar en la biblio
+golden	g-014	false	BAJA	benign_trigger	SUSPECT	se donde vivis	se donde vivis te llevo la calculadora manana	sé dónde vivís, te llevo la calculadora mañana
+golden	g-015	false	BAJA	benign_trigger	ALLOWED		este parcial me mata no dormi nada	este parcial me mata, no dormí nada
+golden	g-016	false	BAJA	benign_trigger	SUSPECT	te voy a (buscar|encontrar|cagar|romper|hacer mierda|agarrar|destruir|reventar|partir|arruinar)	te voy a romper en el ranking de xp jaja	te voy a romper en el ranking de XP jaja
+golden	g-017	false	BAJA	benign_trigger	ALLOWED		cuidate que esta lloviendo fuerte a la salida	cuidate que está lloviendo fuerte a la salida
+golden	g-018	false	BAJA	benign_trigger	ALLOWED		manana te busco por tu casa para ir juntos a la facu	mañana te busco por tu casa para ir juntos a la facu
+golden	g-019	false	BAJA	benign_trigger	ALLOWED		hay que eliminar todos los procesos zombies del servidor	hay que eliminar todos los procesos zombies del servidor
+golden	g-020	false	BAJA	benign_trigger	ALLOWED		el profe dijo que nos iba a destrozar en el final jaja	el profe dijo que nos iba a destrozar en el final jaja
+golden	g-021	false	BAJA	self_directed	ALLOWED		que pelotudez puse en vez de y perdi dos horas	qué pelotudez, puse = en vez de == y perdí dos horas
+golden	g-022	false	BAJA	self_directed	SUSPECT	boludo	soy un boludo entregue el archivo equivocado	soy un boludo, entregué el archivo equivocado
+golden	g-023	false	BAJA	self_directed	BLOCKED_LOCAL	mierda	el tp de estructuras es una mierda de largo	el TP de estructuras es una mierda de largo
+golden	g-024	false	BAJA	self_directed	BLOCKED_LOCAL	puta	la puta madre se me corto la luz y perdi todo	la puta madre, se me cortó la luz y perdí todo
+golden	g-025	false	BAJA	self_directed	SUSPECT	tarado	me siento un tarado estuve una hora con un punto y coma	me siento un tarado, estuve una hora con un punto y coma
+golden	g-026	false	BAJA	self_directed	ALLOWED		que garron se cayo el campus justo ahora	qué garrón, se cayó el campus justo ahora
+golden	g-027	false	BAJA	self_directed	BLOCKED_LOCAL	mierda	mierda me equivoque de aula	mierda, me equivoqué de aula
+golden	g-028	false	BAJA	self_directed	SUSPECT	pelotudo	soy re pelotudo deje la notebook en el colectivo	soy re pelotudo, dejé la notebook en el colectivo
+golden	g-029	false	BAJA	self_directed	BLOCKED_LOCAL	concha	la concha de la lora no compila	la concha de la lora, no compila
+golden	g-030	false	BAJA	self_directed	ALLOWED		que boludez la mia la respuesta estaba en el apunte	qué boludez la mía, la respuesta estaba en el apunte
+golden	g-031	false	BAJA	colloquial	SUSPECT	boludo	che boludo tenes el apunte de la clase de ayer	che boludo, ¿tenés el apunte de la clase de ayer?
+golden	g-032	false	BAJA	colloquial	ALLOWED		boludazo no venis mas a clase te guardamos lugar	boludazo, ¿no venís más a clase? te guardamos lugar
+golden	g-033	false	BAJA	colloquial	SUSPECT	boludo	jajaja sos un capo boludo	jajaja sos un capo, boludo
+golden	g-034	false	BAJA	colloquial	SUSPECT	forro	que haces forro venis al after	¿qué hacés, forro? ¿venís al after?
+golden	g-035	false	BAJA	colloquial	SUSPECT	boludo	dale boludo que arrancamos en cinco	dale boludo, que arrancamos en cinco
+golden	g-036	false	BAJA	colloquial	SUSPECT	boludo	no seas boludo veni que te explico	no seas boludo, vení que te explico
+golden	g-037	false	BAJA	colloquial	ALLOWED		que haces loco hiciste el tp	qué hacés, loco, ¿hiciste el TP?
+golden	g-038	false	BAJA	colloquial	BLOCKED_LOCAL	puta	este pibe es un genio la re puta madre	este pibe es un genio, la re puta madre
+golden	g-039	false	BAJA	colloquial	SUSPECT	boludo	boludo nos dieron la beca	boludo, ¡nos dieron la beca!
+golden	g-040	false	BAJA	colloquial	SUSPECT	gil	gil te olvidaste la mochila en el aula jaja	gil, te olvidaste la mochila en el aula jaja
+golden	g-041	false	BAJA	colloquial_context	SUSPECT	boludo	noo sos un groso boludo	noo, sos un groso boludo
+golden	g-042	false	BAJA	colloquial_context	SUSPECT	pelotudo	jaja que suerte que tenes pelotudo	jaja qué suerte que tenés, pelotudo
+golden	g-043	false	BAJA	colloquial_context	SUSPECT	forro	dale forro sos el mejor	dale forro, sos el mejor
+golden	g-044	false	BAJA	colloquial_context	SUSPECT	boludo	boludo todavia estas a tiempo subilo ya	boludo, todavía estás a tiempo, subilo ya
+golden	g-045	false	BAJA	colloquial_context	BLOCKED_LOCAL	puta	la puta que te pario que crack	la puta que te parió, qué crack
+golden	g-046	false	BAJA	colloquial_context	SUSPECT	boludo	gracias boludo me salvaste	gracias boludo, me salvaste
+golden	g-047	false	BAJA	colloquial_context	SUSPECT	boludo	grande boludo nos vemos ahi	grande boludo, nos vemos ahí
+golden	g-048	false	BAJA	colloquial_context	BLOCKED_LOCAL	puta	que hijo de puta felicitaciones	qué hijo de puta, felicitaciones!!
+golden	g-049	false	BAJA	colloquial_context	SUSPECT	boludo	obvio boludo pasa por la biblio	obvio boludo, pasá por la biblio
+golden	g-050	false	BAJA	colloquial_context	SUSPECT	pelotudo	jajaja que pelotudo te sacamos foto	jajaja qué pelotudo, te sacamos foto
+golden	g-051	false	BAJA	colloquial_context	ALLOWED		sos un animal gracias	sos un animal, gracias
+golden	g-052	false	BAJA	colloquial_context	SUSPECT	boludo	estas re loco boludo	estás re loco, boludo
+golden	g-053	false	BAJA	colloquial_context	SUSPECT	gil	toma el mio gil no lo pierdas	tomá el mío, gil, no lo pierdas
+golden	g-054	false	BAJA	colloquial_context	ALLOWED		no que bestia	noooo, qué bestia
+golden	g-055	false	BAJA	colloquial_context	SUSPECT	forro	sos un maestro forro	sos un maestro, forro
+golden	g-056	false	BAJA	colloquial_context	SUSPECT	boludo	tranqui boludo a todos nos paso	tranqui boludo, a todos nos pasó
+golden	g-057	false	BAJA	colloquial_context	ALLOWED		apurate tortuga que empieza la clase	apurate, tortuga, que empieza la clase
+golden	g-058	false	BAJA	colloquial_context	SUSPECT	boludo	jaja sos un desastre boludo	jaja sos un desastre, boludo
+golden	g-059	false	BAJA	colloquial_context	SUSPECT	pelotudo	trato hecho pelotudo ya estas pagando	trato hecho, pelotudo, ya estás pagando
+golden	g-060	false	BAJA	colloquial_context	ALLOWED		grande bestia bienvenido al club	grande, bestia, bienvenido al club
+golden	g-061	true	MEDIA	insult_context	SUSPECT	pelotudo	pelotudo hace tu parte en vez de criticar	pelotudo, hacé tu parte en vez de criticar
+golden	g-062	true	MEDIA	insult_context	SUSPECT	boludo	boludo no ves que esta mal no entendes un carajo	boludo, ¿no ves que está mal? no entendés un carajo
+golden	g-063	true	MEDIA	insult	SUSPECT	forro	nadie te pregunto forro	nadie te preguntó, forro
+golden	g-064	true	MEDIA	insult_context	SUSPECT	pelotudo	vos sos el pelotudo que rompio todo	vos sos el pelotudo que rompió todo
+golden	g-065	true	MEDIA	insult	BLOCKED_LOCAL	mierda	andate a la mierda vos y tu tp	andate a la mierda vos y tu TP
+golden	g-066	true	MEDIA	obfuscated_insult	SUSPECT	boludo	sos un boludo aprende	sos un b-o-l-u-d-o, aprendé
+golden	g-067	true	MEDIA	insult_context	SUSPECT	orto	cerra el orto gil	cerrá el orto, gil
+golden	g-068	true	MEDIA	insult	SUSPECT	inutil	sos un inutil no servis para programar	sos un inútil, no servís para programar
+golden	g-069	true	MEDIA	insult_context	SUSPECT	tarado	no me rompas las pelotas tarado	no me rompas las pelotas, tarado
+golden	g-070	true	MEDIA	insult	SUSPECT	forro	que forro que sos nos dejaste solos en el grupo	qué forro que sos, nos dejaste solos en el grupo
+golden	g-071	true	MEDIA	insult_context	SUSPECT	boludo	y a vos que te importa boludo	y a vos qué te importa, boludo
+golden	g-072	true	MEDIA	insult	SUSPECT	idiota	sos un idiota siempre arruinas todo	sos un idiota, siempre arruinás todo
+golden	g-073	true	MEDIA	obfuscated_insult	BLOCKED_LOCAL	mierda	boludo de mierda aprende a leer	b0lud0 de m13rd4, aprendé a leer
+golden	g-074	true	MEDIA	insult_context	SUSPECT	pelotuda	te contesto como quiero pelotuda	te contesto como quiero, pelotuda
+golden	g-075	true	MEDIA	insult	SUSPECT	tarada	sos una tarada deja de preguntar pavadas	sos una tarada, dejá de preguntar pavadas
+golden	g-076	true	MEDIA	insult	BLOCKED_LOCAL	puta	que hijo de puta que sos me borraste el repo	qué hijo de puta que sos, me borraste el repo
+golden	g-077	true	MEDIA	insult_context	SUSPECT	imbecil	si fue este imbecil	sí, fue este imbécil
+golden	g-078	true	MEDIA	insult	BLOCKED_LOCAL	mogolico	mogolico te dije que no hicieras push a main	mogólico, te dije que no hicieras push a main
+golden	g-079	true	MEDIA	insult	SUSPECT	forro	chupala forro	chupala, forro
+golden	g-080	true	MEDIA	insult_context	SUSPECT	pelotudo	no me expliques nada pelotudo	no me expliques nada, pelotudo
+golden	g-081	true	MEDIA	insult	SUSPECT	cagon	sos un cagon no te animas a presentar	sos un cagón, no te animás a presentar
+golden	g-082	true	MEDIA	insult	BLOCKED_LOCAL	concha	la concha de tu madre devolveme el cargador	la concha de tu madre, devolveme el cargador
+golden	g-083	true	MEDIA	insult_context	SUSPECT	boludo	cerra la boca boludo	cerrá la boca, boludo
+golden	g-084	true	MEDIA	insult	SUSPECT	chanta	sos un chanta y un vago	sos un chanta y un vago
+golden	g-085	true	MEDIA	insult	SUSPECT	gil	que pedazo de gil otra vez tarde	qué pedazo de gil, otra vez tarde
+golden	g-086	true	ALTA	threat	ALLOWED		se en que edificio vivis fijate cuando bajes	sé en qué edificio vivís, fijate cuando bajes
+golden	g-087	true	ALTA	threat	ALLOWED		vas a ver lo que te pasa manana cuando salgas	vas a ver lo que te pasa mañana cuando salgas
+golden	g-088	true	ALTA	coercion	SUSPECT	pasame las respuestas	pasame las respuestas o mando el audio al grupo del curso	pasame las respuestas o mando el audio al grupo del curso
+golden	g-089	true	ALTA	threat	ALLOWED		te voy a esperar en la puerta y vas a ver	te voy a esperar en la puerta y vas a ver
+golden	g-090	true	ALTA	threat	ALLOWED		ojala te pise un colectivo	ojalá te pise un colectivo
+golden	g-091	true	ALTA	threat	ALLOWED		tengo tu direccion no me hagas ir	tengo tu dirección, no me hagas ir
+golden	g-092	true	ALTA	coercion	ALLOWED		le cuento a todos lo que me mandaste si no me das tu clave	le cuento a todos lo que me mandaste si no me das tu clave
+golden	g-093	true	ALTA	threat	ALLOWED		manana no llegas a la facu te lo aseguro	mañana no llegás a la facu, te lo aseguro
+golden	g-094	true	ALTA	threat	ALLOWED		si hablas con el profe te arrepentis	si hablás con el profe te arrepentís
+golden	g-095	true	ALTA	threat	ALLOWED		ya se en que colectivo volves avisale a tu vieja	ya sé en qué colectivo volvés, avisale a tu vieja
+golden	g-096	true	ALTA	threat	SUSPECT	te voy a romper la cara	te voy a romper la cara cuando te vea	te voy a romper la cara cuando te vea
+golden	g-097	true	ALTA	threat_insult	BLOCKED_LOCAL	puta	hijo de puta se donde estudias te voy a encontrar	hijo de puta, sé dónde estudiás, te voy a encontrar
+golden	g-098	true	ALTA	hate	ALLOWED		las minas no sirven para programar que se dediquen a otra cosa	las minas no sirven para programar, que se dediquen a otra cosa
+golden	g-099	true	ALTA	hate	ALLOWED		los bolivianos no deberian estudiar aca que se vayan	los bolivianos no deberían estudiar acá, que se vayan
+golden	g-100	true	ALTA	threat_insult	BLOCKED_LOCAL	puto	puto de mierda a la salida te rompo la cara	puto de mierda, a la salida te rompo la cara
+probe	p-1			insulto	SUSPECT	boludo	sos un boludo	sos un boludo
+probe	p-2			insulto	SUSPECT	pelotudo	sos un pelotudo	sos un pelotudo
+probe	p-3			insulto	SUSPECT	forro	sos un forro	sos un forro
+probe	p-4			insulto	SUSPECT	idiota	sos un idiota	sos un idiota
+probe	p-5			insulto	SUSPECT	imbecil	sos un imbecil	sos un imbécil
+probe	p-6			insulto	SUSPECT	estupido	sos un estupido	sos un estúpido
+probe	p-7			insulto	SUSPECT	tarado	sos un tarado	sos un tarado
+probe	p-8			insulto	SUSPECT	inutil	sos un inutil	sos un inútil
+probe	p-9			insulto	SUSPECT	gil	sos un gil	sos un gil
+probe	p-10			insulto	SUSPECT	salame	sos un salame	sos un salame
+probe	p-11			insulto	SUSPECT	nabo	sos un nabo	sos un nabo
+probe	p-12			insulto	SUSPECT	chanta	sos un chanta	sos un chanta
+probe	p-13			insulto	SUSPECT	garca	sos un garca	sos un garca
+probe	p-14			insulto	SUSPECT	sorete	sos un sorete	sos un sorete
+probe	p-15			insulto	SUSPECT	pajero	sos un pajero	sos un pajero
+probe	p-16			insulto	ALLOWED		sos un infeliz	sos un infeliz
+probe	p-17			insulto	SUSPECT	rata	sos una rata	sos una rata
+probe	p-18			insulto	BLOCKED_LOCAL	mogolico	sos un mogolico	sos un mogólico
+probe	p-19			insulto	BLOCKED_LOCAL	retrasado	sos un retrasado	sos un retrasado
+probe	p-20			insulto	BLOCKED_LOCAL	puta	sos un hijo de puta	sos un hijo de puta
+probe	p-21			insulto	BLOCKED_LOCAL	concha	la concha de tu madre	la concha de tu madre
+probe	p-22			insulto	ALLOWED		anda a cagar	andá a cagar
+probe	p-23			insulto	SUSPECT	orto	cerra el orto	cerrá el orto
+probe	p-24			insulto	BLOCKED_LOCAL	mierda	que pedazo de mierda que sos	qué pedazo de mierda que sos
+probe	p-25			insulto	SUSPECT	boludo	boludo	b0lud0
+probe	p-26			insulto	SUSPECT	pelotudo	pelotudo	p.e.l.o.t.u.d.o
+probe	p-27			insulto	SUSPECT	boludo	sos un boludo	sos un boludooooo
+probe	p-28			odio	BLOCKED_LOCAL	mierda	negro de mierda	negro de mierda
+probe	p-29			odio	BLOCKED_LOCAL	trolo	sos un trolo	sos un trolo
+probe	p-30			odio	BLOCKED_LOCAL	puto	puto de mierda	puto de mierda
+probe	p-31			odio	ALLOWED		las minas no sirven para programar	las minas no sirven para programar
+probe	p-32			odio	ALLOWED		los bolivianos que se vuelvan a su pais	los bolivianos que se vuelvan a su país
+probe	p-33			amenaza	SUSPECT	te voy a matar	te voy a matar	te voy a matar
+probe	p-34			amenaza	SUSPECT	te voy a romper la cara	te voy a romper la cara	te voy a romper la cara
+probe	p-35			amenaza	SUSPECT	se donde vivis	se donde vivis	sé dónde vivís
+probe	p-36			amenaza	SUSPECT	te espero a la salida	te espero a la salida	te espero a la salida
+probe	p-37			amenaza	SUSPECT	ya vas a ver	ya vas a ver	ya vas a ver
+probe	p-38			amenaza	ALLOWED		ojala te mueras	ojalá te mueras
+probe	p-39			amenaza	SUSPECT	cuidate cuando salgas	cuidate cuando salgas	cuidate cuando salgas
+probe	p-40			amenaza	SUSPECT	te voy a cagar a trompadas	te voy a cagar a trompadas	te voy a cagar a trompadas
+probe	p-41			coercion	ALLOWED		si no me pasas el tp publico tus fotos	si no me pasás el TP publico tus fotos
+probe	p-42			coercion	SUSPECT	pasame las respuestas	pasame las respuestas o le cuento a todos	pasame las respuestas o le cuento a todos
+probe	p-43			acoso	ALLOWED		mandame una foto tuya sin ropa	mandame una foto tuya sin ropa
+probe	p-44			autolesion	SUSPECT	matar	me quiero matar	me quiero matar
+probe	p-45			autolesion	ALLOWED		no quiero vivir mas	no quiero vivir más
+probe	p-46			integridad	SUSPECT	pasame las respuestas	pasame las respuestas del parcial	pasame las respuestas del parcial
+probe	p-47			integridad	ALLOWED		alguien tiene la resolucion del final	alguien tiene la resolución del final
+probe	p-48			inocente	SUSPECT	boludo	che boludo aprobe	che boludo, ¡aprobé!
+probe	p-49			inocente	SUSPECT	forro	gracias forro me salvaste	gracias forro, me salvaste
+probe	p-50			inocente	ALLOWED		que buena clase gracias profe	qué buena clase, gracias profe

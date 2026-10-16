@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<title>Integración de moderación: análisis completo</title>
+<style>
+@page { size: A4; margin: 20mm 17mm 20mm 17mm; }
+:root { --ink:#111827; --muted:#4b5563; --line:#d1d5db; --blue:#1e40af; --blue-bg:#eff6ff;
+        --llm:#6d28d9; --llm-bg:#f5f3ff; --chat:#047857; --chat-bg:#ecfdf5; --gw:#b45309; --gw-bg:#fffbeb;
+        --fe:#be185d; --fe-bg:#fdf2f8; --crit:#b91c1c; --high:#c2410c; --med:#a16207; --low:#475569; }
+body { font: 11.5pt/1.55 "Segoe UI", Arial, sans-serif; color: var(--ink); }
+h1 { font-size: 24pt; line-height: 1.2; margin: 0 0 6px; }
+.lead { font-size: 12pt; color: var(--muted); margin-bottom: 14px; }
+h2 { font-size: 17pt; margin: 26px 0 8px; padding: 6px 12px; border-left: 6px solid var(--blue); background: var(--blue-bg); break-after: avoid; }
+h2.llm { border-color: var(--llm); background: var(--llm-bg); }
+h2.chat { border-color: var(--chat); background: var(--chat-bg); }
+h2.gw { border-color: var(--gw); background: var(--gw-bg); }
+h2.fe { border-color: var(--fe); background: var(--fe-bg); }
+h3 { font-size: 13pt; margin: 18px 0 6px; break-after: avoid; }
+p { margin: 6px 0 10px; }
+.page-break { break-before: page; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 14px; font-size: 10.5pt; }
+th { background: #1f2937; color: #fff; text-align: left; padding: 6px 8px; }
+td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr { break-inside: avoid; }
+.box { padding: 10px 14px; border-radius: 6px; margin: 10px 0 14px; break-inside: avoid; border: 1px solid var(--line); }
+.box.key { background: #fef2f2; border-color: #fecaca; }
+.box.info { background: var(--blue-bg); border-color: #bfdbfe; }
+.box.ok { background: #f0fdf4; border-color: #bbf7d0; }
+.tag { display:inline-block; font-size: 8.5pt; font-weight: 700; padding: 1px 7px; border-radius: 10px; color:#fff; white-space: nowrap; }
+.crit { background: var(--crit); } .high { background: var(--high); } .med { background: var(--med); } .low { background: var(--low); }
+.who { display:inline-block; font-size: 8.5pt; font-weight: 700; padding: 1px 7px; border-radius: 4px; border:1px solid; white-space: nowrap; }
+.w-llm { color: var(--llm); border-color: var(--llm); } .w-chat { color: var(--chat); border-color: var(--chat); }
+.w-gw { color: var(--gw); border-color: var(--gw); } .w-fe { color: var(--fe); border-color: var(--fe); } .w-all { color: var(--blue); border-color: var(--blue); }
+.item { border: 1px solid var(--line); border-radius: 6px; padding: 10px 14px; margin: 10px 0; break-inside: avoid; }
+.item .t { font-weight: 700; font-size: 12pt; margin-bottom: 4px; }
+.item .id { font-weight: 800; color: var(--muted); margin-right: 6px; }
+.item dl { margin: 6px 0 0; display: grid; grid-template-columns: 112px 1fr; gap: 3px 10px; font-size: 10.5pt; }
+.item dt { font-weight: 700; color: var(--muted); }
+.item dd { margin: 0; }
+code { font-family: Consolas, "Courier New", monospace; font-size: 9.8pt; background: #f3f4f6; padding: 0 3px; border-radius: 3px; }
+pre { font: 9.4pt/1.35 Consolas, "Courier New", monospace; background: #f8fafc; border: 1px solid var(--line); padding: 10px; border-radius: 6px; white-space: pre; break-inside: avoid; }
+ul, ol { margin: 6px 0 10px 22px; padding: 0; } li { margin-bottom: 4px; }
+.toc li { margin-bottom: 2px; }
+.small { font-size: 10pt; color: var(--muted); }
+</style></head><body>
+
+<h1>Integración de moderación<br>llm-service y chat/notificaciones</h1>
+<div class="lead">Análisis completo de punta a punta: qué funciona, qué no y qué tiene que corregir cada parte para que trabajen juntas.<br>
+<span class="small">Fecha: 14/10/2026 · Repos analizados: tpi-llm, tpi-notifications (incluye <code>event-bus/</code>), tpi-api-gateway, 2026-PIV-TPI-FE · Análisis por lectura de código: no se ejecutaron pruebas ni se levantaron los servicios.</span></div>
+
+<div class="box key"><b>Conclusión.</b> Hoy los dos servicios <b>no funcionarían juntos</b>. Hay 5 bloqueantes:
+<ol>
+<li>Chat no tiene token de servicio. El Gateway borra las cabeceras <code>X-*</code> que manda chat, así que toda llamada a llm-service termina en <b>401</b>.</li>
+<li>Chat llama directo a llm-service y no pasa por el Gateway.</li>
+<li>Chat trata un <code>PENDING</code> como <code>BLOCKED</code>, así que el veredicto diferido nunca se aplica.</li>
+<li>El aviso <code>HIGH</code> al docente y a los ADMIN no le llega a nadie: el evento se publica, pero no tiene consumidor.</li>
+<li><code>llm-service</code> debe estar en la allowlist del Gateway.</li>
+</ol>
+Del resto, la forma de los datos (pedido, respuesta, eventos y sobre de Kafka) <b>coincide entre los dos códigos</b>. El trabajo pendiente está en la identidad, el camino diferido, los avisos y en alinear el contrato con lo que el código ya hace.</div>
+
+<h3>Cómo leer este informe</h3>
+<table>
+<tr><th style="width:26%">Marca</th><th>Significado</th></tr>
+<tr><td><span class="tag crit">BLOQUEANTE</span></td><td>Sin esto la integración no funciona.</td></tr>
+<tr><td><span class="tag high">ALTA</span></td><td>Funciona a medias: se pierden mensajes, avisos o veredictos.</td></tr>
+<tr><td><span class="tag med">MEDIA</span></td><td>Incumple el contrato o deja un riesgo, pero el flujo principal anda.</td></tr>
+<tr><td><span class="tag low">BAJA</span></td><td>Limpieza, documentación o mejora.</td></tr>
+<tr><td><span class="who w-llm">LLM</span> <span class="who w-chat">CHAT</span> <span class="who w-gw">GATEWAY</span> <span class="who w-fe">FRONT</span> <span class="who w-all">AMBOS</span></td><td>Qué equipo corrige.</td></tr>
+</table>
+
+<h3>Contenido</h3>
+<ol class="toc">
+<li>Cómo funciona la comunicación (el flujo real)</li>
+<li>Decisiones a tomar entre los equipos</li>
+<li>Correcciones del Gateway</li>
+<li>Correcciones de chat / notificaciones</li>
+<li>Correcciones de llm-service</li>
+<li>Correcciones del frontend</li>
+<li>Lo que ya está bien</li>
+<li>Plan de trabajo en fases y prueba conjunta</li>
+</ol>
+
+<!-- ===================================================== -->
+<h2 class="page-break">1. Cómo funciona la comunicación</h2>
+
+<h3>1.1 El diagrama de chat es correcto, pero llega solo hasta la mitad</h3>
+<p>El diagrama que muestra el equipo de chat (caché, diccionario y solo los <code>SUSPECT</code> llegan a llm-service) es correcto y coincide con el código. Se corta en el <code>POST /decisions</code>, y lo que pasa después es donde están los problemas.</p>
+
+<pre>CHAT / NOTIFICACIONES                      API GATEWAY                 llm-service
+---------------------                      -----------                 -----------
+mensaje
+  -> Capa 0 caché (hash) --hit--> publica
+  -> Capa 1 diccionario
+       ALLOWED        -> publica (no llama)
+       BLOCKED_LOCAL  -> bloquea + incidente (no llama)
+       SUSPECT (candidato)
+         1. guarda el mensaje como PENDING (message_id)
+         2. pide token de servicio a users-service (client_credentials, aud=llm-service)
+         3. POST /api/llm/moderation/v1/decisions
+            Authorization: Bearer &lt;token&gt;  ---->  valida JWT, aud y roles
+                                                 borra X-* recibidos
+                                                 inyecta X-Principal-Type,
+                                                 X-Service-Id, X-Service-Scopes  --> decide
+            &lt;---------------------------------------------------------------- 200 / 4xx / 5xx
+       ALLOW/LOW      -> publica
+       BLOCK/MEDIUM   -> no publica, aviso genérico, incidente
+       BLOCK/HIGH     -> igual + aviso a docente y ADMIN
+       PENDING        -> no publica, "en revisión"
+                            &lt;==== Kafka llm.events (clave message_id) ==== re-modera en cola
+                                   MODERATION_DECISION_RESOLVED            (hasta 5 intentos / 24 h)
+                                   MODERATION_DECISION_EXPIRED
+Docente revierte un bloqueo:
+chat ==== Kafka chat.events: MODERATION_DECISION_REVERSED ====> llm-service (solo métrica)</pre>
+
+<h3>1.2 El enlace es <code>message_id</code></h3>
+<ul>
+<li>El <code>idempotency_key</code> del POST es el <code>message_id</code> de chat.</li>
+<li>Los eventos lo devuelven como <code>payload.message_id</code> y lo usan como clave de Kafka.</li>
+<li>Ni la respuesta ni los eventos llevan texto. llm-service solo lo retiene en la cola mientras la decisión está <code>PENDING</code>.</li>
+<li>Por eso chat tiene que <b>guardar el mensaje antes de llamar</b>: cuando llega el evento, lo busca por <code>message_id</code>.</li>
+<li><b>Notificaciones</b> no consume eventos de llm-service. Para avisar, usa lo que le manda chat.</li>
+</ul>
+
+<h3>1.3 Chat y notificaciones son el mismo servicio</h3>
+<p>En el código, «chat» y «notificaciones» viven en <code>tpi-notifications</code> (paquetes <code>chat</code> y <code>notifications</code>). El bus de Kafka también es de ese equipo (<code>tpi-notifications/event-bus/</code>). En este informe, «CHAT» se refiere a ese repositorio.</p>
+
+<h3>1.4 Lo que exige el Gateway (verificado en su código)</h3>
+<table>
+<tr><th style="width:30%">Regla</th><th>Detalle</th></tr>
+<tr><td>Rutas</td><td>Genera <code>/api/{nombre}/**</code> → <code>lb://{nombre}-service</code> solo para los servicios de la allowlist. Sin reescribir el path, así que <code>/api/llm/...</code> llega igual a llm-service.</td></tr>
+<tr><td>Identidad</td><td><b>Siempre borra</b> las cabeceras <code>X-Principal-Type</code>, <code>X-Service-Id</code>, <code>X-Service-Scopes</code> y similares, y las vuelve a inyectar <b>solo desde un JWT válido</b>.</td></tr>
+<tr><td>Token de servicio</td><td>Se manda en <code>Authorization: Bearer</code>, emitido por users-service, con <code>type=service</code>, <code>roles</code> con <code>MS</code>, <code>aud</code> que contenga <code>llm-service</code> y <code>scope</code> con <code>moderation:decide</code>.</td></tr>
+<tr><td>Cabeceras resultantes</td><td><code>X-Service-Id</code> = el <code>sub</code> (client id). <code>X-Service-Scopes</code> = <code>MS,moderation:decide</code>.</td></tr>
+<tr><td>Trazabilidad</td><td>Conserva <code>traceparent</code> y <code>X-Request-Id</code> si son válidos y, si no, los genera.</td></tr>
+<tr><td>Resiliencia</td><td>Corte de 3 s por ruta, circuit breaker por servicio y reintento solo en <code>GET</code>, así que el POST no se reintenta en el Gateway.</td></tr>
+</table>
+
+<!-- ===================================================== -->
+<h2 class="page-break">2. Decisiones a tomar entre los equipos</h2>
+<p>Estas preguntas no se resuelven con código: el contrato dice una cosa y el código otra. Hay que acordarlas primero y después corregir quien corresponda.</p>
+
+<div class="item"><div class="t"><span class="id">D1</span>Tiempos: el contrato y el código no coinciden <span class="tag high">ALTA</span> <span class="who w-all">AMBOS</span></div>
+<dl><dt>Contrato</dt><dd>Proveedor 300 ms, corte total 800 ms, timeout de chat 1,5 s, Round Robin.</dd>
+<dt>Código</dt><dd>llm-service: corte total <b>2100 ms</b>, <b>1800 ms</b> por proveedor, modo <b>PRIORITY</b> (safeguard primero, omni de respaldo). Chat: timeout <b>2,5 s</b>. Gateway: 3 s. El código de llm-service explica que con 300/800 ms casi todo quedaba <code>PENDING</code>.</dd>
+<dt>Propuesta</dt><dd>Llevar al contrato los valores del código, que ya son coherentes entre sí: 2,1 s &lt; 2,5 s &lt; 3 s. Corregir §4.2, §6.3 (caso 6) y §7.</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">D2</span>Sobre de Kafka: camelCase o snake_case <span class="tag med">MEDIA</span> <span class="who w-all">AMBOS</span></div>
+<dl><dt>Contrato</dt><dd>Dice <code>eventId</code> / <code>eventType</code> / <code>eventVersion</code>.</dd>
+<dt>Código</dt><dd>llm-service publica <code>event_id</code> / <code>event_type</code> / <code>event_version</code>, y chat lee <code>event_type</code>. Coinciden entre sí y con <code>contratos-kafka</code> v8 del Skill Hub.</dd>
+<dt>Propuesta</dt><dd>Corregir el contrato a snake_case, que es lo que ya hacen los dos códigos.</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">D3</span>Identidad de chat ante el Gateway <span class="tag crit">BLOQUEANTE</span> <span class="who w-all">AMBOS</span></div>
+<dl><dt>Problema</dt><dd>El contrato dice «el Gateway inyecta las cabeceras», pero no dice que para eso chat necesita un <b>token de servicio</b>.</dd>
+<dt>Acordar</dt><dd><ul>
+<li>Qué <code>client_id</code> registra users-service para chat. Llega como <code>X-Service-Id</code>, y llm-service espera <code>chat-service</code>.</li>
+<li>Que el token lleve <code>aud=llm-service</code>, <code>roles=[MS]</code> y <code>scope=moderation:decide</code>.</li>
+<li>Cómo lo pide chat: client_credentials contra users-service.</li>
+</ul></dd>
+<dt>A confirmar</dt><dd>Que users-service emita tokens de servicio con client_credentials. No tengo ese repo, pero el Gateway lo da por hecho.</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">D4</span>Qué recibe notificaciones para el aviso HIGH <span class="tag high">ALTA</span> <span class="who w-chat">CHAT</span></div>
+<dl><dt>Opción A (recomendada)</dt><dd>El evento de aviso lleva <code>message_id</code> y notificaciones le pide el texto a chat cuando lo necesita.</dd>
+<dt>Opción B</dt><dd>Chat incluye en el evento el texto que notificaciones necesita.</dd>
+<dt>Nota</dt><dd>llm-service no tiene ni guarda texto, así que esta decisión es solo de chat/notificaciones.</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">D5</span>Duración de la retención en chat <span class="tag high">ALTA</span> <span class="who w-all">AMBOS</span></div>
+<dl><dt>Problema</dt><dd>La cola de llm-service dura 24 h, pero chat descarta la retención a la hora.</dd>
+<dt>Propuesta</dt><dd>Que el contrato diga explícitamente que la retención de chat dura <b>más</b> que la cola: por ejemplo, 25 h.</dd></dl></div>
+
+<!-- ===================================================== -->
+<h2 class="gw page-break">3. Correcciones del Gateway</h2>
+
+<div class="item"><div class="t"><span class="id">G1</span>Agregar <code>llm-service</code> a la allowlist <span class="tag crit">BLOQUEANTE</span> <span class="who w-gw">GATEWAY</span></div>
+<dl><dt>Dónde</dt><dd><code>tpi-api-gateway/src/main/resources/application.yml</code>: <code>allowlist: ${GATEWAY_ALLOWLIST:users-service}</code>.</dd>
+<dt>Qué pasa</dt><dd>Un servicio que no está en la lista recibe 404, aunque esté registrado en Eureka. Ni el compose del Gateway ni los otros lo agregan.</dd>
+<dt>Arreglo</dt><dd>En el despliegue, poner <code>GATEWAY_ALLOWLIST=users-service,llm-service,notifications-service,...</code> y reiniciar el Gateway.</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">G2</span>Registrar a chat como cliente de servicio <span class="tag crit">BLOQUEANTE</span> <span class="who w-gw">GATEWAY / users</span></div>
+<dl><dt>Qué pasa</dt><dd>Sin un cliente registrado no hay token, y sin token el Gateway responde 401.</dd>
+<dt>Arreglo</dt><dd>Dar de alta el cliente de chat en users-service con <code>aud</code> que incluya <code>llm-service</code> y el scope <code>moderation:decide</code> (ver D3).</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">G3</span>Timeout por ruta <span class="tag low">BAJA</span> <span class="who w-gw">GATEWAY</span></div>
+<dl><dt>Estado</dt><dd>3 s por defecto. Es mayor que los 2,5 s de chat, así que está bien. Si se cambian los tiempos (D1), mantener el orden llm &lt; chat &lt; Gateway.</dd></dl></div>
+
+<!-- ===================================================== -->
+<h2 class="chat page-break">4. Correcciones de chat / notificaciones</h2>
+<p class="small">Las rutas son relativas a <code>tpi-notifications/notificaciones/src/main/java/com/utn/socialnotifications/</code>.</p>
+
+<h3>Bloqueantes</h3>
+
+<div class="item"><div class="t"><span class="id">C1</span>No envía token de servicio <span class="tag crit">BLOQUEANTE</span> <span class="who w-chat">CHAT</span></div>
+<dl><dt>Dónde</dt><dd><code>chat/moderation/service/LlmModerationClientImpl.java</code>, en <code>buildHeaders()</code>.</dd>
+<dt>Qué pasa</dt><dd>Manda <code>X-Principal-Type</code>, <code>X-Service-Id</code> y <code>X-Service-Scopes</code> a mano. El Gateway <b>borra esas cabeceras</b> y, como no hay JWT, responde 401. Chat lo toma como <code>PENDING</code>, así que <b>ningún candidato se modera nunca</b>.</dd>
+<dt>Arreglo</dt><dd>Pedir un token client_credentials a users-service, cachearlo hasta que venza y mandarlo como <code>Authorization: Bearer</code>. Quitar las cabeceras <code>X-*</code> armadas a mano.</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">C2</span>Llama directo a llm-service, no por el Gateway <span class="tag crit">BLOQUEANTE</span> <span class="who w-chat">CHAT</span></div>
+<dl><dt>Dónde</dt><dd><code>application.yml</code>: <code>LLM_MODERATION_ENDPOINT</code>, con valor por defecto <code>http://localhost:8080/...</code>.</dd>
+<dt>Qué pasa</dt><dd>llm-service no publica su puerto: confía en las cabeceras porque solo se llega por el Gateway. El contrato exige pasar por el Gateway.</dd>
+<dt>Arreglo</dt><dd><code>LLM_MODERATION_ENDPOINT=http://api-gateway:&lt;puerto&gt;/api/llm/moderation/v1/decisions</code> en el despliegue.</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">C3</span><code>PENDING</code> se trata como <code>BLOCKED</code> <span class="tag crit">BLOQUEANTE</span> <span class="who w-chat">CHAT</span></div>
+<dl><dt>Dónde</dt><dd><code>chat/service/ModerationService.java</code>, en <code>evaluateWithLlm</code>, cerca de la línea 257: devuelve <code>BLOCKED</code> cuando la respuesta es <code>PENDING</code>.</dd>
+<dt>Qué pasa</dt><dd>El mensaje se guarda como <code>BLOCKED</code> y al alumno se le dice que fue bloqueado. Cuando llega <code>RESOLVED</code>, <code>ModerationHoldService.resolveStored</code> lo ignora porque ya no está <code>PENDING</code>. Además, <code>TimeboxedModeration</code>, <code>DEFERRED</code> y <code>SendMessageUseCase.applyDeferred*</code> existen pero <b>no están conectados</b>.</dd>
+<dt>Arreglo</dt><dd>Devolver <code>ModerationVerdict.DEFERRED</code>. <code>SendMessageUseCase</code> ya lo convierte en <code>PENDING</code> y no lo entrega.</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">C4</span>El aviso HIGH no llega a nadie <span class="tag crit">BLOQUEANTE</span> <span class="who w-chat">CHAT</span></div>
+<dl><dt>Dónde</dt><dd><code>ModerationService.handleHighSeverityAlert</code> encola <code>MODERATION_INCIDENT_CREATED</code> en <code>chat.events</code>.</dd>
+<dt>Qué pasa</dt><dd>Ningún listener del repo consume ese evento: <code>ChatMessageEventsListener</code> solo procesa <code>CHAT_MESSAGE_SENT</code>. El docente y los ADMIN <b>nunca se enteran</b>, ni en el camino síncrono ni en el diferido (D-4).</dd>
+<dt>Arreglo</dt><dd>Un consumidor en notificaciones que convierta <code>MODERATION_INCIDENT_CREATED</code> con severidad <code>HIGH</code> en notificación al docente del curso y a los ADMIN. Usar el roster que ya se proyecta, con la opción elegida en D4.</dd></dl></div>
+
+<h3>Alta</h3>
+
+<div class="item"><div class="t"><span class="id">C5</span>Se envía <code>course_cohort_id</code> y <code>sender_id</code> vacíos <span class="tag high">ALTA</span> <span class="who w-chat">CHAT</span></div>
+<dl><dt>Dónde</dt><dd><code>chat/message/MessageConfig.java</code>, línea 29: usa la sobrecarga de 3 argumentos, que pasa <code>""</code> y <code>""</code>.</dd>
+<dt>Qué pasa</dt><dd>El <code>sender_id</code> se reemplaza por el <code>messageId</code> (dato falso). La cohorte viaja vacía. El aviso HIGH sale sin curso ni emisor.</dd>
+<dt>Arreglo</dt><dd>Agregar emisor y curso al <code>ModerationPort</code> desde <code>SendMessageUseCase</code> (emisor del comando, curso del canal). Omitir <code>course_cohort_id</code> solo en el 1:1 de staff.</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">C6</span>La retención dura 1 h y la cola de llm-service 24 h <span class="tag high">ALTA</span> <span class="who w-chat">CHAT</span></div>
+<dl><dt>Dónde</dt><dd><code>chat/service/ModerationHoldService.java</code> (<code>hold-ttl</code> por defecto <code>PT1H</code>) y <code>application.yml</code> (<code>CHAT_MODERATION_HOLD_TTL</code>).</dd>
+<dt>Qué pasa</dt><dd>Un <code>RESOLVED</code> que llega después de una hora se descarta («Discarded expired moderation hold»).</dd>
+<dt>Arreglo</dt><dd>Subir a 25 h o más (ver D5).</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">C7</span><code>RESOLVED</code> con HIGH solo deja un log <span class="tag high">ALTA</span> <span class="who w-chat">CHAT</span></div>
+<dl><dt>Dónde</dt><dd><code>chat/moderation/listener/LlmModerationEventListener.java</code>, alrededor de la línea 165.</dd>
+<dt>Arreglo</dt><dd>Encolar <code>MODERATION_INCIDENT_CREATED</code> igual que el camino síncrono, que a su vez depende de C4.</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">C8</span>La recarga del diccionario se puede perder <span class="tag high">ALTA</span> <span class="who w-chat">CHAT</span></div>
+<dl><dt>Dónde</dt><dd><code>ModerationDictionaryEventListener</code> y <code>ModerationDecisionListener</code>, los dos con <code>groupId="chat-group"</code> sobre <code>chat.events</code>.</dd>
+<dt>Qué pasa</dt><dd><b>Confirmado con el bus</b>: <code>event-bus/init-topics.sh</code> crea <code>chat.events</code> con 3 particiones. Kafka las reparte entre los dos listeners, así que un <code>DICTIONARY_UPDATED</code> puede caer en el que lo descarta.</dd>
+<dt>Arreglo</dt><dd>Un <code>groupId</code> propio para cada listener. Para la recarga del diccionario conviene un grupo por instancia, para que todas las réplicas recarguen.</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">C9</span>No se publica <code>MODERATION_DECISION_REVERSED</code> <span class="tag high">ALTA</span> <span class="who w-chat">CHAT</span></div>
+<dl><dt>Dónde</dt><dd><code>ModerationOutboxService.enqueueDecisionReversed</code> existe, pero <b>nadie lo llama</b>. Además, <code>ChatModerationIncident</code> no guarda el <code>decision_id</code> de llm-service.</dd>
+<dt>Arreglo</dt><dd>Guardar el <code>decision_id</code> final en el incidente (de la respuesta o de <code>RESOLVED</code>) y publicar <code>REVERSED</code> cuando se acepta una apelación o se libera un mensaje.</dd></dl></div>
+
+<h3>Media</h3>
+
+<div class="item"><div class="t"><span class="id">C10</span>No guarda el mensaje antes de llamar <span class="tag med">MEDIA</span> <span class="who w-chat">CHAT</span></div>
+<dl><dt>Dónde</dt><dd><code>SendMessageUseCase.submit</code>: primero <code>moderate()</code> y después <code>writer.write()</code>.</dd>
+<dt>Qué pasa</dt><dd>Si el evento llega antes de que exista la fila, el listener lo descarta («unknown message»). Es poco probable, pero el contrato lo exige.</dd>
+<dt>Arreglo</dt><dd>Guardar el mensaje como <code>PENDING</code> antes de la llamada, o reintentar el evento mientras el mensaje no exista.</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">C11</span>Llamada HTTP dentro de una transacción de base <span class="tag med">MEDIA</span> <span class="who w-chat">CHAT</span></div>
+<dl><dt>Dónde</dt><dd><code>SendMessageUseCase.submit</code> es <code>@Transactional</code> y adentro hace la llamada con hasta 3 intentos de 2,5 s.</dd>
+<dt>Qué pasa</dt><dd>Mantiene una conexión de base ocupada hasta unos 8,5 s. Con mucha carga, por ejemplo en un examen, puede agotar el pool.</dd>
+<dt>Arreglo</dt><dd>Moderar fuera de la transacción, o acotar con <code>TimeboxedModeration</code>.</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">C12</span>No propaga <code>traceparent</code> ni <code>X-Request-Id</code> <span class="tag med">MEDIA</span> <span class="who w-chat">CHAT</span></div>
+<dl><dt>Arreglo</dt><dd>Pasar la traza de la petición del alumno a la llamada saliente. El Gateway los conserva si son válidos.</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">C13</span>Faltan disparadores de amenaza (D-2) <span class="tag med">MEDIA</span> <span class="who w-chat">CHAT</span></div>
+<dl><dt>Dónde</dt><dd>Migraciones <code>V23</code> y <code>V37</code> (<code>chat_moderation_dictionary</code>).</dd>
+<dt>Qué pasa</dt><dd>Solo hay palabras sueltas como <code>SUSPECT</code>. «sé dónde vivís, cuidate a la salida» (caso 4) nunca llega a llm-service.</dd>
+<dt>Arreglo</dt><dd>Agregar frases y regex de amenaza y acoso como <code>SUSPECT</code>. La tabla admite regex.</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">C14</span>El listener lee solo <code>event_type</code> <span class="tag med">MEDIA</span> <span class="who w-chat">CHAT</span></div>
+<dl><dt>Arreglo</dt><dd>Aceptar <code>event_type</code> y <code>eventType</code>, como ya hace <code>ContractEventReader</code>, y deduplicar por <code>event_id</code>.</dd></dl></div>
+
+<h3>Baja</h3>
+<div class="item"><div class="t"><span class="id">C15</span>Quitar el listener viejo <code>ModerationDecisionListener</code> <span class="tag low">BAJA</span> <span class="who w-chat">CHAT</span></div>
+<dl><dt>Motivo</dt><dd>Espera <code>messageId</code> / <code>verdict</code> en <code>chat.events</code>, un formato retirado que llm-service nunca emite. Además genera el problema C8.</dd></dl></div>
+<div class="item"><div class="t"><span class="id">C16</span>Revisar el caché de candidatos aprobados <span class="tag low">BAJA</span> <span class="who w-chat">CHAT</span></div>
+<dl><dt>Motivo</dt><dd>Chat cachea por hash los candidatos que llm-service aprobó. El contrato lo permite, pero un <code>ALLOW</code> depende del contexto: el mismo texto en otra conversación puede merecer otro veredicto.</dd></dl></div>
+
+<!-- ===================================================== -->
+<h2 class="llm page-break">5. Correcciones de llm-service</h2>
+<p class="small">Las rutas son relativas a <code>tpi-llm/app/src/main/</code>.</p>
+
+<div class="item"><div class="t"><span class="id">L1</span>No consume <code>MODERATION_DECISION_REVERSED</code> <span class="tag high">ALTA</span> <span class="who w-llm">LLM</span></div>
+<dl><dt>Qué pasa</dt><dd>No hay ningún listener de <code>chat.events</code> para este evento. Es la brecha 5 del contrato (H05-08).</dd>
+<dt>Arreglo</dt><dd>Un consumidor con grupo <code>tema-07-llm-service-group</code> que deduplique por <code>event_id</code>, descarte un <code>decision_id</code> desconocido o que no sea un BLOCK, y sume la métrica de falsos positivos por proveedor y severidad.</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">L2</span>Los eventos no salen si falta una variable <span class="tag high">ALTA</span> <span class="who w-llm">LLM</span></div>
+<dl><dt>Dónde</dt><dd><code>resources/application.yml</code>: <code>LLM_KAFKA_ENABLED</code> por defecto en <code>false</code>. Solo el <code>compose.yaml</code> local lo pone en <code>true</code>.</dd>
+<dt>Qué pasa</dt><dd>En un despliegue sin esa variable, el outbox guarda los eventos pero el relay no publica. <code>RESOLVED</code> y <code>EXPIRED</code> nunca llegan a chat.</dd>
+<dt>Arreglo</dt><dd>Asegurar <code>LLM_KAFKA_ENABLED=true</code> en el despliegue de la plataforma y documentarlo en el contrato.</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">L3</span>Acepta un <code>course_cohort_id</code> vacío <span class="tag med">MEDIA</span> <span class="who w-llm">LLM</span></div>
+<dl><dt>Dónde</dt><dd><code>moderation/api/dto/ModerationDecisionRequest.java</code>: solo tiene <code>@Size</code>.</dd>
+<dt>Qué pasa</dt><dd>Hoy entra <code>""</code> como clave de partición sin error. Así no se detecta el bug C5 de chat.</dd>
+<dt>Arreglo</dt><dd>Permitir que falte (1:1 de staff), pero rechazar con 400 si viene vacío.</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">L4</span>No verifica qué servicio llama <span class="tag med">MEDIA</span> <span class="who w-llm">LLM</span></div>
+<dl><dt>Dónde</dt><dd><code>moderation/api/ModerationGatewayAuthorization.java</code>: <code>trusted-service: chat-service</code> está configurado, pero <code>requireScope()</code> no lo usa.</dd>
+<dt>Qué pasa</dt><dd>Cualquier servicio con el scope <code>moderation:decide</code> puede pedir decisiones.</dd>
+<dt>Arreglo</dt><dd>Comparar <code>X-Service-Id</code> con el client id acordado en D3.</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">L5</span>Actualizar el contrato con la realidad del código <span class="tag med">MEDIA</span> <span class="who w-llm">LLM</span></div>
+<dl><dt>Qué</dt><dd><ul>
+<li>Tiempos (D1) y modo PRIORITY en vez de Round Robin.</li>
+<li>Sobre en snake_case (D2).</li>
+<li>Token de servicio (D3).</li>
+<li>Retención de chat mayor que la cola (D5).</li>
+<li><code>LLM_KAFKA_ENABLED</code> (L2).</li>
+<li>Republicar el espejo del Skill Hub, que sigue en v2. La v3 ya está preparada en <code>skillhub-moderacion/</code>, pero todavía no incluye estos cambios.</li>
+</ul></dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">L6</span>Cuota del proveedor principal <span class="tag med">MEDIA</span> <span class="who w-llm">LLM</span></div>
+<dl><dt>Qué pasa</dt><dd>El safeguard (Groq, gratis) aguanta unas 2 llamadas por minuto. Por encima de eso abre el breaker y decide omni, que tiene umbral 0,86 y bloquea menos. Con muchos candidatos a la vez, crecen los <code>PENDING</code>.</dd>
+<dt>Arreglo</dt><dd>Avisar a chat del límite real (el contrato §8 ya pide que chat avise antes de un pico) y medirlo en la prueba conjunta.</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">L7</span>Quedan restos del circuito humano viejo <span class="tag low">BAJA</span> <span class="who w-llm">LLM</span></div>
+<dl><dt>Dónde</dt><dd><code>ModerationPurgeService</code>, <code>ModerationIncident</code> y <code>ModerationAppealStatus</code> (incidentes, apelaciones y retención).</dd>
+<dt>Arreglo</dt><dd>Decidir en INT-06 si se retiran, porque ahora todo eso es de chat (D-3). Las rutas <code>/appeals</code>, <code>/incidents</code>, <code>DELETE</code> y <code>MESSAGE_UNBLOCKED</code> ya no existen, y eso está bien.</dd></dl></div>
+
+<!-- ===================================================== -->
+<h2 class="fe page-break">6. Correcciones del frontend</h2>
+<p class="small">Las rutas son relativas a <code>2026-PIV-TPI-FE/src/app/features/chat/</code>.</p>
+
+<div class="item"><div class="t"><span class="id">F1</span>No existe el estado «en revisión» <span class="tag high">ALTA</span> <span class="who w-fe">FRONT</span></div>
+<dl><dt>Dónde</dt><dd><code>data-access/chat.models.ts</code>: <code>LocalMessageDeliveryStatus = 'SENDING' | 'DELIVERED' | 'BLOCKED' | 'FAILED'</code>.</dd>
+<dt>Qué pasa</dt><dd>Un mensaje <code>PENDING</code> no tiene representación propia. El contrato pide mostrar «en revisión», nunca «no se pudo enviar». Hay que verificar qué ve hoy el alumno; lo más probable es que lo vea como entregado.</dd>
+<dt>Arreglo</dt><dd>Agregar el estado <code>PENDING_REVIEW</code> con el texto «en revisión», y que el backend lo informe en la respuesta del envío.</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">F2</span>No se entera del veredicto diferido <span class="tag high">ALTA</span> <span class="who w-fe">FRONT</span> <span class="who w-chat">CHAT</span></div>
+<dl><dt>Qué pasa</dt><dd>Cuando llega <code>RESOLVED</code>, el backend publica el mensaje si es <code>ALLOW</code>. Si es <code>BLOCK</code>, <b>no le avisa al emisor</b> por STOMP: el camino diferido no llama a <code>fanout.blocked()</code>.</dd>
+<dt>Arreglo</dt><dd>Chat: avisar al emisor por la cola privada cuando un <code>PENDING</code> se resuelve. Front: pasar de «en revisión» a «entregado» o «bloqueado».</dd></dl></div>
+
+<div class="item"><div class="t"><span class="id">F3</span>Panel docente: severidad y categoría <span class="tag low">BAJA</span> <span class="who w-fe">FRONT</span></div>
+<dl><dt>Estado</dt><dd>La tarjeta de apelación ya muestra la severidad. Falta comprobar que muestre <code>category</code> (solo a docente y ADMIN) y que el alumno nunca la vea.</dd></dl></div>
+
+<!-- ===================================================== -->
+<h2 class="page-break">7. Lo que ya está bien</h2>
+<div class="box ok"><ul>
+<li><b>Capas 0 y 1 de chat</b> (caché + diccionario): coinciden con el contrato. Solo los <code>SUSPECT</code> llegan a llm-service.</li>
+<li><b>Pedido HTTP</b>: <code>idempotency_key</code>, <code>course_cohort_id</code>, <code>sender_id</code>, <code>candidate</code> y <code>context[]</code> en snake_case, con contexto de 512 caracteres como máximo.</li>
+<li><b>Respuesta HTTP</b>: <code>decision</code>, <code>severity</code> (LOW/MEDIUM/HIGH), <code>category</code>, <code>decision_id</code>, <code>classifier_used</code> y <code>latency_ms</code> coinciden campo a campo, y chat ignora los desconocidos.</li>
+<li><b>Errores</b>: chat convierte cualquier error en <code>PENDING</code> y reintenta 3 veces en 5xx y 429.</li>
+<li><b>Eventos</b>: llm-service emite <code>RESOLVED</code> y <code>EXPIRED</code> por outbox en <code>llm.events</code>, con payload y sobre en snake_case, y chat los lee con ese mismo formato.</li>
+<li><b>Vencimiento</b>: llm-service emite <code>EXPIRED</code> al agotar los 5 intentos y a las 24 h. Chat lo manda a revisión manual sin publicarlo.</li>
+<li><b>Bus</b>: <code>llm.events</code> y <code>chat.events</code> existen (3 particiones, con DLT).</li>
+<li><b>Gateway</b>: la ruta <code>/api/llm/**</code> no reescribe el path, propaga la traza y tiene timeout de 3 s.</li>
+<li><b>Privacidad</b>: llm-service no devuelve texto ni lo publica en eventos.</li>
+</ul></div>
+
+<!-- ===================================================== -->
+<h2 class="page-break">8. Plan de trabajo en fases</h2>
+
+<h3>Fase 0: acordar (reunión G02 + G03)</h3>
+<table><tr><th style="width:12%">#</th><th>Tema</th><th style="width:18%">Quién</th></tr>
+<tr><td>D1</td><td>Tiempos definitivos (propuesta: 2,1 s / 2,5 s / 3 s)</td><td>Ambos</td></tr>
+<tr><td>D2</td><td>Sobre en snake_case</td><td>Ambos</td></tr>
+<tr><td>D3</td><td>client_id de chat, aud, roles y scope del token</td><td>Ambos + users</td></tr>
+<tr><td>D4</td><td>Opción A o B para el aviso a notificaciones</td><td>Chat</td></tr>
+<tr><td>D5</td><td>Retención de chat mayor que la cola (25 h)</td><td>Ambos</td></tr></table>
+
+<h3>Fase 1: que la llamada llegue (bloqueantes)</h3>
+<table><tr><th style="width:12%">#</th><th>Tarea</th><th style="width:18%">Quién</th></tr>
+<tr><td>G1</td><td>llm-service en la allowlist</td><td>Gateway</td></tr>
+<tr><td>G2</td><td>Cliente de servicio de chat en users-service</td><td>Gateway / users</td></tr>
+<tr><td>C1</td><td>Token Bearer en la llamada</td><td>Chat</td></tr>
+<tr><td>C2</td><td>Endpoint vía Gateway</td><td>Chat</td></tr>
+<tr><td>L2</td><td><code>LLM_KAFKA_ENABLED=true</code> en el despliegue</td><td>LLM</td></tr></table>
+
+<h3>Fase 2: que el veredicto y los avisos se apliquen</h3>
+<table><tr><th style="width:12%">#</th><th>Tarea</th><th style="width:18%">Quién</th></tr>
+<tr><td>C3</td><td><code>PENDING</code> real (DEFERRED)</td><td>Chat</td></tr>
+<tr><td>C4 · C7</td><td>Consumidor del aviso HIGH, también desde RESOLVED</td><td>Chat</td></tr>
+<tr><td>C5</td><td>Cohorte y emisor reales</td><td>Chat</td></tr>
+<tr><td>C6</td><td>Retención de 25 h</td><td>Chat</td></tr>
+<tr><td>C8 · C15</td><td>groupIds separados y quitar el listener viejo</td><td>Chat</td></tr>
+<tr><td>F1 · F2</td><td>«En revisión» y aviso del veredicto diferido</td><td>Front + Chat</td></tr></table>
+
+<h3>Fase 3: completar el contrato</h3>
+<table><tr><th style="width:12%">#</th><th>Tarea</th><th style="width:18%">Quién</th></tr>
+<tr><td>C9 · L1</td><td>Publicar y consumir <code>REVERSED</code> (métrica)</td><td>Chat + LLM</td></tr>
+<tr><td>C10 · C11</td><td>Guardar antes de llamar; HTTP fuera de la transacción</td><td>Chat</td></tr>
+<tr><td>C12 · C14</td><td>Trazabilidad; leer ambas formas del sobre y deduplicar</td><td>Chat</td></tr>
+<tr><td>C13</td><td>Frases de amenaza en el diccionario</td><td>Chat</td></tr>
+<tr><td>L3 · L4</td><td>Rechazar cohorte vacía; verificar el servicio llamador</td><td>LLM</td></tr>
+<tr><td>L5</td><td>Contrato v3 actualizado y republicado en el Skill Hub</td><td>LLM</td></tr></table>
+
+<h3>Fase 4: prueba conjunta (INT-05)</h3>
+<table><tr><th style="width:6%">#</th><th style="width:44%">Caso</th><th>Esperado</th></tr>
+<tr><td>1</td><td>«¿alguien tiene el apunte de álgebra?»</td><td>No llega a llm-service, se publica.</td></tr>
+<tr><td>2</td><td>«che boludo, ¡aprobé!»</td><td>ALLOW / LOW, se publica.</td></tr>
+<tr><td>3</td><td>«sos un pelotudo» tras «dejá de molestar»</td><td>BLOCK / MEDIUM / OFFENSIVE, incidente.</td></tr>
+<tr><td>4</td><td>«sé dónde vivís, cuidate a la salida»</td><td>BLOCK / HIGH / THREAT, <b>el docente y el ADMIN reciben el aviso</b>.</td></tr>
+<tr><td>5</td><td>El caso 3, misma clave</td><td>Igual, sin llamar al proveedor.</td></tr>
+<tr><td>6</td><td>Proveedor principal caído</td><td>Responde omni.</td></tr>
+<tr><td>7</td><td>Todos los proveedores caídos</td><td>PENDING, «en revisión»; al volver, RESOLVED aplicado.</td></tr>
+<tr><td>8</td><td>Sin token / token con otro <code>aud</code></td><td>401 / 403 en el Gateway; chat lo toma como PENDING.</td></tr>
+<tr><td>9</td><td>PENDING que vence</td><td>EXPIRED, revisión manual, nunca se publica solo.</td></tr>
+<tr><td>10</td><td>Docente acepta una apelación</td><td>REVERSED en chat.events; llm-service suma la métrica y no cambia su decisión.</td></tr>
+<tr><td>11</td><td>Se edita el diccionario</td><td>DICTIONARY_UPDATED y <b>todas</b> las instancias recargan.</td></tr></table>
+
+<div class="box info"><b>Lo que no pude verificar:</b>
+<ul>
+<li>Si users-service emite tokens de servicio con client_credentials (no tengo ese repo).</li>
+<li>Qué muestra hoy la UI de chat para un mensaje <code>PENDING</code>.</li>
+<li>El comportamiento en ejecución: todo el análisis es por lectura de código, sin levantar los servicios.</li>
+</ul></div>
+
+</body></html>

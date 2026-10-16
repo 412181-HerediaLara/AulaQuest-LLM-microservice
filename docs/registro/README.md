@@ -10,6 +10,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-10-15 | [moderacion-integracion](2026-10-15-moderacion-integracion.md) | Revisión de la integración de moderación con chat: espejo del Skill Hub a la v3 alineado con D-8/D-9, prueba cruzada del diccionario con el código real de chat (coincide con `medir_diccionario.py`), spec del moderador configurable y huecos pendientes; sin cambios de código |
 | 2026-10-15 | [contrato-ingesta-material-multiformato](2026-10-15-contrato-ingesta-material-multiformato.md) | Contrato de material v1.3.0: Cursos puede publicar 12 tipos (PDF, Office, CSV, TXT e imágenes con OCR); `media_type` pasa a `VARCHAR(255)` (V141), descarga al recibir y ONNX limitado a 2 hilos en el server |
 | 2026-10-14 | [api-keys-vault-y-modelos-por-curso](2026-10-14-api-keys-vault-y-modelos-por-curso.md) | ADR-027: todas las API keys de proveedores van al Vault de la plataforma; keys y modelos por función también por curso (docente o ADMIN); el front llama por el Gateway; OpenAPI aditivo y migraciones V138/V139 |
 | 2026-10-13 | [token-courses-workbench](2026-10-13-token-courses-workbench.md) | Workbench deja vacío el token estático de Courses para activar `client_credentials`; ADR-003 deja de afirmar que existe un token de fallback fijo |

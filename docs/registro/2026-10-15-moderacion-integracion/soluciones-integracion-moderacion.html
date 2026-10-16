@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<title>Soluciones de integración de moderación</title>
+<style>
+@page { size: A4; margin: 20mm 17mm 20mm 17mm; }
+:root { --ink:#111827; --muted:#4b5563; --line:#d1d5db; --blue:#1e40af; --blue-bg:#eff6ff;
+        --llm:#6d28d9; --llm-bg:#f5f3ff; --chat:#047857; --chat-bg:#ecfdf5; --gw:#b45309; --gw-bg:#fffbeb;
+        --fe:#be185d; --fe-bg:#fdf2f8; --crit:#b91c1c; --high:#c2410c; --med:#a16207; --low:#475569; }
+body { font: 11.5pt/1.55 "Segoe UI", Arial, sans-serif; color: var(--ink); }
+h1 { font-size: 24pt; line-height: 1.2; margin: 0 0 6px; }
+.lead { font-size: 12pt; color: var(--muted); margin-bottom: 14px; }
+h2 { font-size: 17pt; margin: 26px 0 8px; padding: 6px 12px; border-left: 6px solid var(--blue); background: var(--blue-bg); break-after: avoid; }
+h2.llm { border-color: var(--llm); background: var(--llm-bg); }
+h2.chat { border-color: var(--chat); background: var(--chat-bg); }
+h2.gw { border-color: var(--gw); background: var(--gw-bg); }
+h2.fe { border-color: var(--fe); background: var(--fe-bg); }
+h3 { font-size: 13pt; margin: 18px 0 6px; break-after: avoid; }
+p { margin: 6px 0 10px; }
+.page-break { break-before: page; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0 14px; font-size: 10.5pt; }
+th { background: #1f2937; color: #fff; text-align: left; padding: 6px 8px; }
+td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr { break-inside: avoid; }
+.box { padding: 10px 14px; border-radius: 6px; margin: 10px 0 14px; break-inside: avoid; border: 1px solid var(--line); }
+.box.key { background: #fef2f2; border-color: #fecaca; }
+.box.info { background: var(--blue-bg); border-color: #bfdbfe; }
+.tag { display:inline-block; font-size: 8.5pt; font-weight: 700; padding: 1px 7px; border-radius: 10px; color:#fff; white-space: nowrap; vertical-align: middle; }
+.crit { background: var(--crit); } .high { background: var(--high); } .med { background: var(--med); } .low { background: var(--low); }
+.who { display:inline-block; font-size: 8.5pt; font-weight: 700; padding: 1px 7px; border-radius: 4px; border:1px solid; white-space: nowrap; vertical-align: middle; }
+.w-llm { color: var(--llm); border-color: var(--llm); } .w-chat { color: var(--chat); border-color: var(--chat); }
+.w-gw { color: var(--gw); border-color: var(--gw); } .w-fe { color: var(--fe); border-color: var(--fe); } .w-all { color: var(--blue); border-color: var(--blue); }
+.sol { border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin: 14px 0; }
+.sol .t { font-weight: 700; font-size: 12.5pt; margin-bottom: 6px; break-after: avoid; }
+.sol .id { font-weight: 800; color: var(--muted); margin-right: 6px; }
+.lbl { font-weight: 700; color: var(--muted); font-size: 10pt; text-transform: uppercase; letter-spacing: .04em; margin: 10px 0 2px; break-after: avoid; }
+.sol p, .sol ul, .sol ol { margin-top: 2px; }
+.acc { background: #f0fdf4; border-left: 4px solid #16a34a; padding: 6px 10px; margin-top: 8px; font-size: 10.5pt; break-inside: avoid; }
+code { font-family: Consolas, "Courier New", monospace; font-size: 9.8pt; background: #f3f4f6; padding: 0 3px; border-radius: 3px; }
+pre { font: 9.2pt/1.35 Consolas, "Courier New", monospace; background: #f8fafc; border: 1px solid var(--line); padding: 10px; border-radius: 6px; white-space: pre-wrap; break-inside: avoid; margin: 4px 0 8px; }
+ul, ol { margin: 6px 0 10px 22px; padding: 0; } li { margin-bottom: 4px; }
+.small { font-size: 10pt; color: var(--muted); }
+</style></head><body>
+
+<h1>Soluciones de integración de moderación<br>llm-service y chat/notificaciones</h1>
+<div class="lead">Cómo corregir cada problema del <i>Informe de integración</i>, paso a paso, para que los equipos puedan implementarlo y el contrato quede alineado con el código.<br>
+<span class="small">Fecha: 14/10/2026 · Acompaña al contrato <b>chat-service-moderation-contract v3.1.0</b> (<code>skillhub-moderacion/</code>) · Los fragmentos de código son de referencia: muestran la forma de la solución, no un parche listo para pegar.</span></div>
+
+<div class="box info"><b>Corrección del informe anterior:</b> allí dije «33 correcciones», pero son <b>34</b>: 5 decisiones (D1-D5), 3 de Gateway (G1-G3), 16 de chat (C1-C16), 7 de llm-service (L1-L7) y 3 de front (F1-F3).</div>
+
+<h3>Cada solución tiene</h3>
+<table>
+<tr><th style="width:24%">Parte</th><th>Qué contiene</th></tr>
+<tr><td>Solución</td><td>Qué cambiar y dónde, paso a paso.</td></tr>
+<tr><td>Código de referencia</td><td>La forma del cambio, cuando ayuda.</td></tr>
+<tr><td>Prueba</td><td>El test que tiene que quedar en el repo.</td></tr>
+<tr><td>Listo cuando</td><td>El criterio verificable para cerrar la tarea.</td></tr>
+<tr><td>Contrato</td><td>La sección del contrato v3.1 que lo respalda.</td></tr>
+</table>
+
+<h3>Resumen por equipo</h3>
+<table>
+<tr><th>Equipo</th><th>Correcciones</th><th style="width:15%">Total</th></tr>
+<tr><td><span class="who w-all">AMBOS</span> Decisiones</td><td>D1 · D2 · D3 · D4 · D5</td><td>5</td></tr>
+<tr><td><span class="who w-gw">GATEWAY / users</span></td><td>G1 · G2 · G3</td><td>3</td></tr>
+<tr><td><span class="who w-chat">CHAT / NOTIFICACIONES</span></td><td>C1 a C16</td><td>16</td></tr>
+<tr><td><span class="who w-llm">LLM-SERVICE</span></td><td>L1 a L7</td><td>7</td></tr>
+<tr><td><span class="who w-fe">FRONTEND</span></td><td>F1 · F2 · F3</td><td>3</td></tr>
+<tr><td><b>Total</b></td><td></td><td><b>34</b></td></tr>
+</table>
+
+<!-- ================= DECISIONES ================= -->
+<h2 class="page-break">1. Decisiones (cerrar primero)</h2>
+<p>Ya están escritas en el contrato v3.1 como «propuestas» (§13). Cerrarlas significa que G02 y G03 las firmen sin cambios o que, si las cambian, se actualice esa sección.</p>
+
+<div class="sol"><div class="t"><span class="id">D1</span>Tiempos del contrato <span class="tag high">ALTA</span> <span class="who w-all">AMBOS</span></div>
+<div class="lbl">Solución</div>
+<p>Adoptar en el contrato los valores que ya tiene el código, que respetan el orden <b>llm-service &lt; chat &lt; Gateway</b>:</p>
+<table><tr><th>Capa</th><th>Valor</th><th>Fuente en el código</th></tr>
+<tr><td>Cada proveedor</td><td>1800 ms</td><td><code>llm.moderation.routing.call-timeout-ms</code></td></tr>
+<tr><td>Corte total llm-service</td><td>2100 ms</td><td><code>llm.moderation.timeout-ms</code></td></tr>
+<tr><td>Modo</td><td>PRIORITY (safeguard → omni)</td><td><code>llm.moderation.routing.mode</code></td></tr>
+<tr><td>Timeout chat</td><td>2,5 s × 3 intentos, 500 ms entre intentos</td><td><code>app.chat.moderation.llm.*</code></td></tr>
+<tr><td>Gateway</td><td>3 s</td><td><code>GATEWAY_TIMEOUT</code></td></tr></table>
+<div class="lbl">Regla para cambios futuros</div><p>Si se cambia uno de estos valores, hay que mantener el orden. Si llm-service corta después que chat, chat recibe timeout aunque llm-service haya decidido.</p>
+<div class="acc"><b>Listo cuando:</b> G02 y G03 firman el §6 del contrato v3.1.</div>
+<p class="small">Contrato: §6, §13 (D1).</p></div>
+
+<div class="sol"><div class="t"><span class="id">D2</span>Sobre de Kafka en snake_case <span class="tag med">MEDIA</span> <span class="who w-all">AMBOS</span></div>
+<div class="lbl">Solución</div><p>Oficializar <code>event_id / event_type / event_version</code>, que es lo que publica llm-service, lo que lee chat y lo que dice <code>contratos-kafka</code> v8. Los consumidores aceptan los alias en camelCase durante la migración (ver C14).</p>
+<div class="acc"><b>Listo cuando:</b> el contrato v3.1 está firmado y el AsyncAPI de llm-service muestra el sobre en snake_case.</div>
+<p class="small">Contrato: §7.</p></div>
+
+<div class="sol"><div class="t"><span class="id">D3</span>Token de servicio para chat <span class="tag crit">BLOQUEANTE</span> <span class="who w-all">AMBOS</span></div>
+<div class="lbl">Solución</div>
+<ol><li>Fijar el client id <code>chat-service</code>: llega a llm-service como <code>X-Service-Id</code> y coincide con <code>llm.moderation.trusted-service</code>.</li>
+<li>Claims del token: <code>type=service</code>, <code>roles=[MS]</code>, <code>aud=[llm-service]</code>, <code>scope=moderation:decide</code>.</li>
+<li><b>Confirmar con el equipo de users-service</b> que emite tokens client_credentials y cuál es el endpoint. No tengo ese repositorio, pero el Gateway asume que existe.</li></ol>
+<div class="acc"><b>Listo cuando:</b> users-service entrega a chat un client id y un secret, y un token de prueba pasa el Gateway con 200 contra <code>/api/llm/moderation/v1/decisions</code>.</div>
+<p class="small">Contrato: §4, §11.</p></div>
+
+<div class="sol"><div class="t"><span class="id">D4</span>Aviso HIGH sin texto (opción A) <span class="tag high">ALTA</span> <span class="who w-chat">CHAT</span></div>
+<div class="lbl">Solución</div><p>El aviso a notificaciones (<code>MODERATION_INCIDENT_CREATED</code>) viaja <b>sin texto</b>, solo con ids. El docente ve el mensaje desde el incidente en chat. Así el texto queda en un solo lugar y se puede purgar.</p>
+<div class="acc"><b>Listo cuando:</b> G02 firma el §8.4.</div>
+<p class="small">Contrato: §3, §8.4.</p></div>
+
+<div class="sol"><div class="t"><span class="id">D5</span>La retención de chat dura más que la cola <span class="tag high">ALTA</span> <span class="who w-all">AMBOS</span></div>
+<div class="lbl">Solución</div><p>La cola de llm-service vence a las 24 h, así que chat retiene los mensajes <code>PENDING</code> como mínimo 25 h (ver C6). Si llm-service alarga la cola, chat sube la retención en la misma medida.</p>
+<div class="acc"><b>Listo cuando:</b> el §6 queda firmado.</div>
+<p class="small">Contrato: §6.</p></div>
+
+<!-- ================= GATEWAY ================= -->
+<h2 class="gw page-break">2. API Gateway / users-service</h2>
+
+<div class="sol"><div class="t"><span class="id">G1</span>Agregar <code>llm-service</code> a la allowlist <span class="tag crit">BLOQUEANTE</span> <span class="who w-gw">GATEWAY</span></div>
+<div class="lbl">Solución</div><p>No hace falta tocar código: es configuración del despliegue. En el entorno del Gateway:</p>
+<pre>GATEWAY_ALLOWLIST=users-service,llm-service,notifications-service,&lt;resto de servicios&gt;</pre>
+<p>Después hay que reiniciar el Gateway, porque la lista no se recarga en caliente. Además, llm-service tiene que estar registrado en Eureka como <code>llm-service</code> (ya lo está: <code>spring.application.name: llm-service</code>).</p>
+<div class="lbl">Prueba</div><p><code>curl -i http://&lt;gateway&gt;/api/llm/actuator/health</code> ya no devuelve 404.</p>
+<div class="acc"><b>Listo cuando:</b> <code>/api/llm/**</code> llega a llm-service a través del Gateway.</div>
+<p class="small">Contrato: §4, §11.</p></div>
+
+<div class="sol"><div class="t"><span class="id">G2</span>Registrar el cliente <code>chat-service</code> <span class="tag crit">BLOQUEANTE</span> <span class="who w-gw">users-service</span></div>
+<div class="lbl">Solución</div><p>Dar de alta el cliente con <code>client_id=chat-service</code>, <code>roles=[MS]</code>, <code>aud=[llm-service]</code> y <code>scope=moderation:decide</code>. Pasarle a chat el client secret por variable de entorno, nunca en el repositorio.</p>
+<div class="lbl">Prueba</div><p>Con el token emitido, un <code>POST /api/llm/moderation/v1/decisions</code> devuelve 200. Con un token que tenga otro <code>aud</code>, el Gateway devuelve 403 <code>invalid-audience</code>.</p>
+<div class="acc"><b>Listo cuando:</b> pasan los casos 8 del §12 del contrato.</div></div>
+
+<div class="sol"><div class="t"><span class="id">G3</span>Mantener el timeout por encima del de chat <span class="tag low">BAJA</span> <span class="who w-gw">GATEWAY</span></div>
+<div class="lbl">Solución</div><p>No hay que cambiar nada. Solo documentar que <code>GATEWAY_TIMEOUT</code> (3 s) tiene que seguir siendo mayor que el timeout de chat (2,5 s). Si alguien lo baja a 2 s o menos, el Gateway corta las respuestas antes que chat.</p>
+<div class="acc"><b>Listo cuando:</b> la regla queda anotada en la documentación del Gateway (<code>GATEWAY-REFERENCE.md</code>).</div></div>
+
+<!-- ================= CHAT ================= -->
+<h2 class="chat page-break">3. Chat / notificaciones (tpi-notifications)</h2>
+<p class="small">Las rutas son relativas a <code>notificaciones/src/main/java/com/utn/socialnotifications/</code>. La última migración es <code>V37</code>, así que las nuevas empiezan en <code>V38</code>.</p>
+
+<h3>Bloqueantes</h3>
+
+<div class="sol"><div class="t"><span class="id">C1</span>Enviar el token de servicio <span class="tag crit">BLOQUEANTE</span> <span class="who w-chat">CHAT</span></div>
+<div class="lbl">Solución</div>
+<ol><li>Crear un <code>ServiceTokenProvider</code> que pida el token client_credentials a users-service, lo cachee y lo renueve unos 30 s antes de <code>exp</code>.</li>
+<li>En <code>chat/moderation/service/LlmModerationClientImpl.buildHeaders()</code>: <b>borrar</b> <code>X-Principal-Type</code>, <code>X-Service-Id</code> y <code>X-Service-Scopes</code>, y agregar <code>Authorization: Bearer</code>.</li>
+<li>Ante un 401, renovar el token una vez y reintentar. Si vuelve a fallar, tratar el mensaje como <code>PENDING</code>.</li>
+<li>Configuración: <code>app.chat.moderation.llm.token-uri</code>, <code>client-id=chat-service</code> y <code>client-secret</code>, todos por entorno.</li></ol>
+<div class="lbl">Código de referencia</div>
+<pre>private HttpHeaders buildHeaders() {
+    HttpHeaders h = new HttpHeaders();
+    h.setContentType(MediaType.APPLICATION_JSON);
+    h.setBearerAuth(tokenProvider.currentToken());   // ya no X-Principal-Type / X-Service-*
+    traceHeaders.copyTo(h);                           // ver C12
+    return h;
+}</pre>
+<div class="lbl">Prueba</div><p><code>LlmModerationClientTest</code>: la petición lleva <code>Authorization</code> y no lleva ninguna <code>X-Service-*</code>; ante un 401 se renueva el token una sola vez.</p>
+<div class="acc"><b>Listo cuando:</b> el caso 2 del §12 da ALLOW pasando por el Gateway real.</div>
+<p class="small">Contrato: §4.</p></div>
+
+<div class="sol"><div class="t"><span class="id">C2</span>Llamar por el Gateway <span class="tag crit">BLOQUEANTE</span> <span class="who w-chat">CHAT</span></div>
+<div class="lbl">Solución</div><p>En el despliegue:</p>
+<pre>LLM_MODERATION_ENDPOINT=http://api-gateway:&lt;puerto&gt;/api/llm/moderation/v1/decisions</pre>
+<p>Cambiar también el valor por defecto de <code>application.yml</code> para que apunte al Gateway local y no a <code>localhost:8080</code> directo.</p>
+<div class="acc"><b>Listo cuando:</b> los logs del Gateway muestran las llamadas de <code>chat-service</code> a <code>/api/llm/moderation/v1/decisions</code>.</div>
+<p class="small">Contrato: §4, §11.</p></div>
+
+<div class="sol"><div class="t"><span class="id">C3</span>Que <code>PENDING</code> sea <code>PENDING</code> <span class="tag crit">BLOQUEANTE</span> <span class="who w-chat">CHAT</span></div>
+<div class="lbl">Solución</div><p>En <code>chat/service/ModerationService.evaluateWithLlm</code>, cerca de la línea 257, devolver <code>DEFERRED</code> en vez de <code>BLOCKED</code>. <code>SendMessageUseCase.statusOf</code> ya convierte <code>DEFERRED</code> en <code>ModerationStatus.PENDING</code>, guarda el mensaje sin entregarlo y responde sin excepción.</p>
+<pre>LOGGER.info("Message {} PENDING in LLM moderation.", messageId);
+return ModerationVerdict.DEFERRED;   // antes: BLOCKED</pre>
+<div class="lbl">Prueba</div><p><code>ModerationServiceTest</code>: respuesta PENDING → <code>DEFERRED</code>. <code>MessageHybridPipelineBddTest</code>: un candidato PENDING queda guardado como PENDING, no se emite <code>CHAT_MESSAGE_SENT</code> y, al llegar <code>RESOLVED</code> con ALLOW, el mensaje se publica.</p>
+<div class="acc"><b>Listo cuando:</b> pasa el caso 7 del §12 (todos los proveedores caídos, PENDING y después RESOLVED aplicado).</div>
+<p class="small">Contrato: §5.2, §6.</p></div>
+
+<div class="sol"><div class="t"><span class="id">C4</span>Consumidor del aviso HIGH <span class="tag crit">BLOQUEANTE</span> <span class="who w-chat">NOTIFICACIONES</span></div>
+<div class="lbl">Solución</div>
+<ol><li>Nuevo listener en el paquete <code>notifications/listener/</code>: <code>ModerationIncidentAlertListener</code>, sobre <code>chat.events</code>, con <code>groupId = tema-11-notifications-moderation</code> y perfil <code>kafka</code>.</li>
+<li>Filtrar por <code>event_type = MODERATION_INCIDENT_CREATED</code> y <code>severity = HIGH</code>. Deduplicar por <code>event_id</code>.</li>
+<li>Destinatarios: los docentes del curso (<code>CourseRosterRepository.findByCourseCohortId(course_id)</code>, filtrando por rol docente) y todos los ADMIN. Si <code>course_id</code> es null (1:1 de staff), solo ADMIN. Nunca el emisor.</li>
+<li>Crear la notificación in-app con un link al incidente (<code>incident_id</code>), sin texto (opción A de D4). Usar el <code>NotificationService</code> y las plantillas existentes, con una plantilla nueva <code>MODERATION_HIGH_ALERT</code>.</li></ol>
+<div class="lbl">Prueba</div><p><code>ModerationIncidentAlertListenerTest</code>: con HIGH se notifica a los docentes y a los ADMIN; con MEDIUM no se notifica; un evento duplicado no notifica dos veces; con <code>course_id</code> null, solo a los ADMIN.</p>
+<div class="acc"><b>Listo cuando:</b> en el caso 4 del §12 el docente y el ADMIN ven la notificación.</div>
+<p class="small">Contrato: §8.4.</p></div>
+
+<h3>Alta</h3>
+
+<div class="sol"><div class="t"><span class="id">C5</span>Enviar la cohorte y el emisor reales <span class="tag high">ALTA</span> <span class="who w-chat">CHAT</span></div>
+<div class="lbl">Solución</div>
+<ol><li>Ampliar <code>chat/message/ModerationPort.moderate(...)</code> con <code>UUID senderId</code> y <code>UUID courseCohortId</code>.</li>
+<li>En <code>SendMessageUseCase.submit</code>: <code>senderId = command.senderId()</code> y <code>courseCohortId = room.courseId()</code> (<code>ConversationResponse</code> ya trae <code>courseId</code>). Es null solo en el 1:1 de staff.</li>
+<li>En <code>MessageConfig</code>, llamar a la sobrecarga de 5 argumentos de <code>ModerationService</code>.</li>
+<li>En <code>ModerationService.evaluateWithLlm</code>: <b>eliminar</b> el reemplazo del emisor por el <code>messageId</code>. Si el curso es null, mandar <code>course_cohort_id</code> como null (Jackson lo puede omitir con <code>@JsonInclude(NON_NULL)</code>), nunca <code>""</code>.</li>
+<li>Pasar el curso y el canal reales a <code>enqueueIncidentCreated</code>; hoy van como <code>null</code>.</li>
+<li>Actualizar <code>TimeboxedModeration</code> y los mocks de los tests a la nueva firma.</li></ol>
+<div class="lbl">Prueba</div><p>Capturar el <code>LlmModerationRequest</code> y verificar <code>sender_id</code> = autor y <code>course_cohort_id</code> = curso del canal. En el 1:1 de staff, el campo no aparece en el JSON.</p>
+<div class="acc"><b>Listo cuando:</b> llm-service deja de recibir el <code>message_id</code> como emisor, y L3 no rechaza ningún pedido de chat.</div>
+<p class="small">Contrato: §5.1.</p></div>
+
+<div class="sol"><div class="t"><span class="id">C6</span>Retención de 25 h <span class="tag high">ALTA</span> <span class="who w-chat">CHAT</span></div>
+<div class="lbl">Solución</div><p>En <code>application.yml</code>, <code>hold-ttl: ${CHAT_MODERATION_HOLD_TTL:PT25H}</code>, y el mismo valor por defecto en el <code>@Value</code> de <code>ModerationHoldService</code>.</p>
+<div class="lbl">Prueba</div><p><code>ModerationHoldServiceTest</code>: un RESOLVED que llega 23 h después del envío se aplica; uno que llega 26 h después se descarta y se registra como vencido.</p>
+<div class="acc"><b>Listo cuando:</b> ningún RESOLVED válido se pierde por la retención.</div>
+<p class="small">Contrato: §6.</p></div>
+
+<div class="sol"><div class="t"><span class="id">C7</span>Aviso HIGH también desde <code>RESOLVED</code> <span class="tag high">ALTA</span> <span class="who w-chat">CHAT</span></div>
+<div class="lbl">Solución</div><p>En <code>chat/moderation/listener/LlmModerationEventListener.applyBlocked</code>, después de guardar el incidente:</p>
+<pre>incident.setDecisionId(payload.decisionId());          // ver C9
+if (isHigh) {
+    ChatMessage m = messages.findById(payload.messageId()).orElseThrow();
+    outboxService.enqueueIncidentCreated(incident.getIncidentId(), m.getId(),
+        m.getChannelId(), courseOf(m), m.getSenderId(), "HIGH", incident.getCategory(),
+        payload.decisionId());
+}</pre>
+<p>Extraer la lógica del aviso a un componente común (<code>HighSeverityAlert</code>) que usen el camino síncrono y el diferido, para no duplicarla.</p>
+<div class="lbl">Prueba</div><p><code>LlmModerationEventListenerTest</code>: RESOLVED con BLOCK/HIGH encola <code>MODERATION_INCIDENT_CREATED</code>; con MEDIUM no.</p>
+<div class="acc"><b>Listo cuando:</b> un PENDING que termina en HIGH genera el aviso.</div>
+<p class="small">Contrato: §8.1, §8.4.</p></div>
+
+<div class="sol"><div class="t"><span class="id">C8</span>Un <code>groupId</code> propio por listener <span class="tag high">ALTA</span> <span class="who w-chat">CHAT</span></div>
+<div class="lbl">Solución</div>
+<pre>// ModerationDictionaryEventListener: debe correr en CADA instancia
+@KafkaListener(topics = "${app.kafka.topics.chat-events:chat.events}",
+               groupId = "tema-11-chat-dictionary-${HOSTNAME:local}")</pre>
+<p>El listener viejo <code>ModerationDecisionListener</code> se elimina (C15). Cada listener que se agregue después también tiene que tener su propio grupo (contrato §7).</p>
+<div class="lbl">Prueba</div><p>Una prueba de integración con Kafka de tres particiones: un <code>DICTIONARY_UPDATED</code> en cualquier partición provoca <code>reloadDictionary()</code>.</p>
+<div class="acc"><b>Listo cuando:</b> pasa el caso 11 del §12 con dos instancias de chat.</div>
+<p class="small">Contrato: §7, §8.5.</p></div>
+
+<div class="sol"><div class="t"><span class="id">C9</span>Guardar <code>decision_id</code> y publicar <code>REVERSED</code> <span class="tag high">ALTA</span> <span class="who w-chat">CHAT</span></div>
+<div class="lbl">Solución</div>
+<ol><li>Migración <code>V38__add_decision_id_to_chat_moderation_incident.sql</code>:
+<pre>ALTER TABLE chat_moderation_incident ADD COLUMN decision_id UUID NULL;</pre></li>
+<li>Guardar el <code>decision_id</code> final en <code>recordLlmBlockIncident</code> (respuesta síncrona) y en <code>applyBlocked</code> (RESOLVED). Los bloqueos solo del diccionario quedan con null.</li>
+<li>En <code>AppealResolutionService</code>, cuando se resuelve ACCEPTED, y en cualquier liberación manual, si el incidente tiene <code>decision_id</code>:
+<pre>outboxService.enqueueDecisionReversed(message.getId(), incident.getDecisionId());</pre></li>
+<li>Agregar <code>decision_id</code> al payload de <code>MODERATION_INCIDENT_CREATED</code> (§8.4).</li></ol>
+<div class="lbl">Prueba</div><p><code>AppealResolutionServiceTest</code>: ACCEPTED sobre un bloqueo de llm-service encola REVERSED con el <code>decision_id</code> correcto; sobre un bloqueo del diccionario no encola nada.</p>
+<div class="acc"><b>Listo cuando:</b> pasa el caso 10 del §12 (junto con L1).</div>
+<p class="small">Contrato: §5.2, §8.3.</p></div>
+
+<h3>Media</h3>
+
+<div class="sol"><div class="t"><span class="id">C10</span>Guardar el mensaje antes de llamar <span class="tag med">MEDIA</span> <span class="who w-chat">CHAT</span></div>
+<div class="lbl">Solución</div><p>Se resuelve junto con C11, en el mismo cambio:</p>
+<ol><li>Transacción 1: validar, guardar el mensaje como <code>PENDING</code> y hacer commit.</li>
+<li>Fuera de la transacción: Capa 0/1 y, si es candidato, la llamada HTTP.</li>
+<li>Transacción 2: aplicar el veredicto con <code>applyDeferredAllowed</code> / <code>applyDeferredBlocked</code>, que ya existen en <code>SendMessageUseCase</code>, y hacer el fan-out.</li></ol>
+<p>Si se prefiere un cambio más chico: dejar el orden actual, pero hacer que <code>LlmModerationEventListener</code> <b>reintente</b> en vez de descartar cuando el mensaje todavía no existe (por ejemplo, lanzando una excepción reintentable con backoff del contenedor).</p>
+<div class="lbl">Prueba</div><p>Un RESOLVED que llega antes de que exista la fila se aplica cuando la fila aparece.</p>
+<div class="acc"><b>Listo cuando:</b> ningún evento se descarta por «unknown message».</div>
+<p class="small">Contrato: §6, obligaciones 1 y 6.</p></div>
+
+<div class="sol"><div class="t"><span class="id">C11</span>Sacar la llamada HTTP de la transacción <span class="tag med">MEDIA</span> <span class="who w-chat">CHAT</span></div>
+<div class="lbl">Solución</div><p>Va con C10. Además, envolver el puerto en <code>TimeboxedModeration</code> (ya existe) con un presupuesto de unos 9 s, para acotar el peor caso de los reintentos:</p>
+<pre>@Bean ModerationPort moderationPort(ModerationService s) {
+    return new TimeboxedModeration(adapterOf(s), Duration.ofSeconds(9));
+}</pre>
+<div class="lbl">Prueba</div><p>Con llm-service lento (mock de 10 s), el envío termina en ≤ 9 s como PENDING y no se retiene ninguna conexión de base.</p>
+<div class="acc"><b>Listo cuando:</b> el pool de conexiones no crece con llm-service lento (prueba de carga del examen).</div>
+<p class="small">Contrato: §5.</p></div>
+
+<div class="sol"><div class="t"><span class="id">C12</span>Propagar la traza <span class="tag med">MEDIA</span> <span class="who w-chat">CHAT</span></div>
+<div class="lbl">Solución</div><p>Tomar <code>traceparent</code> y <code>X-Request-Id</code> de la petición original (del MDC, que ya llena <code>RequestLogFilter</code> / <code>EventMdc</code>) y copiarlos en la llamada saliente. Si no hay, generar <code>X-Request-Id</code> = <code>message_id</code>.</p>
+<div class="lbl">Prueba</div><p>La petición saliente lleva el mismo <code>traceparent</code> que la entrante.</p>
+<div class="acc"><b>Listo cuando:</b> un mismo traceId aparece en los logs de chat, del Gateway y de llm-service.</div>
+<p class="small">Contrato: §4.</p></div>
+
+<div class="sol"><div class="t"><span class="id">C13</span>Disparadores de amenaza en el diccionario <span class="tag med">MEDIA</span> <span class="who w-chat">CHAT</span></div>
+<div class="lbl">Solución</div><p>Migración <code>V39__add_threat_triggers_to_dictionary.sql</code>, con frases y regex de categoría <code>SUSPECT</code> sobre el texto normalizado (sin tildes y en minúsculas):</p>
+<pre>INSERT INTO chat_moderation_dictionary (term_id, term, category, is_regex, created_at, updated_at) VALUES
+ (gen_random_uuid(), 'se donde vivis',            'SUSPECT', false, now(), now()),
+ (gen_random_uuid(), 'cuidate a la salida',       'SUSPECT', false, now(), now()),
+ (gen_random_uuid(), 'te voy a (buscar|encontrar|cagar a palos|romper)', 'SUSPECT', true, now(), now()),
+ (gen_random_uuid(), 'ya vas a ver',              'SUSPECT', false, now(), now()),
+ (gen_random_uuid(), 'te espero (afuera|a la salida)', 'SUSPECT', true, now(), now())
+ON CONFLICT (term) DO NOTHING;</pre>
+<p>Revisar los textos con la normalización real de <code>TextNormalizationServiceImpl</code>, porque el diccionario compara contra el texto normalizado.</p>
+<div class="lbl">Prueba</div><p><code>LexicalFilterServiceTest</code>: «sé dónde vivís, cuidate a la salida» da <code>SUSPECT</code>.</p>
+<div class="acc"><b>Listo cuando:</b> el caso 4 del §12 llega a llm-service.</div>
+<p class="small">Contrato: §2, regla 2.</p></div>
+
+<div class="sol"><div class="t"><span class="id">C14</span>Leer ambas formas del sobre y deduplicar <span class="tag med">MEDIA</span> <span class="who w-chat">CHAT</span></div>
+<div class="lbl">Solución</div><p>En <code>LlmModerationEventListener</code>, reemplazar <code>rootNode.get("event_type")</code> por <code>ContractEventReader</code> (<code>shared/kafka</code>), que ya acepta <code>event_type</code>, <code>eventType</code> y <code>type</code>. Antes de procesar, guardar el <code>event_id</code> en una tabla de eventos consumidos (si el repo ya tiene una, reutilizarla) e ignorar los repetidos.</p>
+<div class="lbl">Prueba</div><p>El mismo evento en camelCase se procesa; un evento duplicado no cambia nada.</p>
+<div class="acc"><b>Listo cuando:</b> los dos formatos funcionan y no hay doble procesamiento.</div>
+<p class="small">Contrato: §7.</p></div>
+
+<h3>Baja</h3>
+
+<div class="sol"><div class="t"><span class="id">C15</span>Eliminar <code>ModerationDecisionListener</code> <span class="tag low">BAJA</span> <span class="who w-chat">CHAT</span></div>
+<div class="lbl">Solución</div><p>Borrar <code>chat/listener/ModerationDecisionListener.java</code> y su test. Esperaba un formato retirado (<code>messageId</code> / <code>verdict</code> en <code>chat.events</code>). Los veredictos llegan por <code>LlmModerationEventListener</code>.</p>
+<div class="acc"><b>Listo cuando:</b> queda un único consumidor de veredictos, el de <code>llm.events</code>.</div></div>
+
+<div class="sol"><div class="t"><span class="id">C16</span>Caché de candidatos aprobados <span class="tag low">BAJA</span> <span class="who w-chat">CHAT</span></div>
+<div class="lbl">Solución</div><p>Recomendado: <b>no cachear</b> los ALLOW de llm-service. Hay que quitar <code>cacheService.markAsApproved</code> en <code>ModerationService.evaluateWithLlm</code> y en <code>LlmModerationEventListener</code>, y cachear solo lo que el diccionario aprueba (ALLOWED). La razón es que un ALLOW depende del contexto. Si se decide mantener el caché, documentarlo como riesgo aceptado (contrato §2, regla 4).</p>
+<div class="acc"><b>Listo cuando:</b> el mismo candidato en otra conversación vuelve a consultarse a llm-service.</div></div>
+
+<!-- ================= LLM ================= -->
+<h2 class="llm page-break">4. llm-service (tpi-llm)</h2>
+<p class="small">Las rutas son relativas a <code>app/src/main/</code>. La última migración es <code>V97</code>, así que las nuevas empiezan en <code>V98</code>.</p>
+
+<div class="sol"><div class="t"><span class="id">L1</span>Consumir <code>MODERATION_DECISION_REVERSED</code> <span class="tag high">ALTA</span> <span class="who w-llm">LLM</span></div>
+<div class="lbl">Solución</div>
+<ol><li>Nuevo <code>ModerationReversedListener</code> en <code>messaging/kafka/consumer/</code>, sobre <code>chat.events</code>, con grupo <code>tema-07-llm-service-group</code>, activo solo con <code>LLM_KAFKA_ENABLED=true</code>. Tiene que seguir el patrón de <code>CourseMaterialListener</code>: <code>EnvelopeValidation</code>, <code>consumedEvents.tryReserve</code> para deduplicar y la tabla <code>event_dead_letter</code> para lo inválido.</li>
+<li>Filtrar <code>event_type = MODERATION_DECISION_REVERSED</code>. Buscar la decisión por <code>decision_id</code>; si no existe o no es BLOCK, descartarla y registrarla en el log.</li>
+<li>Sumar a la métrica <code>llm.moderation.false_positive</code> con las etiquetas <code>provider</code> (<code>classifier_used</code> de la decisión) y <code>severity</code>. <b>Nunca</b> modificar la decisión.</li>
+<li>Si se quiere persistir el conteo, crear la migración <code>V98__create_moderation_reversals.sql</code> (<code>decision_id</code>, <code>reversed_at</code>, <code>event_id</code>), sin texto. Según AGENTS.md, esa migración necesita aprobación explícita.</li></ol>
+<div class="lbl">Prueba</div><p>Un REVERSED válido incrementa la métrica, uno duplicado no la vuelve a incrementar, y uno con <code>decision_id</code> desconocido se descarta. La decisión queda igual.</p>
+<div class="acc"><b>Listo cuando:</b> pasa el caso 10 del §12.</div>
+<p class="small">Contrato: §8.3.</p></div>
+
+<div class="sol"><div class="t"><span class="id">L2</span>Kafka activo en el despliegue <span class="tag high">ALTA</span> <span class="who w-llm">LLM</span></div>
+<div class="lbl">Solución</div><p>Poner <code>LLM_KAFKA_ENABLED=true</code> en el despliegue de la plataforma, igual que ya lo hace <code>compose.yaml</code>. Además, conviene un log de advertencia al arrancar si está en <code>false</code> y hay filas sin publicar en el outbox de moderación. No hace falta cambiar el valor por defecto, que existe para los tests.</p>
+<div class="lbl">Prueba</div><p>Smoke del despliegue: un PENDING resuelto aparece en <code>llm.events</code>.</p>
+<div class="acc"><b>Listo cuando:</b> la variable está en el despliegue y en el checklist del contrato (§11).</div></div>
+
+<div class="sol"><div class="t"><span class="id">L3</span>Rechazar una cohorte vacía <span class="tag med">MEDIA</span> <span class="who w-llm">LLM</span></div>
+<div class="lbl">Solución</div><p>En <code>moderation/api/dto/ModerationDecisionRequest.Origin</code>: aceptar null o ausente, pero rechazar un valor vacío.</p>
+<pre>@Pattern(regexp = ".*\\S.*", message = "course_cohort_id must not be blank when present")
+@Size(max = MAX_KEY_LENGTH, ...)
+@JsonProperty("course_cohort_id") String courseCohortId</pre>
+<p>Actualizar el OpenAPI (<code>minLength: 1</code>, <code>nullable</code>). Esto solo se puede desplegar <b>después</b> de C5; si no, todos los pedidos de chat de hoy fallarían con 400.</p>
+<div class="lbl">Prueba</div><p><code>""</code> da 400 <code>validation_error</code>; un campo ausente da 200.</p>
+<div class="acc"><b>Listo cuando:</b> no se guardan decisiones con cohorte vacía.</div>
+<p class="small">Contrato: §5.1.</p></div>
+
+<div class="sol"><div class="t"><span class="id">L4</span>Verificar el servicio llamador <span class="tag med">MEDIA</span> <span class="who w-llm">LLM</span></div>
+<div class="lbl">Solución</div><p>En <code>moderation/api/ModerationGatewayAuthorization.requireScope()</code>, además del scope, exigir que el principal sea <code>trustedService</code>, salvo en modo workbench:</p>
+<pre>boolean trusted = auth != null &amp;&amp; trustedService.equals(auth.getName());
+if (!hasAuthority || !trusted) throw new ResponseStatusException(UNAUTHORIZED, ...);</pre>
+<p>El principal del filtro de Gateway es el <code>X-Service-Id</code>, que el Gateway toma del <code>sub</code> del token.</p>
+<div class="lbl">Prueba</div><p>Un servicio con el scope pero otro id recibe 401; <code>chat-service</code> recibe 200.</p>
+<div class="acc"><b>Listo cuando:</b> solo <code>chat-service</code> puede pedir decisiones.</div>
+<p class="small">Contrato: §4.</p></div>
+
+<div class="sol"><div class="t"><span class="id">L5</span>Publicar el contrato actualizado <span class="tag med">MEDIA</span> <span class="who w-llm">LLM</span></div>
+<div class="lbl">Solución</div>
+<ol><li>Reemplazar <code>.skill-hub/chat-service-moderation-contract.md</code> por la v3.1 de <code>skillhub-moderacion/</code> y subirla al Skill Hub.</li>
+<li>Actualizar <code>docs/contracts/CONTRATO-MODERACION-LLM-CHAT.md</code> con las secciones que cambian: tiempos, token, sobre, retención, aviso HIGH, grupos y checklist. También se puede dejar ese archivo como espejo en español de la v3.1.</li>
+<li>Actualizar el OpenAPI (<code>llm-service-v1-moderacion.openapi.yaml</code>: seguridad bearer y validación de cohorte) y el AsyncAPI (sobre en snake_case y REVERSED como evento consumido).</li>
+<li>INT-02: recalcular el SHA-256 del YAML firmado.</li></ol>
+<div class="acc"><b>Listo cuando:</b> el Skill Hub, el documento del repo y los YAML dicen lo mismo.</div></div>
+
+<div class="sol"><div class="t"><span class="id">L6</span>Cuota del proveedor principal <span class="tag med">MEDIA</span> <span class="who w-llm">LLM</span></div>
+<div class="lbl">Solución</div>
+<ol><li>Documentar el límite real (unas 2 llamadas por minuto del safeguard gratuito) en el contrato §10. Ya está en la v3.1.</li>
+<li>Agregar una alerta cuando el breaker del safeguard pase más de N minutos abierto, para saber cuándo decide omni solo.</li>
+<li>Para el examen: pedirle a chat que avise antes (§10) y evaluar una clave paga o subir el umbral de omni durante ese período.</li></ol>
+<div class="acc"><b>Listo cuando:</b> la prueba conjunta mide cuántos PENDING aparecen con 20 candidatos por minuto.</div></div>
+
+<div class="sol"><div class="t"><span class="id">L7</span>Restos del circuito humano viejo <span class="tag low">BAJA</span> <span class="who w-llm">LLM</span></div>
+<div class="lbl">Solución</div><p>En INT-06, decidir si se retiran <code>ModerationIncident</code>, <code>ModerationAppealStatus</code> y la parte de <code>ModerationPurgeService</code> que trabaja sobre incidentes y apelaciones (ahora son de chat). Antes de borrar tablas: hay que confirmar que no tienen datos vivos y pedir aprobación, porque toca DDL (AGENTS.md §3). La purga de decisiones sin texto sigue siendo de llm-service.</p>
+<div class="acc"><b>Listo cuando:</b> no queda código de apelaciones o incidentes en llm-service, o está documentado por qué sigue.</div></div>
+
+<!-- ================= FRONT ================= -->
+<h2 class="fe page-break">5. Frontend (2026-PIV-TPI-FE)</h2>
+<p class="small">Las rutas son relativas a <code>src/app/features/chat/</code>.</p>
+
+<div class="sol"><div class="t"><span class="id">F1</span>Estado «en revisión» <span class="tag high">ALTA</span> <span class="who w-fe">FRONT</span> <span class="who w-chat">CHAT</span></div>
+<div class="lbl">Solución</div>
+<ol><li><b>Chat (backend):</b> la respuesta del envío (<code>SentMessageResponse</code>) informa <code>moderation_status: "PENDING"</code> cuando corresponde.</li>
+<li><b>Front:</b> en <code>data-access/chat.models.ts</code>:
+<pre>export type LocalMessageDeliveryStatus =
+  'SENDING' | 'DELIVERED' | 'PENDING_REVIEW' | 'BLOCKED' | 'FAILED';</pre></li>
+<li>En <code>chat-channel-state.service.ts</code>, mapear <code>moderation_status: PENDING</code> a <code>PENDING_REVIEW</code>.</li>
+<li>En <code>channel-page.component</code>, mostrar el mensaje atenuado con la leyenda «En revisión». Nunca «no se pudo enviar», y sin detalles de moderación.</li></ol>
+<div class="lbl">Prueba</div><p>Spec del estado: una respuesta PENDING deja el mensaje en <code>PENDING_REVIEW</code> con la leyenda correcta.</p>
+<div class="acc"><b>Listo cuando:</b> en el caso 7 del §12 el alumno ve «En revisión».</div>
+<p class="small">Contrato: §5.2, §10.</p></div>
+
+<div class="sol"><div class="t"><span class="id">F2</span>Avisar el veredicto diferido <span class="tag high">ALTA</span> <span class="who w-fe">FRONT</span> <span class="who w-chat">CHAT</span></div>
+<div class="lbl">Solución</div>
+<ol><li><b>Chat:</b> en <code>ModerationHoldService.resolveStored</code>, o mejor, usando <code>SendMessageUseCase.applyDeferredAllowed/Blocked</code>, que ya hacen el fan-out:
+<ul><li>ALLOW → <code>fanout.delivered(message)</code>: el mensaje aparece en la sala y el emisor recibe la confirmación.</li>
+<li>BLOCK o EXPIRED → <code>fanout.blocked(message)</code>: feedback por la cola privada STOMP con <code>deliveryStatus: "BLOCKED"</code> y el texto neutro.</li></ul></li>
+<li><b>Front:</b> <code>chat-channel-state.service</code> ya maneja el feedback <code>BLOCKED</code> por <code>clientMessageId</code>. Solo hay que permitir la transición <code>PENDING_REVIEW → DELIVERED / BLOCKED</code>.</li></ol>
+<div class="lbl">Prueba</div><p>Backend: RESOLVED BLOCK llama a <code>fanout.blocked</code>. Front: un mensaje en <code>PENDING_REVIEW</code> pasa a <code>BLOCKED</code> cuando llega el feedback.</p>
+<div class="acc"><b>Listo cuando:</b> el emisor ve el resultado sin recargar la página.</div>
+<p class="small">Contrato: §6, obligación 3.</p></div>
+
+<div class="sol"><div class="t"><span class="id">F3</span>Severidad y categoría solo para docente y ADMIN <span class="tag low">BAJA</span> <span class="who w-fe">FRONT</span></div>
+<div class="lbl">Solución</div><p><code>ui/appeal-card</code> ya muestra la severidad. Falta agregar <code>category</code> (con etiquetas en español para los 7 valores) en las vistas de docente y ADMIN, y revisar que ninguna vista del alumno use <code>severity</code> ni <code>category</code>: los modelos del alumno no deberían ni tener esos campos.</p>
+<div class="acc"><b>Listo cuando:</b> el docente ve severidad y categoría, y una búsqueda en las vistas del alumno no encuentra ninguno de los dos campos.</div>
+<p class="small">Contrato: §9, §10.</p></div>
+
+<!-- ================= ORDEN ================= -->
+<h2 class="page-break">6. Orden de implementación y dependencias</h2>
+<table>
+<tr><th style="width:14%">Fase</th><th>Tareas</th><th style="width:30%">Depende de</th></tr>
+<tr><td><b>0</b> Acordar</td><td>D1 · D2 · D3 · D4 · D5 (firmar la v3.1)</td><td>—</td></tr>
+<tr><td><b>1</b> Conectar</td><td>G1 · G2 · C1 · C2 · L2</td><td>D3</td></tr>
+<tr><td><b>2</b> Veredictos y avisos</td><td>C3 · C5 · C6 · C4 · C7 · C8 · C15 · F1 · F2</td><td>Fase 1. C7 necesita C4; F2 necesita C3</td></tr>
+<tr><td><b>3</b> Completar</td><td>C9 + L1 · C10 + C11 · C12 · C13 · C14 · C16 · L3 · L4 · F3</td><td>L3 <b>después</b> de C5. C9 antes que L1 en la prueba</td></tr>
+<tr><td><b>4</b> Publicar y probar</td><td>L5 · L6 · L7 · G3 y los 11 casos del §12</td><td>Todo lo anterior</td></tr>
+</table>
+
+<div class="box key"><b>Trampas de orden:</b>
+<ul>
+<li><b>L3 antes que C5</b> rompe todo: hoy chat manda <code>course_cohort_id: ""</code> y empezaría a recibir 400.</li>
+<li><b>C1 sin G2</b>: chat manda un token que el Gateway rechaza.</li>
+<li><b>C3 sin C6</b>: los PENDING vuelven a perderse si tardan más de una hora.</li>
+<li><b>C9 / L1</b>: REVERSED necesita el <code>decision_id</code> guardado, así que la migración V38 va antes.</li>
+</ul></div>
+
+<div class="box info"><b>Lo que sigue sin verificar:</b>
+<ul>
+<li>Que users-service emita tokens client_credentials y cuál es su endpoint (D3/G2).</li>
+<li>Qué muestra hoy la UI para un mensaje PENDING (F1).</li>
+<li>El comportamiento en ejecución: todo surge de leer el código.</li>
+</ul></div>
+
+</body></html>
