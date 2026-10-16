@@ -10,10 +10,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
 /** Límites diarios por función que pisan los de {@link GatewayBudget}
- * (`llm.gateway.budget.limits.<función>.max-calls` y `.max-cost-usd`). La
- * función se escribe con guiones o guiones bajos, sin distinguir mayúsculas
- * (ej. `social-moderation`). Una función ausente conserva su límite por
- * defecto; una desconocida o con un límite no positivo impide arrancar. */
+ * ({@code llm.gateway.budget.limits.<función>.max-calls} y
+ * {@code .max-cost-usd}). La función va con guiones o guiones bajos, sin
+ * distinguir mayúsculas (ej. `social-moderation`). Ausente conserva su límite;
+ * desconocida o con un límite no positivo impide arrancar. */
 @Component
 @ConfigurationProperties(prefix = "llm.gateway.budget")
 public class GatewayBudgetProperties {
