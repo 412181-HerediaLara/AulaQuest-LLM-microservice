@@ -21,7 +21,7 @@ class GatewayEconomicUpgradeIT {
         .asCompatibleSubstituteFor("postgres"))) {
       database.start();
       var baseline = Flyway.configure().dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
-          .schemas("llm").defaultSchema("llm").createSchemas(true).target("140").load();
+          .schemas("llm").defaultSchema("llm").createSchemas(true).target("145").load();
       baseline.migrate();
       var jdbc = new JdbcTemplate(new DriverManagerDataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword()));
       UUID course = UUID.randomUUID();
@@ -42,7 +42,7 @@ class GatewayEconomicUpgradeIT {
       jdbc.update("insert into llm.ai_call_log(id,occurred_at,function_key,provider,model,input_tokens,output_tokens,"
           + "cost_usd,latency_ms,outcome,attempts,credential_id,credential_scope)"
           + " values (?,clock_timestamp(),'TUTOR','openai','synthetic-model',1,2,0.1,3,'OK',1,?,'COURSE')", legacy, credential);
-      var history = jdbc.queryForList("select version,checksum from llm.flyway_schema_history where version in ('138','139','140') order by version");
+      var history = jdbc.queryForList("select version,checksum from llm.flyway_schema_history where version in ('138','139','140','141','142','145') order by version");
       var expected = Map.of("credential_id", credential, "credential_scope", "COURSE", "input_tokens", 1,
           "output_tokens", 2, "cost_usd", new java.math.BigDecimal("0.10000000"));
 
@@ -51,7 +51,7 @@ class GatewayEconomicUpgradeIT {
       assertEquals(3, combined.migrate().migrationsExecuted);
       combined.validate();
 
-      assertEquals(history, jdbc.queryForList("select version,checksum from llm.flyway_schema_history where version in ('138','139','140') order by version"));
+      assertEquals(history, jdbc.queryForList("select version,checksum from llm.flyway_schema_history where version in ('138','139','140','141','142','145') order by version"));
       var row = jdbc.queryForMap("select credential_id,credential_scope::text,input_tokens,output_tokens,cost_usd"
           + " from llm.ai_call_log where id = ?", legacy);
       assertEquals(expected, row);
