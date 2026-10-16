@@ -6,6 +6,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.kafka.ConcurrentKafkaListenerContainerFactoryConfigurer;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -25,6 +26,7 @@ import org.springframework.util.backoff.FixedBackOff;
  * se reintenta con tope antes de ir al dead-letter. */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(prefix = "llm.kafka", name = "enabled", havingValue = "true")
+@EnableConfigurationProperties(RagSourceProperties.class)
 public class CourseMaterialKafkaConfiguration {
 
   /** Nombre del bean de la factory que usa {@link CourseMaterialListener}. */

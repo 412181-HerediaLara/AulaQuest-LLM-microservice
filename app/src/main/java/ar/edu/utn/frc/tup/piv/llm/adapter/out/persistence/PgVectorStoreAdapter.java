@@ -35,9 +35,15 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
-  /** @param jdbcParam plantilla JDBC del datasource propio del servicio. */
-  public PgVectorStoreAdapter(JdbcTemplate jdbcParam) {
+  /** Diagnóstico de una búsqueda vacía por modelo de embeddings (T6). */
+  private final RagEmbeddingDiagnostics diagnostics;
+
+  /** @param jdbcParam plantilla JDBC del datasource propio del servicio
+   * @param diagnosticsParam diagnóstico de búsquedas vacías */
+  public PgVectorStoreAdapter(
+      JdbcTemplate jdbcParam, RagEmbeddingDiagnostics diagnosticsParam) {
     this.jdbc = jdbcParam;
+    this.diagnostics = diagnosticsParam;
   }
 
   /** Reemplaza todos los fragmentos indexados de un documento por los dados
@@ -181,7 +187,7 @@ public class PgVectorStoreAdapter implements VectorStorePort {
     params.add(pgQueryVector);
     params.add(topK);
 
-    return jdbc.query(
+    List<DocumentChunk> results = jdbc.query(
         sql,
         (rs, row) ->
             DocumentChunk.of(
@@ -198,6 +204,10 @@ public class PgVectorStoreAdapter implements VectorStorePort {
                     rs.getString("page_type"),
                     rs.getString("image_ref"))),
         params.toArray());
+    if (results.isEmpty()) {
+      diagnostics.warnIfNoActiveVectors(courseCohortId, documentIds);
+    }
+    return results;
   }
 
   /** Lista los fragmentos de un documento, en orden.

@@ -11,17 +11,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
-import org.testcontainers.containers.KafkaContainer;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
 /**
  * LLM-S18-H01 #4051 sobre HTTP real: tras mencionar al agente, los contadores de menciones por
@@ -36,17 +32,9 @@ import org.testcontainers.utility.DockerImageName;
     })
 @ActiveProfiles("test")
 @Testcontainers(disabledWithoutDocker = true)
+@ImportTestcontainers(E2eContainers.class)
 @DisplayName("LLM-S18-H01 #4051 — Métricas de menciones en /actuator/prometheus")
 class AgentMentionMetricsIT {
-
-  @Container @ServiceConnection
-  static PostgreSQLContainer<?> postgres =
-      new PostgreSQLContainer<>(
-          DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"));
-
-  @Container @ServiceConnection
-  static KafkaContainer kafka =
-      new KafkaContainer(DockerImageName.parse("confluentinc/cp-kafka:7.6.1"));
 
   @LocalServerPort private int port;
   @LocalManagementPort private int managementPort;

@@ -40,7 +40,7 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
 
   @Test
   void theLabSeedMakesTheLabPermissiveWithoutOverridingTopK() throws Exception {
-    // Un estado más duro que el de laboratorio: no depende del default exacto de V143.
+    // Un estado más duro que el de laboratorio: no depende del default exacto de V145.
     jdbc.update(
         "update llm.rag_support_settings set min_score = 0.9, top_k = 8, min_chunks = 3,"
             + " exclude_suspect_chunks = false, updated_by_user_id = null where id = 1");
@@ -55,7 +55,7 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
   }
 
   /** Cubre el borde del guard: si el umbral ya está en el piso (-1) pero min_chunks quedó
-   * arriba (p. ej. reconexión con el default de V143), el seed igual lo alinea. */
+   * arriba (p. ej. reconexión con el default de V145), el seed igual lo alinea. */
   @Test
   void theLabSeedRealignsMinChunksWhenTheThresholdIsAlreadyAtTheFloor() {
     jdbc.update(

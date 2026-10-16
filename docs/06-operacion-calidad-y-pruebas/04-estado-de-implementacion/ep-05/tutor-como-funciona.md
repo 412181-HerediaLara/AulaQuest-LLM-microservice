@@ -317,7 +317,7 @@ Límites conocidos:
   coincide con la `expected_solution` de ese desafío o si la respuesta tiene forma de código según
   el `risk_level`.
 - **Con el umbral calibrado del RAG el tutor solo recibe material que se parece a la pregunta.**
-  El respaldo lo decide la política vigente, que desde la migración `V143` arranca calibrada en
+  El respaldo lo decide la política vigente, que desde la migración `V145` arranca calibrada en
   `min_score = 0.818`, `top_k = 8` y `min_chunks = 2` (tarea #3999; en producción ya se aplicaba
   por la API de administración). Antes el default era `min_score = -1` (migración V56, «permisivo
   hasta calibrar»): todo fragmento recuperado contaba y un curso con material cargado le pasaba al
@@ -602,7 +602,7 @@ delegado). Ninguno valida el estado del desafío.
 
 | Pendiente | Por qué importa |
 |---|---|
-| Encender la Capa 3 | Está conectada y apagada. Antes de encenderla falta: (1) que se apruebe encender la Capa 3 con el umbral ya calibrado del RAG (`min_score = 0.818`, `top_k = 8`, `min_chunks = 2`: default de fábrica desde V143, tarea #3999), porque con el default viejo (`-1`) llegaba material irrelevante; (2) que el equipo acepte que la pertenencia del alumno al curso la valida la plataforma al abrir el intento (Motor y Roadmap, confirmado por Tema 05 el 2026-10-11) y no `llm-service` en cada mensaje; (3) fijar el plazo de la búsqueda: con embeddings reales los 800 ms alcanzan en el 40 % de los turnos y se propone 1500 ms, pero falta repetir la medición con el modelo real del tutor (CA5 de la US #4369); (4) cargar material de dos cursos en la demo local (#4412); (5) que el equipo acepte que el material salga al proveedor |
+| Encender la Capa 3 | Está conectada y apagada. Antes de encenderla falta: (1) que se apruebe encender la Capa 3 con el umbral ya calibrado del RAG (`min_score = 0.818`, `top_k = 8`, `min_chunks = 2`: default de fábrica desde V145, tarea #3999), porque con el default viejo (`-1`) llegaba material irrelevante; (2) que el equipo acepte que la pertenencia del alumno al curso la valida la plataforma al abrir el intento (Motor y Roadmap, confirmado por Tema 05 el 2026-10-11) y no `llm-service` en cada mensaje; (3) fijar el plazo de la búsqueda: con embeddings reales los 800 ms alcanzan en el 40 % de los turnos y se propone 1500 ms, pero falta repetir la medición con el modelo real del tutor (CA5 de la US #4369); (4) cargar material de dos cursos en la demo local (#4412); (5) que el equipo acepte que el material salga al proveedor |
 | Comparación por AST (PAR-11) | La Capa 6 compara por texto y por secuencia de tokens (#4395). Falta decidir si hace falta un AST y con qué librería (#4394) |
 | Modelo alternativo | El gateway soporta una cadena de candidatos para el tutor (principal y hasta 2 respaldos), pero cada candidato tiene que ser de un proveedor distinto: `gpt-oss-20b` no puede respaldar a `gpt-oss-120b` si los dos están en Groq (`422`, probado el 2026-10-07). Hoy hay solo un principal, así que si falla la respuesta es `unavailable`. Ver [`pasaje-a-modelo-real.md`](pasaje-a-modelo-real.md) |
 | Plazo del tutor | Corregido el 2026-10-06 (el registro de auditoría del gateway ya no demora la respuesta). Antes, cuando el modelo no llegaba a tiempo, el aviso `unavailable` salía unos 650 ms después del plazo, por encima de los 3 segundos del API Gateway. Medido en local después del arreglo, forzando timeouts: entre 32 y 95 ms de exceso en 8 casos, y 457 ms en el primer pedido tras reiniciar el servicio. Falta repetirlo en el servidor |

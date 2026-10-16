@@ -328,6 +328,16 @@ final class RagVisualIndexer {
         decoded.classification().tipoDiagrama());
   }
 
+  /** Delega la clasificación de un material de imagen como figura (v1.3.0).
+   * @param source cohorte, documento y nombre del material
+   * @param mediaType tipo declarado del material, o {@code null}
+   * @param bytes contenido de la imagen, o {@code null}
+   * @param chunks fragmentos ya creados, reemplazados in situ */
+  void classifyImageChunks(
+      Source source, String mediaType, byte[] bytes, List<DocumentChunk> chunks) {
+    RagImageFigureIndexer.classify(objectStorage, source.documentId(), mediaType, bytes, chunks);
+  }
+
   /** Guarda la imagen de la figura y devuelve su referencia (HU #3989/3994).
    * @param documentId documento dueño
    * @param image imagen detectada, con su contenido en base64
