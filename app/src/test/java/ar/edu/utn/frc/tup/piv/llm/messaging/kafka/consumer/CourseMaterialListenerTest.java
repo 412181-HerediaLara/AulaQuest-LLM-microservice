@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionServic
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
+import ar.edu.utn.frc.tup.piv.llm.configuration.RagSourceProperties;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
@@ -55,18 +56,33 @@ class CourseMaterialListenerTest {
     versions = mock(RagVersionActivationService.class);
     consumedEvents = mock(KafkaConsumedEventsRepository.class);
     deadLetterPublisher = mock(DeadLetterPublisher.class);
-    listener =
-        new CourseMaterialListener(
-            materialIngestion,
-            new RagMaterialRetirementService(documents, ingestionJobs, versions),
-            consumedEvents,
-            deadLetterPublisher,
-            new ObjectMapper());
+    listener = newListener(false, false);
     when(consumedEvents.tryReserve(any(), any(), any(), any())).thenReturn(true);
+  }
+
+  private CourseMaterialListener newListener(boolean linkEnabled, boolean videoEnabled) {
+    return new CourseMaterialListener(
+        materialIngestion,
+        new RagMaterialRetirementService(documents, ingestionJobs, versions),
+        consumedEvents,
+        deadLetterPublisher,
+        new ObjectMapper(),
+        new RagSourceProperties(linkEnabled, videoEnabled));
   }
 
   private Map<String, Object> headers() {
     return Map.of(IdentityHeaders.TRACEPARENT, TRACEPARENT, IdentityHeaders.REQUEST_ID, "req-1");
+  }
+
+  private String externalPayload(
+      UUID cohort, UUID materialId, String sourceType, String url) {
+    return "{\"material_id\":\"" + materialId + "\",\"version\":1,"
+        + "\"source_type\":\"" + sourceType + "\","
+        + "\"url\":\"" + url + "\","
+        + "\"course_cohort_id\":\"" + cohort + "\","
+        + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
+        + "\"owner_service\":\"courses-service\"},"
+        + "\"published_at\":\"2026-10-16T18:46:30Z\"}";
   }
 
   private String envelope(String eventType, String payload) {
@@ -114,6 +130,118 @@ class CourseMaterialListenerTest {
                     && "apunte.pdf".equals(source.fileName())
                     && source.sizeBytes() == 2048L
                     && source.version() == 1));
+  }
+
+  @Test
+  void aLinkMaterialWithTheFlagOffGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            externalPayload(cohort, UUID.randomUUID(), "LINK", "https://example.com/guia"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher)
+        .send(
+            eq(KafkaTopics.COURSES_EVENTS),
+            any(),
+            any(),
+            eq("COURSE_MATERIAL_PUBLISHED con source_type LINK todavía no habilitado"));
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void anEnabledLinkMaterialIsEnqueuedWithItsSourceTypeAndUrl() {
+    listener = newListener(true, false);
+    UUID cohort = UUID.randomUUID();
+    UUID materialId = UUID.randomUUID();
+    String url = "https://example.com/guia";
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED", externalPayload(cohort, materialId, "LINK", url));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(materialIngestion)
+        .enqueue(
+            eq(cohort),
+            argThat(
+                source ->
+                    materialId.toString().equals(source.contentId())
+                        && source.sourceType() == SourceType.LINK
+                        && url.equals(source.url())
+                        && source.transcriptUrl() == null
+                        && source.objectRef() == null));
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
+  void anEnabledVideoMaterialIsEnqueuedWithItsTranscriptUrl() {
+    listener = newListener(false, true);
+    UUID cohort = UUID.randomUUID();
+    UUID materialId = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            externalPayload(cohort, materialId, "VIDEO", "https://video.example.com/clase")
+                .replace("\"url\":", "\"transcript_url\":\"https://example.com/subs.vtt\",\"url\":"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(materialIngestion)
+        .enqueue(
+            eq(cohort),
+            argThat(
+                source ->
+                    source.sourceType() == SourceType.VIDEO
+                        && "https://example.com/subs.vtt".equals(source.transcriptUrl())));
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
+  void anEnabledVideoMaterialWithoutUrlGoesToDeadLetter() {
+    listener = newListener(false, true);
+    UUID cohort = UUID.randomUUID();
+    String payload =
+        "{\"material_id\":\""
+            + UUID.randomUUID()
+            + "\",\"version\":1,\"source_type\":\"VIDEO\",\"course_cohort_id\":\""
+            + cohort
+            + "\",\"ownership\":{\"uploaded_by\":\""
+            + UUID.randomUUID()
+            + "\",\"owner_service\":\"courses-service\"},"
+            + "\"published_at\":\"2026-10-16T18:46:30Z\"}";
+    String body = envelope("COURSE_MATERIAL_PUBLISHED", payload);
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher)
+        .send(
+            eq(KafkaTopics.COURSES_EVENTS),
+            any(),
+            any(),
+            eq("COURSE_MATERIAL_PUBLISHED sin url para un origen LINK o VIDEO"));
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void anUnknownSourceTypeGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            externalPayload(cohort, UUID.randomUUID(), "PODCAST", "https://example.com/x"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher)
+        .send(
+            eq(KafkaTopics.COURSES_EVENTS),
+            any(),
+            any(),
+            eq("COURSE_MATERIAL_PUBLISHED con source_type no reconocido"));
+    verify(materialIngestion, never()).enqueue(any(), any());
   }
 
   @Test
@@ -309,7 +437,7 @@ class CourseMaterialListenerTest {
             eq(KafkaTopics.COURSES_EVENTS),
             eq(cohort.toString()),
             any(),
-            eq("COURSE_MATERIAL_PUBLISHED con source_type no soportado todavía"));
+            eq("COURSE_MATERIAL_PUBLISHED con source_type LINK todavía no habilitado"));
     verify(materialIngestion, never()).enqueue(any(), any());
   }
 
