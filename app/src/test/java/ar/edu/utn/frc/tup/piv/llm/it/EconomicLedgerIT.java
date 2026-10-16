@@ -424,7 +424,7 @@ class EconomicLedgerIT {
     assertThrows(DataAccessException.class,
         () -> jdbc.update("update llm.ai_call_log set price_source = 'changed' where id = ?", attempt.id()));
     assertNull(jdbc.queryForObject("select cost_usd from llm.ai_call_log where id = ?", BigDecimal.class, attempt.id()));
-    assertEquals(Boolean.TRUE, jdbc.queryForObject("select success from llm.flyway_schema_history where version = '143'", Boolean.class));
+    assertEquals(Boolean.TRUE, jdbc.queryForObject("select success from llm.flyway_schema_history where version = '147'", Boolean.class));
   }
 
 
