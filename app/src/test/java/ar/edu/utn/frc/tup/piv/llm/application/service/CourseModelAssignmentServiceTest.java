@@ -28,10 +28,12 @@ class CourseModelAssignmentServiceTest {
 
   private final CourseModelAssignmentPort courses = mock(CourseModelAssignmentPort.class);
   private final ModelCandidateChainPort global = mock(ModelCandidateChainPort.class);
-  private final CourseModelAssignmentService service = new CourseModelAssignmentService(courses, global);
+  private final ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort providers =
+      key -> !"desinstalado".equals(key);
+  private final CourseModelAssignmentService service = new CourseModelAssignmentService(courses, global, providers);
 
   private static Candidate chat(UUID id, UUID credential, UUID course) {
-    return new Candidate(id, true, credential, course, "chat");
+    return new Candidate(id, true, credential, course, "chat", "fake");
   }
 
   @Test
@@ -83,7 +85,7 @@ class CourseModelAssignmentServiceTest {
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.MODERATOR, List.of(a), ACTOR))
         .hasMessageContaining("de otro curso");
 
-    when(courses.candidates(List.of(a))).thenReturn(List.of(new Candidate(a, false, credential, null, "chat")));
+    when(courses.candidates(List.of(a))).thenReturn(List.of(new Candidate(a, false, credential, null, "chat", "fake")));
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.MODERATOR, List.of(a), ACTOR))
         .hasMessageContaining("no está habilitado");
 
@@ -91,13 +93,19 @@ class CourseModelAssignmentServiceTest {
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.EMBEDDING, List.of(a), ACTOR))
         .hasMessageContaining("solo admite modelos de embeddings");
 
-    when(courses.candidates(List.of(a))).thenReturn(List.of(new Candidate(a, true, credential, null, "embedding")));
+    when(courses.candidates(List.of(a))).thenReturn(List.of(new Candidate(a, true, credential, null, "embedding", "fake")));
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.TUTOR, List.of(a), ACTOR))
         .hasMessageContaining("modelo de chat");
 
     when(courses.candidates(List.of(a))).thenReturn(List.of());
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.TUTOR, List.of(a), ACTOR))
         .hasMessageContaining("no existe");
+
+    // HU 10113: las mismas reglas que la asignación global; un proveedor desinstalado no se elige.
+    when(courses.candidates(List.of(a)))
+        .thenReturn(List.of(new Candidate(a, true, credential, null, "chat", "desinstalado")));
+    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.MODERATOR, List.of(a), ACTOR))
+        .hasMessageContaining("no está instalado");
 
     verify(courses, never()).replace(any(), any(), any(), any());
   }

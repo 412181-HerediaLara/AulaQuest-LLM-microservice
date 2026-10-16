@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort.Assignment;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort.Candidate;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -37,12 +38,18 @@ public class CourseModelAssignmentService {
   /** Configuración global, para mostrar lo que hereda el curso. */
   private final ModelCandidateChainPort globalChains;
 
+  /** Proveedores instalados: lo mismo que exige la asignación global (HU 10113). */
+  private final ProviderAvailabilityPort providers;
+
   /** @param coursesParam asignaciones por curso
-   * @param globalChainsParam cadenas globales */
+   * @param globalChainsParam cadenas globales
+   * @param providersParam proveedores instalados */
   public CourseModelAssignmentService(
-      CourseModelAssignmentPort coursesParam, ModelCandidateChainPort globalChainsParam) {
+      CourseModelAssignmentPort coursesParam, ModelCandidateChainPort globalChainsParam,
+      ProviderAvailabilityPort providersParam) {
     this.courses = coursesParam;
     this.globalChains = globalChainsParam;
+    this.providers = providersParam;
   }
 
   /** @param course curso
@@ -124,9 +131,12 @@ public class CourseModelAssignmentService {
     return chain;
   }
 
-  private static void validateCandidate(UUID course, ModelFunction function, Candidate candidate) {
+  private void validateCandidate(UUID course, ModelFunction function, Candidate candidate) {
     if (!candidate.usable()) {
       throw new IllegalArgumentException("El modelo no está habilitado");
+    }
+    if (!providers.isInstalled(candidate.providerKey())) {
+      throw new IllegalArgumentException("El proveedor del modelo no está instalado");
     }
     if (candidate.courseCohortId() != null && !candidate.courseCohortId().equals(course)) {
       throw new IllegalArgumentException("El modelo es de otro curso");

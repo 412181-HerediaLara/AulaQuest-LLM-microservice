@@ -8,7 +8,7 @@ info:
 
     ## Cambios de la 3.13.2 (compatible)
 
-    El alta de un proveedor (global o del curso) prueba la key con el proveedor antes de guardarla, igual que la rotación: si el proveedor la rechaza responde 422 (`provider_code`, por ejemplo `PROVIDER_HTTP_401`), y si no responde, 503 `provider_unavailable`. En los dos casos no se guarda nada. Las URLs de proveedor tienen que ser públicas: una dirección interna, local o de metadatos de la nube responde 422 `INVALID_CONFIGURATION` al guardar, al probar y al conectar. Asignar un modelo que no existe en `PUT /model-assignments/{function}` responde 422 "El modelo no existe" en vez de 503. Los códigos ya estaban declarados. Sin migración.
+    El alta de un proveedor (global o del curso) prueba la key con el proveedor antes de guardarla, igual que la rotación: si el proveedor la rechaza responde 422 (`provider_code`, por ejemplo `PROVIDER_HTTP_401`), y si no responde, 503 `provider_unavailable`. En los dos casos no se guarda nada. Las URLs de proveedor tienen que ser públicas: una dirección interna, local o de metadatos de la nube responde 422 `INVALID_CONFIGURATION` al guardar, al probar y al conectar. Asignar un modelo que no existe en `PUT /model-assignments/{function}` responde 422 "El modelo no existe" en vez de 503. `PUT /courses/{courseId}/model-assignments/{function}` declara el 422 que ya respondía ante una regla incumplida, y suma las mismas reglas que la asignación global (proveedor instalado y modelo del mismo proveedor que su key). Si el curso eligió su modelo, una falla ya no cae a los respaldos globales, y el chat del material usa el tutor del curso. Los códigos ya estaban declarados. Sin migración.
 
     ## Cambios de la 3.13.1 (compatible)
 
@@ -679,7 +679,7 @@ paths:
       operationId: assignCourseModel
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding]}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignmentInput'}}}}
-      responses: {'200': {description: The function as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '400': {description: 'Rule not met (other course model, wrong kind, repeated provider, too many backups)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The function as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '400': {description: 'Rule not met (other course model, wrong kind, repeated provider, too many backups)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: 'Rule not met, as the service answers it (validation_error): model of another course, wrong kind, repeated provider, too many backups, model not enabled or its provider not installed', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '403': {$ref: '#/components/responses/Problem'}}
     delete:
       summary: Go back to the global configuration for that function
       operationId: resetCourseModel

@@ -48,14 +48,24 @@ public class FunctionModelConfigRepository implements FunctionModelAssignmentPor
     if (courseCohortId == null) {
       return find(function);
     }
-    var course = jdbc.query(
+    var course = courseConfig(function, courseCohortId);
+    return course.isPresent() ? course : find(function);
+  }
+
+  private Optional<Config> courseConfig(ModelFunction function, UUID courseCohortId) {
+    return jdbc.query(
             "select model_deployment_id,enabled from llm.course_function_model_config"
                 + " where course_cohort_id=? and function=? and activation_state='ACTIVE'",
             (rs, n) -> new Config(rs.getObject(1, UUID.class), rs.getBoolean(2)),
             courseCohortId, key(function))
         .stream()
         .findFirst();
-    return course.isPresent() ? course : find(function);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public boolean courseOverrides(ModelFunction function, UUID courseCohortId) {
+    return courseCohortId != null && courseConfig(function, courseCohortId).isPresent();
   }
 
   /** {@inheritDoc} */

@@ -58,9 +58,11 @@ public interface CourseModelAssignmentPort {
   record CourseOverride(String function, UUID courseCohortId, String activationState) { }
 
   /** @param id modelo
-   * @param usable si el modelo y su credencial están habilitados
+   * @param usable modelo y credencial habilitados y del mismo proveedor
    * @param credentialId proveedor configurado
    * @param courseCohortId curso de la credencial, o {@code null} si es global
-   * @param kind {@code chat} o {@code embedding} */
-  record Candidate(UUID id, boolean usable, UUID credentialId, UUID courseCohortId, String kind) { }
+   * @param kind {@code chat} o {@code embedding}
+   * @param providerKey protocolo del modelo, para saber si está instalado */
+  record Candidate(
+      UUID id, boolean usable, UUID credentialId, UUID courseCohortId, String kind, String providerKey) { }
 }

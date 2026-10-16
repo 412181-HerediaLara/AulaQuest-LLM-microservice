@@ -112,15 +112,16 @@ public class CourseModelAssignmentRepository implements CourseModelAssignmentPor
     String in = String.join(",", java.util.Collections.nCopies(deploymentIds.size(), "?"));
     return jdbc.query(
         "select d.id dep,d.state::text dep_state,d.candidate_archived_at is null live,c.id cred,"
-            + "c.state::text cred_state,c.course_cohort_id course,coalesce(d.capabilities->>'kind','chat') kind"
+            + "c.state::text cred_state,c.course_cohort_id course,coalesce(d.capabilities->>'kind','chat') kind,"
+            + "d.provider_key provider,lower(d.provider_key)=lower(c.provider_key) same_provider"
             + " from llm.model_deployments d"
             + " join llm.provider_credentials c on c.id=d.credential_id where d.id in (" + in + ")",
         (rs, row) -> new Candidate(
             rs.getObject("dep", UUID.class),
             "ENABLED".equals(rs.getString("dep_state")) && rs.getBoolean("live")
-                && "ACTIVE".equals(rs.getString("cred_state")),
+                && "ACTIVE".equals(rs.getString("cred_state")) && rs.getBoolean("same_provider"),
             rs.getObject("cred", UUID.class), rs.getObject("course", UUID.class),
-            rs.getString("kind").toLowerCase(Locale.ROOT)),
+            rs.getString("kind").toLowerCase(Locale.ROOT), rs.getString("provider")),
         deploymentIds.toArray());
   }
 }

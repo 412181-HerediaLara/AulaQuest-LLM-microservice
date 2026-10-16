@@ -322,6 +322,23 @@ resolver(función, curso):
   sin salto de la cadena del curso a la global (ADR-027 §5)
 ```
 
+**Se usa exactamente lo que eligió el curso (HU 10113, 2026-10-16):**
+
+- **Sin respaldos globales:** si el curso eligió el modelo de una función (fila `ACTIVE`), una
+  falla no cae a los respaldos globales (`function_fallback_deployments`). Antes el moderador del
+  curso sí caía. El Gateway lo pregunta con `FunctionModelAssignmentPort.courseOverrides`. El
+  tutor tiene su propia cadena del curso.
+- **El curso viaja en todas las llamadas:** el chat del material (`RagChatService`) abre el
+  `AiCallScope` con el curso también al pedir la respuesta, no solo al vectorizar la pregunta.
+  Antes la respuesta salía siempre con el tutor global.
+- **Mismas reglas al asignar:** la asignación del curso exige además que el proveedor del modelo
+  esté instalado y que el modelo sea del mismo proveedor que su key, como la global.
+- **Pendiente:**
+  - *Conservar el evaluador anterior mientras se calibra el nuevo (tarea 10137):* hoy
+    `replace` pisa la fila y el curso vuelve al global hasta que el nuevo se activa. Guardar el
+    anterior necesita una columna o una fila aparte, o sea una migración, que espera aprobación.
+  - *Registrar la key de cada llamada en `ai_call_log` (tarea 10139):* se coordina con el PR 190.
+
 ### 9.1 Tutor
 
 - Principal y hasta 2 respaldos, igual que en la configuración global.
@@ -339,7 +356,8 @@ resolver(función, curso):
 - Si un curso elige un modelo, la fila queda `PENDING_CALIBRATION` y **no se usa** hasta que
   pase la doble calibración de ADR-018: la base y la del curso, contra su golden set
   (`golden_set_families` con `scope = 'COURSE'`).
-- Mientras tanto se sigue usando el evaluador que estaba: el del curso o el global.
+- Mientras tanto se usa el evaluador global. *Objetivo (tarea 10137, necesita migración):* seguir
+  con el evaluador anterior del curso si tenía uno.
 - **Cómo se calibra** (`CourseEvaluatorCalibrationService`):
   - Las corridas del curso (`POST /courses/{id}/calibrations` y las que salen de un borrador)
     calibran el evaluador que eligió el curso. Si el curso no eligió uno, calibran el candidato

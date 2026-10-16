@@ -178,7 +178,7 @@ public class ModelInvocationService {
       ModelFunction function, ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary deployment,
       String systemPrompt, String userPrompt, Duration timeout, List<String> expectedScoreKeys,
       InvocationOptions options) {
-    if (fallbackExecutor.isPresent() && function != ModelFunction.TUTOR) {
+    if (globalFallbacks(function)) {
       ModelInvocationResult result = fallbackExecutor.orElseThrow().invokeWithFallback(
           new FallbackInvocationExecutor.InvocationInput(
               function, deployment, systemPrompt, timeout, userPrompt, expectedScoreKeys),
@@ -212,6 +212,16 @@ public class ModelInvocationService {
             "Fallo al invocar el modelo de " + name(function), ModelTimeoutException::new,
             function != ModelFunction.TUTOR));
     return withDeployment(function, executor.run(spec), deployment.id(), options.profileHash());
+  }
+
+  // HU 10113 (ADR-027): si el curso eligió el modelo, una falla no cae a
+  // los respaldos globales; el TUTOR tiene su propia cadena del curso.
+  private boolean globalFallbacks(ModelFunction function) {
+    if (fallbackExecutor.isEmpty() || function == ModelFunction.TUTOR) {
+      return false;
+    }
+    var course = AiCallScope.current().courseCohortId();
+    return course == null || !configs.courseOverrides(function, course);
   }
 
   private record InvocationOptions(String profileHash, TutorOperation operation,
@@ -270,7 +280,7 @@ public class ModelInvocationService {
         expectedScoreKeys != null
             ? new ModelResponseSchema(expectedScoreKeys)
             : new ModelResponseSchema();
-    if (function != ModelFunction.TUTOR && fallbackExecutor.isPresent()) {
+    if (globalFallbacks(function)) {
       return fallbackExecutor.orElseThrow().invokeWithFallback(
           new FallbackInvocationExecutor.InvocationInput(
               function, deployment, systemPrompt, timeout, userPrompt, expectedScoreKeys));
