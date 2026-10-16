@@ -148,8 +148,12 @@ app/src/main/
 `moderation/` y `shadow/` son **subsistemas verticales**: traen adentro su propio
 `api/application/domain/infrastructure` y no se desarman en las capas de arriba. Código nuevo de
 moderación o de shadow va dentro de su vertical. A `shadow/` además le cuida las fronteras
-`ArchitectureTest` (no puede tocar el outbox, Kafka, `pending_evaluations` ni `calibration_*`);
-`moderation/` todavía no tiene esa regla escrita.
+`ArchitectureTest` (no puede tocar el outbox, Kafka, `pending_evaluations` ni `calibration_*`).
+`moderation/` no tiene una regla de fronteras con el resto del servicio, pero sí tres reglas internas en
+`app/src/test/java/.../architecture/`: el motor determinístico queda fuera de toda decisión
+(`ModerationDeterministicEngineRetiredTest`), la severidad se calcula en un solo lugar
+(`ModerationSeverityOnePlaceTest`) y calibrar nunca ve el golden (`ModerationGoldenNeverCalibratedTest`).
+El mapa completo del módulo está en [la vista general de la moderación](15-moderacion-vista-general.md).
 
 `messaging/kafka/` es la mensajería del servicio. La integración descartó las clases
 `adapter/in|out/messaging` que traía `main` y conservó esta implementación, que además de publicar
@@ -247,7 +251,7 @@ capas de §1 — qué necesita cada épica y si ya tiene una carpeta destino.
 | EP-05 · Tutor | Guardarraíl de salida, streaming con retención de bloques de código | Sí — `api/` (SSE), `domain/` (guardarraíl), `infrastructure/ai/` |
 | EP-06 · Evaluación/score | Consumir `intento_cerrado`, publicar score, puntajes pendientes | Sí — `infrastructure/messaging/` (reservada) deja de ser teórica acá |
 | EP-07 · Operación/cuotas | Panel de costo/cuotas, salud independiente del proveedor | Sí — `configuration/` (Actuator) + `application/` |
-| EP-08 · Moderación (F2) | Reglas rápidas + clasificador externo para casos dudosos | Sí — `domain/` (reglas), `infrastructure/ai/` (clasificador) |
+| EP-08 · Moderación (F2) | Reglas rápidas + clasificador externo para casos dudosos | Sí — `domain/` (reglas), `infrastructure/ai/` (clasificador). **Construido distinto:** quedó como vertical `moderation/` y las reglas rápidas se retiraron del camino de decisión (H03-08); decide un clasificador externo en `moderation/infrastructure/classifier/`. Ver [vista general](15-moderacion-vista-general.md) |
 | **EP-09 · RAG (F3)** | Ingesta, chunking, embeddings, búsqueda por similitud (pgvector) | **⚠️ No decidido.** Doc 36 no nombra dónde vive: ¿`infrastructure/persistence/` (es "otra query a Postgres") o una `infrastructure/rag/` propia? |
 | EP-10 · Personalización/agente (F3) | Generación de desafíos, guardia anti-bucle de menciones | Sí — `application/` (job de generación), `domain/` (guardia) |
 

@@ -133,6 +133,20 @@ llm:
         max-calls: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_CALLS:1000}
         max-tokens: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_TOKENS:2000000}
         max-cost-usd: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_COST_USD:20.00}
+      # Límites diarios que pisan los de GatewayBudget (función en minúsculas con guiones). Solo se
+      # declaran los de moderación social: el chat y la cola tienen presupuesto aparte del lote, y al
+      # agotarse el del chat ningún mensaje se modera hasta el día siguiente (quedan PENDING). Valores
+      # altos y provisorios (via-gateway está prendido por defecto): ajustarlos con el volumen real medido.
+      limits:
+        social-moderation:
+          max-calls: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_MAX_CALLS:100000}
+          max-cost-usd: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_MAX_COST_USD:100}
+        social-moderation-queue:
+          max-calls: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_QUEUE_MAX_CALLS:100000}
+          max-cost-usd: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_QUEUE_MAX_COST_USD:100}
+        social-moderation-batch:
+          max-calls: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_BATCH_MAX_CALLS:5000}
+          max-cost-usd: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_BATCH_MAX_COST_USD:5}
     # Servicio confiable de la API administrativa (rúbricas, golden sets, calibración, credenciales,
     # modelos): Back Office (Tema 12). El generador y el resto de los dominios tienen el suyo.
     trusted-service: backoffice-service
@@ -167,6 +181,15 @@ llm:
         # ejemplo qwen): el precio por modelo y por tipo de token queda para #5013.
         # Ver ep-05/medicion-modelo-real.md.
         openai-compatible: 0.0006
+        # MOD-H08: moderación social. Claves propias del gateway (no las del tutor), así que cada
+        # breaker y cada costo son independientes. Groq: cota conservadora, la misma tarifa de salida
+        # que arriba. 0.0 en OpenAI es deliberado (se asume gratuita la API de moderaciones; verificar contra su facturación).
+        groq-moderation: 0.0006
+        openai-moderation: 0.0
+        groq-moderation-batch: 0.0006
+        openai-moderation-batch: 0.0
+        groq-moderation-queue: 0.0006
+        openai-moderation-queue: 0.0
         fake: 0.0
         onnx-local: 0.0
   provider:
@@ -181,9 +204,13 @@ llm:
       model-id: ${LLM_ONNX_LOCAL_MODEL_ID:multilingual-e5-base}
       model-path: ${LLM_ONNX_LOCAL_MODEL_PATH:}
       tokenizer-path: ${LLM_ONNX_LOCAL_TOKENIZER_PATH:}
+      # Hilos máximos de ONNX Runtime por inferencia; 0 = todos los núcleos. Con un tope, los
+      # textos de un lote van de a uno: limita solo los embeddings, no la CPU del servicio.
+      threads: ${LLM_ONNX_LOCAL_THREADS:0}
   evaluation:
     # Evaluación de intentos cerrados (ATTEMPT_CLOSED → SCORE_*, ambos en llm.events).
-    # Sin mapa cohorte→curso, la rúbrica sale de acá: por defecto la plantilla institucional sembrada (V14).
+    # Rúbrica por defecto: la plantilla institucional sembrada (V14). Solo se usa con
+    # rubric-from-calibration.enabled=false; encendido, la rúbrica sale de la calibración vigente.
     rubric-version-id: ${LLM_EVALUATION_RUBRIC_VERSION_ID:10000000-0000-0000-0000-000000000002}
     timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:8000}
     retry-after-minutes: ${LLM_EVALUATION_RETRY_AFTER_MINUTES:30}
@@ -220,6 +247,11 @@ llm:
     # y SCORE_CALCULATED sigue saliendo con las 5 claves institucionales.
     modular-rubrics:
       enabled: ${LLM_EVALUATION_MODULAR_RUBRICS_ENABLED:false}
+    # La rúbrica sale de la calibración vigente (del desafío o, si no hay, del curso) y no de
+    # rubric-version-id. Sin calibración no hay rúbrica por defecto: el intento se difiere
+    # (RUBRIC_UNAVAILABLE) y deferred-retry lo retoma. Apagado: se usa rubric-version-id.
+    rubric-from-calibration:
+      enabled: ${LLM_EVALUATION_RUBRIC_FROM_CALIBRATION_ENABLED:false}
     # US #4993: una justificación que reproduce al menos esta cantidad de caracteres seguidos de un
     # criterio o ancla de la rúbrica se trata como fuga y el intento se difiere (INVALID_MODEL_RESPONSE).
     # Si `llm.evaluator.justification.leaks` sube por citas legítimas, se sube este valor.
@@ -302,11 +334,32 @@ llm:
     trusted-service: practice-service
     required-scope: llm.rag.query
     embedding-timeout-ms: 8000
+    # LLM-EP09-H10 (T2/T3): índice léxico (FTS nativo) y selector de modalidad de
+    # indexado. `both` (default) escribe vectores y léxico; `lexical` no invoca al
+    # proveedor de embeddings; `vectors` deja de mantener el índice léxico.
+    index:
+      mode: ${LLM_RAG_INDEX_MODE:both}
+      lexical:
+        motor: ${LLM_RAG_LEXICAL_MOTOR:postgres-fts}
+    # LLM-EP09-H10 (T9): modalidad de recuperación del chat. `con-ia` (default)
+    # vectoriza la pregunta y sintetiza con el modelo; `sin-ia` recupera por el
+    # índice léxico y sintetiza de forma extractiva sin invocar al proveedor.
+    modality:
+      mode: ${LLM_RAG_MODALITY:con-ia}
+      fallback-enabled: ${LLM_RAG_MODALITY_FALLBACK:true}
     # LLM-EP09-H03 (#3948): reindexado de fragmentos sin vector o con el de otro modelo (ADR-023).
     reindex:
       enabled: ${LLM_RAG_REINDEX_ENABLED:true}
       batch-size: ${LLM_RAG_REINDEX_BATCH_SIZE:32}
       poll-delay-ms: ${LLM_RAG_REINDEX_POLL_DELAY_MS:30000}
+    # Contrato de material v1.3.0: copia del material bajada al recibir el evento, mientras la URL
+    # prefirmada de Cursos sigue vigente (30 min). Se borra al cerrar el trabajo; las huérfanas, al vencer.
+    staging:
+      enabled: ${LLM_RAG_STAGING_ENABLED:true}
+      dir: ${LLM_RAG_STAGING_DIR:${java.io.tmpdir}/llm-rag-staging}
+      max-age-hours: ${LLM_RAG_STAGING_MAX_AGE_HOURS:24}
+      # Tope de todas las copias juntas; lleno, no se guarda la copia y el worker descarga por la URL.
+      max-total-mb: ${LLM_RAG_STAGING_MAX_TOTAL_MB:500}
     max-upload-bytes: 26214400
     # Tope de páginas por documento: acota el OCR, los embeddings y los fragmentos
     # en memoria para que un PDF patológico no agote el contenedor.
@@ -350,6 +403,13 @@ llm:
     video:
       # Interruptor de la extracción de subtítulos: apagarlo manda los jobs VIDEO a DLQ.
       enabled: ${LLM_RAG_VIDEO_ENABLED:true}
+    # Contrato de material v1.3.0: LINK y VIDEO están PROPUESTOS (x-proposed-values). Mientras
+    # Cursos no confirme el contrato, el listener los manda a dead-letter con los flags en false
+    # (comportamiento actual, idéntico a producción). Encenderlos habilita el camino ya
+    # implementado en el worker; no cambia el contrato ni el comportamiento por defecto.
+    sources:
+      link-enabled: ${LLM_RAG_SOURCES_LINK_ENABLED:false}
+      video-enabled: ${LLM_RAG_SOURCES_VIDEO_ENABLED:false}
     worker-delay-ms: ${LLM_RAG_WORKER_DELAY_MS:5000}
     observability:
       material-metrics:
@@ -380,6 +440,16 @@ llm:
     trusted-service: chat-service
     required-scope: llm.moderation.decide
     timeout-ms: ${LLM_MODERATION_TIMEOUT_MS:2100}
+    # MOD-H08: apagado, los clasificadores se llaman directo con el breaker propio de moderación;
+    # prendido, corren dentro del AI Gateway (funciones SOCIAL_MODERATION y SOCIAL_MODERATION_BATCH)
+    # y su breaker, presupuesto y registro de uso son los del gateway (AGENTS §3.3). Prendido por defecto;
+    # LLM_MODERATION_VIA_GATEWAY=false vuelve al camino anterior (rollback sin cambiar código).
+    # Con el flag prendido el breaker es el de llm.gateway.resilience.* (compartido con el tutor, mismos
+    # defaults): llm.moderation.resilience.* deja de aplicar, salvo call-timeout-ms. La cola (*-queue) y
+    # los lotes (*-batch) tienen su propio breaker para que un proveedor lento ahí no corte el chat.
+    via-gateway: ${LLM_MODERATION_VIA_GATEWAY:true}
+    gateway:
+      batch-timeout-ms: ${LLM_MODERATION_GATEWAY_BATCH_TIMEOUT_MS:10000}  # calibración, vista previa y corpus
     contextual:
       base-url: ${LLM_MODERATION_CONTEXTUAL_URL:https://api.openai.com}
       api-key: ${LLM_MODERATION_CONTEXTUAL_API_KEY:}

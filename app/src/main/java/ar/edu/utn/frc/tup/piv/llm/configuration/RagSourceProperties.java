@@ -1,0 +1,9 @@
+package ar.edu.utn.frc.tup.piv.llm.configuration;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+/** Orígenes de material aceptados además de FILE (contrato v1.3.0).
+ * @param linkEnabled {@code true} para consumir LINK
+ * @param videoEnabled {@code true} para consumir VIDEO */
+@ConfigurationProperties(prefix = "llm.rag.sources")
+public record RagSourceProperties(boolean linkEnabled, boolean videoEnabled) { }

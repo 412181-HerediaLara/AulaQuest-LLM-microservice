@@ -41,6 +41,27 @@ class RagMetricsTest {
   }
 
   @Test
+  void recordsModalityAndFallback() {
+    metrics.recordModality(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagModality.SIN_IA);
+    metrics.recordModality(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagModality.CON_IA);
+    metrics.recordModality(null);
+    metrics.recordFallback("embedding");
+    metrics.recordFallback("model");
+
+    assertThat(
+            registry.find("llm.rag.modality").tag("mode", "sin_ia").counter().count())
+        .isEqualTo(1.0);
+    assertThat(
+            registry.find("llm.rag.modality").tag("mode", "con_ia").counter().count())
+        .isEqualTo(1.0);
+    assertThat(
+            registry.find("llm.rag.fallback").tag("cause", "embedding").counter().count())
+        .isEqualTo(1.0);
+    assertThat(registry.find("llm.rag.fallback").tag("cause", "model").counter().count())
+        .isEqualTo(1.0);
+  }
+
+  @Test
   void recordsClassifiedFailuresWithClosedReasonTag() {
     metrics.recordIngestionFailure("file", RagFailureReason.fromDetails("INVALID_SOURCE"));
     metrics.recordIngestionFailure(
