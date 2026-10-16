@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ConsumptionFormat;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ProviderFundsRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService;
@@ -94,8 +95,8 @@ public class AiCredentialFundsController {
 
     static CredentialItem from(AiCredentialFundsService.CredentialBalance balance) {
       return new CredentialItem(balance.credentialId(), balance.providerKey(), balance.displayName(),
-          new Amounts(balance.fundedUsd().toPlainString(), balance.consumedUsd().toPlainString(),
-              balance.remainingUsd().toPlainString()),
+          new Amounts(ConsumptionFormat.usd(balance.fundedUsd()), ConsumptionFormat.usd(balance.consumedUsd()),
+              ConsumptionFormat.usd(balance.remainingUsd())),
           balance.lastUpdate() == null ? null : balance.lastUpdate().createdAt());
     }
   }
