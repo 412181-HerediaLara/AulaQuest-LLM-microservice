@@ -456,14 +456,14 @@ OpenAPI 3.15.0.
 
 | Tema | Cómo queda |
 |---|---|
-| "Mis keys" (HU 10110) | Alcance `USER` con `owner_user_id` (V146, V147). `/api/llm/me/provider-credentials/**`, mismas formas que las del curso; solo usuarios con rol de docente. Vault: `users/{docente}/{id}`. |
+| "Mis keys" (HU 10110) | Alcance `USER` con `owner_user_id` (V149, V150). `/api/llm/me/provider-credentials/**`, mismas formas que las del curso; solo usuarios con rol de docente. Vault: `users/{docente}/{id}`. |
 | Quién puede asignar una key propia | Solo su dueño (422 "El modelo usa la key de otro docente"). `GET /courses/{id}/model-deployments` muestra los modelos globales, los del curso y los de las keys propias de quien mira, con `kind`, `credential_scope` y `mine`. |
 | Paso único (HU 10109) | `CourseAiSetupService`: key nueva o propia, modelo y funciones en una transacción; si algo falla se borra del Vault la key nueva. |
 | Quién asignó | `assigned_by_user_id` y `assigned_at` en las asignaciones del curso (columnas que ya existían). |
-| Evaluador anterior (tarea 10137) | `previous_model_deployment_id` (V148). Rige mientras el nuevo está `PENDING_CALIBRATION`; se limpia al activarse. |
+| Evaluador anterior (tarea 10137) | `previous_model_deployment_id` (V151). Rige mientras el nuevo está `PENDING_CALIBRATION`; se limpia al activarse. |
 | Recalibrar al volver a lo global | `RecalibrationTrigger.enqueueForCourseModelChange`: misma rúbrica y golden set de la calibración activa, motivo `MODEL_CHANGED`. |
-| Fondos por key (tarea 10131) | `ai_provider_funds.credential_id` (V149). `GET /admin/consumption/credentials` y `PUT …/credentials/{id}/funds`. El consumo sale de `ai_call_log.credential_id`. |
+| Fondos por key (tarea 10131) | `ai_provider_funds.credential_id` (V152). `GET /admin/consumption/credentials` y `PUT …/credentials/{id}/funds`. El consumo sale de `ai_call_log.credential_id`. |
 | Key de cada llamada (tarea 10139) | El `Target` del Gateway lleva la key; `ai_call_log` guarda `credential_id` y `credential_scope`. |
 | Fusible por key (HU 10086) | `Target.breakerKey()`: `proveedor:key`. Sin key conocida, por proveedor como antes. |
 | Vault caído (HU 10088) | `SECRET_STORE_UNAVAILABLE`: el registro dice `SECRET_STORE_UNAVAILABLE` (no `PROVIDER_ERROR`) y la API responde 503 `secret_store_unavailable`. La key del principal del tutor se precarga antes de que corra su plazo. |
-| Migraciones | V146 a V149. Si al mergear ya entraron otras con esos números (los PRs abiertos usan V142 a V145), se renumeran. |
+| Migraciones | V149 a V152, después de las V146 a V148 del PR 190 (economía durable), que esta rama incorpora. |

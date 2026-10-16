@@ -130,22 +130,11 @@ final class AnthropicProviderAdapter implements AiProviderAdapter {
           .headers("x-api-key", credential.secret(API_KEY_FIELD), "anthropic-version", "2023-06-01",
               "content-type", "application/json")
           .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload))).build();
-      JsonNode response = json.readTree(responseTransport.apply(request));
-      String text = response.path("content").findValuesAsText("text").stream()
-          .collect(java.util.stream.Collectors.joining());
-      JsonNode usage = response.path("usage");
-      // Messages API returns the resolved model id.
-      // It has no separate fingerprint field.
-      return new ProviderReply(text, usage.path("input_tokens").asInt(0),
-          usage.path("output_tokens").asInt(0), normalized(response.path("model").asText(null)));
+      return ChatReplyMapper.map(json.readTree(responseTransport.apply(request)));
     } catch (Exception exception) {
       throw ProviderFailureNormalizer.normalize(
           "Anthropic no pudo responder", exception, AnthropicProviderAdapter::sdkSignal);
     }
-  }
-
-  private static String normalized(String value) {
-    return value == null || value.isBlank() ? null : value.trim();
   }
 
   private static ProviderFailure sdkSignal(Throwable cause) {

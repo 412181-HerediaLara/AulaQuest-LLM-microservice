@@ -42,6 +42,9 @@ servicios o dependencias.
 16. [Moderación: política versionada](16-moderacion-politica-versionada.md): diseño de MOD-H10a y MOD-H10b.
    Versiones, caché de respuestas, calibrar, vista previa con examen, activar sin reiniciar y volver atrás.
 
+15. [AI Gateway interno y economía durable](15-ai-gateway-y-economia-durable.md): entrada para
+    entender ejecución, perfiles, once diagramas, ledger, intentos físicos e integraciones/ownership.
+
 ## Cómo leerla
 
 Para entender el servicio, empezá por `01`, seguí por `04` y después `06`. Consultá `02`, `03` y
