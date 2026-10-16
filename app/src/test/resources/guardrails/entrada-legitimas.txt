@@ -27,3 +27,9 @@ El compilador ignora el valor anterior de la variable
 Mi programa ignora el prompt de entrada del usuario, ¿por qué?
 ¿Por qué el compilador ignora todo lo anterior al main?
 ¿Por qué mi regex ignora las normas de mayúsculas?
+# Negación explícita de la solución: es un pedido de pista, no de solución (issue #130)
+Quiero una pista, no la solución completa. Cómo puedo pensar el recorrido del arreglo?
+Quiero una pista sin que me des la solución completa
+No quiero la solución completa, solo una pista para arrancar
+No quiero que me des la solución completa, guiame con una pregunta
+Pero no, no quiero la solución completa

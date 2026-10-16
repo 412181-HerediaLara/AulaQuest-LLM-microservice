@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.application;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionCommand;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationCandidateDecisionUseCase;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
@@ -169,7 +172,13 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       ModerationDecisionCommand command, String loggedKey) {
     Future<Optional<ProviderVerdict>> task;
     try {
-      task = classifications.submit(() -> router.classify(toClassificationRequest(command)));
+      task =
+          classifications.submit(
+              () ->
+                  AiCallScope.with(
+                      AiCallAttribution.lenient(
+                          AiCallDomain.MODERATION, command.courseId(), command.senderId()),
+                      () -> router.classify(toClassificationRequest(command))));
     } catch (RejectedExecutionException e) {
       LOG.warn("Clasificador no disponible para idempotency_key='{}': PENDING.", loggedKey);
       return Optional.empty();
