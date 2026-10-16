@@ -9,7 +9,7 @@ import java.util.stream.Collectors;
  * Umbrales por proveedor (H-6); sin marcar es BAJA. El safeguard usa su mapa
  * de categorías; una fuera del mapa es MEDIA. Marcado con score bajo nuestra
  * media es BAJA a propósito hasta calibrar (MOD-H05); la decisión la
- * publica como ALLOW: ver ModerationDecision.verdict. Dominio puro. */
+ * publica como ALLOW: ver {@link ModerationDecision#verdict}. Dominio puro. */
 public class SeverityClassifier {
 
   /** Clave de los umbrales para un proveedor sin entrada propia. */

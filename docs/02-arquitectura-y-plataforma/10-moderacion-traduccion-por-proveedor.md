@@ -60,11 +60,12 @@ mismo código y cumplen las mismas reglas.
 El cable con chat (HTTP y eventos) no se toca: la severidad y los umbrales no son parte del
 contrato (`ModerationContractHashTest` lo vigila).
 
-## Riesgo conocido y su cierre (hasta H04-07)
+## Riesgo conocido y su mitigación (H04-07 / H05-05)
 
-Con `llm.moderation.classifiers.llama-guard.enabled=false` el Round Robin tenía un solo
-proveedor (omni); si su breaker se abría no había failover, el router devolvía vacío y el
-caso de uso lo dejaba en `PENDING` (nunca `ALLOW`). Quedó superado: H04-07 (#84) reemplazó
-Llama Guard 4 por `gpt-oss-safeguard-20b` y H05-05 (#108) lo dejó encendido y con prioridad
-(omni pasa a respaldo). Sin API key de Groq el servicio arranca igual, con un aviso en el
-log, y decide solo omni.
+Con `llm.moderation.classifiers.llama-guard.enabled=false` el router (Round Robin/PRIORITY)
+tenía un solo proveedor (omni); si su breaker se abría no había failover, el router devolvía
+vacío y el caso de uso lo dejaba en `PENDING` (nunca `ALLOW`). Queda mitigado cuando el
+safeguard está registrado (con API key): H04-07 (#84) reemplazó Llama Guard 4 por
+`gpt-oss-safeguard-20b` y H05-05 (#108) lo dejó encendido y con prioridad (omni pasa a
+respaldo). Sin API key de Groq el servicio arranca igual, con un aviso en el log, y decide
+solo omni: en ese caso persiste el riesgo de un único proveedor.
