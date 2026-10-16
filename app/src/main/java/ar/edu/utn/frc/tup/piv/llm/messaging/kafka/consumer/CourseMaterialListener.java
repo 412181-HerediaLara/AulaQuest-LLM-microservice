@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.configuration.CourseMaterialKafkaConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.RagSourceProperties;
@@ -106,25 +107,31 @@ public class CourseMaterialListener {
   /** Orígenes aceptados además de FILE (contrato v1.3.0, propuestos). */
   private final RagSourceProperties sources;
 
+  /** Métricas del pipeline RAG: cuenta los rechazos de envelope por motivo. */
+  private final RagMetrics metrics;
+
   /** @param materialIngestionParam servicio de encolado de ingesta
    * @param retirementParam retiro del material dado de baja
    * @param consumedEventsParam repositorio de deduplicación
    * @param deadLetterPublisherParam destino de eventos inválidos
    * @param mapperParam parser del envelope
-   * @param sourcesParam flags de aceptación de LINK/VIDEO (false por defecto) */
+   * @param sourcesParam flags de aceptación de LINK/VIDEO (false por defecto)
+   * @param metricsParam métricas del pipeline RAG */
   public CourseMaterialListener(
       RagMaterialIngestionService materialIngestionParam,
       RagMaterialRetirementService retirementParam,
       KafkaConsumedEventsRepository consumedEventsParam,
       DeadLetterPublisher deadLetterPublisherParam,
       ObjectMapper mapperParam,
-      RagSourceProperties sourcesParam) {
+      RagSourceProperties sourcesParam,
+      RagMetrics metricsParam) {
     this.materialIngestion = materialIngestionParam;
     this.retirement = retirementParam;
     this.consumedEvents = consumedEventsParam;
     this.deadLetterPublisher = deadLetterPublisherParam;
     this.mapper = mapperParam;
     this.sources = sourcesParam;
+    this.metrics = metricsParam;
   }
 
   /** @param rawValue cuerpo crudo del mensaje Kafka (el envelope serializado)
@@ -160,11 +167,14 @@ public class CourseMaterialListener {
         new Correlation(
             EnvelopeValidation.textHeader(headers.get(IdentityHeaders.TRACEPARENT)),
             EnvelopeValidation.textHeader(headers.get(IdentityHeaders.REQUEST_ID)));
-    String rejection =
-        EnvelopeValidation.rejection(
+    EnvelopeValidation.Rejection rejection =
+        EnvelopeValidation.rejectionReason(
             envelope, eventId, correlation.traceparent(), correlation.requestId());
     if (rejection != null) {
-      deadLetter(key, rawValue, rejection);
+      if (rejection == EnvelopeValidation.Rejection.TRACEPARENT) {
+        metrics.recordEventRejected(rejection.tag());
+      }
+      deadLetter(key, rawValue, EnvelopeValidation.rejectionMessage(envelope, rejection));
       return;
     }
 

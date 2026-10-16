@@ -52,6 +52,10 @@ public final class RagMetrics {
   /** Transiciones de estado de trabajos de ingesta asíncrona. */
   static final String INGESTION_JOBS = "llm.rag.ingestion.jobs";
 
+  /** Eventos de {@code courses.events} rechazados en la validación del envelope,
+   * por motivo cerrado (auditoría EP-09, T01). */
+  static final String EVENTS_REJECTED = "llm.rag.ingestion.events.rejected";
+
   /** Duración total de resolución de la consulta RAG en el tutor. */
   static final String QUERY_DURATION = "llm.rag.query.duration";
 
@@ -444,6 +448,16 @@ public final class RagMetrics {
     MaterialMeters detail = materialMetersFor(context);
     if (detail != null && state != null) {
       detail.counter("jobs", "state", state.name().toLowerCase(Locale.ROOT)).increment();
+    }
+  }
+
+  /** Registra el rechazo de un evento de {@code courses.events} en la validación
+   * del envelope, por motivo cerrado (auditoría EP-09, T01). Da visibilidad a lo
+   * que antes se perdía en silencio en el dead-letter.
+   * @param reason motivo cerrado del rechazo (p. ej. {@code traceparent}) */
+  public void recordEventRejected(String reason) {
+    if (meters != null && reason != null) {
+      meters.counter(EVENTS_REJECTED, TAG_REASON, normalizeTag(reason)).increment();
     }
   }
 

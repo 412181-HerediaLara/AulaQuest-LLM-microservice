@@ -52,3 +52,20 @@ tests:
             exp_annotations:
               summary: "Detalle de métricas de ingesta saturado"
               description: "Se alcanzó el límite de pares material/version de esta instancia. Los agregados permanecen disponibles; revisar capacidad y TTL antes de aumentar LLM_RAG_MATERIAL_METRICS_MAX_PAIRS.\n"
+
+  # Un evento de courses.events rechazado por traceparent ausente/inválido dispara
+  # la alerta (auditoría EP-09, T01).
+  - interval: 1m
+    input_series:
+      - series: 'llm_rag_ingestion_events_rejected_total{reason="traceparent"}'
+        values: '0+1x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: RagCoursesEventsRejectedForTraceparent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              reason: traceparent
+            exp_annotations:
+              summary: "courses.events rechazado por traceparent"
+              description: "Cursos publicó al menos un evento sin header traceparent (W3C Trace Context) y llm-service lo mandó a dead-letter. Coordinar con Tema 02 la emisión del header; la validación del contrato sigue siendo estricta.\n"

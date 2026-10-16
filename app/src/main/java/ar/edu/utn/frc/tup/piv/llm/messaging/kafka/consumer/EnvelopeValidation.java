@@ -18,35 +18,93 @@ final class EnvelopeValidation {
 
   private EnvelopeValidation() { }
 
+  /** Motivo tipado del rechazo de un envelope, con cardinalidad cerrada para
+   * poder contabilizarlo por causa. El orden replica el orden de validación. */
+  enum Rejection {
+    /** {@code event_id} ausente o no es un UUID. */
+    EVENT_ID("event_id"),
+    /** {@code event_version} ausente o distinto de 1. */
+    EVENT_VERSION("event_version"),
+    /** {@code timestamp} ausente o no es texto ISO-8601 UTC. */
+    TIMESTAMP("timestamp"),
+    /** {@code producer} ausente o fuera del formato de plataforma. */
+    PRODUCER("producer"),
+    /** header {@code traceparent} ausente o no es un W3C Trace Context válido. */
+    TRACEPARENT("traceparent"),
+    /** header {@code X-Request-Id} ausente, vacío o con caracteres no admitidos. */
+    REQUEST_ID("request_id");
+
+    /** Valor estable del motivo, apto como etiqueta Prometheus. */
+    private final String tag;
+
+    /** @param tagValue valor cerrado de la etiqueta */
+    Rejection(String tagValue) {
+      this.tag = tagValue;
+    }
+
+    /** @return el valor cerrado del motivo */
+    String tag() {
+      return tag;
+    }
+  }
+
   /** @param envelope envelope del evento
    * @param eventId eventId ya parseado, o null
    * @param traceparent header W3C recibido
    * @param requestId header X-Request-Id recibido
    * @return el motivo de rechazo a dead-letter, o null si cumple el contrato */
   static String rejection(JsonNode envelope, UUID eventId, String traceparent, String requestId) {
+    Rejection reason = rejectionReason(envelope, eventId, traceparent, requestId);
+    return reason == null ? null : rejectionMessage(envelope, reason);
+  }
+
+  /** Igual que {@link #rejection}, pero devuelve el motivo tipado para poder
+   * contabilizar los rechazos por su causa sin parsear el mensaje.
+   * @param envelope envelope del evento
+   * @param eventId eventId ya parseado, o null
+   * @param traceparent header W3C recibido
+   * @param requestId header X-Request-Id recibido
+   * @return el motivo tipado del rechazo, o null si cumple el contrato */
+  static Rejection rejectionReason(
+      JsonNode envelope, UUID eventId, String traceparent, String requestId) {
     if (eventId == null) {
-      return hasText(envelope.get("event_id"))
-          ? "event_id no es un UUID válido"
-          : "Evento sin event_id";
+      return Rejection.EVENT_ID;
     }
     if (!hasValidEventVersion(envelope)) {
-      return "event_version ausente o distinto de 1";
+      return Rejection.EVENT_VERSION;
     }
     if (!hasValidTimestamp(envelope)) {
-      return "timestamp ausente o no es texto ISO-8601 UTC";
+      return Rejection.TIMESTAMP;
     }
     if (!PRODUCER.matcher(envelope.path("producer").asText("")).matches()) {
-      return "producer ausente o no sigue tema-XX-service-name";
+      return Rejection.PRODUCER;
     }
     if (!TraceContext.isValidTraceparent(traceparent)) {
-      return "header traceparent ausente o no es un W3C Trace Context válido";
+      return Rejection.TRACEPARENT;
     }
     if (!TraceContext.isValidRequestId(requestId)) {
-      return "header X-Request-Id ausente, vacío o de más de "
-          + TraceContext.MAX_REQUEST_ID_LENGTH
-          + " caracteres, o con caracteres de control o separadores de línea";
+      return Rejection.REQUEST_ID;
     }
     return null;
+  }
+
+  /** @param envelope envelope del evento (distingue event_id ausente de inválido)
+   * @param reason motivo tipado del rechazo
+   * @return el mensaje de dead-letter, estable y sin datos sensibles */
+  static String rejectionMessage(JsonNode envelope, Rejection reason) {
+    return switch (reason) {
+      case EVENT_ID ->
+          hasText(envelope.get("event_id"))
+              ? "event_id no es un UUID válido"
+              : "Evento sin event_id";
+      case EVENT_VERSION -> "event_version ausente o distinto de 1";
+      case TIMESTAMP -> "timestamp ausente o no es texto ISO-8601 UTC";
+      case PRODUCER -> "producer ausente o no sigue tema-XX-service-name";
+      case TRACEPARENT -> "header traceparent ausente o no es un W3C Trace Context válido";
+      case REQUEST_ID -> "header X-Request-Id ausente, vacío o de más de "
+          + TraceContext.MAX_REQUEST_ID_LENGTH
+          + " caracteres, o con caracteres de control o separadores de línea";
+    };
   }
 
   /** @param envelope envelope del evento
