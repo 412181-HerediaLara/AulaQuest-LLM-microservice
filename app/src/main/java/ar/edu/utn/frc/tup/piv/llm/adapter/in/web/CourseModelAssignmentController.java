@@ -88,11 +88,16 @@ public class CourseModelAssignmentController {
   }
 
   private static ModelFunction parse(String raw) {
+    ModelFunction function;
     try {
-      return ModelFunction.valueOf(raw.toUpperCase(Locale.ROOT));
+      function = ModelFunction.valueOf(raw.toUpperCase(Locale.ROOT));
     } catch (IllegalArgumentException unknown) {
       throw new IllegalArgumentException("Función desconocida: " + raw, unknown);
     }
+    if (!function.assignable()) {
+      throw new IllegalArgumentException("Función desconocida: " + raw);
+    }
+    return function;
   }
 
   private static AssignmentView view(CourseModelAssignmentService.FunctionView view) {

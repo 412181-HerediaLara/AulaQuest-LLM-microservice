@@ -111,6 +111,16 @@ class CourseControllersTest {
   }
 
   @Test
+  void socialModerationFunctionsAreNotAssignableToACourse() {
+    for (String function : List.of("social_moderation", "SOCIAL_MODERATION_QUEUE", "social_moderation_batch")) {
+      assertThatThrownBy(() -> models.reset(COURSE, function))
+          .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Función desconocida");
+    }
+    org.mockito.Mockito.verify(assignments, org.mockito.Mockito.never())
+        .reset(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+  }
+
+  @Test
   void theTeacherSeesTheInstalledProtocolsAndTheVaultStatusOfTheCourse() {
     when(registry.descriptors()).thenReturn(List.of());
     when(admin.status()).thenReturn(new ProviderCredentialAdminService.SecretStoreStatus("VAULT", false));

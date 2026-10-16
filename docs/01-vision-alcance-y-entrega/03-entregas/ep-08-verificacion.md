@@ -1,5 +1,11 @@
 # EP-08 · Moderación integrada — verificación (2026-09-18)
 
+> 🗄️ **Histórico.** Esta verificación es del diseño anterior (contrato 1.1.0, incidentes y apelaciones
+> propios, motor determinístico). Nada de eso sigue en el código: el circuito humano pasó a chat y se borró
+> en INT-06 (2026-10-07) y el contrato vigente es OpenAPI 4.0.1. Se conserva como evidencia de lo que se
+> verificó en su momento. El estado actual está en la
+> [vista general de la moderación](../../02-arquitectura-y-plataforma/15-moderacion-vista-general.md).
+
 Verificado contra el servicio real (Docker: `pgvector/pg16` + `llm-service`, overlay `compose.debug.yaml`, Flyway hasta V34 (numeración vigente; entonces V28)), no solo con tests.
 
 ## Defecto encontrado y corregido
