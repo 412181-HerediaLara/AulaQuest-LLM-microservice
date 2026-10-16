@@ -36,7 +36,7 @@ operación y evidencia; los contratos públicos siguen en contracts y no cambian
 | Failover, deadline global y recuperación natural del principal | 🟢 | `ModelInvocationService`, `TutorOperation`, `TutorGatewayExecution` y `ProviderBreakers` |
 | EVALUATOR de deployment único, sin failover | 🟢 | D-88 y `ModelInvocationEvaluatorSingleDeploymentTest` |
 | Auditoría durable y métricas de routing TUTOR | 🟢 con semántica fail-open | `RoutingObservability`, `JdbcRoutingAuditAdapter` y `RoutingAuditPersistenceIT` |
-| Núcleo económico interno de Sprint 3 | Desactivado; baseline #182 integrado y esquema probado en PostgreSQL | `GatewayPhysicalAccounting`, V142–V144 y [matriz](economia-durable-pruebas.md) |
+| Núcleo económico interno de Sprint 3 | Desactivado; baseline #182 integrado y esquema probado en PostgreSQL | `GatewayPhysicalAccounting`, V146–V148 y [matriz](economia-durable-pruebas.md) |
 | Presupuesto y bitácora general de uso | 🟡 | `GatewayBudget` y `GatewayUsageLog` siguen en memoria; no confundirlos con la auditoría durable de routing |
 
 La repetición final sobre código de `041e084ea0686dde7e3b1eb896207e4273d53445` aprobó la suite
@@ -81,7 +81,9 @@ externa no se infiere aquí.
   [arquitectura](../../../02-arquitectura-y-plataforma/08-limites-seguridad-de-skills-y-evaluador.md).
 
 La documentación de Sprint 2 refleja el baseline integrado. El núcleo económico de Sprint 3
-corresponde a esta rama y conserva flags apagados. El baseline 74c719b5 con #182, #184 y #186 está integrado
-y las migraciones propias V142–V144 evitan la colisión con Picco. La conexión física de
-GatewayExecutor tiene validación local; las integraciones externas y la activación siguen pendientes.
+corresponde a esta rama y conserva flags apagados. El baseline develop 84fc83682 incluye #182 y
+las migraciones V141/V142/V145. Las propias V146–V148 tienen prioridad de integración por
+coordinación del usuario; #205 deberá adaptar su numeración. El servidor persistente de Picco
+con sus V146–V149 queda bloqueado para desplegar #190 sin un plan de compatibilidad.
+El clean verify local pasó; las integraciones externas y la activación siguen pendientes.
 Su diseño, estado y límites de activación se registran en los documentos económicos del índice.

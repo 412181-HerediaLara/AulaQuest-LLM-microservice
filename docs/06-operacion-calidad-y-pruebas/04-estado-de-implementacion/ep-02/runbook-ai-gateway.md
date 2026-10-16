@@ -332,17 +332,19 @@ Las alarmas de breaker/presupuesto legacy siguen siendo logs existentes.
 ### Investigar una operación incierta
 
 Procedimiento de lectura para un entorno local o de integración **ya autorizado** y con
-V142–V144 aplicadas. No se presume que esas tablas/versiones existan en producción.
-V141 propuesta por #187 exige coordinar orden de integración/aplicación antes de desplegar
-V142 o superior en un entorno compartido; dejar su número libre no resuelve por sí solo
-la secuencia. No modificar SQL ajeno o ya aplicado para evitar esa coordinación.
+V146–V148 aplicadas. No se presume que esas tablas/versiones existan en producción.
+V141/V142/V145 ya están integradas. #190 usa V146–V148 por decisión de coordinación;
+#205 deberá adaptar su numeración. Antes de desplegar, verificar si la base persistente
+aplicó versiones económicas anteriores; su estado sigue sin confirmarse.
+El servidor persistente donde Picco ya aplicó V146–V149 de #205 queda bloqueado para
+desplegar #190 hasta acordar compatibilidad. No se modifica ese servidor ni su historial.
 
 1. Registrar request_id, gateway_operation_id y, si existe, economic_operation_id por el canal
    autorizado. Separar la identidad de la operación del id físico; varios intentos pueden ser
    failover legítimo. Restringir acceso a metadatos personales.
 2. Comprobar integridad de esquema y hora/deadline del entorno. No usar repair, out-of-order ni
-   modificar migraciones aplicadas. Una base experimental con V138/V139 o V140–V142 económicas
-   anteriores requiere base descartable limpia o plan específico aprobado.
+   modificar migraciones aplicadas. Una base persistente con versiones económicas anteriores
+   (incluidas V142–V144) requiere un plan específico aprobado; no borrar datos.
 3. Leer filas/evidencia del intento y transiciones, sin claim_token, secretos, referencias de
    Vault, prompts ni respuestas. Comparar destino real, secuencia, calidad y estado.
 4. Distinguir preparación no confirmada, commit sin acknowledgement y fallo posterior al

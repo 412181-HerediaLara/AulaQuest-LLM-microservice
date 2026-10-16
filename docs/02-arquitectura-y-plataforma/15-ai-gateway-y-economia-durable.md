@@ -1,6 +1,6 @@
 # 15 — AI Gateway interno y economía durable
 
-Estado: descripción del código de esta feature, sobre develop `74c719b5` (15/10/2026).
+Estado: descripción del código de esta feature, sobre develop `84fc83682` (16/10/2026).
 La infraestructura económica existe y sus flags están apagados. Este documento no aprueba
 pagadores, tarifas, una activación general ni el reparto de fondos de ADR-027.
 
@@ -238,8 +238,8 @@ LEGACY identifica filas previas o del escritor anterior y no es un destino permi
 
 La identidad durable es `ai_call_log.id`; `gateway_operation_id` agrupa candidatos y
 `attempt_sequence` ordena intentos. `economic_operation_id` solo existe cuando hay ledger
-lógico. V142 amplía la misma tabla, V143 permite resolver un precio inicialmente desconocido
-con evidencia histórica, y V144 protege `credential_id/credential_scope` existentes en #182.
+lógico. V146 amplía la misma tabla, V147 permite resolver un precio inicialmente desconocido
+con evidencia histórica, y V148 protege `credential_id/credential_scope` existentes en #182.
 El índice por secuencia y el índice parcial AUTHORIZED impiden autorizaciones físicas paralelas
 de una misma operación. Un replay de prepare devuelve false: jamás equivale a permiso de envío.
 
@@ -396,10 +396,13 @@ SQL y conexiones reales. Una integración existente con IA no implica integraci�
 | Bloqueado externamente | G177/F5, pagadores/tarifas, F7, piso de asignaciones y contratos de integración funcional |
 | Fuera del incremento | Administración nueva, Vault/ABM, CI compartida, despliegue/F8 y funcionalidades pedagógicas |
 
-La numeración no elimina la coordinación de despliegue: #187 propone V141. Si se aplicara
-V142 o superior antes de incorporar esa V141, el orden requeriría un plan con los dueños de
-ambas migraciones. Acordar el orden antes de integrar/aplicar; no resolverlo con out-of-order,
-repair o cambios sobre SQL ya aplicado. Esto no impide revisar el Draft desactivado.
+V141/V142/V145 ya están integradas en develop. Por coordinación explícita del usuario,
+#190 utiliza V146–V148 y #205 deberá adaptar su numeración posteriormente.
+La base persistente del servidor de Picco ya recibió sus V146–V149: no se declara compatible
+ni se despliega #190 sobre ella. El plan de integración/despliegue de ese entorno queda pendiente.
+No se ha confirmado si versiones económicas anteriores se aplicaron en bases persistentes:
+esas bases requieren inventario y un plan antes de desplegar; no usar out-of-order, repair
+ni modificar SQL aplicado. La validación local no autoriza despliegue sobre ellas.
 
 La apertura histórica es un corte explícito e inmutable con evidencia; no una importación
 automática de todo ai_call_log. La capacidad deriva de asignaciones/bolsa vigentes y retenciones;

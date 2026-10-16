@@ -6,17 +6,27 @@ implementación y antecedentes; no redefine contratos ni aprueba políticas de p
 
 ## Estado vigente — integración de develop y frontera física
 
-Baseline integrado: `origin/develop` en `74c719b583a7b36ed1662ebb327e231cbda133b1`,
-que contiene #182, #184 y #186. Se aplicó el rebase indicado por el workflow; se conservaron los quince
-commits propios mediante referencias locales de preservación y range-diff. La actualización
-posterior desde 2f4cf94a reaplicó los 21 commits propios sin conflictos. Los cuatro cambios
-Angular 21 → 22 de AGENTS.md entraron con autorización puntual del usuario. CLAUDE.md no se editó.
+Baseline integrado el 16/10/2026: `origin/develop` en
+`84fc83682935178b99eabcdd2bd972b18b085841`, incluyendo #182 y los fixes de RAG.
+El rebase conserva los 26 commits propios; el HEAD anterior permanece en
+`backup/pr190-before-final-integration-b224179e`. Se combinaron imports de GatewayExecutor
+y dos conflictos documentales sin cambiar funcionalidades ajenas. AGENTS.md y CLAUDE.md se preservan.
 
-Las migraciones propias definitivas de este bloque son **V142**, **V143** y **V144**.
-Las V138/V139 de Picco y V140 de Moderación se preservan sin cambios. V141 está propuesta
-por #187 y se reserva para ese equipo. V97 de #7903 no se importa.
+Las migraciones propias definitivas de este bloque son **V146**, **V147** y **V148**.
+Las V138/V139 de Picco, V140 de Moderación y V141/V142/V145 integradas se preservan sin cambios.
+La coordinación del usuario prioriza V146–V148 para #190; #205 deberá adaptar su numeración.
+No se modifica #205. V97 de #7903 no se importa.
+Picco informó que V146–V149 de su rama ya se aplicaron en un servidor PostgreSQL persistente.
+Ese servidor **no es compatible para desplegar #190** con este rango: necesita un plan
+posterior coordinado. La prioridad de merge no autoriza repair, cambios de historial ni
+renumerar SQL ya aplicado. Tampoco está confirmado el estado de versiones económicas anteriores.
 La evidencia histórica permanece en Git; este documento consolida el contrato técnico vigente.
 La matriz distingue los gates actuales y las limitaciones que siguen abiertas.
+
+El gate vigente del 16/10 pasó: `clean verify -Dintegration=true`, Checkstyle, PMD y JaCoCo,
+con 1.062 IT de app (50 económicos) y 93,6231 % de instrucciones.
+La [matriz de evidencia](economia-durable-pruebas.md) distingue las omisiones existentes,
+los resultados históricos y el bloqueo de despliegue del servidor persistente de Picco.
 
 ### Recorrido conectado y responsabilidad de cada frontera
 
@@ -74,7 +84,7 @@ no envolver una llamada ya observada con otro escritor o wrapper independiente.
   comprobado. Precio ausente o uso insuficiente conserva cost_usd=NULL y calidad UNKNOWN.
 - Una respuesta HTTP de error comprobada se registra FAILED. Un fallo de transporte no prueba
   ausencia de consumo: queda UNKNOWN. Los timeouts no equivalen a costo cero.
-- V144 protege la pareja credential_id/credential_scope y su inmutabilidad en intentos económicos.
+- V148 protege la pareja credential_id/credential_scope y su inmutabilidad en intentos económicos.
   No modifica la resolución de credenciales ni las constraints administrativas de Picco.
 - AiCallLogRepository y AiConsumptionRepository reconocen VALID como éxito, conservando
   compatibilidad con OK histórico sin cambiar sus DTOs o contratos públicos.
@@ -112,13 +122,13 @@ las tarifas, la apertura por cohorte, la política monetaria de incertidumbre y 
 Ambos flags conservan default false; no hay OpenAPI definitivo nuevo, rutas de reconciliación,
 scheduler económico, F8, cambios de servidor o migraciones productivas.
 
-### Evidencia final del baseline integrado
+### Evidencia histórica del 15/10
 
 La repetición final sobre código de `041e084ea0686dde7e3b1eb896207e4273d53445` aprobó la suite
 completa: 1.039 IT, 1.037 aprobados y dos omitidos por falta de modelo ONNX local, sin fallos ni errores.
 Incluye 50 IT económicos PostgreSQL y 16 de compatibilidad; otros cinco tests de esquema/Flyway
 pasaron en la selección unitaria. Compilación, Checkstyle/PMD y control de cobertura aprobaron:
-93,48 % de instrucciones. El `verify` completo sigue **fallido** por RagAlertsPromtoolTest en
+93,48 % de instrucciones. En ese corte el `verify` completo quedó **fallido** por RagAlertsPromtoolTest en
 Windows. Failsafe terminó con exit 0 y un aviso de cierre forzado del fork: el dump muestra
 Spring esperando detener componentes, con workers RAG esperando conexiones. Esto no acredita
 un cierre limpio de la JVM ni autoriza modificar RAG. La [matriz vigente](economia-durable-pruebas.md)
@@ -216,10 +226,11 @@ tests del núcleo.
 
 ### Una sola bitácora física
 
-V142 agrega cuentas, operaciones y eventos propios, y amplía ai_call_log; V143 protege la
-reconciliación de precio desconocido; V144 preserva credential_id/credential_scope de #182.
-No se modifican V138/V139 de Picco ni V140 de Moderación. V141 está propuesta por #187:
-coordinar el orden de aplicación antes de desplegar V142+ en un entorno compartido.
+V146 agrega cuentas, operaciones y eventos propios, y amplía ai_call_log; V147 protege la
+reconciliación de precio desconocido; V148 preserva credential_id/credential_scope de #182.
+No se modifican migraciones integradas. El upgrade parte de V145 y aplica solo V146–V148.
+Las bases persistentes que pudieron aplicar versiones económicas antiguas requieren inventario
+y un plan de compatibilidad aprobado antes de desplegar; su estado sigue sin confirmarse.
 
 | Registro | Invariante |
 |---|---|

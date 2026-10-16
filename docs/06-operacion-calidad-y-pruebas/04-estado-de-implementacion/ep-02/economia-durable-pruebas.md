@@ -1,6 +1,67 @@
-# Economía durable — matriz y evidencia para revisión Draft
+# Economía durable — matriz y evidencia de validación
 
-## Corte y alcance de la validación
+## Resultado vigente — 16/10/2026
+
+Código validado: `d1c6cd298f618b4090453759edaceb5685805cc0`, sobre develop
+`84fc83682935178b99eabcdd2bd972b18b085841`. Los cambios posteriores son documentales.
+La ejecución completa terminó **BUILD SUCCESS, exit 0**, en 17 min 03 s.
+
+| Control | Resultado |
+|---|---|
+| `git diff --check` y diff contra develop | Aprobados |
+| `mvnw.cmd -B clean compile` | BUILD SUCCESS |
+| `mvnw.cmd -B clean verify -Dintegration=true` | BUILD SUCCESS; diez módulos |
+| Unitarios del reactor | 5.886 casos, 0 fallos, 0 errores, 11 omitidos |
+| Unitarios de app (incluidos arriba) | 5.781 casos, 0 fallos, 0 errores, 9 omitidos |
+| IT de app | 1.062 casos, 1.060 aprobados, 2 omitidos, 0 fallos/errores |
+| IT de platform-fixtures | 26 aprobados; total reactor 1.088 IT, 2 omitidos |
+| Núcleo económico PostgreSQL (incluido en app) | 50 aprobados: ledger 31, accounting físico 18, upgrade 1 |
+| Compatibilidad #182/curso/Vault (incluida en app) | 16 aprobados: VaultSecretStoreIT 3, CourseProviderModelsIT 4, CredentialFlowIT 2, ProviderCredentialAdminIT 3, ProviderCredentialVaultSchemaIT 4 |
+| Flyway desde base limpia | FlywaySchemaTest 4 y V1IsolatedSchemaTest 1, todos aprobados |
+| Upgrade económico | V145 → V146/V147/V148; tres migraciones, datos y checksums del baseline conservados |
+| Checkstyle / PMD | Aprobados dentro de verify, reglas/exclusiones intactas |
+| `mvnw.cmd -B jacoco:report` | BUILD SUCCESS |
+| `mvnw.cmd -B -pl app jacoco:check@check` | BUILD SUCCESS; umbral 90 % intacto |
+| Instrucciones app | **93,6231 %**, 161.939 / 172.969 |
+| Líneas app | 93,7661 %, 31.256 / 33.334 |
+| Ramas app | 82,0580 %, 10.048 / 12.245 |
+
+Las omisiones existentes se informan, no se agregaron exclusiones: nueve unitarios de app
+(uno de RagAlertsPromtoolTest y ocho de corpus/grabación/calibración de Moderación),
+dos unitarios ONNX de modelo real y dos IT de RagQualityCalibrationIT sin modelo ONNX.
+RagAlertsPromtoolTest ya no falla con ruta Windows: el Bash hijo no ve herramientas y lo
+reporta omitido. El intento con Git Bash en PATH del proceso también terminó omitido.
+El mismo script ejecutado directamente con Git Bash devolvió **SUCCESS, exit 0**:
+esa comprobación es evidencia adicional, no se presenta como aprobación del caso JUnit omitido.
+
+La regresión de ambos flags OFF pasó en GatewayEconomicExecutorTest y
+GatewayPhysicalAccountingTest/IT. La observación permanece opt-in; el ledger lógico
+no tiene caller funcional conectado. No se agregan USER, breaker por key ni funciones de #205.
+La suite emitió logs de tareas programadas durante el cierre de contextos, sin fallos de casos;
+no se reprodujo el aviso histórico de cierre forzado del fork ni se generaron dumps Failsafe.
+
+Una ejecución anterior se detuvo por pedido del usuario; otra detectó una aserción propia
+que buscaba V143 en lugar de V147. Se corrigió únicamente esa referencia y se repitió
+el clean verify completo. Los intentos anteriores quedan archivados y no se suman al resultado.
+Logs y reportes se conservan fuera del contenido versionado.
+
+**Merge y despliegue:** V146–V148 se priorizan para #190 por decisión explícita del usuario.
+#205 no se modifica y deberá coordinar su numeración posterior. El servidor persistente de
+Picco ya aplicó sus V146–V149: queda **bloqueado para desplegar #190** hasta un plan específico.
+Tampoco está confirmado el estado de otras bases con numeraciones económicas anteriores.
+No usar repair/out-of-order ni cambiar historial o datos para resolverlo.
+
+El código local está técnicamente preparado para revisión. Su publicación manual y la
+aprobación de reviewers siguen pendientes; la PR remota todavía apunta al HEAD anterior.
+
+La evidencia del 15/10 conservada abajo es histórica. La actualización del 16/10 integra
+develop 84fc83682 y renumera el bloque económico a V146–V148, conservando el contenido SQL.
+El upgrade actual parte de V145 y protege los checksums integrados V138/V139/V140/V141/V142/V145.
+El usuario priorizó esta numeración para #190; #205 deberá adaptarla posteriormente.
+No se verificó el estado de bases persistentes con versiones económicas anteriores:
+su compatibilidad y despliegue requieren un plan específico antes de aplicar cambios.
+
+## Corte histórico del 15/10 y alcance de la validación
 
 Cierre local del 15/10/2026, con baseline integrado y merge-base remoto
 `74c719b583a7b36ed1662ebb327e231cbda133b1` (#182, #184 y #186).
@@ -13,7 +74,7 @@ y el [contrato técnico del incremento](economia-durable.md) describen los mecan
 Esta matriz es la fuente de resultados; el [runbook](runbook-ai-gateway.md) cubre diagnóstico.
 Se prepara una revisión Draft: **verify no está aprobado y no se declara listo para merge o despliegue**.
 
-## Resultados finales reproducidos
+## Resultados históricos reproducidos el 15/10
 
 | Comando / conjunto | Resultado real |
 |---|---|
@@ -107,9 +168,9 @@ coordina con sus responsables. El resultado de los casos y este aviso se informa
 
 | Versión propia | Evidencia y propósito |
 |---|---|
-| V142 | Ledger, claims, fencing e identidad física canónica en ai_call_log |
-| V143 | Reconciliación de precio desconocido, snapshot estable e idempotencia |
-| V144 | Pareja credential_id/credential_scope e inmutabilidad de atribución |
+| V146 | Ledger, claims, fencing e identidad física canónica en ai_call_log |
+| V147 | Reconciliación de precio desconocido, snapshot estable e idempotencia |
+| V148 | Pareja credential_id/credential_scope e inmutabilidad de atribución |
 
 FlywaySchemaTest y V1IsolatedSchemaTest verifican dos bases limpias y sus versiones,
 checksums y huellas. GatewayEconomicUpgradeIT migra desde **V140** con datos de consumo,
@@ -117,12 +178,10 @@ configuración por curso y credenciales; comprueba conservación de datos, const
 checksums de V138/V139/V140. Las tres migraciones propias se aplican en PostgreSQL real.
 No se importó V97 de #7903 ni se alteraron migraciones integradas de Picco/Moderación.
 
-En la inspección remota final, #187 (9093b885) propone V141; #181 y #189 no aportan
-migraciones. No se observó otra V142/V143/V144. #181 modifica GatewayExecutor, GatewayBudget
-y ProviderBreakers: coordinar su futura integración con Moderación, sin importar sus cambios
-a este Draft ni presumir compatibilidad de un código todavía no integrado. **El orden de integración/aplicación debe coordinarse**: si se aplica V142+
-antes de incorporar V141, esta última llegará fuera de orden. No usar repair/out-of-order ni
-editar SQL ya aplicado para ocultarlo. Se deja V141 libre, sin modificar la PR ajena.
+La inspección histórica del 15/10 reservaba V141 para #187. Al 16/10, V141/V142/V145
+ya están integradas en develop y el bloque económico utiliza V146–V148.
+La prioridad sobre la numeración de #205 fue acordada expresamente por el usuario.
+No usar repair/out-of-order ni editar SQL aplicado para ocultar divergencias.
 Bases experimentales que aplicaron numeraciones anteriores requieren base descartable limpia
 o un plan expresamente acordado; este cierre no migra entornos compartidos ni producción.
 
@@ -171,7 +230,7 @@ o un plan expresamente acordado; este cierre no migra entornos compartidos ni pr
 | Identidad autenticada desde Tutor/otros módulos | Integración funcional futura | HTTP + PostgreSQL | Fuera de esta conexión interna |
 | NO_AI/UNKNOWN y política de pagadores | Integración/política futura | Contrato aprobado | No se presume una decisión |
 | Cola legacy saturada | AiCallLogWriter anterior | Regresión existente | Con observación activa escribe síncrono y suprime el writer del mismo intento; flag apagado conserva legacy |
-| Compatibilidad integrada con #182/#186 | GatewayEconomicUpgradeIT y suites de credenciales/curso | Baseline 74c719b5, V142–V144 | Esquema limpio y upgrade probados; Vault/selección ajenos intactos |
+| Compatibilidad integrada con #182/#186 | GatewayEconomicUpgradeIT y suites de credenciales/curso | Baseline 74c719b5, V146–V148 | Esquema limpio y upgrade probados; Vault/selección ajenos intactos |
 
 Los tests con mocks verifican orden, fallos y ausencia de callbacks. No prueban atomicidad,
 ausencia de doble cargo entre instancias ni aplicación real de Flyway. Esas garantías exigen

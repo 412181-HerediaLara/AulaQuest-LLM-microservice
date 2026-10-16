@@ -10,8 +10,14 @@ El incremento añade preparación durable anterior al adapter, identidad de inte
 refinable y un núcleo lógico separado con reserva atómica, fencing e idempotencia. Conserva
 ai_call_log como fuente física canónica y las columnas de credencial de #182.
 
-El baseline integrado es develop 74c719b5. V138/V139 de Picco y V140 de Moderación no se modifican;
-V141 está propuesta por #187 y las propias son V142/V143/V144. No se importa V97 de #7903.
+Actualización del 16/10: baseline develop 84fc83682. Se preservan V138/V139 de Picco,
+V140 de Moderación y V141/V142/V145 integradas. Las propias pasan a V146/V147/V148,
+sin cambios de contenido SQL, por autorización explícita del usuario y prioridad sobre #205.
+No se importa V97 de #7903. El estado de bases persistentes con numeraciones económicas
+anteriores sigue sin confirmarse y requiere un plan antes de desplegar.
+Información posterior de Picco: su servidor persistente ya aplicó V146–V149 de #205.
+El merge de #190 a develop y el despliegue sobre esa base son decisiones distintas:
+esa base queda bloqueada hasta un plan coordinado, sin repair ni modificación de historial.
 
 ## Documentación y responsabilidades
 

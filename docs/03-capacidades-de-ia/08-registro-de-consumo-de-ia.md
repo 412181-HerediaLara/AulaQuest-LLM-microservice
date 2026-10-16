@@ -13,7 +13,7 @@ separa evidencia y límites. Las pantallas de Tema 12 siguen en su
 
 ## Qué se guarda
 
-Base V82, extendida por V138/V139 de #182 y V142–V144 económicas de esta rama.
+Base V82, extendida por V138/V139 de #182 y V146–V148 económicas de esta rama.
 Solo metadatos de la llamada; **nunca** el texto del
 pedido, de la respuesta, soluciones ni material secreto de credenciales.
 

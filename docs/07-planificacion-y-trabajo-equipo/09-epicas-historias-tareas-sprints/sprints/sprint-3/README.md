@@ -73,10 +73,10 @@ El gate aplicable es el vigente en AGENTS.md: Checkstyle, PMD y cobertura mínim
 con pruebas económicas específicas. El porcentaje no sustituye la evidencia PostgreSQL de
 concurrencia, fencing, recuperación y migraciones.
 
-Baseline de este bloque: develop 74c719b5, con #182, #184 y #186 integrado mediante el
+Baseline de este bloque: develop 84fc83682, integrado mediante el
 workflow vigente, preservando los commits propios y worktrees ajenos. V138/V139 pertenecen a
-Picco y V140 a Moderación; V141 está propuesta por #187. Las migraciones económicas propias
-son V142–V144. Se conecta la observación física al Gateway con identidad por intento, sin
+Picco y V140 a Moderación; V141/V142/V145 ya están integradas. Las migraciones económicas propias
+son V146–V148. Se conecta la observación física al Gateway con identidad por intento, sin
 duplicar ai_call_log ni decidir pagadores o débitos F7. La matriz separa la evidencia de cada
 baseline y registra los gates pendientes; no se presume una activación económica.
 La integración de Calibración y del streaming administrativo requiere coordinación expresa.
@@ -89,14 +89,15 @@ débitos reales, F7 completo ni integraciones funcionales ajenas. Ambos flags ec
 permanecen apagados. La [entrada arquitectónica](../../../../02-arquitectura-y-plataforma/15-ai-gateway-y-economia-durable.md)
 aporta once diagramas, mapa de clases y ownership para la revisión del equipo.
 
-La repetición final completa aprobó 1.037 IT y omitió dos por falta de modelo ONNX; incluye
-50 económicos PostgreSQL y 16 de compatibilidad. Cinco pruebas adicionales de esquema
-aprobaron. Checkstyle, PMD, compilación y cobertura de instrucciones 93,48 % pasaron.
-**verify permanece fallido** por la invocación Bash/Windows de RagAlertsPromtoolTest;
-Failsafe aprobó con un aviso de cierre del fork pendiente de diagnóstico compartido.
-La matriz enlazada arriba conserva comandos y evidencia. Se prepara Draft para revisión,
-sin declarar listo para merge ni despliegue y sin modificar el estado de historias en Taiga.
+La repetición final del 16/10 terminó **BUILD SUCCESS** con clean verify e integration=true:
+1.062 IT de app (dos omitidos ONNX), 50 económicos y 16 de compatibilidad incluidos.
+Cinco pruebas de esquema aprobaron. Checkstyle, PMD y cobertura de instrucciones
+93,6231 % pasaron. RagAlertsPromtoolTest quedó omitido por herramientas del Bash hijo;
+la ejecución directa del script con Git Bash aprobó, sin modificar ni excluir pruebas.
+La matriz enlazada arriba conserva comandos y evidencia. Se prepara la salida de Draft
+tras publicar manualmente y solicitar review; no se autoriza despliegue ni se modifica Taiga.
 
-V141 propuesta por #187 exige acordar orden de integración/aplicación con V142–V144 antes
-de migrar entornos compartidos. La revisión Draft desactivada puede avanzar mientras se
-coordinan esos pendientes; no se ejecuta repair/out-of-order ni se altera SQL ajeno.
+V141/V142/V145 ya están integradas en develop. Las propias son V146–V148 por prioridad
+de coordinación sobre #205. El estado de bases persistentes con migraciones económicas
+anteriores sigue pendiente de verificar antes de desplegar; no se usa repair/out-of-order.
+La base persistente de Picco con sus V146–V149 no es compatible para desplegar este incremento.
