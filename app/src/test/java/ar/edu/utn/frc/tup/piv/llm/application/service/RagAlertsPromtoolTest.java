@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Assumptions;
@@ -26,9 +27,16 @@ class RagAlertsPromtoolTest {
     Process process =
         new ProcessBuilder("bash", "scripts/validate-rag-alerts.sh")
             .directory(repoRoot().toFile())
-            .inheritIO()
+            .redirectErrorStream(true)
             .start();
-    assertThat(process.waitFor()).as("promtool test rules").isZero();
+    String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    System.out.print(output);
+    int exitCode = process.waitFor();
+    // El `bash` que se ejecuta puede no ver las herramientas que sí ve la JVM (p. ej. WSL sin
+    // Docker): el script termina en 0 con SKIP. Se reporta como omitida, no como validada.
+    Assumptions.assumeFalse(
+        output.contains("SKIP:"), "el bash usado no tiene promtool ni Docker; se omite la prueba");
+    assertThat(exitCode).as("promtool test rules").isZero();
   }
 
   private static boolean alertRulesToolingAvailable() {
