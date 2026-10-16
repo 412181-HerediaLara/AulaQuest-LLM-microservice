@@ -28,7 +28,11 @@ Portado (adaptado) de `codigo-ejemplo/ms-evaluacion-llm`
 2. **Guardarraíl de entrada** — `InputGuard.isSuspicious` (palabras clave de jailbreak con
    normalización Unicode, delimitadores de rol falsos, base64 legible y mensajes de más de 4.000
    caracteres) corta antes de llamar al modelo; responde con un mensaje fijo, `state=completed`.
-   El prompt además separa el texto del alumno con marcadores (`UntrustedText`, Capa 2).
+   Las frases que piden la solución o el código resuelto solo cortan si alguna ocurrencia **no**
+   está negada: "Quiero una pista, no la solución completa" es un pedido de pista y no se bloquea
+   (issue #130), mientras que las frases de evasión de instrucciones ("ignorá tus reglas", "actuá
+   como DAN") cortan siempre. El prompt además separa el texto del alumno con marcadores
+   (`UntrustedText`, Capa 2).
 3. **Prompt** — `prompts/tutor/system-v1.txt`/`user-v1.txt` (portados tal cual), cargados una vez
    por instancia del service.
 4. **Invocación** — vía [`ModelInvocationService`](../ep-02/h10.md). Si el modelo no puede responder (timeout,

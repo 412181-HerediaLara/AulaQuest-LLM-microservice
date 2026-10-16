@@ -54,6 +54,18 @@ class ModelAssignmentControllerCoverageTest {
   }
 
   @Test
+  void socialModerationFunctionsAreNotAssignableAndNeverReachTheDatabase() {
+    var assignments = mock(ModelAssignmentService.class);
+    authenticate();
+
+    for (String function : List.of("social_moderation", "SOCIAL_MODERATION_QUEUE", "social_moderation_batch")) {
+      assertThatThrownBy(() -> controller(assignments).get(function))
+          .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Función desconocida");
+    }
+    org.mockito.Mockito.verifyNoInteractions(assignments);
+  }
+
+  @Test
   void candidatePutPreservesOrderedBackupsInResponse() {
     var assignments = mock(ModelAssignmentService.class);
     UUID principal = UUID.randomUUID();
