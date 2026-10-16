@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportedMediaTypes;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
@@ -204,11 +205,13 @@ public class RagMaterialIndexer {
     UUID documentId = UUID.randomUUID();
     List<DocumentChunk> chunks =
         new ArrayList<>(chunker.createChunks(courseCohortId, documentId, fileName, pages));
+    // Diagramas, tablas y OCR de páginas leen un PDF con PDFBox (contrato v1.3.0).
+    byte[] pdf = SupportedMediaTypes.pdfOnly(job.source().mediaType(), bytes);
     List<ExtractedPage> classifiedPages =
-        appendVisualChunks(courseCohortId, documentId, fileName, bytes, pages, chunks);
+        appendVisualChunks(courseCohortId, documentId, fileName, pdf, pages, chunks);
     List<RagPage> classified = pageClassification.classify(classifiedPages);
     boolean ocrTruncated =
-        appendOcrChunks(courseCohortId, documentId, fileName, bytes, classified, chunks);
+        appendOcrChunks(courseCohortId, documentId, fileName, pdf, classified, chunks);
     String text =
         classifiedPages.stream().map(ExtractedPage::text).collect(Collectors.joining("\n\n"));
     String preview =

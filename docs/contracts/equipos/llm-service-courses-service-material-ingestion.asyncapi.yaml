@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service and Courses Service — Material Ingestion
-  version: 1.2.0
+  version: 1.3.0
   description: >
     Contrato de ingesta de material del curso entre courses-service (Tema 02, dueño del material)
     y llm-service (Tema 07, dueño del índice RAG).
@@ -15,9 +15,17 @@ info:
     como headers Kafka, nunca dentro del payload. Message key: `course_cohort_id` al publicar material
     y `material_id` al devolver el resultado.
 
-    El archivo es de Tema 02 y se lee por URL prefirmada de solo lectura; llm-service no guarda copia:
-    persiste referencia, hash SHA-256 declarado y chunks. La comparación del hash declarado contra los
-    bytes descargados está implementada (T7606): si difiere, el material queda fallido con HASH_MISMATCH.
+    El archivo es de Tema 02 y se lee por URL prefirmada de solo lectura. llm-service lo descarga apenas
+    recibe el evento, mientras la URL sigue vigente, y guarda una copia temporal hasta indexarlo; al
+    terminar la borra y persiste solo referencia, hash SHA-256 declarado y chunks. La comparación del hash
+    declarado contra los bytes descargados está implementada (T7606): si difiere, el material queda
+    fallido con HASH_MISMATCH.
+
+    FORMATOS (v1.3.0). `media_type` admite PDF, Word, Excel y PowerPoint (formatos legacy y OOXML), CSV,
+    TXT, PNG, JPG y WEBP, todos con el mismo tope de 20 MB. Las imágenes se indexan por OCR; una imagen sin
+    texto reconocible termina en MATERIAL_INDEXING_FAILED con QUALITY_CHECK_FAILED. `source_type` es
+    opcional y vale FILE por defecto; LINK y VIDEO están PROPUESTOS (x-status: proposed): llm-service
+    todavía no los consume y los nombres de sus campos se confirman con Tema 02.
 
     ESTADO: los cuatro eventos están implementados en llm-service. COURSE_MATERIAL_PUBLISHED y
     COURSE_MATERIAL_RETIRED se consumen de `courses.events`; MATERIAL_INDEXED y MATERIAL_INDEXING_FAILED
@@ -152,8 +160,9 @@ components:
         owner_service: { type: string, const: courses-service }
     CourseMaterialPublishedEvent:
       description: >
-        Un contenido PDF pasó a READY. Key `course_cohort_id`. Tema 07 valida la forma del hash declarado
-        y lee el archivo por `object.uri`.
+        Un contenido pasó a READY. Key `course_cohort_id`. Tema 07 valida la forma del hash declarado
+        y lee el archivo por `object.uri`. Un FILE (o un evento sin `source_type`, como los de v1.2.0)
+        exige objeto, hash, tamaño, tipo y nombre; LINK y VIDEO (propuestos) exigen `url`.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -164,21 +173,66 @@ components:
               required:
                 - material_id
                 - version
-                - object
-                - content_hash
-                - size_bytes
-                - media_type
-                - file_name
                 - course_cohort_id
                 - ownership
                 - published_at
+              allOf:
+                - if:
+                    properties: { source_type: { const: FILE } }
+                  then:
+                    required: [object, content_hash, size_bytes, media_type, file_name]
+                - if:
+                    not: { required: [source_type] }
+                  then:
+                    required: [object, content_hash, size_bytes, media_type, file_name]
+                - if:
+                    required: [source_type]
+                    properties: { source_type: { enum: [LINK, VIDEO] } }
+                  then:
+                    required: [url]
               properties:
                 material_id: { type: string, format: uuid, description: "Id estable del contenido en Cursos." }
                 version: { type: integer, minimum: 1, description: "En esta etapa siempre 1." }
+                source_type:
+                  type: string
+                  enum: [FILE, LINK, VIDEO]
+                  default: FILE
+                  description: >
+                    Tipo de fuente. Opcional; si falta, FILE. LINK (página web) y VIDEO están propuestos y
+                    todavía no se consumen.
+                  x-proposed-values: [LINK, VIDEO]
                 object: { $ref: '#/components/schemas/MaterialObject' }
                 content_hash: { $ref: '#/components/schemas/ContentHash' }
                 size_bytes: { type: integer, minimum: 1, maximum: 20971520, description: "Tope efectivo 20 MB." }
-                media_type: { type: string, const: application/pdf }
+                media_type:
+                  type: string
+                  description: >
+                    Tipo MIME declarado. Cursos lo envía en minúsculas, igual que en esta lista (un
+                    validador estricto rechaza otra capitalización); llm-service además tolera mayúsculas.
+                    CSV y TXT no tienen firma binaria: su integridad la da `content_hash`.
+                  enum:
+                    - application/pdf
+                    - application/msword
+                    - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+                    - application/vnd.ms-excel
+                    - application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+                    - application/vnd.ms-powerpoint
+                    - application/vnd.openxmlformats-officedocument.presentationml.presentation
+                    - text/csv
+                    - text/plain
+                    - image/png
+                    - image/jpeg
+                    - image/webp
+                url:
+                  type: string
+                  format: uri
+                  description: "PROPUESTO. Página (LINK) o video (VIDEO)."
+                  x-status: proposed
+                transcript_url:
+                  type: string
+                  format: uri
+                  description: "PROPUESTO. Transcripción del VIDEO publicada por Cursos; opcional."
+                  x-status: proposed
                 file_name:
                   type: string
                   pattern: '^[^/\\]+$'
@@ -238,6 +292,10 @@ components:
                 course_cohort_id: { type: string, format: uuid }
                 failure_reason:
                   type: string
+                  description: >
+                    UNSUPPORTED_MEDIA_TYPE también se emite para una imagen (PNG, JPEG o WEBP) cuando el
+                    entorno de llm-service no tiene OCR habilitado: el tipo está en el contrato, pero ese
+                    entorno no puede indexarlo. Se puede republicar cuando el OCR esté activo.
                   enum:
                     - OBJECT_NOT_FOUND
                     - OBJECT_ACCESS_DENIED

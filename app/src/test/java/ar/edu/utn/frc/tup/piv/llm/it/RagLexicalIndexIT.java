@@ -18,7 +18,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * LLM-EP09-H10 (T1/T2/T5): el índice léxico de V99 sobre Postgres real. Comprueba que la columna
+ * LLM-EP09-H10 (T1/T2/T5): el índice léxico de V142 sobre Postgres real. Comprueba que la columna
  * generada {@code content_tsv} existe, que la búsqueda FTS nativa devuelve resultados ordenados con
  * el score normalizado, que trae el {@code section_title} y que el aislamiento por cohorte no cruza
  * documentos de otra cohorte. Usa el adaptador real con JDBC, sin contexto Spring.

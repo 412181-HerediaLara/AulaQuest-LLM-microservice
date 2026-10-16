@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexingFailureReason;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportedMediaTypes;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexedPayload;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexingFailedPayload;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -85,11 +86,27 @@ class MaterialIngestionContractConformanceTest {
   }
 
   @Test
-  void mediaTypeConstMatchesTheValidator() throws IOException {
+  void mediaTypeEnumMatchesTheSupportedMediaTypes() throws IOException {
     Map<?, ?> mediaType =
         map(payloadProperties(readContract(), "CourseMaterialPublishedEvent").get("media_type"));
 
-    assertThat(mediaType.get("const")).isEqualTo(DocumentUploadValidator.PDF_MEDIA_TYPE);
+    assertThat(mediaType.get("const")).as("media_type ya no es const").isNull();
+    assertThat(list(mediaType.get("enum")).stream().map(String::valueOf).toList())
+        .containsExactlyInAnyOrderElementsOf(SupportedMediaTypes.ALL);
+  }
+
+  @Test
+  void sourceTypeIsOptionalAndDefaultsToFile() throws IOException {
+    Map<?, ?> document = readContract();
+    Map<?, ?> sourceType =
+        map(payloadProperties(document, "CourseMaterialPublishedEvent").get("source_type"));
+
+    assertThat(list(sourceType.get("enum")).stream().map(String::valueOf).toList())
+        .containsExactly("FILE", "LINK", "VIDEO");
+    assertThat(sourceType.get("default")).isEqualTo("FILE");
+    assertThat(list(payload(document, "CourseMaterialPublishedEvent").get("required")).stream()
+            .map(String::valueOf).toList())
+        .doesNotContain("source_type", "media_type", "object");
   }
 
   @Test
@@ -132,10 +149,13 @@ class MaterialIngestionContractConformanceTest {
   }
 
   private static Map<?, ?> payloadProperties(Map<?, ?> document, String schemaName) {
+    return map(payload(document, schemaName).get("properties"));
+  }
+
+  private static Map<?, ?> payload(Map<?, ?> document, String schemaName) {
     Map<?, ?> schema = schema(document, schemaName);
     List<?> allOf = list(schema.get("allOf"));
-    Map<?, ?> payload = map(map(map(allOf.get(1)).get("properties")).get("payload"));
-    return map(payload.get("properties"));
+    return map(map(map(allOf.get(1)).get("properties")).get("payload"));
   }
 
   private static Map<?, ?> schema(Map<?, ?> document, String schemaName) {
