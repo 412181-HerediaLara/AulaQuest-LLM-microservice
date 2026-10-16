@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.1.0
+  version: 9.4.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -17,6 +17,14 @@ info:
 
     PAYLOADS. Los payloads del dominio LLM los define este documento. Los ejemplos de payload de contratos-kafka v8
     §4.2 son ilustrativos y no coinciden; manda este archivo.
+
+    CALIBRACIÓN. Cada CALIBRATION_ACTIVATED y CALIBRATION_SUSPENDED usa un event_id UUID determinista por
+    activation_id y event_type; activation_id identifica la instancia durable y se conserva al suspenderla.
+    Reactivar una corrida histórica crea otro activation_id y publica CALIBRATION_ACTIVATED. Los consumidores
+    deduplican por event_id, no por curso y calibration_run_id: una corrida puede activarse más de una vez.
+    La reentrega del mismo hecho conserva event_id y se deduplica en el outbox; una nueva activación crea
+    otro activation_id y event_id, aunque course_id y calibration_run_id coincidan. Repetir una petición de activación
+    sin una clave de idempotencia de comando se interpreta como una nueva activación explícita.
 
     La correlación (traceparent / X-Request-Id) viaja como headers del mensaje Kafka, nunca en el payload
     (convención de correlación de la plataforma). Los headers eventId y eventType repiten event_id y event_type del
@@ -46,9 +54,10 @@ channels:
       demás (incluidos los propios). Message Key = id del agregado: `attempt_id` para ATTEMPT_CLOSED y SCORE_* (incluido
       SCORE_DEFERRED_RETRY_EXHAUSTED), `incident_id` para EVALUATOR_UNAVAILABLE y EVALUATOR_RECOVERED,
       para MODERATION_DECISION_RESOLVED y MODERATION_DECISION_EXPIRED, el valor del
-      campo `message_id` de su payload (la key es el valor, no el nombre del campo); `rubric_version_id` para CALIBRATION_*.
+      campo `message_id` de su payload (la key es el valor, no el nombre del campo); `course_id` para
+      CALIBRATION_ACTIVATED/CALIBRATION_SUSPENDED y `rubric_version_id` para otros CALIBRATION_*.
       ESTILOS: el envelope y los payloads de los eventos implementados en este tópico viajan en snake_case
-      (v9.0.0). Cada consumidor filtra por event_type y debe leer esos nombres sin aliases.
+      (v9.0.0). Los contratos propuestos de activación también declaran snake_case. Cada consumidor filtra por event_type.
       Dead Letter Topic oficial:
       llm.events.DLT; llm-service no publica ahí, sus rechazos quedan en la tabla event_dead_letter. Los dos
       tópicos existen en el broker compartido desde el 2026-09-28.
@@ -63,6 +72,8 @@ channels:
       evaluatorRecovered: { $ref: '#/components/messages/EvaluatorRecovered' }
       calibrationApproved: { $ref: '#/components/messages/CalibrationResult' }
       calibrationOutOfTolerance: { $ref: '#/components/messages/CalibrationResult' }
+      calibrationActivated: { $ref: '#/components/messages/CalibrationActivated' }
+      calibrationSuspended: { $ref: '#/components/messages/CalibrationSuspended' }
       jailbreakIncidentDetected: { $ref: '#/components/messages/JailbreakIncident' }
       moderationDecisionResolved: { $ref: '#/components/messages/ModerationDecisionResolved' }
       moderationDecisionExpired: { $ref: '#/components/messages/ModerationDecisionExpired' }
@@ -80,6 +91,17 @@ channels:
       courseArchived: { $ref: '#/components/messages/CourseArchived' }
       materialPublished: { $ref: '#/components/messages/CourseMaterialPublished' }
       materialRetired: { $ref: '#/components/messages/CourseMaterialRetired' }
+  chat.events:
+    address: chat.events
+    x-topic-status: available
+    description: >
+      Dominio Chat (Tema 11). Consumido por llm-service solo para MODERATION_DECISION_REVERSED (contrato de
+      moderación §5.3): un docente o ADMIN revirtió en chat un bloqueo de llm-service. Key: message_id. El tópico
+      mezcla eventos de chat: llm-service filtra por event_type, ignora el resto e ignora sin dead-letter un
+      cuerpo que no es JSON. Acepta solo producer `tema-11-chat`; un REVERSED sin los headers de correlación o de
+      otro productor va a la tabla event_dead_letter.
+    messages:
+      moderationDecisionReversed: { $ref: '#/components/messages/ModerationDecisionReversed' }
   administration.events:
     address: administration.events
     x-topic-status: available
@@ -106,6 +128,11 @@ operations:
     channel: { $ref: '#/channels/courses.events' }
     x-implementation-status: implemented
     x-message-key: course_cohort_id
+  consumeModerationDecisionReversed:
+    action: receive
+    channel: { $ref: '#/channels/chat.events' }
+    x-implementation-status: implemented
+    x-message-key: message_id
   consumeModelChanged:
     action: receive
     channel: { $ref: '#/channels/administration.events' }
@@ -163,6 +190,22 @@ operations:
     action: send
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: proposed
+  publishCalibrationActivated:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    x-message-key: course_id
+    description: >
+      Lo emite el flujo de activación, incluida la reactivación histórica. event_id es determinista por
+      activation_id y tipo de evento; cada activación explícita recibe un activation_id nuevo.
+  publishCalibrationSuspended:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    x-message-key: course_id
+    description: >
+      Lo emite la expiración de una calibración activa. Conserva el activation_id suspendido y deriva
+      event_id de activation_id y tipo de evento para que reentregas sean idempotentes.
   publishJailbreakIncident:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -215,6 +258,12 @@ components:
     CalibrationResult:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/CalibrationResultEvent' }
+    CalibrationActivated:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/CalibrationActivatedEvent' }
+    CalibrationSuspended:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/CalibrationSuspendedEvent' }
     JailbreakIncident:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/JailbreakIncidentEvent' }
@@ -224,6 +273,9 @@ components:
     ModerationDecisionExpired:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/ModerationDecisionExpiredEvent' }
+    ModerationDecisionReversed:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ModerationDecisionReversedEvent' }
     CourseMaterialPublished:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/CourseMaterialPublishedEvent' }
@@ -567,6 +619,47 @@ components:
         - type: object
           properties:
             event_type: { type: string, enum: [CALIBRATION_APPROVED, CALIBRATION_OUT_OF_TOLERANCE] }
+    CalibrationActivatedEvent:
+      description: >
+        Cada activación, incluso la reactivación histórica de una corrida, tiene su propio activation_id y un
+        event_id determinista de ese ID y CALIBRATION_ACTIVATED. El outbox persiste la identidad de activación
+        en llm.active_calibrations y la reentrega del mismo hecho conserva ambos IDs.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: CALIBRATION_ACTIVATED }
+            payload:
+              type: object
+              required: [activation_id, course_id, scope, calibration_run_id, occurred_at]
+              properties:
+                activation_id: { type: string, format: uuid, description: "Identidad durable de esta activación." }
+                course_id: { type: string, format: uuid }
+                scope: { type: string, enum: [COURSE, PLATFORM] }
+                calibration_run_id: { type: string, format: uuid }
+                challenge_id: { type: [string, 'null'], format: uuid }
+                occurred_at: { type: string, format: date-time }
+    CalibrationSuspendedEvent:
+      description: >
+        Reutiliza el activation_id de la instancia suspendida y usa un event_id determinista propio del hecho
+        CALIBRATION_SUSPENDED. reason_code identifica el disparador de expiración que invalidó la activación.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: CALIBRATION_SUSPENDED }
+            payload:
+              type: object
+              required: [activation_id, course_id, scope, reason_code, occurred_at]
+              properties:
+                activation_id: { type: string, format: uuid }
+                course_id: { type: string, format: uuid }
+                scope: { type: string, enum: [COURSE, PLATFORM] }
+                challenge_id: { type: [string, 'null'], format: uuid }
+                reason_code:
+                  type: string
+                  enum: [NEW_RUBRIC_VERSION, NEW_GOLDEN_SET_VERSION, TIME_LIMIT_EXCEEDED, SKILLS_CHANGED]
+                occurred_at: { type: string, format: date-time }
     JailbreakIncidentEvent:
       description: "PROPUESTO, no implementado todavía. Payload pendiente de definir."
       allOf:
@@ -615,6 +708,26 @@ components:
                 message_id: { type: string, description: 'idempotency_key del POST /decisions (es el id del mensaje de chat).' }
                 decision_id: { type: string, format: uuid, description: 'decision_id de la fila PENDING que quedó sin resolver.' }
                 expired_at: { type: string, format: date-time }
+    ModerationDecisionReversedEvent:
+      description: >
+        EP-08, lo emite chat (producer `tema-11-chat`) cuando un docente o ADMIN revierte un bloqueo de llm-service
+        (acepta una apelación o libera el mensaje). llm-service lo usa solo como métrica de falsos positivos por
+        proveedor y severidad (`llm.moderation.false_positive`): nunca cambia ni reabre la decisión y no hay respuesta.
+        Se deduplica por event_id; un decision_id desconocido o que no es un BLOCK se descarta y se registra. Sin
+        texto. Payload y sobre en snake_case.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: MODERATION_DECISION_REVERSED }
+            producer: { const: tema-11-chat }
+            payload:
+              type: object
+              required: [message_id, decision_id, reversed_at]
+              properties:
+                message_id: { type: string, description: 'Id del mensaje de chat (idempotency_key del POST /decisions).' }
+                decision_id: { type: string, format: uuid, description: 'decision_id de la decisión FINAL (la de la respuesta o la de RESOLVED), no la del PENDING.' }
+                reversed_at: { type: string, format: date-time, description: 'ISO-8601 UTC terminado en Z.' }
     CourseMaterialObject:
       type: object
       required: [bucket, key, uri]
@@ -714,12 +827,21 @@ components:
 
 # Historial de versiones
 
+# - **v9.4.0 (2026-10-15):** se declara implementado el consumo de `MODERATION_DECISION_REVERSED` desde el
+#   tópico de chat `chat.events` (Key `message_id`, producer `tema-11-chat`), contrato de moderación §5.3: payload
+#   snake_case `message_id`, `decision_id`, `reversed_at`, solo métrica de falsos positivos. Cambio aditivo: nuevo
+#   canal consumido; no toca canales, keys ni payloads existentes, ni el envelope.
+# - **v9.3.0 (2026-10-13):** alinea los eventos implementados `CALIBRATION_ACTIVATED` y
+#   `CALIBRATION_SUSPENDED` con el outbox: `event_id` determinista por activación y tipo,
+#   `activation_id` distinto y durable, payload snake_case, producer `tema-07-llm-service`, topic `llm.events`,
+#   y los códigos de expiración emitidos por el servicio, incluido SKILLS_CHANGED.
+# - **v9.2.0 (2026-10-13):** agrega los esquemas de activación y suspensión y fija la identidad durable
+#   `activation_id` para correlacionar ambos hechos.
 # - **v9.1.0 (2026-10-12):** se declara implementado el consumo de `COURSE_ARCHIVED` (Key
 #   `course_cohort_id`) y se documenta su payload snake_case acordado con Tema 02 (adenda §6.1):
 #   `course_cohort_id`, `course_id` (opcional), `archived_at`, `archived_by` (opcional) y `final_state`
 #   (`ARCHIVED`/`CLOSED`). Cambio aditivo: no toca canales, keys ni payloads existentes, ni el envelope.
 #   El consumidor retira el material de una cohorte archivada/cerrada sin DELETE.
-#
 # - **v9.0.0 (2026-10-11):** el envelope y los payloads de los eventos implementados que publica y consume
 #   llm-service usan snake_case, por contratos-kafka v8: `event_id`, `event_type`, `event_version`,
 #   `timestamp`, `producer`, `payload`. Breaking change para los consumidores de `llm.events` y para los

@@ -1,10 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredAttempt;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredEvaluationEntry;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository.EvaluatorIncident;
+import ar.edu.utn.frc.tup.piv.llm.application.model.DeferredRetryAttempt;
+import ar.edu.utn.frc.tup.piv.llm.application.model.DeferredRetryEntry;
+import ar.edu.utn.frc.tup.piv.llm.application.model.OpenEvaluatorIncident;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeferredEvaluationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorIncidentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreCalculated;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationReviewFlagPort;
@@ -41,15 +41,17 @@ public class EvaluationOutcomeRecorder {
   /** Outbox transaccional de eventos. */
   private final KafkaEventProducer events;
   /** Cola de intentos diferidos. */
-  private final DeferredEvaluationRepository deferred;
+  private final DeferredEvaluationPort deferred;
   /** Incidentes de evaluador caído. */
-  private final EvaluatorIncidentRepository incidents;
+  private final EvaluatorIncidentPort incidents;
   /** Métricas Micrometer del evaluador. */
   private final EvaluationMetrics metrics;
   /** Marcas de revisión de los intentos. */
   private final EvaluationReviewFlagPort reviewFlags;
   /** Compuerta de calibración, que el reintento vuelve a consultar. */
   private final EvaluationAvailabilityService availability;
+  /** Avisa a una cohorte nueva que se suma a un incidente ya abierto; es opcional. */
+  private DeferredEvaluationScopeNotifier scopeNotifier;
 
   /** @param eventsParam outbox transaccional de eventos
    * @param deferredParam cola de intentos diferidos
@@ -59,8 +61,8 @@ public class EvaluationOutcomeRecorder {
    * @param availabilityParam compuerta de calibración de los reintentos */
   public EvaluationOutcomeRecorder(
       KafkaEventProducer eventsParam,
-      DeferredEvaluationRepository deferredParam,
-      EvaluatorIncidentRepository incidentsParam,
+      DeferredEvaluationPort deferredParam,
+      EvaluatorIncidentPort incidentsParam,
       EvaluationMetrics metricsParam,
       EvaluationReviewFlagPort reviewFlagsParam,
       EvaluationAvailabilityService availabilityParam) {
@@ -70,6 +72,42 @@ public class EvaluationOutcomeRecorder {
     this.metrics = metricsParam;
     this.reviewFlags = reviewFlagsParam;
     this.availability = availabilityParam;
+  }
+
+  // Constructor que usa Spring: suma el aviso a una cohorte que entra a un
+  // incidente abierto. Es de paquete para no exceder los parámetros públicos.
+  @org.springframework.beans.factory.annotation.Autowired
+  EvaluationOutcomeRecorder(
+      KafkaEventProducer eventsParam,
+      DeferredEvaluationPort deferredParam,
+      EvaluatorIncidentPort incidentsParam,
+      EvaluationMetrics metricsParam,
+      EvaluationReviewFlagPort reviewFlagsParam,
+      EvaluationAvailabilityService availabilityParam,
+      DeferredEvaluationScopeNotifier scopeNotifierParam) {
+    this(
+        eventsParam,
+        deferredParam,
+        incidentsParam,
+        metricsParam,
+        reviewFlagsParam,
+        availabilityParam);
+    this.scopeNotifier = scopeNotifierParam;
+  }
+
+  /** @param eventsParam outbox transaccional de eventos
+   * @param deferredParam cola de intentos diferidos
+   * @param incidentsParam incidentes de evaluador caído
+   * @param metricsParam métricas Micrometer del evaluador
+   * @param scopeNotifierParam notificador de cohortes que se suman a un incidente */
+  public EvaluationOutcomeRecorder(
+      KafkaEventProducer eventsParam,
+      DeferredEvaluationPort deferredParam,
+      EvaluatorIncidentPort incidentsParam,
+      EvaluationMetrics metricsParam,
+      DeferredEvaluationScopeNotifier scopeNotifierParam) {
+    this(eventsParam, deferredParam, incidentsParam, metricsParam, null, null);
+    this.scopeNotifier = scopeNotifierParam;
   }
 
   /** Publica el puntaje, cierra la fila diferida del intento (si la había) y
@@ -198,8 +236,8 @@ public class EvaluationOutcomeRecorder {
   /** Anuncia que un intento agotó sus reintentos y, si era el último abierto
    * de su incidente, lo cierra sin anunciar una recuperación que no ocurrió.
    * @param entry fila diferida que acaba de agotarse */
-  public void recordRetryExhausted(DeferredEvaluationEntry entry) {
-    DeferredAttempt attempt = entry.attempt();
+  public void recordRetryExhausted(DeferredRetryEntry entry) {
+    DeferredRetryAttempt attempt = entry.attempt();
     events.enqueue(
         KafkaTopics.LLM_EVENTS,
         attempt.attemptId().toString(),
@@ -249,14 +287,17 @@ public class EvaluationOutcomeRecorder {
             attempt.learnerId(),
             reason,
             retryFrom.toString()));
-    Optional<EvaluatorIncident> opened = Optional.empty();
+    Optional<OpenEvaluatorIncident> opened = Optional.empty();
     UUID incidentId = null;
     if (AttemptEvaluationService.MODEL_UNAVAILABLE.equals(reason)) {
       opened = incidents.openIncidentIfNone(reason, null);
-      incidentId = opened.or(incidents::findOpenIncident).map(EvaluatorIncident::id).orElse(null);
+      incidentId = opened.or(incidents::findOpenIncident).map(OpenEvaluatorIncident::id).orElse(null);
+    }
+    if (opened.isEmpty() && incidentId != null && scopeNotifier != null) {
+      scopeNotifier.notifyCohortJoinedOpenIncident(incidentId, attempt.courseCohortId());
     }
     deferred.enqueue(
-        new DeferredAttempt(
+        new DeferredRetryAttempt(
             attempt.attemptId(),
             attempt.courseCohortId(),
             attempt.learnerId(),
@@ -276,7 +317,7 @@ public class EvaluationOutcomeRecorder {
   public void recordUnexpectedFailure(ClosedAttempt attempt, Instant retryFrom) {
     metrics.recordDeferred(UNEXPECTED_ERROR);
     deferred.enqueue(
-        new DeferredAttempt(
+        new DeferredRetryAttempt(
             attempt.attemptId(),
             attempt.courseCohortId(),
             attempt.learnerId(),
@@ -287,7 +328,7 @@ public class EvaluationOutcomeRecorder {
         retryFrom);
   }
 
-  private void publishUnavailable(EvaluatorIncident incident, UUID courseCohortId) {
+  private void publishUnavailable(OpenEvaluatorIncident incident, UUID courseCohortId) {
     events.enqueue(
         KafkaTopics.LLM_EVENTS,
         incident.id().toString(),

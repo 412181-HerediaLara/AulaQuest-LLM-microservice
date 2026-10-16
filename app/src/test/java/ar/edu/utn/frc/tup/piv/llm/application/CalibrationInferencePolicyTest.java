@@ -3,14 +3,14 @@ package ar.edu.utn.frc.tup.piv.llm.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationModelCapabilities;
 import org.junit.jupiter.api.Test;
 
 class CalibrationInferencePolicyTest {
   @Test
   void resolvesCapabilityDrivenSettingsWithoutProviderNames() {
     var policy = new CalibrationInferencePolicy();
-    var caps = new ProviderCapabilities(true, true, true, true, true, true, true, true);
+    var caps = new CalibrationModelCapabilities(new CalibrationModelCapabilities.Inference(true, true, true, true), new CalibrationModelCapabilities.Features(true, true, true, true));
     var resolved = policy.resolve(caps, 42L);
     assertThat(resolved.settings().policyVersion()).isEqualTo("v2");
     assertThat(resolved.settings().temperature()).isZero();
@@ -24,7 +24,7 @@ class CalibrationInferencePolicyTest {
   @Test
   void leavesUnsupportedCapabilitiesAsNull() {
     var policy = new CalibrationInferencePolicy();
-    var caps = new ProviderCapabilities(false, false, false, false, false, false, false, false);
+    var caps = new CalibrationModelCapabilities(new CalibrationModelCapabilities.Inference(false, false, false, false), new CalibrationModelCapabilities.Features(false, false, false, false));
     var resolved = policy.resolve(caps, 7L);
     assertThat(resolved.settings().temperature()).isNull();
     assertThat(resolved.settings().topP()).isNull();
@@ -35,7 +35,7 @@ class CalibrationInferencePolicyTest {
   @Test
   void auditViewIsAnImmutableSnapshot() {
     var policy = new CalibrationInferencePolicy();
-    var caps = new ProviderCapabilities(false, true, false, true, true, false, true, false);
+    var caps = new CalibrationModelCapabilities(new CalibrationModelCapabilities.Inference(true, true, false, true), new CalibrationModelCapabilities.Features(false, true, false, false));
     var view = policy.resolve(caps, 3L).auditView();
     assertThat(view)
         .containsKeys(

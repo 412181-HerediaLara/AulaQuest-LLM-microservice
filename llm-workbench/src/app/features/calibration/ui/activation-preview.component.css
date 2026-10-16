@@ -1,0 +1,72 @@
+.wb-activation-preview {
+  display: grid;
+  gap: 1.25rem;
+  transition: opacity 0.15s ease;
+}
+
+.wb-activation-preview--stale {
+  opacity: 0.5;
+}
+
+.wb-activation-preview__header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.wb-activation-preview__title {
+  margin: 0 0 0.5rem;
+  font-size: 0.95rem;
+  color: var(--tpi-text);
+}
+
+
+
+.wb-activation-preview__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.wb-activation-preview__item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--tpi-border);
+  border-radius: 0.45rem;
+  background: var(--tpi-surface);
+}
+
+.wb-activation-preview__item--locked {
+  position: relative;
+  background: color-mix(in srgb, var(--tpi-warning) 10%, var(--tpi-surface));
+  border-color: color-mix(in srgb, var(--tpi-warning) 25%, var(--tpi-surface));
+  color: var(--tpi-warning);
+}
+
+
+
+
+
+.wb-activation-preview__id {
+  font-size: 0.82rem;
+}
+
+.wb-activation-preview__locked-icon {
+  cursor: help;
+}
+
+.wb-activation-preview__tooltip {
+  font-size: 0.75rem;
+  font-style: italic;
+}
+
+.wb-activation-preview__empty {
+  margin: 0;
+  color: var(--tpi-text-secondary);
+  font-size: 0.85rem;
+}

@@ -1,5 +1,7 @@
 # Laboratorio aislado para la demostración local del failover de TUTOR (#4955).
 llm:
+  workbench:
+    enabled: false
   gateway:
     resilience:
       breaker-min-calls: ${LLM_LOCAL_DEMO_GATEWAY_BREAKER_MIN_CALLS:2}

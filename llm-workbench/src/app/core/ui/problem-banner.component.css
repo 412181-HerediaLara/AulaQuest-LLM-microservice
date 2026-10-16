@@ -1,0 +1,9 @@
+.wb-problem-banner { display: block; margin: var(--tpi-space-3, 0.75rem) 0; }
+.wb-problem-banner__body { display: grid; gap: var(--tpi-space-2, 0.5rem); }
+.wb-problem-banner__header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tpi-space-2, 0.5rem); }
+.wb-problem-banner__message, .wb-problem-banner__detail, .wb-problem-banner__request { margin: 0; }
+.wb-problem-banner__title { font-weight: 700; }
+.wb-problem-banner__recovery { display: inline-flex; width: fit-content; font-weight: 700; text-underline-offset: 0.2em; }
+.wb-problem-banner__refs { margin: 0; padding-inline-start: 1.1rem; }
+.wb-problem-banner__request { font-size: var(--tpi-font-size-sm, 0.8rem); }
+.wb-problem-banner generic-button { display: inline-flex; margin-top: var(--tpi-space-2, 0.5rem); }

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessException;
 
@@ -13,6 +14,12 @@ class ModerationCorpusSchemaIT extends AbstractIntegrationIT {
       "insert into llm.moderation_corpus_cases (case_ref, dataset, candidate, candidate_normalized,"
           + " category, expected_severity, expected_block) values (?, ?, 'hola', 'hola', 'colloquial',"
           + " ?, ?)";
+
+  /** Quita los casos de prueba para no contaminar el export del golden set de otros ITs. */
+  @AfterEach
+  void removeTestCases() {
+    jdbc.update("delete from llm.moderation_corpus_cases where case_ref like 't-%'");
+  }
 
   @Test
   void aCaseIsStoredAndItsRefIsUniquePerDataset() {

@@ -1,0 +1,130 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
+
+import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillManagementService;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillContentRejected;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillMarkdownSanitizer;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillStateMachine;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.server.ResponseStatusException;
+
+/** RFC 7807 mapping for the versioned skill surface. */
+@RestControllerAdvice(assignableTypes = VersionedSkillsController.class)
+@Order(org.springframework.core.Ordered.HIGHEST_PRECEDENCE)
+public final class SkillProblemHandler {
+  /** Creates the RFC 7807 handler. */
+  @Autowired
+  public SkillProblemHandler() {
+  }
+
+  /** Content rejection without Markdown/prompt echo.
+   * @param exception safe rejection
+   * @param request HTTP request
+   * @return RFC 7807 problem
+   */
+  @ExceptionHandler(SkillContentRejected.class)
+  ProblemDetail contentRejected(SkillContentRejected exception, HttpServletRequest request) {
+    HttpStatus status = SkillMarkdownSanitizer.TOO_LARGE.equals(exception.code())
+        ? HttpStatus.PAYLOAD_TOO_LARGE : HttpStatus.BAD_REQUEST;
+    return problem(status, exception.code(), exception.ruleCode(), request);
+  }
+
+  /** Invalid request shape.
+   * @param exception validation failure
+   * @param request HTTP request
+   * @return RFC 7807 problem
+   */
+  @ExceptionHandler(SkillManagementService.SkillRequestInvalidException.class)
+  ProblemDetail requestInvalid(SkillManagementService.SkillRequestInvalidException exception,
+      HttpServletRequest request) {
+    return problem(HttpStatus.BAD_REQUEST, "SKILL_REQUEST_INVALID", null, request);
+  }
+
+  /** Missing skill or version.
+   * @param exception not-found failure
+   * @param request HTTP request
+   * @return RFC 7807 problem
+   */
+  @ExceptionHandler(SkillManagementService.SkillNotFoundException.class)
+  ProblemDetail notFound(SkillManagementService.SkillNotFoundException exception,
+      HttpServletRequest request) {
+    return problem(HttpStatus.NOT_FOUND, exception.getMessage(), null, request);
+  }
+
+  /** Optimistic/lifecycle conflict.
+   * @param exception conflict failure
+   * @param request HTTP request
+   * @return RFC 7807 problem
+   */
+  @ExceptionHandler({
+      SkillManagementService.SkillVersionConflictException.class,
+      SkillStateMachine.SkillInvalidTransition.class})
+  ProblemDetail conflict(Exception exception, HttpServletRequest request) {
+    String code = exception instanceof SkillStateMachine.SkillInvalidTransition
+        ? "SKILL_INVALID_TRANSITION" : "SKILL_VERSION_CONFLICT";
+    return problem(HttpStatus.CONFLICT, code, null, request);
+  }
+
+  /** Semantic validation such as unavailable versions.
+   * @param exception semantic failure
+   * @param request HTTP request
+   * @return RFC 7807 problem
+   */
+  @ExceptionHandler(SkillManagementService.SkillSemanticValidationException.class)
+  ProblemDetail semantic(SkillManagementService.SkillSemanticValidationException exception,
+      HttpServletRequest request) {
+    return problem(HttpStatus.UNPROCESSABLE_ENTITY, "SKILL_SEMANTIC_VALIDATION", null, request);
+  }
+
+  /** Authorization failure.
+   * @param exception authorization failure
+   * @param request HTTP request
+   * @return RFC 7807 problem
+   */
+  @ExceptionHandler(SkillManagementService.SkillForbiddenException.class)
+  ProblemDetail forbidden(SkillManagementService.SkillForbiddenException exception,
+      HttpServletRequest request) {
+    return problem(HttpStatus.FORBIDDEN, "SKILL_FORBIDDEN", null, request);
+  }
+
+  /** Courses/Gateway timeout or downstream server failure.
+   * @param exception downstream failure
+   * @param request HTTP request
+   * @return RFC 7807 problem
+   */
+  @ExceptionHandler(SkillManagementService.SkillDependencyException.class)
+  ProblemDetail dependency(SkillManagementService.SkillDependencyException exception,
+      HttpServletRequest request) {
+    return problem(HttpStatus.SERVICE_UNAVAILABLE, "SKILL_DEPENDENCY_FAILURE", null, request);
+  }
+
+  /** Maps authorization and downstream failures without leaking provider details.
+   * @param exception HTTP status exception
+   * @param request current request
+   * @return RFC 7807 problem */
+  @ExceptionHandler(ResponseStatusException.class)
+  ProblemDetail status(ResponseStatusException exception, HttpServletRequest request) {
+    HttpStatus status = HttpStatus.valueOf(exception.getStatusCode().value());
+    String code = status.is5xxServerError() ? "SKILL_DEPENDENCY_FAILURE"
+        : status == HttpStatus.FORBIDDEN ? "SKILL_FORBIDDEN" : "SKILL_REQUEST_INVALID";
+    return problem(status, code, null, request);
+  }
+
+  private ProblemDetail problem(HttpStatus status, String code, String rule,
+      HttpServletRequest request) {
+    ProblemDetail detail = ProblemDetail.forStatus(status);
+    detail.setTitle("Skill request failed");
+    detail.setDetail(code);
+    detail.setProperty("code", code);
+    if (rule != null) {
+      detail.setProperty("rule", rule);
+    }
+    detail.setProperty("requestId", request.getHeader("X-Request-Id"));
+    return detail;
+  }
+}

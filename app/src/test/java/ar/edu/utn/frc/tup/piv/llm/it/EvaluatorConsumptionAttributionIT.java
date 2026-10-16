@@ -31,6 +31,8 @@ class EvaluatorConsumptionAttributionIT extends AbstractIntegrationIT {
   void cleanState() {
     jdbc.update("DELETE FROM llm.ai_call_log");
     jdbc.update("DELETE FROM llm.event_outbox");
+    jdbc.update("DELETE FROM llm.deferred_evaluation_resumptions");
+    jdbc.update("DELETE FROM llm.deferred_evaluation_failures");
     jdbc.update("DELETE FROM llm.deferred_evaluations");
     jdbc.update("DELETE FROM llm.evaluator_incidents");
   }
@@ -74,7 +76,8 @@ class EvaluatorConsumptionAttributionIT extends AbstractIntegrationIT {
     assertThat(evaluateAsConsumer(attempt)).isEqualTo(EvaluationOutcome.DEFERRED);
     seedFakeFunctionAssignment("evaluator", "fake-evaluator-v1");
     jdbc.update(
-        "UPDATE llm.deferred_evaluations SET next_retry_at = now() - interval '1 second'"
+        "UPDATE llm.deferred_evaluations SET next_retry_at = now() - interval '1 second',"
+            + " next_attempt_at = now() - interval '1 second'"
             + " WHERE attempt_id = ?",
         attempt.attemptId());
 

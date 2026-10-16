@@ -1,12 +1,14 @@
 # ADR-023 — Proveedor real de embeddings para el RAG (EP-09): ONNX local vs. Gemini por M1
 
 - **Estado:** Aceptado (2026-10-01) para **desarrollo** — el responsable de LLM-EP09-H03 eligió la
-  opción A y aprobó las dependencias nuevas en `pom.xml`; el adaptador quedó implementado. **La
-  adopción productiva del proveedor local no está confirmada:** sigue apagado por defecto y pendiente
-  el spike de medición de RAM/CPU, imagen y latencia (`Pendientes` #2). El
+  opción A y aprobó las dependencias nuevas en `pom.xml`; el adaptador quedó implementado.
+  **Actualización (2026-10-13):** el equipo **adoptó la Opción A (ONNX local) como default** del RAG
+  ([registro](../../registro/2026-10-13-onnx-default-embeddings.md)); la prueba de recursos en el pod
+  (F. Soria) **queda pendiente de formalizar** (`Pendientes` #2). El
   [ADR-025](ADR-025-arquitectura-doble-implementacion-rag.md) (2026-10-08) **precisa este alcance**:
-  el proveedor de embeddings (local vs. cloud) queda `(a medir)`, no decidido. Sigue sin autorizar
-  migraciones ni el `UPDATE` masivo de reindexado, que se piden aparte (AGENTS.md §3).
+  originalmente dejó el proveedor `(a medir)`; **con la decisión del 2026-10-13 queda adoptada la
+  Opción A (ONNX local)**. Sigue sin autorizar migraciones ni el `UPDATE` masivo de reindexado, que se
+  piden aparte (AGENTS.md §3).
 - **Fecha:** 2026-10-01
 - **Origen:** tarea Taiga #3943 de la HU #3942 (LLM-EP09-H03, "Buscar en el material con embeddings
   reales a través del AI Gateway").
@@ -225,6 +227,8 @@ ya admite `embedding` (V28). El alta de credencial sin secretos ya funcionaba (p
 2. **Spike de medición** (sin mergear dependencias): tamaño de imagen y RAM con cada candidato,
    latencia por consulta y por lote en el pod objetivo, calidad de recuperación con un corpus real
    autorizado de la cátedra. Las cifras se registran en el README de EP-09 con su fuente.
+   **2026-10-13:** la prueba de recursos en el pod (F. Soria) **ya se hizo pero no está documentada**;
+   falta formalizarla en el README de EP-09 con su fuente.
 3. ~~Aprobación de dependencias nuevas en `pom.xml`~~ (aprobado 2026-10-01). Falta decidir cómo se
    distribuye el archivo del modelo en cada entorno (volumen, imagen derivada o descarga en el deploy).
 4. ~~Diseño del cambio en `provider-spi` y del `EmbeddingPort` enrutador~~ (implementado).

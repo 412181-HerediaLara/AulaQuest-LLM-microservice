@@ -1,0 +1,58 @@
+.target-selector {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  border-bottom: 1px solid var(--tpi-border);
+  padding-bottom: 1rem;
+}
+.card-header .header-titles h4 {
+  margin: 0 0 0.25rem 0;
+  color: var(--tpi-text);
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+.card-header .header-titles .subtitle {
+  margin: 0;
+  color: var(--tpi-text-muted);
+  font-size: 0.85rem;
+}
+.card-header .active-target__model {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 700;
+}
+
+.selector-body .select-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.selector-body .select-row .select-group {
+  display: flex;
+  gap: 0.75rem;
+}
+.selector-body .select-row .select-group generic-select {
+  flex: 1;
+  min-width: 0;
+}
+.selector-body .register-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 0.5rem;
+  background: var(--tpi-surface-subtle);
+  border: 1px dashed var(--tpi-border);
+}
+.selector-body .register-hint .register-hint__text {
+  color: var(--tpi-text-muted);
+  font-size: 0.85rem;
+}

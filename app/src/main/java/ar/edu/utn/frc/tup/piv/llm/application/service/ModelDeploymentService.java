@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import java.util.List;
 import org.springframework.stereotype.Service;
@@ -9,12 +9,12 @@ import org.springframework.stereotype.Service;
 @Service
 public class ModelDeploymentService {
   /** Repositorio de deployments de modelo. */
-  private final ModelDeploymentRepository repository;
+  private final ModelDeploymentPort repository;
 
   /**
    * @param repositoryParam repositorio de deployments de modelo
    */
-  public ModelDeploymentService(ModelDeploymentRepository repositoryParam) {
+  public ModelDeploymentService(ModelDeploymentPort repositoryParam) {
     this.repository = repositoryParam;
   }
 
@@ -23,5 +23,11 @@ public class ModelDeploymentService {
    */
   public List<ModelDeploymentSummary> listEnabledDeployments() {
     return repository.listEnabledDeployments();
+  }
+
+  /** @param courseCohortId curso
+   * @return modelos globales habilitados y los de las keys del curso (ADR-027) */
+  public List<ModelDeploymentSummary> listEnabledForCourse(java.util.UUID courseCohortId) {
+    return repository.listEnabledForCourse(courseCohortId);
   }
 }

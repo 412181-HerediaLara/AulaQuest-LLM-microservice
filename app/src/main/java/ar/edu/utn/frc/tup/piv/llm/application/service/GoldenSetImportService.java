@@ -1,8 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.GoldenSetImportRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.model.GoldenSetImportRequest;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetImportPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.ImportBatch;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -18,12 +19,12 @@ public class GoldenSetImportService {
   /** Puntaje máximo aceptado para una dimensión de referencia. */
   private static final int MAX_REFERENCE_SCORE = 100;
   /** Repositorio de lotes de importación de golden set. */
-  private final GoldenSetImportRepository imports;
+  private final GoldenSetImportPort imports;
   /** Mapper Jackson usado para parsear las filas al validar el lote. */
   private final ObjectMapper mapper;
   /** Registro de auditoría de commits de importación; puede ser {@code null} en
    * tests. */
-  private final AuditRepository audit;
+  private final AuditRecordPort audit;
 
   /** @param course curso propietario
    * @param version versión de golden set
@@ -44,7 +45,7 @@ public class GoldenSetImportService {
    * @param auditParam registro de auditoría de commits de importación */
   @Autowired
   public GoldenSetImportService(
-      GoldenSetImportRepository importsParam, ObjectMapper mapperParam, AuditRepository auditParam) {
+      GoldenSetImportPort importsParam, ObjectMapper mapperParam, AuditRecordPort auditParam) {
     this.imports = importsParam;
     this.mapper = mapperParam;
     this.audit = auditParam;
@@ -53,7 +54,7 @@ public class GoldenSetImportService {
   /** Constructor de conveniencia sin auditoría (para tests).
    * @param importsParam repositorio de lotes de importación
    * @param mapperParam mapper Jackson para parsear filas */
-  public GoldenSetImportService(GoldenSetImportRepository importsParam, ObjectMapper mapperParam) {
+  public GoldenSetImportService(GoldenSetImportPort importsParam, ObjectMapper mapperParam) {
     this(importsParam, mapperParam, null);
   }
 
@@ -76,7 +77,7 @@ public class GoldenSetImportService {
     }
     return imports
         .create(
-            new GoldenSetImportRepository.CreateRequest(
+            new GoldenSetImportRequest(
                 course,
                 version,
                 format,

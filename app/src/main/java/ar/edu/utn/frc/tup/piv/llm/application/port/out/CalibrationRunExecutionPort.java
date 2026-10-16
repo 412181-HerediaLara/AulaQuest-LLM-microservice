@@ -1,0 +1,81 @@
+package ar.edu.utn.frc.tup.piv.llm.application.port.out;
+
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.CalibrationCase;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.EffectiveProfile;
+import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
+import java.math.BigDecimal;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+/** Persistence operations required by calibration execution. */
+public interface CalibrationRunExecutionPort extends CalibrationRunFailurePort {
+  /** Loads the application data for a run.
+   * @param runId run identifier
+   * @return execution data
+   */
+  CalibrationRunExecution loadExecution(UUID runId);
+  /** Loads the effective profile captured for a run.
+   * @param runId run identifier
+   * @return profile when present
+   */
+  Optional<EffectiveProfile> loadEffectiveProfile(UUID runId);
+  /** Persists scores and weights for a case.
+   * @param runId run identifier
+   * @param item case data
+   * @param scores case scores
+   * @param weights case weights
+   */
+  void saveCase(UUID runId, CalibrationCase item, Map<Dimension, Integer> scores,
+      Map<Dimension, Integer> weights);
+  /** Persists modular scores and weights for a case.
+   * @param runId run identifier
+   * @param item case data
+   * @param scores modular scores
+   * @param weights modular weights
+   */
+  void saveCaseModular(UUID runId, CalibrationCase item, Map<String, Integer> scores,
+      Map<String, BigDecimal> weights);
+  /** Updates completed case progress.
+   * @param runId run identifier
+   * @param value completed case count
+   */
+  void progress(UUID runId, int value);
+  /** Records inference policy and provider fingerprint.
+   * @param runId run identifier
+   * @param policy inference policy
+   * @param fingerprint provider fingerprint
+   */
+  void recordInference(UUID runId, String policy, String fingerprint);
+  /** Finishes a run with its aggregate metrics.
+   * @param runId run identifier
+   * @param passed whether the run passed
+   * @param mae mean absolute error
+   * @param maxIndividualError maximum individual error
+   */
+  void finish(UUID runId, boolean passed, BigDecimal mae, int maxIndividualError);
+  /** Marks a run as failed.
+   * @param runId run identifier
+   * @param code failure code
+   * @param detail failure detail
+   */
+  @Override
+  void fail(UUID runId, String code, String detail);
+  /** Refreshes stability for a run.
+   * @param runId run identifier
+   */
+  @Override
+  void refreshStability(UUID runId);
+  /** Expires a run.
+   * @param runId run identifier
+   * @param reason expiration reason
+   */
+  void expire(UUID runId, String reason);
+  /** Records the run verdict.
+   * @param runId run identifier
+   * @param code verdict code
+   * @param detail verdict detail
+   */
+  void recordVerdict(UUID runId, String code, String detail);
+}

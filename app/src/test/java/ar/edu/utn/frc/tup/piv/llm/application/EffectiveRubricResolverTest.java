@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EffectiveRubricResolver;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Anchor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Anchors;
@@ -15,7 +15,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class EffectiveRubricResolverTest {
-  private final RubricVersionRepository rubrics = mock(RubricVersionRepository.class);
+  private final EffectiveRubricConfigurationPort rubrics = mock(EffectiveRubricConfigurationPort.class);
   private final EffectiveRubricResolver resolver = new EffectiveRubricResolver(rubrics);
 
   @Test

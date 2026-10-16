@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagDocumentIngestionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.PageClassifier;
@@ -64,7 +64,7 @@ public class RagIngestionServiceConfig {
    * @return repositorio de idempotencia y mapper agrupados */
   @Bean
   public RagIngestionService.IdempotentUpload ragIngestionIdempotentUpload(
-      IdempotencyRepository idempotency, ObjectMapper mapper) {
+      VerificationIdempotencyPort idempotency, ObjectMapper mapper) {
     return new RagIngestionService.IdempotentUpload(idempotency, mapper);
   }
 
@@ -90,7 +90,7 @@ public class RagIngestionServiceConfig {
   @Bean
   public RagIngestionService.Indexing ragIngestionIndexing(
       MaterialIndexPort materialIndexParam,
-      RagDocumentRepository documentsParam,
+      RagDocumentIngestionPort documentsParam,
       EmbeddingInvocationService embeddingsParam,
       TextChunker chunkerParam,
       RagIngestionService.PostProcessing postProcessingParam) {

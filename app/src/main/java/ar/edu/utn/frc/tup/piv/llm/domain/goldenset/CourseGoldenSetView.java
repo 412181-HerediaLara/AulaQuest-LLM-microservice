@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.goldenset;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -10,4 +11,14 @@ public record CourseGoldenSetView(
     int version,
     String state,
     UUID basedOnVersionId,
-    List<GoldenSetCaseSummary> cases) { }
+    List<GoldenSetCaseSummary> cases,
+    OffsetDateTime createdAt,
+    UUID createdByUserId) {
+
+  /** Compatibilidad: callers que no conocen la fecha/autor de creación de la versión. */
+  public CourseGoldenSetView(UUID idParam, UUID familyIdParam, String nameParam, int versionParam,
+      String stateParam, UUID basedOnVersionIdParam, List<GoldenSetCaseSummary> casesParam) {
+    this(idParam, familyIdParam, nameParam, versionParam, stateParam, basedOnVersionIdParam,
+        casesParam, null, null);
+  }
+}

@@ -23,7 +23,7 @@ de otra contraparte.
    [`moderacion-pendientes-chat-service.md`](moderacion-pendientes-chat-service.md). El tutor en
    streaming (SSE) está propuesto, no fusionado, en
    [`llm-service-tutor-interactions-stream-propuesta.md`](llm-service-tutor-interactions-stream-propuesta.md).
-5. [AsyncAPI actual](llm-service.asyncapi.yaml) (v8.3.1): eventos Kafka que Tema 07 publica y consume.
+5. [AsyncAPI actual](llm-service.asyncapi.yaml) (v9.3.0): eventos Kafka que Tema 07 publica y consume.
    `X-Request-Id` conserva el formato de 1-200 caracteres sin un alfabeto restringido.
    La propuesta de alfabeto global del PR 131 se retiró. El contrato y la ejecución rechazan controles y
    separadores de línea para evitar inyección en logs y headers.

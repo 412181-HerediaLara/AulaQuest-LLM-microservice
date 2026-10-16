@@ -7,7 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagQualityReportRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagQualityReportPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport;
@@ -19,7 +19,7 @@ class RagQualityServiceTest {
 
   private static final int MIN_CHARS = 100;
 
-  private final RagQualityReportRepository reports = mock(RagQualityReportRepository.class);
+  private final RagQualityReportPort reports = mock(RagQualityReportPort.class);
 
   private RagQualityService service(boolean enforce) {
     return new RagQualityService(reports, enforce, MIN_CHARS, 0.05, 0.10);

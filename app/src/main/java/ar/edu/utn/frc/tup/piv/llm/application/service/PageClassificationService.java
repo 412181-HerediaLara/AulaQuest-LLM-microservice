@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagPageRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagPageStore;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.PageClassification;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.PageClassifier;
@@ -21,13 +21,13 @@ public class PageClassificationService {
   /** Clasificador heurístico configurado. */
   private final PageClassifier pageClassifier;
   /** Persistencia de las páginas clasificadas. */
-  private final RagPageRepository pages;
+  private final RagPageStore pages;
 
   /** @param pageClassifierParam clasificador heurístico configurado
    * @param pagesParam repositorio de páginas clasificadas */
   @org.springframework.beans.factory.annotation.Autowired
   public PageClassificationService(
-      PageClassifier pageClassifierParam, RagPageRepository pagesParam) {
+      PageClassifier pageClassifierParam, RagPageStore pagesParam) {
     this.pageClassifier = pageClassifierParam;
     this.pages = pagesParam;
   }
@@ -36,7 +36,7 @@ public class PageClassificationService {
    * persistir (p.ej. pruebas unitarias de la heurística).
    * @param pageClassifierParam clasificador heurístico configurado */
   public PageClassificationService(PageClassifier pageClassifierParam) {
-    this(pageClassifierParam, RagPageRepository.noop());
+    this(pageClassifierParam, (documentId, pageRows) -> { });
   }
 
   /** Clasifica y persiste las páginas de un documento, reemplazando las

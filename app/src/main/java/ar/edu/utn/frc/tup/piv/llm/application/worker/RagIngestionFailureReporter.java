@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionFailurePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialMetricContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
@@ -31,7 +31,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Component
 public class RagIngestionFailureReporter {
   /** Cola interna de trabajos. */
-  private final RagIngestionJobRepository jobs;
+  private final RagIngestionFailurePort jobs;
   /** Productor de eventos (escribe en el outbox de la misma transacción). */
   private final KafkaEventProducer eventProducer;
   /** Métricas de observabilidad RAG. */
@@ -42,7 +42,7 @@ public class RagIngestionFailureReporter {
    * @param metricsParam métricas de observabilidad RAG */
   @Autowired
   public RagIngestionFailureReporter(
-      RagIngestionJobRepository jobsParam,
+      RagIngestionFailurePort jobsParam,
       KafkaEventProducer eventProducerParam,
       RagMetrics metricsParam) {
     this.jobs = jobsParam;
@@ -54,7 +54,7 @@ public class RagIngestionFailureReporter {
    * @param jobsParam cola interna de trabajos
    * @param eventProducerParam productor de eventos (outbox) */
   public RagIngestionFailureReporter(
-      RagIngestionJobRepository jobsParam, KafkaEventProducer eventProducerParam) {
+      RagIngestionFailurePort jobsParam, KafkaEventProducer eventProducerParam) {
     this(jobsParam, eventProducerParam, new RagMetrics());
   }
 

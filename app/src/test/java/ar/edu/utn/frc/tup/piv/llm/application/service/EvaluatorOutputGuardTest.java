@@ -11,11 +11,11 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorSkillDirectivePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.PromptSources;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeferredEvaluationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorIncidentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AttemptEvaluationPublicationPort;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationReviewFlagPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
@@ -53,7 +53,7 @@ import org.slf4j.LoggerFactory;
 class EvaluatorOutputGuardTest {
   /** Sin skills: el prompt queda igual que antes de la US #7638. */
   private static final EvaluatorSkillDirectives NO_SKILLS =
-      new EvaluatorSkillDirectives(mock(EvaluatorSkillRepository.class), false, 500, 2000);
+      new EvaluatorSkillDirectives(mock(EvaluatorSkillDirectivePort.class), false, 500, 2000);
   private static final String CRITERION =
       "El alumno razona por sí mismo antes de pedir ayuda y explica qué intentó en cada paso";
   private static final String ANCHOR_BEHAVIOR =
@@ -66,13 +66,13 @@ class EvaluatorOutputGuardTest {
   private final RubricVersionRepository rubrics = mock(RubricVersionRepository.class);
   private final ModelInvocationService models = mock(ModelInvocationService.class);
   private final KafkaEventProducer events = mock(KafkaEventProducer.class);
-  private final PublishedEvaluationRepository published = mock(PublishedEvaluationRepository.class);
+  private final AttemptEvaluationPublicationPort published = mock(AttemptEvaluationPublicationPort.class);
   private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
   private final EvaluationOutcomeRecorder outcomes =
       new EvaluationOutcomeRecorder(
           events,
-          mock(DeferredEvaluationRepository.class),
-          mock(EvaluatorIncidentRepository.class),
+          mock(DeferredEvaluationPort.class),
+          mock(EvaluatorIncidentPort.class),
           new EvaluationMetrics(registry),
           mock(EvaluationReviewFlagPort.class),
           mock(EvaluationAvailabilityService.class));
@@ -113,7 +113,7 @@ class EvaluatorOutputGuardTest {
                             d == Dimension.AUTONOMY ? anchors : null,
                             BigDecimal.valueOf(20)))
                 .toList());
-    when(published.append(any(), any())).thenReturn(Optional.of(UUID.randomUUID()));
+    when(published.publish(any(), any())).thenReturn(Optional.of(UUID.randomUUID()));
   }
 
   /** Respuesta válida del evaluador con la justificación de `autonomy` indicada. */
@@ -144,7 +144,7 @@ class EvaluatorOutputGuardTest {
         .enqueue(eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_DEFERRED"), payload.capture());
     assertThat(((ScoreDeferred) payload.getValue()).reason()).isEqualTo("INVALID_MODEL_RESPONSE");
     verify(events, never()).enqueue(anyString(), anyString(), eq("SCORE_CALCULATED"), any());
-    verify(published, never()).append(any(), any());
+    verify(published, never()).publish(any(), any());
   }
 
   @Test
@@ -165,7 +165,7 @@ class EvaluatorOutputGuardTest {
     assertThat(service.retry(attempt)).isEqualTo(EvaluationOutcome.DEFERRED);
 
     assertThat(leaks()).isEqualTo(2.0);
-    verify(published, never()).append(any(), any());
+    verify(published, never()).publish(any(), any());
   }
 
   @Test
@@ -193,7 +193,7 @@ class EvaluatorOutputGuardTest {
 
     assertThat(service.evaluate(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
 
-    verify(published).append(any(), any());
+    verify(published).publish(any(), any());
     assertThat(leaks()).isZero();
   }
 
@@ -228,7 +228,7 @@ class EvaluatorOutputGuardTest {
     assertThat(service.evaluate(attempt)).isEqualTo(EvaluationOutcome.DEFERRED);
     assertThat(service.retry(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
 
-    verify(published, times(1)).append(any(), any());
+    verify(published, times(1)).publish(any(), any());
     verify(events, times(1)).enqueue(anyString(), anyString(), eq("SCORE_CALCULATED"), any());
     assertThat(leaks()).isEqualTo(1.0);
   }

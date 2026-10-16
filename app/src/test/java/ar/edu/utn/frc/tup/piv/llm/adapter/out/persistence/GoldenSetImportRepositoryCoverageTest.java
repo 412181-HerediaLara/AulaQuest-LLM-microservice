@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.GoldenSetImportRequest;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -39,7 +41,7 @@ class GoldenSetImportRepositoryCoverageTest {
     when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
 
     Optional<ImportBatch> result =
-        repository.create(new GoldenSetImportRepository.CreateRequest(
+        repository.create(new GoldenSetImportRequest(
             course, version, "JSON", key, actor, rows));
 
     assertThat(result).isPresent();
@@ -61,7 +63,7 @@ class GoldenSetImportRepositoryCoverageTest {
         .thenReturn(List.of(new ImportBatch(UUID.randomUUID(), version, "JSON", "FAILED", 0)));
 
     Optional<ImportBatch> result =
-        repository.create(new GoldenSetImportRepository.CreateRequest(
+        repository.create(new GoldenSetImportRequest(
             course, version, "JSON", UUID.randomUUID(), UUID.randomUUID(), List.of()));
 
     assertThat(result).isPresent();
@@ -77,7 +79,7 @@ class GoldenSetImportRepositoryCoverageTest {
         .thenReturn(List.of());
 
     Optional<ImportBatch> result =
-        repository.create(new GoldenSetImportRepository.CreateRequest(
+        repository.create(new GoldenSetImportRequest(
             UUID.randomUUID(),
             UUID.randomUUID(),
             "JSON",

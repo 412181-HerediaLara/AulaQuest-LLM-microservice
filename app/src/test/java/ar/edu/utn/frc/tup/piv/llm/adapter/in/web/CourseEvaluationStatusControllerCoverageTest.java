@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.ChallengeAssignmentResponse;
@@ -23,6 +25,24 @@ class CourseEvaluationStatusControllerCoverageTest {
   private final HttpHeaders headers = new HttpHeaders();
   private final CallerIdentity actor =
       new CallerIdentity("gateway", UUID.randomUUID(), "req", null);
+
+  @Test
+  void servesTheHumanTeacherWithTheHumanRuleAndTheRealCourseRoles() {
+    var status = mock(CourseEvaluationStatusService.class);
+    var identity = mock(GoldenSetAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
+    var controller = new CourseEvaluationStatusController(status, identity, courses);
+    UUID courseId = UUID.randomUUID();
+    when(identity.isHumanCaller()).thenReturn(true);
+    when(identity.requireHumanTeacher()).thenReturn(actor);
+    when(status.assignments(courseId)).thenReturn(List.of());
+
+    controller.assignments(courseId);
+
+    verify(identity).requireHumanTeacher();
+    verify(identity, never()).require();
+    verify(courses).requireCourseTeacher(courseId, actor);
+  }
 
   @Test
   void exposesTheChallengeCalibrationAssignments() {

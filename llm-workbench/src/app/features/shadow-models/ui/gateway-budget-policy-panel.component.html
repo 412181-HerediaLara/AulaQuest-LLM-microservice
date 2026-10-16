@@ -1,0 +1,78 @@
+<section class="budget-panel" aria-labelledby="gateway-budget-title">
+  <header>
+    <h3 id="gateway-budget-title">Presupuesto del gateway</h3>
+    <p>Políticas diarias por función en UTC. Cada guardado crea una nueva versión.</p>
+  </header>
+
+  @if (store.error(); as error) { <generic-callout tone="danger"><span role="alert">{{ error }}</span></generic-callout> }
+  @if (store.success(); as success) { <generic-callout tone="success"><span role="status">{{ success }}</span></generic-callout> }
+  @if (store.loading()) { <p role="status">Cargando políticas…</p> }
+  @if (store.isEmpty()) { <p class="empty">No hay políticas de presupuesto configuradas.</p> }
+
+  <div class="function-grid">
+    @for (key of functions; track key) {
+      <generic-card class="function-card">
+        <h4>{{ key }}</h4>
+        @if (current(key); as policy) {
+          <p class="current">Vigente: {{ policy.maxCalls }} llamadas · {{ policy.maxTokens }} tokens · ${{ policy.maxCostUsd }}</p>
+        } @else if (!store.loading()) {
+          <p class="empty">Sin política vigente.</p>
+        }
+        <div class="form-grid">
+          <generic-input label="Llamadas máximas" type="number" hint="Entero mayor o igual a 0" [value]="calls()[key]" (valueChange)="setField('calls', key, $event)" />
+          <generic-input label="Tokens máximos" type="number" hint="Entero mayor o igual a 0" [value]="tokens()[key]" (valueChange)="setField('tokens', key, $event)" />
+          <generic-input label="Costo máximo USD" type="number" hint="Hasta 6 decimales" [value]="cost()[key]" (valueChange)="setField('cost', key, $event)" />
+          <generic-textarea class="reason" label="Motivo del cambio" [maxLength]="500" [showCount]="true" [value]="reason()[key]" (valueChange)="setField('reason', key, $event)" />
+        </div>
+        @if (validation()[key]; as validationMessage) { <p class="validation" role="alert">{{ validationMessage }}</p> }
+        @if (pendingFor(key); as pendingChange) {
+          <div cdkTrapFocus [cdkTrapFocusAutoCapture]="true">
+            <generic-callout class="confirm" tone="info" [title]="'Confirmar cambio de presupuesto de ' + key">
+              <dl class="confirm__values">
+                <div class="confirm__row">
+                  <dt>Anterior</dt>
+                  <dd>{{ previousPolicyText(key) }}</dd>
+                </div>
+                <div class="confirm__row">
+                  <dt>Nuevo</dt>
+                  <dd>{{ pendingChange.maxCalls }} llamadas · {{ pendingChange.maxTokens }} tokens · ${{ pendingChange.maxCostUsd }}</dd>
+                </div>
+                <div class="confirm__row">
+                  <dt>Motivo</dt>
+                  <dd>{{ pendingChange.reason }}</dd>
+                </div>
+              </dl>
+              <div class="confirm__actions" role="group" [attr.aria-label]="'Confirmar o cancelar el cambio de ' + key" action>
+                <generic-button type="button" (click)="cancel()">Cancelar</generic-button>
+                <generic-button type="button" [disabled]="store.saving() !== null" (click)="confirm()">Confirmar</generic-button>
+              </div>
+            </generic-callout>
+          </div>
+        } @else {
+          <generic-button type="button" [disabled]="store.saving() !== null" (click)="submit(key)">
+            {{ store.saving() === key ? 'Guardando…' : 'Guardar límites de ' + key }}
+          </generic-button>
+        }
+      </generic-card>
+    }
+  </div>
+
+  <section class="history" aria-labelledby="budget-history-title">
+    <h3 id="budget-history-title">Historial de versiones</h3>
+    @if (!store.loading() && store.policies().length === 0) { <p class="empty">El historial está vacío.</p> }
+    @for (key of functions; track key) {
+      <h4>{{ key }}</h4>
+      <ol>
+        @for (policy of store.historyFor(key); track policy.policyId) {
+          <li>
+            <strong>{{ policy.effectiveFrom | date:'medium':'UTC' }} UTC</strong>
+            <span>{{ policy.effectiveTo ? ('hasta ' + (policy.effectiveTo | date:'medium':'UTC') + ' UTC') : 'vigente' }}</span>
+            <span>Por {{ policy.changedByUserId ?? 'usuario no informado' }}</span>
+            <span>{{ policy.maxCalls }} llamadas · {{ policy.maxTokens }} tokens · ${{ policy.maxCostUsd }}</span>
+            <span>Motivo: {{ policy.reason }}</span>
+          </li>
+        } @empty { <li class="empty">Sin versiones.</li> }
+      </ol>
+    }
+  </section>
+</section>

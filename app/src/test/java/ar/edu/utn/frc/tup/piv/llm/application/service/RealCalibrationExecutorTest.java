@@ -8,24 +8,36 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderInvocationGateway;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.CalibrationInferencePolicy;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.GatewayBudgetPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationProviderPort;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationModelCapabilities;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderInvocation;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationCredential;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationEvaluatorSkill;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationEvaluatorSkillsPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.gateway.BudgetReservation;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -56,23 +68,36 @@ class RealCalibrationExecutorTest {
         uniformScores(85));
   }
 
+  private static final String PROFILE_HASH =
+      ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ProfileHash.sha256("Rubrica de prueba\ngpt-4o-mini");
+
+  private static String envelope(String profileHash, String... unitScores) {
+    return "{\"schemaVersion\":\"1.0\",\"profileHash\":\"" + profileHash + "\",\"scores\":["
+        + String.join(",", unitScores) + "]}";
+  }
+
+  private static String unit(String unitId, int score) {
+    return "{\"unitId\":\"" + unitId + "\",\"score\":" + score + "}";
+  }
+
   private String scoresJson(int value) {
-    return "{\"AUTONOMY\":"
-        + value
-        + ",\"CLARITY\":"
-        + value
-        + ",\"PROGRESSION\":"
-        + value
-        + ",\"COMPLIANCE\":"
-        + value
-        + ",\"EFFICIENCY\":"
-        + value
-        + "}";
+    return envelope(PROFILE_HASH,
+        unit("autonomy", value), unit("clarity", value), unit("progression", value),
+        unit("compliance", value), unit("efficiency", value));
   }
 
   private CalibrationRunRepository.Execution execution(UUID runId, Long seed) {
+    UUID courseId = UUID.randomUUID();
+    var run =
+        new CalibrationRunRepository.Run(
+            new CalibrationRunRepository.RunIdentity(runId, courseId, "COURSE"),
+            new CalibrationRunRepository.RunProgress("RUNNING", 0),
+            new CalibrationRunRepository.RunTargets(null, null, null),
+            new CalibrationRunRepository.RunMetrics(null, null),
+            new CalibrationRunRepository.RunAudit(
+                "MANUAL", Instant.now(), null, null, null, null));
     return new CalibrationRunRepository.Execution(
-        new CalibrationRunRepository.Run(runId, "RUNNING", 0),
+        run,
         new CalibrationRunRepository.Deployment(
             UUID.randomUUID(), UUID.randomUUID(), "openai-compatible", "gpt-4o-mini"),
         uniformWeights(),
@@ -81,78 +106,360 @@ class RealCalibrationExecutorTest {
         seed);
   }
 
-  private AiProviderAdapter adapter() {
-    var adapter = mock(AiProviderAdapter.class);
-    when(adapter.descriptor())
-        .thenReturn(
-            new ProviderDescriptor(
-                "openai-compatible",
-                "OpenAI",
-                "1",
-                List.of(),
-                new ProviderCapabilities(false, false, true, true, true, true, false, true)));
-    return adapter;
+  private CalibrationProviderPort provider() {
+    var provider = mock(CalibrationProviderPort.class);
+    when(provider.capabilitiesFor(anyString(), anyString()))
+        .thenReturn(new CalibrationModelCapabilities(new CalibrationModelCapabilities.Inference(true, true, true, false), new CalibrationModelCapabilities.Features(false, false, true, true)));
+    return provider;
   }
 
-  private ProviderCredentialRepository.Credential activeCredential(UUID id) {
-    return new ProviderCredentialRepository.Credential(
-        new ProviderCredentialRepository.CredentialIdentity(id, "openai-compatible", "OpenAI"),
-        new ProviderCredentialRepository.CredentialSecrets(new byte[0], new byte[0], "sk-***"),
-        new ProviderCredentialRepository.CredentialStatus(Map.of(), "ACTIVE", Instant.now()));
+  private ProviderCredentialPort.Credential activeCredential(UUID id) {
+    return new ProviderCredentialPort.Credential(
+        new ProviderCredentialPort.CredentialIdentity(id, "openai-compatible", "OpenAI"),
+        new ProviderCredentialPort.CredentialSecrets(new byte[0], new byte[0], "sk-***"),
+        new ProviderCredentialPort.CredentialStatus(Map.of(), "ACTIVE", Instant.now()));
+  }
+
+  private RealCalibrationExecutor executorWithBudget(
+      CalibrationRunRepository runs,
+      ProviderCredentialRepository usage,
+      CalibrationProviderPort gateway,
+      GatewayBudgetPort budget) {
+    return new RealCalibrationExecutor(
+        runPort(runs), credentialPort(usage), gateway, json,
+        new CalibrationInferencePolicy(), mock(CalibrationEvaluatorSkillsPort.class), budget);
+  }
+
+  private RealCalibrationExecutor executorWithoutSkillSetup(
+      CalibrationRunRepository runs,
+      ProviderCredentialRepository usage,
+      CalibrationProviderPort gateway) {
+    var budget = budgetFor(UUID.randomUUID());
+    return new RealCalibrationExecutor(
+        runPort(runs), credentialPort(usage), gateway, json,
+        new CalibrationInferencePolicy(), mock(CalibrationEvaluatorSkillsPort.class), budget);
+  }
+
+  private CalibrationCredentialPort credentialPort(ProviderCredentialRepository repository) {
+    return new CalibrationCredentialPort() {
+      @Override
+      public Optional<CalibrationCredential> get(UUID credentialId) {
+        return repository.get(credentialId).map(value -> new CalibrationCredential(
+            new CalibrationCredential.Identity(value.id(), value.providerKey(), value.displayName()),
+            new CalibrationCredential.Secrets(value.encryptedSecrets(), value.nonce(), value.mask()),
+            new CalibrationCredential.Status(value.configuration(), value.state(), value.createdAt())));
+      }
+
+      @Override
+      public void recordUsage(UUID deploymentId, String operation, int inputTokens, int outputTokens) {
+        repository.recordUsage(deploymentId, operation, inputTokens, outputTokens);
+      }
+
+      @Override
+      public void activate(UUID deploymentId) { repository.activate(deploymentId); }
+
+      @Override
+      public void excludeFromCalibrationTarget(UUID deploymentId) {
+        repository.excludeFromCalibrationTarget(deploymentId);
+      }
+    };
+  }
+
+  private CalibrationRunExecutionPort runPort(CalibrationRunRepository repository) {
+    return new CalibrationRunExecutionPort() {
+      @Override
+      public CalibrationRunExecution loadExecution(UUID runId) {
+        var source = repository.execution(runId);
+        var run = source.run();
+        var deployment = source.deployment();
+        return new CalibrationRunExecution(
+            new CalibrationRunExecution.RunContext(
+                new CalibrationRunExecution.CalibrationRun(run.id(), run.courseId(), run.stage()),
+                new CalibrationRunExecution.CalibrationDeployment(deployment.id(),
+                    deployment.credentialId(), deployment.providerKey(), deployment.modelId())),
+            new CalibrationRunExecution.Content(source.rubric(), source.rubricKind(),
+                source.userPrompt(), source.dimensionKeys(), source.cases().stream()
+                    .map(item -> new CalibrationRunExecution.CalibrationCase(item.id(), item.transcript(),
+                        item.challengeContext(), item.humanScores(), item.dynamicHumanScores())).toList()),
+            new CalibrationRunExecution.Scoring(source.weights(), source.dynamicWeights()),
+            new CalibrationRunExecution.Inference(source.seed()));
+      }
+
+      @Override
+      public Optional<CalibrationRunExecution.EffectiveProfile> loadEffectiveProfile(UUID runId) {
+        return repository.effectiveProfile(runId).map(value ->
+            new CalibrationRunExecution.EffectiveProfile(value.profileHash(), value.canonicalContent()));
+      }
+
+      @Override
+      public void saveCase(UUID runId, CalibrationRunExecution.CalibrationCase item,
+          Map<Dimension, Integer> scores, Map<Dimension, Integer> weights) {
+        repository.saveCase(runId, new CalibrationRunRepository.Case(item.id(), item.transcript(),
+            item.challengeContext(), item.humanScores(), item.dynamicHumanScores()), scores, weights);
+      }
+
+      @Override
+      public void saveCaseModular(UUID runId, CalibrationRunExecution.CalibrationCase item,
+          Map<String, Integer> scores, Map<String, java.math.BigDecimal> weights) {
+        repository.saveCaseModular(runId, new CalibrationRunRepository.Case(item.id(), item.transcript(),
+            item.challengeContext(), item.humanScores(), item.dynamicHumanScores()), scores, weights);
+      }
+
+      @Override
+      public void progress(UUID runId, int value) { repository.progress(runId, value); }
+      @Override
+      public void recordInference(UUID runId, String policy, String fingerprint) {
+        repository.recordInference(runId, policy, fingerprint);
+      }
+      @Override
+      public void finish(UUID runId, boolean passed, java.math.BigDecimal mae, int max) {
+        repository.finish(runId, passed, mae, max);
+      }
+      @Override
+      public void fail(UUID runId, String code, String detail) { repository.fail(runId, code, detail); }
+      @Override
+      public void refreshStability(UUID runId) { repository.refreshStability(runId); }
+      @Override
+      public void expire(UUID runId, String reason) { repository.expire(runId, reason); }
+      @Override
+      public void recordVerdict(UUID runId, String code, String detail) {
+        repository.recordVerdict(runId, code, detail);
+      }
+    };
+  }
+
+  private GatewayBudgetPort budgetFor(UUID courseId) {
+    var budget = mock(GatewayBudgetPort.class);
+    when(budget.reserve(any())).thenReturn(heldReservation(UUID.randomUUID(), courseId));
+    return budget;
+  }
+
+  private BudgetReservation heldReservation(UUID runId, UUID courseId) {
+    return new BudgetReservation(
+        UUID.randomUUID(), ModelFunction.EVALUATOR, LocalDate.now(), null, runId, courseId,
+        BudgetReservation.Status.HELD, 2, 8_000, 0.0, Instant.now(), Instant.now().plusSeconds(300));
+  }
+
+  @Test
+  void constructorRejectsMissingRequiredDependencies() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var skills = mock(CalibrationEvaluatorSkillsPort.class);
+    var budget = mock(GatewayBudgetPort.class);
+
+    assertThatThrownBy(() -> new RealCalibrationExecutor(
+        runPort(runs), credentialPort(usage), null, json, new CalibrationInferencePolicy(),
+        mock(CalibrationEvaluatorSkillsPort.class), budget))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("provider es obligatorio");
+    assertThatThrownBy(() -> new RealCalibrationExecutor(
+        runPort(runs), credentialPort(usage), gateway, json,
+        new CalibrationInferencePolicy(), mock(CalibrationEvaluatorSkillsPort.class), null))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("budget es obligatorio");
+  }
+
+  @Test
+  void reservesBeforeProviderInvocationAndConsumesReportedUsageOnSuccess() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    var execution = execution(runId, 42L);
+    var reservation = heldReservation(runId, execution.courseId());
+    when(runs.execution(runId)).thenReturn(execution);
+    when(usage.get(execution.deployment().credentialId()))
+        .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenReturn(new CalibrationProviderReply(scoresJson(85), 100, 50, "fp"));
+    when(budget.reserve(any())).thenReturn(reservation);
+
+    executorWithBudget(runs, usage, gateway, budget).execute(runId);
+
+    var order = inOrder(budget, gateway);
+    order.verify(budget).reserve(any());
+    order.verify(gateway, times(2)).invoke(any(UUID.class),
+        any(CalibrationCredential.class), any(CalibrationProviderInvocation.class));
+    verify(budget).consume(
+        eq(reservation.reservationId()), eq(new GatewayBudgetPort.Usage(2, 300, 0.02)));
+  }
+
+  @Test
+  void consumesActualTokenUsageAfterSuccessfulCalibration() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    var execution = execution(runId, 42L);
+    var reservation = heldReservation(runId, execution.courseId());
+    when(runs.execution(runId)).thenReturn(execution);
+    when(usage.get(execution.deployment().credentialId()))
+        .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenReturn(new CalibrationProviderReply(scoresJson(85), 10, 5, "fp"));
+    when(budget.reserve(any())).thenReturn(reservation);
+
+    executorWithBudget(runs, usage, gateway, budget).execute(runId);
+
+    var order = inOrder(gateway, budget);
+    order.verify(gateway, times(2)).invoke(any(UUID.class),
+        any(CalibrationCredential.class), any(CalibrationProviderInvocation.class));
+    order.verify(budget)
+        .consume(
+            eq(reservation.reservationId()), eq(new GatewayBudgetPort.Usage(2, 30, 0.02)));
+  }
+
+  @Test
+  void billingFailureAfterFinishedRunDoesNotReleaseQuotaOrOverwriteRunAsFailed() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    var execution = execution(runId, 42L);
+    var reservation = heldReservation(runId, execution.courseId());
+    when(runs.execution(runId)).thenReturn(execution);
+    when(usage.get(execution.deployment().credentialId()))
+        .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenReturn(new CalibrationProviderReply(scoresJson(85), 10, 5, "fp"));
+    when(budget.reserve(any())).thenReturn(reservation);
+    org.mockito.Mockito.doThrow(new IllegalStateException("billing unavailable"))
+        .when(budget).consume(any(), any());
+
+    executorWithBudget(runs, usage, gateway, budget).execute(runId);
+
+    verify(runs).finish(eq(runId), eq(true), any(), anyInt());
+    verify(budget).consume(eq(reservation.reservationId()), any());
+    verify(budget, never()).release(any());
+    verify(runs, never()).fail(any(), anyString(), anyString());
+  }
+
+  @Test
+  void quotaRejectionFailsRunWithoutCallingProvider() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    var execution = execution(runId, 42L);
+    when(runs.execution(runId)).thenReturn(execution);
+    when(usage.get(execution.deployment().credentialId()))
+        .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
+    when(budget.reserve(any()))
+        .thenThrow(new BudgetExceededException(ModelFunction.EVALUATOR, "exceeded"));
+
+    executorWithBudget(runs, usage, gateway, budget).execute(runId);
+
+    verify(gateway, never()).invoke(any(UUID.class),
+        any(CalibrationCredential.class), any(CalibrationProviderInvocation.class));
+    verify(runs).fail(eq(runId), eq("QUOTA_EXCEEDED"), anyString());
+    verify(runs).refreshStability(runId);
+  }
+
+  @Test
+  void releasesReservationWhenExecutionFailsAfterReserve() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    var execution = execution(runId, 42L);
+    var reservation = heldReservation(runId, execution.courseId());
+    when(runs.execution(runId)).thenReturn(execution);
+    when(usage.get(execution.deployment().credentialId()))
+        .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
+    when(budget.reserve(any())).thenReturn(reservation);
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenThrow(new IllegalStateException("provider failure"));
+
+    executorWithBudget(runs, usage, gateway, budget).execute(runId);
+
+    var order = inOrder(budget, runs);
+    order.verify(budget).release(reservation.reservationId());
+    order.verify(runs).fail(eq(runId), eq("CALIBRATION_EXECUTION_FAILED"), anyString());
   }
 
   @Test
   void executesCasesAndRecordsMetricsAndArtifacts() {
     var runs = mock(CalibrationRunRepository.class);
     var usage = mock(ProviderCredentialRepository.class);
-    var gateway = mock(ProviderInvocationGateway.class);
-    var registry = mock(ProviderRegistry.class);
-    UUID runId = UUID.randomUUID();
+    var gateway = provider();
+        UUID runId = UUID.randomUUID();
     var execution = execution(runId, 42L);
     when(runs.execution(runId)).thenReturn(execution);
     var credential = activeCredential(execution.deployment().credentialId());
     when(usage.get(execution.deployment().credentialId())).thenReturn(Optional.of(credential));
-    var aiAdapter = adapter();
-    when(registry.required("openai-compatible")).thenReturn(aiAdapter);
-    when(gateway.invoke(
-            any(), anyString(), anyString(), any(InferenceSettings.class), any(Duration.class)))
-        .thenReturn(new ProviderReply(scoresJson(85), 100, 50, "fp-xyz"));
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenReturn(new CalibrationProviderReply(scoresJson(85), 100, 50, "fp-xyz"));
 
-    new RealCalibrationExecutor(
-            runs, usage, gateway, registry, json, new CalibrationInferencePolicy())
+    executorWithoutSkillSetup(runs, usage, gateway)
         .execute(runId);
 
-    verify(runs, times(2)).saveCase(eq(runId), any(), any(), any());
+    verify(runs, times(2)).saveCase(eq(runId),
+        any(CalibrationRunRepository.Case.class), any(), any());
     verify(usage, times(2)).recordUsage(execution.deployment().id(), "EVALUATION", 100, 50);
     verify(runs, times(2)).progress(eq(runId), any(Integer.class));
     verify(runs).recordInference(eq(runId), anyString(), eq("fp-xyz"));
     verify(runs).finish(eq(runId), eq(true), any(), anyInt());
+    verify(runs, never()).recordVerdict(any(), any(), any());
     verify(runs).refreshStability(runId);
+  }
+
+  @Test
+  void explainsWhyARunThatFinishedDoesNotMeetPar14() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+        UUID runId = UUID.randomUUID();
+    var execution = execution(runId, 42L);
+    when(runs.execution(runId)).thenReturn(execution);
+    when(usage.get(execution.deployment().credentialId()))
+        .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenReturn(new CalibrationProviderReply(scoresJson(40), 10, 5, null));
+
+    executorWithoutSkillSetup(runs, usage, gateway)
+        .execute(runId);
+
+    verify(runs).finish(eq(runId), eq(false), any(), anyInt());
+    verify(runs)
+        .recordVerdict(
+            eq(runId),
+            eq("PAR14_NOT_MET"),
+            org.mockito.ArgumentMatchers.contains("El modelo gpt-4o-mini no alcanzó la precisión requerida"));
   }
 
   @Test
   void parsesLowercaseDimensionsInsideMarkdownWrappers() {
     var runs = mock(CalibrationRunRepository.class);
     var usage = mock(ProviderCredentialRepository.class);
-    var gateway = mock(ProviderInvocationGateway.class);
-    var registry = mock(ProviderRegistry.class);
-    UUID runId = UUID.randomUUID();
+    var gateway = provider();
+        UUID runId = UUID.randomUUID();
     var execution = execution(runId, null);
     when(runs.execution(runId)).thenReturn(execution);
     var credential = activeCredential(execution.deployment().credentialId());
     when(usage.get(execution.deployment().credentialId())).thenReturn(Optional.of(credential));
-    var aiAdapter = adapter();
-    when(registry.required("openai-compatible")).thenReturn(aiAdapter);
     String wrapped =
         "```json\n"
-            + "{\"autonomy\":85,\"clarity\":85,\"progression\":85,\"compliance\":85,\"efficiency\":85}\n"
+            + envelope(PROFILE_HASH,
+                unit("autonomy", 85), unit("clarity", 85), unit("progression", 85),
+                unit("compliance", 85), unit("efficiency", 85)) + "\n"
             + "```";
-    when(gateway.invoke(
-            any(), anyString(), anyString(), any(InferenceSettings.class), any(Duration.class)))
-        .thenReturn(new ProviderReply(wrapped, 5, 2, null));
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenReturn(new CalibrationProviderReply(wrapped, 5, 2, null));
 
-    new RealCalibrationExecutor(
-            runs, usage, gateway, registry, json, new CalibrationInferencePolicy())
+    executorWithoutSkillSetup(runs, usage, gateway)
         .execute(runId);
 
     verify(runs).recordInference(eq(runId), anyString(), isNull());
@@ -163,24 +470,21 @@ class RealCalibrationExecutorTest {
   void mapsAMalformedModelResponseToMalformedDiagnostic() {
     var runs = mock(CalibrationRunRepository.class);
     var usage = mock(ProviderCredentialRepository.class);
-    var gateway = mock(ProviderInvocationGateway.class);
-    var registry = mock(ProviderRegistry.class);
-    UUID runId = UUID.randomUUID();
+    var gateway = provider();
+        UUID runId = UUID.randomUUID();
     var execution = execution(runId, 42L);
     when(runs.execution(runId)).thenReturn(execution);
     var credential = activeCredential(execution.deployment().credentialId());
     when(usage.get(execution.deployment().credentialId())).thenReturn(Optional.of(credential));
-    var aiAdapter = adapter();
-    when(registry.required("openai-compatible")).thenReturn(aiAdapter);
-    when(gateway.invoke(
-            any(), anyString(), anyString(), any(InferenceSettings.class), any(Duration.class)))
-        .thenReturn(new ProviderReply("no es json", 0, 0, null));
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenReturn(new CalibrationProviderReply("no es json", 0, 0, null));
 
-    new RealCalibrationExecutor(
-            runs, usage, gateway, registry, json, new CalibrationInferencePolicy())
+    executorWithoutSkillSetup(runs, usage, gateway)
         .execute(runId);
 
-    verify(runs).fail(eq(runId), eq("MALFORMED_MODEL_RESPONSE"), anyString());
+    verify(runs)
+        .fail(eq(runId), eq("MALFORMED_MODEL_RESPONSE"), org.mockito.ArgumentMatchers.contains("caso 1 de"));
     verify(runs).refreshStability(runId);
   }
 
@@ -188,23 +492,19 @@ class RealCalibrationExecutorTest {
   void rejectsAnOutOfRangeProviderScore() {
     var runs = mock(CalibrationRunRepository.class);
     var usage = mock(ProviderCredentialRepository.class);
-    var gateway = mock(ProviderInvocationGateway.class);
-    var registry = mock(ProviderRegistry.class);
-    UUID runId = UUID.randomUUID();
+    var gateway = provider();
+        UUID runId = UUID.randomUUID();
     var execution = execution(runId, 1L);
     when(runs.execution(runId)).thenReturn(execution);
     var credential = activeCredential(execution.deployment().credentialId());
     when(usage.get(execution.deployment().credentialId())).thenReturn(Optional.of(credential));
-    var aiAdapter = adapter();
-    when(registry.required("openai-compatible")).thenReturn(aiAdapter);
     String outOfRange =
         "{\"AUTONOMY\":85,\"CLARITY\":85,\"PROGRESSION\":85,\"COMPLIANCE\":999,\"EFFICIENCY\":85}";
-    when(gateway.invoke(
-            any(), anyString(), anyString(), any(InferenceSettings.class), any(Duration.class)))
-        .thenReturn(new ProviderReply(outOfRange, 0, 0, null));
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenReturn(new CalibrationProviderReply(outOfRange, 0, 0, null));
 
-    new RealCalibrationExecutor(
-            runs, usage, gateway, registry, json, new CalibrationInferencePolicy())
+    executorWithoutSkillSetup(runs, usage, gateway)
         .execute(runId);
 
     verify(runs).fail(eq(runId), eq("MALFORMED_MODEL_RESPONSE"), anyString());
@@ -214,21 +514,19 @@ class RealCalibrationExecutorTest {
   void mapsProviderRateLimitToItsDiagnostic() {
     var runs = mock(CalibrationRunRepository.class);
     var usage = mock(ProviderCredentialRepository.class);
-    var gateway = mock(ProviderInvocationGateway.class);
-    var registry = mock(ProviderRegistry.class);
-    UUID runId = UUID.randomUUID();
+    var gateway = provider();
+        UUID runId = UUID.randomUUID();
     var execution = execution(runId, 1L);
     when(runs.execution(runId)).thenReturn(execution);
     var credential = activeCredential(execution.deployment().credentialId());
     when(usage.get(execution.deployment().credentialId())).thenReturn(Optional.of(credential));
-    var aiAdapter = adapter();
-    when(registry.required("openai-compatible")).thenReturn(aiAdapter);
-    when(gateway.invoke(
-            any(), anyString(), anyString(), any(InferenceSettings.class), any(Duration.class)))
-        .thenThrow(new IllegalStateException("HTTP 429 Too Many Requests"));
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenThrow(new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException(
+            "PROVIDER_HTTP_429", "redactado", null,
+            ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure.http(429)));
 
-    new RealCalibrationExecutor(
-            runs, usage, gateway, registry, json, new CalibrationInferencePolicy())
+    executorWithoutSkillSetup(runs, usage, gateway)
         .execute(runId);
 
     verify(runs).fail(eq(runId), eq("PROVIDER_RATE_LIMIT"), anyString());
@@ -236,23 +534,21 @@ class RealCalibrationExecutorTest {
 
   @Test
   void mapsProviderHttpErrorToUnavailableDiagnostic() {
-    var gateway = mock(ProviderInvocationGateway.class);
+    var gateway = provider();
     var runs = mock(CalibrationRunRepository.class);
     var usage = mock(ProviderCredentialRepository.class);
-    var registry = mock(ProviderRegistry.class);
-    UUID runId = UUID.randomUUID();
+        UUID runId = UUID.randomUUID();
     var execution = execution(runId, 1L);
     when(runs.execution(runId)).thenReturn(execution);
     var credential = activeCredential(execution.deployment().credentialId());
     when(usage.get(execution.deployment().credentialId())).thenReturn(Optional.of(credential));
-    var aiAdapter = adapter();
-    when(registry.required("openai-compatible")).thenReturn(aiAdapter);
-    when(gateway.invoke(
-            any(), anyString(), anyString(), any(InferenceSettings.class), any(Duration.class)))
-        .thenThrow(new IllegalStateException("HTTP 503 Service Unavailable"));
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenThrow(new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException(
+            "PROVIDER_HTTP_503", "redactado", null,
+            ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure.http(503)));
 
-    new RealCalibrationExecutor(
-            runs, usage, gateway, registry, json, new CalibrationInferencePolicy())
+    executorWithoutSkillSetup(runs, usage, gateway)
         .execute(runId);
 
     verify(runs).fail(eq(runId), eq("PROVIDER_UNAVAILABLE"), anyString());
@@ -260,23 +556,22 @@ class RealCalibrationExecutorTest {
 
   @Test
   void mapsConnectionFailureToItsDiagnostic() {
-    var gateway = mock(ProviderInvocationGateway.class);
+    var gateway = provider();
     var runs = mock(CalibrationRunRepository.class);
     var usage = mock(ProviderCredentialRepository.class);
-    var registry = mock(ProviderRegistry.class);
-    UUID runId = UUID.randomUUID();
+        UUID runId = UUID.randomUUID();
     var execution = execution(runId, 1L);
     when(runs.execution(runId)).thenReturn(execution);
     var credential = activeCredential(execution.deployment().credentialId());
     when(usage.get(execution.deployment().credentialId())).thenReturn(Optional.of(credential));
-    var aiAdapter = adapter();
-    when(registry.required("openai-compatible")).thenReturn(aiAdapter);
-    when(gateway.invoke(
-            any(), anyString(), anyString(), any(InferenceSettings.class), any(Duration.class)))
-        .thenThrow(new IllegalStateException("No se pudo conectar con el proveedor"));
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenThrow(new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException(
+            "PROVIDER_CONNECTION_FAILED", "redactado", null,
+            ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure.of(
+                ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory.TRANSPORT_FAILURE)));
 
-    new RealCalibrationExecutor(
-            runs, usage, gateway, registry, json, new CalibrationInferencePolicy())
+    executorWithoutSkillSetup(runs, usage, gateway)
         .execute(runId);
 
     verify(runs).fail(eq(runId), eq("PROVIDER_CONNECTION_FAILED"), anyString());
@@ -284,23 +579,19 @@ class RealCalibrationExecutorTest {
 
   @Test
   void fallsBackToTheGenericDiagnosticForUnknownFailures() {
-    var gateway = mock(ProviderInvocationGateway.class);
+    var gateway = provider();
     var runs = mock(CalibrationRunRepository.class);
     var usage = mock(ProviderCredentialRepository.class);
-    var registry = mock(ProviderRegistry.class);
-    UUID runId = UUID.randomUUID();
+        UUID runId = UUID.randomUUID();
     var execution = execution(runId, 1L);
     when(runs.execution(runId)).thenReturn(execution);
     var credential = activeCredential(execution.deployment().credentialId());
     when(usage.get(execution.deployment().credentialId())).thenReturn(Optional.of(credential));
-    var aiAdapter = adapter();
-    when(registry.required("openai-compatible")).thenReturn(aiAdapter);
-    when(gateway.invoke(
-            any(), anyString(), anyString(), any(InferenceSettings.class), any(Duration.class)))
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
         .thenThrow(new IllegalStateException("boom"));
 
-    new RealCalibrationExecutor(
-            runs, usage, gateway, registry, json, new CalibrationInferencePolicy())
+    executorWithoutSkillSetup(runs, usage, gateway)
         .execute(runId);
 
     verify(runs).fail(eq(runId), eq("CALIBRATION_EXECUTION_FAILED"), anyString());
@@ -308,17 +599,15 @@ class RealCalibrationExecutorTest {
 
   @Test
   void failsWhenTheDeploymentCredentialIsNotActive() {
-    var gateway = mock(ProviderInvocationGateway.class);
+    var gateway = provider();
     var runs = mock(CalibrationRunRepository.class);
     var usage = mock(ProviderCredentialRepository.class);
-    var registry = mock(ProviderRegistry.class);
-    UUID runId = UUID.randomUUID();
+        UUID runId = UUID.randomUUID();
     var execution = execution(runId, 1L);
     when(runs.execution(runId)).thenReturn(execution);
     when(usage.get(execution.deployment().credentialId())).thenReturn(Optional.empty());
 
-    new RealCalibrationExecutor(
-            runs, usage, gateway, registry, json, new CalibrationInferencePolicy())
+    executorWithoutSkillSetup(runs, usage, gateway)
         .execute(runId);
 
     verify(runs).fail(eq(runId), eq("CALIBRATION_EXECUTION_FAILED"), anyString());
@@ -327,11 +616,10 @@ class RealCalibrationExecutorTest {
 
   @Test
   void failsWhenAnEmptyGoldenSetIsProvided() {
-    var gateway = mock(ProviderInvocationGateway.class);
+    var gateway = provider();
     var runs = mock(CalibrationRunRepository.class);
     var usage = mock(ProviderCredentialRepository.class);
-    var registry = mock(ProviderRegistry.class);
-    UUID runId = UUID.randomUUID();
+        UUID runId = UUID.randomUUID();
     var execution =
         new CalibrationRunRepository.Execution(
             new CalibrationRunRepository.Run(runId, "RUNNING", 0),
@@ -345,8 +633,7 @@ class RealCalibrationExecutorTest {
     var credential = activeCredential(execution.deployment().credentialId());
     when(usage.get(execution.deployment().credentialId())).thenReturn(Optional.of(credential));
 
-    new RealCalibrationExecutor(
-            runs, usage, gateway, registry, json, new CalibrationInferencePolicy())
+    executorWithoutSkillSetup(runs, usage, gateway)
         .execute(runId);
 
     verify(runs).fail(eq(runId), eq("CALIBRATION_EXECUTION_FAILED"), anyString());
@@ -356,10 +643,9 @@ class RealCalibrationExecutorTest {
   void execute_modularCustomFlow_injectsActiveSkillsAndUserPromptAndParsesDynamicScores() {
     var runs = mock(CalibrationRunRepository.class);
     var usage = mock(ProviderCredentialRepository.class);
-    var gateway = mock(ProviderInvocationGateway.class);
-    var registry = mock(ProviderRegistry.class);
+    var gateway = provider();
     var skillRepository =
-        mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.class);
+        mock(CalibrationEvaluatorSkillsPort.class);
     UUID runId = UUID.randomUUID();
     UUID courseId = UUID.randomUUID();
     UUID deploymentId = UUID.randomUUID();
@@ -367,12 +653,13 @@ class RealCalibrationExecutorTest {
     UUID caseId = UUID.randomUUID();
     var executor =
         new RealCalibrationExecutor(
-            runs,
-            usage,
-            new RealCalibrationExecutor.ProviderAccess(gateway, registry),
+            runPort(runs),
+            credentialPort(usage),
+            gateway,
             json,
             new CalibrationInferencePolicy(),
-            skillRepository);
+            skillRepository,
+            budgetFor(courseId));
 
     CalibrationRunRepository.Run run =
         new CalibrationRunRepository.Run(
@@ -385,8 +672,6 @@ class RealCalibrationExecutorTest {
         new CalibrationRunRepository.Deployment(
             deploymentId, credentialId, "openai-compatible", "gpt-4o-mini");
 
-    var aiAdapter = adapter();
-    when(registry.required("openai-compatible")).thenReturn(aiAdapter);
     var credential = activeCredential(credentialId);
     when(usage.get(credentialId)).thenReturn(Optional.of(credential));
 
@@ -397,7 +682,8 @@ class RealCalibrationExecutorTest {
         new CalibrationRunRepository.Case(caseId, transcript, context, Map.of(), dynamicHuman);
 
     List<String> dimensionKeys = List.of("code_quality", "test_runner");
-    Map<String, Integer> dynamicWeights = Map.of("code_quality", 60, "test_runner", 40);
+    Map<String, java.math.BigDecimal> dynamicWeights = Map.of(
+        "code_quality", new java.math.BigDecimal("60"), "test_runner", new java.math.BigDecimal("40"));
 
     CalibrationRunRepository.Execution execution =
         new CalibrationRunRepository.Execution(
@@ -411,32 +697,33 @@ class RealCalibrationExecutorTest {
             new CalibrationRunRepository.ExecutionSample(List.of(c), 0L));
     when(runs.execution(runId)).thenReturn(execution);
 
-    ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.EvaluatorSkill
+    CalibrationEvaluatorSkill
         activeSkill =
-            new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository
-                .EvaluatorSkill(
-                "code_quality",
-                "Revisor de Calidad",
-                "Inspecciona código",
-                "STATIC_ANALYSIS",
-                "Evaluar legibilidad y modularidad estricta.",
-                true);
-    when(skillRepository.findActiveByCourse(courseId)).thenReturn(List.of(activeSkill));
+            new CalibrationEvaluatorSkill("code_quality", "Revisor de Calidad",
+                "Evaluar legibilidad y modularidad estricta.");
+    when(skillRepository.findActiveCalibrationSkills(courseId)).thenReturn(List.of(activeSkill));
 
-    when(gateway.invoke(any(), eq("gpt-4o-mini"), anyString(), any(), any()))
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
         .thenReturn(
-            new ProviderReply(
-                "```json\n{\"code_quality\": 85, \"test_runner\": 90}\n```", 120, 60, "fp-2"));
+            new CalibrationProviderReply(
+                "```json\n" + envelope(
+                    ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ProfileHash.sha256(
+                        "Rúbrica modular\ngpt-4o-mini"),
+                    unit("code_quality", 85), unit("test_runner", 90)) + "\n```",
+                120, 60, "fp-2"));
 
     executor.execute(runId);
 
-    verify(skillRepository).findActiveByCourse(courseId);
-    verify(skillRepository).saveRunSkillsVersion(eq(runId), anyString());
+    verify(skillRepository).findActiveCalibrationSkills(courseId);
+    verify(skillRepository).saveCalibrationSkillsVersion(eq(runId), anyString());
 
-    org.mockito.ArgumentCaptor<String> promptCaptor =
-        org.mockito.ArgumentCaptor.forClass(String.class);
-    verify(gateway).invoke(any(), eq("gpt-4o-mini"), promptCaptor.capture(), any(), any());
-    String sentPrompt = promptCaptor.getValue();
+    org.mockito.ArgumentCaptor<CalibrationProviderInvocation> invocationCaptor =
+        org.mockito.ArgumentCaptor.forClass(CalibrationProviderInvocation.class);
+    verify(gateway).invoke(any(UUID.class), any(CalibrationCredential.class),
+        invocationCaptor.capture());
+    assertThat(invocationCaptor.getValue().modelId()).isEqualTo("gpt-4o-mini");
+    String sentPrompt = invocationCaptor.getValue().prompt();
     assertThat(sentPrompt)
         .contains("INSTRUCCIONES DOCENTE:\nEnfocarse en buenas prácticas de clean code");
     assertThat(sentPrompt).contains("HABILIDADES TÉCNICAS ACTIVADAS PARA EL ANÁLISIS:");
@@ -460,10 +747,9 @@ class RealCalibrationExecutorTest {
   void execute_modularRun_whenTheCourseChangedItsSkillsDuringTheRun_expiresIt() {
     var runs = mock(CalibrationRunRepository.class);
     var usage = mock(ProviderCredentialRepository.class);
-    var gateway = mock(ProviderInvocationGateway.class);
-    var registry = mock(ProviderRegistry.class);
+    var gateway = provider();
     var skillRepository =
-        mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.class);
+        mock(CalibrationEvaluatorSkillsPort.class);
     UUID runId = UUID.randomUUID();
     UUID courseId = UUID.randomUUID();
     UUID deploymentId = UUID.randomUUID();
@@ -471,12 +757,13 @@ class RealCalibrationExecutorTest {
     UUID caseId = UUID.randomUUID();
     var executor =
         new RealCalibrationExecutor(
-            runs,
-            usage,
-            new RealCalibrationExecutor.ProviderAccess(gateway, registry),
+            runPort(runs),
+            credentialPort(usage),
+            gateway,
             json,
             new CalibrationInferencePolicy(),
-            skillRepository);
+            skillRepository,
+            budgetFor(courseId));
 
     CalibrationRunRepository.Run run =
         new CalibrationRunRepository.Run(
@@ -489,8 +776,6 @@ class RealCalibrationExecutorTest {
         new CalibrationRunRepository.Deployment(
             deploymentId, credentialId, "openai-compatible", "gpt-4o-mini");
 
-    var aiAdapter = adapter();
-    when(registry.required("openai-compatible")).thenReturn(aiAdapter);
     var credential = activeCredential(credentialId);
     when(usage.get(credentialId)).thenReturn(Optional.of(credential));
 
@@ -501,7 +786,10 @@ class RealCalibrationExecutorTest {
         new CalibrationRunRepository.Case(caseId, transcript, context, Map.of(), dynamicHuman);
 
     List<String> dimensionKeys = List.of("code_quality", "test_runner");
-    Map<String, Integer> dynamicWeights = Map.of("code_quality", 60, "test_runner", 40);
+    Map<String, java.math.BigDecimal> dynamicWeights =
+        Map.of(
+            "code_quality", java.math.BigDecimal.valueOf(60),
+            "test_runner", java.math.BigDecimal.valueOf(40));
 
     CalibrationRunRepository.Execution execution =
         new CalibrationRunRepository.Execution(
@@ -515,24 +803,21 @@ class RealCalibrationExecutorTest {
             new CalibrationRunRepository.ExecutionSample(List.of(c), 0L));
     when(runs.execution(runId)).thenReturn(execution);
 
-    ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.EvaluatorSkill
+    CalibrationEvaluatorSkill
         activeSkill =
-            new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository
-                .EvaluatorSkill(
-                "code_quality",
-                "Revisor de Calidad",
-                "Inspecciona código",
-                "STATIC_ANALYSIS",
-                "Evaluar legibilidad y modularidad estricta.",
-                true);
-    when(skillRepository.findActiveByCourse(courseId)).thenReturn(List.of(activeSkill));
-    when(skillRepository.findRunSkillsVersion(runId))
+            new CalibrationEvaluatorSkill("code_quality", "Revisor de Calidad",
+                "Evaluar legibilidad y modularidad estricta.");
+    when(skillRepository.findActiveCalibrationSkills(courseId)).thenReturn(List.of(activeSkill));
+    when(skillRepository.findCalibrationSkillsVersion(runId))
         .thenReturn(java.util.Optional.of("stale-version"));
 
-    when(gateway.invoke(any(), eq("gpt-4o-mini"), anyString(), any(), any()))
-        .thenReturn(
-            new ProviderReply(
-                "```json\n{\"code_quality\": 85, \"test_runner\": 90}\n```", 120, 60, "fp-2"));
+    String runProfileHash = ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ProfileHash.sha256(
+        execution.rubric() + "\n" + execution.deployment().modelId());
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenReturn(new CalibrationProviderReply(
+            envelope(runProfileHash, unit("code_quality", 85), unit("test_runner", 90)),
+            120, 60, "fp-2"));
 
     executor.execute(runId);
 
@@ -544,7 +829,13 @@ class RealCalibrationExecutorTest {
   void parseScoresModular_validatesKeysAndNumberRanges() {
     var executor =
         new RealCalibrationExecutor(
-            null, null, new RealCalibrationExecutor.ProviderAccess(null, null), json, null, null);
+            runPort(mock(CalibrationRunRepository.class)),
+            credentialPort(mock(ProviderCredentialRepository.class)),
+            provider(),
+            json,
+            new CalibrationInferencePolicy(),
+            mock(CalibrationEvaluatorSkillsPort.class),
+            mock(GatewayBudgetPort.class));
     List<String> keys = List.of("dim1", "dim2");
 
     Map<String, Integer> scores =
@@ -552,6 +843,10 @@ class RealCalibrationExecutorTest {
     assertThat(scores).containsEntry("dim1", 75).containsEntry("dim2", 100);
 
     assertThatThrownBy(() -> executor.parseScoresModular("{\"dim1\": 75}", keys))
+        .isInstanceOf(IllegalArgumentException.class);
+
+    assertThatThrownBy(
+            () -> executor.parseScoresModular("{\"dim1\":75,\"dim2\":80}", keys, "profile-123"))
         .isInstanceOf(IllegalArgumentException.class);
 
     assertThatThrownBy(() -> executor.parseScoresModular("{\"dim1\": -1, \"dim2\": 50}", keys))

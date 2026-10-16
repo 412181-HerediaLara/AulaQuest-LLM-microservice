@@ -8,8 +8,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.GoldenSetImportRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
+import ar.edu.utn.frc.tup.piv.llm.application.model.GoldenSetImportRequest;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetImportPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.ImportBatch;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.ImportRow;
@@ -27,8 +28,8 @@ class GoldenSetImportServiceCoverageTest {
 
   @Test
   void recordsImportCommitAuditWhenAuditIsConfigured() {
-    var imports = mock(GoldenSetImportRepository.class);
-    var audit = mock(AuditRepository.class);
+    var imports = mock(GoldenSetImportPort.class);
+    var audit = mock(AuditRecordPort.class);
     var service = new GoldenSetImportService(imports, mapper, audit);
     UUID course = UUID.randomUUID(), batch = UUID.randomUUID(), version = UUID.randomUUID();
     CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
@@ -49,7 +50,7 @@ class GoldenSetImportServiceCoverageTest {
 
   @Test
   void createsBatchWithAnonymizedRows() {
-    var imports = mock(GoldenSetImportRepository.class);
+    var imports = mock(GoldenSetImportPort.class);
     var service = new GoldenSetImportService(imports, mapper);
     UUID course = UUID.randomUUID(),
         version = UUID.randomUUID(),
@@ -57,7 +58,7 @@ class GoldenSetImportServiceCoverageTest {
         actor = UUID.randomUUID();
     ObjectNode row = mapper.createObjectNode().put("author", "Docente").put("studentId", "s-1");
     var batch = new ImportBatch(UUID.randomUUID(), version, "JSON", "DRAFT", 1);
-    when(imports.create(any(GoldenSetImportRepository.CreateRequest.class)))
+    when(imports.create(any(GoldenSetImportRequest.class)))
         .thenReturn(Optional.of(batch));
     assertThat(
             service.create(
@@ -65,7 +66,7 @@ class GoldenSetImportServiceCoverageTest {
                     course, version, "JSON", List.of(row), key, actor)))
         .isEqualTo(batch);
     var request =
-        org.mockito.ArgumentCaptor.forClass(GoldenSetImportRepository.CreateRequest.class);
+        org.mockito.ArgumentCaptor.forClass(GoldenSetImportRequest.class);
     verify(imports).create(request.capture());
     assertThat(request.getValue().course()).isEqualTo(course);
     assertThat(request.getValue().rows()).hasSize(1);
@@ -74,13 +75,13 @@ class GoldenSetImportServiceCoverageTest {
 
   @Test
   void acceptsCsvFormat() {
-    var imports = mock(GoldenSetImportRepository.class);
+    var imports = mock(GoldenSetImportPort.class);
     var service = new GoldenSetImportService(imports, mapper);
     UUID course = UUID.randomUUID(),
         version = UUID.randomUUID(),
         key = UUID.randomUUID(),
         actor = UUID.randomUUID();
-    when(imports.create(any(GoldenSetImportRepository.CreateRequest.class)))
+    when(imports.create(any(GoldenSetImportRequest.class)))
         .thenReturn(Optional.of(new ImportBatch(UUID.randomUUID(), version, "CSV", "DRAFT", 1)));
     var result =
         service.create(
@@ -91,13 +92,13 @@ class GoldenSetImportServiceCoverageTest {
 
   @Test
   void rejectsWhenVersionIsNotACourseDraft() {
-    var imports = mock(GoldenSetImportRepository.class);
+    var imports = mock(GoldenSetImportPort.class);
     var service = new GoldenSetImportService(imports, mapper);
     UUID course = UUID.randomUUID(),
         version = UUID.randomUUID(),
         key = UUID.randomUUID(),
         actor = UUID.randomUUID();
-    when(imports.create(any(GoldenSetImportRepository.CreateRequest.class)))
+    when(imports.create(any(GoldenSetImportRequest.class)))
         .thenReturn(Optional.empty());
     assertThatThrownBy(
             () ->
@@ -115,7 +116,7 @@ class GoldenSetImportServiceCoverageTest {
 
   @Test
   void rejectsNullRows() {
-    var imports = mock(GoldenSetImportRepository.class);
+    var imports = mock(GoldenSetImportPort.class);
     var service = new GoldenSetImportService(imports, mapper);
     assertThatThrownBy(
             () ->
@@ -133,7 +134,7 @@ class GoldenSetImportServiceCoverageTest {
 
   @Test
   void replacesRowForBatch() {
-    var imports = mock(GoldenSetImportRepository.class);
+    var imports = mock(GoldenSetImportPort.class);
     var service = new GoldenSetImportService(imports, mapper);
     UUID course = UUID.randomUUID(), batch = UUID.randomUUID();
     var payload = mapper.createObjectNode().put("author", "Nuevo");
@@ -144,7 +145,7 @@ class GoldenSetImportServiceCoverageTest {
 
   @Test
   void rejectsRowReplacementWhenRowCannotBeEdited() {
-    var imports = mock(GoldenSetImportRepository.class);
+    var imports = mock(GoldenSetImportPort.class);
     var service = new GoldenSetImportService(imports, mapper);
     when(imports.replaceRow(any(), any(), any(Integer.class), any())).thenReturn(false);
     assertThatThrownBy(
@@ -157,7 +158,7 @@ class GoldenSetImportServiceCoverageTest {
 
   @Test
   void rejectsValidationWhenBatchIsTaken() {
-    var imports = mock(GoldenSetImportRepository.class);
+    var imports = mock(GoldenSetImportPort.class);
     var service = new GoldenSetImportService(imports, mapper);
     when(imports.beginValidation(any(), any())).thenReturn(false);
     assertThatThrownBy(() -> service.validate(UUID.randomUUID(), UUID.randomUUID()))
@@ -224,7 +225,7 @@ class GoldenSetImportServiceCoverageTest {
   }
 
   private void assertInvalid(ObjectNode payload, String errors) {
-    var imports = mock(GoldenSetImportRepository.class);
+    var imports = mock(GoldenSetImportPort.class);
     var service = new GoldenSetImportService(imports, mapper);
     UUID course = UUID.randomUUID(), batch = UUID.randomUUID();
     when(imports.beginValidation(course, batch)).thenReturn(true);
@@ -236,7 +237,7 @@ class GoldenSetImportServiceCoverageTest {
   }
 
   private void assertInvalid(String payload, String errors) {
-    var imports = mock(GoldenSetImportRepository.class);
+    var imports = mock(GoldenSetImportPort.class);
     var service = new GoldenSetImportService(imports, mapper);
     UUID course = UUID.randomUUID(), batch = UUID.randomUUID();
     when(imports.beginValidation(course, batch)).thenReturn(true);

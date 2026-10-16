@@ -9,8 +9,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagDocumentRetirementPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialRetirementQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService;
@@ -29,8 +29,8 @@ class RagMaterialRetirementServiceTest {
   private static final RagVersionAuditPort.Actor ACTOR =
       new RagVersionAuditPort.Actor(null, "req-archivo", null);
 
-  private final RagDocumentRepository documents = mock(RagDocumentRepository.class);
-  private final RagIngestionJobRepository jobs = mock(RagIngestionJobRepository.class);
+  private final RagDocumentRetirementPort documents = mock(RagDocumentRetirementPort.class);
+  private final RagMaterialRetirementQueuePort jobs = mock(RagMaterialRetirementQueuePort.class);
   private final RagVersionActivationService versions = mock(RagVersionActivationService.class);
   private final RagMaterialRetirementService service =
       new RagMaterialRetirementService(documents, jobs, versions);

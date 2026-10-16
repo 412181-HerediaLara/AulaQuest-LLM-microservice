@@ -22,5 +22,5 @@ public interface ModelAssignmentCandidatePort {
   void insertBackup(ModelFunction function, int priority, UUID deploymentId);
 
   record AdminDeployment(UUID id, String deploymentState, UUID credentialId, String providerKey,
-                         String credentialState, String credentialProviderKey) { }
+                         String credentialState, String credentialProviderKey, UUID credentialCourseId) { }
 }

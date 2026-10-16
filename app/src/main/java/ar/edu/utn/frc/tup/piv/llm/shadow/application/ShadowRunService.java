@@ -1,8 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.shadow.application;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ShadowRunAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.shadow.domain.ShadowRun;
 import java.util.List;
 import java.util.UUID;
@@ -18,7 +18,7 @@ public class ShadowRunService {
   /** Persistencia de corridas de shadow. */
   private final ShadowRunStore store;
   /** Destino del registro de auditoría al encolar una corrida. */
-  private final AuditRepository audit;
+  private final ShadowRunAuditPort audit;
   /** Tamaño de muestra máximo permitido para una corrida. */
   private final int maxSampleSize;
   /** Umbral de divergencia por defecto cuando el pedido no especifica uno. */
@@ -30,7 +30,7 @@ public class ShadowRunService {
    * @param defaultThresholdParam umbral de divergencia por defecto */
   public ShadowRunService(
       ShadowRunStore storeParam,
-      AuditRepository auditParam,
+      ShadowRunAuditPort auditParam,
       @Value("${llm.shadow.max-sample-size:100}") int maxSampleSizeParam,
       @Value("${llm.shadow.divergence-threshold:10}") double defaultThresholdParam) {
     this.store = storeParam;

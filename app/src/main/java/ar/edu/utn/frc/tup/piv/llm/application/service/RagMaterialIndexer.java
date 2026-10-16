@@ -1,8 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialDocumentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialIndexerQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.application.model.RagActiveVersionCollision;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
@@ -55,14 +56,14 @@ public class RagMaterialIndexer {
   /** Almacén de indexación configurable (vectores y/o léxico). */
   private final MaterialIndexPort materialIndex;
   /** Repositorio de documentos RAG. */
-  private final RagDocumentRepository documents;
+  private final RagMaterialDocumentPort documents;
   /** Clasifica y persiste las páginas del material (HU #3989). */
   private final PageClassificationService pageClassification;
   /** Evalúa y persiste la calidad de la ingesta (HU #3989). */
   private final RagQualityService quality;
 
   /** Cola de ingesta: permite confirmar que el trabajo sigue vigente. */
-  private final RagIngestionJobRepository ingestionJobs;
+  private final RagMaterialIndexerQueuePort ingestionJobs;
   /** Vectorización de los chunks. */
   private final EmbeddingInvocationService embeddings;
   /** Divide el texto extraído en fragmentos indexables. */
@@ -92,8 +93,8 @@ public class RagMaterialIndexer {
    * @param writers clasificación, calidad y auditoría */
   public record Stores(
       MaterialIndexPort materialIndex,
-      RagDocumentRepository documents,
-      RagIngestionJobRepository ingestionJobs,
+      RagMaterialDocumentPort documents,
+      RagMaterialIndexerQueuePort ingestionJobs,
       Writers writers) {
 
     /** @param vectorStoreParam almacén vectorial
@@ -103,8 +104,8 @@ public class RagMaterialIndexer {
      * @param qualityParam evalúa y persiste la calidad */
     public Stores(
         VectorStorePort vectorStoreParam,
-        RagDocumentRepository documentsParam,
-        RagIngestionJobRepository ingestionJobsParam,
+        RagMaterialDocumentPort documentsParam,
+        RagMaterialIndexerQueuePort ingestionJobsParam,
         PageClassificationService pageClassificationParam,
         RagQualityService qualityParam) {
       this(
@@ -280,7 +281,7 @@ public class RagMaterialIndexer {
       return new Indexed(
           MaterialAlreadyIndexedException.orExisting(() -> write.apply(document)), version);
     } catch (DuplicateKeyException collision) {
-      if (!RagDocumentRepository.isOneActiveVersionCollision(collision)) {
+      if (!RagActiveVersionCollision.causedByActiveVersion(collision)) {
         throw collision;
       }
       // La transacción fallida quedó abortada: se rehace en una nueva, igual que
@@ -304,6 +305,7 @@ public class RagMaterialIndexer {
           MaterialAlreadyIndexedException.orExisting(() -> write.apply(passive)), version);
     }
   }
+
 
   /** Registra que la versión quedó lista y, si es la primera del material,
    * que entró activa (#3986). Corre en la transacción de la indexación.

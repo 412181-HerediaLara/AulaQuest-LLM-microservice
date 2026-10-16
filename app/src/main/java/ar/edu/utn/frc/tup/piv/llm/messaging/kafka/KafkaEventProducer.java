@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.CorrelationFactory;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import java.time.OffsetDateTime;
 import java.util.UUID;
@@ -17,6 +18,9 @@ public class KafkaEventProducer {
 
   /** Valor de {@code producer} según contratos-kafka §2 (Tema 07). */
   static final String DEFAULT_PRODUCER = "tema-07-llm-service";
+
+  /** Correlación determinística para hechos originados fuera de una request HTTP. */
+  private static final CorrelationFactory CORRELATIONS = new CorrelationFactory();
 
   /** Destino de los eventos encolados para publicación asíncrona. */
   private final EventOutboxRepository outboxRepository;
@@ -64,7 +68,8 @@ public class KafkaEventProducer {
     EventEnvelope<T> envelope =
         new EventEnvelope<>(eventId, eventType, OffsetDateTime.now(), producerId, payload);
     boolean inserted =
-        outboxRepository.insert(envelope, topic, messageKey, requestId(), traceparent());
+        outboxRepository.insert(
+            envelope, topic, messageKey, requestId(eventId), traceparent(eventId));
     return new Enqueued(eventId, inserted);
   }
 
@@ -79,14 +84,18 @@ public class KafkaEventProducer {
     return outboxRepository.exists(eventType, messageKey);
   }
 
-  /** @return el request id de la operación en curso si es válido, o uno nuevo */
-  private static String requestId() {
+  /** @param eventId identidad del hecho, usada si no hay request vigente
+   * @return el request id de la operación en curso si es válido, o el del hecho */
+  private static String requestId(UUID eventId) {
     String current = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
-    return TraceContext.isValidRequestId(current) ? current : UUID.randomUUID().toString();
+    return TraceContext.isValidRequestId(current) ? current : eventId.toString();
   }
 
-  /** @return un traceparent hijo del de la operación en curso, o uno raíz */
-  private static String traceparent() {
-    return TraceContext.childOf(MDC.get(TraceContext.TRACEPARENT_MDC_KEY));
+  /** @param eventId identidad del hecho, usada si no hay traza vigente
+   * @return un traceparent hijo del vigente, o uno derivado del hecho */
+  private static String traceparent(UUID eventId) {
+    String current = MDC.get(TraceContext.TRACEPARENT_MDC_KEY);
+    return CORRELATIONS.isValidTraceparent(current)
+        ? TraceContext.childOf(current) : CorrelationFactory.deriveTraceparent(eventId);
   }
 }

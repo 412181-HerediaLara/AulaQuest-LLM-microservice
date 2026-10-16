@@ -20,13 +20,17 @@ import org.springframework.stereotype.Repository;
  * `docs/estado-implementacion/ep-09/`). */
 @Repository
 public class PgVectorStoreAdapter implements VectorStorePort {
-  /** Modelo de embeddings activo, {@code "proveedor:modelo"} del despliegue
-   * asignado a la función embedding (#3949): solo esos vectores son
-   * comparables con el de la consulta. */
+  /** Modelo de embeddings activo, {@code "proveedor:modelo"}, del curso del
+   * documento {@code d} si lo reemplazó (ADR-027) o el global (#3949): solo
+   * esos vectores son comparables con el de la consulta. */
   static final String ACTIVE_EMBEDDING_MODEL =
-      "(select dep.provider_key || ':' || dep.model_id from llm.function_model_config f"
+      "coalesce((select dep.provider_key || ':' || dep.model_id from llm.course_function_model_config cf"
+          + " join llm.model_deployments dep on dep.id = cf.model_deployment_id"
+          + " where cf.course_cohort_id = d.course_cohort_id and cf.function = 'embedding' and cf.enabled"
+          + " and cf.activation_state = 'ACTIVE'),"
+          + " (select dep.provider_key || ':' || dep.model_id from llm.function_model_config f"
           + " join llm.model_deployments dep on dep.id = f.model_deployment_id"
-          + " where f.function = 'embedding' and f.enabled)";
+          + " where f.function = 'embedding' and f.enabled))";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;

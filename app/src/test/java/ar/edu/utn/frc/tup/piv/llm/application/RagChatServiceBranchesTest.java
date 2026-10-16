@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationServiceTestFactory;
+import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -231,9 +233,9 @@ class RagChatServiceBranchesTest {
     activeDocs(doc(id, "a.pdf"));
     when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
     var configs = mock(FunctionModelConfigRepository.class);
-    when(configs.find(ModelFunction.TUTOR)).thenReturn(Optional.of(
-        new FunctionModelConfigRepository.Config(UUID.randomUUID(), false)));
-    setModels(new ModelInvocationService(configs, mock(ModelDeploymentRepository.class),
+    when(configs.findConfiguration(ModelFunction.TUTOR)).thenReturn(Optional.of(
+        new FunctionModelConfiguration(UUID.randomUUID(), false)));
+    setModels(ModelInvocationServiceTestFactory.create(configs, mock(ModelDeploymentRepository.class),
         mock(ModelInvocationPort.class)));
 
     assertThat(service.responder(req(List.of(id), null), UUID.randomUUID(), actor()).estado())
@@ -246,8 +248,8 @@ class RagChatServiceBranchesTest {
     activeDocs(doc(id, "a.pdf"));
     when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
     var configs = mock(FunctionModelConfigRepository.class);
-    when(configs.find(ModelFunction.TUTOR)).thenReturn(Optional.empty());
-    setModels(new ModelInvocationService(configs, mock(ModelDeploymentRepository.class),
+    when(configs.findConfiguration(ModelFunction.TUTOR)).thenReturn(Optional.empty());
+    setModels(ModelInvocationServiceTestFactory.create(configs, mock(ModelDeploymentRepository.class),
         mock(ModelInvocationPort.class)));
 
     assertThat(service.responder(req(List.of(id), null), UUID.randomUUID(), actor()).estado())

@@ -1,5 +1,10 @@
 # Adenda (borrador) — Credenciales de proveedor LLM por referencia a vault (Tema 07 ↔ Tema 12)
 
+> **Reemplazado en la etapa 2 por [ADR-027](../../00-gobierno-y-evolucion/adr/ADR-027-api-keys-en-vault-y-configuracion-por-curso.md) (2026-10-14).**
+> Quien escribe en el Vault de la plataforma es `llm-service`, no Tema 12: la política del Vault
+> solo deja escribir en `secret/tpi/g03/*` al AppRole de G03. El front carga las keys a través del
+> Gateway (`/api/llm/**`). Lo que sigue queda como antecedente.
+
 > **Estado: BORRADOR, no vigente (actualizado el 2026-10-10).** Este documento **no** modifica el
 > OpenAPI ni el contrato consolidado [`tema-12-backoffice-admin.md`](tema-12-backoffice-admin.md).
 > Se organiza en dos etapas:

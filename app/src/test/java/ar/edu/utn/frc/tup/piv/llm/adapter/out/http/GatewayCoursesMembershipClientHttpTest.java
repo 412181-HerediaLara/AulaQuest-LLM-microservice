@@ -95,6 +95,10 @@ class GatewayCoursesMembershipClientHttpTest {
     Membership result = client.membership(COHORT, USER, CALLER);
 
     assertThat(result.role()).isEqualTo("PROFESSOR");
+    assertThat(result.status()).isEqualTo("ACTIVE");
+    assertThat(result.canRead()).isTrue();
+    assertThat(result.canWrite()).isTrue();
+    assertThat(result.canMutate()).isTrue();
     assertThat(result.isActiveGenerationTeacher()).isTrue();
   }
 

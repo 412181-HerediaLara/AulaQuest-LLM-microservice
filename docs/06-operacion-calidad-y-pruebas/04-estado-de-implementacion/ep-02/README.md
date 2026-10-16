@@ -14,6 +14,7 @@ SDK. La operación TUTOR además cuenta con routing A→B→C y failover control
 | [model-deployments](model-deployments.md) | Catálogo de providers/deployments y su superficie administrativa | 🟢 vigente |
 | [h03](h03.md) | Foto de la resiliencia base (reintentos, breaker, presupuesto y uso) | 🟡 histórica parcialmente; el routing TUTOR vigente se documenta en el runbook |
 | [H10](h10.md) | Puerto de proveedor, fake y base del Gateway | 🟢 con antecedentes históricos |
+| [plan-api-keys-vault-y-por-curso](plan-api-keys-vault-y-por-curso.md) | Pasos para guardar las keys en el Vault, rotarlas y configurarlas por curso (ADR-027) | ⬜ plan, sin implementar |
 | H02 | Verificación con provider real y calibración de EVALUATOR | 🟡 pendiente: rehacer la verificación contra el SPI OpenAI-compatible; el evaluador aún puede repetir una misma ancla en las cinco dimensiones y requiere calibración con golden set |
 
 ## Estado implementado

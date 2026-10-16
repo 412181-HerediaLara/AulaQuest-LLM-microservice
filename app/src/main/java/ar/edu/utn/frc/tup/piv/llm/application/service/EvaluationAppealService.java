@@ -1,10 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.AppealPage;
 import ar.edu.utn.frc.tup.piv.llm.application.model.AppealStatus;
 import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationAppeal;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationAppealPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PublishedEvaluationQueryPort;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Arrays;
@@ -29,7 +29,7 @@ public class EvaluationAppealService {
   static final int MAX_SIZE = 100;
 
   /** Evaluaciones publicadas, append-only. */
-  private final PublishedEvaluationRepository published;
+  private final PublishedEvaluationQueryPort published;
 
   /** Apelaciones registradas. */
   private final EvaluationAppealPort appeals;
@@ -45,7 +45,7 @@ public class EvaluationAppealService {
    * @param clockParam reloj para medir el plazo
    * @param windowDays días de plazo desde la publicación */
   public EvaluationAppealService(
-      PublishedEvaluationRepository publishedParam,
+      PublishedEvaluationQueryPort publishedParam,
       EvaluationAppealPort appealsParam,
       Clock clockParam,
       @Value("${llm.evaluation.appeal-window-days:14}") int windowDays) {
@@ -66,10 +66,10 @@ public class EvaluationAppealService {
     String cleaned = requireReason(reason);
     var evaluation =
         published
-            .findByAttempt(attemptId)
+            .findPublishedByAttempt(attemptId)
             .filter(row -> row.learnerId().equals(learnerId))
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
-    if (clock.instant().isAfter(evaluation.createdAt().plus(window))) {
+    if (clock.instant().isAfter(evaluation.publishedAt().plus(window))) {
       throw new ResponseStatusException(
           HttpStatus.UNPROCESSABLE_ENTITY,
           "Venció el plazo de " + window.toDays() + " días para apelar esta nota");

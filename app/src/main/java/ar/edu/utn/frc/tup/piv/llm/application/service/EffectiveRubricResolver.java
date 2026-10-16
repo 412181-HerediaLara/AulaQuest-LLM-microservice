@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -13,10 +13,10 @@ import org.springframework.stereotype.Component;
 public class EffectiveRubricResolver {
   /** Repositorio de versiones de rúbrica, de donde se toman las dimensiones
    * custom del overlay. */
-  private final RubricVersionRepository rubrics;
+  private final EffectiveRubricConfigurationPort rubrics;
 
   /** @param rubricsParam repositorio de versiones de rúbrica */
-  public EffectiveRubricResolver(RubricVersionRepository rubricsParam) {
+  public EffectiveRubricResolver(EffectiveRubricConfigurationPort rubricsParam) {
     this.rubrics = rubricsParam;
   }
 

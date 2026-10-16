@@ -8,12 +8,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRows;
 import ar.edu.utn.frc.tup.piv.llm.application.model.AppealPage;
 import ar.edu.utn.frc.tup.piv.llm.application.model.AppealStatus;
 import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationAppeal;
+import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluationAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationAppealPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PublishedEvaluationQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAppealService;
 import java.time.Clock;
 import java.time.Instant;
@@ -29,7 +29,7 @@ class EvaluationAppealServiceTest {
   private static final Instant PUBLISHED_AT = Instant.parse("2026-10-01T10:00:00Z");
   private static final int WINDOW_DAYS = 14;
 
-  private final PublishedEvaluationRepository published = mock(PublishedEvaluationRepository.class);
+  private final PublishedEvaluationQueryPort published = mock(PublishedEvaluationQueryPort.class);
   private final EvaluationAppealPort appeals = mock(EvaluationAppealPort.class);
   private final UUID attemptId = UUID.randomUUID();
   private final UUID learnerId = UUID.randomUUID();
@@ -42,10 +42,9 @@ class EvaluationAppealServiceTest {
   }
 
   private void storedEvaluation() {
-    var row = PublishedEvaluationRows.flat(
-        evaluationId, attemptId, course, learnerId, UUID.randomUUID(), "MODULAR_CUSTOM",
-        "fake", "m", "p", "pol", "a".repeat(64), 70, PUBLISHED_AT, List.of());
-    when(published.findByAttempt(attemptId)).thenReturn(Optional.of(row));
+    var evaluation =
+        new PublishedEvaluationAttempt(evaluationId, learnerId, course, PUBLISHED_AT);
+    when(published.findPublishedByAttempt(attemptId)).thenReturn(Optional.of(evaluation));
   }
 
   private static void assertStatus(Runnable action, HttpStatus expected) {

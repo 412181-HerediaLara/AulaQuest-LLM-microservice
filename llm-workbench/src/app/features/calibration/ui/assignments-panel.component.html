@@ -1,0 +1,64 @@
+<section class="wb-assignments-panel">
+  <header class="wb-assignments-panel__header">
+    <div>
+      <h2 class="wb-assignments-panel__title">Asignaciones de calibración</h2>
+      <p class="wb-assignments-panel__subtitle">
+        Calibración que rige la evaluación de cada desafío del curso.
+      </p>
+    </div>
+    <button genericButton variant="secondary"
+      type="button"
+      class="wb-assignments-panel__refresh"
+      [disabled]="loading()"
+      (click)="refresh()"
+    >
+      Refrescar
+    </button>
+  </header>
+
+  @if (error(); as problem) {
+    <generic-callout tone="danger" title="No se pudieron cargar las asignaciones">
+      {{ problem.detail ?? 'Revisá la conexión e intentá nuevamente.' }}
+      @if (problem.requestId) { <small>Solicitud: {{ problem.requestId }}</small> }
+      <button genericButton action variant="secondary" (click)="dismissError()">Cerrar</button>
+    </generic-callout>
+  }
+
+  @if (loading()) { <generic-spinner label="Cargando asignaciones…" /> }
+
+  @if (hasAssignments()) {
+    <generic-card class="wb-assignments-panel__summary"><dl>
+      <div class="wb-assignments-panel__metric">
+        <dt>Desafíos</dt>
+        <dd>{{ assignments().length }}</dd>
+      </div>
+      <div class="wb-assignments-panel__metric">
+        <dt>Vigentes</dt>
+        <dd>{{ activeCount() }}</dd>
+      </div>
+      <div class="wb-assignments-panel__metric">
+        <dt>Con overlay</dt>
+        <dd>{{ overlayCount() }}</dd>
+      </div>
+      <div class="wb-assignments-panel__metric">
+        <dt>Heredan curso</dt>
+        <dd>{{ inheritedCount() }}</dd>
+      </div>
+    </dl></generic-card>
+  }
+
+  @if (!hasAssignments()) {
+    <generic-empty-state title="Sin asignaciones" description="El curso todavía no tiene calibraciones asignadas a desafíos." />
+  } @else {
+    <div class="wb-assignments-panel__table-wrap">
+      <generic-table [columns]="tableColumns" [rows]="tableRows()" [searchable]="false">
+        <ng-template genericTableCell="scopeLabel" let-row>
+          <generic-badge [tone]="row['scope'] === 'OVERLAY' ? 'gold' : 'primary'">{{ row['scopeLabel'] }}</generic-badge>
+        </ng-template>
+        <ng-template genericTableCell="statusLabel" let-row>
+          <generic-badge [tone]="row['active'] ? 'success' : 'neutral'">{{ row['statusLabel'] }}</generic-badge>
+        </ng-template>
+      </generic-table>
+    </div>
+  }
+</section>

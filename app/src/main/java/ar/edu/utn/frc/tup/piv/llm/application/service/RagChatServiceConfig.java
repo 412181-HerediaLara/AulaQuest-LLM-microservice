@@ -1,8 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagChatAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagChatDocumentQueryPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -24,7 +24,7 @@ public class RagChatServiceConfig {
   public RagChatService.RagRetrieval ragChatRetrieval(
       EmbeddingInvocationService embeddings,
       VectorStorePort vectorStore,
-      RagDocumentRepository documents,
+      RagChatDocumentQueryPort documents,
       SupportPolicyPort supportPolicies) {
     return new RagChatService.RagRetrieval(embeddings, vectorStore, documents, supportPolicies);
   }
@@ -36,7 +36,7 @@ public class RagChatServiceConfig {
    * @return auditoría, idempotencia, mapper y métricas agrupados */
   @Bean
   public RagChatService.Bookkeeping ragChatBookkeeping(
-      AuditRepository audit, IdempotencyRepository idempotency, ObjectMapper mapper,
+      RagChatAuditPort audit, VerificationIdempotencyPort idempotency, ObjectMapper mapper,
       RagMetrics metrics) {
     return new RagChatService.Bookkeeping(audit, idempotency, mapper, metrics);
   }
