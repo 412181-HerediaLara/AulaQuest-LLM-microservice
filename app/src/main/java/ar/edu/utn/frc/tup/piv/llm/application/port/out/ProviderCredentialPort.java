@@ -168,6 +168,17 @@ public interface ProviderCredentialPort {
       return status.ownerUserId();
     }
 
+    // Un solo lugar para el alcance: sin curso no siempre es global, una key
+    // de un docente tampoco tiene curso. El registro físico del Gateway (PR 190)
+    // lo necesita para ai_call_log.credential_scope.
+    /** @return {@code USER}, {@code COURSE} o {@code GLOBAL}, como el enum de la base */
+    public String scopeName() {
+      if (status.ownerUserId() != null) {
+        return "USER";
+      }
+      return status.courseCohortId() == null ? "GLOBAL" : "COURSE";
+    }
+
     /** @return estado de la credencial */
     public String state() {
       return status.state();
