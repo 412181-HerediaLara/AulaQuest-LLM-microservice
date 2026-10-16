@@ -23,7 +23,12 @@ public final class RulesTutor {
   private static final Map<String, Optional<RulesConcept>> SOURCE_BY_TEXT = sources();
 
   /** Reconoce el concepto del turno. */
-  private final RulesConceptDetector detector = new RulesConceptDetector();
+  private final RulesConceptDetector detector;
+
+  /** Tutor con el catálogo fijo y su detector de conceptos. */
+  public RulesTutor() {
+    this.detector = new RulesConceptDetector();
+  }
 
   /** Un turno del tutor sin IA.
    * @param message mensaje del alumno

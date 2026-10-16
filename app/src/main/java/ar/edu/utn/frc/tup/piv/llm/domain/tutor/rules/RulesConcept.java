@@ -108,11 +108,11 @@ public enum RulesConcept {
   /** Palabras que reconocen el concepto en el mensaje del alumno. */
   private final Pattern messageWords;
   /** Preguntas guía, de la más general a la más concreta. */
-  private final List<String> questions;
+  private final List<String> questionList;
 
   RulesConcept(String words, List<String> questionsParam) {
     this.messageWords = Pattern.compile(words);
-    this.questions = questionsParam;
+    this.questionList = questionsParam;
   }
 
   /** @param normalized mensaje sin tildes y en minúsculas
@@ -123,6 +123,6 @@ public enum RulesConcept {
 
   /** @return preguntas guía, de la más general a la más concreta */
   public List<String> questions() {
-    return questions;
+    return questionList;
   }
 }

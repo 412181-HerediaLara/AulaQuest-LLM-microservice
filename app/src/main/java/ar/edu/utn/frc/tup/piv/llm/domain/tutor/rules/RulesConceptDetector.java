@@ -32,6 +32,18 @@ public final class RulesConceptDetector {
       Pattern.compile("if|for|while|switch|catch|return|new|synchronized");
   /** Marcas diacríticas, para quitar las tildes. */
   private static final Pattern DIACRITICS = Pattern.compile("\\p{M}+");
+  /** Llave que abre un bloque. */
+  private static final char OPEN_BRACE = '{';
+  /** Llave que cierra un bloque. */
+  private static final char CLOSE_BRACE = '}';
+
+  /** Declaraciones de método que se revisan para detectar recursión. */
+  private final Pattern methodDeclaration;
+
+  /** Detector con las reglas fijas de la clase. */
+  public RulesConceptDetector() {
+    this.methodDeclaration = METHOD_DECLARATION;
+  }
 
   /** @param message mensaje del alumno
    * @param riskLevel nivel de riesgo del desafío
@@ -85,8 +97,8 @@ public final class RulesConceptDetector {
 
   // Un método se llama a sí mismo si su nombre aparece como llamada
   // dentro de su propio cuerpo, entre sus llaves.
-  private static boolean callsItself(String code) {
-    Matcher declaration = METHOD_DECLARATION.matcher(code);
+  private boolean callsItself(String code) {
+    Matcher declaration = methodDeclaration.matcher(code);
     while (declaration.find()) {
       String name = declaration.group(1);
       if (KEYWORD.matcher(name).matches()) {
@@ -106,9 +118,9 @@ public final class RulesConceptDetector {
     int depth = 1;
     for (int i = start; i < code.length(); i++) {
       char c = code.charAt(i);
-      if (c == '{') {
+      if (c == OPEN_BRACE) {
         depth++;
-      } else if (c == '}') {
+      } else if (c == CLOSE_BRACE) {
         depth--;
         if (depth == 0) {
           return i;
