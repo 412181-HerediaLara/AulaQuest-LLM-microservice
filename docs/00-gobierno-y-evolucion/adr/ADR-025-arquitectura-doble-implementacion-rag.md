@@ -352,6 +352,16 @@ flowchart TD
   `[0,1]`** antes de entregarlo a `RagCitationFactory` y a la compuerta, de modo que `minScore`
   conserva una semántica única. La regla vive en `domain`, no en el adapter. *(Cierra `§12.3 #1` del
   spike `04`.)*
+- **Normalización única.** El `ts_rank_cd` de la consulta se toma **sin** el flag de normalización de
+  Postgres (`32`): el rango crudo se acota a `[0,1)` **una sola vez** en `LexicalScoreNormalizer`
+  (`domain`). Aplicar la normalización dos veces (flag `32` **y** el normalizador) capa el score en
+  `[0, 0,5)`; con un `minScore` calibrado a 0,5 o más, el modo SIN IA y el fallback quedarían siempre
+  en abstención.
+- **Decisión abierta — umbral por modalidad.** Aun normalizado, el rank léxico y el coseno **no** son
+  estrictamente comparables entre sí; al calibrar es esperable necesitar un `minScore` **por
+  modalidad**. Implementarlo exige **migración** de `rag_support_settings` (aprobación `AGENTS.md`
+  §3). Mientras tanto, `minScore = -1` (migración `V56`) es el default permisivo y no altera el
+  comportamiento.
 
 #### Pendiente de aprobación (`AGENTS.md` §3) — fuera de esta decisión
 

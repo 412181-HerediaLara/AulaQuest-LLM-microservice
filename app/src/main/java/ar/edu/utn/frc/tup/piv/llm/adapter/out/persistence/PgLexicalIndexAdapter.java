@@ -13,10 +13,10 @@ import org.springframework.stereotype.Repository;
 
 /** Adaptador léxico con FTS nativo de PostgreSQL (LLM-EP09-H10, T2):
  * {@code tsvector} generado + GIN sobre {@code llm.rag_chunks} (Opción B del
- * ADR-025), con el score normalizado a {@code [0,1]}. El aislamiento por
- * cohorte se aplica en el servidor por JOIN con {@code rag_documents}
- * ({@code course_cohort_id} + {@code active}), igual que el retrieval
- * vectorial: nunca se compara material de otra cohorte. */
+ * ADR-025), con el score normalizado UNA vez a {@code [0,1]} en el dominio
+ * ({@link LexicalScoreNormalizer}). El aislamiento por cohorte va en el servidor
+ * por JOIN con {@code rag_documents} ({@code course_cohort_id} + {@code active}),
+ * igual que el retrieval vectorial: nunca cruza cohortes. */
 @Repository
 public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPort {
 
@@ -30,7 +30,7 @@ public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPor
 
   /** No-op bajo la Opción B del ADR-025: {@code content_tsv} es una columna
    * generada que se mantiene sola al insertar la fila del fragmento (la escribe
-   * {@link ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort}); este método es el punto de extensión para un motor
+   * {@code VectorStorePort}); este método es el punto de extensión para un motor
    * externo (Lucene) que sí requiera indexación explícita.
    * @param documentId documento cuyos fragmentos se indexan
    * @param chunks fragmentos a indexar */
@@ -41,7 +41,7 @@ public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPor
   }
 
   /** No-op bajo la Opción B del ADR-025: el ciclo de vida del fragmento lo
-   * gobierna {@link ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort#deleteChunks(UUID)}, que borra la fila y con
+   * gobierna {@code VectorStorePort#deleteChunks(UUID)}, que borra la fila y con
    * ella su {@code content_tsv}.
    * @param documentId documento cuyos fragmentos se eliminan */
   @Override
@@ -79,11 +79,15 @@ public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPor
       return Collections.emptyList();
     }
 
+    // El rank de ts_rank_cd no está acotado; se normaliza UNA sola vez a [0,1) en
+    // el dominio (LexicalScoreNormalizer). No usar el flag `32` de Postgres acá:
+    // ese flag ya aplica x/(x+1) y duplicaría la normalización (capando el score
+    // en 0,5, por debajo de un min_score calibrado).
     String inSql = String.join(",", Collections.nCopies(documentIds.size(), "?"));
     String sql =
         "select c.id, d.course_cohort_id, c.document_id, c.document_name, c.page_number,"
             + " c.chunk_index, c.content, c.section_title, c.page_type, c.image_ref,"
-            + " ts_rank_cd(c.content_tsv, plainto_tsquery('spanish', ?), 32) as rank from"
+            + " ts_rank_cd(c.content_tsv, plainto_tsquery('spanish', ?)) as rank from"
             + " llm.rag_chunks c join llm.rag_documents d on d.id = c.document_id and"
             + " d.active = true and d.course_cohort_id = ? where c.document_id in ("
             + inSql

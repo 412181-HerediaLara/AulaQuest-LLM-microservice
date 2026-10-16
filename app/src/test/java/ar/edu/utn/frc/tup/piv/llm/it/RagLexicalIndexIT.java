@@ -131,6 +131,47 @@ class RagLexicalIndexIT {
     }
   }
 
+  @Test
+  void aStrongLexicalMatchScoresAboveHalf() throws Exception {
+    try (PostgreSQLContainer<?> postgres =
+        new PostgreSQLContainer<>(
+            DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"))) {
+      postgres.start();
+
+      Flyway.configure()
+          .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
+          .schemas("llm")
+          .defaultSchema("llm")
+          .createSchemas(true)
+          .load()
+          .migrate();
+
+      UUID cohort = UUID.randomUUID();
+      UUID document = UUID.randomUUID();
+      // Match denso: el término de la consulta aparece muchas veces, así el rank
+      // crudo de ts_rank_cd supera 1. Con doble normalización el score quedaría
+      // por debajo de 0,5 y este caso fallaría.
+      String dense = "microservicios ".repeat(40);
+
+      try (Connection connection = connect(postgres)) {
+        seedDocument(connection, document, cohort, "denso.pdf", true);
+        seedChunk(connection, document, "denso.pdf", 1, 0, dense, "Microservicios");
+      }
+
+      JdbcTemplate jdbc =
+          new JdbcTemplate(
+              new DriverManagerDataSource(
+                  postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
+      PgLexicalIndexAdapter adapter = new PgLexicalIndexAdapter(jdbc);
+
+      List<DocumentChunk> hits =
+          adapter.searchTopK(cohort, List.of(document), "microservicios", 5);
+
+      assertThat(hits).hasSize(1);
+      assertThat(hits.get(0).similarityScore()).isGreaterThan(0.5).isLessThanOrEqualTo(1.0);
+    }
+  }
+
   private static Connection connect(PostgreSQLContainer<?> postgres) throws Exception {
     return DriverManager.getConnection(
         postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
