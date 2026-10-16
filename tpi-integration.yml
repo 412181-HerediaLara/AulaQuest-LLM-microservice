@@ -3,5 +3,5 @@ llm-service:
   port: 8084
   team: g03
   database: postgres
-  offers: [llm.golden-set.manage, llm.rubric-template.manage, llm.institutional-calibration.manage, llm.tutor.interact, llm.rag.query, llm.moderation.decide, llm.evaluation.read, llm.evaluation.appeal, llm.evaluation.pending.read]
-  needs: [course.enrollment.read, course.activities.read]
+  offers: [llm.golden-set.manage, llm.rubric-template.manage, llm.institutional-calibration.manage, llm.model-assignment.manage, llm.tutor.interact, llm.rag.query, llm.moderation.decide, llm.evaluation.read, llm.evaluation.appeal, llm.evaluation.pending.read]
+  needs: [course.enrollment.read, course.activities.read, backoffice.parameters.read]

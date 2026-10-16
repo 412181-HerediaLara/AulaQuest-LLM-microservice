@@ -10,6 +10,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-10-15 | [contrato-backoffice-92](2026-10-15-contrato-backoffice-92.md) | Issue #92: corrida institucional inexistente → `404 not_found`; `Idempotency-Key`+`400`/`409` en el POST institucional; `CalibrationRun.state` documentado; AsyncAPI v9.6.0 con `CALIBRATION_RUN_FAILED`/`LLM_BUDGET_ALERT`/`MODEL_CHANGED` propuestos; `needs`/`offers` y SkillHub alineados |
 | 2026-10-15 | [evento-resultado-calibracion-par14](2026-10-15-evento-resultado-calibracion-par14.md) | `llm-service` publica el resultado PAR-14 de cada corrida (`CALIBRATION_APPROVED`/`CALIBRATION_OUT_OF_TOLERANCE`) por el outbox, con `deviation_metric` y `dimension_deviations` absolutos; AsyncAPI v9.5.0, sin migración |
 | 2026-10-14 | [api-keys-vault-y-modelos-por-curso](2026-10-14-api-keys-vault-y-modelos-por-curso.md) | ADR-027: todas las API keys de proveedores van al Vault de la plataforma; keys y modelos por función también por curso (docente o ADMIN); el front llama por el Gateway; OpenAPI aditivo y migraciones V138/V139 |
 | 2026-10-13 | [token-courses-workbench](2026-10-13-token-courses-workbench.md) | Workbench deja vacío el token estático de Courses para activar `client_credentials`; ADR-003 deja de afirmar que existe un token de fallback fijo |

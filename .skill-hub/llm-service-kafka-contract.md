@@ -7,7 +7,7 @@ when_to_use: 'Use when consuming llm-service scores or moderation events, or pub
 stack: shared
 type: contract
 owning_team: Evaluación LLM
-version: 13
+version: 14
 tags:
 - asyncapi
 - calibration

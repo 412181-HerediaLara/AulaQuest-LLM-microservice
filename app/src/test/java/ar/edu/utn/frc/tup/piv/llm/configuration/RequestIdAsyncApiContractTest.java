@@ -22,7 +22,7 @@ class RequestIdAsyncApiContractTest {
   void proposedCalibrationActivationEventsKeepTheirDurableIdsAndWireNames() throws IOException {
     Map<?, ?> document = loadContract();
     Map<?, ?> info = (Map<?, ?>) document.get("info");
-    assertThat(info.get("version")).isEqualTo("9.5.0");
+    assertThat(info.get("version")).isEqualTo("9.6.0");
 
     Map<?, ?> channels = (Map<?, ?>) document.get("channels");
     Map<?, ?> llmEvents = (Map<?, ?>) channels.get("llm.events");
@@ -64,6 +64,22 @@ class RequestIdAsyncApiContractTest {
     assertThat(resultProperties.containsKey("deviation_metric")).isTrue();
     assertThat(resultProperties.containsKey("dimension_deviations")).isTrue();
     assertThat(resultProperties.containsKey("occurred_at")).isTrue();
+
+    assertThat(((Map<?, ?>) operations.get("publishCalibrationRunFailed")).get("x-implementation-status"))
+        .isEqualTo("proposed");
+    assertThat(((Map<?, ?>) operations.get("publishLlmBudgetAlert")).get("x-message-key"))
+        .isEqualTo("llm-budget");
+    Map<?, ?> failedProperties = payloadProperties(schemas, "CalibrationRunFailedEvent");
+    assertThat(failedProperties.containsKey("run_id")).isTrue();
+    assertThat(failedProperties.containsKey("course_id")).isTrue();
+    assertThat(failedProperties.containsKey("reason")).isTrue();
+    assertThat(failedProperties.containsKey("failed_at")).isTrue();
+    Map<?, ?> budgetProperties = payloadProperties(schemas, "LlmBudgetAlertEvent");
+    assertThat(budgetProperties.containsKey("percentage")).isTrue();
+    assertThat(budgetProperties.containsKey("threshold")).isTrue();
+    assertThat(budgetProperties.containsKey("remaining_usd")).isTrue();
+    assertThat(budgetProperties.containsKey("monthly_cap_usd")).isTrue();
+    assertThat(budgetProperties.containsKey("date")).isTrue();
   }
 
   @ParameterizedTest

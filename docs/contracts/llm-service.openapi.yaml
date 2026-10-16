@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.13.0
+  version: 3.14.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA; no expone corrección académica ni soluciones esperadas.
+
+    ## Cambios de la 3.14.0 (aditivo)
+
+    `POST /admin/institutional-calibration/runs` declara `Idempotency-Key` (ya exigida por el código) y documenta `400` (header faltante) y `409` (sin perfil o sin candidato), además del `422` existente. `GET /admin/institutional-calibration/runs/{runId}` documenta el `404 not_found` que ya responde el servicio. `CalibrationRun.state` incorpora `EXPIRED` y aclara que `FAILED` es técnico con `failure_code` y "fuera de tolerancia" sin él. No se retira ni renombra ninguna propiedad.
 
     ## Cambios de la 3.13.0 (aditivo)
 
@@ -853,7 +857,8 @@ paths:
       summary: Start an institutional calibration with the server-selected target
       operationId: createInstitutionalCalibrationRun
       security: [{gatewayUser: []}]
-      responses: {'202': {description: Corrida iniciada, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationRun'}}}}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      responses: {'202': {description: Corrida iniciada, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationRun'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/institutional-calibration/runs/{runId}:
     get:
       summary: Get an institutional calibration run with its per-dimension errors
@@ -3864,7 +3869,14 @@ components:
       properties:
         id: {type: string, format: uuid}
         course_id: {type: string, format: uuid}
-        state: {type: string, enum: [QUEUED, RUNNING, PASSED, FAILED, CANCELLED]}
+        state:
+          type: string
+          enum: [QUEUED, RUNNING, PASSED, FAILED, CANCELLED, EXPIRED]
+          description: >
+            Estado de la corrida. PASSED cumple PAR-14. FAILED es técnico cuando trae failure_code y
+            "fuera de tolerancia" cuando no lo trae. EXPIRED dejó de ser apta, con expiration_reason
+            (NEW_RUBRIC_VERSION, NEW_GOLDEN_SET_VERSION o TIME_LIMIT_EXCEEDED). No hay un estado
+            separado "fuera de tolerancia": lo comunica CALIBRATION_OUT_OF_TOLERANCE en llm.events.
         stage: {type: string}
         progress: {type: integer, minimum: 0, maximum: 100}
         created_at: {type: string, format: date-time}

@@ -3,14 +3,14 @@ slug: llm-service-http-contract
 title: LLM Service HTTP contract
 description: Canonical OpenAPI contract for synchronous communication with llm-service, including the
   tutor contract for practice-service.
-when_to_use: 'Use when integrating practice-service, courses-service or admin-service with llm-service
+when_to_use: 'Use when integrating practice-service, courses-service or backoffice-service with llm-service
   over HTTP: the AI tutor, Idempotency-Key, unavailable state, rubrics, Golden Sets or calibration runs.'
 stack: shared
 type: contract
 owning_team: Evaluación LLM
-version: 8
+version: 9
 tags:
-- admin-service
+- backoffice-service
 - calibration
 - contracts
 - courses-service
@@ -51,6 +51,10 @@ Today llm-service answers with a **test bot** (`fake`): there is no real AI mode
 
 The file also defines `/tutor/conversations` and `/tutor/conversations/{conversationId}/messages` (list and create conversations and messages) for the tutor UI; practice-service does not need them to integrate. Those operations still use the delegated user. Both operations on `/messages` answer `404` for a conversation that does not exist, and appending a message requires an `Idempotency-Key`.
 
+## Institutional calibration (backoffice-service)
+
+`/api/llm/admin/institutional-calibration/**` is for the Back Office (Tema 12). It requires the trusted `backoffice-service` identity, the `llm.institutional-calibration.manage` scope and an `X-Delegated-User` carrying the UUID of the ADMIN who triggered the action. `POST .../runs` requires an `Idempotency-Key` (a new UUID per attempt; reuse with a different body is `409`); `GET .../runs/{runId}` answers `404` with `error: not_found` when the run does not exist; the list is `{ "items": [...] }`, newest first. Model assignments under `/api/llm/admin/model-assignments/**` use the `llm.model-assignment.manage` scope.
+
 ## Reasoning
 
-Turning every model failure into `200 unavailable` gives the student something to see and keeps the idempotency key from being stuck in progress. The output guard keeps the tutor from handing over the solution: comparing `expectedSolution` in every risk level closes the leak for low-risk challenges, while the stricter code-shape rules stay reserved for medium and high. The tutor identifies the student by `learnerId` because the Gateway authenticates the calling service and never forwards a user for a service token; a delegated user, if present, must match. Other endpoints in the file serve courses-service and admin-service. The complete guide for the practice-service team is attached to [[building-the-practice-service-tutor-client-and-score-consumer]]; the events side is [[llm-service-kafka-contract]].
+Turning every model failure into `200 unavailable` gives the student something to see and keeps the idempotency key from being stuck in progress. The output guard keeps the tutor from handing over the solution: comparing `expectedSolution` in every risk level closes the leak for low-risk challenges, while the stricter code-shape rules stay reserved for medium and high. The tutor identifies the student by `learnerId` because the Gateway authenticates the calling service and never forwards a user for a service token; a delegated user, if present, must match. Other endpoints in the file serve courses-service and backoffice-service. The complete guide for the practice-service team is attached to [[building-the-practice-service-tutor-client-and-score-consumer]]; the events side is [[llm-service-kafka-contract]].

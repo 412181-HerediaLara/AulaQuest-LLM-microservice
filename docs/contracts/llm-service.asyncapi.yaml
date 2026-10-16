@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.5.0
+  version: 9.6.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -55,8 +55,9 @@ channels:
       SCORE_DEFERRED_RETRY_EXHAUSTED), `incident_id` para EVALUATOR_UNAVAILABLE y EVALUATOR_RECOVERED,
       para MODERATION_DECISION_RESOLVED y MODERATION_DECISION_EXPIRED, el valor del
       campo `message_id` de su payload (la key es el valor, no el nombre del campo); `course_id` para
-      CALIBRATION_ACTIVATED/CALIBRATION_SUSPENDED y los eventos de resultado de calibración
-      (CALIBRATION_APPROVED/CALIBRATION_OUT_OF_TOLERANCE).
+      CALIBRATION_ACTIVATED/CALIBRATION_SUSPENDED y los eventos de calibración
+      (CALIBRATION_APPROVED/CALIBRATION_OUT_OF_TOLERANCE/CALIBRATION_RUN_FAILED); `llm-budget` para
+      LLM_BUDGET_ALERT.
       ESTILOS: el envelope y los payloads de los eventos implementados en este tópico viajan en snake_case
       (v9.0.0). Los contratos propuestos de activación también declaran snake_case. Cada consumidor filtra por event_type.
       Dead Letter Topic oficial:
@@ -73,8 +74,10 @@ channels:
       evaluatorRecovered: { $ref: '#/components/messages/EvaluatorRecovered' }
       calibrationApproved: { $ref: '#/components/messages/CalibrationResult' }
       calibrationOutOfTolerance: { $ref: '#/components/messages/CalibrationResult' }
+      calibrationRunFailed: { $ref: '#/components/messages/CalibrationRunFailed' }
       calibrationActivated: { $ref: '#/components/messages/CalibrationActivated' }
       calibrationSuspended: { $ref: '#/components/messages/CalibrationSuspended' }
+      llmBudgetAlert: { $ref: '#/components/messages/LlmBudgetAlert' }
       jailbreakIncidentDetected: { $ref: '#/components/messages/JailbreakIncident' }
       moderationDecisionResolved: { $ref: '#/components/messages/ModerationDecisionResolved' }
       moderationDecisionExpired: { $ref: '#/components/messages/ModerationDecisionExpired' }
@@ -200,6 +203,21 @@ operations:
     description: >
       Lo emite el cierre de una corrida que no cumple PAR-14, con los números del desvío. Comparte el
       payload con CALIBRATION_APPROVED; el event_id determinista distingue el resultado.
+  publishCalibrationRunFailed:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: proposed
+    x-message-key: course_id
+    description: >
+      Propuesto: lo emitirá el cierre de una corrida que no pudo ejecutarse (falla técnica), separado
+      de CALIBRATION_OUT_OF_TOLERANCE (no cumple PAR-14). Sin publicador todavía.
+  publishLlmBudgetAlert:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: proposed
+    x-message-key: llm-budget
+    description: >
+      Propuesto: alerta de presupuesto de IA hacia el Backoffice. Sin publicador todavía.
   publishCalibrationActivated:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -274,6 +292,12 @@ components:
     CalibrationSuspended:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/CalibrationSuspendedEvent' }
+    CalibrationRunFailed:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/CalibrationRunFailedEvent' }
+    LlmBudgetAlert:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/LlmBudgetAlertEvent' }
     JailbreakIncident:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/JailbreakIncidentEvent' }
@@ -440,12 +464,23 @@ components:
                 archived_by: { type: string, format: uuid, description: "Usuario que archivó; si viene, es el actor de la auditoría (opcional)." }
                 final_state: { type: string, enum: [ARCHIVED, CLOSED], description: "Archivo o cierre de la cohorte; llm-service retira el material en ambos." }
     ModelChangedEvent:
-      description: "PROPUESTO, no implementado todavía. Evento de configuración de proveedores LLM; payload pendiente."
+      description: >
+        PROPUESTO: evento entrante de Administración (Tema 12) que anuncia un cambio de modelo activo.
+        llm-service todavía no tiene consumidor; el payload define lo que aceptaría.
       allOf:
         - $ref: '#/components/schemas/EnvelopeEntrante'
         - type: object
           properties:
             event_type: { const: MODEL_CHANGED }
+            payload:
+              type: object
+              additionalProperties: false
+              required: [deployment_id, provider_key, model_id, activated_at]
+              properties:
+                deployment_id: { type: string, format: uuid }
+                provider_key: { type: string }
+                model_id: { type: string }
+                activated_at: { type: string, format: date-time }
     ScoreCalculatedEvent:
       description: >
         Publicado cuando un intento cerrado es evaluado con éxito por el modelo y ponderado con la rúbrica.
@@ -648,6 +683,43 @@ components:
                   additionalProperties: { type: number, minimum: 0, maximum: 100 }
                   description: "Mayor desvío absoluto entre casos, por dimensión (clave en minúscula)."
                 occurred_at: { type: string, format: date-time }
+    CalibrationRunFailedEvent:
+      description: >
+        PROPUESTO: una corrida no pudo ejecutarse por una falla técnica (no es "fuera de tolerancia").
+        event_type distingue este hecho de CALIBRATION_OUT_OF_TOLERANCE.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: CALIBRATION_RUN_FAILED }
+            payload:
+              type: object
+              additionalProperties: false
+              required: [run_id, course_id, reason, failed_at]
+              properties:
+                run_id: { type: string, format: uuid }
+                course_id: { type: string, format: uuid }
+                reason: { type: string }
+                failed_at: { type: string, format: date-time }
+    LlmBudgetAlertEvent:
+      description: >
+        PROPUESTO: alerta de presupuesto de IA por período. Sin publicador todavía; la key del mensaje
+        es fija (`llm-budget`) para preservar el orden del período.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: LLM_BUDGET_ALERT }
+            payload:
+              type: object
+              additionalProperties: false
+              required: [percentage, threshold, remaining_usd, monthly_cap_usd, date]
+              properties:
+                percentage: { type: number }
+                threshold: { type: number }
+                remaining_usd: { type: number }
+                monthly_cap_usd: { type: number }
+                date: { type: string, description: "Período de la alerta (YYYY-MM)." }
     CalibrationActivatedEvent:
       description: >
         Cada activación, incluso la reactivación histórica de una corrida, tiene su propio activation_id y un
@@ -856,6 +928,12 @@ components:
 
 # Historial de versiones
 
+# - **v9.6.0 (2026-10-15):** agrega los shapes de los eventos acordados con el Backoffice (Tema 12), todavía
+#   `proposed` sin publicador: `CALIBRATION_RUN_FAILED` en `llm.events` (Key `course_id`; payload
+#   `run_id`, `course_id`, `reason`, `failed_at`), `LLM_BUDGET_ALERT` en `llm.events` (Key `llm-budget`;
+#   payload `percentage`, `threshold`, `remaining_usd`, `monthly_cap_usd`, `date`) y el payload entrante de
+#   `MODEL_CHANGED` desde `administration.events` (`deployment_id`, `provider_key`, `model_id`, `activated_at`).
+#   Cambio aditivo: no toca los payloads implementados ni el envelope.
 # - **v9.5.0 (2026-10-15):** se declara implementado el resultado PAR-14 de una corrida de calibración:
 #   `CALIBRATION_APPROVED` y `CALIBRATION_OUT_OF_TOLERANCE` en `llm.events` (Key `course_id`, producer
 #   `tema-07-llm-service`), con payload snake_case `calibration_run_id`, `course_id`, `deviation_metric`
