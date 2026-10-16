@@ -59,7 +59,7 @@ Los errores HTTP usan RFC 7807 Problem Details e incluyen `requestId` como exten
 | Fase 2 | Chat interno y moderador de chat. |
 | Fase 3 | RAG pedagógico, ingesta de material, desafíos personalizados por LLM y agentes `@mención`. |
 
-El tutor MVP recibe contexto pedagógico validado por `practice-service`; no requiere retrieval RAG. El corrector y la generación de parciales quedan fuera del alcance vigente.
+El tutor MVP recibe contexto pedagógico validado por `practice-service`; no requiere retrieval RAG. La generación de parciales queda fuera del alcance vigente. El corrector de preguntas abiertas teóricas para Tema 04 entró en el alcance el 2026-10-15 (P-01 superada): sugiere bien o mal y el docente decide siempre la nota. Ver el [registro](../registro/2026-10-16-corrector-preguntas-abiertas-en-alcance.md) y el [contrato](../contracts/equipos/tema-04-corrector-preguntas-abiertas-propuesta.md).
 
 El evaluador analiza exclusivamente **cómo el alumno utilizó al tutor de IA**. Recibe la conversación completa, el contexto del desafío y la metadata del intento, y produce cinco puntuaciones según la rúbrica publicada. El Golden Set calibra esta función con conversaciones puntuadas por personas.
 

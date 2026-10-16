@@ -49,7 +49,8 @@ documento canónico debe actualizarse cuando una regla cambie.
 
 | Grupo | Estado | Tratamiento |
 |---|---|---|
-| P-01 y P-03, corrector académico fuera del alcance | Vigente | No crear contratos ni funcionalidades de corrección académica LLM. |
+| P-01, corrector de respuestas abiertas fuera del alcance | Superada (2026-10-15) | El corrector de preguntas abiertas entra en el alcance con sus caminos sin IA y con IA, siempre con revisión docente. Ver el [registro](../registro/2026-10-16-corrector-preguntas-abiertas-en-alcance.md). |
+| P-03, sin nota académica del evaluador | Vigente | El evaluador del uso de IA no produce notas académicas, ni definitivas ni sugeridas. No alcanza al corrector de preguntas abiertas, que es otra función. |
 | P-04, responsable/fecha del Golden Set base | Pendiente | Requiere responsable externo explícito antes de declarar habilitación operativa. |
 | P-05, límites iniciales de uso | Pendiente | Son valores iniciales a validar con cuota, costo y datos reales; no se declaran como contrato acordado. |
 | P-06, uso de free tier con datos de alumnos | Pendiente | Decisión legal/producto; solo datos sintéticos en desarrollo hasta resolución escrita. |
