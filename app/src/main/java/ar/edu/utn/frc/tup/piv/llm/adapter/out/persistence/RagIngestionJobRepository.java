@@ -14,7 +14,9 @@ import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventOutboxRepository;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -349,6 +351,21 @@ public class RagIngestionJobRepository
     ResultTotals safeTotals = totals == null ? new ResultTotals(0, 0) : totals;
     return new RagIngestionObservationPort.ResultObservation(
         safeTotals.results(), safeTotals.failures(), missing);
+  }
+
+  /** Cuenta los trabajos accionables por estado, sin alterar la cola (auditoría
+   * EP-09, T02). Alimenta el gauge {@code llm.rag.ingestion.jobs}.
+   * @return cantidad de trabajos en {@code QUEUED}, {@code RUNNING} y
+   *     {@code FAILED}; los estados sin filas se omiten */
+  @Override
+  public Map<RagJobState, Long> countJobsByState() {
+    Map<RagJobState, Long> counts = new EnumMap<>(RagJobState.class);
+    jdbc.query(
+        "select state, count(*) as total from llm.rag_ingestion_jobs"
+            + " where state in ('QUEUED', 'RUNNING', 'FAILED') group by state",
+        (RowCallbackHandler)
+            rs -> counts.put(RagJobState.valueOf(rs.getString("state")), rs.getLong("total")));
+    return counts;
   }
 
   /**

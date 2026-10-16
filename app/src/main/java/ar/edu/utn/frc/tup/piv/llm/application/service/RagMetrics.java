@@ -49,12 +49,22 @@ public final class RagMetrics {
   /** Fallos ocurridos durante la ingesta de material. */
   static final String INGESTION_FAILURES = "llm.rag.ingestion.failures";
 
-  /** Transiciones de estado de trabajos de ingesta asíncrona. */
+  /** Transiciones de estado de trabajos de ingesta asíncrona (contador). */
+  static final String INGESTION_JOB_TRANSITIONS = "llm.rag.ingestion.job.transitions";
+
+  /** Trabajos de ingesta por estado accionable (queued/running/failed), derivado
+   * de la tabla {@code rag_ingestion_jobs} (gauge, auditoría EP-09, T02). */
   static final String INGESTION_JOBS = "llm.rag.ingestion.jobs";
 
   /** Eventos de {@code courses.events} rechazados en la validación del envelope,
    * por motivo cerrado (auditoría EP-09, T01). */
   static final String EVENTS_REJECTED = "llm.rag.ingestion.events.rejected";
+
+  /** Estados accionables que expone el gauge de cola derivado de la tabla
+   * (auditoría EP-09, T02): los terminales acumulativos (succeeded, dead_letter)
+   * quedan fuera para que el gauge vuelva a cero al vaciarse la cola. */
+  private static final List<RagJobState> QUEUE_STATES =
+      List.of(RagJobState.QUEUED, RagJobState.RUNNING, RagJobState.FAILED);
 
   /** Duración total de resolución de la consulta RAG en el tutor. */
   static final String QUERY_DURATION = "llm.rag.query.duration";
@@ -175,6 +185,12 @@ public final class RagMetrics {
 
   /** Evita registrar el gauge más de una vez sobre el mismo registro. */
   private volatile boolean runningGaugeRegistered;
+
+  /** Conteo actual por estado accionable, expuesto por el gauge de cola. */
+  private final Map<RagJobState, AtomicLong> queueStateCounts = new ConcurrentHashMap<>();
+
+  /** Evita registrar el gauge de cola más de una vez. */
+  private volatile boolean queueGaugeRegistered;
 
   /** Snapshot de resultados terminales dentro de la ventana de observación. */
   private final AtomicLong observedResults = new AtomicLong();
@@ -434,7 +450,8 @@ public final class RagMetrics {
    * @param state estado actual del trabajo */
   public void recordJobStateTransition(RagJobState state) {
     if (meters != null && state != null) {
-      meters.counter(INGESTION_JOBS, "state", state.name().toLowerCase(Locale.ROOT)).increment();
+      meters.counter(INGESTION_JOB_TRANSITIONS, "state", state.name().toLowerCase(Locale.ROOT))
+          .increment();
     }
   }
 
@@ -459,6 +476,39 @@ public final class RagMetrics {
     if (meters != null && reason != null) {
       meters.counter(EVENTS_REJECTED, TAG_REASON, normalizeTag(reason)).increment();
     }
+  }
+
+  /** Actualiza el gauge de la cola de ingesta con los conteos reales por estado
+   * de la tabla {@code rag_ingestion_jobs} (auditoría EP-09, T02). A diferencia
+   * del contador de transiciones, refleja la profundidad actual y vuelve a cero
+   * cuando la cola se vacía.
+   * @param counts cantidad de trabajos por estado accionable */
+  public void recordIngestionQueueState(Map<RagJobState, Long> counts) {
+    if (meters == null) {
+      return;
+    }
+    registerQueueGauges();
+    for (RagJobState state : QUEUE_STATES) {
+      AtomicLong value = queueStateCounts.get(state);
+      if (value != null) {
+        Long count = counts == null ? null : counts.get(state);
+        value.set(count == null ? 0L : Math.max(0L, count));
+      }
+    }
+  }
+
+  private synchronized void registerQueueGauges() {
+    if (queueGaugeRegistered) {
+      return;
+    }
+    for (RagJobState state : QUEUE_STATES) {
+      AtomicLong value = new AtomicLong();
+      queueStateCounts.put(state, value);
+      Gauge.builder(INGESTION_JOBS, value, AtomicLong::get)
+          .tag("state", state.name().toLowerCase(Locale.ROOT))
+          .register(meters);
+    }
+    queueGaugeRegistered = true;
   }
 
   /**

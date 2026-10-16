@@ -53,7 +53,7 @@ class RagAlertsRulesTest {
     assertThat(expressions.get("RagHighIngestionFailureRate"))
         .contains(
             prometheusName(RagMetrics.INGESTION_FAILURES) + "_total",
-            prometheusName(RagMetrics.INGESTION_JOBS) + "_total");
+            prometheusName(RagMetrics.INGESTION_JOB_TRANSITIONS) + "_total");
     assertThat(expressions.get("RagCoursesEventsRejectedForTraceparent"))
         .contains(
             "increase(" + prometheusName(RagMetrics.EVENTS_REJECTED) + "_total",
@@ -65,7 +65,7 @@ class RagAlertsRulesTest {
     assertThat(expressions.get("RagWorkerStalled"))
         .contains(
             prometheusName(RagMetrics.INGESTION_RUNNING) + " > 0",
-            "increase(" + prometheusName(RagMetrics.INGESTION_JOBS) + "_total",
+            "increase(" + prometheusName(RagMetrics.INGESTION_JOB_TRANSITIONS) + "_total",
             "or vector(0)");
     assertThat(expressions.get("RagMaterialMetricDetailSaturated"))
         .contains(
