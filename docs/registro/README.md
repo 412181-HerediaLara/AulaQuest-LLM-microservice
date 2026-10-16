@@ -10,6 +10,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-10-15 | [documentacion-moderador-al-dia](2026-10-15-documentacion-moderador-al-dia.md) | La documentación de EP-08 se alinea con el código: vista general del moderador y diseño de la política versionada (nuevos), runbook con el scope `llm.moderation.decide`, cobertura de contratos en 4.0.1 y épica y verificación viejas marcadas como antecedente; sin cambios de código ni contratos |
 | 2026-10-15 | [contrato-ingesta-material-multiformato](2026-10-15-contrato-ingesta-material-multiformato.md) | Contrato de material v1.3.0: Cursos puede publicar 12 tipos (PDF, Office, CSV, TXT e imágenes con OCR); `media_type` pasa a `VARCHAR(255)` (V141), descarga al recibir y ONNX limitado a 2 hilos en el server |
 | 2026-10-14 | [api-keys-vault-y-modelos-por-curso](2026-10-14-api-keys-vault-y-modelos-por-curso.md) | ADR-027: todas las API keys de proveedores van al Vault de la plataforma; keys y modelos por función también por curso (docente o ADMIN); el front llama por el Gateway; OpenAPI aditivo y migraciones V138/V139 |
 | 2026-10-13 | [token-courses-workbench](2026-10-13-token-courses-workbench.md) | Workbench deja vacío el token estático de Courses para activar `client_credentials`; ADR-003 deja de afirmar que existe un token de fallback fijo |
