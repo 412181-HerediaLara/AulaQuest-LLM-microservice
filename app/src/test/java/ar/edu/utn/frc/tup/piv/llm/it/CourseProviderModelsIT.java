@@ -89,6 +89,10 @@ class CourseProviderModelsIT extends AbstractIntegrationIT {
     assertThat(configs.find(ModelFunction.MODERATOR, course).orElseThrow().modelDeploymentId())
         .isEqualTo(UUID.fromString(own));
     assertThat(configs.find(ModelFunction.MODERATOR, other)).isEqualTo(configs.find(ModelFunction.MODERATOR));
+    // HU 10113: el Gateway sabe que rige la elección del curso y no cae a los respaldos globales.
+    assertThat(configs.courseOverrides(ModelFunction.MODERATOR, course)).isTrue();
+    assertThat(configs.courseOverrides(ModelFunction.MODERATOR, other)).isFalse();
+    assertThat(configs.courseOverrides(ModelFunction.MODERATOR, null)).isFalse();
 
     String globalTutor = call(get("/api/llm/model-assignments/tutor"), 200).get("model_deployment_id").asText();
     call(put(base + "/model-assignments/tutor").content(
@@ -103,6 +107,7 @@ class CourseProviderModelsIT extends AbstractIntegrationIT {
         .content("{\"principal_model_deployment_id\":\"" + own + "\"}"), 200);
     assertThat(evaluator.get("activation_state").asText()).isEqualTo("PENDING_CALIBRATION");
     assertThat(configs.find(ModelFunction.EVALUATOR, course)).isEqualTo(configs.find(ModelFunction.EVALUATOR));
+    assertThat(configs.courseOverrides(ModelFunction.EVALUATOR, course)).isFalse();
 
     var inUse = call(delete(base + "/provider-credentials/" + key), 409);
     assertThat(inUse.get("usages").toString()).contains("curso " + course);
@@ -113,6 +118,7 @@ class CourseProviderModelsIT extends AbstractIntegrationIT {
     assertThat(listed.get(1).get("source").asText()).isEqualTo("COURSE");
     assertThat(call(delete(base + "/model-assignments/moderator"), 200).get("source").asText()).isEqualTo("GLOBAL");
     assertThat(configs.find(ModelFunction.MODERATOR, course)).isEqualTo(configs.find(ModelFunction.MODERATOR));
+    assertThat(configs.courseOverrides(ModelFunction.MODERATOR, course)).isFalse();
   }
 
   @Test

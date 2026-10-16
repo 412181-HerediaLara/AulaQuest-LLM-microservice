@@ -10,6 +10,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -104,16 +107,63 @@ class ProviderCredentialAdminIT extends AbstractIntegrationIT {
     assertThat(rotated.get("id").asText()).isEqualTo(fake);
   }
 
+  /** Proveedor OpenAI compatible de mentira en localhost: el alta prueba la key (HU 10087) y
+   * responde 401 a las keys que empiezan con {@code gsk_rechazada}. */
+  private static HttpServer groqStub() throws java.io.IOException {
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext("/v1/models", exchange -> {
+      String key = exchange.getRequestHeaders().getFirst("Authorization");
+      boolean rejected = key == null || key.startsWith("Bearer gsk_rechazada");
+      byte[] response = (rejected ? "{\"error\":{\"message\":\"Invalid API Key\"}}"
+          : "{\"data\":[{\"id\":\"llama-3.3-70b-versatile\"},{\"id\":\"openai/gpt-oss-120b\"}]}")
+          .getBytes(StandardCharsets.UTF_8);
+      exchange.getResponseHeaders().add("Content-Type", "application/json");
+      exchange.sendResponseHeaders(rejected ? 401 : 200, response.length);
+      exchange.getResponseBody().write(response);
+      exchange.close();
+    });
+    server.start();
+    return server;
+  }
+
   @Test
-  void namesAndUrlsCannotRepeatAndEditingKeepsTheKey() throws Exception {
-    String url = "https://" + UUID.randomUUID() + ".example.com/v1";
+  void aKeyTheProviderRejectsIsNotSaved() throws Exception {
+    HttpServer stub = groqStub();
+    try {
+      String url = "http://localhost:" + stub.getAddress().getPort() + "/v1";
+      String name = unique("Groq rota");
+
+      var rejected = body(admin(post(BASE + "/provider-credentials").content(
+          "{\"provider_key\":\"openai-compatible\",\"display_name\":\"" + name + "\",\"configuration\":"
+              + "{\"baseUrl\":\"" + url + "\"},\"secrets\":{\"apiKey\":\"gsk_rechazada1234a91F\"}}")), 422);
+
+      assertThat(rejected.get("provider_code").asText()).isEqualTo("PROVIDER_HTTP_401");
+      assertThat(body(admin(get(BASE + "/provider-credentials")), 200).toString()).doesNotContain(name);
+    } finally {
+      stub.stop(0);
+    }
+  }
+
+  @Test
+  void namesCannotRepeatButTwoAccountsOfTheSameProviderCoexist() throws Exception {
+    HttpServer stub = groqStub();
+    try {
+      twoAccountsOfTheSameProvider("http://localhost:" + stub.getAddress().getPort() + "/v1");
+    } finally {
+      stub.stop(0);
+    }
+  }
+
+  private void twoAccountsOfTheSameProvider(String url) throws Exception {
     String groqName = unique("Groq");
     String groq = create("openai-compatible", groqName, "{\"baseUrl\":\"" + url + "\"}");
 
-    var sameUrl = body(admin(post(BASE + "/provider-credentials").content(
-        "{\"provider_key\":\"openai-compatible\",\"display_name\":\"" + unique("Otro") + "\",\"configuration\":"
-            + "{\"baseUrl\":\"" + url + "/\"},\"secrets\":{\"apiKey\":\"gsk_abcdefghij1234zzzz\"}}")), 409);
-    assertThat(sameUrl.get("field").asText()).isEqualTo("baseUrl");
+    // HU 10111: una segunda cuenta de Groq, con la misma URL y otro nombre, convive con la primera.
+    var secondAccount = body(admin(post(BASE + "/provider-credentials").content(
+        "{\"provider_key\":\"openai-compatible\",\"display_name\":\"" + unique("Groq B") + "\",\"configuration\":"
+            + "{\"baseUrl\":\"" + url + "/\"},\"secrets\":{\"apiKey\":\"gsk_abcdefghij1234zzzz\"}}")), 200);
+    assertThat(secondAccount.get("id").asText()).isNotEqualTo(groq);
+    assertThat(secondAccount.get("state").asText()).isEqualTo("ACTIVE");
 
     var sameName = body(admin(post(BASE + "/provider-credentials").content(
         "{\"provider_key\":\"anthropic\",\"display_name\":\"" + groqName.toUpperCase(java.util.Locale.ROOT)

@@ -49,6 +49,23 @@ class ProviderInvocationGatewayTest {
   }
 
   @Test
+  void aVaultOutageIsReportedAsTheKeyStoreAndNotAsTheProvider() {
+    var registry = mock(ProviderRegistry.class);
+    var store = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.class);
+    var adapter = mock(AiProviderAdapter.class);
+    Credential credential = credential();
+    when(registry.required("openai")).thenReturn(adapter);
+    when(store.resolve(any())).thenThrow(new ar.edu.utn.frc.tup.piv.llm.application.exception
+        .SecretStoreUnavailableException(new IllegalStateException("vault sellado")));
+    var gateway = new ProviderInvocationGateway(registry, store);
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> gateway.material(credential))
+        .isInstanceOfSatisfying(ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException.class,
+            e -> org.assertj.core.api.Assertions.assertThat(e.code()).isEqualTo("SECRET_STORE_UNAVAILABLE"));
+    org.mockito.Mockito.verifyNoInteractions(adapter);
+  }
+
+  @Test
   void invokeDecryptsValidatesAndDelegatesToTheAdapter() {
     var registry = mock(ProviderRegistry.class);
     var secrets = mock(EncryptedSecretService.class);

@@ -69,6 +69,10 @@ llm:
     secret-id-file: ${LLM_VAULT_SECRET_ID_FILE:/vault/auth/secret_id}
     kv-mount: ${LLM_VAULT_KV_MOUNT:secret}
     path-prefix: ${LLM_VAULT_PATH_PREFIX:tpi/g03/llm-providers}
+  # HU 10087: las URLs de proveedor tienen que ser públicas, al guardar y al conectar (SSRF). Solo
+  # se prende para desarrollo con un servidor de modelos local (Ollama, LM Studio); nunca en el server.
+  providers:
+    allow-private-endpoints: ${LLM_PROVIDERS_ALLOW_PRIVATE_ENDPOINTS:false}
   # Consumo y costo de IA: cada llamada del Gateway queda en llm.ai_call_log.
   consumption:
     # Techo mensual global en USD, contra el que el resumen del administrador mide el gasto.

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.SecretStoreUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
@@ -273,6 +274,11 @@ public class ProviderInvocationGateway {
           secretStore.resolve(
               credential.secretHandle());
       return new ProviderCredentialMaterial(credential.providerKey(), credential.configuration(), secrets);
+    } catch (SecretStoreUnavailableException unavailable) {
+      // HU 10088: no es una falla del proveedor; el registro y la respuesta lo
+      // dicen así.
+      throw new ProviderException("SECRET_STORE_UNAVAILABLE", "El almacén de claves no está disponible",
+          unavailable, ProviderFailure.of(ProviderFailureCategory.TRANSPORT_FAILURE));
     } catch (Exception exception) {
       throw new ProviderException(
           "INVALID_CREDENTIAL", "No se pudo preparar la credencial del proveedor", exception);

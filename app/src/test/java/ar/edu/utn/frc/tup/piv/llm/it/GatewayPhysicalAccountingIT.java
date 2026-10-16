@@ -155,6 +155,20 @@ class GatewayPhysicalAccountingIT {
   }
 
   @Test
+  void aTeacherKeyIsRecordedAsUserNotAsGlobal() {
+    // "Mis keys" (#205): la key del docente no tiene curso, pero no es de la plataforma.
+    credential = new ProviderCredentialPort.Credential(
+        new ProviderCredentialPort.CredentialIdentity(UUID.randomUUID(), "openai", "synthetic"),
+        new ProviderCredentialPort.CredentialSecrets(new byte[] {1}, new byte[] {2}, "mask"),
+        new ProviderCredentialPort.CredentialStatus(Map.of(), "ACTIVE", Instant.now(), null, null, UUID.randomUUID()));
+
+    run(Duration.ofSeconds(5), result -> { });
+
+    assertEquals(credential.id(), row().get("credential_id"));
+    assertEquals("USER", row().get("credential_scope").toString());
+  }
+
+  @Test
   void absentUsageIsEstimatedAndPartialReportedUsageStaysPartial() {
     when(provider.invoke(any(), any())).thenReturn(
         new ProviderReply("respuesta", 0, 0, null, new ProviderReply.ReportedUsage(null, null)));

@@ -103,7 +103,7 @@ public class CourseProviderCredentialController {
    * @return la tarjeta creada */
   @PostMapping("/provider-credentials")
   public CredentialSummaryResponse create(@PathVariable UUID courseId, @Valid @RequestBody CreateCourseCredential request) {
-    var actor = courses.requireCourseManager(courseId, authorization::require);
+    var actor = courses.requireCourseEditor(courseId, authorization::require);
     var saved = credentials.create(new ProviderCredentialService.NewCredentialCommand(
         request.providerKey(), request.displayName(),
         request.configuration() == null ? Map.of() : request.configuration(),
@@ -117,7 +117,7 @@ public class CourseProviderCredentialController {
    * @return latencia y modelos */
   @PostMapping("/provider-credentials/connection-test")
   public ConnectionTestResponse testNew(@PathVariable UUID courseId, @Valid @RequestBody ConnectionTestRequest request) {
-    courses.requireCourseManager(courseId, authorization::require);
+    courses.requireCourseEditor(courseId, authorization::require);
     return response(admin.testConnection(request.providerKey(),
         request.configuration() == null ? Map.of() : request.configuration(),
         request.secrets() == null ? Map.of() : request.secrets()));
@@ -128,7 +128,7 @@ public class CourseProviderCredentialController {
    * @return latencia y modelos */
   @PostMapping("/provider-credentials/{id}/connection-test")
   public ConnectionTestResponse testExisting(@PathVariable UUID courseId, @PathVariable UUID id) {
-    courses.requireCourseManager(courseId, authorization::require);
+    courses.requireCourseEditor(courseId, authorization::require);
     return response(admin.testConnection(courseId, id));
   }
 
@@ -139,7 +139,7 @@ public class CourseProviderCredentialController {
   @PatchMapping("/provider-credentials/{id}")
   public CredentialSummaryResponse update(
       @PathVariable UUID courseId, @PathVariable UUID id, @RequestBody UpdateCredential request) {
-    var actor = courses.requireCourseManager(courseId, authorization::require);
+    var actor = courses.requireCourseEditor(courseId, authorization::require);
     var view = admin.update(courseId, id,
         new ProviderCredentialAdminService.CredentialEdit(request.displayName(), request.configuration()),
         actor.delegatedUserId());
@@ -153,7 +153,7 @@ public class CourseProviderCredentialController {
   @PutMapping("/provider-credentials/{id}/secret")
   public CredentialSummaryResponse rotate(
       @PathVariable UUID courseId, @PathVariable UUID id, @Valid @RequestBody RotateSecret request) {
-    var actor = courses.requireCourseManager(courseId, authorization::require);
+    var actor = courses.requireCourseEditor(courseId, authorization::require);
     var view = admin.rotate(courseId, id, request.secrets(), actor.delegatedUserId());
     return card(view, admin.models(id), admin.usages(id));
   }
@@ -162,7 +162,7 @@ public class CourseProviderCredentialController {
    * @param id key del curso; 409 si una función del curso la usa */
   @DeleteMapping("/provider-credentials/{id}")
   public void remove(@PathVariable UUID courseId, @PathVariable UUID id) {
-    courses.requireCourseManager(courseId, authorization::require);
+    courses.requireCourseEditor(courseId, authorization::require);
     admin.remove(courseId, id);
   }
 
@@ -173,7 +173,7 @@ public class CourseProviderCredentialController {
   @PostMapping("/provider-credentials/{id}/models")
   public CredentialSummaryResponse.Model registerModel(
       @PathVariable UUID courseId, @PathVariable UUID id, @Valid @RequestBody RegisterModel request) {
-    courses.requireCourseManager(courseId, authorization::require);
+    courses.requireCourseEditor(courseId, authorization::require);
     var saved = admin.registerModel(courseId, id, request.modelId(), request.kind());
     return new CredentialSummaryResponse.Model(saved.id(), saved.modelId(), saved.kind());
   }
@@ -183,11 +183,11 @@ public class CourseProviderCredentialController {
   @DeleteMapping("/model-deployments/{id}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void removeModel(@PathVariable UUID courseId, @PathVariable UUID id) {
-    courses.requireCourseManager(courseId, authorization::require);
+    courses.requireCourseEditor(courseId, authorization::require);
     admin.removeModel(courseId, id);
   }
 
-  private static CredentialSummaryResponse card(ProviderCredentialAdminService.CredentialView view,
+  static CredentialSummaryResponse card(ProviderCredentialAdminService.CredentialView view,
       List<ProviderCredentialAdminService.RegisteredModel> models, List<ProviderCredentialAdminService.Usage> usages) {
     return new CredentialSummaryResponse(view.id(), view.providerKey(), view.displayName(), view.configuration(),
         view.mask(), view.state(), view.createdAt(), view.rotatedAt(),
@@ -196,7 +196,7 @@ public class CourseProviderCredentialController {
             u.function(), u.role(), u.deploymentId(), u.modelId(), u.courseCohortId())).toList());
   }
 
-  private static ConnectionTestResponse response(ProviderCredentialAdminService.ConnectionResult result) {
+  static ConnectionTestResponse response(ProviderCredentialAdminService.ConnectionResult result) {
     return new ConnectionTestResponse(result.latencyMs(), result.models().stream()
         .map(m -> new DiscoveredModel(m.modelId(), m.displayName(), m.kind())).toList());
   }

@@ -40,8 +40,8 @@ final class PhysicalProviderCall {
   private static GatewayPhysicalAccounting.Session prepare(UUID deploymentId, Credential credential, String model) {
     var session = GatewayPhysicalScope.currentAttempt();
     if (session != null) {
-      var attribution = new EconomicLedgerPort.CredentialAttribution(credential.id(),
-          credential.courseCohortId() == null ? "GLOBAL" : "COURSE");
+      // Una key de docente ("Mis keys") no tiene curso y no es global.
+      var attribution = new EconomicLedgerPort.CredentialAttribution(credential.id(), credential.scopeName());
       session.prepare(new EconomicLedgerPort.Target(credential.providerKey(), model, deploymentId, attribution));
     }
     return session;

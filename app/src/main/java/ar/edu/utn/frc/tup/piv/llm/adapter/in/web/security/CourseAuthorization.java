@@ -68,18 +68,33 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
     }
   }
 
-  /** IA del curso: un usuario ADMIN pasa; si no, docente activo (ADR-027).
+  /** Leer la IA del curso: ADMIN, o docente activo con los roles de Cursos
+   * (PROFESSOR, GESTOR, solo lectura); antes solo TEACHER/DOCENTE (HU 10108).
    * @param courseId curso sobre el que se exige el rol.
    * @param serviceRule autorización vigente para servicios.
-   * @return la identidad del llamador autorizado.
-   * @throws ResponseStatusException 403 si no es ADMIN ni docente activo. */
+   * @return la identidad del llamador autorizado. */
   public CallerIdentity requireCourseManager(UUID courseId, Supplier<CallerIdentity> serviceRule) {
     Optional<CallerIdentity> user = GatewayUserSupport.gatewayUser();
     if (user.isPresent() && GatewayUserSupport.callerIsAdmin()) {
       return user.get();
     }
     CallerIdentity actor = user.orElseGet(serviceRule);
-    requireTeacher(courseId, actor);
+    requireCourseTeacher(courseId, actor);
+    return actor;
+  }
+
+  /** Cambiar la IA del curso (keys, modelos, asignaciones): ADMIN, o docente
+   * activo con escritura en Cursos; el de solo lectura no cambia (HU 10108).
+   * @param courseId curso sobre el que se exige el permiso.
+   * @param serviceRule autorización vigente para servicios.
+   * @return la identidad del llamador autorizado. */
+  public CallerIdentity requireCourseEditor(UUID courseId, Supplier<CallerIdentity> serviceRule) {
+    Optional<CallerIdentity> user = GatewayUserSupport.gatewayUser();
+    if (user.isPresent() && GatewayUserSupport.callerIsAdmin()) {
+      return user.get();
+    }
+    CallerIdentity actor = user.orElseGet(serviceRule);
+    requireCourseMutation(courseId, actor);
     return actor;
   }
 

@@ -68,7 +68,9 @@ public class GatewayUsageLog {
     /** El circuit breaker del proveedor estaba abierto: no se llegó. */
     BREAKER_OPEN,
     /** La función ya había agotado su presupuesto diario: no se llegó a invocar. */
-    BUDGET_EXCEEDED
+    BUDGET_EXCEEDED,
+    /** El almacén de claves (Vault) no respondió: no se llegó al proveedor (HU 10088). */
+    SECRET_STORE_UNAVAILABLE
   }
 
   /** Identidad de una llamada terminada.
@@ -262,8 +264,17 @@ public class GatewayUsageLog {
   /** Identidad de una llamada para registrar su uso.
    * @param function función invocada
    * @param provider proveedor usado
-   * @param model modelo usado */
-  public record CallIdentity(ModelFunction function, String provider, String model) { }
+   * @param model modelo usado
+   * @param credentialId key usada, o {@code null} si no se conoce */
+  public record CallIdentity(ModelFunction function, String provider, String model, UUID credentialId) {
+    /** Sin key conocida.
+     * @param functionParam función invocada
+     * @param providerParam proveedor usado
+     * @param modelParam modelo usado */
+    public CallIdentity(ModelFunction functionParam, String providerParam, String modelParam) {
+      this(functionParam, providerParam, modelParam, null);
+    }
+  }
 
   // Métricas de una llamada para registrar su uso.
   /** @param latencyMs latencia observada
@@ -383,7 +394,8 @@ public class GatewayUsageLog {
           new AiCallEntry(
               Instant.now(),
               new AiCallEntry.Call(
-                  call.identity().function(), providerOrUnknown(call), modelOrUnknown(call)),
+                  call.identity().function(), providerOrUnknown(call), modelOrUnknown(call),
+                  call.identity().credentialId()),
               attribution,
               courseAiEnabled(attribution.courseCohortId()),
               new AiCallEntry.Measure(

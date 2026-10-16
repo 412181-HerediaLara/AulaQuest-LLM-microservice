@@ -32,8 +32,16 @@ public interface ProviderSecretStorePort {
   }
 
   /** @param credentialId credencial dueña de los secretos
-   * @param courseCohortId curso de la credencial, o {@code null} si es global */
-  record SecretSlot(UUID credentialId, UUID courseCohortId) { }
+   * @param courseCohortId curso de la credencial, o {@code null}
+   * @param ownerUserId docente dueño ("Mis keys", HU 10110), o {@code null} */
+  record SecretSlot(UUID credentialId, UUID courseCohortId, UUID ownerUserId) {
+    /** Global o de un curso.
+     * @param credentialIdParam credencial dueña de los secretos
+     * @param courseCohortIdParam curso de la credencial, o {@code null} si es global */
+    public SecretSlot(UUID credentialIdParam, UUID courseCohortIdParam) {
+      this(credentialIdParam, courseCohortIdParam, null);
+    }
+  }
 
   /** Referencia a secretos guardados; cada almacén define la suya. */
   sealed interface SecretHandle permits LocalSecret, VaultSecret { }

@@ -167,12 +167,34 @@ CREATE INDEX provider_credentials_course_idx
   pierde datos.
 - **Ni el nombre ni la URL repetidos son índices de la base.** En el servidor ya conviven dos
   credenciales de Groq con la misma URL (relevado el 2026-10-14), las bases de desarrollo y los
-  tests repiten nombres, y un índice haría fallar la migración. Las reglas "Ya hay un proveedor con
-  ese nombre" y "Ya hay un proveedor con esa URL" de la maqueta las aplica la API (409), dentro de
-  cada alcance, al crear o editar.
+  tests repiten nombres, y un índice haría fallar la migración. La regla "Ya hay un proveedor con
+  ese nombre" de la maqueta la aplica la API (409), dentro de cada alcance, al crear o editar.
 - **No** se pone un índice único sobre `provider_key` solo. Groq, OpenAI y OpenRouter comparten
-  `openai-compatible` y tienen que poder convivir. La unicidad es por nombre y por
-  `(protocolo, baseUrl)` dentro de cada alcance.
+  `openai-compatible` y tienen que poder convivir. La unicidad es solo por nombre dentro de cada
+  alcance.
+- **La URL se puede repetir (HU 10111, 2026-10-16).** Antes la API también rechazaba otra
+  credencial con el mismo `(protocolo, baseUrl)` ("Ya hay un proveedor con esa URL"). Eso impedía
+  tener dos cuentas del mismo proveedor, como "Groq A" y "Groq B", para repartir funciones o usar
+  una de respaldo de la otra. La regla de respaldos del tutor ya compara credenciales, no
+  proveedores, así que no hizo falta cambiar nada más.
+- **El alta prueba la key (HU 10087, 2026-10-16).** Antes una key inventada quedaba `ACTIVE` y
+  recién fallaba al usarla; la rotación ya la probaba. Ahora el alta pide el catálogo de modelos
+  antes de escribir en el Vault: si el proveedor la rechaza responde 422, y si no responde, 503. En
+  los dos casos no se guarda nada.
+- **Las URLs de proveedor tienen que ser públicas (HU 10087, SSRF).** Un docente puede cargar una
+  key y apretar "Probar conexión", así que una URL a la red interna, a `localhost` o a los
+  metadatos de la nube (`169.254.169.254`) haría que el servidor les mande pedidos. El
+  `ProviderRegistry` envuelve cada adapter con `ProviderEndpointGuard`, que revisa las URLs de la
+  configuración al validar (guardar) y antes de descubrir modelos, invocar o generar embeddings
+  (conectar), y responde 422 `INVALID_CONFIGURATION`. Usa la misma clasificación de direcciones
+  que el RAG (`OutboundUrlGuard`).
+  - `llm.providers.allow-private-endpoints` (`LLM_PROVIDERS_ALLOW_PRIVATE_ENDPOINTS`) lo apaga:
+    vale `false` por defecto y `true` solo en el perfil `test` y en `local-demo` (el laboratorio
+    de failover usa `127.0.0.1`). Para un servidor de modelos local en desarrollo (Ollama, LM
+    Studio) hay que prenderlo a mano. Nunca en el server.
+  - Riesgo aceptado: el cliente HTTP vuelve a resolver el host al conectar (DNS rebinding). Lo
+    acota la caché de DNS de la JVM y que el control se repite en cada conexión; los adapters no
+    siguen redirects.
 - Los deployments heredan el alcance de su credencial (`model_deployments.credential_id`), así que
   esa tabla no cambia.
 
@@ -219,8 +241,13 @@ llm-service decide con esta tabla:
 | Recurso | Quién puede |
 |---|---|
 | `/api/llm/admin/**` de credenciales, modelos y asignaciones globales | Usuario con rol `ADMIN`, o `backoffice-service` con el scope actual y un ADMIN delegado (compatibilidad) |
-| `/api/llm/courses/{courseId}/provider-credentials/**` y `/model-assignments/**` | Docente activo del curso (`CourseAuthorization.requireTeacher`) o usuario `ADMIN` |
-| `GET /api/llm/courses/{courseId}/model-deployments` | Igual que hoy (docente del curso), y también ADMIN |
+| Lectura de la IA del curso: `GET` de `/api/llm/courses/{courseId}/providers`, `/secret-store/status`, `/provider-credentials`, `/model-assignments` y `/model-deployments` | Usuario `ADMIN`, o docente activo del curso con los roles que informa Cursos: `PROFESSOR`, `GESTOR`, `PROFESSOR_READ_ONLY`, `TEACHER` o `DOCENTE` (`CourseAuthorization.requireCourseManager`) |
+| Cambios en la IA del curso: crear, editar, rotar y quitar keys, probar conexión, registrar y quitar modelos, asignar y volver a lo global | Usuario `ADMIN`, o docente activo con `can_write = true` en Cursos y rol de escritura (`PROFESSOR`, `GESTOR`, `TEACHER` o `DOCENTE`) (`CourseAuthorization.requireCourseEditor`) |
+
+> **HU 10108 (2026-10-16):** antes los dos casos usaban `requireTeacher`, que solo aceptaba
+> `TEACHER` y `DOCENTE`. Cursos informa `PROFESSOR` o `GESTOR`, así que ningún profe real podía
+> entrar, y tampoco se miraba el permiso de escritura. Ahora usa las mismas reglas que golden sets
+> y rúbricas del curso (`isActiveCourseTeacher` y `canMutate`).
 
 - Se implementa como un `LlmAdminAuthorization` nuevo que reutiliza
   `GatewayIdentitySupport.detailsOf(auth).userRoles()`.
@@ -243,7 +270,7 @@ La fuente de verdad del contrato es `contracts/llm-service.openapi.yaml`. Esta t
 | `POST /admin/provider-credentials/connection-test` | "Probar conexión" del alta | Prueba la key sin guardar nada. Devuelve `latency_ms` y los modelos con su `kind`. 422 si el proveedor la rechaza. |
 | `POST /admin/provider-credentials` | "Agregar proveedor" | La key va al Vault. 409 `credential_duplicated` (`field`: `display_name` o `baseUrl`). 503 con el Vault caído. |
 | `POST /admin/provider-credentials/{id}/connection-test` | Menú → "Probar conexión" | Igual que la anterior, con la key del Vault |
-| `PATCH /admin/provider-credentials/{id}` | Menú → "Editar" | Nombre y configuración. No toca la key. 409 por nombre o URL repetidos. |
+| `PATCH /admin/provider-credentials/{id}` | Menú → "Editar" | Nombre y configuración. No toca la key. 409 por nombre repetido. |
 | `PUT /admin/provider-credentials/{id}/secret` | Menú → "Probar y rotar" | Prueba la key nueva contra el proveedor. Si la rechaza, 422 y sigue la actual. Si no, escribe una versión nueva en la misma ruta. |
 | `DELETE /admin/provider-credentials/{id}` | Menú → "Quitar proveedor" | 409 `credential_in_use` con `usages`. Si nadie lo usa, borra la key del Vault, archiva sus modelos y lo deshabilita. |
 | `POST /admin/provider-credentials/{id}/models` | Elegir un modelo en Modelos LLM | Registra el modelo (hasta 3 por proveedor). 409 `model_limit`. `kind` es opcional y, si falta, se infiere del nombre. |
@@ -295,6 +322,23 @@ resolver(función, curso):
   sin salto de la cadena del curso a la global (ADR-027 §5)
 ```
 
+**Se usa exactamente lo que eligió el curso (HU 10113, 2026-10-16):**
+
+- **Sin respaldos globales:** si el curso eligió el modelo de una función (fila `ACTIVE`), una
+  falla no cae a los respaldos globales (`function_fallback_deployments`). Antes el moderador del
+  curso sí caía. El Gateway lo pregunta con `FunctionModelAssignmentPort.courseOverrides`. El
+  tutor tiene su propia cadena del curso.
+- **El curso viaja en todas las llamadas:** el chat del material (`RagChatService`) abre el
+  `AiCallScope` con el curso también al pedir la respuesta, no solo al vectorizar la pregunta.
+  Antes la respuesta salía siempre con el tutor global.
+- **Mismas reglas al asignar:** la asignación del curso exige además que el proveedor del modelo
+  esté instalado y que el modelo sea del mismo proveedor que su key, como la global.
+- **Pendiente:**
+  - *Conservar el evaluador anterior mientras se calibra el nuevo (tarea 10137):* hoy
+    `replace` pisa la fila y el curso vuelve al global hasta que el nuevo se activa. Guardar el
+    anterior necesita una columna o una fila aparte, o sea una migración, que espera aprobación.
+  - *Registrar la key de cada llamada en `ai_call_log` (tarea 10139):* se coordina con el PR 190.
+
 ### 9.1 Tutor
 
 - Principal y hasta 2 respaldos, igual que en la configuración global.
@@ -312,7 +356,8 @@ resolver(función, curso):
 - Si un curso elige un modelo, la fila queda `PENDING_CALIBRATION` y **no se usa** hasta que
   pase la doble calibración de ADR-018: la base y la del curso, contra su golden set
   (`golden_set_families` con `scope = 'COURSE'`).
-- Mientras tanto se sigue usando el evaluador que estaba: el del curso o el global.
+- Mientras tanto se usa el evaluador global. *Objetivo (tarea 10137, necesita migración):* seguir
+  con el evaluador anterior del curso si tenía uno.
 - **Cómo se calibra** (`CourseEvaluatorCalibrationService`):
   - Las corridas del curso (`POST /courses/{id}/calibrations` y las que salen de un borrador)
     calibran el evaluador que eligió el curso. Si el curso no eligió uno, calibran el candidato
@@ -397,3 +442,28 @@ Ningún mensaje de error incluye la key: `ProviderInvocationGateway.redacted` se
 | 1 | ¿Las llamadas con la key del curso cuentan contra `course_ai_budget`? | ✅ **Sí** (2026-10-14). Todo el consumo del curso cuenta, sea cual sea la key (§10). |
 | 2 | ¿Qué modelos puede elegir el docente para su curso? | ✅ **Cualquier modelo global habilitado** (deployment `ENABLED` de una credencial `GLOBAL` activa) **y los que cargue con las keys de su curso** (2026-10-14). No hay una marca extra de "disponible para cursos". |
 | 3 | ¿Quién entrega el `role_id` y el `secret_id` del servidor? | ⬜ G03 se dio de alta en el Vault el 2026-09-24. Primero, averiguar quién de G03 recibió esa entrega. Si nadie la tiene, pedirle a Identity (Tema 01, que opera el Vault) que corra `vault-onboard-team.sh g03`. |
+| 4 | ¿De quién es una key de curso? | ✅ **Del docente que la cargó** ("Mis keys", 2026-10-16). La usa en cualquier curso donde sea docente activo y la rota una vez. Cada docente maneja solo las suyas. Ver §15. |
+| 5 | ¿Una key por URL? | ✅ **No** (2026-10-16): solo el nombre es único por alcance (HU 10111). |
+| 6 | ¿Paso único o tres pedidos? | ✅ **Paso único** (`POST /courses/{courseId}/ai-setup`, 2026-10-16). |
+| 7 | ¿Qué modelos están habilitados? | ✅ **Los que habilita el admin o el docente** en sus keys (2026-10-16). Sin lista fija aparte. |
+| 8 | ¿Fondos por proveedor o por key? | ✅ **Por key global** (2026-10-16). Los de por proveedor siguen para el histórico. |
+| 9 | ¿Volver al evaluador global invalida la calibración del curso? | ✅ **Hay que recalibrar** (2026-10-16): se encola una corrida `MODEL_CHANGED` del curso. |
+
+## 15. "Mis keys", paso único y lo demás del 16/10
+
+Implementa la [enmienda de ADR-027](../00-gobierno-y-evolucion/adr/ADR-027-api-keys-en-vault-y-configuracion-por-curso.md#enmienda-del-2026-10-16-informe-keys-de-proveedores-de-ia-por-curso).
+OpenAPI 3.15.0.
+
+| Tema | Cómo queda |
+|---|---|
+| "Mis keys" (HU 10110) | Alcance `USER` con `owner_user_id` (V149, V150). `/api/llm/me/provider-credentials/**`, mismas formas que las del curso; solo usuarios con rol de docente. Vault: `users/{docente}/{id}`. |
+| Quién puede asignar una key propia | Solo su dueño (422 "El modelo usa la key de otro docente"). `GET /courses/{id}/model-deployments` muestra los modelos globales, los del curso y los de las keys propias de quien mira, con `kind`, `credential_scope` y `mine`. |
+| Paso único (HU 10109) | `CourseAiSetupService`: key nueva o propia, modelo y funciones en una transacción; si algo falla se borra del Vault la key nueva. |
+| Quién asignó | `assigned_by_user_id` y `assigned_at` en las asignaciones del curso (columnas que ya existían). |
+| Evaluador anterior (tarea 10137) | `previous_model_deployment_id` (V151). Rige mientras el nuevo está `PENDING_CALIBRATION`; se limpia al activarse. |
+| Recalibrar al volver a lo global | `RecalibrationTrigger.enqueueForCourseModelChange`: misma rúbrica y golden set de la calibración activa, motivo `MODEL_CHANGED`. |
+| Fondos por key (tarea 10131) | `ai_provider_funds.credential_id` (V152). `GET /admin/consumption/credentials` y `PUT …/credentials/{id}/funds`. El consumo sale de `ai_call_log.credential_id`. |
+| Key de cada llamada (tarea 10139) | El `Target` del Gateway lleva la key; `ai_call_log` guarda `credential_id` y `credential_scope`. |
+| Fusible por key (HU 10086) | `Target.breakerKey()`: `proveedor:key`. Sin key conocida, por proveedor como antes. |
+| Vault caído (HU 10088) | `SECRET_STORE_UNAVAILABLE`: el registro dice `SECRET_STORE_UNAVAILABLE` (no `PROVIDER_ERROR`) y la API responde 503 `secret_store_unavailable`. La key del principal del tutor se precarga antes de que corra su plazo. |
+| Migraciones | V149 a V152, después de las V146 a V148 del PR 190 (economía durable), que esta rama incorpora. |
