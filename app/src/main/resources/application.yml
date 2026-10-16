@@ -411,11 +411,12 @@ llm:
     timeout-ms: ${LLM_MODERATION_TIMEOUT_MS:2100}
     # MOD-H08: apagado, los clasificadores se llaman directo con el breaker propio de moderación;
     # prendido, corren dentro del AI Gateway (funciones SOCIAL_MODERATION y SOCIAL_MODERATION_BATCH)
-    # y su breaker, presupuesto y registro de uso son los del gateway. Apagarlo para revertir.
+    # y su breaker, presupuesto y registro de uso son los del gateway (AGENTS §3.3). Prendido por defecto;
+    # LLM_MODERATION_VIA_GATEWAY=false vuelve al camino anterior (rollback sin cambiar código).
     # Con el flag prendido el breaker es el de llm.gateway.resilience.* (compartido con el tutor, mismos
     # defaults): llm.moderation.resilience.* deja de aplicar, salvo call-timeout-ms. La cola (*-queue) y
     # los lotes (*-batch) tienen su propio breaker para que un proveedor lento ahí no corte el chat.
-    via-gateway: ${LLM_MODERATION_VIA_GATEWAY:false}
+    via-gateway: ${LLM_MODERATION_VIA_GATEWAY:true}
     gateway:
       batch-timeout-ms: ${LLM_MODERATION_GATEWAY_BATCH_TIMEOUT_MS:10000}  # calibración, vista previa y corpus
     contextual:
