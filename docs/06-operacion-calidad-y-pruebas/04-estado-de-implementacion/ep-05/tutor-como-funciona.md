@@ -316,12 +316,16 @@ Límites conocidos:
 - **Un material que traiga un ejercicio resuelto llega al modelo.** La Capa 6 lo frena solo si
   coincide con la `expected_solution` de ese desafío o si la respuesta tiene forma de código según
   el `risk_level`.
-- **Con el umbral actual del RAG el tutor recibe material aunque no tenga que ver con la
-  pregunta.** El respaldo lo decide la política vigente del RAG, que hoy está en `min_score = -1`
-  (migración V56, «permisivo hasta calibrar»): todo fragmento recuperado cuenta. Un curso con
-  material cargado le pasa al tutor los tres fragmentos más cercanos sea cual sea la pregunta, y el
-  resultado `empty` de la métrica casi no aparece. La calibración del RAG propone `0.82`
-  ([`calibracion-umbral.md`](../ep-09/calibracion-umbral.md)) y está pendiente de aprobación.
+- **Con el umbral calibrado del RAG el tutor solo recibe material que se parece a la pregunta.**
+  El respaldo lo decide la política vigente, que desde la migración `V142` arranca calibrada en
+  `min_score = 0.818`, `top_k = 8` y `min_chunks = 2` (tarea #3999; en producción ya se aplicaba
+  por la API de administración). Antes el default era `min_score = -1` (migración V56, «permisivo
+  hasta calibrar»): todo fragmento recuperado contaba y un curso con material cargado le pasaba al
+  tutor los tres fragmentos más cercanos sea cual sea la pregunta. El valor real salió del
+  benchmark de 14 casos con `multilingual-e5-base`; la grilla sintética de
+  [`calibracion-umbral.md`](../ep-09/calibracion-umbral.md) propone `0.82`, el punto más cercano de
+  su paso de 0,01. Cambiar el proveedor de embeddings obliga a recalibrar
+  ([ADR-026](../../../00-gobierno-y-evolucion/adr/ADR-026-proveedor-embeddings-rag-gemini.md)).
 - **`llm-service` no valida el curso del pedido contra el alumno: lo hace la plataforma antes.**
   El tutor confía en el `course_cohort_id` que manda el servicio confiable, igual que antes; con
   esta capa ese campo además decide qué material del docente sale al proveedor. La cadena es:
@@ -598,7 +602,7 @@ delegado). Ninguno valida el estado del desafío.
 
 | Pendiente | Por qué importa |
 |---|---|
-| Encender la Capa 3 | Está conectada y apagada. Antes de encenderla falta: (1) que se apruebe el umbral de respaldo del RAG (hoy `min_score = -1`; propuesto `0.82`, tarea #3999), porque sin él llega material irrelevante; (2) que el equipo acepte que la pertenencia del alumno al curso la valida la plataforma al abrir el intento (Motor y Roadmap, confirmado por Tema 05 el 2026-10-11) y no `llm-service` en cada mensaje; (3) fijar el plazo de la búsqueda: con embeddings reales los 800 ms alcanzan en el 40 % de los turnos y se propone 1500 ms, pero falta repetir la medición con el modelo real del tutor (CA5 de la US #4369); (4) cargar material de dos cursos en la demo local (#4412); (5) que el equipo acepte que el material salga al proveedor |
+| Encender la Capa 3 | Está conectada y apagada. Antes de encenderla falta: (1) que se apruebe encender la Capa 3 con el umbral ya calibrado del RAG (`min_score = 0.818`, `top_k = 8`, `min_chunks = 2`: default de fábrica desde V142, tarea #3999), porque con el default viejo (`-1`) llegaba material irrelevante; (2) que el equipo acepte que la pertenencia del alumno al curso la valida la plataforma al abrir el intento (Motor y Roadmap, confirmado por Tema 05 el 2026-10-11) y no `llm-service` en cada mensaje; (3) fijar el plazo de la búsqueda: con embeddings reales los 800 ms alcanzan en el 40 % de los turnos y se propone 1500 ms, pero falta repetir la medición con el modelo real del tutor (CA5 de la US #4369); (4) cargar material de dos cursos en la demo local (#4412); (5) que el equipo acepte que el material salga al proveedor |
 | Comparación por AST (PAR-11) | La Capa 6 compara por texto y por secuencia de tokens (#4395). Falta decidir si hace falta un AST y con qué librería (#4394) |
 | Modelo alternativo | El gateway soporta una cadena de candidatos para el tutor (principal y hasta 2 respaldos), pero cada candidato tiene que ser de un proveedor distinto: `gpt-oss-20b` no puede respaldar a `gpt-oss-120b` si los dos están en Groq (`422`, probado el 2026-10-07). Hoy hay solo un principal, así que si falla la respuesta es `unavailable`. Ver [`pasaje-a-modelo-real.md`](pasaje-a-modelo-real.md) |
 | Plazo del tutor | Corregido el 2026-10-06 (el registro de auditoría del gateway ya no demora la respuesta). Antes, cuando el modelo no llegaba a tiempo, el aviso `unavailable` salía unos 650 ms después del plazo, por encima de los 3 segundos del API Gateway. Medido en local después del arreglo, forzando timeouts: entre 32 y 95 ms de exceso en 8 casos, y 457 ms en el primer pedido tras reiniciar el servicio. Falta repetirlo en el servidor |

@@ -39,7 +39,13 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void theLabSeedLowersTheThresholdButKeepsTheOtherMigrationDefaults() throws Exception {
+  void theLabSeedMakesTheLabPermissiveWithoutOverridingTopK() throws Exception {
+    // Como una base recién migrada por V142 antes de que corra el seed de dev/test: 0.818 / 8 / 2.
+    jdbc.update(
+        "update llm.rag_support_settings set min_score = 0.818, top_k = 8, min_chunks = 2,"
+            + " exclude_suspect_chunks = false, updated_by_user_id = null where id = 1");
+    assertThat(settings.lowerThresholdIfNeverEdited(-1.0, 1)).isTrue();
+
     var view = body(mvc.perform(asRagAdmin(get(URL))).andExpect(status().isOk()));
 
     assertThat(view.get("min_score").asDouble()).isEqualTo(-1.0);
@@ -66,7 +72,7 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
     mvc.perform(asRagAdmin(put(URL)).content("{\"min_score\":0.9,\"top_k\":8,\"min_chunks\":1}"))
         .andExpect(status().isOk());
 
-    assertThat(settings.lowerThresholdIfNeverEdited(-1.0)).isFalse();
+    assertThat(settings.lowerThresholdIfNeverEdited(-1.0, 1)).isFalse();
     assertThat(settings.current().minScore()).isEqualTo(0.9);
   }
 
