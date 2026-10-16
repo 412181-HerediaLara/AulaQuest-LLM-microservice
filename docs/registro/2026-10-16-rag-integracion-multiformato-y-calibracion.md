@@ -66,5 +66,22 @@ Decisión e implementación: equipo `llm-service` (Tema 07).
 - `CourseMaterialListenerTest` (52 tests, verdes): LINK con flag apagado → dead-letter; LINK/VIDEO
   con flag encendido → encolado con `SourceType` y `url`/`transcript_url`; VIDEO sin `url` →
   dead-letter; `source_type` desconocido → dead-letter.
-- Gate de calidad (§2.8 de la spec): pendiente de cerrar con `./mvnw verify` completo antes del PR.
-- Re-calibración (T1) y prueba del tutor (T4): pendientes de entorno con ONNX real y despliegue.
+- **T11:** `RagImageFigureIndexer` marca los chunks de un material de imagen con
+  `page_type = FIGURE` y la referencia guardada; `RagVisualIndexerTest` y `RagMaterialIndexerTest`
+  verdes.
+- **T6:** `RagEmbeddingDiagnostics` avisa cuando una búsqueda queda vacía pero hay fragmentos
+  vectorizados con otro modelo; `RagEmbeddingDiagnosticsTest` verde.
+- **T7:** `RagMultiFormatIngestionIT` indexa un DOCX y un XLSX por el camino multipart igual que un
+  PDF (2/2).
+- **Gate (`./mvnw verify`):** 995 tests, **2 fallos** — ambos en `ModerationEndToEndIT`
+  (`cae2VerdictWaitsInTheOutboxUntilTheRelayRunsAndIsPublishedOnce`,
+  `cae2AFailedSendKeepsTheEventInTheOutboxAndTheNextPassPublishesItOnce`), de EP-08 y **ajenos al
+  RAG**: son los mismos fallos preexistentes ya documentados en
+  `feature/rag-support-policy-default` (misma base). Todos los ITs del RAG quedan verdes.
+- **Checkstyle y PMD:** verdes (0 violaciones; sin tocar reglas, umbrales ni supresiones).
+- **Cobertura (`jacoco:report`):** BUNDLE instrucciones **92,67 %** · paquete `domain` **95,42 %** ·
+  paquete `domain.rag` **98,23 %** (todas ≥ 90 %).
+- **Pendiente y bloqueado por entorno:** T10 (IT E2E de LINK/VIDEO — el `OutboundUrlGuard` es
+  PUBLIC_ONLY y no hay red pública/video externo en el host) y los ITs de OCR de imágenes
+  (requieren Tesseract, instalado en la imagen del server pero no en el host). T1 (re-calibración) y
+  T4 (smoke del tutor) requieren ONNX real y un despliegue con cohorte.
