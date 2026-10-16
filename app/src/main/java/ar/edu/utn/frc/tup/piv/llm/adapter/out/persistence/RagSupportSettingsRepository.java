@@ -73,18 +73,20 @@ public class RagSupportSettingsRepository implements SupportPolicyPort, RagSuppo
         actor.delegatedUserId());
   }
 
-  /** Baja el umbral y alinea min_chunks solo si nadie editó la fila:
-   * lo usa el seed de laboratorio.
+  /** Baja el umbral y alinea min_chunks solo si nadie editó la fila y
+   * alguno de los dos está por encima del objetivo: lo usa el seed de
+   * laboratorio.
    * @param minScore umbral a aplicar
    * @param minChunks fragmentos a exigir
    * @return {@code true} si se aplicó */
   public boolean lowerThresholdIfNeverEdited(double minScore, int minChunks) {
     return jdbc.update(
             "update llm.rag_support_settings set min_score = ?, min_chunks = ? where id = 1"
-                + " and updated_by_user_id is null and min_score > ?",
+                + " and updated_by_user_id is null and (min_score > ? or min_chunks > ?)",
             minScore,
             minChunks,
-            minScore)
+            minScore,
+            minChunks)
         > 0;
   }
 }

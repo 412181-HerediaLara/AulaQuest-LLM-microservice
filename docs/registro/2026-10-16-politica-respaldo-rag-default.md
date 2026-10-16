@@ -34,6 +34,17 @@ puede mezclar o inventar.
   de embeddings hay que **recalibrar** ([ADR-026](../00-gobierno-y-evolucion/adr/ADR-026-proveedor-embeddings-rag-gemini.md):
   el umbral no se traslada entre proveedores).
 
+## Excepción a «sin cambios de producción» (§3.3/§14)
+
+La spec pedía **un solo artefacto de producción nuevo (el SQL)**. Para que el laboratorio no se
+abstenga con el nuevo default se ajustó además `RagSupportLabDefaultsSeed` y la firma de
+`RagSupportSettingsRepository.lowerThresholdIfNeverEdited`. No es una migración de datos ni un
+cambio de contrato: es el seed de `dev`/`test` (proveedor `fake`), que ya existía y ahora alinea
+`min_chunks` además de `min_score`, con la misma guarda (nunca pisa una edición de ADMIN). Se
+prefirió esto a dejar el laboratorio en `0.818 / 8 / 2`, que obligaba a tocar cada IT cuyo fixture
+indexa un único fragmento (`AgentMentionIdempotencyIT`, entre otros). Decisión aprobada por la dueña
+del RAG.
+
 ## Reconciliación `0.82` vs `0.818`
 
 El valor canónico es **`0.818`**: es el que eligió el benchmark real de 14 casos y el que estaba
@@ -56,6 +67,8 @@ el harness histórico (`top_k = 8`, `min_chunks = 1`).
 
 - `docs/06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-05/tutor-como-funciona.md`
   (límite «umbral actual `-1`» y la fila «Encender la Capa 3»).
+- `docs/06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-09/README.md` (puntero al
+  default calibrado).
 - Este registro y su fila en `docs/registro/README.md`.
 
 Documentos **históricos relacionados** (no editados por ser autogenerados):
@@ -68,6 +81,11 @@ Decisión: la dueña del RAG (Tema 07). Implementación: equipo `llm-service`.
 ## Evidencia
 
 - `RagSupportPolicyDefaultMigrationIT`: base nueva → `0.818 / 8 / 2` con `updated_by_user_id` nulo;
-  con la fila editada por un ADMIN, el SQL real de la migración **no la pisa**.
-- `RagSupportPolicyIT`: el seed de laboratorio deja la fila en `-1 / 8 / 1` sin pisar una edición.
-- Gate `./mvnw verify` + `jacoco:report` (≥ 90 %) desde la raíz del worktree.
+  re-ejecutar el SQL no mueve `updated_at`; con la fila editada por un ADMIN (cualquier valor, incluso
+  los del default) el SQL real de la migración **no la pisa**.
+- `RagSupportPolicyIT`: el seed de laboratorio deja la fila en `-1 / 8 / 1`, no pisa una edición y
+  re-alinea `min_chunks` aunque el umbral ya esté en el piso.
+- Cobertura: `jacoco:check` ≥ 90 % (bundle 92,68 %, `domain.rag` 98,23 %).
+- `./mvnw verify` queda **rojo solo** por `ModerationEndToEndIT` (2 fallos **preexistentes**, ajenos
+  al RAG; reproducidos con la suite completa en `develop` sin este cambio). No se tocaron esos tests.
+- Validación E2E (§6 de la spec): **no ejecutada** (no había entorno disponible).

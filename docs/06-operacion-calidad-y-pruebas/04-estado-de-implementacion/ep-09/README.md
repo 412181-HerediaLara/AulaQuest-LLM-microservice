@@ -16,7 +16,7 @@
 | [Ingesta visual (diagramas, tablas, OCR)](ingesta-visual.md) | `RagVisualIndexer`, `Tess4jOcrAdapter`, `PdfBoxTableExtractionAdapter`, `PageClassifier` | 🟢 | Tesseract en la imagen; topes de páginas y de OCR (HU #3989) |
 | [Reporte de calidad](calidad.md) | `RagQualityService`, `IngestionQualityEvaluator`, `rag_quality_reports` | 🟢 | `enforce=false` por defecto; OCR truncado → `passed=false` (HU #3989) |
 | [Chat con citas](chat.md) | `RagController` (`/chat`), `RagChatService`, `RagQueryGuardrail` | 🟡 | Sin proveedor real de LLM; `state=blocked` heredado sin usar |
-| [Calidad del RAG: reporte de la última corrida](reporte-benchmark.md) · [calibración del umbral](calibracion-umbral.md) | `RagBenchmarkService`, `RagBenchmarkReport`, `RagQualityCalibrationIT` (HU #3999) | 🟡 | Corpus sintético a validar con la cátedra; el umbral propuesto (0.82) espera aprobación, el default sigue en `-1` |
+| [Calidad del RAG: reporte de la última corrida](reporte-benchmark.md) · [calibración del umbral](calibracion-umbral.md) | `RagBenchmarkService`, `RagBenchmarkReport`, `RagQualityCalibrationIT` (HU #3999) | 🟡 | Corpus sintético a validar con la cátedra; el default de fábrica pasó a `0.818` (V142, [registro](../../../registro/2026-10-16-politica-respaldo-rag-default.md)); el `0,82` del doc sintético es su punto más cercano de grilla |
 | [Monitoreo y operación de ingesta](../../../03-capacidades-de-ia/rag-e-ingesta/03-operacion-y-contrato-de-ingesta.md) | `RagController` (`/jobs`, `/documents/{id}/quality-report`, `/documents/{id}/activate`), `RagIngestionJobService`, `RagMetrics` | 🟡 | Interfaz docente en `labs/RAG-interfaz`; dashboards en `docs/05-operacion-y-despliegue/02-observabilidad` |
 
 ## Actualización de la ingesta por referencia (2026-10-11)
@@ -163,6 +163,10 @@ Cumple el umbral obligatorio del 90% (`AGENTS.md` §6) y las reglas de dominio d
   commit, los KPIs de la épica (recall@3 ≥ 85 %, 100 % cita o abstención, 0 cruces entre cohortes)
   y las consultas fallidas con su motivo (#4006).
 - **Calibración del umbral de abstención:** [`calibracion-umbral.md`](calibracion-umbral.md) (#4005).
+- **Default de fábrica (2026-10-16):** la política de respaldo arranca calibrada (`min_score = 0.818`,
+  `top_k = 8`, `min_chunks = 2`) con la migración `V142`; el seed de laboratorio la vuelve permisiva
+  (`-1 / 8 / 1`) con el proveedor `fake`. El valor canónico es `0.818` (benchmark real), no el `0,82`
+  de grilla. Ver [registro](../../../registro/2026-10-16-politica-respaldo-rag-default.md).
 - Los dos se regeneran con embeddings reales (modelo ONNX `multilingual-e5-base`, no versionado):
 
   ```bash

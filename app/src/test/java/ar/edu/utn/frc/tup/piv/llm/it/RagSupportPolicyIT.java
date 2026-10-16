@@ -40,9 +40,9 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
 
   @Test
   void theLabSeedMakesTheLabPermissiveWithoutOverridingTopK() throws Exception {
-    // Como una base recién migrada por V142 antes de que corra el seed de dev/test: 0.818 / 8 / 2.
+    // Un estado más duro que el de laboratorio: no depende del default exacto de V142.
     jdbc.update(
-        "update llm.rag_support_settings set min_score = 0.818, top_k = 8, min_chunks = 2,"
+        "update llm.rag_support_settings set min_score = 0.9, top_k = 8, min_chunks = 3,"
             + " exclude_suspect_chunks = false, updated_by_user_id = null where id = 1");
     assertThat(settings.lowerThresholdIfNeverEdited(-1.0, 1)).isTrue();
 
@@ -52,6 +52,18 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
     assertThat(view.get("top_k").asInt()).isEqualTo(8);
     assertThat(view.get("min_chunks").asInt()).isEqualTo(1);
     assertThat(view.hasNonNull("updated_by")).isFalse();
+  }
+
+  /** Cubre el borde del guard: si el umbral ya está en el piso (-1) pero min_chunks quedó
+   * arriba (p. ej. reconexión con el default de V142), el seed igual lo alinea. */
+  @Test
+  void theLabSeedRealignsMinChunksWhenTheThresholdIsAlreadyAtTheFloor() {
+    jdbc.update(
+        "update llm.rag_support_settings set min_score = -1, top_k = 8, min_chunks = 2,"
+            + " exclude_suspect_chunks = false, updated_by_user_id = null where id = 1");
+
+    assertThat(settings.lowerThresholdIfNeverEdited(-1.0, 1)).isTrue();
+    assertThat(settings.current().minChunks()).isEqualTo(1);
   }
 
   @Test
