@@ -18,7 +18,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * LLM-EP09-H10 (T1/T2/T5): el índice léxico de V142 sobre Postgres real. Comprueba que la columna
+ * LLM-EP09-H10 (T1/T2/T5/T7): el índice léxico de V142 sobre Postgres real. Comprueba que la columna
  * generada {@code content_tsv} existe, que la búsqueda FTS nativa devuelve resultados ordenados con
  * el score normalizado, que trae el {@code section_title} y que el aislamiento por cohorte no cruza
  * documentos de otra cohorte. Usa el adaptador real con JDBC, sin contexto Spring.
@@ -90,6 +90,44 @@ class RagLexicalIndexIT {
       assertThat(adapter.getChunks(docA))
           .singleElement()
           .satisfies(chunk -> assertThat(chunk.sectionTitle()).isEqualTo("Arquitectura"));
+    }
+  }
+
+  @Test
+  void inactiveDocumentIsNotSearchableByTheLexicalIndex() throws Exception {
+    try (PostgreSQLContainer<?> postgres =
+        new PostgreSQLContainer<>(
+            DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"))) {
+      postgres.start();
+
+      Flyway.configure()
+          .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
+          .schemas("llm")
+          .defaultSchema("llm")
+          .createSchemas(true)
+          .load()
+          .migrate();
+
+      UUID cohort = UUID.randomUUID();
+      UUID inactiveDoc = UUID.randomUUID();
+
+      try (Connection connection = connect(postgres)) {
+        // T7: material retirado/inactivo (active = false) no debe ser consultable.
+        seedDocument(connection, inactiveDoc, cohort, "retirado.pdf", false);
+        seedChunk(connection, inactiveDoc, "retirado.pdf", 1, 0,
+            "Contenido sobre microservicios y despliegue continuo.", "Sección");
+      }
+
+      JdbcTemplate jdbc =
+          new JdbcTemplate(
+              new DriverManagerDataSource(
+                  postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
+      PgLexicalIndexAdapter adapter = new PgLexicalIndexAdapter(jdbc);
+
+      // El fragmento existe físicamente, pero el aislamiento por documento activo
+      // lo deja fuera de la búsqueda léxica.
+      assertThat(adapter.getChunks(inactiveDoc)).hasSize(1);
+      assertThat(adapter.searchTopK(cohort, List.of(inactiveDoc), "microservicios", 5)).isEmpty();
     }
   }
 

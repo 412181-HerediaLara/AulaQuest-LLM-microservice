@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagModality;
 import io.micrometer.core.instrument.DistributionSummary;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.Meter;
@@ -78,6 +79,18 @@ public final class RagMetrics {
 
   /** Duración de la escritura del índice por motor (LLM-EP09-H10, T6). */
   static final String INDEX_DURATION = "llm.rag.index.duration";
+
+  /** Modalidad de recuperación usada por el chat RAG (LLM-EP09-H10, T14). */
+  static final String MODALITY = "llm.rag.modality";
+
+  /** Degradaciones del chat RAG (fallback CON IA → SIN IA, LLM-EP09-H10, T14). */
+  static final String FALLBACK = "llm.rag.fallback";
+
+  /** Nombre del tag de modalidad de recuperación. */
+  static final String TAG_MODE = "mode";
+
+  /** Nombre del tag del motivo de degradación. */
+  static final String TAG_CAUSE = "cause";
 
   /** Nombre del tag de motor de indexación. */
   static final String TAG_MOTOR = "motor";
@@ -382,6 +395,23 @@ public final class RagMetrics {
           .tag(TAG_MOTOR, normalizeTag(motor))
           .register(meters)
           .record(duration);
+    }
+  }
+
+  /** Registra la modalidad de recuperación usada por una consulta del chat RAG
+   * (LLM-EP09-H10, tarea T14).
+   * @param modality modalidad efectivamente usada */
+  public void recordModality(RagModality modality) {
+    if (meters != null && modality != null) {
+      meters.counter(MODALITY, TAG_MODE, normalizeTag(modality.name())).increment();
+    }
+  }
+
+  /** Registra una degradación del chat RAG (LLM-EP09-H10, tarea T14).
+   * @param cause motivo de la degradación ({@code embedding} o {@code model}) */
+  public void recordFallback(String cause) {
+    if (meters != null) {
+      meters.counter(FALLBACK, TAG_CAUSE, normalizeTag(cause)).increment();
     }
   }
 
