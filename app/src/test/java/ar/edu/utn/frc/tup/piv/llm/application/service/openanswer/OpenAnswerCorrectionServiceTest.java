@@ -30,6 +30,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.dao.InvalidDataAccessApiUsageException;
 
 class OpenAnswerCorrectionServiceTest {
 
@@ -137,6 +138,34 @@ class OpenAnswerCorrectionServiceTest {
         .thenThrow(new IllegalStateException("en curso"));
 
     assertThatExceptionOfType(RequestInProgressException.class)
+        .isThrownBy(() -> service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER));
+  }
+
+  // En la aplicación real el repositorio está detrás del traductor de excepciones de Spring.
+  @Test
+  void aTranslatedReuseIsStillReused() {
+    when(idempotency.replay(anyString(), any(), any(), anyString())).thenThrow(
+        new InvalidDataAccessApiUsageException("otro payload", new IllegalArgumentException()));
+
+    assertThatExceptionOfType(IdempotencyKeyReusedException.class)
+        .isThrownBy(() -> service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER));
+  }
+
+  @Test
+  void aTranslatedInProgressIsStillInProgress() {
+    when(idempotency.replay(anyString(), any(), any(), anyString())).thenThrow(
+        new InvalidDataAccessApiUsageException("en curso", new IllegalStateException()));
+
+    assertThatExceptionOfType(RequestInProgressException.class)
+        .isThrownBy(() -> service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER));
+  }
+
+  @Test
+  void anyOtherTranslatedFailureIsNotAConflict() {
+    var failure = new InvalidDataAccessApiUsageException("otra", new UnsupportedOperationException());
+    when(idempotency.replay(anyString(), any(), any(), anyString())).thenThrow(failure);
+
+    assertThatExceptionOfType(InvalidDataAccessApiUsageException.class)
         .isThrownBy(() -> service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER));
   }
 

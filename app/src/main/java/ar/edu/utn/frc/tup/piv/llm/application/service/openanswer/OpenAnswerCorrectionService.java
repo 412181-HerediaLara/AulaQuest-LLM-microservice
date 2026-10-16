@@ -24,6 +24,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.stereotype.Service;
 
 /**
@@ -137,6 +138,16 @@ public class OpenAnswerCorrectionService {
       throw new IdempotencyKeyReusedException(exception);
     } catch (IllegalStateException exception) {
       throw new RequestInProgressException(exception);
+    } catch (InvalidDataAccessApiUsageException exception) {
+      // Spring traduce las dos anteriores al salir del repositorio (mismo
+      // criterio que FundsBookkeeping); cualquier otra causa es un error real.
+      if (exception.getCause() instanceof IllegalArgumentException) {
+        throw new IdempotencyKeyReusedException(exception);
+      }
+      if (exception.getCause() instanceof IllegalStateException) {
+        throw new RequestInProgressException(exception);
+      }
+      throw exception;
     }
   }
 
