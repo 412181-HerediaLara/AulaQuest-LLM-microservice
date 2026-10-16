@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AnswerOrigin;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionPath;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionVerdict;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.InvalidCorrectionRequestException;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReferenceKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReferenceMaterial;
@@ -48,11 +49,12 @@ class OpenAnswerCorrectionServiceTest {
   private final VerificationIdempotencyPort idempotency = mock(VerificationIdempotencyPort.class);
   private final ObjectMapper mapper = new ObjectMapper();
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+  private final AiCorrectionRefiner refiner = mock(AiCorrectionRefiner.class);
   private final OpenAnswerCorrectionService service = new OpenAnswerCorrectionService(
       references, idempotency, mapper,
       new OpenAnswerProperties("theoretical-challenge-service", "llm.open-answer.grade",
           0.7, 0.3, 2, 10),
-      meters);
+      meters, refiner);
 
   @BeforeEach
   void freshKeyAndMaterial() {
@@ -214,6 +216,45 @@ class OpenAnswerCorrectionServiceTest {
     var result = service.correct(command(GOOD_ANSWER, null, strict), KEY, CALLER);
 
     assertThat(result.verdict().reason()).isEqualTo(ReviewReason.PARTIAL_COVERAGE);
+  }
+
+  // H02: lo que decide el camino con IA se responde, se guarda y se cuenta como AI.
+  @Test
+  void aDecisionOfTheAiPathIsAnsweredStoredAndCountedAsAi() {
+    var strict = new OpenAnswerCorrectionCommand.Tolerance(0.95, null, null);
+    var semantic = new CorrectionVerdict(
+        true, false, ReviewReason.SEMANTIC_MATCH, 0.8, List.of("aislamiento"), List.of());
+    when(refiner.refine(any(), any())).thenReturn(Optional.of(semantic));
+
+    var result = service.correct(command(GOOD_ANSWER, null, strict), KEY, CALLER);
+
+    assertThat(result.path()).isEqualTo(CorrectionPath.AI);
+    assertThat(result.verdict()).isEqualTo(semantic);
+    assertThat(result.correctorVersion())
+        .isEqualTo(OpenAnswerCorrectionService.AI_CORRECTOR_VERSION);
+    verify(idempotency).complete(
+        eq(OpenAnswerCorrectionService.OPERATION), any(), eq(KEY), eq(null), any());
+    assertThat(meters.get(OpenAnswerCorrectionService.CORRECTIONS)
+        .tag("path", "AI").tag("review_reason", "SEMANTIC_MATCH").counter().count())
+        .isEqualTo(1.0);
+  }
+
+  // H02: el camino con IA recibe el enunciado, el material y la marca de sospecha.
+  @Test
+  void theAiPathReceivesTheQuestionMaterialAndBaseVerdict() {
+    var strict = new OpenAnswerCorrectionCommand.Tolerance(0.95, null, null);
+
+    var result = service.correct(command(GOOD_ANSWER, null, strict), KEY, CALLER);
+
+    var question = ArgumentCaptor.forClass(AiCorrectionRefiner.AiQuestion.class);
+    var base = ArgumentCaptor.forClass(CorrectionVerdict.class);
+    verify(refiner).refine(question.capture(), base.capture());
+    assertThat(question.getValue().courseCohortId()).isEqualTo(COURSE);
+    assertThat(question.getValue().references()).containsExactly(FRAGMENT);
+    assertThat(question.getValue().studentAnswer()).isEqualTo(GOOD_ANSWER);
+    assertThat(question.getValue().suspectAnswer()).isFalse();
+    assertThat(base.getValue().reason()).isEqualTo(ReviewReason.PARTIAL_COVERAGE);
+    assertThat(result.path()).isEqualTo(CorrectionPath.NO_AI);
   }
 
   private static OpenAnswerCorrectionCommand command(
