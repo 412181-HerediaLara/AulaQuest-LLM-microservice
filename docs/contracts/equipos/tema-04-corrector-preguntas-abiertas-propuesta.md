@@ -1,8 +1,8 @@
-# Propuesta — Contrato Tema 04 ↔ Tema 07: corrector de preguntas abiertas
+# Contrato Tema 04 ↔ Tema 07: corrector de preguntas abiertas
 
-> **Estado: propuesto.** Borrador de LLM-EP12-H01 · T2 (ref 7729). No está en el contrato ejecutable:
-> cuando Tema 04 lo apruebe, la operación se agrega a [`llm-service.openapi.yaml`](../llm-service.openapi.yaml)
-> (cambio aditivo, versión menor) y este archivo pasa a ser la vista narrativa del acuerdo.
+> **Estado: acordado (2026-10-16).** LLM-EP12-H01 · T2 (ref 7729). La operación ya está en el contrato
+> ejecutable, [`llm-service.openapi.yaml`](../llm-service.openapi.yaml) 3.14.0; este archivo es la vista
+> narrativa del acuerdo y el YAML manda sobre la forma de los campos.
 > **Base:** `tpi-llm` `develop` en `74c719b5` y `tpi-theoristcal-challenge` `develop` en `f8a1b00`.
 > **Alcance de esta versión:** el camino **sin IA** (LLM-EP12-H01). El camino con IA (LLM-EP12-H02)
 > y la caída por bolsa agotada (L7) **suman campos opcionales** a esta misma operación, sin cambiar
@@ -206,12 +206,10 @@ Reglas que no se negocian:
 | Status | `error` | Cuándo | Qué hace Tema 04 |
 |---|---|---|---|
 | 400 | `validation_error` | Falta `Idempotency-Key`, falta `question_statement` o `student_answer`, un campo excede su tope, `tolerance` inconsistente u `origin` incompleto. Trae `violations[]` | Lo registra como error propio. La respuesta queda en la cola manual |
-| 401 | — | Sin identidad de servicio | Revisa el token. Cola manual |
-| 403 | `forbidden` | El servicio no tiene `llm.open-answer.grade` | Revisa el alta del scope. Cola manual |
+| 401 | — | Sin identidad de servicio, servicio no confiable o sin `llm.open-answer.grade` | Revisa el token y el alta del scope. Cola manual |
 | 404 | — | La operación está apagada (interruptor de la sección 9) | Cola manual |
 | 409 | `request_in_progress` | Misma clave mientras el primer pedido sigue en curso | Reintenta más tarde con la misma clave |
 | 422 | `idempotency_key_reused` | Misma clave con otro cuerpo | Revisa cómo deriva la clave. Cola manual |
-| 503 | `unavailable` | Tema 07 no pudo leer el material | Reintenta más tarde con la misma clave. Mientras, cola manual |
 
 Cualquier otro 4xx o 5xx se trata igual: la respuesta queda en la cola manual, **nunca con una nota
 inventada** (HU91 · CA3).
