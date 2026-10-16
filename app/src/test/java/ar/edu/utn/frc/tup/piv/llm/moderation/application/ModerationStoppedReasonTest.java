@@ -42,22 +42,19 @@ class ModerationStoppedReasonTest {
         .isEqualTo(ModerationResponseCompletionService.PROVIDER_DOWN);
   }
 
+  /** El contrato solo tiene RATE_LIMITED y PROVIDER_DOWN: presupuesto agotado y
+   * breaker abierto del gateway se informan como proveedor caído. */
   @Test
-  void anExhaustedGatewayBudgetIsReportedAsSuch() {
+  void anExhaustedBudgetOrAnOpenBreakerIsReportedAsProviderDown() {
     RuntimeException budget = new ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException(
         ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.SOCIAL_MODERATION_BATCH, "agotado");
-
-    assertThat(ModerationResponseCompletionService.reasonOf(budget))
-        .isEqualTo(ModerationResponseCompletionService.BUDGET_EXHAUSTED);
-  }
-
-  @Test
-  void anOpenGatewayBreakerIsReportedAsSuchEvenWhenWrapped() {
-    RuntimeException wrapped = new IllegalStateException("x",
+    RuntimeException breaker = new IllegalStateException("x",
         new ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException("circuit breaker abierto"));
 
-    assertThat(ModerationResponseCompletionService.reasonOf(wrapped))
-        .isEqualTo(ModerationResponseCompletionService.BREAKER_OPEN);
+    assertThat(ModerationResponseCompletionService.reasonOf(budget))
+        .isEqualTo(ModerationResponseCompletionService.PROVIDER_DOWN);
+    assertThat(ModerationResponseCompletionService.reasonOf(breaker))
+        .isEqualTo(ModerationResponseCompletionService.PROVIDER_DOWN);
   }
 
   @Test

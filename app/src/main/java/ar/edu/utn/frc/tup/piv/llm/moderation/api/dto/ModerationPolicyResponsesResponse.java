@@ -52,8 +52,7 @@ public record ModerationPolicyResponsesResponse(
   }
 
   /** @param running si alguna instancia está completando
-   * @param stoppedReason RATE_LIMITED, PROVIDER_DOWN, BUDGET_EXHAUSTED o
-   *     BREAKER_OPEN */
+   * @param stoppedReason RATE_LIMITED o PROVIDER_DOWN */
   @JsonInclude(JsonInclude.Include.NON_NULL)
   public record Run(
       @JsonProperty("running") boolean running,

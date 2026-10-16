@@ -306,8 +306,9 @@ anterior, con su propio breaker (`llm.moderation.resilience.*`); apagarlo es el 
 - **Panel y métrica**: `llm.moderation.breaker.state` y el panel del Round Robin leen el breaker del chat del gateway
   sin consumir permisos; un breaker abierto cuya espera venció figura `HALF_OPEN`. Los breakers de la cola y del lote
   no aparecen en el panel.
-- **Corridas en lote detenidas** (`stopped_reason`): `RATE_LIMITED` (429), `BUDGET_EXHAUSTED` (presupuesto del lote
-  agotado), `BREAKER_OPEN` (breaker del lote abierto) o `PROVIDER_DOWN` (cualquier otra falla).
+- **Corridas en lote detenidas** (`stopped_reason`): el contrato no cambia. Un 429 es `RATE_LIMITED`; el presupuesto
+  del lote agotado, el breaker abierto y cualquier otra falla son `PROVIDER_DOWN`. El motivo real queda en el log del
+  servicio y en `ai_call_log` (`BUDGET_EXCEEDED`, `BREAKER_OPEN`).
 - **Reversión**: hay dos niveles.
   1. **Apagar el flag** (`LLM_MODERATION_VIA_GATEWAY=false`) es el rollback normal: no cambia código y deja de escribir
      filas nuevas. Las filas `SOCIAL_MODERATION*` ya escritas se siguen leyendo bien, porque el código las conoce.

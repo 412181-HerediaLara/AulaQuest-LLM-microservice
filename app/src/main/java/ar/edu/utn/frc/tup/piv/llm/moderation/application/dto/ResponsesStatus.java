@@ -35,8 +35,7 @@ public record ResponsesStatus(List<ProviderStatus> providers) {
   }
 
   /** @param running si alguna instancia está completando ahora
-   * @param stoppedReason RATE_LIMITED, PROVIDER_DOWN, BUDGET_EXHAUSTED o
-   *     BREAKER_OPEN, si esta instancia se detuvo */
+   * @param stoppedReason RATE_LIMITED o PROVIDER_DOWN, si esta instancia se detuvo */
   public record Run(boolean running, String stoppedReason) {
   }
 }
