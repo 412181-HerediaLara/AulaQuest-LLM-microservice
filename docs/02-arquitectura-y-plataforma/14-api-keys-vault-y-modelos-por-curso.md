@@ -167,12 +167,16 @@ CREATE INDEX provider_credentials_course_idx
   pierde datos.
 - **Ni el nombre ni la URL repetidos son índices de la base.** En el servidor ya conviven dos
   credenciales de Groq con la misma URL (relevado el 2026-10-14), las bases de desarrollo y los
-  tests repiten nombres, y un índice haría fallar la migración. Las reglas "Ya hay un proveedor con
-  ese nombre" y "Ya hay un proveedor con esa URL" de la maqueta las aplica la API (409), dentro de
-  cada alcance, al crear o editar.
+  tests repiten nombres, y un índice haría fallar la migración. La regla "Ya hay un proveedor con
+  ese nombre" de la maqueta la aplica la API (409), dentro de cada alcance, al crear o editar.
 - **No** se pone un índice único sobre `provider_key` solo. Groq, OpenAI y OpenRouter comparten
-  `openai-compatible` y tienen que poder convivir. La unicidad es por nombre y por
-  `(protocolo, baseUrl)` dentro de cada alcance.
+  `openai-compatible` y tienen que poder convivir. La unicidad es solo por nombre dentro de cada
+  alcance.
+- **La URL se puede repetir (HU 10111, 2026-10-16).** Antes la API también rechazaba otra
+  credencial con el mismo `(protocolo, baseUrl)` ("Ya hay un proveedor con esa URL"). Eso impedía
+  tener dos cuentas del mismo proveedor, como "Groq A" y "Groq B", para repartir funciones o usar
+  una de respaldo de la otra. La regla de respaldos del tutor ya compara credenciales, no
+  proveedores, así que no hizo falta cambiar nada más.
 - Los deployments heredan el alcance de su credencial (`model_deployments.credential_id`), así que
   esa tabla no cambia.
 
@@ -243,7 +247,7 @@ La fuente de verdad del contrato es `contracts/llm-service.openapi.yaml`. Esta t
 | `POST /admin/provider-credentials/connection-test` | "Probar conexión" del alta | Prueba la key sin guardar nada. Devuelve `latency_ms` y los modelos con su `kind`. 422 si el proveedor la rechaza. |
 | `POST /admin/provider-credentials` | "Agregar proveedor" | La key va al Vault. 409 `credential_duplicated` (`field`: `display_name` o `baseUrl`). 503 con el Vault caído. |
 | `POST /admin/provider-credentials/{id}/connection-test` | Menú → "Probar conexión" | Igual que la anterior, con la key del Vault |
-| `PATCH /admin/provider-credentials/{id}` | Menú → "Editar" | Nombre y configuración. No toca la key. 409 por nombre o URL repetidos. |
+| `PATCH /admin/provider-credentials/{id}` | Menú → "Editar" | Nombre y configuración. No toca la key. 409 por nombre repetido. |
 | `PUT /admin/provider-credentials/{id}/secret` | Menú → "Probar y rotar" | Prueba la key nueva contra el proveedor. Si la rechaza, 422 y sigue la actual. Si no, escribe una versión nueva en la misma ruta. |
 | `DELETE /admin/provider-credentials/{id}` | Menú → "Quitar proveedor" | 409 `credential_in_use` con `usages`. Si nadie lo usa, borra la key del Vault, archiva sus modelos y lo deshabilita. |
 | `POST /admin/provider-credentials/{id}/models` | Elegir un modelo en Modelos LLM | Registra el modelo (hasta 3 por proveedor). 409 `model_limit`. `kind` es opcional y, si falta, se infiere del nombre. |

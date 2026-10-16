@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.13.0
+  version: 3.13.1
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA; no expone corrección académica ni soluciones esperadas.
+
+    ## Cambios de la 3.13.1 (compatible)
+
+    Se pueden cargar varias credenciales del mismo proveedor con la misma URL base en un alcance, por ejemplo dos cuentas de Groq ("Groq A" y "Groq B"). El 409 `credential_duplicated` de alta y edición queda solo para el nombre repetido (`field = display_name`); ya no se responde con `field = baseUrl`. Un cliente que manejaba los dos campos sigue funcionando. Sin migración.
 
     ## Cambios de la 3.13.0 (aditivo)
 
@@ -612,7 +616,7 @@ paths:
       operationId: createCourseProviderCredential
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialInput'}}}}
-      responses: {'200': {description: Created card, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialCard'}}}}, '403': {$ref: '#/components/responses/Problem'}, '409': {description: 'Name or base URL already used in this course (credential_duplicated)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Created card, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialCard'}}}}, '403': {$ref: '#/components/responses/Problem'}, '409': {description: 'Name already used in this course (credential_duplicated, field=display_name). The base URL may repeat: two accounts of the same provider coexist', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/provider-credentials/connection-test:
     post:
       summary: Try a key before saving it in the course (nothing is stored)
@@ -879,7 +883,7 @@ paths:
       operationId: createProviderCredential
       security: [{gatewayUser: []}, {gatewayService: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialInput'}}}}
-      responses: {'200': {description: Created provider card, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialCard'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {description: 'Name or base URL already used (error=credential_duplicated, field=display_name|baseUrl)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {$ref: '#/components/responses/Problem'}, '503': {description: 'Vault unavailable (error=secret_store_unavailable); nothing was saved', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+      responses: {'200': {description: Created provider card, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialCard'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {description: 'Name already used (error=credential_duplicated, field=display_name). The base URL may repeat: two accounts of the same provider coexist', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {$ref: '#/components/responses/Problem'}, '503': {description: 'Vault unavailable (error=secret_store_unavailable); nothing was saved', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
   /admin/provider-credentials/connection-test:
     post:
       summary: Try a key before saving it (nothing is stored); returns latency and the models the provider offers
@@ -4217,7 +4221,7 @@ components:
         instance: {type: string}
         request_id: {type: string}
         error: {type: string, enum: [credential_duplicated, credential_in_use, model_limit, secret_store_unavailable, validation_error, provider_unavailable]}
-        field: {type: string, enum: [display_name, baseUrl], description: 'Only with credential_duplicated'}
+        field: {type: string, enum: [display_name], description: 'Only with credential_duplicated. Before HU 10111 it could also be baseUrl'}
         usages: {type: array, items: {type: string}, description: 'Only with credential_in_use, e.g. "TUTOR · principal · llama-3.3-70b-versatile"'}
         provider_code: {type: string, description: 'Provider error code, e.g. PROVIDER_AUTHENTICATION_FAILED'}
     CourseModelBackup:

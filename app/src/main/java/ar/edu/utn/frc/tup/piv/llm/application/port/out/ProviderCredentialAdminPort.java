@@ -14,13 +14,6 @@ public interface ProviderCredentialAdminPort {
    * @return si el nombre ya está usado en el alcance */
   boolean nameTaken(UUID courseCohortId, String name, UUID excludeId);
 
-  /** @param courseCohortId curso del alcance, o {@code null} si es global
-   * @param providerKey protocolo
-   * @param baseUrl URL pedida
-   * @param excludeId credencial que se edita, o {@code null} en un alta
-   * @return si la URL ya está usada en el alcance */
-  boolean endpointTaken(UUID courseCohortId, String providerKey, String baseUrl, UUID excludeId);
-
   /** @param id credencial a editar
    * @param name nombre nuevo
    * @param configuration configuración nueva

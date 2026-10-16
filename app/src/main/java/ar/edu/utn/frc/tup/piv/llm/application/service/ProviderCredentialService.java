@@ -65,7 +65,7 @@ public class ProviderCredentialService {
     var adapter = registry.required(command.providerKey());
     ProviderDescriptor descriptor = adapter.descriptor();
     adapter.validate(new ProviderCredentialMaterial(descriptor.key(), command.configuration(), command.secrets()));
-    ensureUnique(command.courseCohortId(), descriptor.key(), command.displayName(), command.configuration(), null);
+    ensureUnique(command.courseCohortId(), command.displayName(), null);
     UUID id = UUID.randomUUID();
     var handle = secrets.store(new SecretSlot(id, command.courseCohortId()), command.secrets());
     try {
@@ -84,19 +84,15 @@ public class ProviderCredentialService {
     }
   }
 
-  /** Nombre o URL ya usados en el alcance: CredentialConflictException.
+  /** Nombre ya usado en el alcance: CredentialConflictException. La URL puede
+   * repetirse: dos cuentas de Groq comparten dirección y se distinguen por el
+   * nombre ("Groq A" y "Groq B"), para repartir funciones o usar una de respaldo.
    * @param course curso del alcance, o {@code null} si es global
-   * @param providerKey protocolo
    * @param name nombre pedido
-   * @param configuration configuración pedida (puede traer {@code baseUrl})
    * @param excludeId credencial que se edita, o {@code null} en un alta */
-  void ensureUnique(UUID course, String providerKey, String name, Map<String, String> configuration, UUID excludeId) {
+  void ensureUnique(UUID course, String name, UUID excludeId) {
     if (admin.nameTaken(course, name, excludeId)) {
       throw new CredentialConflictException("display_name", "Ya hay un proveedor con ese nombre.");
-    }
-    String baseUrl = configuration.get("baseUrl");
-    if (baseUrl != null && !baseUrl.isBlank() && admin.endpointTaken(course, providerKey, baseUrl, excludeId)) {
-      throw new CredentialConflictException("baseUrl", "Ya hay un proveedor con esa URL.");
     }
   }
 

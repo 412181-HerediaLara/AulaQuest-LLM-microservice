@@ -105,15 +105,17 @@ class ProviderCredentialAdminIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void namesAndUrlsCannotRepeatAndEditingKeepsTheKey() throws Exception {
+  void namesCannotRepeatButTwoAccountsOfTheSameProviderCoexist() throws Exception {
     String url = "https://" + UUID.randomUUID() + ".example.com/v1";
     String groqName = unique("Groq");
     String groq = create("openai-compatible", groqName, "{\"baseUrl\":\"" + url + "\"}");
 
-    var sameUrl = body(admin(post(BASE + "/provider-credentials").content(
-        "{\"provider_key\":\"openai-compatible\",\"display_name\":\"" + unique("Otro") + "\",\"configuration\":"
-            + "{\"baseUrl\":\"" + url + "/\"},\"secrets\":{\"apiKey\":\"gsk_abcdefghij1234zzzz\"}}")), 409);
-    assertThat(sameUrl.get("field").asText()).isEqualTo("baseUrl");
+    // HU 10111: una segunda cuenta de Groq, con la misma URL y otro nombre, convive con la primera.
+    var secondAccount = body(admin(post(BASE + "/provider-credentials").content(
+        "{\"provider_key\":\"openai-compatible\",\"display_name\":\"" + unique("Groq B") + "\",\"configuration\":"
+            + "{\"baseUrl\":\"" + url + "/\"},\"secrets\":{\"apiKey\":\"gsk_abcdefghij1234zzzz\"}}")), 200);
+    assertThat(secondAccount.get("id").asText()).isNotEqualTo(groq);
+    assertThat(secondAccount.get("state").asText()).isEqualTo("ACTIVE");
 
     var sameName = body(admin(post(BASE + "/provider-credentials").content(
         "{\"provider_key\":\"anthropic\",\"display_name\":\"" + groqName.toUpperCase(java.util.Locale.ROOT)

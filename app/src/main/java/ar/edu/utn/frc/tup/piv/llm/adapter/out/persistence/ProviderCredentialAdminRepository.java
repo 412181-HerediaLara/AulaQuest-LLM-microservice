@@ -48,20 +48,6 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
         Boolean.class, name.trim(), excludeId, courseCohortId));
   }
 
-  /** @param courseCohortId curso del alcance, o {@code null} si es global
-   * @param providerKey protocolo
-   * @param baseUrl URL base, comparada sin la barra final
-   * @param excludeId credencial que se está editando, o {@code null}
-   * @return si otra credencial activa del alcance ya usa ese protocolo y URL */
-  @Override
-  public boolean endpointTaken(UUID courseCohortId, String providerKey, String baseUrl, UUID excludeId) {
-    return Boolean.TRUE.equals(jdbc.queryForObject(
-        "select exists(select 1 from llm.provider_credentials where state='ACTIVE' and provider_key=?"
-            + " and rtrim(public_configuration->>'baseUrl','/')=rtrim(?,'/') and id is distinct from ?"
-            + SAME_SCOPE + ")",
-        Boolean.class, providerKey, baseUrl.trim(), excludeId, courseCohortId));
-  }
-
   /** @param id credencial activa
    * @param name nombre nuevo
    * @param configuration configuración pública nueva

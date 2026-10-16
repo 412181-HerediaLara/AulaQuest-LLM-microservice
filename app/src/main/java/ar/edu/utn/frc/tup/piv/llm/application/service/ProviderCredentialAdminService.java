@@ -75,7 +75,7 @@ public class ProviderCredentialAdminService {
     var adapter = registry.required(current.providerKey());
     adapter.validate(new ProviderCredentialMaterial(
         current.providerKey(), config, secrets.resolve(current.secretHandle())));
-    credentials.ensureUnique(current.courseCohortId(), current.providerKey(), name, config, id);
+    credentials.ensureUnique(current.courseCohortId(), name, id);
     admin.updateDetails(id, name, config, actor);
     return view(active(course, id));
   }
