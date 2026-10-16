@@ -10,4 +10,4 @@
 {pregunta}
 </pregunta_estudiante>
 
-Responde a la duda del estudiante como Profesor Tutor basándote en las fuentes, en el mismo idioma en que el estudiante formula su consulta:
+Responde a la duda del estudiante como Profesor Tutor basándote en las fuentes:

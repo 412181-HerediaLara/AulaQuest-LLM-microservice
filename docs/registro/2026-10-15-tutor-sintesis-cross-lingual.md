@@ -1,22 +1,26 @@
-# Tutor — síntesis cross-lingual ante disparidad entre consulta del alumno y material RAG
+# Tutor — soporte multilingüe de plataforma, mimetismo lingüístico y síntesis cross-lingual
 
 Fecha: 2026-10-15. Épica «EP-05 / G03 — Tutor Inteligente».
-Alcance: resolución del «Problema 3» de internacionalización del Tutor (consulta en un idioma y material del curso en otro).
-Estado: implementado y probado en feature/ep05-tutor-i18n-multilingue.
+Alcance: resolución de los Problemas 1, 2 y 3 de internacionalización del Tutor (`Accept-Language` de plataforma, mimetismo lingüístico con el mensaje del alumno y síntesis cross-lingual ante material del curso en otro idioma).
+Estado: implementado y probado en `feature/ep05-tutor-i18n-multilingue`.
 
 ## Qué cambia
 
-Se incorporan directivas formales de **síntesis cross-lingual** en el prompt de sistema del Tutor socrático:
-1. `prompts/tutor/system-v1.txt`: en la Regla Pedagógica 6 se instruye que ante conceptos o material de referencia en un idioma distinto al de la consulta, el tutor sintetice y explique en el idioma de la consulta formulada por el estudiante.
-2. `prompts/tutor/system-v2.txt`: se actualiza la Regla 6 y la sección `MATERIAL DEL CURSO` para requerir explícitamente síntesis cross-lingual cuando los fragmentos en `<material_curso>` provienen de un apunte en un idioma distinto (ej. material en español y consulta en inglés, o viceversa), instruyendo explicar los conceptos en el idioma de la conversación y preservar sin traducir nombres de clases, métodos, variables, firmas y código.
-3. `TutorPromptTemplate.java`: se sincroniza la constante `DEFAULT_SYSTEM_PROMPT` con la misma directiva para mantener paridad en caso de contingencia por falla de I/O en disco.
-4. `TutorPromptAndMetricsComprehensiveTest.java`: se añaden pruebas unitarias que validan el renderizado de estas directivas en ambas plantillas (`v1` y `v2`).
+1. **Problema 1 — Idioma de plataforma (`Accept-Language`):**
+   - `TutorInteractionController`: lectura opcional de la cabecera `Accept-Language` en `POST /api/llm/tutor/interactions`, con normalización segura (`normalizeLanguage`, tope de 256 caracteres, extracción de subtag primario `"es"` / `"en"`, default `"es"` ante ausente, vacío, fuera de catálogo o solo delimitadores `,`/`;`).
+   - `docs/contracts/llm-service.openapi.yaml`: versión `3.15.0` (aditivo); se documenta el parámetro header opcional `AcceptLanguage` en `createTutorInteraction`.
+   - `InputGuard.safeRedirect(language)`, `TutorIntentGate.Blocked.jailbreak(language)` y `TutorInteractionService.unavailableMessage(language)`: localizan el aviso de rechazo por jailbreak (Capa 1) y el mensaje de contingencia por caída del proveedor según el idioma de la plataforma (`"es"` o `"en"`).
+   - `TutorIntent` y `OutputAntiLeakGuard`: avisos fijos de Capa 4 (`off_topic`, `offensive`, `asks_solution`/`manipulation`) y marcadores de Capa 6 (`[Código oculto: intentá escribirlo vos / Hidden code: try writing it yourself]` y redirección socrática) bilingües (`es / en`).
+2. **Problema 2 — Mimetismo lingüístico y desempate por plataforma:**
+   - `prompts/tutor/user-v1.txt` y `prompts/tutor/user-v2.txt`: se inyecta `{idioma}` (`es (español / Spanish)` o `en (inglés / English)`) como idioma de desempate únicamente cuando el mensaje del alumno es agnóstico al idioma (solo código, símbolos o monosílabos neutros); cuando hay lenguaje natural claro, prevalece el idioma del mensaje del alumno.
+3. **Problema 3 — Síntesis cross-lingual:**
+   - `prompts/tutor/system-v1.txt`, `prompts/tutor/system-v2.txt` y `TutorPromptTemplate.DEFAULT_SYSTEM_PROMPT`: en la Regla Pedagógica 6 y la sección `MATERIAL DEL CURSO` se instruye explícitamente realizar síntesis cross-lingual cuando los fragmentos en `<material_curso>` están en un idioma distinto al de la consulta (explicar conceptos en el idioma de la conversación y preservar sin traducir identificadores y código).
 
 ## Por qué
 
-En la plataforma, el material pedagógico de una cohorte suele ser subido por los docentes en español (apuntes, filminas o PDFs teóricos), mientras que un alumno puede preferir interactuar con el Tutor formulando sus dudas en inglés (o viceversa). 
+En la plataforma, el usuario puede navegar la interfaz en español o inglés (`Accept-Language`), redactar su consulta en cualquiera de los dos idiomas y consultar material pedagógico subido por los docentes en español o inglés.
 
-Alternativas evaluadas y descartadas en la definición arquitectónica:
+Alternativas evaluadas y descartadas para el cruce de idiomas en RAG:
 - **Traducción previa de la consulta (Query translation):** descartada por penalizar la latencia del Tutor con 400–1200 ms adicionales y costo extra de tokens por llamada previa.
 - **Traducción del corpus en ingesta:** descartada por duplicar almacenamiento en `rag_documents`/`rag_chunks` y complejizar el ciclo de vida de los documentos.
 
@@ -25,11 +29,11 @@ La solución adoptada aprovecha que el modelo de embeddings en proceso (`multili
 ## Delimitación de equipo y no invasión
 
 - **Cero cambios en base de datos:** sin migraciones SQL ni alteraciones en `rag_documents` ni `rag_chunks`.
-- **Cero cambios en ingesta y RAG:** no se modificó `RagChatService`, `CitationCheck`, `TutorMaterialLookup`, `RagQueryService` ni configuración alguna en `application.yml`.
+- **Cero cambios en ingesta y RAG (EP-09):** no se modificaron `RagChatService`, `prompts/tutor-rag/*`, `CitationCheck`, `TutorMaterialLookup`, `RagQueryService` ni configuración alguna en `application.yml`.
 - Se preserva el aislamiento entre el código de soporte RAG y el pipeline conversacional del Tutor.
 
 ## Verificación
 
-- `TutorPromptAndMetricsComprehensiveTest`: validación del renderizado de plantillas `v1` y `v2` con directiva cross-lingual y mimetismo.
-- `TutorMaterialLayerTest`: validación del flujo con y sin material (`v2` vs `v1`).
-- Suite completa del Tutor (`mvnw.cmd test -pl app -Dtest=*Tutor*`): 331 pruebas ejecutadas, 0 fallos, 0 errores (`BUILD SUCCESS`).
+- `TutorInteractionControllerCoverageTest` y `TutorInteractionHttpTest`: normalización de `Accept-Language` (null, vacío, `,`, `;`, `,,,`, `>256` chars, `es-AR`, `en-US`, `fr-FR`) y localización de respuestas de contingencia y jailbreak.
+- `TutorPromptAndMetricsComprehensiveTest`: renderizado de plantillas `v1` y `v2` con `{idioma}`, mimetismo lingüístico y síntesis cross-lingual.
+- `TutorMaterialLayerTest`, `TutorIntentTest` y `OutputAntiLeakGuardCoverageTest`: validación de avisos y flujo con/sin material.

@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.14.0
+  version: 3.15.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 3.15.0 (aditivo)
+
+    Tutor: `POST /tutor/interactions` documenta la cabecera opcional `Accept-Language` (`es` o `en`; por defecto `es`) para indicar el idioma de preferencia de la plataforma o del alumno como desempate ante consultas solo de código o ambiguas, y para localizar los avisos de contingencia (`jailbreak` en Capa 1 e indisponibilidad `state: unavailable`). Cambio aditivo y retrocompatible; no altera el esquema del cuerpo JSON ni de la respuesta.
 
     ## Cambios de la 3.14.0 (aditivo)
 

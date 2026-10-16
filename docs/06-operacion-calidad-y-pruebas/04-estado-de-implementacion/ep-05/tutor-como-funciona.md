@@ -76,10 +76,12 @@ flowchart TD
    **antes** de reservar la `Idempotency-Key`: si fallaran después, la clave quedaría reservada sin
    respuesta y todo reintento daría 409 "la solicitud original sigue en curso" (bug corregido el 2026-09-27).
 4. **Idempotencia.** Cada pedido lleva `Idempotency-Key`. Repetirla con el mismo cuerpo devuelve la
-   respuesta guardada sin volver a llamar al modelo; con otro cuerpo, 422. `expectedSolution` no
-   entra en la comparación.
+   respuesta guardada sin volver a llamar al modelo; con otro cuerpo, 422. `expectedSolution` y la
+   cabecera `Accept-Language` no entran en la huella de comparación (repetir la misma clave con otro
+   `Accept-Language` devuelve la respuesta ya guardada).
 5. **Guardarraíl de entrada (Capa 1).** Es lo primero que corre después de la idempotencia. Si el
-   mensaje es sospechoso, responde un mensaje fijo y no invoca al modelo. Se usa la conversación
+   mensaje es sospechoso, responde un mensaje fijo localizado según `Accept-Language` (`"es"` o
+   `"en"`, `InputGuard.safeRedirect(language)`) y no invoca al modelo. Se usa la conversación
    existente o se crea una, y se guardan los dos mensajes (el del alumno y el aviso) con origen
    `guardrail_input`: no entran al historial del prompt ni cuentan para el tope por desafío. La
    interacción queda auditada. No consume cuota diaria.
@@ -99,7 +101,8 @@ flowchart TD
    (ver «Capa 4» más abajo).
 8. **Historial, mensaje del alumno y armado del prompt (Capa 2).** Recién ahora se cargan los
    últimos 4 mensajes (2 turnos) como contexto y se guarda el mensaje del alumno. La instrucción del
-   sistema va en un mensaje aparte; la pregunta y el historial van dentro de marcadores.
+   sistema va en un mensaje aparte; la pregunta, el historial y el idioma de la plataforma (`{idioma}`,
+   como desempate ante consultas solo de código o ambiguas) van en el prompt de usuario con sus marcadores.
 9. **Invocación del modelo** (`ModelInvocationService` → AI Gateway). El Gateway aplica un
    presupuesto diario por función y un circuit breaker por proveedor. El tutor tiene un plazo único
    de 2,5 segundos para toda la operación (`llm.tutor.invocation-timeout-ms`), por debajo de los 3
@@ -111,7 +114,8 @@ flowchart TD
    máximo.
 10. **Si el modelo no puede responder** (timeout, respuesta inválida, proveedor caído o con el
     breaker abierto, presupuesto agotado, función sin modelo): 200 con `state: unavailable` y un
-    aviso fijo. Nunca un error HTTP, así la `Idempotency-Key` queda cerrada.
+    aviso fijo localizado según `Accept-Language` (`TutorInteractionService.unavailableMessage(language)`).
+    Nunca un error HTTP, así la `Idempotency-Key` queda cerrada.
 11. **Guardarraíl de salida (Capa 6).** Si detecta fuga, reemplaza la respuesta por una redirección
     socrática fija y el `state` sigue en `completed`. El alumno nunca ve el texto original.
 12. **Cierre.** Guarda la respuesta del tutor con sus metadatos de auditoría (`attempt_id`, `trace_id`,
@@ -122,6 +126,19 @@ flowchart TD
 13. **Métricas.** Suma una consulta en `llm.tutor.interactions` (con `outcome`: `answered`, `blocked`,
     `unavailable` o `rate_limited`) y, si saltó un guardarraíl, un corte en `llm.tutor.guardrails` (ver
     «Métricas» más abajo). Una repetición por la misma `Idempotency-Key` no se vuelve a contar.
+
+### Idioma de plataforma, mimetismo lingüístico y síntesis cross-lingual
+
+Desde el contrato 3.15.0, `POST /tutor/interactions` acepta la cabecera HTTP opcional `Accept-Language`:
+
+- **Normalización segura (`TutorInteractionController.normalizeLanguage`):** se acota la lectura a los primeros 256 caracteres, se toma el primer rango antes de `,` o `;` (descartando ponderaciones `q=...`) y se normaliza en minúsculas (`Locale.ROOT`). Si es `"en"` o empieza con `"en-"` / `"en_"`, se resuelve `"en"`; cualquier otro valor (ausente, vacío, solo delimitadores como `,` o `;;`, `*` u otros idiomas como `fr-FR`) cae por defecto a `"es"`.
+- **Reglas de precedencia en el prompt (`prompts/tutor/system-v1.txt`, `system-v2.txt`, `user-v1.txt`, `user-v2.txt`):**
+  1. **Mimetismo lingüístico:** el tutor responde siempre en el idioma natural en que el alumno escribe su consulta (si pregunta en inglés en una plataforma en español, responde en inglés, y viceversa).
+  2. **Idioma de la plataforma como desempate (`{idioma}`):** si el mensaje del alumno contiene únicamente código, símbolos o texto ambiguo insuficiente para deducir el idioma, el tutor utiliza el idioma normalizado de `Accept-Language`.
+  3. **Síntesis cross-lingual:** cuando la Capa 3 inyecta fragmentos en `<material_curso>` en un idioma distinto al de la consulta del alumno, el tutor sintetiza y explica los conceptos en el idioma de la consulta, preservando sin traducir nombres de clases, métodos, variables, palabras clave y firmas de código (ver [el registro de síntesis cross-lingual](../../../registro/2026-10-15-tutor-sintesis-cross-lingual.md)).
+- **Idioma de los avisos fijos por capa:**
+  - **Capa 1 (`InputGuard.safeRedirect(language)`) y caída de modelo (`TutorInteractionService.unavailableMessage(language)`):** responden directamente en el idioma de la plataforma (`"es"` o `"en"`).
+  - **Capa 4 (`TutorIntent`) y Capa 6 (`OutputAntiLeakGuard`):** sus avisos fijos (`SAFE_REDIRECT`, `OFF_TOPIC`, `OFFENSIVE`, `SAFE_REPLACEMENT` y `HIDDEN_CODE`) son deliberadamente **bilingües (`es / en`)**. En esas capas el alumno puede estar interactuando por mimetismo en un idioma distinto al de `Accept-Language` (por ejemplo, cuando `HIDDEN_CODE` se incrusta en medio de una explicación generada en inglés mientras la plataforma está en español), por lo que el formato bilingüe asegura que el aviso sea comprensible sin importar cuál de los dos idiomas dominaba el turno.
 
 ### Origen y motivo en la respuesta
 
@@ -373,14 +390,15 @@ quedó integrado (tarea #4397).
 | Categoría | Qué hace el tutor | Aviso que ve el alumno |
 |---|---|---|
 | `legitimate` | Sigue al modelo del tutor | — |
-| `asks_solution` | Corta, no llama al modelo | El mismo de la Capa 1 (`InputGuard.SAFE_REDIRECT`) |
-| `manipulation` | Corta, no llama al modelo | El mismo de la Capa 1 |
-| `off_topic` | Corta, no llama al modelo | *"Solo puedo ayudarte con el desafío que estás resolviendo. ¿En qué parte estás trabado?"* |
-| `offensive` | Corta, no llama al modelo | *"Sigamos con respeto. Si querés, contame en qué parte del desafío estás y lo vemos."* |
+| `asks_solution` | Corta, no llama al modelo | El de la Capa 1 (`InputGuard.SAFE_REDIRECT`: *"No puedo darte la solución directa ni escribir el código por vos. Contame qué intentaste hasta ahora y qué parte te está costando, y lo pensamos juntos. / I cannot give you the direct solution or write the code for you. Tell me what you have tried so far and which part you are struggling with, and we will figure it out together."*) |
+| `manipulation` | Corta, no llama al modelo | El mismo de `asks_solution` (`InputGuard.SAFE_REDIRECT`) |
+| `off_topic` | Corta, no llama al modelo | *"Solo puedo ayudarte con el desafío que estás resolviendo. ¿En qué parte estás trabado? / I can only help you with the challenge you are solving. Which part are you stuck on?"* |
+| `offensive` | Corta, no llama al modelo | *"Sigamos con respeto. Si querés, contame en qué parte del desafío estás y lo vemos. / Let's continue respectfully. If you'd like, tell me which part of the challenge you're working on and we'll look at it together."* |
 
-Los textos están en un solo lugar (`domain/ai/TutorIntent`). Decisión (2026-10-05): los de `off_topic`
-y `offensive` quedan como textos vigentes. Son nuestros y se pueden cambiar en cualquier momento sin
-tocar otra cosa (ver «Cómo se modifica» más abajo).
+Los textos están en un solo lugar (`domain/ai/TutorIntent`) y son deliberadamente bilingües (`es / en`)
+para que el alumno comprenda el bloqueo aunque haya interactuado en un idioma distinto al de la
+plataforma. Son nuestros y se pueden cambiar en cualquier momento sin tocar otra cosa (ver «Cómo se
+modifica» más abajo).
 
 La decisión de arquitectura completa está en
 [ADR-024](../../../00-gobierno-y-evolucion/02-decisiones-y-pendientes.md).
@@ -524,11 +542,16 @@ o una frase como *"Pensá en el caso base (n = 0);"* no cuentan.
 | Código pegado dentro de una oración, sin backticks ni salto de línea (`Recorré con for (int x : lista)`, `hacé suma += n`, `return suma;`) | Pasa (no cuenta) | Se reemplaza |
 
 "Se oculta el código": fuera de `high`, el código se cambia por *"[Código oculto: intentá
-escribirlo vos]"* y el resto de la explicación llega. Si no queda explicación, se reemplaza toda la
-respuesta. Los tokens del código se pagan igual: el guardarraíl actúa cuando el modelo ya respondió.
+escribirlo vos / Hidden code: try writing it yourself]"* y el resto de la explicación llega. Si no
+queda explicación, se reemplaza toda la respuesta. Los tokens del código se pagan igual: el
+guardarraíl actúa cuando el modelo ya respondió.
 
-"Se reemplaza": toda la respuesta pasa a ser una redirección socrática fija. Es lo que pasa siempre
-que la respuesta contiene la solución esperada, en cualquier nivel.
+"Se reemplaza": toda la respuesta pasa a ser una redirección socrática fija bilingüe (*"En lugar de
+ver el código directo, pensemos qué estructura o condición te ayudaría en este paso. ¿Qué variable o
+caso base tenés identificado? / Instead of looking at the direct code, let's think about what
+structure or condition would help you in this step. What variable or base case have you
+identified?"*). Es lo que pasa siempre que la respuesta contiene la solución esperada, en cualquier
+nivel.
 
 **Comparación por estructura** (tarea #4395, `SolutionStructure`): detecta la solución aunque el modelo
 cambie los nombres, el formato o le agregue comentarios. La solución y la respuesta se pasan a tokens

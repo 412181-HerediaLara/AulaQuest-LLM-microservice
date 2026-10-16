@@ -68,11 +68,6 @@ final class TutorIntentGate {
   record Blocked(
       String notice, String incident, String model, String promptVersion, long latencyMs) {
 
-    /** @return el corte del guardarraíl de entrada (capa 1), sin modelo */
-    static Blocked jailbreak() {
-      return jailbreak("es");
-    }
-
     /** @param language idioma de la respuesta ("es" o "en")
      * @return el corte del guardarraíl de entrada (capa 1) en el idioma indicado */
     static Blocked jailbreak(String language) {

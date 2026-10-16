@@ -148,6 +148,44 @@ class TutorPromptAndMetricsComprehensiveTest {
           .contains("es (español / Spanish)");
     }
 
+    @Test
+    @DisplayName("GIVEN sobrecarga de 4 argumentos y plantilla vacía WHEN buildUserPrompt y TutorPrompts.render THEN cubren ramas de respaldo")
+    void givenOverloadsAndBlankUserTemplate_whenRender_thenCoverAllBranches() {
+      TutorPromptTemplate blankUserTemplate =
+          new TutorPromptTemplate("prompts/non-existent-system.txt", "prompts/non-existent-user.txt");
+      assertThat(blankUserTemplate.buildUserPrompt("desafio-1", "mi pregunta directa", List.of()))
+          .isEqualTo("<mensaje_alumno>\nmi pregunta directa\n</mensaje_alumno>");
+
+      ClassLoader originalClassLoader = Thread.currentThread().getContextClassLoader();
+      try {
+        Thread.currentThread().setContextClassLoader(null);
+        assertThat(TutorPromptTemplate.readPrompt("system-v1.txt")).isNotEmpty();
+      } finally {
+        Thread.currentThread().setContextClassLoader(originalClassLoader);
+      }
+
+      TutorPromptTemplate templateV2 =
+          new TutorPromptTemplate("system-v2.txt", "user-v2.txt");
+      String rendered4Args =
+          templateV2.buildUserPrompt("desafio-1", "mi pregunta", List.of(), List.of("fragmento 1"));
+      assertThat(rendered4Args)
+          .contains("es (español / Spanish)")
+          .contains("fragmento 1");
+
+      TutorPrompts tutorPrompts = new TutorPrompts();
+      TutorPrompts.Rendered r1 =
+          tutorPrompts.render("desafio-1", "¿Qué es recursión?", List.of(), List.of());
+      assertThat(r1.version()).isEqualTo(TutorPrompts.BASE_VERSION);
+      assertThat(r1.user()).contains("es (español / Spanish)");
+
+      TutorPrompts.Rendered r2 =
+          tutorPrompts.render("desafio-1", "What is recursion?", List.of(), List.of("Apunte de recursión"), "en");
+      assertThat(r2.version()).isEqualTo(TutorPrompts.MATERIAL_VERSION);
+      assertThat(r2.user())
+          .contains("en (inglés / English)")
+          .contains("Apunte de recursión");
+    }
+
     /**
      * Valida que el historial de mensajes se serializa con turnos cronológicos
      * delimitados con rol y contenido mediante UntrustedText.
