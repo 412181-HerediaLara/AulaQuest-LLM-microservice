@@ -53,10 +53,15 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
  */
 // `demo` activa la consola de moderación (@Profile("demo")); el trabajo de generación necesita su
 // property y un GeneratorMaterialPort (como AbstractGenerationIT). Sin ellos esos 12 endpoints no
-// existen en el contexto de prueba y el descubrimiento quedaría corto.
+// existen en el contexto de prueba y el descubrimiento quedaría corto. El corrector de preguntas
+// abiertas (LLM-EP12-H01) también está apagado por defecto: se enciende para verificar su identidad.
 @ActiveProfiles("demo")
 @TestPropertySource(
-    properties = {"llm.generator.jobs.enabled=true", "llm.generator.jobs.poll-delay-ms=3600000"})
+    properties = {
+      "llm.generator.jobs.enabled=true",
+      "llm.generator.jobs.poll-delay-ms=3600000",
+      "llm.open-answer.enabled=true"
+    })
 @Import(AbstractGenerationIT.Config.class)
 class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
 
@@ -68,9 +73,10 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // + 1 ruta POST /admin/skill-incidents/{incidentId}/reprocess (reproceso admin)
   // + 25 rutas de EP-02 (proveedores y modelos por curso: /courses/{courseId}/providers,
   //   /secret-store/status, /provider-credentials..., /model-assignments..., /admin/course-model-overrides).
+  // + 1 ruta POST /v1/courses/{courseCohortId}/open-answer-corrections (LLM-EP12-H01).
   // + 14 rutas del 16/10: 11 de "Mis keys" (/me/**), POST /courses/{courseId}/ai-setup y los fondos
   //   por key (GET /admin/consumption/credentials, PUT .../credentials/{credential_id}/funds).
-  private static final int INVENTARIO_ESPERADO = 278;
+  private static final int INVENTARIO_ESPERADO = 279;
   private static final int TOLERANCIA_INVENTARIO = 3;
   private static final String PAQUETE_SERVICIO = "ar.edu.utn.frc.tup.piv.llm";
   private static final Pattern VARIABLE_DE_RUTA = Pattern.compile("\\{[^}]+}");

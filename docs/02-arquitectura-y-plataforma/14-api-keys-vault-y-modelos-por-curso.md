@@ -452,7 +452,7 @@ Ningún mensaje de error incluye la key: `ProviderInvocationGateway.redacted` se
 ## 15. "Mis keys", paso único y lo demás del 16/10
 
 Implementa la [enmienda de ADR-027](../00-gobierno-y-evolucion/adr/ADR-027-api-keys-en-vault-y-configuracion-por-curso.md#enmienda-del-2026-10-16-informe-keys-de-proveedores-de-ia-por-curso).
-OpenAPI 3.14.0.
+OpenAPI 3.15.0.
 
 | Tema | Cómo queda |
 |---|---|

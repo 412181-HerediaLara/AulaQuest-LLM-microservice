@@ -2,7 +2,7 @@
 
 ## Alineación de contratos de PR #174
 
-La referencia HTTP vigente es OpenAPI **3.14.0** ("Mis keys" y "Usar en este curso", ver la sección de IA del curso). La 3.13.1 permite repetir la URL de un proveedor (ver el 409 `credential_duplicated`); la 3.13.2 prueba la key al dar de alta un proveedor y rechaza URLs internas (ver la tabla de errores de Proveedores LLM). Las operaciones que heredaban seguridad global ahora declaran `gatewayUser`, `gatewayService` o ambas alternativas según los guards verificados. Las rutas existentes de moderation y generation conservan `serviceJwt` fuera de este cambio. La versión incorpora la ejecución de borradores de calibración, diagnostics autenticados, telemetría del Gateway y operaciones de documento RAG (muestra, retiro, chunks, imágenes y diagramas). `GET /public/ping` no forma parte del contrato privado. Los nombres JSON HTTP siguen el schema (snake_case salvo campos que el contrato conserva explícitamente en camelCase). Las respuestas administrativas y de calibración que antes apuntaban a `ApiObject` o `ApiPage` ahora usan schemas específicos, de modo que el workbench genera clientes tipados. Los nombres wire que siguen fuera de este contrato pertenecen a otra frontera (mentions del agente, consola de moderación local) y quedan enumerados con su motivo en `ContractCoherenceTest`.
+La referencia HTTP vigente es OpenAPI **3.15.0** ("Mis keys" y "Usar en este curso", ver la sección de IA del curso). La 3.13.1 permite repetir la URL de un proveedor (ver el 409 `credential_duplicated`); la 3.13.2 prueba la key al dar de alta un proveedor y rechaza URLs internas (ver la tabla de errores de Proveedores LLM). Las operaciones que heredaban seguridad global ahora declaran `gatewayUser`, `gatewayService` o ambas alternativas según los guards verificados. Las rutas existentes de moderation y generation conservan `serviceJwt` fuera de este cambio. La versión incorpora la ejecución de borradores de calibración, diagnostics autenticados, telemetría del Gateway y operaciones de documento RAG (muestra, retiro, chunks, imágenes y diagramas). `GET /public/ping` no forma parte del contrato privado. Los nombres JSON HTTP siguen el schema (snake_case salvo campos que el contrato conserva explícitamente en camelCase). Las respuestas administrativas y de calibración que antes apuntaban a `ApiObject` o `ApiPage` ahora usan schemas específicos, de modo que el workbench genera clientes tipados. Los nombres wire que siguen fuera de este contrato pertenecen a otra frontera (mentions del agente, consola de moderación local) y quedan enumerados con su motivo en `ContractCoherenceTest`.
 
 Las diferencias detectadas al cotejar el scanner con el contrato y el resultado de la validación están registradas en [`2026-10-13-pr174-h6-alineacion-contratos.md`](../../registro/2026-10-13-pr174-h6-alineacion-contratos.md).
 
@@ -216,7 +216,7 @@ plataforma; las corridas de `/courses/{id}/calibrations` ya calibran el evaluado
 clave o con la de la plataforma, y que las claves propias no descuenten los fondos globales. Eso es
 la fase F7 del plan y todavía no está implementado.
 
-### "Mis keys" y "Usar en este curso" (OpenAPI 3.14.0, 2026-10-16)
+### "Mis keys" y "Usar en este curso" (OpenAPI 3.15.0, 2026-10-16)
 
 Cada docente tiene sus propias keys y las usa en cualquier curso donde sea docente activo. Maneja
 solo las suyas: no ve ni puede asignar las de otro docente, aunque compartan el curso.
