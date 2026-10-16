@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassifierInput;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ProviderConfig;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -38,7 +37,7 @@ import org.springframework.web.client.RestClient;
 @ConditionalOnExpression(
     "${llm.moderation.classifiers.llama-guard.enabled:false}"
         + " and '${llm.moderation.classifiers.llama-guard.api-key:}'.trim().length() > 0")
-public class GroqSafeguardAdapter implements ModerationClassifierPort {
+public class GroqSafeguardAdapter implements MeteredClassifier {
 
   /** Id del proveedor (claves de severidad, breaker y grabaciones). */
   public static final String PROVIDER = "llama-guard";
@@ -154,9 +153,9 @@ public class GroqSafeguardAdapter implements ModerationClassifierPort {
 
   /** No pensado para extensión.
    * @param request candidato y contexto
-   * @return veredicto del safeguard en formato común */
+   * @return veredicto del safeguard y los tokens que informó Groq (`usage`) */
   @Override
-  public ClassificationResult classify(ClassificationRequest request) {
+  public Metered classifyMetered(ClassificationRequest request) {
     ChatRequest body =
         new ChatRequest(
             model,
@@ -185,7 +184,7 @@ public class GroqSafeguardAdapter implements ModerationClassifierPort {
                 || response.choices().get(0).message() == null
             ? null
             : response.choices().get(0).message().content();
-    return parse(verdict);
+    return new Metered(parse(verdict), Optional.ofNullable(response).map(ChatResponse::tokens).orElse(null));
   }
 
   /** No pensado para extensión.
@@ -283,9 +282,23 @@ public class GroqSafeguardAdapter implements ModerationClassifierPort {
   @JsonIgnoreProperties(ignoreUnknown = true)
   record Message(@JsonProperty("role") String role, @JsonProperty("content") String content) { }
 
-  /** @param choices respuestas del modelo */
+  /** @param choices respuestas del modelo
+   * @param usage tokens consumidos, o null si Groq no los informa */
   @JsonIgnoreProperties(ignoreUnknown = true)
-  record ChatResponse(@JsonProperty("choices") List<Choice> choices) { }
+  record ChatResponse(
+      @JsonProperty("choices") List<Choice> choices, @JsonProperty("usage") TokenUsage usage) {
+    /** @return tokens que informó Groq, o null si no los informa */
+    Usage tokens() {
+      return usage == null ? null : new Usage(usage.promptTokens(), usage.completionTokens());
+    }
+  }
+
+  /** @param promptTokens tokens de entrada
+   * @param completionTokens tokens de salida (incluye el razonamiento) */
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  record TokenUsage(
+      @JsonProperty("prompt_tokens") int promptTokens,
+      @JsonProperty("completion_tokens") int completionTokens) { }
 
   /** @param message mensaje de la respuesta */
   @JsonIgnoreProperties(ignoreUnknown = true)
