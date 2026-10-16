@@ -12,6 +12,12 @@ spring:
     hikari:
       maximum-pool-size: 4
       minimum-idle: 0
+  # Al terminar la JVM de tests los contenedores bajan antes que los contextos cacheados: los
+  # workers @Scheduled quedan esperando una conexión a un Postgres que ya no existe y el cierre
+  # agotaba los 30 s por fase del default, hasta que surefire mataba el fork. 5 s alcanza para
+  # los cierres normales.
+  lifecycle:
+    timeout-per-shutdown-phase: 5s
 
 # `main` agregó llm.courses.* sin default en application.yml a propósito: el despliegue debe
 # definirlos (compose.yaml los inyecta). No tenía ITs que levantaran el contexto, así que nadie
@@ -49,6 +55,6 @@ llm:
   credentials:
     # Sin Vault en este perfil: las keys se cifran localmente (ADR-027 solo lo admite acá).
     store: local
-    # Base64 de una clave AES de 32 bytes — la consume CalibrationFlowE2ETest, que no pasa por
+    # Base64 de una clave AES de 32 bytes — la consume CalibrationFlowE2EIT, que no pasa por
     # AbstractIntegrationIT (que la inyecta vía @SpringBootTest(properties=...)).
     master-key: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
