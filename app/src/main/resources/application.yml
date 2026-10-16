@@ -289,6 +289,17 @@ llm:
     # por proceso; los que superan el tope se cuentan como course_cohort_id="other".
     metrics:
       max-courses: ${LLM_AGENT_METRICS_MAX_COURSES:500}
+  # LLM-EP12-H01: corrector de preguntas abiertas para Tema 04 (camino sin IA). Apagado por defecto:
+  # sin la propiedad la ruta no existe (404). Los umbrales son provisorios hasta calibrarlos con
+  # respuestas reales corregidas a mano (docs/contracts/equipos/tema-04-corrector-preguntas-abiertas-propuesta.md).
+  open-answer:
+    enabled: ${LLM_OPEN_ANSWER_ENABLED:false}
+    trusted-service: ${LLM_OPEN_ANSWER_TRUSTED_SERVICE:theoretical-challenge-service}
+    required-scope: ${LLM_OPEN_ANSWER_REQUIRED_SCOPE:llm.open-answer.grade}
+    accept-coverage: ${LLM_OPEN_ANSWER_ACCEPT_COVERAGE:0.7}
+    reject-coverage: ${LLM_OPEN_ANSWER_REJECT_COVERAGE:0.3}
+    max-edit-distance: ${LLM_OPEN_ANSWER_MAX_EDIT_DISTANCE:2}
+    max-fragment-terms: ${LLM_OPEN_ANSWER_MAX_FRAGMENT_TERMS:10}
   tutor:
     trusted-service: practice-service
     required-scope: llm.tutor.interact
