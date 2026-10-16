@@ -61,7 +61,7 @@ class DeploymentEmbeddingAdapterTest {
   @Test
   void aQueryGoesToTheDeploymentProviderAsQuery() {
     registered("ACTIVE");
-    when(gateway.embed(any(), argThat(request -> request.inputType() == EmbeddingInputType.QUERY
+    when(gateway.embed(any(UUID.class), any(), argThat(request -> request.inputType() == EmbeddingInputType.QUERY
             && MODEL.equals(request.modelId()) && request.texts().equals(List.of("¿qué es?")))))
         .thenReturn(new ProviderEmbeddings(List.of(new float[768]), 3));
 
@@ -75,7 +75,7 @@ class DeploymentEmbeddingAdapterTest {
   @Test
   void chunksGoToTheDeploymentProviderAsDocuments() {
     registered("ACTIVE");
-    when(gateway.embed(any(), argThat(request ->
+    when(gateway.embed(any(UUID.class), any(), argThat(request ->
             request.inputType() == EmbeddingInputType.DOCUMENT && request.texts().size() == 2)))
         .thenReturn(new ProviderEmbeddings(List.of(new float[768], new float[768]), 9));
 
@@ -111,7 +111,7 @@ class DeploymentEmbeddingAdapterTest {
   @Test
   void rejectsAProviderThatReturnsADifferentNumberOfVectors() {
     registered("ACTIVE");
-    when(gateway.embed(any(), any())).thenReturn(new ProviderEmbeddings(List.of(new float[768]), 1));
+    when(gateway.embed(any(UUID.class), any(), any())).thenReturn(new ProviderEmbeddings(List.of(new float[768]), 1));
 
     assertThatThrownBy(() -> adapter.embedDocuments(onnx, List.of("uno", "dos")))
         .isInstanceOf(InvalidEmbeddingException.class)
@@ -150,7 +150,7 @@ class DeploymentEmbeddingAdapterTest {
   void theCredentialIsLookedUpFromTheDeployment() {
     registered("ACTIVE");
     when(gateway.embed(
-            argThat(credential -> credentialId.equals(credential.id())), eq(
+            any(UUID.class), argThat(credential -> credentialId.equals(credential.id())), eq(
                 new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddingRequest(
                     MODEL, List.of("x"), EmbeddingInputType.QUERY))))
         .thenReturn(new ProviderEmbeddings(List.of(new float[768]), 1));
@@ -162,7 +162,7 @@ class DeploymentEmbeddingAdapterTest {
   @Test
   void theBatchTokensReportedByTheProviderGoOnlyInTheFirstResult() {
     registered("ACTIVE");
-    when(gateway.embed(any(), any()))
+    when(gateway.embed(any(UUID.class), any(), any()))
         .thenReturn(new ProviderEmbeddings(List.of(new float[768], new float[768]), 42));
 
     var results = adapter.embedDocuments(onnx, List.of("uno", "dos"));

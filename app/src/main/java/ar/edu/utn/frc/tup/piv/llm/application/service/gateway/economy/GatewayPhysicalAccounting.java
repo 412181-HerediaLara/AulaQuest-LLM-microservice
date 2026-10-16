@@ -1,0 +1,243 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiModelPricePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.TokenUsage;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.UUID;
+import java.util.function.Supplier;
+import java.util.function.Function;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayFailureSignal;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Signal;
+import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+/** Conecta la frontera física real sin cargos
+ * ni una autoridad presupuestaria nueva. */
+@Component
+public final class GatewayPhysicalAccounting {
+  /** Cota compartida con el recuperador de pendientes físicos. */
+  private static final Duration MAX_PENDING = Duration.ofMinutes(5);
+  /** Puerto canónico compartido con el núcleo económico. */
+  private final PhysicalAttemptPort physical;
+  /** Solo precios explícitos con origen auditable. */
+  private final AiModelPricePort prices;
+  /** Fallos de durabilidad, separados del resultado del proveedor. */
+  private final EconomicTelemetry telemetry;
+  /** Opt-in técnico; no activa liquidación de saldo. */
+  private final boolean observationActive;
+
+  /** @param physicalParam registro canónico
+   * @param pricesParam snapshots vigentes
+   * @param telemetryParam diagnóstico económico
+   * @param enabledParam observación opt-in */
+  public GatewayPhysicalAccounting(PhysicalAttemptPort physicalParam, AiModelPricePort pricesParam,
+      EconomicTelemetry telemetryParam,
+      @Value("${llm.gateway.economy.observation-enabled:false}") boolean enabledParam) {
+    physical = physicalParam;
+    prices = pricesParam;
+    telemetry = telemetryParam;
+    observationActive = enabledParam;
+  }
+
+  /** @return habilitación técnica, independiente de charging-enabled */
+  public boolean enabled() {
+    return observationActive;
+  }
+
+  /** @param <T> respuesta, conservando el perfil de resiliencia
+   * @param function función
+   * @param attribution contexto del llamador
+   * @param timeout timeout efectivo
+   * @param body ejecución y validación existentes
+   * @return resultado */
+  public <T> T execute(ModelFunction function, AiCallAttribution attribution, Duration timeout, Function<Session, T> body) {
+    if (!observationActive) {
+      return body.apply(null);
+    }
+    var effective = attribution.equals(AiCallAttribution.NONE) ? AiCallScope.current() : attribution;
+    var current = session(function, effective, timeout);
+    return GatewayPhysicalScope.attempt(current, () -> {
+      try {
+        return AiCallScope.with(effective, () -> body.apply(current));
+      } catch (RuntimeException failure) {
+        finishFailure(current, failure);
+        throw failure;
+      }
+    });
+  }
+
+  private static void finishFailure(Session session, RuntimeException failure) {
+    var signal = GatewayFailureSignal.from(failure).signal();
+    var outcome = signal == Signal.ATTEMPT_TIMEOUT || signal == Signal.DEADLINE_EXHAUSTED
+        ? PhysicalEvidence.Outcome.TIMEOUT
+        : signal == Signal.INVALID_RESPONSE ? PhysicalEvidence.Outcome.INVALID : PhysicalEvidence.Outcome.UNKNOWN;
+    session.finish(outcome);
+  }
+
+  /** Cierra evidencia solo cuando existe una sesión durable.
+   * @param session sesión opcional del recorrido
+   * @param outcome resultado del Gateway */
+  public static void finish(Session session, PhysicalEvidence.Outcome outcome) {
+    if (session != null) {
+      session.finish(outcome);
+    }
+  }
+
+  /** Crea una sesión por intento explícito; no escribe antes de resolver secretos.
+   * @param function función real
+   * @param attribution atribución del llamador
+   * @param timeout plazo existente
+   * @return sesión nueva */
+  public Session session(ModelFunction function, AiCallAttribution attribution, Duration timeout) {
+    var operation = GatewayPhysicalScope.currentOperation();
+    if (!observationActive || operation == null) {
+      throw new EconomicFailure(EconomicFailure.Reason.MISSING_CONFIGURATION);
+    }
+    var trace = trace();
+    var root = new PhysicalAttemptPort.Operation(operation.id(), function, attribution, trace);
+    return new Session(root, operation.sequence().incrementAndGet(), timeout);
+  }
+
+  private static LogicalOperation.Trace trace() {
+    try {
+      return new LogicalOperation.Trace(MDC.get(TraceContext.REQUEST_ID_MDC_KEY), MDC.get(TraceContext.TRACEPARENT_MDC_KEY));
+    } catch (IllegalArgumentException missing) {
+      throw new EconomicFailure(EconomicFailure.Reason.MISSING_CONFIGURATION, missing);
+    }
+  }
+
+  /** Estado compartido entre llamador y worker, sin guardar prompts o secretos. */
+  public final class Session {
+    /** Operación de todos los candidatos. */
+    private final PhysicalAttemptPort.Operation operation;
+    /** Identidad fijada antes de cualquier intento de escritura. */
+    private final UUID id = UUID.randomUUID();
+    /** Secuencia técnica, no cantidad de requests internos de un SDK. */
+    private final int sequence;
+    /** Inicio monotónico de este intento del Gateway. */
+    private final long started = System.nanoTime();
+    /** Deadline monotónico para impedir un despacho tardío después del timeout. */
+    private final Duration timeout;
+    /** Snapshot fijado al preparar el despacho. */
+    private EconomicLedgerPort.Attempt prepared;
+    /** Uso más confiable recibido. */
+    private TokenUsage usage = TokenUsage.unknown();
+    /** El llamador cerró su espera, aunque el proveedor pueda continuar. */
+    private boolean callerFinished;
+
+    private Session(PhysicalAttemptPort.Operation operationParam, int sequenceParam, Duration timeoutParam) {
+      operation = operationParam;
+      sequence = sequenceParam;
+      timeout = timeoutParam;
+    }
+
+    /** Autoriza una entrada al adapter tras resolver y validar la credencial.
+     * @param target destino realmente resuelto */
+    public synchronized void prepare(EconomicLedgerPort.Target target) {
+      if (callerFinished || prepared != null || elapsed().compareTo(timeout) >= 0) {
+        throw new EconomicFailure(EconomicFailure.Reason.ATTEMPT_IN_FLIGHT);
+      }
+      Instant now = Instant.now();
+      var price = durable(() -> prices.findSnapshot(target.provider(), target.model(), now)).orElse(null);
+      var attempt = new EconomicLedgerPort.Attempt(id, sequence, target, price);
+      Duration left = timeout.minus(elapsed());
+      if (left.isNegative() || left.isZero()) {
+        throw new EconomicFailure(EconomicFailure.Reason.ATTEMPT_IN_FLIGHT);
+      }
+      Duration pending = left.compareTo(MAX_PENDING) < 0 ? left : MAX_PENDING;
+      boolean fresh = durable(() -> physical.prepare(new PhysicalAttemptPort.Request(operation, attempt, now.plus(pending))));
+      telemetry.authorization(fresh);
+      if (!fresh) {
+        throw new EconomicFailure(EconomicFailure.Reason.ATTEMPT_IN_FLIGHT);
+      }
+      prepared = attempt;
+      if (elapsed().compareTo(timeout) >= 0) {
+        write(PhysicalEvidence.Outcome.UNKNOWN);
+        throw new EconomicFailure(EconomicFailure.Reason.ATTEMPT_IN_FLIGHT);
+      }
+    }
+
+    /** Persiste uso antes de normalizar o validar la respuesta funcional.
+     * @param reply respuesta del proveedor
+     * @param estimatedInput estimación local explícita */
+    public synchronized void reply(ProviderReply reply, int estimatedInput) {
+      var reported = reply.reportedUsage();
+      usage = reported.inputTokens() == null && reported.outputTokens() == null
+          ? new TokenUsage(estimatedInput, GatewayUsageLog.estimateTokens(reply.text()), TokenUsage.Quality.ESTIMATED)
+          : new TokenUsage(reported.inputTokens(), reported.outputTokens(), TokenUsage.Quality.REPORTED);
+      var outcome = callerFinished ? PhysicalEvidence.Outcome.TIMEOUT : PhysicalEvidence.Outcome.UNKNOWN;
+      write(outcome);
+      telemetry.physical(new PhysicalEvidence(outcome, usage, elapsed().toMillis()), prepared.price());
+    }
+
+    /** Uso de embeddings: cero legado significa ausente y nunca cero reportado.
+     * @param tokens tokens informados
+     * @param estimatedInput estimación del lote */
+    public synchronized void embeddings(int tokens, int estimatedInput) {
+      usage = tokens > 0 ? new TokenUsage(tokens, 0, TokenUsage.Quality.REPORTED)
+          : new TokenUsage(estimatedInput, 0, TokenUsage.Quality.ESTIMATED);
+      var outcome = callerFinished ? PhysicalEvidence.Outcome.TIMEOUT : PhysicalEvidence.Outcome.UNKNOWN;
+      write(outcome);
+      telemetry.physical(new PhysicalEvidence(outcome, usage, elapsed().toMillis()), prepared.price());
+    }
+
+    /** Conserva incertidumbre ante fallos posteriores al despacho.
+     * @param outcome hecho técnico comprobado */
+    public synchronized void failure(PhysicalEvidence.Outcome outcome) {
+      if (prepared != null) {
+        write(outcome);
+        telemetry.physical(new PhysicalEvidence(outcome, usage, elapsed().toMillis()), prepared.price());
+      }
+    }
+
+    /** Cierra el resultado que observa el Gateway, sin liberar ni cobrar saldo.
+     * @param outcome respuesta validada, inválida o incierta */
+    public synchronized void finish(PhysicalEvidence.Outcome outcome) {
+      callerFinished = true;
+      if (prepared != null) {
+        write(outcome);
+      }
+    }
+
+    private void write(PhysicalEvidence.Outcome outcome) {
+      var evidence = new PhysicalEvidence(outcome, usage, elapsed().toMillis());
+      durable(() -> {
+        physical.record(id, evidence);
+        return null;
+      });
+    }
+
+    private Duration elapsed() {
+      return Duration.ofNanos(Math.max(0, System.nanoTime() - started));
+    }
+  }
+
+  private static RuntimeException persistenceFailure(RuntimeException failure) {
+    return failure instanceof EconomicFailure ? failure
+        : new EconomicFailure(EconomicFailure.Reason.PERSISTENCE_UNAVAILABLE, failure);
+  }
+
+  private <T> T durable(Supplier<T> action) {
+    try {
+      T result = action.get();
+      telemetry.persistence(false);
+      return result;
+    } catch (RuntimeException failure) {
+      telemetry.persistence(true);
+      throw persistenceFailure(failure);
+    }
+  }
+}

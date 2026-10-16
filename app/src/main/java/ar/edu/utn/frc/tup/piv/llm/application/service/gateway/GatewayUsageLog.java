@@ -49,6 +49,8 @@ public class GatewayUsageLog {
   private final AiCallCostCalculator calculator;
   /** Escritor del registro persistente, o {@code null} sin base. */
   private final AiCallLogWriter writer;
+  /** El modo durable reemplaza la escritura legacy, sin cambiar métricas. */
+  private boolean durableObservation;
   /** Dato "el curso usa IA", o {@code null} si no hay fuente. */
   private final CourseAiEnabledPort courseAi;
 
@@ -206,7 +208,6 @@ public class GatewayUsageLog {
    * @param calculatorParam calculadora del costo exacto
    * @param writerParam escritor del registro, o {@code null} si no hay base
    * @param courseAiParam dato "el curso usa IA", o {@code null} */
-  @Autowired
   public GatewayUsageLog(
       @Autowired(required = false) MeterRegistry metersParam,
       AiCallCostCalculator calculatorParam,
@@ -216,6 +217,20 @@ public class GatewayUsageLog {
     this.calculator = calculatorParam;
     this.writer = writerParam;
     this.courseAi = courseAiParam;
+  }
+
+  /** @param metersParam métricas
+   * @param calculatorParam cálculo legacy
+   * @param writerParam escritor legacy
+   * @param courseAiParam dato de curso
+   * @param observationParam habilitación del único escritor durable */
+  @Autowired
+  public GatewayUsageLog(@Autowired(required = false) MeterRegistry metersParam,
+      AiCallCostCalculator calculatorParam, @Autowired(required = false) AiCallLogWriter writerParam,
+      @Autowired(required = false) CourseAiEnabledPort courseAiParam,
+      @org.springframework.beans.factory.annotation.Value("${llm.gateway.economy.observation-enabled:false}") boolean observationParam) {
+    this(metersParam, calculatorParam, writerParam, courseAiParam);
+    durableObservation = observationParam;
   }
 
   /** @param text texto a estimar (prompt o respuesta)
@@ -360,7 +375,7 @@ public class GatewayUsageLog {
   }
 
   private void persist(CallOutcome call, AiCallAttribution attribution, BigDecimal exactCost) {
-    if (writer == null) {
+    if (writer == null || durableObservation) {
       return;
     }
     try {
