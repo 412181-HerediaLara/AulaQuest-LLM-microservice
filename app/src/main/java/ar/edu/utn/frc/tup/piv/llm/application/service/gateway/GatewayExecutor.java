@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -93,6 +94,13 @@ public class GatewayExecutor {
   public static GatewayExecutor disabled() {
     return new GatewayExecutor(
         GatewayPolicy.disabled(), new GatewayBudget(), new GatewayUsageLog());
+  }
+
+  /** Estado del breaker de un proveedor, sin crearlo ni pedir permiso.
+   * @param provider proveedor, tal como se pasa en el {@link Target}
+   * @return el estado, o vacío si no hay breaker (deshabilitado o sin uso) */
+  public Optional<CircuitBreaker.State> breakerState(String provider) {
+    return breakers.stateOf(provider);
   }
 
   /** Destino lógico y proveedor de una llamada.

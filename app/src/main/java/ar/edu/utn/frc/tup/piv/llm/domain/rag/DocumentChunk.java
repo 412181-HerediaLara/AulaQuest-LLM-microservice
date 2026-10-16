@@ -34,13 +34,22 @@ public record DocumentChunk(
     }
   }
 
-  /** Ubicación textual del fragmento dentro de un documento. El nombre del
-   * documento puede ser nulo: al recuperar chunks del vector store no siempre
-   * está disponible (#669), y el código que los cita lo tolera.
+  /** Ubicación textual del fragmento. El nombre del documento puede ser nulo
+   * al recuperar chunks del vector store (#669); el que los cita lo tolera.
    * @param documentName nombre del documento fuente, o {@code null}
    * @param pageNumber página de origen
-   * @param chunkIndex índice secuencial del fragmento */
-  public record Location(String documentName, int pageNumber, int chunkIndex) { }
+   * @param chunkIndex índice secuencial del fragmento
+   * @param sectionTitle título de la sección, o {@code null} (LLM-EP09-H10) */
+  public record Location(String documentName, int pageNumber, int chunkIndex, String sectionTitle) {
+
+    /** Compatibilidad: ubicación sin título de sección (LLM-EP09-H10 previo).
+     * @param documentNameParam nombre del documento fuente
+     * @param pageNumberParam página de origen
+     * @param chunkIndexParam índice secuencial del fragmento */
+    public Location(String documentNameParam, int pageNumberParam, int chunkIndexParam) {
+      this(documentNameParam, pageNumberParam, chunkIndexParam, null);
+    }
+  }
 
   /** Contenido vectorizable y puntaje de similitud. El texto puede ser nulo:
    * un chunk recuperado sin contenido se cita como extracto vacío.
@@ -81,6 +90,16 @@ public record DocumentChunk(
       UUID courseCohortId, UUID documentId, String documentName, int pageNumber, int chunkIndex, String content) {
     return of(new Identity(UUID.randomUUID(), courseCohortId, documentId),
         new Location(documentName, pageNumber, chunkIndex), new Content(content, 0.0));
+  }
+
+  /** @param sectionTitle título de la sección de origen, o {@code null}
+   * @return una copia de este fragmento con su sección (LLM-EP09-H10) */
+  public DocumentChunk conSeccion(String sectionTitle) {
+    return new DocumentChunk(
+        identity,
+        new Location(
+            location.documentName(), location.pageNumber(), location.chunkIndex(), sectionTitle),
+        content);
   }
 
   /** @param score similitud calculada contra una consulta
@@ -138,6 +157,11 @@ public record DocumentChunk(
   /** @return el índice secuencial del fragmento dentro del documento */
   public int chunkIndex() {
     return location.chunkIndex();
+  }
+
+  /** @return el título de la sección de origen, o {@code null} (LLM-EP09-H10) */
+  public String sectionTitle() {
+    return location.sectionTitle();
   }
 
   /** @return el texto indexado del fragmento, o {@code null} si no se conservó */

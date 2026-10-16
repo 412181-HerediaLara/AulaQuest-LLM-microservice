@@ -42,6 +42,8 @@ public class ModerationResponseCompletionService {
       LoggerFactory.getLogger(ModerationResponseCompletionService.class);
   /** Milisegundos en un minuto. */
   private static final double MS_PER_MINUTE = 60_000.0;
+  /** Tope de causas que se recorren al buscar un 429. */
+  private static final int MAX_CAUSE_DEPTH = 10;
   /** Una corrida se detuvo por el límite de pedidos del proveedor. */
   static final String RATE_LIMITED = "RATE_LIMITED";
   /** Una corrida se detuvo porque el proveedor falló. */
@@ -207,13 +209,21 @@ public class ModerationResponseCompletionService {
   }
 
   /** El mensaje de un HTTP 429 empieza con el código; no se importa el cliente
-   * HTTP a esta capa. El mensaje puede traer texto del proveedor: solo se mira
-   * el prefijo y nunca se registra.
+   * HTTP a esta capa. Con el AI Gateway el 429 llega envuelto, así que se mira
+   * la cadena de causas. El mensaje puede traer texto del proveedor: solo se
+   * mira el prefijo y nunca se registra.
    * @param failure por qué falló la llamada
    * @return RATE_LIMITED si fue un 429, si no PROVIDER_DOWN */
-  private static String reasonOf(RuntimeException failure) {
-    String message = failure.getMessage();
-    return message != null && message.startsWith("429") ? RATE_LIMITED : PROVIDER_DOWN;
+  static String reasonOf(RuntimeException failure) {
+    Throwable current = failure;
+    for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++) {
+      String message = current.getMessage();
+      if (message != null && message.startsWith("429")) {
+        return RATE_LIMITED;
+      }
+      current = current.getCause();
+    }
+    return PROVIDER_DOWN;
   }
 
   private static PolicyRuleViolation violation(

@@ -5,7 +5,8 @@ Esta capacidad pertenece a una fase posterior. Primero leé el diseño base y lu
 1. [Almacenamiento e ingesta](01-almacenamiento-e-ingesta.md)
 2. [Spike de imágenes y RAG multifuente](02-spike-rag-multifuente.md)
 3. [Operación y contrato de ingesta](03-operacion-y-contrato-de-ingesta.md)
-4. [Spike de automatización de RAG determinístico](04-spike-automatizacion-rag-deterministico.md)
+4. [Spike de automatización de RAG](04-spike-automatizacion-de-rag.md)
+5. [Spec: ampliación del contrato de material (multiformato)](05-spec-ampliacion-contrato-material.md)
 
 El estado de implementación de EP-09 (incluida la **ingesta visual con OCR y el reporte de
 calidad**) está en

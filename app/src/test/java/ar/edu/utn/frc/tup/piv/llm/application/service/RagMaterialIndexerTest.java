@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -171,6 +172,26 @@ class RagMaterialIndexerTest {
   }
 
   @Test
+  void theIndexerDelegatesImageClassificationForImageMaterials() {
+    RagIngestionJob job = imageJob();
+    byte[] bytes = {(byte) 0x89, 'P', 'N', 'G'};
+    stubFullIngestion(job, false);
+
+    indexer.ingestText(job, List.of(new ExtractedPage(1, "texto reconocido de la imagen")), bytes);
+
+    verify(visualIndexer).classifyImageChunks(any(), eq("image/png"), eq(bytes), anyList());
+  }
+
+  private RagIngestionJob imageJob() {
+    return new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
+        new RagIngestionJob.Source(
+            "cnt-img", SourceType.FILE, "http://example.com/f.png", null, 1, null,
+            null, null, "image/png", "f.png", 4L, null, null, null),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
+  }
+
+  @Test
   void newVersionOfAnExistingMaterialEntersInactiveWithoutAutoReplacing() {
     RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 2);
     List<ExtractedPage> pages =
@@ -200,6 +221,48 @@ class RagMaterialIndexerTest {
 
     assertThat(result.active()).isTrue();
     verify(documents).saveMaterial(any(), any(), any());
+  }
+
+  private RagIngestionJob fileJob(String mediaType, String fileName) {
+    return new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
+        new RagIngestionJob.Source(
+            "cnt-1", SourceType.FILE, "https://storage/obj?sig=1", null, 1, null,
+            "course-materials/cohorts/x/" + fileName, "a".repeat(64), mediaType, fileName, 10L,
+            null, null, null),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
+  }
+
+  @Test
+  void aNonPdfMaterialSkipsThePdfOnlyDiagramTableAndOcrSteps() {
+    // Un .docx (contrato v1.3.0): PDFBox no lo abre, así que no se le buscan
+    // diagramas, tablas ni páginas escaneadas.
+    RagIngestionJob job =
+        fileJob(
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "resumen.docx");
+    stubFullIngestion(job, false);
+    byte[] docx = "PK\u0003\u0004word".getBytes(StandardCharsets.ISO_8859_1);
+
+    indexer.ingestText(
+        job, List.of(new ExtractedPage(1, "contenido suficientemente largo del resumen")), docx);
+
+    verify(visualIndexer, never()).appendDiagramChunks(any(), any(), any(), any(), anyList());
+    verify(visualIndexer, never()).appendTableChunks(any(), any(), any(), any(), anyList());
+    verify(visualIndexer, never()).appendOcrChunks(any(), any(), anyList(), anyList());
+  }
+
+  @Test
+  void aPdfMaterialStillRunsTheDiagramAndTableSteps() {
+    RagIngestionJob job = fileJob("application/pdf", "apunte.pdf");
+    stubFullIngestion(job, false);
+    byte[] pdf = "%PDF-1.7 apunte".getBytes(StandardCharsets.ISO_8859_1);
+
+    indexer.ingestText(
+        job, List.of(new ExtractedPage(1, "contenido suficientemente largo del apunte")), pdf);
+
+    verify(visualIndexer).appendDiagramChunks(any(), any(), any(), eq(pdf), anyList());
+    verify(visualIndexer).appendTableChunks(any(), any(), any(), eq(pdf), anyList());
   }
 
   @Test

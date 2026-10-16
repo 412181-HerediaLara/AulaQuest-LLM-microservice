@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.resilience;
 
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationAvailabilityPort;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationBreakerStatePort;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import io.github.resilience4j.timelimiter.TimeLimiter;
@@ -19,13 +20,19 @@ import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /** Resiliencia por proveedor de moderación (EP-08, H04-04): un circuit breaker
  * y un timeout de 300 ms por proveedor, y la métrica de estado del breaker. Es
- * la disponibilidad que usa el Round Robin para saltar los caídos (D5). */
+ * la disponibilidad que usa el Round Robin para saltar los caídos (D5). Es el
+ * camino anterior a MOD-H08: con {@code llm.moderation.via-gateway=true} no se
+ * registra y el breaker es el del AI Gateway. */
 @Component
-public class ModerationProviderResilience implements ModerationAvailabilityPort {
+@ConditionalOnProperty(
+    prefix = "llm.moderation", name = "via-gateway", havingValue = "false", matchIfMissing = true)
+public class ModerationProviderResilience
+    implements ModerationAvailabilityPort, ModerationBreakerStatePort {
 
   /** Logger de la clase. */
   private static final Logger LOG = LoggerFactory.getLogger(ModerationProviderResilience.class);
@@ -79,6 +86,14 @@ public class ModerationProviderResilience implements ModerationAvailabilityPort 
   public boolean isAvailable(String provider) {
     CircuitBreaker.State state = breaker(provider).getState();
     return state == CircuitBreaker.State.CLOSED || state == CircuitBreaker.State.HALF_OPEN;
+  }
+
+  /** No pensado para extensión.
+   * @param provider id del proveedor
+   * @return nombre del estado actual del breaker */
+  @Override
+  public String breakerState(String provider) {
+    return stateOf(provider).name();
   }
 
   /** Ejecuta la llamada con breaker y el timeout general.

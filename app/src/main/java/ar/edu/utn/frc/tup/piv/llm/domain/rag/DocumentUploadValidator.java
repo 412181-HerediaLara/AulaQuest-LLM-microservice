@@ -5,21 +5,11 @@ package ar.edu.utn.frc.tup.piv.llm.domain.rag;
  * (PDF, ofimáticos OOXML/ODF, OLE2 legado, RTF). El texto plano se excluye:
  * no tiene firma. La comprobación de MIME la hace Apache Tika. */
 public final class DocumentUploadValidator {
-  /** Todo PDF empieza con `%PDF-` (ISO 32000-1 §7.5.2). */
-  private static final byte[] PDF_MAGIC = {'%', 'P', 'D', 'F', '-'};
-  /** OOXML (DOCX/XLSX/PPTX) y ODF (ODT/ODS/ODP) son ZIP: empiezan con `PK\x03\x04`. */
-  private static final byte[] ZIP_MAGIC = {0x50, 0x4B, 0x03, 0x04};
-  /** Ofimáticos legados (DOC/XLS/PPT) son contenedores OLE2 (CFB). */
-  private static final byte[] OLE2_MAGIC = {
-    (byte) 0xD0, (byte) 0xCF, 0x11, (byte) 0xE0, (byte) 0xA1, (byte) 0xB1, 0x1A, (byte) 0xE1
-  };
-  /** RTF empieza con `{\rtf`. */
-  private static final byte[] RTF_MAGIC = {'{', '\\', 'r', 't', 'f'};
   /** Factor de conversión de bytes a megabytes usado en los mensajes. */
   private static final double BYTES_PER_MEGABYTE = 1024.0 * 1024.0;
 
-  /** Tipo declarado admitido por el contrato de ingesta con Tema 02 (solo PDF). */
-  public static final String PDF_MEDIA_TYPE = "application/pdf";
+  /** Tipo MIME de PDF; la lista del contrato está en {@link SupportedMediaTypes}. */
+  public static final String PDF_MEDIA_TYPE = SupportedMediaTypes.PDF;
 
   /** Máximo de {@code size_bytes} del contrato de ingesta (20 MB). */
   public static final long MATERIAL_CONTRACT_MAX_BYTES = 20_971_520L;
@@ -83,7 +73,7 @@ public final class DocumentUploadValidator {
    * @throws InvalidDocumentSourceException si el tamaño o la firma son inválidos */
   public void validateContent(byte[] bytes, String fileName) {
     validateDeclaredSize(bytes == null ? 0 : bytes.length, fileName);
-    if (!hasValidSignature(bytes)) {
+    if (!FileSignatures.isDocument(bytes)) {
       throw new InvalidDocumentSourceException(
           describe(fileName)
               + " no es un documento válido: su contenido no es PDF ni un archivo ofimático"
@@ -93,13 +83,13 @@ public final class DocumentUploadValidator {
   }
 
   /** Rechazo temprano por tipo declarado, antes de descargar (HU #3964 / T19).
-   * En esta etapa el contrato solo admite PDF.
+   * Admite los 12 tipos del contrato v1.3.0 ({@link SupportedMediaTypes}).
    * @param mediaType tipo declarado por Cursos
    * @throws MaterialRejectionException con {@code UNSUPPORTED_MEDIA_TYPE} */
-  public void validatePdfMediaType(String mediaType) {
-    if (!PDF_MEDIA_TYPE.equalsIgnoreCase(mediaType)) {
+  public void validateMediaType(String mediaType) {
+    if (!SupportedMediaTypes.isSupported(mediaType)) {
       throw new MaterialRejectionException(
-          UNSUPPORTED_MEDIA_TYPE, "El material no es un PDF declarado: " + mediaType);
+          UNSUPPORTED_MEDIA_TYPE, "El tipo declarado del material no está soportado: " + mediaType);
     }
   }
 
@@ -114,34 +104,37 @@ public final class DocumentUploadValidator {
     }
   }
 
-  /** Valida la firma binaria de PDF {@code %PDF-} sobre los bytes descargados
-   * (T19), sin mirar extensión ni Content-Type.
+  /** Valida que la firma de lo descargado sea la del tipo declarado (T19). CSV y
+   * texto no tienen firma: los protegen el SHA-256 y la detección de Tika.
    * @param bytes contenido descargado
+   * @param mediaType tipo declarado, ya validado contra el contrato
    * @throws MaterialRejectionException con {@code INVALID_FILE} */
-  public void validatePdfSignature(byte[] bytes) {
-    if (bytes == null || !matchesMagic(bytes, PDF_MAGIC)) {
+  public void validateDocumentSignature(byte[] bytes, String mediaType) {
+    if (SupportedMediaTypes.isText(mediaType)) {
+      return;
+    }
+    if (!FileSignatures.matches(bytes, SupportedMediaTypes.canonical(mediaType))) {
       throw new MaterialRejectionException(
-          INVALID_FILE, "El material descargado no tiene la firma de un PDF válido");
+          INVALID_FILE,
+          "El material descargado no tiene la firma de un archivo " + mediaType + " válido");
     }
   }
 
-  private boolean hasValidSignature(byte[] bytes) {
-    return matchesMagic(bytes, PDF_MAGIC)
-        || matchesMagic(bytes, ZIP_MAGIC)
-        || matchesMagic(bytes, OLE2_MAGIC)
-        || matchesMagic(bytes, RTF_MAGIC);
-  }
-
-  private boolean matchesMagic(byte[] bytes, byte[] magic) {
-    if (bytes.length < magic.length) {
-      return false;
+  /** La firma solo distingue ZIP de OLE2: un .xlsx declarado como .docx la
+   * pasa. Si el contenido es otro ofimático del contrato, se rechaza.
+   * @param mediaType tipo declarado
+   * @param detectedType tipo detectado por contenido, o {@code null}
+   * @throws MaterialRejectionException con {@code INVALID_FILE} */
+  public void validateDetectedOfficeType(String mediaType, String detectedType) {
+    String declared = SupportedMediaTypes.canonical(mediaType);
+    String detected = SupportedMediaTypes.canonical(detectedType);
+    if (declared != null && detected != null
+        && SupportedMediaTypes.OFFICE.contains(declared)
+        && SupportedMediaTypes.OFFICE.contains(detected)
+        && !declared.equals(detected)) {
+      throw new MaterialRejectionException(
+          INVALID_FILE, "El material declarado como " + declared + " es en realidad " + detected);
     }
-    for (int i = 0; i < magic.length; i++) {
-      if (bytes[i] != magic[i]) {
-        return false;
-      }
-    }
-    return true;
   }
 
   private static String describe(String fileName) {

@@ -9,14 +9,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalManagementPort;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.context.ActiveProfiles;
-import org.testcontainers.containers.KafkaContainer;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
 /**
  * Confirma sobre HTTP real, con {@code management.server.port} distinto del puerto de la app (como
@@ -34,16 +30,8 @@ import org.testcontainers.utility.DockerImageName;
     })
 @ActiveProfiles("test")
 @Testcontainers(disabledWithoutDocker = true)
+@ImportTestcontainers(E2eContainers.class)
 class ActuatorManagementPortIT {
-
-  @Container @ServiceConnection
-  static PostgreSQLContainer<?> postgres =
-      new PostgreSQLContainer<>(
-          DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"));
-
-  @Container @ServiceConnection
-  static KafkaContainer kafka =
-      new KafkaContainer(DockerImageName.parse("confluentinc/cp-kafka:7.6.1"));
 
   @LocalManagementPort private int managementPort;
 
@@ -62,6 +50,8 @@ class ActuatorManagementPortIT {
 
   @Test
   void prometheusScrapeIncludesBoundedMaterialVersionDetail() {
+    // El contexto es compartido (ver E2eContainers): los valores exactos de abajo son gauges que
+    // esta llamada sobrescribe; del contador de páginas solo se verifica que exista.
     metrics.recordPagesExtracted(
         new RagMaterialMetricContext("material-http", 7), 1, "file", "text");
     metrics.recordIngestionObservation(3, 1, 1, 2, true);
