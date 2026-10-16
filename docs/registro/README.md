@@ -10,6 +10,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-10-16 | [g03-evaluador-attempt-closed-rejected](2026-10-16-g03-evaluador-attempt-closed-rejected.md) | Un `ATTEMPT_CLOSED` rechazado sigue yendo a `event_dead_letter` y además se anuncia con `ATTEMPT_CLOSED_REJECTED` (AsyncAPI v9.6.0, `reason_code` estable, sin transcript); propuesto a Tema 05 |
 | 2026-10-15 | [g03-evaluador-en-el-servidor](2026-10-15-g03-evaluador-en-el-servidor.md) | `compose.server.yaml` pasa al contenedor las banderas del evaluador (todas apagadas) y su plazo, y fija el tag `v12`; sin cambios de código, contratos ni migraciones |
 | 2026-10-15 | [contrato-ingesta-material-multiformato](2026-10-15-contrato-ingesta-material-multiformato.md) | Contrato de material v1.3.0: Cursos puede publicar 12 tipos (PDF, Office, CSV, TXT e imágenes con OCR); `media_type` pasa a `VARCHAR(255)` (V141), descarga al recibir y ONNX limitado a 2 hilos en el server |
 | 2026-10-14 | [api-keys-vault-y-modelos-por-curso](2026-10-14-api-keys-vault-y-modelos-por-curso.md) | ADR-027: todas las API keys de proveedores van al Vault de la plataforma; keys y modelos por función también por curso (docente o ADMIN); el front llama por el Gateway; OpenAPI aditivo y migraciones V138/V139 |
