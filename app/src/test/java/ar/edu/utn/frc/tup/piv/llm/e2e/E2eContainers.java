@@ -11,6 +11,12 @@ import org.testcontainers.utility.DockerImageName;
  * contenedores (~10 s por clase solo en Kafka); ahora arrancan una vez por JVM y Ryuk los baja al
  * terminar. Al ser la misma fuente de conexión, las clases con igual configuración comparten
  * además el contexto de Spring. Los tests no asumen una base vacía: cada uno usa ids propios.
+ *
+ * <p>Compartir contexto también comparte su estado en memoria, como el {@code MeterRegistry}: un
+ * contador que otra clase ya incrementó no arranca en 0. Un E2E nuevo que afirme valores exactos de
+ * métricas debe usar etiquetas propias (p. ej. una cohorte aleatoria), comparar contra el valor
+ * previo o limitarse a gauges que el propio test fija justo antes del scrape. Tampoco debe dejar
+ * trabajos encolados que un worker de otro contexto pueda tomar de la base compartida.
  */
 final class E2eContainers {
 

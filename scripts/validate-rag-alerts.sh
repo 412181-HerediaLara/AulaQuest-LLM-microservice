@@ -4,7 +4,17 @@
 # Usa el `promtool` local si está en el PATH; si no, cae a la imagen de Prometheus
 # vía Docker; si no hay ninguno de los dos, termina en 0 avisando que se omite,
 # para no bloquear a quien no tiene las herramientas.
+#
+# `--skip-exit-code=N` cambia ese 0 por N, para que quien lo invoque (p. ej.
+# RagAlertsPromtoolTest con 77) distinga "omitido" de "validado" sin leer la salida.
 set -euo pipefail
+
+SKIP_EXIT_CODE=0
+case "${1:-}" in
+  --skip-exit-code=*) SKIP_EXIT_CODE="${1#--skip-exit-code=}" ;;
+  "") ;;
+  *) echo "uso: $0 [--skip-exit-code=N]" >&2; exit 2 ;;
+esac
 
 ALERTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../docs/05-operacion-y-despliegue/02-observabilidad/alertas" && pwd)"
 TESTS_FILE="rag-alerts.tests.yml"
@@ -22,7 +32,7 @@ run_promtool() {
     return 0
   fi
   echo "SKIP: ni promtool ni Docker disponibles; no se validaron las reglas de alerta."
-  return 0
+  return "$SKIP_EXIT_CODE"
 }
 
 run_promtool

@@ -50,6 +50,8 @@ class ActuatorManagementPortIT {
 
   @Test
   void prometheusScrapeIncludesBoundedMaterialVersionDetail() {
+    // El contexto es compartido (ver E2eContainers): los valores exactos de abajo son gauges que
+    // esta llamada sobrescribe; del contador de páginas solo se verifica que exista.
     metrics.recordPagesExtracted(
         new RagMaterialMetricContext("material-http", 7), 1, "file", "text");
     metrics.recordIngestionObservation(3, 1, 1, 2, true);

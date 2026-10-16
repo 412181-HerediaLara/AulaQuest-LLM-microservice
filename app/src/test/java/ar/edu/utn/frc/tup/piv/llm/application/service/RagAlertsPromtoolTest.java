@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Assumptions;
@@ -18,24 +17,28 @@ import org.junit.jupiter.api.Test;
  */
 class RagAlertsPromtoolTest {
 
+  /** Código que el script devuelve al omitirse (convención de los test runners: 77 = skip). */
+  private static final int SKIPPED_EXIT_CODE = 77;
+
   @Test
   void alertRulesFireForANewFailureCodeAndForAMissingResult() throws Exception {
     Assumptions.assumeTrue(
         alertRulesToolingAvailable(), "ni promtool ni Docker disponibles; se omite la prueba");
     // Ruta relativa a la raíz del repo: en Windows `bash` puede ser el de WSL, que no entiende
     // `D:\...`; una ruta relativa con `/` sirve igual en Git Bash, WSL y Linux.
+    // El código de omisión va como argumento y no como variable de entorno: el `bash` de WSL no
+    // recibe las variables de Windows salvo que estén en WSLENV.
     Process process =
-        new ProcessBuilder("bash", "scripts/validate-rag-alerts.sh")
+        new ProcessBuilder(
+                "bash", "scripts/validate-rag-alerts.sh", "--skip-exit-code=" + SKIPPED_EXIT_CODE)
             .directory(repoRoot().toFile())
-            .redirectErrorStream(true)
+            .inheritIO()
             .start();
-    String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-    System.out.print(output);
     int exitCode = process.waitFor();
     // El `bash` que se ejecuta puede no ver las herramientas que sí ve la JVM (p. ej. WSL sin
-    // Docker): el script termina en 0 con SKIP. Se reporta como omitida, no como validada.
+    // Docker): se reporta como omitida, no como validada.
     Assumptions.assumeFalse(
-        output.contains("SKIP:"), "el bash usado no tiene promtool ni Docker; se omite la prueba");
+        exitCode == SKIPPED_EXIT_CODE, "el bash usado no tiene promtool ni Docker; se omite");
     assertThat(exitCode).as("promtool test rules").isZero();
   }
 
