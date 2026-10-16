@@ -45,12 +45,16 @@ Mensajes de prueba propios, uno por línea, con el formato `tipo | mensaje` (ins
 autolesión, integridad, inocente). No cuentan para las metas: sirven para ver rápido qué hace el diccionario con
 mensajes típicos que no están en el corpus.
 
-## Resultados guardados (`resultados/`)
+## Resultados de referencia
 
-| Archivo | Diccionario | Llegan | Escapes | Bloqueos indebidos | HIGH bloqueados localmente |
-|---|---|---:|---:|---:|---:|
-| `resultado-2026-10-14.tsv` | `main` de chat (V23 + V37, 109 términos) | 3 | 28 | 45 | 4 |
-| `resultado-pr176-2026-10-15.tsv` + `diccionario-pr176.tsv` | PR [2026-P4-BE/tpi-notifications#176](https://github.com/2026-P4-BE/tpi-notifications/pull/176) (V39, 636 términos) | 80 | 17 | 11 | 4 |
+Los archivos de salida no se guardan en el repo: se regeneran con `correr.sh`. Corridas del 2026-10-15:
+
+| Diccionario de chat | Llegan | Escapes | Bloqueos indebidos | HIGH bloqueados localmente |
+|---|---:|---:|---:|---:|
+| `main` (V23 + V37, 109 términos) | 3 | 28 | 45 | 4 |
+| PR [2026-P4-BE/tpi-notifications#176](https://github.com/2026-P4-BE/tpi-notifications/pull/176) (V39, 636 términos) | 80 | 17 | 11 | 4 |
+
+Coinciden con la línea de base de `medir_diccionario.py` en `docs/contracts/moderacion-corpus/README.md`.
 
 El análisis completo está en
 [`docs/registro/2026-10-15-moderacion-integracion/`](../../../docs/registro/2026-10-15-moderacion-integracion/).

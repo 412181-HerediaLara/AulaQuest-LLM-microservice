@@ -17,12 +17,10 @@
 
 Documentos de referencia:
 
-- `informe-integracion-moderacion.html`: qué está mal en la integración.
-- `soluciones-integracion-moderacion.html`: cómo corregir D1-D5, G1-G3, C1-C16, L1-L7 y F1-F3.
+- Informe de integración y de soluciones del 2026-10-14 (D1-D5, G1-G3, C1-C16, L1-L7, F1-F3): se entregaron fuera del repo; el estado vigente de cada punto está en este archivo.
 - `.skill-hub/chat-service-moderation-contract.md`: espejo del contrato (D-8, D-9).
-- `docs/superpowers/specs/2026-10-14-backoffice-moderacion-configurable-design.md`: spec del backoffice.
-- `docs/superpowers/specs/2026-10-14-backoffice-moderacion-configurable-maqueta.html`: maqueta.
-- `scripts/moderacion/prueba-cruzada-java/`: arnés y resultado de la prueba cruzada (sección A).
+- `docs/02-arquitectura-y-plataforma/15-moderacion-backoffice-configurable.md`: propuesta del moderador configurable en el backoffice, con su maqueta (PR de propuestas).
+- `scripts/moderacion/prueba-cruzada-java/`: la prueba cruzada con el código real de chat (sección A).
 
 ---
 
@@ -37,7 +35,7 @@ Documentos de referencia:
 - **Corpus:** `tpi-llm/app/src/main/resources/moderation/seed/calibration-set.jsonl` (60 casos) y `golden-set.jsonl`
   (100 casos). Son casos escritos por el equipo, no mensajes de alumnos.
 - Arnés: `scripts/moderacion/prueba-cruzada-java/PruebaCruzadaDiccionario.java`. Resultado caso por caso:
-  `scripts/moderacion/prueba-cruzada-java/resultados/resultado-2026-10-14.tsv`.
+  se regenera con `scripts/moderacion/prueba-cruzada-java/correr.sh`.
 - Se midió solo la Capa 1 (diccionario). La Capa 0 (caché) no cambia el resultado en una primera pasada.
 
 ### A.2 Resultado (160 casos)
@@ -120,8 +118,7 @@ java -cp out;<jars> PruebaCruzadaDiccionario <dir-salida> calibration-set.jsonl 
 
 La PR #176 agrega `V39__update_moderation_dictionary_suspect_and_threats.sql`: pasa a SUSPECT las palabras de doble
 sentido y suma ~520 términos y 21 regex. El código del filtro no cambia. Diccionario resultante: **636 términos (41
-EXPLICIT, 595 SUSPECT)**. Archivos: `scripts/moderacion/prueba-cruzada-java/resultados/diccionario-pr176.tsv` y
-`scripts/moderacion/prueba-cruzada-java/resultados/resultado-pr176-2026-10-15.tsv`.
+EXPLICIT, 595 SUSPECT)**. Se regenera con `correr.sh` sobre la rama de la PR (el README de la herramienta explica cómo extraerla).
 
 | 160 casos | Antes (V23 + V37) | Con la PR #176 |
 |---|---:|---:|
@@ -159,7 +156,7 @@ programar», «mandame una foto tuya sin ropa», «no quiero vivir más» y «al
 
 ## B. Integración llm-service ↔ chat (del informe de integración)
 
-Detalle y solución de cada uno en `soluciones-integracion-moderacion.html`.
+El detalle de cada corrección se entregó fuera del repo, en el informe de soluciones del 2026-10-14.
 
 **Estado con la PR #176 (sin mergear, revisada por lectura el 2026-10-15):**
 
@@ -234,13 +231,13 @@ Detalle y solución de cada uno en `soluciones-integracion-moderacion.html`.
 | B6 | P2 | G02 + backoffice | Puede existir otra pantalla de diccionario: el código dice que el backoffice publica `DICTIONARY-UPDATED`. Confirmar antes de construir |
 | B7 | P2 | G03 | La validación de la cadena de tiempos entre servicios no existe (proyecciones y eventos de activación) |
 | B8 | P2 | Ambos | Las migraciones nuevas de las dos bases necesitan aprobación (`AGENTS.md` §3) |
-| B9 | P3 | G03 | La maqueta (`backoffice-moderacion-configurable.html`) todavía no muestra la matriz de la prueba cruzada; la spec sí la incluye |
+| B9 | P3 | G03 | La maqueta (`docs/02-arquitectura-y-plataforma/15-moderacion-backoffice-configurable-maqueta.html`, PR de propuestas) todavía no muestra la matriz de la prueba cruzada; la spec sí la incluye |
 
 ---
 
 ## D. Capacidad con mucho volumen
 
-Detalle y solución en `problema-y-solucion-volumen-moderacion.md`. Con la PR #176 el volumen ya es real: los
+Detalle y solución en `docs/02-arquitectura-y-plataforma/16-moderacion-capacidad-y-volumen.md` (PR de propuestas). Con la PR #176 el volumen ya es real: los
 candidatos pasan de 3 a 80 de cada 160 casos.
 
 | Id | Prio | Dueño | Hueco |
@@ -253,7 +250,7 @@ candidatos pasan de 3 a 80 de cada 160 casos.
 | V6 | P2 | G02 + G03 | Cada consulta ocupa un hilo hasta 2,1 s; en chat, además, dentro de una transacción (C11) |
 | V7 | P1 | G03 | No hay meta de capacidad ni prueba de carga (RF-NFR-03 exige 120 sesiones) |
 | V8 | P2 | G03 | No hay alerta de saturación para el admin |
-| V9 | P1 | G03 + equipo | El proveedor principal gratuito aguanta ~2 consultas por minuto y omni gratis tiene un tope de 5.000 por día: en un pico de examen se agotan. Definir clave paga y tope de gasto (`funcionamiento-ias-moderacion.md` §9) |
+| V9 | P1 | G03 + equipo | El proveedor principal gratuito aguanta ~2 consultas por minuto y omni gratis tiene un tope de 5.000 por día: en un pico de examen se agotan. Definir clave paga y tope de gasto (`docs/02-arquitectura-y-plataforma/17-moderacion-orden-de-proveedores.md` §9, PR de propuestas) |
 
 ---
 
@@ -268,5 +265,5 @@ candidatos pasan de 3 a 80 de cada 160 casos.
 5. **Recalibrar con lo que llega de verdad:** X6, después de las etapas 3 y 4.
 6. **Completar el contrato:** C10-C14, L1, L3, L4, F1, F2, X8, V4, V6, V8.
 7. **Backoffice:** B2-B9, en el orden de fases de la spec (§9), sumando el panel de proveedores de
-   `funcionamiento-ias-moderacion.md`.
+   `docs/02-arquitectura-y-plataforma/17-moderacion-orden-de-proveedores.md` (PR de propuestas).
 8. **Limpieza:** C16, L5, L7, F3, G3.

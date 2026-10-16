@@ -22,9 +22,10 @@ una respuesta con `reason_code`/`incident_id`. Esa versión ya no describía ni 
    de despliegue) salen de esta revisión y todavía no están en el contrato en español.
 2. **Prueba cruzada con el código real de chat**: `scripts/moderacion/prueba-cruzada-java/`. Da el mismo resultado
    que `scripts/moderacion/medir_diccionario.py`, así que confirma que la réplica en Python es fiel.
-3. **Spec del moderador configurable en el backoffice** (`docs/superpowers/specs/`), con su maqueta. Es una
-   propuesta para revisar; no hay código.
-4. **Huecos pendientes y análisis** en `2026-10-15-moderacion-integracion/` (ver más abajo).
+3. **Huecos pendientes** en `2026-10-15-moderacion-integracion/huecos-pendientes-moderacion.md`.
+4. Las **propuestas** que salieron de la revisión (moderador configurable en el backoffice, capacidad con mucho
+   volumen y orden de los proveedores) van en una PR aparte, como `docs/02-arquitectura-y-plataforma/15` a `17`,
+   porque tienen decisiones abiertas y el equipo todavía no las revisó.
 
 ## Hallazgos principales
 
@@ -47,14 +48,12 @@ una respuesta con `reason_code`/`incident_id`. Esa versión ya no describía ni 
 | Documento | Para qué |
 |---|---|
 | [`huecos-pendientes-moderacion.md`](2026-10-15-moderacion-integracion/huecos-pendientes-moderacion.md) | Todos los huecos con dueño y prioridad, y el orden sugerido |
-| [`problema-y-solucion-diccionario-moderacion.md`](2026-10-15-moderacion-integracion/problema-y-solucion-diccionario-moderacion.md) | El problema del diccionario, la solución y cómo quedó con la PR #176 |
-| [`problema-y-solucion-volumen-moderacion.md`](2026-10-15-moderacion-integracion/problema-y-solucion-volumen-moderacion.md) | Qué pasa con mucho volumen y cómo resolverlo |
-| [`funcionamiento-ias-moderacion.md`](2026-10-15-moderacion-integracion/funcionamiento-ias-moderacion.md) | Orden de las IAs, evaluación de JEV y panel de proveedores (propuesta) |
-| [`informe-integracion-moderacion.html`](2026-10-15-moderacion-integracion/informe-integracion-moderacion.html) | Informe de integración del 2026-10-14 (34 correcciones) |
-| [`soluciones-integracion-moderacion.html`](2026-10-15-moderacion-integracion/soluciones-integracion-moderacion.html) | Cómo corregir cada una |
+| [`scripts/moderacion/prueba-cruzada-java/`](../../scripts/moderacion/prueba-cruzada-java/README.md) | La prueba cruzada con el código real de chat |
+| [`docs/contracts/moderacion-corpus/README.md`](../contracts/moderacion-corpus/README.md) | Cómo mide chat su diccionario (D-9), escrito por el equipo |
 
-Los informes del 2026-10-14 reflejan el estado de ese día. Lo que cambió después (tiempos, scope, PR #176) está en
-este registro y en el md de huecos.
+El problema del diccionario y su solución ya están en el contrato (§2, reglas 7 y 8; D-8 y D-9) y en
+`docs/contracts/moderacion-corpus/README.md`, así que no se duplican acá. Los resultados caso por caso no se
+guardan: se regeneran con `correr.sh`.
 
 ## Evidencia de prueba
 
