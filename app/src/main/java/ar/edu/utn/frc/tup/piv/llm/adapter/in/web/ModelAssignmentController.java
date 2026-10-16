@@ -124,6 +124,7 @@ public final class ModelAssignmentController {
   private ModelFunction parse(String raw) {
     String normalized = raw.toUpperCase(Locale.ROOT);
     return java.util.Arrays.stream(ModelFunction.values())
+        .filter(ModelFunction::assignable)
         .filter(function -> function.name().equals(normalized))
         .findFirst()
         .orElseThrow(() -> new IllegalArgumentException("Función desconocida: " + raw));

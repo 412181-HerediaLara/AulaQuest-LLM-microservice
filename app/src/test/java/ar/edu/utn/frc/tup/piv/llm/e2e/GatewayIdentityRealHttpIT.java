@@ -17,22 +17,18 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.boot.testcontainers.context.ImportTestcontainers;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.testcontainers.containers.KafkaContainer;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
 /**
  * Regresión del bug de case-sensitivity de headers M2M (rúbricas/golden-set/tutor devolvían 401
- * reales aunque el request viniera perfecto): a diferencia de {@link CalibrationFlowE2ETest}, acá
+ * reales aunque el request viniera perfecto): a diferencia de {@link CalibrationFlowE2EIT}, acá
  * NO se usa {@code MockMvc} — {@code MockMvc} nunca pasa por el parser HTTP/1.1 real de Tomcat, que
  * expone los nombres de header en minúscula y es lo que originaba el bug. Usa {@link
  * TestRestTemplate} contra el puerto real ({@link LocalServerPort}) para reproducirlo de verdad.
@@ -40,16 +36,8 @@ import org.testcontainers.utility.DockerImageName;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 @Testcontainers(disabledWithoutDocker = true)
+@ImportTestcontainers(E2eContainers.class)
 class GatewayIdentityRealHttpIT {
-
-  @Container @ServiceConnection
-  static PostgreSQLContainer<?> postgres =
-      new PostgreSQLContainer<>(
-          DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"));
-
-  @Container @ServiceConnection
-  static KafkaContainer kafka =
-      new KafkaContainer(DockerImageName.parse("confluentinc/cp-kafka:7.6.1"));
 
   @LocalServerPort private int port;
 

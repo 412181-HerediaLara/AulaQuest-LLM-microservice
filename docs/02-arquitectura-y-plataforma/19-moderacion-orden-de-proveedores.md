@@ -1,8 +1,8 @@
 # Funcionamiento de las IAs del moderador: orden, uso y configuración
 
 > **Fecha:** 2026-10-15 · **Estado:** propuesta para discutir; nada implementado
-> **Relacionado:** [`16-moderacion-capacidad-y-volumen.md`](16-moderacion-capacidad-y-volumen.md), el contrato (D-8 y D-9) y la
-> propuesta del backoffice ([`15-moderacion-backoffice-configurable.md`](15-moderacion-backoffice-configurable.md)).
+> **Relacionado:** [`18-moderacion-capacidad-y-volumen.md`](18-moderacion-capacidad-y-volumen.md), el contrato (D-8 y D-9) y la
+> propuesta del backoffice ([`17-moderacion-backoffice-configurable.md`](17-moderacion-backoffice-configurable.md)).
 
 ---
 

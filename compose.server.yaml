@@ -58,7 +58,7 @@ services:
 
   llm-service:
     # Imagen publicada. Fijar siempre un tag exacto (v1, v2, ...): nada de latest.
-    image: iwachito/llm-service:${LLM_IMAGE_TAG:-v1}
+    image: iwachito/llm-service:${LLM_IMAGE_TAG:-v12}
     container_name: llm-service
     # Comparte el namespace de red del sidecar Tailscale:
     # SIN ports:, SIN networks:, SIN dns:, SIN extra_hosts:.
@@ -101,6 +101,19 @@ services:
       # tienen que estar en el needs de su tpi-integration.yml y en el offers del nuestro.
       LLM_EVALUATION_READ_TRUSTED_SERVICE: "${LLM_EVALUATION_READ_TRUSTED_SERVICE:-practical-challenge-service}"
       LLM_EVALUATION_APPEAL_TRUSTED_SERVICE: "${LLM_EVALUATION_APPEAL_TRUSTED_SERVICE:-practical-challenge-service}"
+      # Evaluador de intentos (G03). Consume ATTEMPT_CLOSED y publica SCORE_* en llm.events: necesita
+      # LLM_KAFKA_ENABLED=true y un modelo asignado a EVALUATOR (sin él, SCORE_DEFERRED/EVALUATOR_UNAVAILABLE).
+      # Solo llegan al contenedor las variables listadas acá: todas arrancan apagadas, igual que el default
+      # del servicio. La compuerta de calibración NO se enciende hasta que el PendingEvaluationWorker evalúe
+      # lo encolado (#7804): encendida, los intentos quedan sin nota. Las rúbricas modulares y la rúbrica
+      # desde calibración exigen la conformidad de Tema 05 (solo acepta las 5 claves institucionales).
+      LLM_EVALUATIONS_CALIBRATION_GATE_ENABLED: "${LLM_EVALUATIONS_CALIBRATION_GATE_ENABLED:-false}"
+      LLM_EVALUATION_MODULAR_RUBRICS_ENABLED: "${LLM_EVALUATION_MODULAR_RUBRICS_ENABLED:-false}"
+      LLM_EVALUATION_RUBRIC_FROM_CALIBRATION_ENABLED: "${LLM_EVALUATION_RUBRIC_FROM_CALIBRATION_ENABLED:-false}"
+      LLM_EVALUATION_SCORE_CORRECTED_EVENT_ENABLED: "${LLM_EVALUATION_SCORE_CORRECTED_EVENT_ENABLED:-false}"
+      LLM_EVALUATION_SKILLS_ENABLED: "${LLM_EVALUATION_SKILLS_ENABLED:-false}"
+      # Plazo de la llamada al modelo (ms): pasado, el intento se difiere y se reintenta solo.
+      LLM_EVALUATION_TIMEOUT_MS: "${LLM_EVALUATION_TIMEOUT_MS:-8000}"
       # Bot de prueba (provider fake): solo se carga con el perfil dev y LLM_PROVIDER_FAKE_ENABLED=true.
       # Mientras Tema 05 prueba contra el bot, en el .env: SPRING_PROFILES_ACTIVE=dev y LLM_PROVIDER_FAKE_ENABLED=true.
       SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-default}"
@@ -127,9 +140,11 @@ services:
       # RAG: hosts internos admitidos como destino de las URLs prefirmadas del material (host o host:puerto,
       # separados por coma). Vacío, el Garage de plataforma (IP de tailnet) se rechaza y no se indexa nada.
       LLM_RAG_PRESIGNED_ALLOWED_HOSTS: "${LLM_RAG_PRESIGNED_ALLOWED_HOSTS:-}"
-      # RAG con embeddings locales (ADR-023). Con ONNX encendido, el modelo se monta desde
-      # LLM_ONNX_MODEL_DIR (ver .env.example) y las rutas apuntan adentro del contenedor.
-      LLM_ONNX_LOCAL_ENABLED: "${LLM_ONNX_LOCAL_ENABLED:-false}"
+      # RAG con embeddings locales (ADR-023). El server los enciende por defecto: sin el modelo
+      # montado en /models/multilingual-e5-base (volumen de abajo, LLM_ONNX_MODEL_DIR) el arranque
+      # FALLA con un mensaje accionable, no sirve preguntas sin vectorizar. Si no hay modelo, apagar
+      # con LLM_ONNX_LOCAL_ENABLED=false en .env.
+      LLM_ONNX_LOCAL_ENABLED: "${LLM_ONNX_LOCAL_ENABLED:-true}"
       LLM_ONNX_LOCAL_MODEL_ID: "${LLM_ONNX_LOCAL_MODEL_ID:-multilingual-e5-base}"
       LLM_ONNX_LOCAL_MODEL_PATH: "${LLM_ONNX_LOCAL_MODEL_PATH:-/models/multilingual-e5-base/model_quantized.onnx}"
       LLM_ONNX_LOCAL_TOKENIZER_PATH: "${LLM_ONNX_LOCAL_TOKENIZER_PATH:-/models/multilingual-e5-base/tokenizer.json}"

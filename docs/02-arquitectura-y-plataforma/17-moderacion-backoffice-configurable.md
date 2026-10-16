@@ -6,7 +6,7 @@
 | **Estado** | Propuesta para revisión |
 | **Dueño** | G03 `llm-service` (backend de llm-service y frontend del backoffice) |
 | **Depende de** | G02 chat/notificaciones (API de administración del diccionario y de su configuración) |
-| **Vista de referencia** | [`15-moderacion-backoffice-configurable-maqueta.html`](15-moderacion-backoffice-configurable-maqueta.html) (maqueta clickeable) |
+| **Vista de referencia** | [`17-moderacion-backoffice-configurable-maqueta.html`](17-moderacion-backoffice-configurable-maqueta.html) (maqueta clickeable) |
 | **Contrato relacionado** | `chat-service-moderation-contract` (espejo v3; contrato en español con D-8 y D-9) |
 
 ## 1. Objetivo
