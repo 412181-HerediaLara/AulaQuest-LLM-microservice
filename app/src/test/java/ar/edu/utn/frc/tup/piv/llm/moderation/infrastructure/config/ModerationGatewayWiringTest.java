@@ -23,6 +23,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ProviderConfig;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.MeteredClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.ReplayClassifiers;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.gateway.GatewayModerationAvailability;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.gateway.ModerationGatewayFactory;
@@ -224,10 +225,25 @@ class ModerationGatewayWiringTest {
   }
 
   /** Clasificador real simulado. */
-  private record Fake(String id, Supplier<ClassificationResult> behavior) implements ModerationClassifierPort {
+  @Test
+  void batchLeavesNonMeteredClassifiersOutOfTheGateway() {
+    @SuppressWarnings("unchecked")
+    ObjectProvider<ModerationClassifierPort> beans = mock(ObjectProvider.class);
+    ModerationClassifierPort demo = mock(ModerationClassifierPort.class);
+    when(demo.providerId()).thenReturn("llama-guard");
+    when(demo.config()).thenReturn(Optional.of(new ProviderConfig("llama-guard", "model", "fp")));
+    when(beans.stream()).thenAnswer(call -> List.of(demo).stream());
+
+    var withGateway = new ModerationProvidersAdapter(beans, routing, gateway);
+
+    assertThat(withGateway.cacheable().get(0)).isSameAs(demo);
+    assertThat(saved).isEmpty();
+  }
+
+  private record Fake(String id, Supplier<ClassificationResult> behavior) implements MeteredClassifier {
     @Override
-    public ClassificationResult classify(ClassificationRequest request) {
-      return behavior.get();
+    public Metered classifyMetered(ClassificationRequest request) {
+      return new Metered(behavior.get(), null);
     }
 
     @Override

@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.config;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationRoutingMode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationProvidersPort;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.MeteredClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.gateway.ModerationGatewayFactory;
 import java.util.Comparator;
 import java.util.List;
@@ -31,7 +32,9 @@ public class ModerationProvidersAdapter implements ModerationProvidersPort {
   /** @param classifiers clasificadores registrados
    * @param routing modo y orden de ruteo
    * @param gateway envoltura en el AI Gateway (MOD-H08), o null si está apagado:
-   *     calibración, vista previa y grabación del corpus pasan como lote */
+   *     calibración, vista previa y grabación del corpus pasan como lote. Solo
+   *     se envuelven los proveedores reales; los falsos de demo no gastan
+   *     presupuesto ni ensucian el registro de uso */
   @Autowired
   public ModerationProvidersAdapter(
       ObjectProvider<ModerationClassifierPort> classifiers,
@@ -40,7 +43,7 @@ public class ModerationProvidersAdapter implements ModerationProvidersPort {
     List<String> order = routing.getOrder();
     this.ordered = classifiers.stream()
         .sorted(Comparator.comparingInt(c -> rank(order, c.providerId())))
-        .map(c -> gateway == null ? c : gateway.batch(c))
+        .map(c -> gateway == null || !(c instanceof MeteredClassifier) ? c : gateway.batch(c))
         .toList();
     this.mode = routing.getMode();
   }
