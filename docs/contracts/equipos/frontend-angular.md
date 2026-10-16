@@ -2,7 +2,7 @@
 
 ## Alineación de contratos de PR #174
 
-La referencia HTTP vigente es OpenAPI **3.13.2**. La 3.13.1 permite repetir la URL de un proveedor (ver el 409 `credential_duplicated`); la 3.13.2 prueba la key al dar de alta un proveedor y rechaza URLs internas (ver la tabla de errores de Proveedores LLM). Las operaciones que heredaban seguridad global ahora declaran `gatewayUser`, `gatewayService` o ambas alternativas según los guards verificados. Las rutas existentes de moderation y generation conservan `serviceJwt` fuera de este cambio. La versión incorpora la ejecución de borradores de calibración, diagnostics autenticados, telemetría del Gateway y operaciones de documento RAG (muestra, retiro, chunks, imágenes y diagramas). `GET /public/ping` no forma parte del contrato privado. Los nombres JSON HTTP siguen el schema (snake_case salvo campos que el contrato conserva explícitamente en camelCase). Las respuestas administrativas y de calibración que antes apuntaban a `ApiObject` o `ApiPage` ahora usan schemas específicos, de modo que el workbench genera clientes tipados. Los nombres wire que siguen fuera de este contrato pertenecen a otra frontera (mentions del agente, consola de moderación local) y quedan enumerados con su motivo en `ContractCoherenceTest`.
+La referencia HTTP vigente es OpenAPI **3.14.0** ("Mis keys" y "Usar en este curso", ver la sección de IA del curso). La 3.13.1 permite repetir la URL de un proveedor (ver el 409 `credential_duplicated`); la 3.13.2 prueba la key al dar de alta un proveedor y rechaza URLs internas (ver la tabla de errores de Proveedores LLM). Las operaciones que heredaban seguridad global ahora declaran `gatewayUser`, `gatewayService` o ambas alternativas según los guards verificados. Las rutas existentes de moderation y generation conservan `serviceJwt` fuera de este cambio. La versión incorpora la ejecución de borradores de calibración, diagnostics autenticados, telemetría del Gateway y operaciones de documento RAG (muestra, retiro, chunks, imágenes y diagramas). `GET /public/ping` no forma parte del contrato privado. Los nombres JSON HTTP siguen el schema (snake_case salvo campos que el contrato conserva explícitamente en camelCase). Las respuestas administrativas y de calibración que antes apuntaban a `ApiObject` o `ApiPage` ahora usan schemas específicos, de modo que el workbench genera clientes tipados. Los nombres wire que siguen fuera de este contrato pertenecen a otra frontera (mentions del agente, consola de moderación local) y quedan enumerados con su motivo en `ContractCoherenceTest`.
 
 Las diferencias detectadas al cotejar el scanner con el contrato y el resultado de la validación están registradas en [`2026-10-13-pr174-h6-alineacion-contratos.md`](../../registro/2026-10-13-pr174-h6-alineacion-contratos.md).
 
@@ -215,6 +215,27 @@ plataforma; las corridas de `/courses/{id}/calibrations` ya calibran el evaluado
 **Consumo:** la decisión es que todo lo que use el curso cuente contra su presupuesto de IA, con su
 clave o con la de la plataforma, y que las claves propias no descuenten los fondos globales. Eso es
 la fase F7 del plan y todavía no está implementado.
+
+### "Mis keys" y "Usar en este curso" (OpenAPI 3.14.0, 2026-10-16)
+
+Cada docente tiene sus propias keys y las usa en cualquier curso donde sea docente activo. Maneja
+solo las suyas: no ve ni puede asignar las de otro docente, aunque compartan el curso.
+
+| Acción | Llamada |
+|---|---|
+| Listar mis keys (con modelos y en qué cursos se usan) | `GET /api/llm/me/provider-credentials` → `{items: ProviderCredentialCard[]}` |
+| Paso 1 del alta y línea del Vault | `GET /api/llm/me/providers`, `GET /api/llm/me/secret-store/status` |
+| Alta, probar, editar, rotar y quitar | `POST /api/llm/me/provider-credentials`, `POST …/connection-test`, `PATCH …/{id}`, `PUT …/{id}/secret`, `DELETE …/{id}` |
+| Modelos de una key mía | `POST /api/llm/me/provider-credentials/{id}/models`, `DELETE /api/llm/me/model-deployments/{id}` |
+| Usar en este curso (un paso, todo o nada) | `POST /api/llm/courses/{courseId}/ai-setup` `{credential_id \| new_credential, model_id, kind?, functions: [tutor, moderator, evaluator, embedding]}` → `{credential_id, model, functions: CourseModelAssignment[]}` |
+| Modelos que se pueden elegir en el curso | `GET /api/llm/courses/{courseId}/model-deployments`: cada item trae `kind` (para que Embeddings ofrezca solo `embedding`), `credential_id`, `credential_name`, `credential_scope` (`GLOBAL`, `COURSE` o `USER`) y `mine` |
+| Quién asignó cada función | `assigned_by_user_id` y `assigned_at` en `CourseModelAssignment`; gana la última asignación |
+
+- Solo usuarios con rol de docente (`PROFESSOR`, `GESTOR`, `TEACHER`, `DOCENTE`) usan `/me/**`; el
+  admin recibe 403 y sigue con las keys globales.
+- Asignar la key de otro docente responde 422 "El modelo usa la key de otro docente".
+- `ai-setup` con `credential_id` y `new_credential` a la vez, o sin ninguno, responde 422.
+- Con el Vault caído, invocar responde 503 `secret_store_unavailable`, igual que en el alta.
 
 ## Nota aparte, no es contrato
 

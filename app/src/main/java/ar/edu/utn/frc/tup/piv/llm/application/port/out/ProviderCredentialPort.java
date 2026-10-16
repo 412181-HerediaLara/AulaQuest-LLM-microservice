@@ -57,15 +57,28 @@ public interface ProviderCredentialPort {
    * @param state estado de la credencial
    * @param createdAt fecha de creación
    * @param courseCohortId curso dueño, o {@code null} si es global
-   * @param rotatedAt última rotación de la clave, o {@code null} */
+   * @param rotatedAt última rotación de la clave, o {@code null}
+   * @param ownerUserId docente dueño ("Mis keys"), o {@code null} */
   record CredentialStatus(
-      Map<String, String> configuration, String state, Instant createdAt, UUID courseCohortId, Instant rotatedAt) {
+      Map<String, String> configuration, String state, Instant createdAt, UUID courseCohortId, Instant rotatedAt,
+      UUID ownerUserId) {
+    /** Global o de un curso.
+     * @param configurationParam configuración pública
+     * @param stateParam estado de la credencial
+     * @param createdAtParam fecha de creación
+     * @param courseCohortIdParam curso dueño, o {@code null} si es global
+     * @param rotatedAtParam última rotación de la clave, o {@code null} */
+    public CredentialStatus(Map<String, String> configurationParam, String stateParam, Instant createdAtParam,
+        UUID courseCohortIdParam, Instant rotatedAtParam) {
+      this(configurationParam, stateParam, createdAtParam, courseCohortIdParam, rotatedAtParam, null);
+    }
+
     /** Credencial global sin rotaciones.
      * @param configurationParam configuración pública
      * @param stateParam estado de la credencial
      * @param createdAtParam fecha de creación */
     public CredentialStatus(Map<String, String> configurationParam, String stateParam, Instant createdAtParam) {
-      this(configurationParam, stateParam, createdAtParam, null, null);
+      this(configurationParam, stateParam, createdAtParam, null, null, null);
     }
   }
 
@@ -73,10 +86,22 @@ public interface ProviderCredentialPort {
    * @param courseCohortId curso dueño, o {@code null} si es global
    * @param configuration configuración pública
    * @param secret referencia al secreto guardado
-   * @param mask máscara mostrable */
+   * @param mask máscara mostrable
+   * @param ownerUserId docente dueño ("Mis keys"), o {@code null} */
   record StoredCredential(
       CredentialIdentity identity, UUID courseCohortId, Map<String, String> configuration, SecretHandle secret,
-      String mask) {
+      String mask, UUID ownerUserId) {
+    /** Global o de un curso.
+     * @param identityParam id, protocolo y nombre
+     * @param courseCohortIdParam curso dueño, o {@code null} si es global
+     * @param configurationParam configuración pública
+     * @param secretParam referencia al secreto guardado
+     * @param maskParam máscara mostrable */
+    public StoredCredential(CredentialIdentity identityParam, UUID courseCohortIdParam,
+        Map<String, String> configurationParam, SecretHandle secretParam, String maskParam) {
+      this(identityParam, courseCohortIdParam, configurationParam, secretParam, maskParam, null);
+    }
+
     /** @return id reservado de la credencial */
     public UUID id() {
       return identity.id();
@@ -136,6 +161,11 @@ public interface ProviderCredentialPort {
     /** @return curso dueño, o {@code null} si es global */
     public UUID courseCohortId() {
       return status.courseCohortId();
+    }
+
+    /** @return docente dueño ("Mis keys"), o {@code null} */
+    public UUID ownerUserId() {
+      return status.ownerUserId();
     }
 
     /** @return estado de la credencial */

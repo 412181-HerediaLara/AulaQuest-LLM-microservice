@@ -167,6 +167,19 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
 
   /** {@inheritDoc} */
   @Override
+  public Map<UUID, BigDecimal> consumedByCredential(boolean includeNonAi) {
+    Map<UUID, BigDecimal> consumed = new HashMap<>();
+    jdbc.query(
+        "select credential_id, coalesce(sum(cost_usd), 0) as cost_usd from llm.ai_call_log"
+            + " where credential_id is not null" + (includeNonAi ? "" : ONLY_AI) + " group by credential_id",
+        rs -> {
+          consumed.put(rs.getObject("credential_id", UUID.class), rs.getBigDecimal(COST_USD));
+        });
+    return consumed;
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public Map<UUID, BigDecimal> consumedByUser(UUID courseCohortId, boolean includeNonAi) {
     Map<UUID, BigDecimal> consumed = new HashMap<>();
     jdbc.query(

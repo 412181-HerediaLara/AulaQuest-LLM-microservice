@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort;
@@ -48,6 +49,57 @@ class CourseModelAssignmentServiceTest {
     assertThat(view.source()).isEqualTo("COURSE");
     assertThat(view.backups()).containsExactly(ownKey);
     verify(courses).replace(COURSE, "tutor", new Assignment(groq, List.of(ownKey), "ACTIVE"), ACTOR);
+  }
+
+  @Test
+  void aTeacherAssignsTheirOwnKeyButNotAnotherTeachersOne() {
+    UUID mine = UUID.randomUUID();
+    UUID theirs = UUID.randomUUID();
+    when(courses.candidates(List.of(mine))).thenReturn(List.of(
+        new Candidate(mine, true, new CourseModelAssignmentPort.CandidateKey(UUID.randomUUID(), null, ACTOR), "chat",
+            "fake")));
+    when(courses.candidates(List.of(theirs))).thenReturn(List.of(
+        new Candidate(theirs, true, new CourseModelAssignmentPort.CandidateKey(UUID.randomUUID(), null,
+            UUID.randomUUID()), "chat", "fake")));
+
+    var view = service.assign(COURSE, ModelFunction.MODERATOR, List.of(mine), ACTOR);
+
+    assertThat(view.assignedBy()).isEqualTo(ACTOR);
+    assertThat(view.assignedAt()).isNotNull();
+    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.MODERATOR, List.of(theirs), ACTOR))
+        .hasMessageContaining("otro docente");
+  }
+
+  @Test
+  void goingBackToTheGlobalEvaluatorAsksToRecalibrateTheCourse() {
+    var recalibration = mock(ar.edu.utn.frc.tup.piv.llm.application.worker.RecalibrationScheduler
+        .RecalibrationTrigger.class);
+    var withTrigger = new CourseModelAssignmentService(courses, global, providers, recalibration);
+    UUID globalEvaluator = UUID.randomUUID();
+    when(global.loadRuntime(any())).thenReturn(new ModelCandidateChainPort.RuntimeChain(
+        ModelFunction.EVALUATOR, true, List.of(new ModelCandidateChainPort.ModelCandidate(0,
+            new ModelDeploymentSummary(globalEvaluator, "fake", "fake-evaluator", "1", "ENABLED"), UUID.randomUUID()))));
+    when(courses.delete(COURSE, "evaluator")).thenReturn(true);
+    when(courses.delete(COURSE, "moderator")).thenReturn(true);
+
+    withTrigger.reset(COURSE, ModelFunction.EVALUATOR);
+    withTrigger.reset(COURSE, ModelFunction.MODERATOR);
+
+    verify(recalibration).enqueueForCourseModelChange(COURSE, globalEvaluator);
+    org.mockito.Mockito.verifyNoMoreInteractions(recalibration);
+  }
+
+  @Test
+  void aCourseThatHadNoEvaluatorOfItsOwnHasNothingToRecalibrate() {
+    var recalibration = mock(ar.edu.utn.frc.tup.piv.llm.application.worker.RecalibrationScheduler
+        .RecalibrationTrigger.class);
+    var withTrigger = new CourseModelAssignmentService(courses, global, providers, recalibration);
+    when(global.loadRuntime(any())).thenThrow(new IllegalStateException("La función no tiene modelo asignado"));
+    when(courses.delete(COURSE, "evaluator")).thenReturn(false);
+
+    withTrigger.reset(COURSE, ModelFunction.EVALUATOR);
+
+    verifyNoInteractions(recalibration);
   }
 
   @Test

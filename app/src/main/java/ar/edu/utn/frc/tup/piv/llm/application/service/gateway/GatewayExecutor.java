@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -106,8 +107,27 @@ public class GatewayExecutor {
   /** Destino lógico y proveedor de una llamada.
    * @param function función solicitada
    * @param provider proveedor destino
-   * @param model modelo destino */
-  public record Target(ModelFunction function, String provider, String model) { }
+   * @param model modelo destino
+   * @param credentialId key con la que se llama, o {@code null} si no se conoce */
+  public record Target(ModelFunction function, String provider, String model, UUID credentialId) {
+    /** Sin key conocida: el breaker y el registro quedan por proveedor, como antes.
+     * @param functionParam función solicitada
+     * @param providerParam proveedor destino
+     * @param modelParam modelo destino */
+    public Target(ModelFunction functionParam, String providerParam, String modelParam) {
+      this(functionParam, providerParam, modelParam, null);
+    }
+
+    /** HU 10086: un fusible por key, no por tipo de proveedor. Antes todas las
+     * keys OpenAI compatibles compartían uno, y un curso con una key rota
+     * dejaba sin tutor a los demás. Sin key conocida se mantiene el fusible por
+     * proveedor.
+     * @return la clave del breaker de esta llamada */
+    public String breakerKey() {
+      String normalized = provider == null ? "" : provider.toLowerCase(java.util.Locale.ROOT);
+      return credentialId == null ? normalized : normalized + ":" + credentialId;
+    }
+  }
 
   /** Callbacks de invocación, uso y validación.
    * @param <T> tipo del resultado
@@ -183,6 +203,10 @@ public class GatewayExecutor {
     /** @return modelo destino */
     public String model() {
       return target.model();
+    }
+    /** @return key con la que se llama, o {@code null} */
+    public UUID credentialId() {
+      return target.credentialId();
     }
     /** @return tokens de entrada */
     public int inputTokens() {
@@ -262,20 +286,46 @@ public class GatewayExecutor {
     return new TutorGatewayExecution(this, policy, breakers).run(spec, observer, operation);
   }
 
+  /** HU 10086 y tarea 10139: a qué proveedor y con qué key se llama.
+   * @param provider proveedor normalizado (minúsculas)
+   * @param credentialId key con la que se llama, o {@code null} */
+  record Endpoint(String provider, UUID credentialId) { }
+
   // Datos de una ejecución en curso, para registrar el resultado.
   /** @param breaker breaker del proveedor, o {@code null} si no hay
-   * @param provider proveedor normalizado (minúsculas)
+   * @param endpoint proveedor normalizado (minúsculas) y key de la llamada
    * @param function función de IA solicitada
    * @param started inicio, en nanos de {@link System#nanoTime()}
    * @param finished permiso ya finalizado; evita doble cierre en TUTOR
    * @param attribution dominio, curso y usuario */
   record CallContext(
       CircuitBreaker breaker,
-      String provider,
+      Endpoint endpoint,
       ModelFunction function,
       long started,
       AtomicBoolean finished,
       AiCallAttribution attribution) {
+    CallContext(
+        CircuitBreaker breakerParam,
+        String providerParam,
+        ModelFunction functionParam,
+        long startedParam,
+        AtomicBoolean finishedParam,
+        AiCallAttribution attributionParam) {
+      this(breakerParam, new Endpoint(providerParam, null), functionParam, startedParam, finishedParam,
+          attributionParam);
+    }
+
+    /** @return proveedor normalizado (minúsculas) */
+    String provider() {
+      return endpoint.provider();
+    }
+
+    /** @return key con la que se llama, o {@code null} */
+    UUID credentialId() {
+      return endpoint.credentialId();
+    }
+
     CallContext(
         CircuitBreaker breakerParam,
         String providerParam,
@@ -385,7 +435,7 @@ public class GatewayExecutor {
   private void record(CallContext ctx, String model, GatewayUsageLog.CallMetrics metrics) {
     usageLog.record(
         new GatewayUsageLog.CallOutcome(
-            new GatewayUsageLog.CallIdentity(ctx.function(), ctx.provider(), model), metrics),
+            new GatewayUsageLog.CallIdentity(ctx.function(), ctx.provider(), model, ctx.credentialId()), metrics),
         ctx.attribution());
   }
 

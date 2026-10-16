@@ -187,7 +187,7 @@ public class CourseProviderCredentialController {
     admin.removeModel(courseId, id);
   }
 
-  private static CredentialSummaryResponse card(ProviderCredentialAdminService.CredentialView view,
+  static CredentialSummaryResponse card(ProviderCredentialAdminService.CredentialView view,
       List<ProviderCredentialAdminService.RegisteredModel> models, List<ProviderCredentialAdminService.Usage> usages) {
     return new CredentialSummaryResponse(view.id(), view.providerKey(), view.displayName(), view.configuration(),
         view.mask(), view.state(), view.createdAt(), view.rotatedAt(),
@@ -196,7 +196,7 @@ public class CourseProviderCredentialController {
             u.function(), u.role(), u.deploymentId(), u.modelId(), u.courseCohortId())).toList());
   }
 
-  private static ConnectionTestResponse response(ProviderCredentialAdminService.ConnectionResult result) {
+  static ConnectionTestResponse response(ProviderCredentialAdminService.ConnectionResult result) {
     return new ConnectionTestResponse(result.latencyMs(), result.models().stream()
         .map(m -> new DiscoveredModel(m.modelId(), m.displayName(), m.kind())).toList());
   }

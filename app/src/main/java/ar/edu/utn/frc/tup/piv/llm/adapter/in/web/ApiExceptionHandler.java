@@ -346,9 +346,9 @@ public final class ApiExceptionHandler {
       HttpServletRequest request) {
     HttpStatus status = providerStatus(exception.code());
     ProblemDetail p = problem(status, exception.getMessage(), request);
-    p.setProperty(
-        PROP_ERROR,
-        status == HttpStatus.UNPROCESSABLE_ENTITY ? ERROR_VALIDATION : "provider_unavailable");
+    String error = status == HttpStatus.UNPROCESSABLE_ENTITY ? ERROR_VALIDATION : "provider_unavailable";
+    p.setProperty(PROP_ERROR,
+        "SECRET_STORE_UNAVAILABLE".equals(exception.code()) ? "secret_store_unavailable" : error);
     p.setProperty("provider_code", exception.code());
     return p;
   }

@@ -442,3 +442,28 @@ Ningún mensaje de error incluye la key: `ProviderInvocationGateway.redacted` se
 | 1 | ¿Las llamadas con la key del curso cuentan contra `course_ai_budget`? | ✅ **Sí** (2026-10-14). Todo el consumo del curso cuenta, sea cual sea la key (§10). |
 | 2 | ¿Qué modelos puede elegir el docente para su curso? | ✅ **Cualquier modelo global habilitado** (deployment `ENABLED` de una credencial `GLOBAL` activa) **y los que cargue con las keys de su curso** (2026-10-14). No hay una marca extra de "disponible para cursos". |
 | 3 | ¿Quién entrega el `role_id` y el `secret_id` del servidor? | ⬜ G03 se dio de alta en el Vault el 2026-09-24. Primero, averiguar quién de G03 recibió esa entrega. Si nadie la tiene, pedirle a Identity (Tema 01, que opera el Vault) que corra `vault-onboard-team.sh g03`. |
+| 4 | ¿De quién es una key de curso? | ✅ **Del docente que la cargó** ("Mis keys", 2026-10-16). La usa en cualquier curso donde sea docente activo y la rota una vez. Cada docente maneja solo las suyas. Ver §15. |
+| 5 | ¿Una key por URL? | ✅ **No** (2026-10-16): solo el nombre es único por alcance (HU 10111). |
+| 6 | ¿Paso único o tres pedidos? | ✅ **Paso único** (`POST /courses/{courseId}/ai-setup`, 2026-10-16). |
+| 7 | ¿Qué modelos están habilitados? | ✅ **Los que habilita el admin o el docente** en sus keys (2026-10-16). Sin lista fija aparte. |
+| 8 | ¿Fondos por proveedor o por key? | ✅ **Por key global** (2026-10-16). Los de por proveedor siguen para el histórico. |
+| 9 | ¿Volver al evaluador global invalida la calibración del curso? | ✅ **Hay que recalibrar** (2026-10-16): se encola una corrida `MODEL_CHANGED` del curso. |
+
+## 15. "Mis keys", paso único y lo demás del 16/10
+
+Implementa la [enmienda de ADR-027](../00-gobierno-y-evolucion/adr/ADR-027-api-keys-en-vault-y-configuracion-por-curso.md#enmienda-del-2026-10-16-informe-keys-de-proveedores-de-ia-por-curso).
+OpenAPI 3.14.0.
+
+| Tema | Cómo queda |
+|---|---|
+| "Mis keys" (HU 10110) | Alcance `USER` con `owner_user_id` (V146, V147). `/api/llm/me/provider-credentials/**`, mismas formas que las del curso; solo usuarios con rol de docente. Vault: `users/{docente}/{id}`. |
+| Quién puede asignar una key propia | Solo su dueño (422 "El modelo usa la key de otro docente"). `GET /courses/{id}/model-deployments` muestra los modelos globales, los del curso y los de las keys propias de quien mira, con `kind`, `credential_scope` y `mine`. |
+| Paso único (HU 10109) | `CourseAiSetupService`: key nueva o propia, modelo y funciones en una transacción; si algo falla se borra del Vault la key nueva. |
+| Quién asignó | `assigned_by_user_id` y `assigned_at` en las asignaciones del curso (columnas que ya existían). |
+| Evaluador anterior (tarea 10137) | `previous_model_deployment_id` (V148). Rige mientras el nuevo está `PENDING_CALIBRATION`; se limpia al activarse. |
+| Recalibrar al volver a lo global | `RecalibrationTrigger.enqueueForCourseModelChange`: misma rúbrica y golden set de la calibración activa, motivo `MODEL_CHANGED`. |
+| Fondos por key (tarea 10131) | `ai_provider_funds.credential_id` (V149). `GET /admin/consumption/credentials` y `PUT …/credentials/{id}/funds`. El consumo sale de `ai_call_log.credential_id`. |
+| Key de cada llamada (tarea 10139) | El `Target` del Gateway lleva la key; `ai_call_log` guarda `credential_id` y `credential_scope`. |
+| Fusible por key (HU 10086) | `Target.breakerKey()`: `proveedor:key`. Sin key conocida, por proveedor como antes. |
+| Vault caído (HU 10088) | `SECRET_STORE_UNAVAILABLE`: el registro dice `SECRET_STORE_UNAVAILABLE` (no `PROVIDER_ERROR`) y la API responde 503 `secret_store_unavailable`. La key del principal del tutor se precarga antes de que corra su plazo. |
+| Migraciones | V146 a V149. Si al mergear ya entraron otras con esos números (los PRs abiertos usan V142 a V145), se renumeran. |

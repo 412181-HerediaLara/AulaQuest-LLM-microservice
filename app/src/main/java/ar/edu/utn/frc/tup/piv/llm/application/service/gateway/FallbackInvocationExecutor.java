@@ -159,7 +159,8 @@ public class FallbackInvocationExecutor {
         : new ModelResponseSchema();
     var spec =
         new GatewayExecutor.Spec<>(
-            new GatewayExecutor.Target(function, providerKey, deployment.modelId()),
+            new GatewayExecutor.Target(function, providerKey, deployment.modelId(),
+                deployments.credentialOf(deployment.id()).orElse(null)),
             new GatewayExecutor.Execution<>(
                 estimatedIn,
                 timeout,

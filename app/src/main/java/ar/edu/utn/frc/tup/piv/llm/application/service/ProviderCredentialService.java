@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialConflictException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CredentialScope;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCatalogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialAdminPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
@@ -66,17 +67,19 @@ public class ProviderCredentialService {
     ProviderDescriptor descriptor = adapter.descriptor();
     var material = new ProviderCredentialMaterial(descriptor.key(), command.configuration(), command.secrets());
     adapter.validate(material);
-    ensureUnique(command.courseCohortId(), command.displayName(), null);
+    ensureUnique(command.scope(), command.displayName(), null);
     // HU 10087: como al rotar, la key se prueba antes de guardarla. Si el
     // proveedor la rechaza (422) o no responde (503), no se guarda nada.
     adapter.discoverModels(material);
     UUID id = UUID.randomUUID();
-    var handle = secrets.store(new SecretSlot(id, command.courseCohortId()), command.secrets());
+    var handle = secrets.store(
+        new SecretSlot(id, command.courseCohortId(), command.ownerUserId()), command.secrets());
     try {
       return repository.create(
           new StoredCredential(
               new CredentialIdentity(id, descriptor.key(), command.displayName().trim()),
-              command.courseCohortId(), command.configuration(), handle, mask(descriptor, command.secrets())),
+              command.courseCohortId(), command.configuration(), handle, mask(descriptor, command.secrets()),
+              command.ownerUserId()),
           actor);
     } catch (RuntimeException failure) {
       try {
@@ -95,7 +98,18 @@ public class ProviderCredentialService {
    * @param name nombre pedido
    * @param excludeId credencial que se edita, o {@code null} en un alta */
   void ensureUnique(UUID course, String name, UUID excludeId) {
-    if (admin.nameTaken(course, name, excludeId)) {
+    ensureUnique(CredentialScope.course(course), name, excludeId);
+  }
+
+  /** Igual, en cualquier alcance: las keys de un docente solo chocan con las suyas.
+   * @param scope alcance de la credencial
+   * @param name nombre pedido
+   * @param excludeId credencial que se edita, o {@code null} en un alta */
+  void ensureUnique(CredentialScope scope, String name, UUID excludeId) {
+    boolean taken = scope.ownerUserId() == null
+        ? admin.nameTaken(scope.courseCohortId(), name, excludeId)
+        : admin.ownerNameTaken(scope.ownerUserId(), name, excludeId);
+    if (taken) {
       throw new CredentialConflictException("display_name", "Ya hay un proveedor con ese nombre.");
     }
   }
@@ -122,8 +136,25 @@ public class ProviderCredentialService {
    * @param displayName nombre visible
    * @param configuration configuración pública (por ejemplo {@code baseUrl})
    * @param secrets secretos del adapter (por ejemplo {@code apiKey})
-   * @param courseCohortId curso dueño, o {@code null} si es global */
+   * @param courseCohortId curso dueño, o {@code null} si es global
+   * @param ownerUserId docente dueño ("Mis keys"), o {@code null} */
   public record NewCredentialCommand(
       String providerKey, String displayName, Map<String, String> configuration, Map<String, String> secrets,
-      UUID courseCohortId) { }
+      UUID courseCohortId, UUID ownerUserId) {
+    /** Global o de un curso.
+     * @param providerKeyParam protocolo instalado
+     * @param displayNameParam nombre visible
+     * @param configurationParam configuración pública
+     * @param secretsParam secretos del adapter
+     * @param courseCohortIdParam curso dueño, o {@code null} si es global */
+    public NewCredentialCommand(String providerKeyParam, String displayNameParam,
+        Map<String, String> configurationParam, Map<String, String> secretsParam, UUID courseCohortIdParam) {
+      this(providerKeyParam, displayNameParam, configurationParam, secretsParam, courseCohortIdParam, null);
+    }
+
+    /** @return el alcance de la credencial nueva */
+    public CredentialScope scope() {
+      return new CredentialScope(courseCohortId, ownerUserId);
+    }
+  }
 }

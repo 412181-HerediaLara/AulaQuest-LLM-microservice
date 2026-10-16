@@ -33,6 +33,17 @@ public interface ProviderCredentialAdminPort {
    * @return los ids de las credenciales activas del alcance */
   List<UUID> activeCredentialIds(UUID course);
 
+  /** HU 10110: el nombre es único entre las keys de cada docente.
+   * @param owner docente dueño
+   * @param name nombre visible a comprobar
+   * @param excludeId credencial que se edita, o {@code null} en un alta
+   * @return si el docente ya tiene una key activa con ese nombre */
+  boolean ownerNameTaken(UUID owner, String name, UUID excludeId);
+
+  /** @param owner docente dueño
+   * @return sus keys activas ("Mis keys") */
+  List<UUID> ownedCredentialIds(UUID owner);
+
   /** @param credentialId credencial a consultar
    * @return qué funciones usan sus modelos */
   List<Usage> usages(UUID credentialId);

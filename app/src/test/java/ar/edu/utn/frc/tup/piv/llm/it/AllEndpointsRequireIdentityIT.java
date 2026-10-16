@@ -68,7 +68,9 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // + 1 ruta POST /admin/skill-incidents/{incidentId}/reprocess (reproceso admin)
   // + 25 rutas de EP-02 (proveedores y modelos por curso: /courses/{courseId}/providers,
   //   /secret-store/status, /provider-credentials..., /model-assignments..., /admin/course-model-overrides).
-  private static final int INVENTARIO_ESPERADO = 264;
+  // + 14 rutas del 16/10: 11 de "Mis keys" (/me/**), POST /courses/{courseId}/ai-setup y los fondos
+  //   por key (GET /admin/consumption/credentials, PUT .../credentials/{credential_id}/funds).
+  private static final int INVENTARIO_ESPERADO = 278;
   private static final int TOLERANCIA_INVENTARIO = 3;
   private static final String PAQUETE_SERVICIO = "ar.edu.utn.frc.tup.piv.llm";
   private static final Pattern VARIABLE_DE_RUTA = Pattern.compile("\\{[^}]+}");

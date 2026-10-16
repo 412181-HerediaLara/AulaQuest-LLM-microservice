@@ -18,9 +18,11 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
   /** Filas afectadas esperadas de un {@code update} puntual por id. */
   private static final int ONE_ROW = 1;
 
-  /** Alcance de una credencial: el mismo curso, o global si es nulo. */
+  /** Alcance de una credencial: el mismo curso, o global si es nulo. Las keys de
+   * un docente ("Mis keys") tienen su propio alcance y no chocan con las
+   * globales. */
   private static final String SAME_SCOPE =
-      " and coalesce(course_cohort_id,'00000000-0000-0000-0000-000000000000'::uuid)"
+      " and owner_user_id is null and coalesce(course_cohort_id,'00000000-0000-0000-0000-000000000000'::uuid)"
           + "=coalesce(?::uuid,'00000000-0000-0000-0000-000000000000'::uuid)";
 
   /** Acceso JDBC a la base propia del servicio. */
@@ -91,6 +93,27 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
         "update llm.model_deployments set candidate_archived_at=now(),candidate_slot=null,calibration_target=false"
             + " where credential_id=? and candidate_archived_at is null",
         credentialId);
+  }
+
+  /** @param owner docente dueño
+   * @param name nombre visible a comprobar
+   * @param excludeId credencial que se edita, o {@code null} en un alta
+   * @return si el docente ya tiene una key activa con ese nombre */
+  @Override
+  public boolean ownerNameTaken(UUID owner, String name, UUID excludeId) {
+    return Boolean.TRUE.equals(jdbc.queryForObject(
+        "select exists(select 1 from llm.provider_credentials where state='ACTIVE' and lower(display_name)=lower(?)"
+            + " and id is distinct from ? and owner_user_id=?)",
+        Boolean.class, name.trim(), excludeId, owner));
+  }
+
+  /** @param owner docente dueño
+   * @return sus keys activas ("Mis keys"), de la más vieja a la más nueva */
+  @Override
+  public List<UUID> ownedCredentialIds(UUID owner) {
+    return jdbc.queryForList(
+        "select id from llm.provider_credentials where state='ACTIVE' and owner_user_id=? order by created_at",
+        UUID.class, owner);
   }
 
   /** @param course curso

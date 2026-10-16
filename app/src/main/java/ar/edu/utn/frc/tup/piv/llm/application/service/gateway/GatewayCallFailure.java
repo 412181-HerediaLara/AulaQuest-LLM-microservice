@@ -19,6 +19,7 @@ final class GatewayCallFailure {
       }
       return switch (code) {
         case "INVALID_CREDENTIAL",
+            "SECRET_STORE_UNAVAILABLE",
             "INVALID_CONFIGURATION",
             "INVALID_PROVIDER",
             "PROVIDER_NOT_INSTALLED",
@@ -27,6 +28,28 @@ final class GatewayCallFailure {
             "PROVIDER_MODEL_NOT_FOUND" -> true;
         default -> false;
       };
+    }
+    return false;
+  }
+
+  /** HU 10088: con el Vault caído la llamada falla antes de llegar al proveedor;
+   * se registra como "almacén de claves no disponible" para no buscar el
+   * problema en el proveedor.
+   * @param failure error de la llamada (se recorre su cadena de causas)
+   * @return si la causa es que el almacén de claves no respondió */
+  static GatewayUsageLog.Outcome failureOutcome(Throwable failure) {
+    return isSecretStoreUnavailable(failure) ? GatewayUsageLog.Outcome.SECRET_STORE_UNAVAILABLE
+        : GatewayUsageLog.Outcome.PROVIDER_ERROR;
+  }
+
+  /** @param failure error de la llamada (se recorre su cadena de causas)
+   * @return si la causa es que el almacén de claves no respondió */
+  static boolean isSecretStoreUnavailable(Throwable failure) {
+    var visited = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Throwable, Boolean>());
+    for (Throwable cause = failure; cause != null && visited.add(cause); cause = cause.getCause()) {
+      if (cause instanceof ProviderException provider && "SECRET_STORE_UNAVAILABLE".equals(provider.code())) {
+        return true;
+      }
     }
     return false;
   }

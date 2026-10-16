@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.model.CourseModelDeploymentResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.model.ModelDeploymentResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.ProviderCapabilitiesResponse;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelDeploymentService;
@@ -47,10 +48,11 @@ public class ModelDeploymentController {
    * @param courseId curso a consultar.
    * @return página con los modelos habilitados. */
   @GetMapping("${app.api.private-path}/courses/{courseId}/model-deployments")
-  public ModelDeploymentPage listForCourse(
+  public CourseModelDeploymentPage listForCourse(
       @PathVariable UUID courseId) {
-    courseAuthorization.requireCourseManager(courseId, () -> authorization.require());
-    return new ModelDeploymentPage(ModelDeploymentResponse.from(service.listEnabledForCourse(courseId)));
+    var viewer = courseAuthorization.requireCourseManager(courseId, () -> authorization.require());
+    return new CourseModelDeploymentPage(service.courseOptions(courseId, viewer.delegatedUserId()).stream()
+        .map(CourseModelDeploymentResponse::from).toList());
   }
 
   /** Lista los adaptadores de proveedor instalados, con los modelos habilitados
@@ -82,6 +84,9 @@ public class ModelDeploymentController {
 
   /** @param items modelos habilitados. */
   public record ModelDeploymentPage(List<ModelDeploymentResponse> items) { }
+
+  /** @param items modelos que se pueden elegir en el curso, con su tipo y su key */
+  public record CourseModelDeploymentPage(List<CourseModelDeploymentResponse> items) { }
 
   /** @param items adaptadores de proveedor instalados. */
   public record ModelAdapterPage(List<ModelAdapterSummary> items) { }

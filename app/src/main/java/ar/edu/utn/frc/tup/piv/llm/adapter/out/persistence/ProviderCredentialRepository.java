@@ -79,9 +79,9 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         "insert into"
             + " llm.provider_credentials(id,provider_key,display_name,public_configuration,"
             + "encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,scope,course_cohort_id,"
-            + "secret_source,secret_ref,secret_version)"
+            + "secret_source,secret_ref,secret_version,owner_user_id)"
             + " values(?,?,?,cast(? as jsonb),?,?,?,?,cast(? as llm.provider_credential_scope),?,"
-            + "cast(? as llm.provider_secret_source),?,?)",
+            + "cast(? as llm.provider_secret_source),?,?,?)",
         input.id(),
         input.identity().providerKey(),
         input.name(),
@@ -90,11 +90,12 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         columns.nonce(),
         input.mask(),
         actor,
-        input.courseCohortId() == null ? "GLOBAL" : "COURSE",
+        scopeOf(input),
         input.courseCohortId(),
         columns.source(),
         columns.ref(),
-        columns.version());
+        columns.version(),
+        input.ownerUserId());
     return get(input.id()).orElseThrow();
   }
 
@@ -146,7 +147,8 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         .query(
             "select"
                 + " id,provider_key,display_name,public_configuration::text,encrypted_secrets,secret_nonce,"
-                + "secret_mask,state::text,created_at,secret_ref,secret_version,course_cohort_id,rotated_at"
+                + "secret_mask,state::text,created_at,secret_ref,secret_version,course_cohort_id,rotated_at,"
+                + "owner_user_id"
                 + " from llm.provider_credentials where id=?",
             (rs, row) -> credentialOf(rs),
             id)
@@ -430,7 +432,16 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
             rs.getString("state"),
             rs.getTimestamp("created_at").toInstant(),
             rs.getObject("course_cohort_id", UUID.class),
-            rotatedAt == null ? null : rotatedAt.toInstant()));
+            rotatedAt == null ? null : rotatedAt.toInstant(),
+            rs.getObject("owner_user_id", UUID.class)));
+  }
+
+  // HU 10110: una key con dueño es "Mis keys" (USER); si no, del curso o global.
+  private static String scopeOf(StoredCredential input) {
+    if (input.ownerUserId() != null) {
+      return "USER";
+    }
+    return input.courseCohortId() == null ? "GLOBAL" : "COURSE";
   }
 
   private String write(Object value) {

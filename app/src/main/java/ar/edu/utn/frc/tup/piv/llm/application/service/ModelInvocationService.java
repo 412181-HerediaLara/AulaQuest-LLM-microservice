@@ -64,6 +64,8 @@ public class ModelInvocationService {
   private final Optional<TutorRoutingDependencies> tutorRouting;
   /** Fallbacks for non-TUTOR functions. */
   private final Optional<FallbackInvocationExecutor> fallbackExecutor;
+  /** Key de cada llamada, elección del curso y precarga (HU 10086, 10088, 10113). */
+  private final CourseKeyRouting keys;
 
   /** @param configsParam configuración de qué modelo atiende cada función
    * @param deploymentsParam repositorio de deployments de modelo
@@ -89,6 +91,9 @@ public class ModelInvocationService {
     this.fallbackExecutor = Objects.requireNonNull(fallbacksParam, "fallbacksParam")
         .map(fallbacks -> new FallbackInvocationExecutor(
             this.deployments, this.adapter, this.executor, fallbacks));
+    this.keys = new CourseKeyRouting(this.configs, this.deployments,
+        this.tutorRouting.map(TutorRoutingDependencies::chains),
+        this.tutorRouting.map(TutorRoutingDependencies::prefetch));
   }
 
   /** @param function función de IA
@@ -198,7 +203,7 @@ public class ModelInvocationService {
         : ModelResponseSchema.structuredScores(expectedScoreKeys, options.profileHash(),
             options.requireExplanation());
     var spec = new GatewayExecutor.Spec<>(
-        new GatewayExecutor.Target(function, providerKey, deployment.modelId()),
+        new GatewayExecutor.Target(function, providerKey, deployment.modelId(), keys.credentialOf(deployment)),
         new GatewayExecutor.Execution<>(estimatedIn, timeout,
             new GatewayExecutor.Callbacks<>(
                 () -> normalized(function, adapter.invoke(invocation), schema),
@@ -217,11 +222,7 @@ public class ModelInvocationService {
   // HU 10113 (ADR-027): si el curso eligió el modelo, una falla no cae a
   // los respaldos globales; el TUTOR tiene su propia cadena del curso.
   private boolean globalFallbacks(ModelFunction function) {
-    if (fallbackExecutor.isEmpty() || function == ModelFunction.TUTOR) {
-      return false;
-    }
-    var course = AiCallScope.current().courseCohortId();
-    return course == null || !configs.courseOverrides(function, course);
+    return fallbackExecutor.isPresent() && function != ModelFunction.TUTOR && !keys.courseChose(function);
   }
 
   private record InvocationOptions(String profileHash, TutorOperation operation,
@@ -290,7 +291,7 @@ public class ModelInvocationService {
             new ModelInvocationRequest(function, systemPrompt, userPrompt,
                 effectiveTimeout, deployment.modelId(), false), deployment, operation)), callSchema);
     var spec = new GatewayExecutor.Spec<>(
-            new GatewayExecutor.Target(function, providerKey, deployment.modelId()),
+            new GatewayExecutor.Target(function, providerKey, deployment.modelId(), keys.credentialOf(deployment)),
             new GatewayExecutor.Execution<>(
                 estimatedIn,
                 timeout,
@@ -327,6 +328,7 @@ public class ModelInvocationService {
   private ModelInvocationResult invokeTutor(
       String systemPrompt, String userPrompt, Duration timeout, List<String> expectedScoreKeys,
       CallerIdentity actor) {
+    keys.prefetchTutorKey();
     TutorOperation operation = executor.startTutorOperation(timeout);
     var trail = new RoutingAuditTrail();
     try {
@@ -503,7 +505,8 @@ public class ModelInvocationService {
         adapter.invoke(new ResolvedModelInvocation(new ModelInvocationRequest(ModelFunction.TUTOR, systemPrompt,
             userPrompt, effectiveTimeout, deployment.modelId(), false), deployment, operation)), schema);
     var spec = new GatewayExecutor.Spec<>(
-        new GatewayExecutor.Target(ModelFunction.TUTOR, deployment.provider(), deployment.modelId()),
+        new GatewayExecutor.Target(ModelFunction.TUTOR, deployment.provider(), deployment.modelId(),
+            keys.credentialOf(deployment)),
         new GatewayExecutor.Execution<>(estimatedIn, timeout,
             new GatewayExecutor.Callbacks<>(
                 () -> normalized(ModelFunction.TUTOR, adapter.invoke(new ResolvedModelInvocation(
