@@ -323,6 +323,19 @@ llm:
     trusted-service: practice-service
     required-scope: llm.rag.query
     embedding-timeout-ms: 8000
+    # LLM-EP09-H10 (T2/T3): índice léxico (FTS nativo) y selector de modalidad de
+    # indexado. `both` (default) escribe vectores y léxico; `lexical` no invoca al
+    # proveedor de embeddings; `vectors` deja de mantener el índice léxico.
+    index:
+      mode: ${LLM_RAG_INDEX_MODE:both}
+      lexical:
+        motor: ${LLM_RAG_LEXICAL_MOTOR:postgres-fts}
+    # LLM-EP09-H10 (T9): modalidad de recuperación del chat. `con-ia` (default)
+    # vectoriza la pregunta y sintetiza con el modelo; `sin-ia` recupera por el
+    # índice léxico y sintetiza de forma extractiva sin invocar al proveedor.
+    modality:
+      mode: ${LLM_RAG_MODALITY:con-ia}
+      fallback-enabled: ${LLM_RAG_MODALITY_FALLBACK:true}
     # LLM-EP09-H03 (#3948): reindexado de fragmentos sin vector o con el de otro modelo (ADR-023).
     reindex:
       enabled: ${LLM_RAG_REINDEX_ENABLED:true}

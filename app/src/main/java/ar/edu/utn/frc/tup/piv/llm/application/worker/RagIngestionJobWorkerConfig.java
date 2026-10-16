@@ -11,11 +11,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagQualityService;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialStagingPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VideoTranscriptPort;
 import java.time.Clock;
 import java.time.Duration;
@@ -40,18 +40,18 @@ public class RagIngestionJobWorkerConfig {
     return new RagMaterialIndexer.Writers(pageClassification, quality, audit);
   }
 
-  /** @param vectorStore almacén vectorial
+  /** @param materialIndex indexación configurable (vectores y/o léxico)
    * @param documents repositorio de documentos RAG
    * @param jobs cola interna de trabajos
    * @param writers clasificación, calidad y auditoría
    * @return almacenes y post-proceso que escribe el indexador */
   @Bean
   public RagMaterialIndexer.Stores ragMaterialIndexerStores(
-      VectorStorePort vectorStore,
+      MaterialIndexPort materialIndex,
       RagMaterialDocumentPort documents,
       RagMaterialIndexerQueuePort jobs,
       RagMaterialIndexer.Writers writers) {
-    return new RagMaterialIndexer.Stores(vectorStore, documents, jobs, writers);
+    return new RagMaterialIndexer.Stores(materialIndex, documents, jobs, writers);
   }
 
   /** @param courseContent descarga de transcripciones de Cursos (VIDEO)
