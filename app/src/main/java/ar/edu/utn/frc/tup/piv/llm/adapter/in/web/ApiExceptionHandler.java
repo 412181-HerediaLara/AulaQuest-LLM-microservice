@@ -195,6 +195,34 @@ public final class ApiExceptionHandler {
     return p;
   }
 
+  /** Misma clave mientras el pedido original sigue en curso: 409.
+   * @param exception pedido original todavía sin respuesta.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 409. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.application.exception.RequestInProgressException.class)
+  ProblemDetail requestInProgress(
+      ar.edu.utn.frc.tup.piv.llm.application.exception.RequestInProgressException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "request_in_progress");
+    return p;
+  }
+
+  /** Pedido de corrección de pregunta abierta inválido: 400 con cada motivo.
+   * @param exception motivos del rechazo, sin el texto recibido.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 400. */
+  @ExceptionHandler(
+      ar.edu.utn.frc.tup.piv.llm.domain.openanswer.InvalidCorrectionRequestException.class)
+  ProblemDetail invalidCorrectionRequest(
+      ar.edu.utn.frc.tup.piv.llm.domain.openanswer.InvalidCorrectionRequestException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.BAD_REQUEST, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, ERROR_VALIDATION);
+    p.setProperty("violations", exception.violations());
+    return p;
+  }
+
   @ExceptionHandler(GoldenSetSizeException.class)
   ProblemDetail goldenSetSize(GoldenSetSizeException exception, HttpServletRequest request) {
     return problem(HttpStatus.CONFLICT, exception.getMessage(), request);
