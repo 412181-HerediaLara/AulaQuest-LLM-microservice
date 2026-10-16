@@ -56,16 +56,20 @@ public class ProviderCredentialService {
     this.registry = registryParam;
   }
 
-  /** Valida con el adapter, guarda la key y después la fila; si la fila falla,
-   * borra la key ya escrita (compensación).
+  /** Valida con el adapter, prueba la key con el proveedor, guarda la key y
+   * después la fila; si la fila falla, borra la key ya escrita (compensación).
    * @param command datos de la credencial y sus secretos
    * @param actor usuario que la crea
    * @return la credencial creada, sin secretos en claro */
   public Credential create(NewCredentialCommand command, UUID actor) {
     var adapter = registry.required(command.providerKey());
     ProviderDescriptor descriptor = adapter.descriptor();
-    adapter.validate(new ProviderCredentialMaterial(descriptor.key(), command.configuration(), command.secrets()));
+    var material = new ProviderCredentialMaterial(descriptor.key(), command.configuration(), command.secrets());
+    adapter.validate(material);
     ensureUnique(command.courseCohortId(), command.displayName(), null);
+    // HU 10087: como al rotar, la key se prueba antes de guardarla. Si el
+    // proveedor la rechaza (422) o no responde (503), no se guarda nada.
+    adapter.discoverModels(material);
     UUID id = UUID.randomUUID();
     var handle = secrets.store(new SecretSlot(id, command.courseCohortId()), command.secrets());
     try {

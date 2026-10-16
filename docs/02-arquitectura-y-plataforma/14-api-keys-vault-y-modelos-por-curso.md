@@ -177,6 +177,24 @@ CREATE INDEX provider_credentials_course_idx
   tener dos cuentas del mismo proveedor, como "Groq A" y "Groq B", para repartir funciones o usar
   una de respaldo de la otra. La regla de respaldos del tutor ya compara credenciales, no
   proveedores, así que no hizo falta cambiar nada más.
+- **El alta prueba la key (HU 10087, 2026-10-16).** Antes una key inventada quedaba `ACTIVE` y
+  recién fallaba al usarla; la rotación ya la probaba. Ahora el alta pide el catálogo de modelos
+  antes de escribir en el Vault: si el proveedor la rechaza responde 422, y si no responde, 503. En
+  los dos casos no se guarda nada.
+- **Las URLs de proveedor tienen que ser públicas (HU 10087, SSRF).** Un docente puede cargar una
+  key y apretar "Probar conexión", así que una URL a la red interna, a `localhost` o a los
+  metadatos de la nube (`169.254.169.254`) haría que el servidor les mande pedidos. El
+  `ProviderRegistry` envuelve cada adapter con `ProviderEndpointGuard`, que revisa las URLs de la
+  configuración al validar (guardar) y antes de descubrir modelos, invocar o generar embeddings
+  (conectar), y responde 422 `INVALID_CONFIGURATION`. Usa la misma clasificación de direcciones
+  que el RAG (`OutboundUrlGuard`).
+  - `llm.providers.allow-private-endpoints` (`LLM_PROVIDERS_ALLOW_PRIVATE_ENDPOINTS`) lo apaga:
+    vale `false` por defecto y `true` solo en el perfil `test` y en `local-demo` (el laboratorio
+    de failover usa `127.0.0.1`). Para un servidor de modelos local en desarrollo (Ollama, LM
+    Studio) hay que prenderlo a mano. Nunca en el server.
+  - Riesgo aceptado: el cliente HTTP vuelve a resolver el host al conectar (DNS rebinding). Lo
+    acota la caché de DNS de la JVM y que el control se repite en cada conexión; los adapters no
+    siguen redirects.
 - Los deployments heredan el alcance de su credencial (`model_deployments.credential_id`), así que
   esa tabla no cambia.
 

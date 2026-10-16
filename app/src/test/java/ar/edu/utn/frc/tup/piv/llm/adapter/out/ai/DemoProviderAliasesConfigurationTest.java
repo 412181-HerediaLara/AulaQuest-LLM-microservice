@@ -127,7 +127,8 @@ class DemoProviderAliasesConfigurationTest {
   }
 
   private static ProviderRegistry registry(Map<String, AiProviderAdapter> adapters) {
-    return new ProviderRegistry(adapters.values().stream().toList());
+    // El perfil local-demo admite proveedores en 127.0.0.1 (application-local-demo.yml).
+    return new ProviderRegistry(adapters.values().stream().toList(), new ProviderEndpointGuard(true));
   }
 
   private static ProviderCredentialMaterial credential(String providerKey, int port) {

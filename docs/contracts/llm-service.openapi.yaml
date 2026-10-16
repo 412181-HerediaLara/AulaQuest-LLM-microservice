@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.13.1
+  version: 3.13.2
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA; no expone corrección académica ni soluciones esperadas.
+
+    ## Cambios de la 3.13.2 (compatible)
+
+    El alta de un proveedor (global o del curso) prueba la key con el proveedor antes de guardarla, igual que la rotación: si el proveedor la rechaza responde 422 (`provider_code`, por ejemplo `PROVIDER_HTTP_401`), y si no responde, 503 `provider_unavailable`. En los dos casos no se guarda nada. Las URLs de proveedor tienen que ser públicas: una dirección interna, local o de metadatos de la nube responde 422 `INVALID_CONFIGURATION` al guardar, al probar y al conectar. Asignar un modelo que no existe en `PUT /model-assignments/{function}` responde 422 "El modelo no existe" en vez de 503. Los códigos ya estaban declarados. Sin migración.
 
     ## Cambios de la 3.13.1 (compatible)
 
@@ -613,6 +617,7 @@ paths:
       responses: {'200': {description: Course provider cards, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
     post:
       summary: Add a course key; it goes to the platform Vault under the course path
+      description: 'Since 3.13.2 the key is tried with the provider before saving it, as in the rotation: 422 if the provider rejects it or the base URL points to an internal address, 503 provider_unavailable if the provider does not answer. Nothing is stored in either case.'
       operationId: createCourseProviderCredential
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialInput'}}}}
@@ -880,10 +885,11 @@ paths:
       responses: {'200': {description: Provider cards, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
     post:
       summary: Add a provider; the API key goes to the platform Vault and only its reference and mask are stored
+      description: 'Since 3.13.2 the key is tried with the provider before saving it, as in the rotation: 422 if the provider rejects it or the base URL points to an internal address, 503 provider_unavailable if the provider does not answer. Nothing is stored in either case.'
       operationId: createProviderCredential
       security: [{gatewayUser: []}, {gatewayService: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialInput'}}}}
-      responses: {'200': {description: Created provider card, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialCard'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {description: 'Name already used (error=credential_duplicated, field=display_name). The base URL may repeat: two accounts of the same provider coexist', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {$ref: '#/components/responses/Problem'}, '503': {description: 'Vault unavailable (error=secret_store_unavailable); nothing was saved', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+      responses: {'200': {description: Created provider card, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialCard'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {description: 'Name already used (error=credential_duplicated, field=display_name). The base URL may repeat: two accounts of the same provider coexist', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {$ref: '#/components/responses/Problem'}, '503': {description: 'Vault unavailable (error=secret_store_unavailable) or provider not answering the key test (error=provider_unavailable); nothing was saved', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
   /admin/provider-credentials/connection-test:
     post:
       summary: Try a key before saving it (nothing is stored); returns latency and the models the provider offers
