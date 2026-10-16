@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.5.0
+  version: 9.6.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -77,7 +77,7 @@ channels:
       jailbreakIncidentDetected: { $ref: '#/components/messages/JailbreakIncident' }
       moderationDecisionResolved: { $ref: '#/components/messages/ModerationDecisionResolved' }
       moderationDecisionExpired: { $ref: '#/components/messages/ModerationDecisionExpired' }
-      materialIngestionFailed: { $ref: '#/components/messages/MaterialIngestionFailed' }
+      materialIndexingFailed: { $ref: '#/components/messages/MaterialIndexingFailed' }
   courses.events:
     address: courses.events
     x-topic-status: available
@@ -218,11 +218,11 @@ operations:
     action: send
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
-  publishMaterialIngestionFailed:
+  publishMaterialIndexingFailed:
     action: send
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
-    x-message-key: course_cohort_id
+    x-message-key: material_id
 components:
   messages:
     AttemptClosed:
@@ -282,9 +282,9 @@ components:
     CourseMaterialRetired:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/CourseMaterialRetiredEvent' }
-    MaterialIngestionFailed:
+    MaterialIndexingFailed:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
-      payload: { $ref: '#/components/schemas/MaterialIngestionFailedEvent' }
+      payload: { $ref: '#/components/schemas/MaterialIndexingFailedEvent' }
   schemas:
     MessageHeaders:
       type: object
@@ -830,43 +830,51 @@ components:
                 course_cohort_id: { type: string, format: uuid }
                 retired_by: { type: string, format: uuid }
                 retired_at: { type: string, format: date-time, pattern: 'Z$' }
-    MaterialIngestionFailedEvent:
+    MaterialIndexingFailedEvent:
       description: >
         Emitido por llm-service cuando la ingesta de un material falla de forma permanente
-        (archivo corrupto/cifrado, tipo no soportado, objeto inaccesible). Tema 02 lo consume
+        (archivo corrupto/cifrado, tipo no soportado, objeto inaccesible). Cursos lo consume
         para avisar al docente. Los fallos transitorios no se publican: se reintentan internamente
         hasta cuatro ejecuciones (US #4446) y solo el agotamiento del reintento es permanente.
-        `details` es un código cerrado y estable: nunca contiene la URL ni el mensaje de la
+        `failure_reason` es un código cerrado y estable: nunca contiene la URL ni el mensaje de la
         excepción, que se quedan solo en la columna interna `last_error` de la cola.
-        La message key es `course_cohort_id`: es la clave de partición obligatoria de plataforma
-        (AGENTS.md §2), de modo que todos los fallos de una cohorte llegan en orden.
+        La message key es `material_id`: cada fallo se correlaciona con su material en Cursos
+        (contrato bilateral de ingesta v1.3.0).
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
-            event_type: { const: COURSE_MATERIAL_INGESTION_FAILED }
+            event_type: { const: MATERIAL_INDEXING_FAILED }
             payload:
               type: object
-              required: [course_cohort_id, content_id, reason, details]
+              required: [material_id, version, course_cohort_id, failure_reason]
               properties:
+                material_id: { type: string, format: uuid }
+                version: { type: integer, minimum: 1 }
                 course_cohort_id: { type: string, format: uuid }
-                content_id: { type: string }
-                reason: { type: string, const: PERMANENT_ERROR }
-                details:
+                failure_reason:
                   type: string
                   enum:
-                    - INVALID_SOURCE
-                    - TRANSCRIPT_UNAVAILABLE
-                    - SOURCE_UNREACHABLE
-                    - SOURCE_REJECTED
-                    - GATEWAY_UNREACHABLE
-                    - GATEWAY_REJECTED
-                    - VIDEO_DISABLED
-                    - PROCESSING_ERROR
-                    - RETRIES_EXHAUSTED
+                    - OBJECT_NOT_FOUND
+                    - OBJECT_ACCESS_DENIED
+                    - HASH_MISMATCH
+                    - SIZE_LIMIT_EXCEEDED
+                    - UNSUPPORTED_MEDIA_TYPE
+                    - INVALID_FILE
+                    - EMBEDDING_UNAVAILABLE
+                    - QUALITY_CHECK_FAILED
 
 # Historial de versiones
 
+# - **v9.6.0 (2026-10-16):** se alinea el evento de fallo de ingesta con el contrato bilateral
+#   Courses–LLM v1.3.0 y con el outbox: pasa de `COURSE_MATERIAL_INGESTION_FAILED` (key
+#   `course_cohort_id`, payload `{content_id, reason, details}`) a `MATERIAL_INDEXING_FAILED` (key
+#   `material_id`, payload snake_case `{material_id, version, course_cohort_id, failure_reason}` con
+#   los ocho códigos `OBJECT_NOT_FOUND`/`OBJECT_ACCESS_DENIED`/`HASH_MISMATCH`/`SIZE_LIMIT_EXCEEDED`/
+#   `UNSUPPORTED_MEDIA_TYPE`/`INVALID_FILE`/`EMBEDDING_UNAVAILABLE`/`QUALITY_CHECK_FAILED`). El
+#   código ya emitía el nombre nuevo; este cambio corrige la documentación y el mensaje/schema
+#   (`MaterialIndexingFailed`/`MaterialIndexingFailedEvent`). Breaking para quien lea el nombre viejo:
+#   **coordinar con Cursos (Tema 02)**, dueño del contrato bilateral.
 # - **v9.5.0 (2026-10-15):** `COURSE_MATERIAL_PUBLISHED` acepta los formatos del contrato bilateral de
 #   ingesta v1.3.0: `media_type` pasa de `const: application/pdf` a un enum de 12 tipos (PDF, Word, Excel,
 #   PowerPoint, CSV, TXT, PNG, JPG, WEBP). Se agrega `source_type` opcional (FILE por defecto) y los campos
