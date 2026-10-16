@@ -21,8 +21,13 @@ class RagAlertsPromtoolTest {
   void alertRulesFireForANewFailureCodeAndForAMissingResult() throws Exception {
     Assumptions.assumeTrue(
         alertRulesToolingAvailable(), "ni promtool ni Docker disponibles; se omite la prueba");
-    Path script = repoRoot().resolve("scripts").resolve("validate-rag-alerts.sh");
-    Process process = new ProcessBuilder("bash", script.toString()).inheritIO().start();
+    // Ruta relativa a la raíz del repo: en Windows `bash` puede ser el de WSL, que no entiende
+    // `D:\...`; una ruta relativa con `/` sirve igual en Git Bash, WSL y Linux.
+    Process process =
+        new ProcessBuilder("bash", "scripts/validate-rag-alerts.sh")
+            .directory(repoRoot().toFile())
+            .inheritIO()
+            .start();
     assertThat(process.waitFor()).as("promtool test rules").isZero();
   }
 

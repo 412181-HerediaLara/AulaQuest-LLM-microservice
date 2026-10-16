@@ -15,7 +15,9 @@ run_promtool() {
     return 0
   fi
   if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-    docker run --rm --entrypoint promtool -v "$ALERTS_DIR":/work -w /work \
+    # MSYS_NO_PATHCONV: en Git Bash (Windows) evita que `-w /work` se reescriba como
+    # `C:/Program Files/Git/work`, que Docker rechaza. En Linux/macOS no tiene efecto.
+    MSYS_NO_PATHCONV=1 docker run --rm --entrypoint promtool -v "$ALERTS_DIR":/work -w /work \
       prom/prometheus:latest test rules "$TESTS_FILE"
     return 0
   fi
