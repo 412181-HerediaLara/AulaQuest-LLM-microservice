@@ -24,7 +24,7 @@ confiable y el scope del grupo.
 | HTTP `/api/llm/courses/{courseId}/calibrations/**` | Crear corridas, consultar estado, previsualizar y activar una calibración. |
 | HTTP de auditoría, skills, rubric packs y shadow runs | Operar y auditar configuración pedagógica y de modelos. |
 | Kafka `administration.events` → `MODEL_CHANGED` | Declarado para notificar cambios de modelo al LLM. **Payload entrante definido (v9.6.0); sin consumidor implementado.** |
-| Kafka `llm.events` → `CALIBRATION_APPROVED`, `CALIBRATION_OUT_OF_TOLERANCE`, `CALIBRATION_RUN_FAILED`, `LLM_BUDGET_ALERT`, `JAILBREAK_INCIDENT_DETECTED` | `CALIBRATION_APPROVED`/`CALIBRATION_OUT_OF_TOLERANCE` están **implementados** (v9.5.0): `calibration_run_id`, `course_id`, `deviation_metric`, `dimension_deviations`, `occurred_at`. `CALIBRATION_RUN_FAILED` y `LLM_BUDGET_ALERT` quedan **propuestos** con payload definido (v9.6.0). `JAILBREAK_INCIDENT_DETECTED` sigue **propuesto**. |
+| Kafka `llm.events` → `CALIBRATION_APPROVED`, `CALIBRATION_OUT_OF_TOLERANCE`, `CALIBRATION_RUN_FAILED`, `LLM_BUDGET_ALERT`, `JAILBREAK_INCIDENT_DETECTED` | `CALIBRATION_APPROVED`/`CALIBRATION_OUT_OF_TOLERANCE` están **implementados** (v9.6.0): `calibration_run_id`, `course_id`, `deviation_metric`, `dimension_deviations`, `occurred_at`. `CALIBRATION_RUN_FAILED` y `LLM_BUDGET_ALERT` quedan **propuestos** con payload definido (v9.6.0). `JAILBREAK_INCIDENT_DETECTED` sigue **propuesto**. |
 
 La API ejecutable exige principal humano (`ADMIN` o docente autorizado según recurso); no un M2M de `backoffice-service`.
 

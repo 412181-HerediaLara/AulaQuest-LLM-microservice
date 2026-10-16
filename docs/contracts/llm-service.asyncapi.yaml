@@ -850,7 +850,9 @@ components:
         owner_service: { type: string, const: courses-service }
     CourseMaterialPublishedEvent:
       description: >
-        Material PDF publicado por Courses. El envelope y el payload de RAG usan snake_case sin aliases.
+        Material publicado por Courses (documentos, texto o imágenes). El envelope y el payload de RAG usan
+        snake_case sin aliases. Espeja el contrato bilateral v1.3.0: un FILE (o un evento sin `source_type`)
+        exige objeto, hash, tamaño, tipo y nombre; LINK y VIDEO (propuestos) exigen `url`.
       allOf:
         - $ref: '#/components/schemas/EnvelopeEntrante'
         - type: object
@@ -858,16 +860,54 @@ components:
             event_type: { const: COURSE_MATERIAL_PUBLISHED }
             payload:
               type: object
-              required:
-                [material_id, version, object, content_hash, size_bytes, media_type, file_name,
-                 course_cohort_id, ownership, published_at]
+              required: [material_id, version, course_cohort_id, ownership, published_at]
+              allOf:
+                - if:
+                    properties: { source_type: { const: FILE } }
+                  then:
+                    required: [object, content_hash, size_bytes, media_type, file_name]
+                - if:
+                    not: { required: [source_type] }
+                  then:
+                    required: [object, content_hash, size_bytes, media_type, file_name]
+                - if:
+                    required: [source_type]
+                    properties: { source_type: { enum: [LINK, VIDEO] } }
+                  then:
+                    required: [url]
               properties:
                 material_id: { type: string, format: uuid }
                 version: { type: integer, minimum: 1 }
+                source_type:
+                  type: string
+                  enum: [FILE, LINK, VIDEO]
+                  default: FILE
+                  description: "Opcional, FILE por defecto. LINK y VIDEO propuestos, todavía no se consumen."
+                  x-proposed-values: [LINK, VIDEO]
                 object: { $ref: '#/components/schemas/CourseMaterialObject' }
                 content_hash: { $ref: '#/components/schemas/CourseMaterialContentHash' }
                 size_bytes: { type: integer, minimum: 1, maximum: 20971520 }
-                media_type: { type: string, const: application/pdf }
+                media_type:
+                  type: string
+                  enum:
+                    - application/pdf
+                    - application/msword
+                    - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+                    - application/vnd.ms-excel
+                    - application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
+                    - application/vnd.ms-powerpoint
+                    - application/vnd.openxmlformats-officedocument.presentationml.presentation
+                    - text/csv
+                    - text/plain
+                    - image/png
+                    - image/jpeg
+                    - image/webp
+                url: { type: string, format: uri, description: "PROPUESTO. LINK o VIDEO.", x-status: proposed }
+                transcript_url:
+                  type: string
+                  format: uri
+                  description: "PROPUESTO. Transcripción del VIDEO; opcional."
+                  x-status: proposed
                 file_name: { type: string, pattern: '^[^/\\]+$' }
                 course_cohort_id: { type: string, format: uuid }
                 unit: { type: string, description: "Sección opcional del material." }
@@ -928,19 +968,22 @@ components:
 
 # Historial de versiones
 
-# - **v9.6.0 (2026-10-15):** agrega los shapes de los eventos acordados con el Backoffice (Tema 12), todavía
-#   `proposed` sin publicador: `CALIBRATION_RUN_FAILED` en `llm.events` (Key `course_id`; payload
-#   `run_id`, `course_id`, `reason`, `failed_at`), `LLM_BUDGET_ALERT` en `llm.events` (Key `llm-budget`;
-#   payload `percentage`, `threshold`, `remaining_usd`, `monthly_cap_usd`, `date`) y el payload entrante de
-#   `MODEL_CHANGED` desde `administration.events` (`deployment_id`, `provider_key`, `model_id`, `activated_at`).
-#   Cambio aditivo: no toca los payloads implementados ni el envelope.
-# - **v9.5.0 (2026-10-15):** se declara implementado el resultado PAR-14 de una corrida de calibración:
+# - **v9.6.0 (2026-10-15):** se declara implementado el resultado PAR-14 de una corrida de calibración:
 #   `CALIBRATION_APPROVED` y `CALIBRATION_OUT_OF_TOLERANCE` en `llm.events` (Key `course_id`, producer
 #   `tema-07-llm-service`), con payload snake_case `calibration_run_id`, `course_id`, `deviation_metric`
 #   (MAE absoluto del score final), `dimension_deviations` (mayor desvío absoluto entre casos, por
-#   dimensión) y `occurred_at`. Cada corrida publica exactamente uno de los dos; el `event_id` es
-#   determinista por corrida y tipo de evento. Cambio aditivo: completa el payload antes "pendiente"
-#   y no toca el envelope ni los payloads existentes.
+#   dimensión) y `occurred_at`; cada corrida publica exactamente uno y el `event_id` es determinista
+#   por corrida y tipo. En la misma versión se agregan los shapes todavía `proposed`, sin publicador,
+#   acordados con el Backoffice (Tema 12): `CALIBRATION_RUN_FAILED` en `llm.events` (Key `course_id`;
+#   `run_id`, `course_id`, `reason`, `failed_at`), `LLM_BUDGET_ALERT` (Key `llm-budget`; `percentage`,
+#   `threshold`, `remaining_usd`, `monthly_cap_usd`, `date`) y el payload entrante de `MODEL_CHANGED`
+#   desde `administration.events` (`deployment_id`, `provider_key`, `model_id`, `activated_at`).
+#   Cambio aditivo: no toca los payloads existentes ni el envelope.
+# - **v9.5.0 (2026-10-15):** `COURSE_MATERIAL_PUBLISHED` acepta los formatos del contrato bilateral de
+#   ingesta v1.3.0: `media_type` pasa de `const: application/pdf` a un enum de 12 tipos (PDF, Word, Excel,
+#   PowerPoint, CSV, TXT, PNG, JPG, WEBP). Se agrega `source_type` opcional (FILE por defecto) y los campos
+#   propuestos `url` y `transcript_url` para LINK/VIDEO, con requisitos condicionales. Compatible hacia atrás:
+#   un evento PDF de v9.4.0 sigue siendo válido.
 # - **v9.4.0 (2026-10-15):** se declara implementado el consumo de `MODERATION_DECISION_REVERSED` desde el
 #   tópico de chat `chat.events` (Key `message_id`, producer `tema-11-chat`), contrato de moderación §5.3: payload
 #   snake_case `message_id`, `decision_id`, `reversed_at`, solo métrica de falsos positivos. Cambio aditivo: nuevo

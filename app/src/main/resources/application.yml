@@ -181,9 +181,13 @@ llm:
       model-id: ${LLM_ONNX_LOCAL_MODEL_ID:multilingual-e5-base}
       model-path: ${LLM_ONNX_LOCAL_MODEL_PATH:}
       tokenizer-path: ${LLM_ONNX_LOCAL_TOKENIZER_PATH:}
+      # Hilos máximos de ONNX Runtime por inferencia; 0 = todos los núcleos. Con un tope, los
+      # textos de un lote van de a uno: limita solo los embeddings, no la CPU del servicio.
+      threads: ${LLM_ONNX_LOCAL_THREADS:0}
   evaluation:
     # Evaluación de intentos cerrados (ATTEMPT_CLOSED → SCORE_*, ambos en llm.events).
-    # Sin mapa cohorte→curso, la rúbrica sale de acá: por defecto la plantilla institucional sembrada (V14).
+    # Rúbrica por defecto: la plantilla institucional sembrada (V14). Solo se usa con
+    # rubric-from-calibration.enabled=false; encendido, la rúbrica sale de la calibración vigente.
     rubric-version-id: ${LLM_EVALUATION_RUBRIC_VERSION_ID:10000000-0000-0000-0000-000000000002}
     timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:8000}
     retry-after-minutes: ${LLM_EVALUATION_RETRY_AFTER_MINUTES:30}
@@ -220,6 +224,11 @@ llm:
     # y SCORE_CALCULATED sigue saliendo con las 5 claves institucionales.
     modular-rubrics:
       enabled: ${LLM_EVALUATION_MODULAR_RUBRICS_ENABLED:false}
+    # La rúbrica sale de la calibración vigente (del desafío o, si no hay, del curso) y no de
+    # rubric-version-id. Sin calibración no hay rúbrica por defecto: el intento se difiere
+    # (RUBRIC_UNAVAILABLE) y deferred-retry lo retoma. Apagado: se usa rubric-version-id.
+    rubric-from-calibration:
+      enabled: ${LLM_EVALUATION_RUBRIC_FROM_CALIBRATION_ENABLED:false}
     # US #4993: una justificación que reproduce al menos esta cantidad de caracteres seguidos de un
     # criterio o ancla de la rúbrica se trata como fuga y el intento se difiere (INVALID_MODEL_RESPONSE).
     # Si `llm.evaluator.justification.leaks` sube por citas legítimas, se sube este valor.
@@ -296,6 +305,14 @@ llm:
       enabled: ${LLM_RAG_REINDEX_ENABLED:true}
       batch-size: ${LLM_RAG_REINDEX_BATCH_SIZE:32}
       poll-delay-ms: ${LLM_RAG_REINDEX_POLL_DELAY_MS:30000}
+    # Contrato de material v1.3.0: copia del material bajada al recibir el evento, mientras la URL
+    # prefirmada de Cursos sigue vigente (30 min). Se borra al cerrar el trabajo; las huérfanas, al vencer.
+    staging:
+      enabled: ${LLM_RAG_STAGING_ENABLED:true}
+      dir: ${LLM_RAG_STAGING_DIR:${java.io.tmpdir}/llm-rag-staging}
+      max-age-hours: ${LLM_RAG_STAGING_MAX_AGE_HOURS:24}
+      # Tope de todas las copias juntas; lleno, no se guarda la copia y el worker descarga por la URL.
+      max-total-mb: ${LLM_RAG_STAGING_MAX_TOTAL_MB:500}
     max-upload-bytes: 26214400
     # Tope de páginas por documento: acota el OCR, los embeddings y los fragmentos
     # en memoria para que un PDF patológico no agote el contenedor.

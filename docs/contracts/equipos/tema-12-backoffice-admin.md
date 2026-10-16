@@ -201,7 +201,7 @@ endpoints/eventos, Tema 12 no tiene forma de demostrar una calibración de punta
 | # | Punto | Estado |
 |---|---|---|
 | 1 | Payload de `MODEL_CHANGED` (alcance plataforma vs. curso). | 🟡 Payload entrante definido (AsyncAPI v9.6.0); sin consumidor ni emisor |
-| 2 | Payload de `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE`. | 🟢 Acordado e implementado (AsyncAPI v9.5.0) |
+| 2 | Payload de `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE`. | 🟢 Acordado e implementado (AsyncAPI v9.6.0) |
 | 3 | Evento distinto para "corrida no pudo ejecutarse" vs. "corrida no pasó PAR-14". | 🟢 Definido: `CALIBRATION_RUN_FAILED` (AsyncAPI v9.6.0, propuesto) |
 | 4 | Endpoints de Skills y calibración jerárquica. | 🟡 Propuestos, no en OpenAPI |
 | 5 | Quién es dueño de la pantalla de límites de uso de IA por alumno (tensión con la privacidad del panel agregado de costos). | 🟡 Propuesto, sin resolver |
@@ -209,7 +209,7 @@ endpoints/eventos, Tema 12 no tiene forma de demostrar una calibración de punta
 
 ## 7. Alineación de auditoría Kafka (2026-09-26)
 
-`MODEL_CHANGED`, `CALIBRATION_RUN_FAILED`, `LLM_BUDGET_ALERT` y `JAILBREAK_INCIDENT_DETECTED` son operaciones **proposed** en AsyncAPI (v9.6.0): no existe listener o publicador que las implemente. `CALIBRATION_APPROVED` y `CALIBRATION_OUT_OF_TOLERANCE` ya están implementados (v9.5.0). Los seis campos del envelope (con `event_version: 1`) y los headers `traceparent` / `X-Request-Id` siguen siendo obligatorios por contrato; las brechas de validación y propagación identificadas por la auditoría requieren una corrección de código y pruebas posterior.
+`MODEL_CHANGED`, `CALIBRATION_RUN_FAILED`, `LLM_BUDGET_ALERT` y `JAILBREAK_INCIDENT_DETECTED` son operaciones **proposed** en AsyncAPI (v9.6.0): no existe listener o publicador que las implemente. `CALIBRATION_APPROVED` y `CALIBRATION_OUT_OF_TOLERANCE` ya están implementados (v9.6.0). Los seis campos del envelope (con `event_version: 1`) y los headers `traceparent` / `X-Request-Id` siguen siendo obligatorios por contrato; las brechas de validación y propagación identificadas por la auditoría requieren una corrección de código y pruebas posterior.
 
 ## 8. Cómo seguir
 
