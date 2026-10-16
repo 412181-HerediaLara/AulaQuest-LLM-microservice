@@ -188,7 +188,14 @@ Contra qué se corrige, en este orden:
 2. **Sin `origin`:** búsqueda léxica con `question_statement` en el material activo de la cohorte.
    🟡 Depende de LLM-EP05-H06, que todavía no existe. Hasta entonces, una pregunta sin `origin` sale
    `NO_SUPPORT` (va directo al docente).
-3. Si hay `reference_answer`, sus términos se suman a los del fragmento.
+3. Si hay `reference_answer`, sus términos se suman a los del fragmento, con un tope de 15 (los
+   más repetidos): una rúbrica larga no puede diluir la cobertura hasta que ninguna respuesta la
+   alcance.
+
+> **Operación:** el material sale del generador. Con el corrector encendido hacen falta también
+> `LLM_GENERATOR_JOBS_ENABLED=true` (borradores) y `LLM_GENERATOR_MATERIAL_SOURCE=rag` (material
+> activo). Sin alguno de los dos, toda corrección sale `NO_SUPPORT` y el servicio lo avisa en el
+> log al arrancar.
 
 Reglas que no se negocian:
 

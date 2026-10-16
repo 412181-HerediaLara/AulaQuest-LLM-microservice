@@ -292,6 +292,8 @@ llm:
   # LLM-EP12-H01: corrector de preguntas abiertas para Tema 04 (camino sin IA). Apagado por defecto:
   # sin la propiedad la ruta no existe (404). Los umbrales son provisorios hasta calibrarlos con
   # respuestas reales corregidas a mano (docs/contracts/equipos/tema-04-corrector-preguntas-abiertas-propuesta.md).
+  # El material sale del generador: encendido, también necesita LLM_GENERATOR_JOBS_ENABLED=true y
+  # LLM_GENERATOR_MATERIAL_SOURCE=rag; si no, toda corrección sale NO_SUPPORT (lo avisa al arrancar).
   open-answer:
     enabled: ${LLM_OPEN_ANSWER_ENABLED:false}
     trusted-service: ${LLM_OPEN_ANSWER_TRUSTED_SERVICE:theoretical-challenge-service}
