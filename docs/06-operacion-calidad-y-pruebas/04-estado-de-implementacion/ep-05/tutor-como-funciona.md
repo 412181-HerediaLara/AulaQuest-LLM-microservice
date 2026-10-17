@@ -129,7 +129,7 @@ flowchart TD
 
 ### Idioma de plataforma, mimetismo lingüístico y síntesis cross-lingual
 
-Desde el contrato 3.18.0, `POST /tutor/interactions` acepta la cabecera HTTP opcional `Accept-Language`:
+Desde el contrato 3.19.0, `POST /tutor/interactions` acepta la cabecera HTTP opcional `Accept-Language`:
 
 - **Normalización segura (`TutorInteractionController.normalizeLanguage`):** se acota la lectura a los primeros 256 caracteres, se toma el primer rango antes de `,` o `;` (descartando ponderaciones `q=...`) y se normaliza en minúsculas (`Locale.ROOT`). Si es `"en"` o empieza con `"en-"` / `"en_"`, se resuelve `"en"`; cualquier otro valor (ausente, vacío, solo delimitadores como `,` o `;;`, `*` u otros idiomas como `fr-FR`) cae por defecto a `"es"`.
 - **Reglas de precedencia en el prompt (`prompts/tutor/system-v1.txt`, `system-v2.txt`, `user-v1.txt`, `user-v2.txt`):**
