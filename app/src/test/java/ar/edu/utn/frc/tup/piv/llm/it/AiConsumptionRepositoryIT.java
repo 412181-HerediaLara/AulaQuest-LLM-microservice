@@ -75,6 +75,23 @@ class AiConsumptionRepositoryIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void userTotalsKeepPartialTokensAndCountPhysicalAttemptsNotLogicalOperations() {
+    var student = UUID.randomUUID();
+    for (int i = 0; i < 2; i++) {
+      jdbc.update("insert into llm.ai_call_log(occurred_at,function_key,provider,model,domain,course_cohort_id,"
+          + "user_id,input_tokens,output_tokens,cost_usd,latency_ms,outcome,attempts)"
+          + " values (clock_timestamp(),'TUTOR','synthetic','model','tutor',?,?,7,null,null,1,'UNKNOWN',1)",
+          COURSE_AI, student);
+    }
+    var result = consumption.users(new ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery(
+        ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionRole.STUDENT, COURSE_AI, true, 0, 100));
+    var user = result.items().stream().filter(item -> item.userId().equals(student)).findFirst().orElseThrow();
+    assertThat(user.tokens()).isEqualTo(14);
+    assertThat(user.calls()).isEqualTo(2);
+    assertThat(user.consumedUsd()).isZero();
+  }
+
+  @Test
   @DisplayName("Escenario 3: el curso sin IA no suma por defecto y el consumo sin curso siempre aparece")
   void defaultFilterLeavesOutCoursesWithoutAiButKeepsPlatformConsumption() {
     ConsumptionTotals totals = consumption.totals(october(false));
