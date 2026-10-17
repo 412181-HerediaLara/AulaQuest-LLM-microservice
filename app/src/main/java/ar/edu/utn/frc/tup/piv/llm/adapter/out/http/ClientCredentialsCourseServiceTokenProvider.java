@@ -3,7 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseServiceTokenProvider;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.net.http.HttpClient;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import org.slf4j.Logger;
@@ -12,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
@@ -44,6 +47,16 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
   /** Scope por defecto, el que hoy exige Cursos para membresía. */
   static final String DEFAULT_SCOPE = "course.enrollment.read";
 
+  /** Límite de conexión y de lectura del pedido de token, como el de ai_enabled. */
+  static final Duration TOKEN_TIMEOUT = Duration.ofMillis(1500);
+
+  /** Tras un fallo no se vuelve a pedir token durante este lapso: los hilos que
+   * llegan fallan enseguida en vez de hacer fila de 1,5 s cada uno. */
+  static final Duration FAILURE_BACKOFF = Duration.ofSeconds(10);
+
+  /** Motivo del 503 cuando no se obtiene token. */
+  private static final String TOKEN_ERROR = "Error de emisión de token M2M";
+
   /** Cliente HTTP hacia Users. */
   private final RestClient restClient;
 
@@ -74,6 +87,9 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
   /** Instante de expiracion. */
   private volatile Instant expiresAt = Instant.EPOCH;
 
+  /** Antes de este instante no se pide token: el último pedido falló. */
+  private volatile Instant retryNotBefore = Instant.EPOCH;
+
   /**
    * @param restClientBuilder builder de cliente HTTP
    * @param gatewayBaseUrl URL base del Gateway
@@ -91,8 +107,7 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
       @Value("${app.client-secret:}") String clientSecretParam,
       @Value("${llm.courses.token-scope:" + DEFAULT_SCOPE + "}") String scopeParam) {
     this(
-        restClientBuilder,
-        gatewayBaseUrl,
+        tokenClient(restClientBuilder, gatewayBaseUrl),
         tokenPath,
         clientIdParam,
         clientSecretParam,
@@ -115,8 +130,7 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
       String clientIdParam,
       String clientSecretParam) {
     this(
-        restClientBuilder,
-        gatewayBaseUrl,
+        tokenClient(restClientBuilder, gatewayBaseUrl),
         tokenPath,
         clientIdParam,
         clientSecretParam,
@@ -137,8 +151,8 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
       String clientSecret,
       Target target) {
     return new ClientCredentialsCourseServiceTokenProvider(
-        builder, gatewayBaseUrl, "/api/users/public/auth/token", clientId, clientSecret,
-        target, Clock.systemUTC());
+        tokenClient(builder, gatewayBaseUrl),
+        "/api/users/public/auth/token", clientId, clientSecret, target, Clock.systemUTC());
   }
 
   /** @param builder builder de RestClient
@@ -154,25 +168,40 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
       String clientSecret,
       Clock clock) {
     return new ClientCredentialsCourseServiceTokenProvider(
-        builder, baseUrl, "/api/users/public/auth/token", clientId, clientSecret,
+        tokenClient(builder, baseUrl),
+        "/api/users/public/auth/token", clientId, clientSecret,
         new Target(DEFAULT_SCOPE, DEFAULT_AUDIENCE), clock);
   }
 
   private ClientCredentialsCourseServiceTokenProvider(
-      RestClient.Builder restClientBuilder,
-      String gatewayBaseUrl,
+      RestClient restClientParam,
       String tokenPath,
       String clientIdParam,
       String clientSecretParam,
       Target targetParam,
       Clock clockParam) {
-    this.restClient = restClientBuilder.baseUrl(gatewayBaseUrl).build();
+    this.restClient = restClientParam;
     this.tokenUri = Objects.requireNonNull(tokenPath, "tokenPath no puede ser nulo");
     this.configuredClientId = Objects.requireNonNull(clientIdParam, "clientId no puede ser nulo");
     this.configuredClientSecret = clientSecretParam != null ? clientSecretParam : "";
     this.scope = Objects.requireNonNull(targetParam.scope(), "scope no puede ser nulo");
     this.audience = Objects.requireNonNull(targetParam.audience(), "audience no puede ser nula");
     this.currentClock = Objects.requireNonNull(clockParam, "clock no puede ser nulo");
+  }
+
+  /** Acotado: corre dentro de llamadas de IA, como la de ai_enabled.
+   * @param builder builder compartido; se clona para no tocar otro cliente
+   * @param baseUrl URL base del Gateway
+   * @return cliente sin redirects, que llevarían el secreto a otro host */
+  private static RestClient tokenClient(RestClient.Builder builder, String baseUrl) {
+    JdkClientHttpRequestFactory factory =
+        new JdkClientHttpRequestFactory(
+            HttpClient.newBuilder()
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .connectTimeout(TOKEN_TIMEOUT)
+                .build());
+    factory.setReadTimeout(TOKEN_TIMEOUT);
+    return builder.clone().baseUrl(baseUrl).requestFactory(factory).build();
   }
 
   /** {@inheritDoc} */
@@ -182,13 +211,28 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
     if (isTokenValid(now)) {
       return cachedToken;
     }
+    failFastWhileBackingOff(now);
 
     synchronized (lock) {
       now = currentClock.instant();
       if (isTokenValid(now)) {
         return cachedToken;
       }
-      return fetchNewToken(now);
+      // Quien esperaba el candado mientras otro hilo fallaba no vuelve a intentar.
+      failFastWhileBackingOff(now);
+      try {
+        return fetchNewToken(now);
+      } catch (ResponseStatusException ex) {
+        retryNotBefore = currentClock.instant().plus(FAILURE_BACKOFF);
+        throw ex;
+      }
+    }
+  }
+
+  private void failFastWhileBackingOff(Instant now) {
+    if (now.isBefore(retryNotBefore)) {
+      throw new ResponseStatusException(
+          HttpStatus.SERVICE_UNAVAILABLE, TOKEN_ERROR);
     }
   }
 
@@ -210,15 +254,15 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
           .body(TokenResponse.class);
     } catch (RestClientResponseException ex) {
       LOGGER.error("Fallo HTTP al solicitar token M2M: status {}", ex.getStatusCode().value());
-      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Error de emisión de token M2M", ex);
+      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, TOKEN_ERROR, ex);
     } catch (RuntimeException ex) {
       LOGGER.error("Excepcion inesperada al solicitar token M2M hacia Users: {}", ex.getMessage());
-      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Error de emisión de token M2M", ex);
+      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, TOKEN_ERROR, ex);
     }
 
     if (response == null || response.resolvedToken() == null || response.resolvedToken().isBlank()) {
       LOGGER.error("Respuesta vacia o token nulo recibido desde Users token endpoint");
-      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Error de emisión de token M2M");
+      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, TOKEN_ERROR);
     }
 
     long expiresIn = response.resolvedExpiresIn() > 0 ? response.resolvedExpiresIn() : DEFAULT_EXPIRES_IN_SECONDS;
@@ -239,7 +283,7 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
   public record Target(String scope, String audience) { }
 
   /**
-   * Request DTO para solicitud de token.
+   * Request DTO del token; Users lo valida en snake_case (en camelCase da 400).
    * @param clientId id de cliente
    * @param clientSecret secreto
    * @param grantType grant
@@ -247,9 +291,9 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
    * @param audience audiencia
    */
   public record TokenRequest(
-      String clientId,
-      String clientSecret,
-      String grantType,
+      @JsonProperty("client_id") String clientId,
+      @JsonProperty("client_secret") String clientSecret,
+      @JsonProperty("grant_type") String grantType,
       String scope,
       String audience
   ) { }
