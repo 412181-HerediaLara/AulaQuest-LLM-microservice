@@ -44,9 +44,9 @@ public class TutorRagContextService implements TutorRagContextPort {
     SupportAssessment support = policy.evaluate(retrieved);
     return switch (support) {
       case SupportAssessment.Supported supported ->
-          new RagContext(supported.evidence(), citations(supported.evidence()), support);
+          new RagContext(supported.evidence(), citations(supported.evidence()), support, true);
       case SupportAssessment.InsufficientSupport insufficient ->
-          new RagContext(List.of(), List.of(), insufficient);
+          new RagContext(List.of(), List.of(), insufficient, !retrieved.isEmpty());
     };
   }
 

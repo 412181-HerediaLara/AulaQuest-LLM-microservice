@@ -18,13 +18,29 @@ public interface TutorRagContextPort {
 
   /** @param fragments fragmentos que respaldan la respuesta (vacía sin respaldo)
    * @param citations fuente y página de cada fragmento, en el mismo orden
-   * @param support veredicto de la política de respaldo vigente */
+   * @param support veredicto de la política de respaldo vigente
+   * @param materialFound si la búsqueda trajo algún fragmento de la cohorte,
+   *     aunque no alcance el respaldo; falso sin material o si falló el embedding */
   record RagContext(
-      List<DocumentChunk> fragments, List<Citation> citations, SupportAssessment support) {
+      List<DocumentChunk> fragments,
+      List<Citation> citations,
+      SupportAssessment support,
+      boolean materialFound) {
     /** Copia defensivamente las listas. */
     public RagContext {
       fragments = List.copyOf(fragments);
       citations = List.copyOf(citations);
+    }
+
+    /** Sin el dato de la búsqueda: asume que hubo material, como antes.
+     * @param fragmentsParam fragmentos que respaldan la respuesta
+     * @param citationsParam fuente y página de cada fragmento
+     * @param supportParam veredicto de la política de respaldo vigente */
+    public RagContext(
+        List<DocumentChunk> fragmentsParam,
+        List<Citation> citationsParam,
+        SupportAssessment supportParam) {
+      this(fragmentsParam, citationsParam, supportParam, true);
     }
   }
 
