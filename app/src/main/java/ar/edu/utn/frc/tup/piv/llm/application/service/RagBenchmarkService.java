@@ -21,12 +21,14 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
 /** Runner de evaluación offline del motor RAG (LLM-EP09-H08, Taiga #3999).
@@ -41,6 +43,9 @@ public class RagBenchmarkService {
 
   /** Cantidad de fragmentos del top-k que define el recall@3. */
   private static final int RECALL_K = 3;
+
+  /** Longitud máxima admitida de la clave de idempotencia (columna de V147). */
+  private static final int MAX_IDEMPOTENCY_KEY_LENGTH = 200;
 
   /** Vectorización de las consultas de prueba. */
   private final EmbeddingInvocationService embeddings;
@@ -152,7 +157,7 @@ public class RagBenchmarkService {
    * @param policy política de respaldo a usar, o {@code null} para la vigente
    * @return la corrida evaluada y persistida */
   public RagBenchmarkRun execute(UUID courseCohortId, SupportPolicy policy) {
-    return execute(courseCohortId, policy, RagModality.CON_IA);
+    return execute(courseCohortId, policy, RagModality.CON_IA, null);
   }
 
   /** @param courseCohortId cohorte a evaluar
@@ -160,9 +165,68 @@ public class RagBenchmarkService {
    * @param modality modalidad de recuperación a usar (CON IA o SIN IA)
    * @return la corrida evaluada y persistida */
   public RagBenchmarkRun execute(UUID courseCohortId, SupportPolicy policy, RagModality modality) {
+    return execute(courseCohortId, policy, modality, null);
+  }
+
+  /** Variante idempotente con modalidad CON IA por defecto.
+   * @param courseCohortId cohorte a evaluar
+   * @param policy política de respaldo, o {@code null} para la vigente
+   * @param idempotencyKey clave de idempotencia, o {@code null}
+   * @return la corrida evaluada; la ya persistida si la clave estaba usada */
+  public RagBenchmarkRun executeIdempotent(
+      UUID courseCohortId, SupportPolicy policy, String idempotencyKey) {
+    return execute(courseCohortId, policy, RagModality.CON_IA, idempotencyKey);
+  }
+
+  /** Corre el benchmark de forma idempotente por clave (auditoría EP-09, T03):
+   * con una misma {@code idempotencyKey}, dos envíos concurrentes producen una
+   * única corrida; el segundo relee la que persistió el primero. La clave es
+   * opcional: sin ella el comportamiento es el histórico.
+   * @param courseCohortId cohorte a evaluar
+   * @param policy política de respaldo, o {@code null} para la vigente
+   * @param modality modalidad de recuperación a usar
+   * @param idempotencyKey clave de idempotencia, o {@code null}
+   * @return la corrida evaluada; la ya persistida si la clave estaba usada */
+  public RagBenchmarkRun execute(
+      UUID courseCohortId, SupportPolicy policy, RagModality modality, String idempotencyKey) {
     if (courseCohortId == null) {
       throw new IllegalArgumentException("courseCohortId es obligatorio");
     }
+    String key = normalizeIdempotencyKey(idempotencyKey);
+    if (key != null) {
+      Optional<RagBenchmarkRun> existing = repository.findRunByIdempotencyKey(key);
+      if (existing.isPresent()) {
+        return existing.get();
+      }
+    }
+    RagBenchmarkRun run = evaluateRun(courseCohortId, policy, modality);
+    try {
+      repository.saveRun(run, key);
+    } catch (DuplicateKeyException concurrent) {
+      // Otra corrida con la misma clave ganó la carrera (índice único parcial
+      // de V147): se devuelve la suya en vez de fallar o duplicar.
+      return repository.findRunByIdempotencyKey(key).orElseThrow(() -> concurrent);
+    }
+    return run;
+  }
+
+  /** @param idempotencyKey clave recibida
+   * @return la clave recortada, o {@code null} si viene ausente o en blanco
+   * @throws IllegalArgumentException si supera el máximo admitido */
+  private static String normalizeIdempotencyKey(String idempotencyKey) {
+    if (idempotencyKey == null || idempotencyKey.isBlank()) {
+      return null;
+    }
+    String key = idempotencyKey.trim();
+    if (key.length() > MAX_IDEMPOTENCY_KEY_LENGTH) {
+      throw new IllegalArgumentException(
+          "Idempotency-Key no puede superar " + MAX_IDEMPOTENCY_KEY_LENGTH + " caracteres");
+    }
+    return key;
+  }
+
+  private RagBenchmarkRun evaluateRun(
+      UUID courseCohortId, SupportPolicy policy, RagModality modality) {
     List<RagBenchmarkCase> active = repository.findActiveCases(courseCohortId);
     if (active.isEmpty()) {
       throw new NoBenchmarkCasesException(
@@ -189,21 +253,18 @@ public class RagBenchmarkService {
     }
 
     RagQualityMetrics metrics = RagQualityMetrics.compute(active, results);
-    RagBenchmarkRun run =
-        new RagBenchmarkRun(
-            UUID.randomUUID(),
-            courseCohortId,
-            OffsetDateTime.now(),
-            metrics.totalCases(),
-            metrics.successfulCases(),
-            metrics.recallAt3(),
-            metrics.citationRate(),
-            metrics.abstentionRate(),
-            metrics.crossCohortViolations(),
-            metrics.kpiAchieved(),
-            results);
-    repository.saveRun(run);
-    return run;
+    return new RagBenchmarkRun(
+        UUID.randomUUID(),
+        courseCohortId,
+        OffsetDateTime.now(),
+        metrics.totalCases(),
+        metrics.successfulCases(),
+        metrics.recallAt3(),
+        metrics.citationRate(),
+        metrics.abstentionRate(),
+        metrics.crossCohortViolations(),
+        metrics.kpiAchieved(),
+        results);
   }
 
   /** @param runId corrida a consultar
