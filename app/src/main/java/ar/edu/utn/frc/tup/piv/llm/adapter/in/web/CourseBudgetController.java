@@ -73,7 +73,7 @@ public class CourseBudgetController {
   @PutMapping("/admin/courses/{course_cohort_id}/ai-budget")
   public CourseBudgetResponse fixTotal(
       @PathVariable(COURSE) String courseId, @RequestBody CourseBudgetRequest body) {
-    CallerIdentity actor = authorization.requireAdmin();
+    CallerIdentity actor = authorization.requireConsumptionAdmin();
     return CourseBudgetResponse.from(
         service.fixTotal(uuid(COURSE, courseId), body.totalUsd(), body.reason(), actor));
   }
