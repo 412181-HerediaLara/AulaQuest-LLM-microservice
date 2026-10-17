@@ -42,7 +42,7 @@ final class CalibrationQuotaReservation {
 
   /** @param budgetParam puerto de cuota agregada
    * @param runsParam repositorio de corridas de calibración
-   * @param publisherParam cierre con evento de la falla; nulo para cerrar sin publicar */
+   * @param publisherParam cierre con evento; nulo cierra sin publicar */
   CalibrationQuotaReservation(GatewayBudgetPort budgetParam,
       CalibrationRunFailurePort runsParam, CalibrationResultPublisher publisherParam) {
     this.budget = budgetParam;

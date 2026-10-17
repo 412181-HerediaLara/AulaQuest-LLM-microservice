@@ -30,7 +30,7 @@ public class CourseEvaluationStatusController {
   /** Verifica que el llamador sea docente del curso. */
   private final CourseAuthorization courses;
 
-  /** Lectura de servicio de Cursos, sin docente delegado (issue #158); nulo la deshabilita. */
+  /** Lectura de servicio de Cursos (#158); nula la deshabilita. */
   private final CalibrationStatusAuthorization statusReaders;
 
   /** @param statusParam servicio de estado de evaluación del curso.
@@ -97,7 +97,7 @@ public class CourseEvaluationStatusController {
             .toList());
   }
 
-  // Cursos lee el estado de calibración como servicio, sin docente delegado ni membresía (#158).
+  // Cursos lee como servicio, sin docente ni membresía (#158).
   private void authorizeStatus(UUID courseId) {
     if (statusReaders != null && statusReaders.isCaller()) {
       statusReaders.require();

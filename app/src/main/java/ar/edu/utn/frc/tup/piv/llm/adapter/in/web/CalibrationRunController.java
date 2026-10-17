@@ -47,7 +47,7 @@ public class CalibrationRunController {
   private final ProviderCredentialRepository deployments;
   /** Evaluador propio del curso, que se calibra antes que el global. */
   private final CourseEvaluatorCalibrationService courseEvaluators;
-  /** Lectura de servicio de Cursos, sin docente delegado (issue #158); nulo la deshabilita. */
+  /** Lectura de servicio de Cursos (#158); nula la deshabilita. */
   private final CalibrationStatusAuthorization statusReaders;
 
   /** @param serviceParam servicio de corridas de calibración.
@@ -96,15 +96,9 @@ public class CalibrationRunController {
         resourceAuthorizationParam, courseEvaluatorsParam, null);
   }
 
-  /** @param serviceParam calibration runs service
-   * @param authorizationParam caller identity resolver
-   * @param courseAuthorizationParam compatibility course authorization
-   * @param deploymentsParam candidate deployment repository
-   * @param resourceAuthorizationParam centralized policy
-   * @param courseEvaluatorsParam course evaluator (ADR-027, diseño §9.3)
-   * @param statusReadersParam lectura de servicio de Cursos (issue #158) */
+  // Constructor de Spring: suma la lectura de servicio de Cursos (#158).
   @org.springframework.beans.factory.annotation.Autowired
-  public CalibrationRunController(
+  CalibrationRunController(
       CalibrationRunService serviceParam,
       GoldenSetAuthorization authorizationParam,
       CourseAuthorization courseAuthorizationParam,

@@ -24,16 +24,8 @@ public record GoldenSetDetail(
         null, List.of());
   }
 
-  /** Caso de una versión, con todo lo que se edita en él.
-   * @param id caso
-   * @param order posición en la versión
-   * @param transcript conversación anonimizada
-   * @param referenceScores puntaje humano por dimensión
-   * @param challengeContext contexto del desafío del caso; nulo si no se leyó
-   * @param metadata metadatos seguros del caso; nulo si no se leyó
-   * @param author usuario que lo cargó; nulo si no se leyó
-   * @param reviewState estado de revisión; nulo si no se leyó
-   * @param scoreJustifications justificación por dimensión; nulo si no se leyó */
+  // Caso de una versión con todo lo que se edita en él. Los campos que
+  // siguen a referenceScores quedan nulos en las lecturas que no los traen.
   public record CaseItem(UUID id, int order, JsonNode transcript, JsonNode referenceScores,
       JsonNode challengeContext, JsonNode metadata, String author, String reviewState,
       JsonNode scoreJustifications) {

@@ -307,7 +307,7 @@ public class CourseGoldenSetService {
     return updated;
   }
 
-  /** Quita un caso de un borrador; una versión publicada no se toca (D-UI: se crea la siguiente).
+  /** Quita un caso de un borrador; una versión publicada no se toca.
    * @param courseId curso propietario
    * @param versionId versión de golden set en borrador
    * @param caseId caso a quitar

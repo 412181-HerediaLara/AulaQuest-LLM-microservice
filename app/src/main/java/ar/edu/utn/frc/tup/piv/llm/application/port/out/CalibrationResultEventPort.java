@@ -45,8 +45,7 @@ public interface CalibrationResultEventPort {
       BigDecimal deviationMetric, Map<String, BigDecimal> dimensionDeviations,
       OffsetDateTime occurredAt) { }
 
-  /** Falla técnica de una corrida; {@code reason} es el código estable del diagnóstico,
-   * nunca el detalle del proveedor.
+  /** Falla técnica; {@code reason} es un código, no el detalle.
    * @param eventId id determinista del hecho
    * @param courseId curso-cohorte dueño de la corrida
    * @param runId corrida que falló

@@ -850,8 +850,8 @@ public final class ApiExceptionHandler {
     return result;
   }
 
-  /** Conflicto de calibración con código estable: 409 con {@code code} y el detalle en
-   * castellano, para que la UI distinga cada caso sin leer el texto.
+  /** Conflicto de calibración con código estable: 409 con {@code code}
+   * y el detalle en castellano, para que la UI no lea el texto.
    * @param exception conflicto con su código
    * @param request petición HTTP en curso
    * @return problema RFC 7807 con {@code code} */
@@ -864,7 +864,7 @@ public final class ApiExceptionHandler {
         HttpStatus.CONFLICT, exception.code(), exception.getMessage(), request);
   }
 
-  /** Pedido de calibración inválido con código estable: 422 con {@code code} y el detalle.
+  /** Pedido de calibración inválido con código: 422 con {@code code}.
    * @param exception rechazo con su código
    * @param request petición HTTP en curso
    * @return problema RFC 7807 con {@code code} */

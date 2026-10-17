@@ -61,9 +61,8 @@ public class CalibrationResultPublisher {
         new Correlation(resolved.requestId(), resolved.traceparent()));
   }
 
-  /** Marca la corrida como fallida y publica la falla técnica en el outbox en una
-   * transacción; sin curso (plataforma, o una corrida que no llegó a cargarse) no
-   * emite el evento.
+  /** Falla la corrida y publica la falla en una transacción; sin curso
+   * (plataforma o corrida sin cargar) no emite el evento.
    * @param runId corrida que falló
    * @param courseId curso-cohorte dueño de la corrida; nulo si no se conoce
    * @param code código estable de la falla

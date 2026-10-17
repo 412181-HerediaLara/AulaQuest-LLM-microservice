@@ -119,8 +119,8 @@ from llm.golden_set_cases where golden_set_version_id = ? order by case_order
     return Optional.of(new CourseGoldenSetVersion(versionId, familyId, 1, STATE_DRAFT, base.id()));
   }
 
-  /** Versiones publicadas del Golden Set base de la plataforma, para elegir cuál copiar.
-   * @return versiones base publicadas, por nombre y de la más nueva a la más vieja */
+  /** Versiones publicadas del Golden Set base, para elegir cuál copiar.
+   * @return versiones base publicadas, por nombre y de la más nueva */
   @Override
   public List<BaseGoldenSetVersion> listPublishedPlatformVersions() {
     return jdbc.query(
@@ -532,18 +532,18 @@ where c.id = ? and c.golden_set_version_id = v.id and v.id = ? and v.state = 'DR
    * @param value JSON crudo a deserializar.
    * @return el nodo deserializado.
    * @throws IllegalStateException si el JSON no se puede leer. */
-  /** @param value columna JSON que puede venir nula
-   * @return el JSON leído, o {@code null} si la columna es nula */
-  private JsonNode jsonNodeOrNull(String value) {
-    return value == null ? null : jsonNode(value);
-  }
-
   private JsonNode jsonNode(String value) {
     try {
       return DEFAULT_MAPPER.readTree(value);
     } catch (Exception exception) {
       throw new IllegalStateException("No se pudo leer un caso Golden Set", exception);
     }
+  }
+
+  /** @param value columna JSON que puede venir nula
+   * @return el JSON leído, o {@code null} si la columna es nula */
+  private JsonNode jsonNodeOrNull(String value) {
+    return value == null ? null : jsonNode(value);
   }
 
   /** Quita un caso de un borrador de golden set del curso.

@@ -5,10 +5,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 
-/** Lectura servicio a servicio del estado de calibración de un curso (issue #158):
- * Cursos consulta la calibración activa, las corridas y las asignaciones por desafío
- * antes de habilitar IA en una cohorte. Es una consulta de servicio: no hay docente
- * delegado ni membresía que verificar. El scope lo habilita el API Gateway. */
+/** Cursos lee el estado de calibración de una cohorte (issue #158).
+ * Consulta la calibración activa, las corridas y las asignaciones antes
+ * de habilitar IA. Es de servicio: sin docente delegado ni membresía.
+ * El scope lo habilita el API Gateway. */
 @Component
 public class CalibrationStatusAuthorization {
   /** Identidad de servicio confiable esperada en {@code X-Service-Id}. */
@@ -26,7 +26,7 @@ public class CalibrationStatusAuthorization {
     this.requiredScope = requiredScopeParam;
   }
 
-  /** @return si quien llama es el servicio de Cursos configurado, sin lanzar excepciones */
+  /** @return si llama el servicio de Cursos configurado (no lanza) */
   public boolean isCaller() {
     var auth = SecurityContextHolder.getContext().getAuthentication();
     return trustedService != null && !trustedService.isBlank()

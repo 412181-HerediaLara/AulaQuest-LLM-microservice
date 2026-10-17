@@ -4,7 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.BaseGoldenSetVersion;
 import java.util.List;
 import java.util.UUID;
 
-/** Mantenimiento del Golden Set de un curso desde la UI del docente: elegir la base a copiar y
+/** Golden Set de un curso desde la UI del docente: la base a copiar y
  * quitar casos de un borrador. */
 public interface CourseGoldenSetMaintenancePort {
   /** @return versiones publicadas del Golden Set base de la plataforma */
