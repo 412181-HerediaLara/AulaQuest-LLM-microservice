@@ -447,15 +447,12 @@ public class TutorInteractionService {
   private TurnResult processTurn(
       InvocationOutcome outcome, Request request, Conversation conversation, String traceId) {
     if (outcome.unavailableCause() != null) {
-      var rules = rulesTurn(outcome, request, conversation, traceId);
-      if (rules != null) {
-        return rules;
-      }
+      Response response = unavailableResponse(outcome, request, conversation);
       Message tutorMsg =
           Message.deTutor(
               conversation.id(),
-              outcome.response().message(),
-              Message.ORIGEN_NO_DISPONIBLE,
+              response.message(),
+              response.source().origin(),
               new Message.AuditMetadata(
                   request.attemptId(),
                   traceId,
@@ -464,11 +461,7 @@ public class TutorInteractionService {
                   outcome.latenciaMs(),
                   Message.INCIDENTE_PROVEEDOR_NO_DISPONIBLE));
       messages.save(tutorMsg);
-      return new TurnResult(
-          outcome
-              .response()
-              .from(Message.ORIGEN_NO_DISPONIBLE, Message.INCIDENTE_PROVEEDOR_NO_DISPONIBLE),
-          null);
+      return new TurnResult(response, null);
     }
     var verdict =
         STATE_COMPLETED.equals(outcome.response().state())
@@ -518,38 +511,28 @@ public class TutorInteractionService {
     return new TurnResult(response, null);
   }
 
-  // Tutor sin IA: con el modelo caído y el modo encendido, responde con una
-  // pregunta del catálogo. Apagado, devuelve null y sigue el aviso de siempre.
-  private TurnResult rulesTurn(
-      InvocationOutcome outcome, Request request, Conversation conversation, String traceId) {
-    var question =
-        rulesFallback.reply(
+  // Con el modelo caído: la pregunta del tutor sin IA si el modo está
+  // encendido; si no, el aviso de no disponible de siempre.
+  private Response unavailableResponse(
+      InvocationOutcome outcome, Request request, Conversation conversation) {
+    return rulesFallback
+        .reply(
             request.message(),
             request.riskLevel(),
             request.expectedSolution(),
-            messages.findRecentByConversationId(conversation.id(), RULES_HISTORY));
-    if (question.isEmpty()) {
-      return null;
-    }
-    messages.save(
-        Message.deTutor(
-            conversation.id(),
-            question.get(),
-            Message.ORIGEN_REGLAS,
-            new Message.AuditMetadata(
-                request.attemptId(),
-                traceId,
-                null,
-                null,
-                outcome.latenciaMs(),
-                Message.INCIDENTE_PROVEEDOR_NO_DISPONIBLE)));
-    return new TurnResult(
-        new Response(
-            question.get(),
-            STATE_COMPLETED,
-            conversation.id(),
-            new Source(Message.ORIGEN_REGLAS, Message.INCIDENTE_PROVEEDOR_NO_DISPONIBLE)),
-        null);
+            () -> messages.findRecentByConversationId(conversation.id(), RULES_HISTORY))
+        .map(
+            question ->
+                new Response(
+                    question,
+                    STATE_COMPLETED,
+                    conversation.id(),
+                    new Source(Message.ORIGEN_REGLAS, Message.INCIDENTE_PROVEEDOR_NO_DISPONIBLE)))
+        .orElseGet(
+            () ->
+                outcome
+                    .response()
+                    .from(Message.ORIGEN_NO_DISPONIBLE, Message.INCIDENTE_PROVEEDOR_NO_DISPONIBLE));
   }
 
   private InvocationOutcome invokeModel(

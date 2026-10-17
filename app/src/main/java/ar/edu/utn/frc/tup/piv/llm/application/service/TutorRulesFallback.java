@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.rules.RulesTutor;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -37,15 +38,16 @@ public class TutorRulesFallback {
   /** @param message mensaje del alumno
    * @param riskLevel nivel de riesgo del desafío
    * @param reference solución de referencia, o {@code null}
-   * @param recent mensajes recientes de la conversación, en orden
+   * @param recent mensajes recientes de la conversación, en orden; se leen
+   *     solo con el modo encendido
    * @return la pregunta guía, o vacío si el modo está apagado */
   public Optional<String> reply(
-      String message, String riskLevel, String reference, List<Message> recent) {
+      String message, String riskLevel, String reference, Supplier<List<Message>> recent) {
     if (!enabled) {
       return Optional.empty();
     }
     List<String> previous =
-        recent.stream()
+        recent.get().stream()
             .filter(m -> Message.ROL_TUTOR.equals(m.rol()))
             .filter(m -> Message.ORIGEN_REGLAS.equals(m.origen()))
             .map(Message::contenido)

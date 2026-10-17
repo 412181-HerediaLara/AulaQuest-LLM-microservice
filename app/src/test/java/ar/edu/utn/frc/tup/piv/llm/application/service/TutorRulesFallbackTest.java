@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -154,8 +155,15 @@ class TutorRulesFallbackTest {
 
   @Test
   void theFallbackStaysOffWhenNoneIsGiven() {
-    assertThat(TutorRulesFallback.orDisabled(null).reply("mi ciclo", "low", null, List.of()))
+    assertThat(TutorRulesFallback.orDisabled(null).reply("mi ciclo", "low", null, List::of))
         .isEmpty();
+  }
+
+  @Test
+  void withTheModeOffTheHistoryIsNotReadForTheRules() {
+    service(false).respond(request("mi ciclo no para", "low", null), key(), actor);
+
+    verify(messages, never()).findRecentByConversationId(any(), eq(40));
   }
 
   private Message lastTutorMessage() {
