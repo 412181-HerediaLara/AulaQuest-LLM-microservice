@@ -443,7 +443,8 @@ llm:
       # PO Token y devuelve vacío). La API key y la version del cliente son
       # configurables por si YouTube las rota.
       innertube-base-url: ${LLM_RAG_VIDEO_INNERTUBE_BASE_URL:https://www.youtube.com}
-      innertube-api-key: ${LLM_RAG_VIDEO_INNERTUBE_API_KEY:AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8}
+      # Sin default: si queda vacía, el cliente relee la key pública de la página watch.
+      innertube-api-key: ${LLM_RAG_VIDEO_INNERTUBE_API_KEY:}
       client-version: ${LLM_RAG_VIDEO_CLIENT_VERSION:20.10.38}
       player-timeout-ms: ${LLM_RAG_VIDEO_PLAYER_TIMEOUT_MS:10000}
     # Contrato de material v1.4.0: LINK y VIDEO están PROPUESTOS (x-proposed-values). Mientras
