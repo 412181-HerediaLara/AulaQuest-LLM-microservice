@@ -681,6 +681,18 @@ trigger) y deja evidencia de cada decisión sin ningún `UPDATE`.
 alcance; que Tema 05 rechace el evento nuevo o pida otro formato; o que los docentes necesiten un plazo por
 curso antes de fin de cuatrimestre (se adelanta la configuración por curso).
 
+### ADR-028 — Extracción de la transcripción de un VIDEO por el player innertube de YouTube
+
+**Decisión (2026-10-17):** obtener los captions de un VIDEO desde el endpoint innertube `player` con el
+cliente **ANDROID** (no el scraping de la página `watch`, bloqueado por PO Token), y resolver la API key
+desde una variable de entorno opcional con fallback a la página `watch`. Medida **transitoria**; apagable
+con `LLM_RAG_SOURCES_VIDEO_ENABLED=false`. No agrega migraciones ni dependencias. Detalle, alternativas
+(API oficial inexistente, transcriptor propio) y riesgos (rotación de `clientVersion`, ToS) en
+[ADR-028 local](adr/ADR-028-extraccion-captions-video-innertube.md).
+
+**Qué tendría que pasar para revisarla:** que YouTube bloquee el cliente ANDROID o que aparezca una API
+estable de captions.
+
 
 ---
 

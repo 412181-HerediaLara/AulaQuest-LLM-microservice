@@ -36,6 +36,16 @@ flags `LLM_RAG_SOURCES_VIDEO_ENABLED` / `_LINK_ENABLED` siguen en `false` por de
 - **H1 descartado:** el RAG ya usa un modelo de embedding, así que un seed del embedding fake sería
   no-op.
 
+## Notas para la revisión
+
+- **Cliente innertube no oficial:** la extracción usa el cliente ANDROID del player innertube. Es una vía
+  no oficial (YouTube puede rotar `clientVersion`/la key; hay fallback de key desde `watch`). Queda
+  documentado en [ADR-028](../00-gobierno-y-evolucion/adr/ADR-028-extraccion-captions-video-innertube.md).
+- **Tests reemplazados (no eliminados):** `rejectsAVideoUrlPointingToTheCloudMetadataService` se
+  reemplazó por `rejectsAVideoUrlThatDoesNotExposeAYouTubeId` (la URL del usuario ya no se descarga:
+  solo se extrae el id de 11 caracteres). El SSRF del track sigue cubierto por
+  `rejectsATrackUrlPointingToTheCloudMetadataService`.
+
 ## Pendiente operativo
 
 - Encender `LLM_RAG_SOURCES_VIDEO_ENABLED=true` (y `_LINK_ENABLED` si se decide) en el `.env` del
