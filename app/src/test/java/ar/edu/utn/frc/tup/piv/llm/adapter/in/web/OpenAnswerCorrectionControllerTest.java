@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.OpenAnswerGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.AiCorrectionRefiner;
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.OpenAnswerCorrectionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.OpenAnswerProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.ReferenceMaterialService;
@@ -59,7 +60,8 @@ class OpenAnswerCorrectionControllerTest {
   void setUp() {
     var properties = new OpenAnswerProperties(TRUSTED, SCOPE, 0.7, 0.3, 2, 10);
     var service = new OpenAnswerCorrectionService(
-        references, idempotency, new ObjectMapper(), properties, new SimpleMeterRegistry());
+        references, idempotency, new ObjectMapper(), properties, new SimpleMeterRegistry(),
+        mock(AiCorrectionRefiner.class));
     var controller = new OpenAnswerCorrectionController(
         service, new OpenAnswerGatewayAuthorization(properties));
     mvc = MockMvcBuilders.standaloneSetup(controller)

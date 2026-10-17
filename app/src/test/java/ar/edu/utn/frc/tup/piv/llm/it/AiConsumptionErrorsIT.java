@@ -107,6 +107,48 @@ class AiConsumptionErrorsIT extends AbstractIntegrationIT {
     assertThat(fundsRows()).isZero();
   }
 
+  private static MockHttpServletRequestBuilder gatewayUser(
+      MockHttpServletRequestBuilder request, UUID userId, String roles) {
+    return request
+        .header("X-Principal-Type", "user")
+        .header("X-User-Id", userId.toString())
+        .header("X-User-Roles", roles)
+        .header("traceparent", TRACEPARENT)
+        .header("X-Request-Id", REQUEST_ID);
+  }
+
+  @Test
+  @DisplayName("Un usuario ADMIN con su sesion del Gateway lee y carga fondos en los siete endpoints")
+  void anAdminUserFromTheGatewayReachesEveryEndpoint() throws Exception {
+    UUID adminUser = UUID.randomUUID();
+    for (var endpoint : ENDPOINTS) {
+      var response = call(gatewayUser(endpoint.apply(""), adminUser, "ADMIN"));
+
+      // La serie sin granularity responde 422: paso la autorizacion y valido el pedido.
+      assertThat(response.getStatus()).as(response.getContentAsString()).isIn(200, 422);
+    }
+    assertThat(
+            jdbc.queryForObject(
+                "select created_by from llm.ai_provider_funds where provider_key = 'acme'", UUID.class))
+        .isEqualTo(adminUser);
+  }
+
+  @Test
+  @DisplayName("Un usuario sin ADMIN con su sesion del Gateway recibe 403 y no carga fondos")
+  void aNonAdminUserFromTheGatewayIsForbidden() throws Exception {
+    for (String roles : List.of("STUDENT", "PROFESSOR", "GESTOR")) {
+      for (var endpoint : ENDPOINTS) {
+        var response = call(gatewayUser(endpoint.apply(""), UUID.randomUUID(), roles));
+
+        assertThat(response.getStatus()).isEqualTo(403);
+        var problem = json.readTree(response.getContentAsString());
+        assertThat(problem.get("error").asText()).isEqualTo("forbidden");
+        assertThat(response.getContentAsString()).doesNotContain("cost_usd").doesNotContain("items");
+      }
+    }
+    assertThat(fundsRows()).isZero();
+  }
+
   @Test
   @DisplayName("Un servicio sin el scope del grupo no accede a ningun endpoint")
   void aServiceWithoutTheScopeIsRejected() throws Exception {

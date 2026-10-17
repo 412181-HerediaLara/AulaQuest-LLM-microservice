@@ -86,7 +86,7 @@ public class AiConsumptionController {
       @RequestParam(name = PARAM_FROM, required = false) String from,
       @RequestParam(name = PARAM_TO, required = false) String to,
       @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
-    authorization.requireAdmin();
+    authorization.requireConsumptionAdmin();
     var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
     var today = LocalDate.now(clock.withZone(ZoneOffset.UTC));
     return SummaryResponse.of(
@@ -106,7 +106,7 @@ public class AiConsumptionController {
       @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi,
       @RequestParam(name = "page", required = false) String page,
       @RequestParam(name = "size", required = false) String size) {
-    CallerIdentity actor = authorization.requireAdmin();
+    CallerIdentity actor = authorization.requireConsumptionAdmin();
     var query = UserQuery.parse(role, courseCohortId, includeNonAi, page, size);
     return UsersResponse.of(query, userConsumption.users(query, actor));
   }
@@ -116,7 +116,7 @@ public class AiConsumptionController {
   @GetMapping("/providers")
   public ProvidersResponse providers(
       @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
-    authorization.requireAdmin();
+    authorization.requireConsumptionAdmin();
     return ProvidersResponse.of(funds.providers(ConsumptionFilter.parseIncludeNonAi(includeNonAi)));
   }
 
@@ -131,7 +131,7 @@ public class AiConsumptionController {
       @PathVariable("provider_key") String providerKey,
       @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
       @RequestBody ProviderFundsRequest body) {
-    CallerIdentity actor = authorization.requireAdmin();
+    CallerIdentity actor = authorization.requireConsumptionAdmin();
     var command =
         new DeclareFunds(providerKey, body.amountUsd(), body.reason(), parseKey(idempotencyKey), actor);
     return ProviderItemResponse.from(funds.declareFunds(command));
@@ -155,7 +155,7 @@ public class AiConsumptionController {
       @RequestParam(name = PARAM_FROM, required = false) String from,
       @RequestParam(name = PARAM_TO, required = false) String to,
       @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
-    authorization.requireAdmin();
+    authorization.requireConsumptionAdmin();
     var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
     return DomainsResponse.of(filter, service.domains(filter));
   }
@@ -173,7 +173,7 @@ public class AiConsumptionController {
       @RequestParam(name = PARAM_FROM, required = false) String from,
       @RequestParam(name = PARAM_TO, required = false) String to,
       @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
-    authorization.requireAdmin();
+    authorization.requireConsumptionAdmin();
     var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
     var query =
         new TimeseriesQuery(filter, Granularity.parse(granularity), service.optionalDomain(domain));
@@ -192,7 +192,7 @@ public class AiConsumptionController {
       @RequestParam(name = PARAM_FROM, required = false) String from,
       @RequestParam(name = PARAM_TO, required = false) String to,
       @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
-    authorization.requireAdmin();
+    authorization.requireConsumptionAdmin();
     var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
     return DomainDetailResponse.of(filter, service.domain(filter, domain));
   }

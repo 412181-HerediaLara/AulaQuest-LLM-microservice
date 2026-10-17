@@ -10,8 +10,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
@@ -22,7 +20,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.stubbing.Answer;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.RowMapper;
 
 class ChallengeCalibrationAssignmentRepositoryTest {
@@ -82,39 +79,24 @@ class ChallengeCalibrationAssignmentRepositoryTest {
 
     assertThat(repository.migrate(UUID.randomUUID(), UUID.randomUUID(), Set.of())).isZero();
     verify(jdbc, never()).update(any(String.class), any(), any(), any());
-    verify(jdbc, never()).execute(any(ConnectionCallback.class));
   }
 
+  // Los desafíos viajan como UUID[]: sin pedir una conexión aparte, que quedaba
+  // tomada y agotaba el pool.
   @Test
-  void migrateUpdatesUnlockedChallengesUsingAnArray() throws Exception {
+  void migrateUpdatesUnlockedChallengesUsingAnArray() {
     var jdbc = mock(JdbcTemplate.class);
     var repository = new ChallengeCalibrationAssignmentRepository(jdbc);
-    Connection connection = mock(Connection.class);
-    PreparedStatement statement = mock(PreparedStatement.class);
-    java.sql.Array array = mock(java.sql.Array.class);
-    when(jdbc.execute(any(ConnectionCallback.class))).thenAnswer(invocation ->
-        ((ConnectionCallback<?>) invocation.getArgument(0)).doInConnection(connection));
-    when(connection.prepareStatement(anyString())).thenReturn(statement);
-    when(connection.createArrayOf(eq("uuid"), any())).thenReturn(array);
     UUID course = UUID.randomUUID();
     UUID run = UUID.randomUUID();
     UUID challenge = UUID.randomUUID();
-    when(statement.executeUpdate()).thenReturn(2);
+    when(jdbc.update(contains("set calibration_run_id=?"), any(), any(), any())).thenReturn(2);
 
     int updated = repository.migrate(course, run, Set.of(challenge));
 
     assertThat(updated).isEqualTo(2);
-    verify(connection).prepareStatement(
-        "update llm.challenge_calibration_assignments set calibration_run_id=?,assigned_at=now()"
-            + " where course_id=? and locked_at is null and challenge_id = any(?)"
-            + " and not exists (select 1 from llm.challenge_subcalibration_runs s"
-            + " where s.challenge_id = llm.challenge_calibration_assignments.challenge_id and s.active_slot)");
-    verify(connection).createArrayOf("uuid", new Object[] {challenge});
-    verify(statement).setObject(1, run);
-    verify(statement).setObject(2, course);
-    verify(statement).setArray(3, array);
-    verify(statement).close();
-    verify(array).free();
+    verify(jdbc).update(contains("set calibration_run_id=?"), eq(run), eq(course),
+        eq(new UUID[] {challenge}));
     verify(jdbc, never()).getDataSource();
   }
 

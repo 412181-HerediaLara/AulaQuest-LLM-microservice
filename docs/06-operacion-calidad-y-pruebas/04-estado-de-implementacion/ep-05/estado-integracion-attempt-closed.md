@@ -22,7 +22,10 @@ o test. La integración **no se probó con un cierre real de Tema 05**
 
 Todo rechazo se guarda en `llm.event_dead_letter` **antes** de reservar el `eventId`; no se publica en
 `llm.events.DLT`. Eso se aparta de `contratos-kafka` §8, que espera el DLT del dominio: es un desvío de Tema 07,
-no una excepción acordada con Tema 11.
+no una excepción acordada con Tema 11. Desde el AsyncAPI 9.8.0 cada rechazo también encola
+`ATTEMPT_CLOSED_REJECTED` en el outbox, en la misma transacción, para avisarle a Tema 05 (`AttemptClosedRejectionNotifier`;
+`PracticeAttemptClosedListenerTest`). Los rechazos del payload y de calibración ocurren después de reservar el
+`eventId`, así que se anuncian una sola vez.
 
 | Motivo | Evidencia (línea / test) |
 |---|---|

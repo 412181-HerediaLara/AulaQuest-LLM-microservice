@@ -6,7 +6,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationActivationPrev
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -14,8 +13,6 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class ChallengeCalibrationAssignmentRepository implements
     CalibrationActivationPreviewPort, ChallengeCalibrationAssignmentPort {
-  /** Posición del conjunto de desafíos en la sentencia de migración. */
-  private static final int CHALLENGES_PARAMETER = 3;
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate j;
 
@@ -100,21 +97,16 @@ public class ChallengeCalibrationAssignmentRepository implements
       return 0;
     }
     // Un desafío con calibración propia activa no la pierde al recalibrar el curso.
-    return j.execute((ConnectionCallback<Integer>) connection -> {
-      var array = connection.createArrayOf("uuid", challenges.toArray());
-      try (var statement = connection.prepareStatement(
-          "update llm.challenge_calibration_assignments set calibration_run_id=?,assigned_at=now()"
+    return j.update(
+        "update llm.challenge_calibration_assignments set calibration_run_id=?,assigned_at=now()"
             + " where course_id=? and locked_at is null and challenge_id = any(?)"
             + " and not exists (select 1 from llm.challenge_subcalibration_runs s"
-            + " where s.challenge_id = llm.challenge_calibration_assignments.challenge_id and s.active_slot)")) {
-        statement.setObject(1, run);
-        statement.setObject(2, course);
-        statement.setArray(CHALLENGES_PARAMETER, array);
-        return statement.executeUpdate();
-      } finally {
-        array.free();
-      }
-    });
+            + " where s.challenge_id = llm.challenge_calibration_assignments.challenge_id and s.active_slot)",
+        run,
+        course,
+        // El driver convierte UUID[] a uuid[]; pedir una conexión aparte para
+        // armar el array la dejaba tomada para siempre y agotaba el pool.
+        challenges.toArray(UUID[]::new));
   }
 
   /** Bloquea la asignación de un desafío en su primer intento calificado,

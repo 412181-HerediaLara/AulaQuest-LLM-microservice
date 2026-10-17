@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorInteractionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayLogicalInvocation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -25,22 +26,17 @@ public class TutorInteractionConfig {
   /** @param quota política de cuotas y tope por desafío
    * @param classifier clasificador de intención del mensaje
    * @param material búsqueda de material del curso
+   * @param rules tutor sin IA para cuando el modelo no responde
+   * @param logical conexión económica opt-in del Gateway
    * @return lo que se resuelve antes del modelo, agrupado */
-  public TutorInteractionService.Guards tutorGuards(
-      TutorQuotaPolicy quota, TutorIntentClassifier classifier, TutorMaterialLookup material) {
-    return new TutorInteractionService.Guards(quota, classifier, material);
-  }
-
-  /** @param quota política de cuotas
-   * @param classifier clasificador
-   * @param material búsqueda de material
-   * @param logical integración económica
-   * @return controles runtime agrupados */
   @Bean
-  public TutorInteractionService.Guards tutorEconomicGuards(TutorQuotaPolicy quota, TutorIntentClassifier classifier,
+  public TutorInteractionService.Guards tutorGuards(
+      TutorQuotaPolicy quota,
+      TutorIntentClassifier classifier,
       TutorMaterialLookup material,
-      ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayLogicalInvocation logical) {
-    return new TutorInteractionService.Guards(quota, classifier, material, logical);
+      TutorRulesFallback rules,
+      GatewayLogicalInvocation logical) {
+    return new TutorInteractionService.Guards(quota, classifier, material, rules, logical);
   }
 
   /** @param idempotency repositorio de idempotencia

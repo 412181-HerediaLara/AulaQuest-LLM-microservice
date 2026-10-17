@@ -14,8 +14,8 @@
 - **Migración:** **ninguna en esta rama.** El default calibrado de la política de respaldo
   (`V145__rag_support_policy_calibrated_defaults.sql`) vive en `feature/rag-support-policy-default`
   (PR #200, ver §6).
-- **Contratos:** `material-ingestion.asyncapi.yaml` v1.3.0 y `llm-service.openapi.yaml` —
-  **no se modifican**.
+- **Contratos:** `material-ingestion.asyncapi.yaml` v1.4.0 y `llm-service.openapi.yaml` —
+  **no se modifican por esta rama**.
 - **Estado:** propuesta aprobada para implementación.
 
 ## 2. Contexto y motivación

@@ -43,7 +43,7 @@ public class AiCredentialFundsController {
    * @return el saldo de cada key global activa */
   @GetMapping("/credentials")
   public CredentialsResponse credentials(@RequestParam(name = "include_non_ai", required = false) String includeNonAi) {
-    authorization.requireAdmin();
+    authorization.requireConsumptionAdmin();
     return new CredentialsResponse(funds.credentials(ConsumptionFilter.parseIncludeNonAi(includeNonAi)).stream()
         .map(CredentialItem::from).toList());
   }
@@ -57,7 +57,7 @@ public class AiCredentialFundsController {
       @PathVariable("credential_id") UUID credentialId,
       @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
       @RequestBody ProviderFundsRequest body) {
-    var actor = authorization.requireAdmin();
+    var actor = authorization.requireConsumptionAdmin();
     return CredentialItem.from(funds.declare(credentialId, body.amountUsd(), body.reason(), key(idempotencyKey), actor));
   }
 

@@ -9,12 +9,15 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionActivationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialMetricContext;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentActivationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -158,5 +161,48 @@ class RagVersionActivationServiceTest {
     // El retiro marca retired_at SIEMPRE, aún si ya estaba inactivo (A2 PR #81).
     verify(documents).retire(id);
     verify(guardrail).invalidateCohort(cohort);
+  }
+
+  private RagDocument versionedDocument(
+      UUID id, UUID cohort, String contentId, int version, boolean active) {
+    return new RagDocument(
+        new RagDocument.Identity(id, cohort, OffsetDateTime.now()),
+        new RagDocument.Metadata("doc.pdf", 100, 1, 3, "preview", "FILE", version, contentId),
+        new RagDocument.Lifecycle(active));
+  }
+
+  @Test
+  void retireForgetsTheMaterialVersionMetricsOfTheRetiredVersion() {
+    UUID cohort = UUID.randomUUID();
+    UUID id = UUID.randomUUID();
+    when(documents.findById(id))
+        .thenReturn(Optional.of(versionedDocument(id, cohort, "material-9", 2, true)));
+    RagMetrics metrics = mock(RagMetrics.class);
+    RagVersionActivationService withMetrics =
+        new RagVersionActivationService(documents, guardrail, null, metrics);
+
+    withMetrics.retire(id, cohort);
+
+    verify(metrics).forgetMaterialVersion(new RagMaterialMetricContext("material-9", 2));
+  }
+
+  @Test
+  void activatingAReadyVersionForgetsTheReplacedVersionsMetrics() {
+    UUID cohort = UUID.randomUUID();
+    UUID readyId = UUID.randomUUID();
+    UUID previousId = UUID.randomUUID();
+    RagDocument ready = versionedDocument(readyId, cohort, "material-9", 2, false);
+    RagDocument previous = versionedDocument(previousId, cohort, "material-9", 1, true);
+    when(documents.findById(readyId)).thenReturn(Optional.of(ready));
+    when(documents.findActiveByContent(cohort, "material-9")).thenReturn(List.of(previous));
+    when(documents.activate(cohort, readyId))
+        .thenReturn(versionedDocument(readyId, cohort, "material-9", 2, true));
+    RagMetrics metrics = mock(RagMetrics.class);
+    RagVersionActivationService withMetrics =
+        new RagVersionActivationService(documents, guardrail, null, metrics);
+
+    withMetrics.activate(readyId, cohort);
+
+    verify(metrics).forgetMaterialVersion(new RagMaterialMetricContext("material-9", 1));
   }
 }

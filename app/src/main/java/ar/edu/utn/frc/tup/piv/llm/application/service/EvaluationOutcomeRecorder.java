@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.OpenEvaluatorIncident;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeferredEvaluationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorIncidentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreCalculated;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationReviewFlagPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreDeferred;
@@ -16,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -29,6 +31,8 @@ import org.springframework.stereotype.Service;
 public class EvaluationOutcomeRecorder {
   /** Motivo del diferimiento por un error inesperado al evaluar. */
   public static final String UNEXPECTED_ERROR = "UNEXPECTED_ERROR";
+  /** Motivo interno de espera por la bolsa del curso: nunca sale en un evento. */
+  public static final String COURSE_BUDGET_EXHAUSTED = "COURSE_BUDGET_EXHAUSTED";
   /** Tipo de evento publicado al abrirse un incidente de evaluador caído. */
   public static final String EVALUATOR_UNAVAILABLE = "EVALUATOR_UNAVAILABLE";
   /** Evento publicado cuando un intento agota sus reintentos. */
@@ -161,6 +165,52 @@ public class EvaluationOutcomeRecorder {
     }
     deferred.markCompleted(key).ifPresent(id -> closeIncidentIfDrained(id, false));
     return true;
+  }
+
+  /** Estaciona el intento si la bolsa de su curso se gastó. No publica
+   * `SCORE_DEFERRED` (el evaluador no está caído), no abre incidente ni consume
+   * reintentos: la fila queda sin próxima fecha hasta que se reponga.
+   * @param attempt intento a evaluar
+   * @return {@code true} si quedó esperando la bolsa */
+  public boolean deferToBudget(ClosedAttempt attempt) {
+    if (!availability.budgetExhausted(attempt.courseCohortId())) {
+      return false;
+    }
+    LOG.warn("Intento {} esperando: la bolsa del curso se gastó", attempt.attemptId());
+    metrics.recordDeferred(COURSE_BUDGET_EXHAUSTED);
+    deferred.park(
+        new DeferredRetryAttempt(
+            attempt.attemptId(),
+            attempt.courseCohortId(),
+            attempt.learnerId(),
+            attempt.challengeId(),
+            attempt.transcript(),
+            null),
+        COURSE_BUDGET_EXHAUSTED);
+    return true;
+  }
+
+  /** Evalúa el intento salvo que su curso se haya quedado sin bolsa.
+   * @param attempt intento a evaluar
+   * @param evaluate evaluación que se corre si la bolsa tiene saldo
+   * @return {@code BUDGET_PENDING} si quedó esperando la bolsa, o lo que evalúe */
+  public EvaluationOutcome unlessBudgetSpent(
+      ClosedAttempt attempt, Supplier<EvaluationOutcome> evaluate) {
+    return deferToBudget(attempt) ? EvaluationOutcome.BUDGET_PENDING : evaluate.get();
+  }
+
+  /** Devuelve a la cola, en orden de llegada, los intentos estacionados de los
+   * cursos cuya bolsa ya tiene saldo (porque se repuso o se apagó el corte).
+   * @param limit máximo de cursos a revisar en esta pasada
+   * @return intentos que volvieron a la cola de reintentos */
+  public int resumeBudgetParked(int limit) {
+    int resumed = 0;
+    for (UUID course : deferred.parkedCohorts(COURSE_BUDGET_EXHAUSTED, limit)) {
+      if (!availability.budgetExhausted(course)) {
+        resumed += deferred.wakeParked(course, COURSE_BUDGET_EXHAUSTED);
+      }
+    }
+    return resumed;
   }
 
   /** Cierra la fila diferida de un intento que ya cerró sin nota. No anuncia

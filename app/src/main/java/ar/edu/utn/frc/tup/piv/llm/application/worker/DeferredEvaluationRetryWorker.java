@@ -82,6 +82,8 @@ public class DeferredEvaluationRetryWorker {
   public void retryDue() {
     var persistedPolicy = deferred.currentPolicy();
     transactions.executeWithoutResult(status -> releaseStale());
+    // Vuelven a la cola los que esperaban una bolsa que ya tiene saldo.
+    transactions.executeWithoutResult(status -> recorder.resumeBudgetParked(policy.batchSize()));
     List<DeferredRetryEntry> due =
         transactions.execute(status -> deferred.claimDueRetries(policy.batchSize(), policy.lease()));
     if (due != null) {

@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.OpenEvaluatorIncident;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeferredEvaluationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorIncidentPort;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -39,6 +40,29 @@ public final class EvaluationOutcomePersistenceAdapter
             attempt.incidentId()),
         reason,
         nextRetryAt);
+  }
+
+  @Override
+  public void park(DeferredRetryAttempt attempt, String reason) {
+    deferred.park(
+        new DeferredEvaluationRepository.DeferredAttempt(
+            attempt.attemptId(),
+            attempt.courseCohortId(),
+            attempt.learnerId(),
+            attempt.challengeId(),
+            attempt.transcript(),
+            attempt.incidentId()),
+        reason);
+  }
+
+  @Override
+  public List<UUID> parkedCohorts(String reason, int limit) {
+    return deferred.parkedCohorts(reason, limit);
+  }
+
+  @Override
+  public int wakeParked(UUID courseCohortId, String reason) {
+    return deferred.wakeParked(courseCohortId, reason);
   }
 
   @Override

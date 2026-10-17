@@ -114,13 +114,20 @@ services:
       LLM_EVALUATION_SKILLS_ENABLED: "${LLM_EVALUATION_SKILLS_ENABLED:-false}"
       # Plazo de la llamada al modelo (ms): pasado, el intento se difiere y se reintenta solo.
       LLM_EVALUATION_TIMEOUT_MS: "${LLM_EVALUATION_TIMEOUT_MS:-8000}"
+      # Vista de consumo por profesor y alumno (GET /admin/consumption/users, solo ADMIN). Apagada responde 404;
+      # ver docs/registro/2026-10-10-decision-vista-por-usuario-consumo-ia.md antes de encenderla.
+      LLM_CONSUMPTION_USER_VIEW_ENABLED: "${LLM_CONSUMPTION_USER_VIEW_ENABLED:-false}"
       # Bot de prueba (provider fake): solo se carga con el perfil dev y LLM_PROVIDER_FAKE_ENABLED=true.
       # Mientras Tema 05 prueba contra el bot, en el .env: SPRING_PROFILES_ACTIVE=dev y LLM_PROVIDER_FAKE_ENABLED=true.
       SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-default}"
       LLM_PROVIDER_FAKE_ENABLED: "${LLM_PROVIDER_FAKE_ENABLED:-false}"
-      # courses-service vía Gateway: obligatorias sin el perfil workbench (el servicio no arranca sin ellas).
+      # courses-service vía Gateway. El token estático es opcional: vacío, el servicio pide uno renovable
+      # por client_credentials a Users (LLM_USERS_BASE_URL + APP_CLIENT_ID/APP_CLIENT_SECRET). Un valor
+      # cargado tiene prioridad, así que un marcador como "pendiente-..." hace fallar las consultas con 401.
       LLM_COURSES_BASE_URL: "${LLM_COURSES_BASE_URL:-${GATEWAY_URL:-http://tpi-plataforma.tail767776.ts.net:8080}}"
-      LLM_COURSES_SERVICE_TOKEN: "${LLM_COURSES_SERVICE_TOKEN:?falta LLM_COURSES_SERVICE_TOKEN en .env (token M2M de la plataforma)}"
+      LLM_COURSES_SERVICE_TOKEN: "${LLM_COURSES_SERVICE_TOKEN:-}"
+      # users-service vía Gateway: emisión del token M2M y directorio de destinatarios.
+      LLM_USERS_BASE_URL: "${LLM_USERS_BASE_URL:-${GATEWAY_URL:-http://tpi-plataforma.tail767776.ts.net:8080}}"
       # Generador de evaluaciones (EP-11). Apagado por defecto: sin el flag no existen sus endpoints.
       # Encendido exige un material: LLM_GENERATOR_MATERIAL_SOURCE=rag (material real del RAG) o, en modo
       # prueba, LLM_GENERATOR_DEMO_MATERIAL_PATH. Productor (LLM_GENERATOR_JOBS_PRODUCER): simulated no genera
@@ -161,6 +168,12 @@ services:
       LLM_TUTOR_RETRIEVAL_TIMEOUT_MS: "${LLM_TUTOR_RETRIEVAL_TIMEOUT_MS:-3000}"
       # Imágenes del material (PNG, JPG, WEBP) y páginas escaneadas: OCR con el Tesseract de la imagen.
       LLM_RAG_OCR_ENABLED: "${LLM_RAG_OCR_ENABLED:-true}"
+      # Orígenes de material además de FILE (contrato bilateral v1.4.0). LINK y VIDEO siguen propuestos:
+      # con el flag en false el listener los manda a dead-letter (comportamiento por defecto). VIDEO es un
+      # link de YouTube y su transcripción se obtiene de los captions; hay que abrir egress a youtube.com
+      # y youtu.be desde el contenedor. LINK depende de que la extracción HTML del modo SIN IA devuelva texto.
+      LLM_RAG_SOURCES_LINK_ENABLED: "${LLM_RAG_SOURCES_LINK_ENABLED:-false}"
+      LLM_RAG_SOURCES_VIDEO_ENABLED: "${LLM_RAG_SOURCES_VIDEO_ENABLED:-false}"
       # Copia del material bajada al recibir el evento, antes de que venza la URL de Cursos (30 min).
       # Si se cambia, el volumen llm-rag-staging tiene que montarse en la misma ruta.
       LLM_RAG_STAGING_DIR: "${LLM_RAG_STAGING_DIR:-/var/lib/llm/rag-staging}"
@@ -177,7 +190,9 @@ services:
       # JWKS a través del API Gateway (nunca a users-service directo)
       JWKS_URL: "${JWKS_URL:-http://tpi-plataforma.tail767776.ts.net:8080/.well-known/jwks.json}"
       APP_CLIENT_ID: "${APP_CLIENT_ID:-llm-service}"
-      APP_CLIENT_SECRET: "${APP_CLIENT_SECRET:-}"
+      # Obligatorio: sin él no hay token renovable y fallarían ai_enabled (UNKNOWN) y la membresía (503).
+      # Vive en el Vault de la plataforma (ver docs/03-capacidades-de-ia/09-modo-ia-por-curso.md).
+      APP_CLIENT_SECRET: "${APP_CLIENT_SECRET:?falta APP_CLIENT_SECRET en .env (secreto client_credentials de llm-service)}"
       # Spring Cloud: registrar solo la IP virtual de Tailscale (100.x)
       SPRING_CLOUD_INETUTILS_PREFERRED_NETWORKS_0: "100."
       EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"
