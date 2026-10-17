@@ -26,8 +26,15 @@ class YouTubeInnertubeClientTest {
   private static final String PLAYER_PATH = "/youtubei/v1/player";
   private static final String WATCH_PATH = "/watch";
   private static final String TRACKS =
-      "{\"captions\":{\"playerCaptionsTracklistRenderer\":{\"captionTracks\":["
+      "{\"playabilityStatus\":{\"status\":\"OK\"},"
+          + "\"captions\":{\"playerCaptionsTracklistRenderer\":{\"captionTracks\":["
           + "{\"kind\":\"asr\",\"baseUrl\":\"https://www.youtube.com/api/timedtext?v=x\"}]}}}";
+  private static final String NO_TRACKS = "{\"playabilityStatus\":{\"status\":\"OK\"}}";
+  private static final String LOGIN_REQUIRED =
+      "{\"playabilityStatus\":{\"status\":\"LOGIN_REQUIRED\"}}";
+  private static final String UNPLAYABLE = "{\"playabilityStatus\":{\"status\":\"UNPLAYABLE\"}}";
+  private static final String WATCH_WITH_KEY =
+      "var y = {\"INNERTUBE_API_KEY\":\"fresh-key\"};";
   private static final int TIMEOUT_MS = 5000;
   private static WireMockServer wireMock;
   private YouTubeInnertubeClient client;
@@ -46,14 +53,13 @@ class YouTubeInnertubeClientTest {
   @BeforeEach
   void setUp() {
     wireMock.resetAll();
-    client =
-        new YouTubeInnertubeClient(
-            new ObjectMapper(),
-            wireMock.baseUrl(),
-            "configured-key",
-            "20.10.38",
-            TIMEOUT_MS,
-            OutboundUrlGuard.DestinationPolicy.ANY);
+    client = clientWith(wireMock.baseUrl(), "configured-key", OutboundUrlGuard.DestinationPolicy.ANY);
+  }
+
+  private YouTubeInnertubeClient clientWith(
+      String baseUrl, String key, OutboundUrlGuard.DestinationPolicy policy) {
+    return new YouTubeInnertubeClient(
+        new ObjectMapper(), baseUrl, key, "20.10.38", TIMEOUT_MS, policy);
   }
 
   private void stubPlayer(int status, String body) {
@@ -100,30 +106,42 @@ class YouTubeInnertubeClientTest {
                     .withStatus(200)
                     .withHeader("Content-Type", "application/json")
                     .withBody(TRACKS)));
-    wireMock.stubFor(
-        get(urlPathEqualTo(WATCH_PATH))
-            .willReturn(
-                aResponse().withStatus(200).withBody("var y = {\"INNERTUBE_API_KEY\":\"fresh-key\"};")));
+    wireMock.stubFor(get(urlPathEqualTo(WATCH_PATH)).willReturn(aResponse().withStatus(200).withBody(WATCH_WITH_KEY)));
 
     assertThat(client.fetchCaptionTracks(VIDEO_ID, "es").isArray()).isTrue();
   }
 
   @Test
-  void aPlayerWithoutTracksAndWithoutWatchKeyIsPermanent() {
-    stubPlayer(200, "{\"playabilityStatus\":{\"status\":\"UNPLAYABLE\"}}");
-    wireMock.stubFor(get(urlPathEqualTo(WATCH_PATH)).willReturn(aResponse().withStatus(200)));
+  void aPlayablePlayerWithoutTracksIsPermanent() {
+    stubPlayer(200, NO_TRACKS);
 
     assertThatThrownBy(() -> client.fetchCaptionTracks(VIDEO_ID, "es"))
         .isInstanceOf(TranscriptNotFoundException.class);
   }
 
   @Test
-  void aNonJsonPlayerBodyIsPermanent() {
-    stubPlayer(200, "no es json");
-    wireMock.stubFor(get(urlPathEqualTo(WATCH_PATH)).willReturn(aResponse().withStatus(404)));
+  void aLoginRequiredPlayerIsTransient() {
+    // 200 con "confirma que no sos un bot": bloqueo del proveedor, no video sin CC.
+    stubPlayer(200, LOGIN_REQUIRED);
 
     assertThatThrownBy(() -> client.fetchCaptionTracks(VIDEO_ID, "es"))
-        .isInstanceOf(TranscriptNotFoundException.class);
+        .isInstanceOf(TranscriptBlockedException.class);
+  }
+
+  @Test
+  void anUnplayableStatusIsTransient() {
+    stubPlayer(200, UNPLAYABLE);
+
+    assertThatThrownBy(() -> client.fetchCaptionTracks(VIDEO_ID, "es"))
+        .isInstanceOf(TranscriptBlockedException.class);
+  }
+
+  @Test
+  void aNonJsonPlayerBodyIsTransient() {
+    stubPlayer(200, "no es json");
+
+    assertThatThrownBy(() -> client.fetchCaptionTracks(VIDEO_ID, "es"))
+        .isInstanceOf(TranscriptBlockedException.class);
   }
 
   @Test
@@ -140,5 +158,46 @@ class YouTubeInnertubeClientTest {
 
     assertThatThrownBy(() -> client.fetchCaptionTracks(VIDEO_ID, "es"))
         .isInstanceOf(TranscriptBlockedException.class);
+  }
+
+  @Test
+  void buildsTheKeyFromTheWatchWhenNoKeyIsConfigured() {
+    YouTubeInnertubeClient withoutKey =
+        clientWith(wireMock.baseUrl(), "", OutboundUrlGuard.DestinationPolicy.ANY);
+    wireMock.stubFor(get(urlPathEqualTo(WATCH_PATH)).willReturn(aResponse().withStatus(200).withBody(WATCH_WITH_KEY)));
+    stubPlayer(200, TRACKS);
+
+    assertThat(withoutKey.fetchCaptionTracks(VIDEO_ID, "es").isArray()).isTrue();
+    wireMock.verify(postRequestedFor(urlPathEqualTo(PLAYER_PATH)));
+  }
+
+  @Test
+  void aMissingWatchKeyIsTransient() {
+    YouTubeInnertubeClient withoutKey =
+        clientWith(wireMock.baseUrl(), "", OutboundUrlGuard.DestinationPolicy.ANY);
+    wireMock.stubFor(get(urlPathEqualTo(WATCH_PATH)).willReturn(aResponse().withStatus(200).withBody("sin key")));
+
+    assertThatThrownBy(() -> withoutKey.fetchCaptionTracks(VIDEO_ID, "es"))
+        .isInstanceOf(TranscriptBlockedException.class);
+  }
+
+  @Test
+  void aNetworkFailureIsTransient() {
+    YouTubeInnertubeClient unreachable =
+        clientWith("http://127.0.0.1:1", "configured-key", OutboundUrlGuard.DestinationPolicy.ANY);
+
+    assertThatThrownBy(() -> unreachable.fetchCaptionTracks(VIDEO_ID, "es"))
+        .isInstanceOf(TranscriptBlockedException.class);
+  }
+
+  @Test
+  void anOutOfContractBaseUrlIsNotTransient() {
+    // Un rechazo del guard de SSRF no es un bloqueo del proveedor: no se reintenta.
+    YouTubeInnertubeClient strict =
+        clientWith(wireMock.baseUrl(), "configured-key", OutboundUrlGuard.DestinationPolicy.PUBLIC_ONLY);
+
+    assertThatThrownBy(() -> strict.fetchCaptionTracks(VIDEO_ID, "es"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .isNotInstanceOf(TranscriptBlockedException.class);
   }
 }

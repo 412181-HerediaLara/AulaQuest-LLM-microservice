@@ -85,7 +85,8 @@ class VideoTranscriptExtractionAdapterTest {
   }
 
   private String playerWithTracks(String trackUrl) {
-    return "{\"captions\":{\"playerCaptionsTracklistRenderer\":{\"captionTracks\":["
+    return "{\"playabilityStatus\":{\"status\":\"OK\"},"
+        + "\"captions\":{\"playerCaptionsTracklistRenderer\":{\"captionTracks\":["
         + "{\"kind\":\"asr\",\"baseUrl\":\""
         + trackUrl
         + "\"}]}}}";
@@ -153,7 +154,7 @@ class VideoTranscriptExtractionAdapterTest {
 
   @Test
   void aMissingTrackIsPermanent() {
-    stubPlayer("{\"captions\":{\"playerCaptionsTracklistRenderer\":{}}}");
+    stubPlayer("{\"playabilityStatus\":{\"status\":\"OK\"},\"captions\":{\"playerCaptionsTracklistRenderer\":{}}}");
 
     assertThatThrownBy(() -> adapter.extractTranscript(videoUrl()))
         .isInstanceOf(TranscriptNotFoundException.class);
