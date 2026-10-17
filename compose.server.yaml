@@ -114,6 +114,9 @@ services:
       LLM_EVALUATION_SKILLS_ENABLED: "${LLM_EVALUATION_SKILLS_ENABLED:-false}"
       # Plazo de la llamada al modelo (ms): pasado, el intento se difiere y se reintenta solo.
       LLM_EVALUATION_TIMEOUT_MS: "${LLM_EVALUATION_TIMEOUT_MS:-8000}"
+      # Vista de consumo por profesor y alumno (GET /admin/consumption/users, solo ADMIN). Apagada responde 404;
+      # ver docs/registro/2026-10-10-decision-vista-por-usuario-consumo-ia.md antes de encenderla.
+      LLM_CONSUMPTION_USER_VIEW_ENABLED: "${LLM_CONSUMPTION_USER_VIEW_ENABLED:-false}"
       # Bot de prueba (provider fake): solo se carga con el perfil dev y LLM_PROVIDER_FAKE_ENABLED=true.
       # Mientras Tema 05 prueba contra el bot, en el .env: SPRING_PROFILES_ACTIVE=dev y LLM_PROVIDER_FAKE_ENABLED=true.
       SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-default}"
