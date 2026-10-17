@@ -18,7 +18,7 @@ class CredentialFlowIT extends AbstractIntegrationIT {
         "{\"provider_key\":\""
             + providerKey
             + "\",\"display_name\":\""
-            + providerKey
+            + providerKey + " " + c
             + "\",\"secrets\":{\"apiKey\":\"sk-test-1234567890\"}}";
     return body(mvc.perform(asTeacher(post(ADMIN + "/provider-credentials"), c).content(request))
             .andExpect(status().isOk()))
@@ -29,7 +29,9 @@ class CredentialFlowIT extends AbstractIntegrationIT {
   @Test
   void credentialToActiveEvaluatorModel() throws Exception {
     UUID c = UUID.randomUUID();
-    String credentialId = credential(c, "anthropic");
+    // Desde la HU 10087 el alta prueba la key con el proveedor: el flujo usa el proveedor fake,
+    // que responde sin red, en vez de Anthropic con una key de mentira.
+    String credentialId = credential(c, "fake");
     var listed =
         body(
             mvc.perform(asTeacher(get(ADMIN + "/provider-credentials"), c))

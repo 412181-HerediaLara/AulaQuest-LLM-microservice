@@ -290,6 +290,24 @@ public final class ApiExceptionHandler {
     return response.body(p);
   }
 
+  /** "Probar conexión" demasiadas veces seguidas (HU 10087): 429 con Retry-After.
+   * @param exception tope alcanzado
+   * @param request petición en curso
+   * @return 429 {@code rate_limited} */
+  @ExceptionHandler(
+      ar.edu.utn.frc.tup.piv.llm.application.exception.ConnectionTestRateLimitedException.class)
+  org.springframework.http.ResponseEntity<ProblemDetail> connectionTestRateLimited(
+      ar.edu.utn.frc.tup.piv.llm.application.exception.ConnectionTestRateLimitedException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.TOO_MANY_REQUESTS, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "rate_limited");
+    p.setProperty("retry_after", exception.retryAfterSeconds());
+    return org.springframework.http.ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+        .contentType(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON)
+        .header(org.springframework.http.HttpHeaders.RETRY_AFTER, String.valueOf(exception.retryAfterSeconds()))
+        .body(p);
+  }
+
   @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException.class)
   ProblemDetail budgetExceeded(
       ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException exception,
@@ -374,9 +392,9 @@ public final class ApiExceptionHandler {
       HttpServletRequest request) {
     HttpStatus status = providerStatus(exception.code());
     ProblemDetail p = problem(status, exception.getMessage(), request);
-    p.setProperty(
-        PROP_ERROR,
-        status == HttpStatus.UNPROCESSABLE_ENTITY ? ERROR_VALIDATION : "provider_unavailable");
+    String error = status == HttpStatus.UNPROCESSABLE_ENTITY ? ERROR_VALIDATION : "provider_unavailable";
+    p.setProperty(PROP_ERROR,
+        "SECRET_STORE_UNAVAILABLE".equals(exception.code()) ? "secret_store_unavailable" : error);
     p.setProperty("provider_code", exception.code());
     return p;
   }

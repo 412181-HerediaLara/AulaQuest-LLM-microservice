@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.application.model.AiModelPrice;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiModelPricePort;
 import java.sql.Timestamp;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PriceSnapshot;
+import java.util.UUID;
 import java.time.Instant;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -38,5 +40,14 @@ public class AiModelPriceRepository implements AiModelPricePort {
             Timestamp.from(at))
         .stream()
         .findFirst();
+  }
+  /** {@inheritDoc} */
+  @Override
+  public Optional<PriceSnapshot> findSnapshot(String provider, String model, Instant at) {
+    return jdbc.query("select id, usd_per_1k_input, usd_per_1k_output, effective_from from llm.ai_model_price"
+        + " where provider = ? and model = ? and effective_from <= ? order by effective_from desc limit 1",
+        (rs, row) -> new PriceSnapshot(rs.getBigDecimal("usd_per_1k_input"), rs.getBigDecimal("usd_per_1k_output"),
+            "ai_model_price:" + rs.getObject("id", UUID.class), rs.getTimestamp("effective_from").toInstant()),
+        provider, model, Timestamp.from(at)).stream().findFirst();
   }
 }

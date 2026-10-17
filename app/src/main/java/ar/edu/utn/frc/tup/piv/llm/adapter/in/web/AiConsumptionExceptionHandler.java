@@ -25,7 +25,8 @@ import org.springframework.web.server.ResponseStatusException;
  * Cada problema lleva {@code type} {@code urn:tpi:llm:problem:<slug>} y la
  * extension {@code error}, como pide el contrato. */
 @RestControllerAdvice(
-    assignableTypes = {AiConsumptionController.class, CourseBudgetController.class})
+    assignableTypes = {AiConsumptionController.class, CourseBudgetController.class,
+        AiCredentialFundsController.class})
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public final class AiConsumptionExceptionHandler {
   /** Prefijo de los tipos de problema del servicio. */

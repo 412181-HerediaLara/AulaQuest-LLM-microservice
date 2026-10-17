@@ -48,6 +48,12 @@ public interface AiConsumptionQueryPort {
    *     clave de proveedor; no depende de un rango de fechas */
   List<ProviderUsage> consumedByProvider(boolean includeNonAi);
 
+  /** Tarea 10131: el consumo de cada key, desde que el Gateway registra la key
+   * de cada llamada.
+   * @param includeNonAi si cuenta el consumo de cursos sin IA
+   * @return el consumo acumulado de cada key con llamadas, por id de key */
+  Map<UUID, BigDecimal> consumedByCredential(boolean includeNonAi);
+
   /** @param courseCohortId curso-cohorte
    * @param includeNonAi si cuenta el consumo cuando el curso no usa IA
    * @return el costo exacto acumulado de cada usuario del curso */

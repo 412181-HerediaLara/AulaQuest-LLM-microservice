@@ -2,6 +2,9 @@
 llm:
   workbench:
     enabled: false
+  # El laboratorio de failover levanta sus proveedores de mentira en 127.0.0.1 (HU 10087).
+  providers:
+    allow-private-endpoints: ${LLM_PROVIDERS_ALLOW_PRIVATE_ENDPOINTS:true}
   gateway:
     resilience:
       breaker-min-calls: ${LLM_LOCAL_DEMO_GATEWAY_BREAKER_MIN_CALLS:2}

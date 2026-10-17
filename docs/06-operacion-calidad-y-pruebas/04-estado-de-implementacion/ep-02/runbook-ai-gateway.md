@@ -259,3 +259,178 @@ son distintos de la auditoría durable del routing.
 La matriz A directo, A→B, A→B→C, agotamiento, exclusión de EVALUATOR, deadline, clasificación,
 breaker y recovery está reunida en [US #4925](us4925-failover-smoke.md). Ese documento contiene el
 comando focalizado, el smoke local y la distinción entre evidencia determinista y proveedor real.
+
+
+## Economía durable de Sprint 3 — operación desactivada
+
+El [mapa arquitectónico](../../../02-arquitectura-y-plataforma/15-ai-gateway-y-economia-durable.md)
+explica las capas y diagramas. [Economía durable](economia-durable.md) detalla invariantes y
+[matriz de pruebas](economia-durable-pruebas.md) conserva los resultados por corte.
+Este runbook no autoriza cambios en producción ni activación de flags.
+
+### Configuración y alcance efectivo
+
+| Propiedad / control | Estado y límite |
+|---|---|
+| llm.gateway.economy.observation-enabled | false por defecto; conecta escritura física síncrona en los recorridos cubiertos de GatewayExecutor |
+| llm.gateway.economy.charging-enabled | false por defecto; exige además observación; no existe un caller funcional que cobre |
+| llm.gateway.resilience.* | Política legacy de intentos, backoff y breaker existente; no se cambia para habilitar economía |
+| llm.gateway.tutor.max-candidates / max-attempts | Límites agregados TUTOR; deadline compartido por operación |
+| Precio del intento observado | Solo snapshot explícito de AiModelPricePort; ausente conserva costo desconocido, sin precio monetario por defecto |
+| Deadline del pendiente físico | Menor entre plazo restante y cinco minutos; sirve para clasificar incertidumbre, no para liberar saldo |
+| Lease lógico | 1–300.000 ms; duración técnica, no política de retención de dinero |
+| Transacción económica | Comandos separados, query timeout de dos segundos; no garantiza límite total de conexión/commit |
+| Recuperación / conciliación | Puertos internos, lotes 1–500; sin scheduler, HTTP ni consola pública nuevos |
+
+Los flags son independientes de Vault y del presupuesto de #177. No activarlos para compensar
+fallos de otros módulos. Sin observación continúa AiCallLogWriter con su cola legacy; con
+observación el mismo intento se registra únicamente por PhysicalAttemptPort, conservando
+buffer/métricas de diagnóstico. El registro físico no descuenta ai_provider_funds ni bolsa/alumno.
+
+### Estados y errores que conviene distinguir
+
+| Campo / señal | Interpretación |
+|---|---|
+| attempt_state=LEGACY | Registro del mecanismo previo; no tiene todas las garantías/metadatos económicos |
+| AUTHORIZED | Intención durable confirmada antes del adapter; no prueba envío ni costo cero |
+| OBSERVED | Existe evidencia; outcome y calidad todavía pueden ser UNKNOWN o TIMEOUT |
+| attempt_state=UNKNOWN | Pendiente físico vencido recuperado conservadoramente; no reenviar |
+| HELD | Reserva lógica sin autorización física; puede recuperarse al vencer |
+| EXPOSED | Se autorizó un intento; retención no liberable automáticamente por TTL |
+| CONFIRMED / RELEASED | Cargo lógico terminal / retención devuelta; no se reabren mediante UPDATE |
+| IDEMPOTENCY_CONFLICT | La identidad se reutilizó con términos, cuenta, fingerprint o destino diferentes |
+| STALE_CLAIM | Token/generación anteriores o lease vencido; el dueño anterior no puede confirmar |
+| ATTEMPT_IN_FLIGHT / UNCERTAIN_RESULT | No hay otro permiso de despacho; consultar evidencia antes de decidir |
+| MISSING_CONFIGURATION | Falta configuración/contexto explícitos; no inventar pagador, precio ni trazas |
+| INSUFFICIENT_BALANCE | Capacidad lógica insuficiente para la reserva; ningún cargo nuevo |
+| PERSISTENCE_UNAVAILABLE | Falló una frontera JDBC/commit; la incertidumbre depende de si hubo autorización/proveedor |
+
+Estos motivos son internos; no constituyen un contrato HTTP nuevo. La autorización pública
+continúa en los contratos y filtros existentes. Un request id económico admite hasta 128
+caracteres y traceparent hasta 255; faltantes, blancos o controles se rechazan. El contrato
+transversal permite request ids más largos: resolver esa compatibilidad con el dueño del
+contrato antes de activar observación general, sin truncamiento silencioso de la identidad.
+
+### Métricas disponibles
+
+| Nombre Micrometer | Etiquetas / uso |
+|---|---|
+| llm.gateway.economy.authorization | result=NEW/REPLAY; true nuevo es el único permiso de despacho |
+| llm.gateway.economy.persistence | result=OK/FAILED por frontera de persistencia |
+| llm.gateway.economy.rejections | command=RESERVE/AUTHORIZE/PREPARE/CONFIRM y reason tipado |
+| llm.gateway.economy.physical.observations | outcome y usage=REPORTED/ESTIMATED/UNKNOWN |
+| llm.gateway.economy.physical.cost.quality | quality=REPORTED/ESTIMATED/UNKNOWN; etiqueta métrica de procedencia, distinta de cost_quality SQL |
+| llm.gateway.economy.physical.calculated.usd | Suma diagnóstica de costos calculables observados; no libro contable |
+| llm.gateway.calls / latency / cost.usd / tokens | Diagnóstico legacy y su esquema de etiquetas existente; puede diferir del costo físico durable |
+
+Las métricas se reinician con la JVM y no reconstruyen saldo ni prueban una liquidación única.
+No llevan alumno, curso, request id, claves, prompts o respuestas como etiquetas económicas.
+No se agregaron reglas de alerta Prometheus: una alarma operativa por persistencia fallida,
+crecimiento de UNKNOWN o antigüedad de AUTHORIZED debe acordar umbral/ventana con Operación.
+Las alarmas de breaker/presupuesto legacy siguen siendo logs existentes.
+
+### Investigar una operación incierta
+
+Procedimiento de lectura para un entorno local o de integración **ya autorizado** y con
+V146–V148 aplicadas. No se presume que esas tablas/versiones existan en producción.
+V141/V142/V145 ya están integradas. #190 usa V146–V148 por decisión de coordinación;
+#205 deberá adaptar su numeración. Antes de desplegar, verificar si la base persistente
+aplicó versiones económicas anteriores; su estado sigue sin confirmarse.
+El servidor persistente donde Picco ya aplicó V146–V149 de #205 queda bloqueado para
+desplegar #190 hasta acordar compatibilidad. No se modifica ese servidor ni su historial.
+
+1. Registrar request_id, gateway_operation_id y, si existe, economic_operation_id por el canal
+   autorizado. Separar la identidad de la operación del id físico; varios intentos pueden ser
+   failover legítimo. Restringir acceso a metadatos personales.
+2. Comprobar integridad de esquema y hora/deadline del entorno. No usar repair, out-of-order ni
+   modificar migraciones aplicadas. Una base persistente con versiones económicas anteriores
+   (incluidas V142–V144) requiere un plan específico aprobado; no borrar datos.
+3. Leer filas/evidencia del intento y transiciones, sin claim_token, secretos, referencias de
+   Vault, prompts ni respuestas. Comparar destino real, secuencia, calidad y estado.
+4. Distinguir preparación no confirmada, commit sin acknowledgement y fallo posterior al
+   proveedor. Solo evidencia persistida permite resolver; una excepción no demuestra rollback.
+5. Mantener la retención EXPOSED y no reenviar. Documentar qué evidencia falta y su dueño
+   (Gateway, proveedor o integración). Preparar propuesta de reconciliación sin ejecutarla
+   fuera del entorno autorizado.
+
+Consulta agregada de lectura; no confundir costo desconocido con cero:
+
+~~~sql
+SELECT attempt_state, usage_quality, cost_quality, count(*) AS attempts,
+       count(*) FILTER (WHERE cost_usd IS NULL) AS missing_cost,
+       sum(cost_usd) AS known_cost_subtotal
+FROM llm.ai_call_log
+WHERE gateway_operation_id IS NOT NULL
+GROUP BY attempt_state, usage_quality, cost_quality;
+~~~
+
+known_cost_subtotal es un subtotal conocido. Un resultado con missing_cost > 0 no representa
+gasto total; tampoco lo representa convertir NULL a cero en una API de reporte.
+
+Para una operación concreta, usar consultas parametrizadas en la herramienta autorizada:
+
+~~~sql
+SELECT id, gateway_operation_id, economic_operation_id, attempt_sequence,
+       deployment_id, credential_id, credential_scope,
+       attempt_state, outcome, usage_quality, cost_quality,
+       input_tokens, output_tokens, cost_usd, price_source, price_effective_from,
+       dispatch_deadline, observed_at
+FROM llm.ai_call_log
+WHERE gateway_operation_id = :operation_id
+ORDER BY attempt_sequence;
+~~~
+
+El parámetro es un placeholder de la herramienta/JDBC, no una instrucción ejecutable tal cual
+en cualquier cliente. La atribución GLOBAL/COURSE identifica la credencial comercial; no decide
+quién paga lógicamente. No exportar ids de estudiantes o cursos sin necesidad/autorización.
+
+### Detectar posibles duplicados
+
+El índice único de operación/secuencia protege el hecho físico; un replay no autoriza red.
+La siguiente consulta agregada debería devolver cero filas en un esquema válido:
+
+~~~sql
+SELECT gateway_operation_id, attempt_sequence, count(*) AS rows_per_attempt
+FROM llm.ai_call_log
+WHERE gateway_operation_id IS NOT NULL
+GROUP BY gateway_operation_id, attempt_sequence
+HAVING count(*) > 1;
+~~~
+
+Un A→B→C con secuencias distintas no es un duplicado. No sumar gateway_economic_events como
+si fueran consumo: son transiciones de auditoría. La unicidad lógica se consulta por
+(caller, operation, idempotency_key); confirmar repetido no crea otra operación.
+Un índice correcto tampoco demuestra exactamente un envío HTTP si el SDK/proveedor reintenta.
+
+### PostgreSQL caído y recuperación permitida
+
+| Frontera del fallo | Conducta del mecanismo y acción |
+|---|---|
+| Resolver secreto/validar antes de prepare | No hay fila física ni entrada al adapter; derivar fallos Vault a Picco, sin modificar su implementación |
+| Leer precio o preparar intento | Falla cerrada para observación protegida; no invoca proveedor ni usa la cola legacy como escape |
+| Commit de prepare con respuesta perdida | Puede existir AUTHORIZED; no dar por hecho rollback ni volver a llamar al proveedor |
+| Guardar evidencia después del proveedor | Puede quedar una intención sin evidencia; detener retries/failover económicos y conservar incertidumbre |
+| Recuperar HELD vencido | EconomicLedgerPort.recover puede liberar solo lo que no tuvo autorización física |
+| Recuperar AUTHORIZED vencido | recover/recoverPhysical lo marcan UNKNOWN conservando identidad; no reenvían |
+| Confirmar con claim vencido | Rechazo STALE_CLAIM; la evidencia tardía puede guardarse pero no concede cargo |
+| Conciliar saldo o precio | Requiere referencia explícita y política/autorización; no hacer UPDATE manual de estados |
+
+Los puertos implementados son pending(limit), recover(limit), recoverPhysical(limit),
+reconcile(operationId, generation, resolution, evidenceReference) y
+reconcilePrice(PriceResolution). No exponerlos por HTTP como atajo de operación.
+Una referencia debe describir evidencia verificable sin contener secretos ni contenido del alumno.
+Repetir una reconciliación idéntica es idempotente; cambiar su significado debe rechazarse.
+
+Antes de activar cobros falta acordar pagadores/tarifas, apertura por cohorte y piso de
+asignaciones. Antes de activar observación general faltan los contratos de contexto de
+Calibración y streaming administrativo, y revisión de calidad/presentación de reportes F7.
+No modificar otros módulos para completar esos acuerdos desde esta PR.
+
+### Gates y cierre de revisión
+
+La [matriz](economia-durable-pruebas.md) indica el HEAD técnico, comandos y resultados finales,
+con cortes históricos separados. El fallo de Promtool en Windows/WSL y cualquier omisión ONNX
+se informan explícitamente; una ejecución manual del script no convierte verify en verde.
+Los dumps de cierre se inspeccionan antes de atribuir causa; no se cambian pools o timeouts
+ajenos para ocultarlos. El estado Draft permite revisión del incremento desactivado, no lo
+convierte en una autorización de merge, despliegue o activación.

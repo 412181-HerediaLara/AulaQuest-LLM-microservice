@@ -141,7 +141,8 @@ public class EmbeddingInvocationService {
       java.util.function.Consumer<T> validator) {
     return executor.run(
         new GatewayExecutor.Spec<>(
-            new GatewayExecutor.Target(ModelFunction.EMBEDDING, config.provider(), config.modelId()),
+            new GatewayExecutor.Target(ModelFunction.EMBEDDING, config.provider(), config.modelId(),
+                deployments.credentialOf(config.id()).orElse(null)),
             new GatewayExecutor.Execution<>(
                 tokens, timeout, new GatewayExecutor.Callbacks<>(call, usage, validator)),
             new GatewayExecutor.FailurePolicy(

@@ -112,7 +112,7 @@ public class DeploymentEmbeddingAdapter implements EmbeddingPort {
                 () -> new IllegalStateException("La credencial del deployment no está activa"));
     var reply =
         gateway.embed(
-            credential, new ProviderEmbeddingRequest(deployment.modelId(), texts, inputType));
+            deployment.id(), credential, new ProviderEmbeddingRequest(deployment.modelId(), texts, inputType));
     if (reply.vectors().size() != texts.size()) {
       throw new InvalidEmbeddingException(
           "El proveedor devolvió "

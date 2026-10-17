@@ -8,7 +8,7 @@ Estado: implementado y probado en `feature/ep05-tutor-i18n-multilingue`.
 
 1. **Problema 1 — Idioma de plataforma (`Accept-Language`):**
    - `TutorInteractionController`: lectura opcional de la cabecera `Accept-Language` en `POST /api/llm/tutor/interactions`, con normalización segura (`normalizeLanguage`, tope de 256 caracteres, extracción de subtag primario `"es"` / `"en"`, default `"es"` ante ausente, vacío, fuera de catálogo o solo delimitadores `,`/`;`).
-   - `docs/contracts/llm-service.openapi.yaml`: versión `3.15.0` (aditivo); se documenta el parámetro header opcional `AcceptLanguage` en `createTutorInteraction`.
+   - `docs/contracts/llm-service.openapi.yaml`: versión `3.18.0` (aditivo); se documenta el parámetro header opcional `AcceptLanguage` en `createTutorInteraction`.
    - `InputGuard.safeRedirect(language)`, `TutorIntentGate.Blocked.jailbreak(language)` y `TutorInteractionService.unavailableMessage(language)`: localizan el aviso de rechazo por jailbreak (Capa 1) y el mensaje de contingencia por caída del proveedor según el idioma de la plataforma (`"es"` o `"en"`).
    - `TutorIntent` y `OutputAntiLeakGuard`: avisos fijos de Capa 4 (`off_topic`, `offensive`, `asks_solution`/`manipulation`) y marcadores de Capa 6 (`[Código oculto: intentá escribirlo vos / Hidden code: try writing it yourself]` y redirección socrática) bilingües (`es / en`).
 2. **Problema 2 — Mimetismo lingüístico y desempate por plataforma:**
