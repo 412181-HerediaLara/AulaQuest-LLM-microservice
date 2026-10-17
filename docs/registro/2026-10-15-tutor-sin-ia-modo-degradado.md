@@ -2,7 +2,7 @@
 
 Fecha: 2026-10-15. Épica «G03 — Tutor», US #9097 (tareas #9098 a #9104).
 Estado: **en implementación** en la rama `feature/tutor-sin-ia-modo-degradado`, con el interruptor
-apagado. Acuerdo de contrato aceptado por Tema 05. OpenAPI 3.14.0 y guía para Tema 05 v7
+apagado. Acuerdo de contrato aceptado por Tema 05. OpenAPI 3.15.0 y guía para Tema 05 v7
 actualizados en la misma rama.
 
 ## Decisión
@@ -79,7 +79,7 @@ de Tema 05 (ver «Activación»).
 | Motor de reglas, catálogo de conceptos y guion | Pistas según el resultado de la última ejecución |
 | Detector de conceptos sin dependencias nuevas | Ver o analizar el código del alumno |
 | Conexión al tutor como modo degradado | Modo «desafío sin IA» pedido por Tema 05 |
-| Valor `rules` en el contrato (OpenAPI 3.13.0 → 3.14.0, aditivo) | Remitir al material del curso por búsqueda de texto |
+| Valor `rules` en el contrato (OpenAPI 3.14.0 → 3.15.0, aditivo) | Remitir al material del curso por búsqueda de texto |
 | Interruptor, métricas, pruebas y documentación | Pistas aprendidas de intentos de otros alumnos |
 
 Sin migraciones ni dependencias nuevas en esta etapa.
@@ -111,7 +111,7 @@ precisiones operativas.
 
 ## Activación
 
-1. Tema 07 implementa el motor con el interruptor apagado y publica el OpenAPI 3.14.0.
+1. Tema 07 implementa el motor con el interruptor apagado y publica el OpenAPI 3.15.0.
 2. Tema 05 suma `rules` a su cliente, lo despliega y lo confirma por escrito.
 3. Recién entonces Tema 07 enciende el interruptor en el servidor.
 4. Si algo falla, se apaga el interruptor y todo vuelve al comportamiento anterior, sin cambiar
@@ -126,7 +126,7 @@ orígenes es cerrada y hoy rechaza un valor desconocido.
 |---|---|---|
 | **Cuota agotada.** La propuesta lo dejó «a confirmar». Hoy la cuota agotada responde `429` con `Retry-After`, y Tema 05 no aceptó explícitamente cambiarlo | **Fuera de esta etapa:** el motor actúa solo ante una falla del modelo; la cuota agotada sigue respondiendo `429`. Si se quiere después, se acuerda aparte. El CA1 de la US #9097 menciona la cuota y hay que ajustarlo | Tema 07 |
 | **Turnos `rules` en el evaluador.** Con `state: completed`, esos turnos llegan como evidencia en el aviso de cierre. Un intento con solo respuestas sin IA dejaría de quedar «sin evaluar» | Definirlo antes de **encender** el interruptor, no antes de implementar. Opciones: que el evaluador trate esos turnos aparte (requiere que Tema 05 mande `origin` en la transcripción, otro cambio de contrato en Kafka) o que cuenten como turnos normales | Responsable del evaluador |
-| Cambio del OpenAPI (3.13.0 → 3.14.0) | **Hecho** en esta rama, aprobado antes de aplicarlo | Tema 07 |
+| Cambio del OpenAPI (3.14.0 → 3.15.0) | **Hecho** en esta rama, aprobado antes de aplicarlo | Tema 07 |
 | Guía del contrato para Tema 05 | **Hecho**: v7, con el valor `rules`, su fila en «Origen y motivo» y un ejemplo | Tema 07 |
 
 ## Riesgos
@@ -147,7 +147,7 @@ orígenes es cerrada y hoy rechaza un valor desconocido.
   repositorio.
 - Cliente de Tema 05 (`HttpTutorMessageClient`) leído en su `develop` (`3386891a`) el
   2026-10-15, sin modificarlo: `origin` como lista cerrada, `incident_reason` tolerante.
-- Contrato vigente: OpenAPI 3.13.0 (el tutor sin cambios desde la 3.9.0) y
+- Contrato vigente: OpenAPI 3.14.0 (el tutor sin cambios desde la 3.9.0) y
   [la guía para Tema 05](../contracts/equipos/llm-service-contrato-para-desafios-practicos.md).
 - Bibliografía usada para comparar opciones: secuencias de pistas (LearnLab), tutores por
   restricciones (Mitrovic 2010; Mitrovic, Koedinger y Martin 2003), mensajes de error mejorados

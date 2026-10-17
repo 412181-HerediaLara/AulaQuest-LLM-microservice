@@ -1,18 +1,18 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.14.0
+  version: 3.15.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
+    ## Cambios de la 3.15.0 (aditivo)
+
+    La respuesta del tutor (`TutorInteractionResponse`) suma el valor `rules` en `origin`: si el modelo no responde y el tutor sin IA está encendido, responde `state: completed` con una pregunta guía elegida por reglas de un catálogo, `origin: rules` e `incident_reason: provider_unavailable`. Apagado, que es el valor por defecto, la respuesta sigue siendo `unavailable`. Los mensajes del historial (`origen`) suman el mismo valor.
+
     ## Cambios de la 3.14.0 (aditivo)
 
     Se agrega `POST /v1/courses/{courseCohortId}/open-answer-corrections` (LLM-EP12-H01): el corrector de preguntas abiertas para Tema 04, camino sin IA. Devuelve una sugerencia binaria (`correct`) siempre con `needs_review: true` y su motivo (`review_reason`); el docente decide la nota. Exige el servicio `theoretical-challenge-service` con el scope `llm.open-answer.grade` e `Idempotency-Key`. Está apagado salvo `llm.open-answer.enabled=true`.
-
-    ## Cambios de la 3.14.0 (aditivo)
-
-    La respuesta del tutor (`TutorInteractionResponse`) suma el valor `rules` en `origin`: si el modelo no responde y el tutor sin IA está encendido, responde `state: completed` con una pregunta guía elegida por reglas de un catálogo, `origin: rules` e `incident_reason: provider_unavailable`. Apagado, que es el valor por defecto, la respuesta sigue siendo `unavailable`. Los mensajes del historial (`origen`) suman el mismo valor.
 
     ## Cambios de la 3.13.0 (aditivo)
 
@@ -4362,7 +4362,7 @@ components:
         message: {type: string}
         state: {type: string, enum: [completed, blocked, unavailable], description: "completed: respuesta normal, incluso cuando el guardarraíl anti-fuga reemplazó el texto (el state no cambia); blocked: reservado para la futura variante con streaming, hoy no se produce; unavailable: el modelo no pudo responder (degradación, no error del alumno)."}
         conversacion_id: {type: string, format: uuid}
-        origin: {type: string, enum: [model, guardrail_input, guardrail_output, unavailable, rules], description: "Opcional. De dónde salió el texto de message: model (lo generó el modelo, aunque se le haya ocultado código); guardrail_input (aviso fijo: el mensaje del alumno se cortó antes de llegar al modelo); guardrail_output (texto de reemplazo: la respuesta del modelo se descartó); unavailable (aviso fijo: el modelo no pudo responder); rules (pregunta guía elegida por reglas de un catálogo porque el modelo no pudo responder; desde la 3.14.0). Ausente en respuestas repetidas con una Idempotency-Key completada antes de la versión 3.9.0."}
+        origin: {type: string, enum: [model, guardrail_input, guardrail_output, unavailable, rules], description: "Opcional. De dónde salió el texto de message: model (lo generó el modelo, aunque se le haya ocultado código); guardrail_input (aviso fijo: el mensaje del alumno se cortó antes de llegar al modelo); guardrail_output (texto de reemplazo: la respuesta del modelo se descartó); unavailable (aviso fijo: el modelo no pudo responder); rules (pregunta guía elegida por reglas de un catálogo porque el modelo no pudo responder; desde la 3.15.0). Ausente en respuestas repetidas con una Idempotency-Key completada antes de la versión 3.9.0."}
         incident_reason: {type: string, description: "Opcional. Motivo cuando hubo una intervención o una caída; ausente en una respuesta normal. Valores: jailbreak, intent_asks_solution, intent_manipulation, intent_off_topic, intent_offensive (con origin guardrail_input); codigo_reemplazado, fuga_solucion (con origin guardrail_output); codigo_oculto (con origin model); provider_unavailable (con origin unavailable o rules). Puede sumar valores: un cliente debe tratar uno desconocido como una intervención sin clasificar."}
     CreateConversationRequest:
       type: object
