@@ -33,7 +33,9 @@ class CourseAiSetupServiceTest {
   private final ProviderCredentialAdminService keys = mock(ProviderCredentialAdminService.class);
   private final CourseModelAssignmentService assignments = mock(CourseModelAssignmentService.class);
   private final ProviderSecretStorePort secrets = mock(ProviderSecretStorePort.class);
-  private final CourseAiSetupService service = new CourseAiSetupService(credentials, keys, assignments, secrets);
+  private final ProviderCredentialPort stored = mock(ProviderCredentialPort.class);
+  private final CourseAiSetupService service =
+      new CourseAiSetupService(credentials, keys, assignments, secrets, stored);
 
   private static ProviderCredentialPort.Credential created() {
     return new ProviderCredentialPort.Credential(
@@ -121,5 +123,26 @@ class CourseAiSetupServiceTest {
     assertThatThrownBy(() -> service.apply(request(KEY, null, List.of()))).hasMessageContaining("función");
     assertThatThrownBy(() -> service.apply(request(KEY, null, null))).hasMessageContaining("función");
     verifyNoInteractions(credentials, keys, assignments);
+  }
+
+  @Test
+  void aRetryWithANewKeyIsTheSameRequestOnlyIfItIsTheKeySavedInTheVault() {
+    when(stored.get(KEY)).thenReturn(java.util.Optional.of(created()));
+    when(secrets.resolve(SECRET)).thenReturn(Map.of("apiKey", "gsk_original"));
+
+    assertThat(service.savedKeyMatches(KEY, TEACHER, Map.of("apiKey", "gsk_original"))).isTrue();
+    assertThat(service.savedKeyMatches(KEY, TEACHER, Map.of("apiKey", "gsk_otra"))).isFalse();
+    assertThat(service.savedKeyMatches(KEY, TEACHER, Map.of())).isFalse();
+    assertThat(service.savedKeyMatches(KEY, TEACHER, null)).isFalse();
+    // La key de otro docente nunca se toma como propia.
+    assertThat(service.savedKeyMatches(KEY, UUID.randomUUID(), Map.of("apiKey", "gsk_original"))).isFalse();
+  }
+
+  @Test
+  void aKeyThatNoLongerExistsDoesNotMatch() {
+    when(stored.get(KEY)).thenReturn(java.util.Optional.empty());
+
+    assertThat(service.savedKeyMatches(KEY, TEACHER, Map.of())).isFalse();
+    verifyNoInteractions(secrets);
   }
 }

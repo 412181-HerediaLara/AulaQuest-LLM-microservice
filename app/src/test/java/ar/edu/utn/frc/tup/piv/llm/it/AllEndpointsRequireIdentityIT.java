@@ -76,7 +76,9 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // + 1 ruta POST /v1/courses/{courseCohortId}/open-answer-corrections (LLM-EP12-H01).
   // + 14 rutas del 16/10: 11 de "Mis keys" (/me/**), POST /courses/{courseId}/ai-setup y los fondos
   //   por key (GET /admin/consumption/credentials, PUT .../credentials/{credential_id}/funds).
-  private static final int INVENTARIO_ESPERADO = 279;
+  // + 4 rutas de la calibración propia del desafío (/challenge-calibrations/{challengeId}/runs,
+  //   POST y DELETE .../activation, GET .../governing).
+  private static final int INVENTARIO_ESPERADO = 283;
   private static final int TOLERANCIA_INVENTARIO = 3;
   private static final String PAQUETE_SERVICIO = "ar.edu.utn.frc.tup.piv.llm";
   private static final Pattern VARIABLE_DE_RUTA = Pattern.compile("\\{[^}]+}");

@@ -160,6 +160,29 @@ class GenerationRequestIT extends AbstractGenerationIT {
   }
 
   @Test
+  void aNullDocumentAnswers400WithTheValidationErrorAndCreatesNothing() throws Exception {
+    String notes = SampleCourseMaterial.NOTES.id().toString();
+    // Un elemento nulo en documents no debe terminar en 500 por la copia de la lista.
+    List<String> withNull =
+        List.of(
+            validBody().replaceAll("\"documents\":\\[.*?],\"focus", "\"documents\":[null],\"focus"),
+            validBody()
+                .replaceAll(
+                    "\"documents\":\\[.*?],\"focus",
+                    "\"documents\":[{\"document_id\":\"" + notes + "\"},null],\"focus"));
+    for (String candidate : withNull) {
+      mvc.perform(create(candidate, UUID.randomUUID()))
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.error").value("validation_error"))
+          .andExpect(
+              jsonPath("$.violations[0]")
+                  .value("El identificador del documento es obligatorio"));
+    }
+
+    assertThat(rows()).isZero();
+  }
+
+  @Test
   void aPageRangeBeyondTheDocumentAnswers400() throws Exception {
     String beyond =
         validBody()
