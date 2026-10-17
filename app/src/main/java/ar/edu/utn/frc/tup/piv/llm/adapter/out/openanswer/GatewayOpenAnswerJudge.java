@@ -116,8 +116,9 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   }
 
   private ModelInvocationResult ask(String userPrompt) {
-    var config = configs.find(ModelFunction.EVALUATOR).orElseThrow(
-        () -> new IllegalStateException("La función evaluator no tiene modelo asignado"));
+    // ADR-027: el evaluador que eligió el curso, si lo tiene activo; si no, el global.
+    var config = configs.find(ModelFunction.EVALUATOR, AiCallScope.current().courseCohortId())
+        .orElseThrow(() -> new IllegalStateException("La función evaluator no tiene modelo asignado"));
     if (!config.enabled()) {
       throw new IllegalStateException("La función evaluator está deshabilitada");
     }

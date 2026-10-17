@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.openanswer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -10,7 +11,10 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRep
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -63,7 +67,7 @@ class GatewayOpenAnswerJudgeTest {
       Optional<ModelDeploymentSummary> deployment,
       ModelInvocationPort port) {
     var configs = mock(FunctionModelConfigRepository.class);
-    when(configs.find(ModelFunction.EVALUATOR)).thenReturn(config);
+    when(configs.find(eq(ModelFunction.EVALUATOR), any())).thenReturn(config);
     var deployments = mock(ModelDeploymentRepository.class);
     when(deployments.byId(any())).thenReturn(deployment);
     return new GatewayOpenAnswerJudge(
@@ -179,6 +183,31 @@ class GatewayOpenAnswerJudgeTest {
       assertThatThrownBy(() -> judge.judge(null, List.of("r"), "a"))
           .isInstanceOf(AiCorrectionUnavailableException.class);
     }
+  }
+
+  // ADR-027: un curso con evaluador propio corrige con él; sin curso, el global.
+  @Test
+  void aCourseWithItsOwnEvaluatorJudgesWithIt() {
+    var course = UUID.randomUUID();
+    var courseDeploymentId = UUID.randomUUID();
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(ModelFunction.EVALUATOR, null)).thenReturn(enabled());
+    when(configs.find(ModelFunction.EVALUATOR, course))
+        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(courseDeploymentId, true)));
+    var deployments = mock(ModelDeploymentRepository.class);
+    when(deployments.byId(DEPLOYMENT_ID)).thenReturn(Optional.of(DEPLOYMENT));
+    when(deployments.byId(courseDeploymentId)).thenReturn(Optional.of(
+        new ModelDeploymentSummary(courseDeploymentId, "Groq", "course-model", "1", "enabled")));
+    var judge = new GatewayOpenAnswerJudge(configs, deployments,
+        port(invocation -> new ModelInvocationResult(VERDICT, "f", "m")),
+        GatewayExecutor.disabled(), new ObjectMapper(), Duration.ofSeconds(2));
+
+    AiCallScope.with(new AiCallAttribution(AiCallDomain.OPEN_ANSWER_GRADER, course, null),
+        () -> judge.judge("s", List.of("r"), "a"));
+    judge.judge("s", List.of("r"), "a");
+
+    assertThat(received).extracting(invocation -> invocation.request().modelId())
+        .containsExactly("course-model", "x-ai/grok");
   }
 
   @Test
