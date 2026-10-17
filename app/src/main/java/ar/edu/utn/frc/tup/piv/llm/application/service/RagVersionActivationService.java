@@ -37,17 +37,23 @@ public class RagVersionActivationService {
   /** Auditoría de transiciones de versión (#3986), o {@code null} sin ella. */
   private final RagVersionAuditPort audit;
 
+  /** Métricas de detalle del material, para no dejar gauges huérfanos; o {@code null}. */
+  private final RagMetrics metrics;
+
   /** @param documentsParam repositorio de documentos RAG
    * @param guardrailParam guardarraíl con la caché de respuestas por cohorte
-   * @param auditParam auditoría de transiciones de versión */
+   * @param auditParam auditoría de transiciones de versión
+   * @param metricsParam métricas de detalle del material */
   @Autowired
   public RagVersionActivationService(
       RagVersionActivationPort documentsParam,
       RagQueryGuardrail guardrailParam,
-      RagVersionAuditPort auditParam) {
+      RagVersionAuditPort auditParam,
+      RagMetrics metricsParam) {
     this.documents = documentsParam;
     this.guardrail = guardrailParam;
     this.audit = auditParam;
+    this.metrics = metricsParam;
   }
 
   /** Sin auditoría (pruebas que no la ejercitan).
@@ -55,7 +61,18 @@ public class RagVersionActivationService {
    * @param guardrailParam guardarraíl con la caché de respuestas por cohorte */
   public RagVersionActivationService(
       RagVersionActivationPort documentsParam, RagQueryGuardrail guardrailParam) {
-    this(documentsParam, guardrailParam, null);
+    this(documentsParam, guardrailParam, null, null);
+  }
+
+  /** Con auditoría pero sin métricas (pruebas que no ejercitan gauges).
+   * @param documentsParam repositorio de documentos RAG
+   * @param guardrailParam guardarraíl con la caché de respuestas por cohorte
+   * @param auditParam auditoría de transiciones de versión */
+  public RagVersionActivationService(
+      RagVersionActivationPort documentsParam,
+      RagQueryGuardrail guardrailParam,
+      RagVersionAuditPort auditParam) {
+    this(documentsParam, guardrailParam, auditParam, null);
   }
 
   /** Activa una versión como el sistema.
@@ -97,6 +114,7 @@ public class RagVersionActivationService {
       for (RagDocument previous : replaced) {
         record(previous, MaterialVersionState.ACTIVE, MaterialVersionState.READY, actor,
             "Reemplazada por la versión " + activated.version());
+        forgetMetrics(previous);
       }
       record(activated, MaterialVersionState.READY, MaterialVersionState.ACTIVE, actor,
           ACTIVATED_BY_TEACHER);
@@ -167,6 +185,7 @@ public class RagVersionActivationService {
     // antes de V73 no son distinguibles por la migración, así que ese caso
     // histórico sigue siendo reactivable (limitación conocida).
     documents.retire(documentId);
+    forgetMetrics(document);
     if (!alreadyRetired) {
       record(document, MaterialVersionState.ofIndexed(document.active(), false),
           MaterialVersionState.RETIRED, actor, reason);
@@ -220,5 +239,20 @@ public class RagVersionActivationService {
             to,
             actor,
             reason));
+  }
+
+  /** Retira el detalle de métricas de una versión retirada o reemplazada, para no
+   * dejar gauges huérfanos de material inexistente (auditoría EP-09, T09).
+   * @param document versión que deja de estar activa */
+  private void forgetMetrics(RagDocument document) {
+    if (metrics == null
+        || document == null
+        || document.contentId() == null
+        || document.contentId().isBlank()
+        || document.version() < 1) {
+      return;
+    }
+    metrics.forgetMaterialVersion(
+        new RagMaterialMetricContext(document.contentId(), document.version()));
   }
 }

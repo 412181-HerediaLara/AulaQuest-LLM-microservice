@@ -238,6 +238,28 @@ class RagMetricsTest {
   }
 
   @Test
+  void forgetsMaterialVersionMetersWhenTheVersionLeaves() {
+    RagMaterialMetricContext context = new RagMaterialMetricContext("material-9", 2);
+    metrics.recordPagesExtracted(context, 3, "file", "text");
+
+    assertThat(registry.find("llm.rag.ingestion.material.pages")
+        .tag("materialId", "material-9").tag("version", "2").counter()).isNotNull();
+    assertThat(registry.find("llm.rag.ingestion.material.detail.active").gauge().value())
+        .isEqualTo(1.0);
+
+    metrics.forgetMaterialVersion(context);
+
+    assertThat(registry.find("llm.rag.ingestion.material.pages")
+        .tag("materialId", "material-9").tag("version", "2").counter()).isNull();
+    assertThat(registry.find("llm.rag.ingestion.material.detail.active").gauge().value())
+        .isZero();
+
+    // Olvidar algo inexistente o nulo no debe romper.
+    metrics.forgetMaterialVersion(context);
+    metrics.forgetMaterialVersion(null);
+  }
+
+  @Test
   void rejectsNewDetailPairsAtCapacityButKeepsAggregateMetrics() {
     MutableClock clock = new MutableClock(Instant.parse("2026-10-12T00:00:00Z"));
     RagMetrics limitedMetrics = new RagMetrics(registry, clock, 1, Duration.ofHours(24));

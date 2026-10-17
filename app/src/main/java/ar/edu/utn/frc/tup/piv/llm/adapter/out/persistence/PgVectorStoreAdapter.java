@@ -88,7 +88,7 @@ public class PgVectorStoreAdapter implements VectorStorePort {
             toPgVector(embedding),
             instructionSuspectIds.contains(chunk.id()),
             modelKey(embedding),
-            chunk.pageType(),
+            pageTypeOrNull(chunk.pageType()),
             chunk.imageRef(),
             chunk.sectionTitle()
           });
@@ -118,9 +118,17 @@ public class PgVectorStoreAdapter implements VectorStorePort {
         chunk.contentText(),
         toPgVector(embedding),
         modelKey(embedding),
-        chunk.pageType(),
+        pageTypeOrNull(chunk.pageType()),
         chunk.imageRef(),
         chunk.sectionTitle());
+  }
+
+  /** Normaliza el tipo de página del fragmento: una cadena vacía se persiste
+   * como SQL {@code NULL} (auditoría EP-09, T09), nunca como {@code ''}.
+   * @param pageType tipo de página del fragmento, o {@code null}
+   * @return el tipo recortado, o {@code null} si viene ausente o en blanco */
+  private static String pageTypeOrNull(String pageType) {
+    return pageType == null || pageType.isBlank() ? null : pageType.trim();
   }
 
   /** Busca los fragmentos más similares al vector de consulta, restringidos.

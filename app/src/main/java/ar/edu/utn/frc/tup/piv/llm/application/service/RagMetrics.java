@@ -558,6 +558,26 @@ public final class RagMetrics {
     }
   }
 
+  /** Elimina el detalle de métricas de una versión de material ya retirada o
+   * reemplazada (auditoría EP-09, T09), para no dejar gauges huérfanos de
+   * identificadores de material inexistentes.
+   * @param context identidad del material a olvidar */
+  public void forgetMaterialVersion(RagMaterialMetricContext context) {
+    if (meters == null || context == null) {
+      return;
+    }
+    MaterialMeters removed;
+    synchronized (materialMetersLock) {
+      removed = materialMeters.remove(context);
+      if (removed != null) {
+        activeMaterialPairs.set(materialMeters.size());
+      }
+    }
+    if (removed != null) {
+      removed.removeAll();
+    }
+  }
+
   /** Elimina series que ya no representan material recientemente activo. */
   @Scheduled(fixedDelayString = "${llm.rag.observability.material-metrics.cleanup-interval-ms:60000}")
   public void removeExpiredMaterialMetrics() {
