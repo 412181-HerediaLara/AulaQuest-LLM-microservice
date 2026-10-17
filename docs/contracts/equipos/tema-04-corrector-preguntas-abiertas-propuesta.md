@@ -2,7 +2,7 @@
 
 > **Estado: acordado (2026-10-16).** LLM-EP12-H01 · T2 (ref 7729). La operación ya está en el contrato
 > ejecutable, [`llm-service.openapi.yaml`](../llm-service.openapi.yaml): llegó en la 3.14.0 y el camino
-> con IA (LLM-EP12-H02 · ref 7730) se sumó en la 3.16.0; este archivo es la vista
+> con IA (LLM-EP12-H02 · ref 7730) se sumó en la 3.18.0; este archivo es la vista
 > narrativa del acuerdo y el YAML manda sobre la forma de los campos.
 > **Base:** `tpi-llm` `develop` en `74c719b5` y `tpi-theoristcal-challenge` `develop` en `f8a1b00`.
 > **Alcance de esta versión:** el camino **sin IA** (LLM-EP12-H01). El camino con IA (LLM-EP12-H02)

@@ -212,7 +212,7 @@ public class CalibrationRunController {
     return actor;
   }
 
-  private static CalibrationRunResponse toRunResponse(CalibrationRunView run) {
+  static CalibrationRunResponse toRunResponse(CalibrationRunView run) {
     return new CalibrationRunResponse(
         run.id(),
         run.courseId(),
