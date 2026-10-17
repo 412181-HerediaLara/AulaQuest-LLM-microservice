@@ -60,6 +60,15 @@ public class ReferenceMaterialService {
         .orElseGet(ReferenceMaterial::none);
   }
 
+  /** Indica si hay de dónde sacar material: los borradores del generador
+   * ({@code llm.generator.jobs.enabled}) y su material activo
+   * ({@code llm.generator.material.source}). Sin alguno de los dos, toda
+   * corrección sale {@code NO_SUPPORT}.
+   * @return {@code true} si los dos están disponibles */
+  public boolean materialAvailable() {
+    return drafts.getIfAvailable() != null && material.getIfAvailable() != null;
+  }
+
   // La versión aprobada más nueva en la que esa posición quedó aprobada: un
   // ítem solo se importa desde un conjunto aprobado.
   private Optional<SourceFragment> generatorSource(UUID courseCohortId, AnswerOrigin origin) {

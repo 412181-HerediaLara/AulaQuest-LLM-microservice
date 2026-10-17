@@ -18,11 +18,18 @@ public interface RagBenchmarkPort {
    */
   List<RagBenchmarkCase> findActiveCases(UUID courseCohortId);
 
-  /** @param run completed benchmark run */
-  void saveRun(RagBenchmarkRun run);
+  /** @param run completed benchmark run
+   * @param idempotencyKey clave de idempotencia de la corrida, o {@code null}
+   */
+  void saveRun(RagBenchmarkRun run, String idempotencyKey);
 
   /** @param id run identifier
    * @return matching run when present
    */
   Optional<RagBenchmarkRun> findRunById(UUID id);
+
+  /** @param idempotencyKey clave de idempotencia de una corrida
+   * @return la corrida persistida con esa clave, si existe
+   */
+  Optional<RagBenchmarkRun> findRunByIdempotencyKey(String idempotencyKey);
 }

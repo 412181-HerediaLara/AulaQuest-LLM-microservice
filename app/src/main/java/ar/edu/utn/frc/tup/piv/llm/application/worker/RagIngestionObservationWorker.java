@@ -91,6 +91,7 @@ public class RagIngestionObservationWorker {
       long delayed = outbox.countUnpublishedMaterialResults(now.minus(outboxDelay));
       metrics.recordIngestionObservation(
           observation.results(), observation.failures(), observation.missing().size(), delayed, true);
+      metrics.recordIngestionQueueState(jobs.countJobsByState());
       logMissingResults(observation.missing());
     } catch (RuntimeException failure) {
       metrics.recordIngestionObservation(0, 0, 0, 0, false);

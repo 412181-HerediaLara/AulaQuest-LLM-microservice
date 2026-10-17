@@ -76,6 +76,23 @@ class PdfBoxTableExtractionAdapterTest {
   }
 
   @Test
+  void mergesATableContinuedOnTheNextPageAndDropsTheRepeatedHeader() throws Exception {
+    List<ExtractedTable> tables = adapter.extract(continuedTableAcrossTwoPages());
+
+    assertThat(tables).hasSize(1);
+    assertThat(tables.get(0).pageNumber()).isEqualTo(1);
+    assertThat(tables.get(0).rows())
+        .containsExactly(List.of("A", "B"), List.of("C", "D"), List.of("E", "F"));
+    // El encabezado repetido queda una sola vez en el markdown indexado.
+    assertThat(tables.get(0).markdown().split("\\| A \\| B \\|", -1)).hasSize(2);
+  }
+
+  @Test
+  void doesNotMergeTablesOfDifferentHeaders() throws Exception {
+    assertThat(adapter.extract(twoPagesWithDifferentTables())).hasSize(2);
+  }
+
+  @Test
   void anExtractedTableRejectsEmptyRows() {
     assertThatThrownBy(() -> new ExtractedTable(1, List.of(), "x"))
         .isInstanceOf(IllegalArgumentException.class)
@@ -198,5 +215,48 @@ class PdfBoxTableExtractionAdapterTest {
     ByteArrayOutputStream out = new ByteArrayOutputStream();
     document.save(out);
     return out.toByteArray();
+  }
+
+  /** Dos páginas con la misma tabla: la segunda es la continuación de la primera. */
+  private byte[] continuedTableAcrossTwoPages() throws IOException {
+    try (PDDocument document = new PDDocument()) {
+      addRuledTable(document, "A", "B", "C", "D");
+      addRuledTable(document, "A", "B", "E", "F");
+      return save(document);
+    }
+  }
+
+  /** Dos páginas con tablas distintas (encabezados distintos). */
+  private byte[] twoPagesWithDifferentTables() throws IOException {
+    try (PDDocument document = new PDDocument()) {
+      addRuledTable(document, "A", "B", "C", "D");
+      addRuledTable(document, "X", "Y", "Z", "W");
+      return save(document);
+    }
+  }
+
+  private void addRuledTable(PDDocument document, String c0, String c1, String r0, String r1)
+      throws IOException {
+    float[] columns = {100, 300, 500};
+    float[] rows = {400, 500, 600};
+    PDPage page = new PDPage();
+    document.addPage(page);
+    try (PDPageContentStream stream = new PDPageContentStream(document, page)) {
+      for (float y : rows) {
+        stream.moveTo(columns[0], y);
+        stream.lineTo(columns[columns.length - 1], y);
+        stream.stroke();
+      }
+      for (float x : columns) {
+        stream.moveTo(x, rows[0]);
+        stream.lineTo(x, rows[rows.length - 1]);
+        stream.stroke();
+      }
+      PDType1Font font = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
+      writeCell(stream, font, c0, 150, 540);
+      writeCell(stream, font, c1, 350, 540);
+      writeCell(stream, font, r0, 150, 440);
+      writeCell(stream, font, r1, 350, 440);
+    }
   }
 }
