@@ -72,8 +72,10 @@ public class YouTubeInnertubeClient {
   /** Destinos admitidos para las peticiones salientes. */
   private final OutboundUrlGuard.DestinationPolicy destinationPolicy;
 
-  /** Resultado de una llamada al player: pistas, si es reproducible y si la
-   * clave fue rechazada (para reintentar con la del watch). */
+  /** Resultado de una llamada al player.
+   * @param tracks pistas de captions; vacío si el player no las expone
+   * @param playable si {@code playabilityStatus} es {@code OK}
+   * @param keyRejected si la clave fue rechazada (reintentar con la del watch) */
   private record PlayerResponse(JsonNode tracks, boolean playable, boolean keyRejected) { }
 
   /** @param mapperParam decoder del player response
