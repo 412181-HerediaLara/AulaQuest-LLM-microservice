@@ -25,7 +25,8 @@
 
 ## 2. Qué nos llama Tema 02 (consultando a Tema 07)
 
-Base: `/api/llm` por el Gateway. Todos requieren el JWT M2M de servicio.
+Base: `/api/llm` por el Gateway. Todos requieren el JWT M2M de servicio: `X-Service-Id: courses-service`
+y el scope `llm.calibration.read`, sin docente delegado (issue #158, §4.1). La excepción es §2.5.
 
 ### 2.1 `GET /courses/{courseId}/calibrations` — Historial de corridas
 
@@ -62,14 +63,14 @@ caso por caso contra el Golden Set). Errores: `403`.
 ```json
 {
   "course_id": "9b1e2c3a-0000-4000-8000-000000000000",
-  "calibrationRunId": "9b1e2c3a-0000-4000-8000-000000000001",
+  "calibration_run_id": "9b1e2c3a-0000-4000-8000-000000000001",
   "activated_at": "2026-09-15T14:00:00Z"
 }
 ```
 
 **404** si el curso todavía no tiene ninguna calibración activada (`PASSED` no implica `ACTIVE`: la
-activación es una operación separada que invoca Backoffice — ver
-`docs/contracts/equipos/tema-12-backoffice-admin.md`).
+activación es una operación separada que hace el docente del curso). Es la consulta que Cursos usa para
+validar "calibrada" antes de habilitar IA (§4.1).
 
 ### 2.4 `GET /courses/{courseId}/challenge-calibration-assignments` — Asignación por desafío
 
@@ -80,16 +81,16 @@ activación es una operación separada que invoca Backoffice — ver
   "items": [
     {
       "challenge_id": "9b1e2c3a-0000-4000-8000-000000000100",
-      "calibrationRunId": "9b1e2c3a-0000-4000-8000-000000000001",
-      "locked": true,
-      "lockedAt": "2026-09-15T14:00:05Z"
+      "calibration_run_id": "9b1e2c3a-0000-4000-8000-000000000001",
+      "locked_at": "2026-09-15T14:00:05Z"
     }
   ]
 }
 ```
 
-`locked=true` significa que ese desafío quedó fijado a esa versión de calibración y no se
-recalcula hasta la próxima activación.
+`locked_at` presente significa que ese desafío quedó fijado a esa versión de calibración (ya tiene
+intentos calificados) y no se recalcula hasta la próxima activación; sin `locked_at`, todavía se puede
+migrar. No hay campo `locked`: los nulos no se envían.
 
 ### 2.5 `GET /courses/{courseId}/pending-evaluations` — Evaluaciones diferidas pendientes
 
@@ -102,7 +103,7 @@ recalcula hasta la próxima activación.
       "id": "9b1e2c3a-0000-4000-8000-000000000200",
       "attempt_id": "9b1e2c3a-0000-4000-8000-000000000201",
       "assignmentId": "9b1e2c3a-0000-4000-8000-000000000100",
-      "calibrationRunId": "9b1e2c3a-0000-4000-8000-000000000001",
+      "calibration_run_id": "9b1e2c3a-0000-4000-8000-000000000001",
       "state": "QUEUED",
       "reason": "CALIBRATION_UNAVAILABLE",
       "queuedAt": "2026-09-20T18:00:00Z"
@@ -220,19 +221,35 @@ Courses.
 
 ## 4. Qué le damos a Tema 02 (Tema 07 publicando por Kafka)
 
-Canal `llm.events` (tópico del dominio LLM en `contratos-kafka`; asignado, todavía no creado en el broker
-compartido), envelope de 6 campos con `event_version: 1`. Filtren por `event_type`. Message key propuesta:
-`rubric_version_id`.
+Canal `llm.events`, envelope de 6 campos con `event_version: 1`. Filtren por `event_type`. La key
+del mensaje es `course_id` (la cohorte) en todos los eventos de calibración (AsyncAPI 9.9.0).
 
-| `event_type` | Efecto en Tema 02 |
+| `event_type` | Payload | Efecto en Tema 02 |
+|---|---|---|
+| `CALIBRATION_APPROVED` | `calibration_run_id`, `course_id`, `deviation_metric`, `dimension_deviations`, `occurred_at` | Una corrida cumplió PAR-14. **No** habilita la cohorte: falta que el grupo de 3 corridas quede estable y que el docente la active. |
+| `CALIBRATION_OUT_OF_TOLERANCE` | igual que `CALIBRATION_APPROVED` | Una corrida no cumplió PAR-14. |
+| `CALIBRATION_RUN_FAILED` | `run_id`, `course_id`, `reason` (código estable), `failed_at` | Una corrida no pudo ejecutarse (falla técnica, no de tolerancia). |
+| `CALIBRATION_ACTIVATED` | `activation_id`, `course_id`, `scope`, `calibration_run_id`, `occurred_at` | La cohorte tiene una calibración activa: **esto es "calibrada"**. |
+| `CALIBRATION_SUSPENDED` | `activation_id`, `course_id`, `scope`, `reason_code`, `occurred_at` | La calibración activa dejó de valer (por ejemplo, una rúbrica o Golden Set nuevo): hay que recalibrar. |
+
+### 4.1 Cómo se entera Cursos de que una cohorte está calibrada (issue #158)
+
+Decisión del 2026-10-17: **la calibración la inicia el docente desde la UI de Tema 07**; Cursos
+escucha los eventos y, para decidir, consulta.
+
+| Proyección de Cursos | Cuándo |
 |---|---|
-| `CALIBRATION_APPROVED` | Proyecta que una corrida superó PAR-14. **No** implica que ya esté activada — la activación es una operación separada que invoca Tema 12. |
-| `CALIBRATION_OUT_OF_TOLERANCE` | Proyecta que esa corrida no habilita la cohorte. |
+| `PENDING` | Desde que se pide IA hasta que llega `CALIBRATION_ACTIVATED`. Las corridas en curso, aprobadas o fuera de tolerancia no la cambian. |
+| `APPROVED` | Al recibir `CALIBRATION_ACTIVATED` con `scope` del curso. |
+| `REJECTED` | Opcional, para avisar: la última corrida terminó en `CALIBRATION_OUT_OF_TOLERANCE` o `CALIBRATION_RUN_FAILED` y no hay calibración activa. El docente puede volver a calibrar. |
+| vuelve a `PENDING` | Al recibir `CALIBRATION_SUSPENDED`. |
 
-🔴 **El schema ejecutable (`CalibrationResultEvent` en `llm-service.asyncapi.yaml`) hoy es
-`Envelope` + `event_type` únicamente, sin `payload` definido.** Campos candidatos razonables
-(`course_cohort_id`, `calibrationRunId`, métricas) no son un contrato cerrado. **No implementar un
-consumidor asumiendo esos campos sin confirmar con Tema 02 primero.**
+**Antes de persistir `ai_enabled = true`, Cursos consulta `GET /courses/{courseId}/active-calibration`**
+(§2.3): `200` es la fuente de verdad de "calibrada" aunque se haya perdido un evento; `404` quiere decir
+que no hay calibración activa. Esta lectura, junto con §2.1, §2.2 y §2.4, la hace Cursos como servicio,
+**sin docente delegado**: `X-Service-Id: courses-service` (configurable con
+`LLM_CALIBRATION_STATUS_TRUSTED_SERVICE`) y el scope **`llm.calibration.read`**, que tiene que habilitar el
+API Gateway. Ese scope solo lee: iniciar o activar una calibración sigue siendo del docente.
 
 También existe, hacia el tópico ajeno `sistema.notificaciones` (Tema 11), el evento
 `LLM_BUDGET_ALERT` (umbral de presupuesto del tutor IA) — PROPUESTO, no implementado, sin relación

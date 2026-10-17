@@ -10,6 +10,8 @@ info:
 
     `POST /admin/institutional-calibration/runs` declara `Idempotency-Key` (ya exigida por el código) y documenta `400` (header faltante) y `409` (sin perfil o sin candidato), además del `422` existente. `GET /admin/institutional-calibration/runs/{runId}` documenta el `404 not_found` que ya responde el servicio. `CalibrationRun.state` incorpora `EXPIRED` y aclara que `FAILED` es técnico con `failure_code` y "fuera de tolerancia" sin él. No se retira ni renombra ninguna propiedad.
 
+    Lectura de Cursos (issue #158): `GET /courses/{courseId}/active-calibration`, `GET /courses/{courseId}/calibrations`, `GET /courses/{courseId}/calibrations/{runId}`, `GET /courses/{courseId}/calibrations/stability-groups` y `GET /courses/{courseId}/challenge-calibration-assignments` aceptan a `courses-service` como servicio con el scope `llm.calibration.read`, sin docente delegado ni membresía. Ese scope solo lee: crear, activar o reactivar una calibración sigue exigiendo al docente con permiso de escritura.
+
     ## Cambios de la 3.20.0 (aditivo)
 
     La respuesta del tutor (`TutorInteractionResponse`) suma el valor `rules` en `origin`: si el modelo no responde y el tutor sin IA está encendido, responde `state: completed` con una pregunta guía elegida por reglas de un catálogo, `origin: rules` e `incident_reason: provider_unavailable`. Apagado, que es el valor por defecto, la respuesta sigue siendo `unavailable`. Los mensajes del historial (`origen`) suman el mismo valor.
