@@ -16,8 +16,23 @@ de 95 pruebas (incluyendo sesión lógica, rechazo sin correlación, consumidor 
 también aprobó sin omisiones. Checkstyle y PMD aprobaron tras las correcciones propias.
 La primera selección PostgreSQL encontró un adaptador
 final no proxyable y una comparación de historial que omitía la fila de versión NULL; ambas
-causas fueron corregidas sin cambiar reglas ni migraciones aplicadas. La repetición y los
-gates finales se registrarán aquí con sus resultados reales, incluidas las omisiones.
+causas fueron corregidas sin cambiar reglas ni migraciones aplicadas. La repetición secuencial
+aprobó: 68 IT, cero fallos, errores u omisiones (2 min 49 s): EconomicLedgerIT 34,
+GatewayPhysicalAccountingIT 23, GatewayEconomicUpgradeIT 2 y AiConsumptionRepositoryIT 9.
+Incluye el esquema completo hasta V153 y los upgrades V145→V153 y V152→V153 conservando
+datos/checksums, request_id de 200 caracteres, una reserva con tres intentos físicos, pérdida
+de acknowledgement, liberación sin exposición, carrera de asignación/reserva y USER reutilizada
+entre cursos/rotada sin confundir la key GLOBAL del mismo proveedor. No prueba un servidor real.
+
+Comando focalizado PostgreSQL (desde la raíz, sin otra corrida Maven concurrente):
+
+```powershell
+.\mvnw.cmd -B -pl app -am test-compile failsafe:integration-test failsafe:verify '-Dintegration=true' '-Dit.test=EconomicLedgerIT,GatewayPhysicalAccountingIT,GatewayEconomicUpgradeIT,AiConsumptionRepositoryIT' '-Dfailsafe.failIfNoSpecifiedTests=false'
+```
+
+Cabeza técnica del código: `fc4c7b57f` (los commits siguientes solo documentan).
+El gate completo está en ejecución sobre el mismo código, con base 9f4f2629b; no se
+considera aprobado hasta registrar su resultado y cobertura.
 
 Una repetición de IT coincidió por error con otra recompilación Maven del mismo target y
 produjo NoClassDefFoundError; no acredita una regresión funcional ni una aprobación. Se
