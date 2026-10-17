@@ -51,4 +51,10 @@ public class RagMaterialIngestionService {
   public Optional<RagIngestionJob> find(UUID jobId) {
     return jobs.findById(jobId);
   }
+
+  /** Registra un evento rechazado en la validación del envelope (EP-09, T01).
+   * @param reason motivo cerrado del rechazo (p. ej. {@code traceparent}) */
+  public void recordEnvelopeRejection(String reason) {
+    metrics.recordEventRejected(reason);
+  }
 }

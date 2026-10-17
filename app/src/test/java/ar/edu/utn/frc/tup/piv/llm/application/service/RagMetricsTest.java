@@ -260,6 +260,18 @@ class RagMetricsTest {
   }
 
   @Test
+  void recordsEnvelopeRejectionsByClosedReason() {
+    metrics.recordEventRejected("traceparent");
+    metrics.recordEventRejected("traceparent");
+    metrics.recordEventRejected(null);
+
+    assertThat(registry.find("llm.rag.ingestion.events.rejected")
+        .tag("reason", "traceparent").counter().count())
+        .isEqualTo(2.0);
+    assertThat(registry.find("llm.rag.ingestion.events.rejected").counters()).hasSize(1);
+  }
+
+  @Test
   void rejectsNewDetailPairsAtCapacityButKeepsAggregateMetrics() {
     MutableClock clock = new MutableClock(Instant.parse("2026-10-12T00:00:00Z"));
     RagMetrics limitedMetrics = new RagMetrics(registry, clock, 1, Duration.ofHours(24));

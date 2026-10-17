@@ -35,16 +35,16 @@ final class EnvelopeValidation {
     REQUEST_ID("request_id");
 
     /** Valor estable del motivo, apto como etiqueta Prometheus. */
-    private final String tag;
+    private final String label;
 
     /** @param tagValue valor cerrado de la etiqueta */
     Rejection(String tagValue) {
-      this.tag = tagValue;
+      this.label = tagValue;
     }
 
     /** @return el valor cerrado del motivo */
     String tag() {
-      return tag;
+      return label;
     }
   }
 
@@ -58,13 +58,12 @@ final class EnvelopeValidation {
     return reason == null ? null : rejectionMessage(envelope, reason);
   }
 
-  /** Igual que {@link #rejection}, pero devuelve el motivo tipado para poder
-   * contabilizar los rechazos por su causa sin parsear el mensaje.
+  /** Como {@link #rejection}, pero devuelve el motivo tipado del rechazo.
    * @param envelope envelope del evento
    * @param eventId eventId ya parseado, o null
    * @param traceparent header W3C recibido
    * @param requestId header X-Request-Id recibido
-   * @return el motivo tipado del rechazo, o null si cumple el contrato */
+   * @return el motivo tipado, o null si cumple el contrato */
   static Rejection rejectionReason(
       JsonNode envelope, UUID eventId, String traceparent, String requestId) {
     if (eventId == null) {

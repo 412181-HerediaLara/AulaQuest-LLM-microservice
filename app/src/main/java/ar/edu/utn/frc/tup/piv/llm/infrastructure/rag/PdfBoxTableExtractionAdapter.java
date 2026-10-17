@@ -72,41 +72,7 @@ public final class PdfBoxTableExtractionAdapter implements TableExtractionPort {
     } catch (IOException | RuntimeException invalidPdf) {
       return List.of();
     }
-    return mergeContinuationTables(tables);
-  }
-
-  /** Agrupa en una sola tabla las continuaciones de la página siguiente que
-   * repiten el mismo encabezado, y descarta el encabezado duplicado (auditoría
-   * EP-09, T06). Así un cuadro que cruza páginas genera fragmentos proporcionales
-   * a su contenido real, en vez de uno por página con su encabezado repetido.
-   * @param tables tablas extraídas, en orden de página
-   * @return las tablas agrupadas, sin encabezados repetidos */
-  private List<ExtractedTable> mergeContinuationTables(List<ExtractedTable> tables) {
-    List<ExtractedTable> merged = new ArrayList<>();
-    int lastPage = Integer.MIN_VALUE;
-    for (ExtractedTable table : tables) {
-      ExtractedTable previous = merged.isEmpty() ? null : merged.get(merged.size() - 1);
-      if (previous != null && table.pageNumber() == lastPage + 1
-          && isContinuation(previous, table)) {
-        List<List<String>> rows = new ArrayList<>(previous.rows());
-        rows.addAll(table.rows().subList(1, table.rows().size()));
-        merged.set(
-            merged.size() - 1, new ExtractedTable(previous.pageNumber(), rows, toMarkdown(rows)));
-      } else {
-        merged.add(table);
-      }
-      lastPage = table.pageNumber();
-    }
-    return merged;
-  }
-
-  /** @param previous tabla ya acumulada
-   * @param next tabla de la página siguiente
-   * @return {@code true} si {@code next} continúa a {@code previous}: mismo número
-   *     de columnas y mismo encabezado (primera fila) */
-  private static boolean isContinuation(ExtractedTable previous, ExtractedTable next) {
-    return next.columnCount() == previous.columnCount()
-        && next.rows().get(0).equals(previous.rows().get(0));
+    return TableContinuationMerger.merge(tables, this::toMarkdown);
   }
 
   private void collectPageTables(

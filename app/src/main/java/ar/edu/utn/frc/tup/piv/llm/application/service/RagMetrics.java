@@ -502,13 +502,17 @@ public final class RagMetrics {
       return;
     }
     for (RagJobState state : QUEUE_STATES) {
-      AtomicLong value = new AtomicLong();
-      queueStateCounts.put(state, value);
-      Gauge.builder(INGESTION_JOBS, value, AtomicLong::get)
-          .tag("state", state.name().toLowerCase(Locale.ROOT))
-          .register(meters);
+      registerQueueGauge(state);
     }
     queueGaugeRegistered = true;
+  }
+
+  private void registerQueueGauge(RagJobState state) {
+    AtomicLong value = new AtomicLong();
+    queueStateCounts.put(state, value);
+    Gauge.builder(INGESTION_JOBS, value, AtomicLong::get)
+        .tag("state", state.name().toLowerCase(Locale.ROOT))
+        .register(meters);
   }
 
   /**

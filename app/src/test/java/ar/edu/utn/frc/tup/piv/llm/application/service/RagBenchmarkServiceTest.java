@@ -21,6 +21,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagBenchmarkCase;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagBenchmarkRun;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagModality;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
@@ -135,7 +136,7 @@ class RagBenchmarkServiceTest {
     RagBenchmarkRun existing = persistedRun();
     when(repository.findRunByIdempotencyKey("key-1")).thenReturn(Optional.of(existing));
 
-    RagBenchmarkRun result = service.executeIdempotent(COHORT, null, "key-1");
+    RagBenchmarkRun result = service.execute(COHORT, null, RagModality.CON_IA, "key-1");
 
     assertThat(result).isSameAs(existing);
     verify(repository, never()).saveRun(any(), any());
@@ -151,7 +152,7 @@ class RagBenchmarkServiceTest {
         .thenReturn(Optional.of(winner));
     doThrow(new DuplicateKeyException("clave en uso")).when(repository).saveRun(any(), eq("key-2"));
 
-    RagBenchmarkRun result = service.executeIdempotent(COHORT, null, "key-2");
+    RagBenchmarkRun result = service.execute(COHORT, null, RagModality.CON_IA, "key-2");
 
     assertThat(result).isSameAs(winner);
   }
@@ -160,7 +161,7 @@ class RagBenchmarkServiceTest {
   void anOverlongIdempotencyKeyIsRejectedBeforeRunning() {
     String tooLong = "k".repeat(201);
 
-    assertThatThrownBy(() -> service.executeIdempotent(COHORT, null, tooLong))
+    assertThatThrownBy(() -> service.execute(COHORT, null, RagModality.CON_IA, tooLong))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("Idempotency-Key");
     verify(repository, never()).saveRun(any(), any());

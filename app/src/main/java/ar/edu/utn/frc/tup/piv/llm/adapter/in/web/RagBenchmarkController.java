@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagBenchmarkCaseRespons
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagBenchmarkRunResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagBenchmarkService;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagModality;
 import jakarta.validation.Valid;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -50,7 +51,8 @@ public class RagBenchmarkController {
       @Valid @RequestBody ExecuteBenchmarkRequest body) {
     authorization.requireAdmin();
     return RagBenchmarkRunResponse.from(
-        service.executeIdempotent(body.courseCohortId(), body.toPolicy(), idempotencyKey));
+        service.execute(
+            body.courseCohortId(), body.toPolicy(), RagModality.CON_IA, idempotencyKey));
   }
 
   /** Consulta una corrida por id.

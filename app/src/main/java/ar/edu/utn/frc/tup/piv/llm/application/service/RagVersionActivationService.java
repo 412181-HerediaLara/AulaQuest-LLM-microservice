@@ -37,7 +37,7 @@ public class RagVersionActivationService {
   /** Auditoría de transiciones de versión (#3986), o {@code null} sin ella. */
   private final RagVersionAuditPort audit;
 
-  /** Métricas de detalle del material, para no dejar gauges huérfanos; o {@code null}. */
+  /** Métricas de detalle del material; o {@code null}. */
   private final RagMetrics metrics;
 
   /** @param documentsParam repositorio de documentos RAG

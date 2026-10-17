@@ -16,7 +16,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobReposit
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
-import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.RagSourceProperties;
@@ -24,7 +23,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
@@ -48,7 +46,6 @@ class CourseMaterialListenerTest {
   private RagVersionActivationService versions;
   private KafkaConsumedEventsRepository consumedEvents;
   private DeadLetterPublisher deadLetterPublisher;
-  private RagMetrics metrics;
   private CourseMaterialListener listener;
 
   @BeforeEach
@@ -59,7 +56,6 @@ class CourseMaterialListenerTest {
     versions = mock(RagVersionActivationService.class);
     consumedEvents = mock(KafkaConsumedEventsRepository.class);
     deadLetterPublisher = mock(DeadLetterPublisher.class);
-    metrics = new RagMetrics();
     listener = newListener(false, false);
     when(consumedEvents.tryReserve(any(), any(), any(), any())).thenReturn(true);
   }
@@ -71,8 +67,7 @@ class CourseMaterialListenerTest {
         consumedEvents,
         deadLetterPublisher,
         new ObjectMapper(),
-        new RagSourceProperties(linkEnabled, videoEnabled),
-        metrics);
+        new RagSourceProperties(linkEnabled, videoEnabled));
   }
 
   private Map<String, Object> headers() {
@@ -350,9 +345,6 @@ class CourseMaterialListenerTest {
 
   @Test
   void aMissingTraceparentIsDeadLetteredAndCounted() {
-    SimpleMeterRegistry registry = new SimpleMeterRegistry();
-    metrics = new RagMetrics(registry);
-    listener = newListener(false, false);
     UUID cohort = UUID.randomUUID();
     String body =
         envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, UUID.randomUUID()));
@@ -366,21 +358,12 @@ class CourseMaterialListenerTest {
             eq(cohort.toString()),
             any(),
             eq("header traceparent ausente o no es un W3C Trace Context válido"));
-    assertThat(
-            registry
-                .get("llm.rag.ingestion.events.rejected")
-                .tag("reason", "traceparent")
-                .counter()
-                .count())
-        .isEqualTo(1.0);
-    verifyNoInteractions(consumedEvents, materialIngestion);
+    verify(materialIngestion).recordEnvelopeRejection("traceparent");
+    verifyNoInteractions(consumedEvents);
   }
 
   @Test
   void anInvalidTraceparentIsDeadLetteredAndCounted() {
-    SimpleMeterRegistry registry = new SimpleMeterRegistry();
-    metrics = new RagMetrics(registry);
-    listener = newListener(false, false);
     UUID cohort = UUID.randomUUID();
     String body =
         envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, UUID.randomUUID()));
@@ -392,21 +375,12 @@ class CourseMaterialListenerTest {
             IdentityHeaders.TRACEPARENT, "not-a-traceparent",
             IdentityHeaders.REQUEST_ID, "req-1"));
 
-    assertThat(
-            registry
-                .get("llm.rag.ingestion.events.rejected")
-                .tag("reason", "traceparent")
-                .counter()
-                .count())
-        .isEqualTo(1.0);
+    verify(materialIngestion).recordEnvelopeRejection("traceparent");
     verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
   }
 
   @Test
   void aNonTraceparentRejectionDoesNotCountAsTraceparent() {
-    SimpleMeterRegistry registry = new SimpleMeterRegistry();
-    metrics = new RagMetrics(registry);
-    listener = newListener(false, false);
     UUID cohort = UUID.randomUUID();
     String body =
         envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, UUID.randomUUID()));
@@ -416,22 +390,19 @@ class CourseMaterialListenerTest {
         cohort.toString(),
         Map.of(IdentityHeaders.TRACEPARENT, TRACEPARENT, IdentityHeaders.REQUEST_ID, "req\n1"));
 
-    assertThat(registry.find("llm.rag.ingestion.events.rejected").counters()).isEmpty();
+    verify(materialIngestion, never()).recordEnvelopeRejection(any());
     verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
   }
 
   @Test
   void aValidEnvelopeDoesNotCountAnyRejection() {
-    SimpleMeterRegistry registry = new SimpleMeterRegistry();
-    metrics = new RagMetrics(registry);
-    listener = newListener(false, false);
     UUID cohort = UUID.randomUUID();
     String body =
         envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, UUID.randomUUID()));
 
     listener.onMessage(body, cohort.toString(), headers());
 
-    assertThat(registry.find("llm.rag.ingestion.events.rejected").counters()).isEmpty();
+    verify(materialIngestion, never()).recordEnvelopeRejection(any());
     verifyNoInteractions(deadLetterPublisher);
   }
 
