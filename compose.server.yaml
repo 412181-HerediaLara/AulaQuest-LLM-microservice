@@ -190,7 +190,9 @@ services:
       # JWKS a través del API Gateway (nunca a users-service directo)
       JWKS_URL: "${JWKS_URL:-http://tpi-plataforma.tail767776.ts.net:8080/.well-known/jwks.json}"
       APP_CLIENT_ID: "${APP_CLIENT_ID:-llm-service}"
-      APP_CLIENT_SECRET: "${APP_CLIENT_SECRET:-}"
+      # Obligatorio: sin él no hay token renovable y fallarían ai_enabled (UNKNOWN) y la membresía (503).
+      # Vive en el Vault de la plataforma (ver docs/03-capacidades-de-ia/09-modo-ia-por-curso.md).
+      APP_CLIENT_SECRET: "${APP_CLIENT_SECRET:?falta APP_CLIENT_SECRET en .env (secreto client_credentials de llm-service)}"
       # Spring Cloud: registrar solo la IP virtual de Tailscale (100.x)
       SPRING_CLOUD_INETUTILS_PREFERRED_NETWORKS_0: "100."
       EUREKA_INSTANCE_PREFER_IP_ADDRESS: "true"

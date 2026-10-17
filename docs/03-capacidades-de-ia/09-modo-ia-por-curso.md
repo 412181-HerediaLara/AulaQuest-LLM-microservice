@@ -65,6 +65,21 @@ uno renovable por `client_credentials` ante Users (`CourseServiceTokenProvider`,
 `APP_CLIENT_ID` / `APP_CLIENT_SECRET`). La elección la hace `CourseServiceBearerToken`, con la misma
 regla que ya aplica por su cuenta `GatewayCoursesMembershipClient`.
 
+El token renovable pide el scope `course.enrollment.read`, el único con el que `llm-service` está
+dado de alta en Users. Courses lo acepta para leer la cohorte: `getCourseCohortById` exige
+`course.cohorts.read` **o** `course.enrollment.read` (`@PreAuthorize` de
+`CourseCohortsApiController` y `swagger.yaml` de tpi-course). `course.cohorts.read` figura en los
+`needs` para cuando Identity vuelva a registrar el cliente; hasta entonces no se pide.
+
+Si Users no responde, el emisor no reintenta durante 10 s: los pedidos que llegan en ese lapso fallan
+enseguida en vez de esperar 1,5 s cada uno detrás del mismo candado. Lo mismo vale para la
+membresía, que comparte el emisor.
+
+**Presupuesto de tiempo.** Una llamada de IA puede esperar hasta 1,5 s por el token y 1,5 s por
+`ai_enabled`: 3 s, el corte del Gateway. Pasa solo cuando el token vence justo en una consulta sin
+caché (una vez cada vigencia del token, que se renueva 30 s antes de vencer, y con la caché de 60 s
+de la cohorte vencida). Con Users caído pasa una vez cada 10 s, no en cada llamada.
+
 > **Incidente 2026-10-17:** en el server 2 `LLM_COURSES_SERVICE_TOKEN` tenía el marcador
 > `pendiente-token-m2m` y `APP_CLIENT_SECRET` estaba vacío. Toda consulta daba `401` y ninguna
 > cohorte recibía su `ai_enabled` real. Además el pedido de token salía en camelCase y Users lo
