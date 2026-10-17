@@ -50,6 +50,13 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
   /** Límite de conexión y de lectura del pedido de token, como el de ai_enabled. */
   static final Duration TOKEN_TIMEOUT = Duration.ofMillis(1500);
 
+  /** Tras un fallo no se vuelve a pedir token durante este lapso: los hilos que
+   * llegan fallan enseguida en vez de hacer fila de 1,5 s cada uno. */
+  static final Duration FAILURE_BACKOFF = Duration.ofSeconds(10);
+
+  /** Motivo del 503 cuando no se obtiene token. */
+  private static final String TOKEN_ERROR = "Error de emisión de token M2M";
+
   /** Cliente HTTP hacia Users. */
   private final RestClient restClient;
 
@@ -79,6 +86,9 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
 
   /** Instante de expiracion. */
   private volatile Instant expiresAt = Instant.EPOCH;
+
+  /** Antes de este instante no se pide token: el último pedido falló. */
+  private volatile Instant retryNotBefore = Instant.EPOCH;
 
   /**
    * @param restClientBuilder builder de cliente HTTP
@@ -201,13 +211,28 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
     if (isTokenValid(now)) {
       return cachedToken;
     }
+    failFastWhileBackingOff(now);
 
     synchronized (lock) {
       now = currentClock.instant();
       if (isTokenValid(now)) {
         return cachedToken;
       }
-      return fetchNewToken(now);
+      // Quien esperaba el candado mientras otro hilo fallaba no vuelve a intentar.
+      failFastWhileBackingOff(now);
+      try {
+        return fetchNewToken(now);
+      } catch (ResponseStatusException ex) {
+        retryNotBefore = currentClock.instant().plus(FAILURE_BACKOFF);
+        throw ex;
+      }
+    }
+  }
+
+  private void failFastWhileBackingOff(Instant now) {
+    if (now.isBefore(retryNotBefore)) {
+      throw new ResponseStatusException(
+          HttpStatus.SERVICE_UNAVAILABLE, TOKEN_ERROR);
     }
   }
 
@@ -229,15 +254,15 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
           .body(TokenResponse.class);
     } catch (RestClientResponseException ex) {
       LOGGER.error("Fallo HTTP al solicitar token M2M: status {}", ex.getStatusCode().value());
-      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Error de emisión de token M2M", ex);
+      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, TOKEN_ERROR, ex);
     } catch (RuntimeException ex) {
       LOGGER.error("Excepcion inesperada al solicitar token M2M hacia Users: {}", ex.getMessage());
-      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Error de emisión de token M2M", ex);
+      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, TOKEN_ERROR, ex);
     }
 
     if (response == null || response.resolvedToken() == null || response.resolvedToken().isBlank()) {
       LOGGER.error("Respuesta vacia o token nulo recibido desde Users token endpoint");
-      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Error de emisión de token M2M");
+      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, TOKEN_ERROR);
     }
 
     long expiresIn = response.resolvedExpiresIn() > 0 ? response.resolvedExpiresIn() : DEFAULT_EXPIRES_IN_SECONDS;

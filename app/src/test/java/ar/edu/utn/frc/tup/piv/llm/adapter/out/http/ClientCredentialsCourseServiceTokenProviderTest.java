@@ -22,6 +22,13 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpHeaders;
@@ -318,9 +325,11 @@ class ClientCredentialsCourseServiceTokenProviderTest {
   @Test
   void aSlowTokenEndpointFailsWithinTheTokenTimeout() throws Exception {
     HttpServer slowUsers = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    // Users responde recién cuando el test termina: el único límite es el del cliente.
+    CountDownLatch release = new CountDownLatch(1);
     slowUsers.createContext(TOKEN_PATH, exchange -> {
       try {
-        Thread.sleep(2_000);
+        release.await(10, TimeUnit.SECONDS);
       } catch (InterruptedException interrupted) {
         Thread.currentThread().interrupt();
       }
@@ -341,10 +350,65 @@ class ClientCredentialsCourseServiceTokenProviderTest {
       assertThatThrownBy(provider::getAccessToken)
           .isInstanceOfSatisfying(ResponseStatusException.class,
               ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
-      assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(ClientCredentialsCourseServiceTokenProvider.TOKEN_TIMEOUT.plusMillis(900));
+      // Sin el límite esperaría los 10 s del servidor; el margen amplio tolera un CI cargado.
+      assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(6));
     } finally {
+      release.countDown();
       slowUsers.stop(0);
     }
+  }
+
+  @Test
+  void afterAFailureItFailsFastUntilTheBackoffEnds() {
+    MockHttpChain chain = setupMockHttp();
+    when(chain.responseSpec.body(TokenResponse.class))
+        .thenThrow(new RuntimeException("Connection refused"))
+        .thenReturn(new TokenResponse(null, "recovered-token", "Bearer", null, 60L));
+    var clock = new MutableClock(Instant.parse("2026-10-10T12:00:00Z"));
+    var provider = ClientCredentialsCourseServiceTokenProvider.withClock(
+        chain.builder, GATEWAY_BASE, CLIENT_ID, CLIENT_SECRET, clock);
+
+    assertThatThrownBy(provider::getAccessToken).isInstanceOf(ResponseStatusException.class);
+    clock.advanceSeconds(ClientCredentialsCourseServiceTokenProvider.FAILURE_BACKOFF.toSeconds() - 1);
+    assertThatThrownBy(provider::getAccessToken)
+        .isInstanceOfSatisfying(ResponseStatusException.class,
+            ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+    verify(chain.client, times(1)).post();
+
+    clock.advanceSeconds(1);
+    assertThat(provider.getAccessToken()).isEqualTo("recovered-token");
+    verify(chain.client, times(2)).post();
+  }
+
+  @Test
+  void manyThreadsWithUsersDownMakeASingleTokenRequest() throws Exception {
+    MockHttpChain chain = setupMockHttp();
+    when(chain.responseSpec.body(TokenResponse.class))
+        .thenThrow(new RuntimeException("Connection refused"));
+    var provider = ClientCredentialsCourseServiceTokenProvider.withClock(
+        chain.builder, GATEWAY_BASE, CLIENT_ID, CLIENT_SECRET,
+        new MutableClock(Instant.parse("2026-10-10T12:00:00Z")));
+    int threads = 16;
+    ExecutorService pool = Executors.newFixedThreadPool(threads);
+    CountDownLatch start = new CountDownLatch(1);
+    List<Future<?>> calls = new ArrayList<>();
+    try {
+      for (int i = 0; i < threads; i++) {
+        calls.add(pool.submit(() -> {
+          start.await();
+          return provider.getAccessToken();
+        }));
+      }
+      start.countDown();
+      for (Future<?> call : calls) {
+        assertThatThrownBy(() -> call.get(5, TimeUnit.SECONDS))
+            .hasCauseInstanceOf(ResponseStatusException.class);
+      }
+    } finally {
+      pool.shutdownNow();
+    }
+
+    verify(chain.client, times(1)).post();
   }
 
   @Test
