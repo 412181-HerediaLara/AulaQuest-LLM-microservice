@@ -41,7 +41,7 @@ nunca se aplique a ciegas: el sistema mide el impacto, propone una corrección y
 | Corpus y golden | Rutas `/api/llm/admin/moderation/corpus/**` y `/golden/**`. El golden tiene versiones (`V86`), pero el laboratorio lo muestra de solo lectura |
 | Proveedores, tiempos, cola, cuotas | En `application.yml` (`llm.moderation.*`) y se leen con `@Value` al arrancar |
 | Autorización de política y corpus | `ModerationCorpusAuthorization.requireManager()` usa `requireAdminAndScope(trustedService, scope)`: exige un usuario ADMIN **y** el servicio `backoffice-service` a la vez. Por el Gateway real eso no puede llegar junto (un token de persona no trae identidad de servicio, uno de servicio no trae roles). Hoy solo funciona en workbench |
-| Patrón ADMIN directo | `AiConsumptionController` usa `GoldenSetAuthorization.requireAdmin()` con `X-User-Roles` y es lo que consume el slice 17 del backoffice |
+| Patrón ADMIN por el Gateway | `GoldenSetAuthorization.requireModelAdmin()` → `GatewayUserSupport.requireAdminUserOr(...)`: si llega un usuario, exige rol ADMIN; si llega un servicio, aplica la regla de servicio y scope. Lo usan `ProviderCredentialAdminController` y `CourseModelAssignmentController`. `GoldenSetAuthorization.requireAdmin()` (el de `AiConsumptionController`) **no** sirve de modelo: llama al mismo `requireAdminAndScope` que el corpus |
 | Prototipo de UI | `labs/moderacion-demo` (Angular): pestañas Consola, Corpus y Política contra `/api/llm/admin/moderation/**` |
 | Backoffice | `2026-PIV-TPI-FE`, `features/admin/slices`. LLM tiene `llm/providers`, `llm/models` y `llm/golden-set/*` |
 | Chat | El diccionario está en `chat_moderation_dictionary` (`V23`, `V37`), recarga con `DICTIONARY_UPDATED`; el resto de su configuración está en su `application.yml`. Sus rutas de admin siguen el patrón `/api/notifications/admin/**` |
@@ -243,7 +243,8 @@ llm-service se consulta en 3 de 160 casos. Detalle en `docs/registro/2026-10-15-
 ### 5.6 Seguridad
 
 - Corregir `ModerationCorpusAuthorization` (y los controladores de política) para aceptar a un usuario ADMIN que
-  llega por el Gateway, como `GoldenSetAuthorization`. Se puede seguir aceptando `backoffice-service` como
+  llega por el Gateway, con el mismo patrón que `GoldenSetAuthorization.requireModelAdmin()`
+  (`GatewayUserSupport.requireAdminUserOr`). Se puede seguir aceptando `backoffice-service` como
   delegado (`admin-delegating-services`).
 - El autor sale siempre de `X-User-Id`, nunca del cuerpo.
 - `POST /dictionary/test` no registra el texto en logs.
@@ -273,7 +274,7 @@ servicio caído (el resto de las pestañas sigue funcionando) y sin permisos.
 
 Todas las migraciones necesitan aprobación explícita antes de escribirse (`AGENTS.md` §3).
 
-**llm-service** (desde `V98`):
+**llm-service** (desde la próxima migración libre; al 2026-10-17 la última es `V152`):
 
 - `moderation_settings_version` (`version`, `payload jsonb`, `reason`, `created_by`, `created_at`,
   `recalibrated_from`).

@@ -62,6 +62,7 @@ public class PruebaCruzadaDiccionario {
         for (String line : Files.readAllLines(Path.of(a[3]), StandardCharsets.UTF_8)) {
             if (line.isBlank() || line.startsWith("#")) continue;
             String[] f = line.split("\\|", 2);
+            if (f.length < 2) throw new IllegalArgumentException("probes.txt: falta 'tipo | mensaje' en: " + line);
             row(r, "probe", "p-" + (++n), "", "", f[0].trim(), f[1].trim(), norm, filter);
         }
         Files.writeString(out.resolve("result.tsv"), r, StandardCharsets.UTF_8);

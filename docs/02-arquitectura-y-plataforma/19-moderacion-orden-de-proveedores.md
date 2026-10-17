@@ -192,7 +192,7 @@ Las API keys se siguen cargando en **LLM → Proveedores**; esta pestaña enlaza
 
 ## 10. Fuentes
 
-- Repositorio: `docs/03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-rag-deterministico.md` §5 y
+- Repositorio: `docs/03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-de-rag.md` §5 y
   `docs/00-gobierno-y-evolucion/adr/ADR-025-arquitectura-doble-implementacion-rag.md`.
 - Repositorio: `app/src/main/resources/application.yml` (`llm.moderation.*`) y los adaptadores de
   `moderation/infrastructure/classifier/`.

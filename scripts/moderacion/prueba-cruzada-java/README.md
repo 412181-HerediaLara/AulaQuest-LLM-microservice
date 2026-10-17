@@ -72,4 +72,4 @@ Los archivos de salida no se guardan en el repo: se regeneran con `correr.sh`. C
 Coinciden con la línea de base de `medir_diccionario.py` en `docs/contracts/moderacion-corpus/README.md`.
 
 El análisis completo está en
-[`docs/registro/2026-10-15-moderacion-integracion/`](../../../docs/registro/2026-10-15-moderacion-integracion/).
+[`docs/registro/2026-10-15-moderacion-integracion.md`](../../../docs/registro/2026-10-15-moderacion-integracion.md).
