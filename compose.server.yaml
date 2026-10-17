@@ -167,6 +167,10 @@ services:
       # y youtu.be desde el contenedor. LINK depende de que la extracción HTML del modo SIN IA devuelva texto.
       LLM_RAG_SOURCES_LINK_ENABLED: "${LLM_RAG_SOURCES_LINK_ENABLED:-false}"
       LLM_RAG_SOURCES_VIDEO_ENABLED: "${LLM_RAG_SOURCES_VIDEO_ENABLED:-false}"
+      # Cliente innertube (HU 4477): la transcripción se obtiene de los captions del player con el
+      # cliente ANDROID. La key y la version son configurables por si YouTube las rota.
+      LLM_RAG_VIDEO_INNERTUBE_API_KEY: "${LLM_RAG_VIDEO_INNERTUBE_API_KEY:-AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8}"
+      LLM_RAG_VIDEO_CLIENT_VERSION: "${LLM_RAG_VIDEO_CLIENT_VERSION:-20.10.38}"
       # Copia del material bajada al recibir el evento, antes de que venza la URL de Cursos (30 min).
       # Si se cambia, el volumen llm-rag-staging tiene que montarse en la misma ruta.
       LLM_RAG_STAGING_DIR: "${LLM_RAG_STAGING_DIR:-/var/lib/llm/rag-staging}"

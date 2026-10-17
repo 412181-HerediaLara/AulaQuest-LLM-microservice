@@ -438,6 +438,14 @@ llm:
     video:
       # Interruptor de la extracción de subtítulos: apagarlo manda los jobs VIDEO a DLQ.
       enabled: ${LLM_RAG_VIDEO_ENABLED:true}
+      # Cliente innertube (HU 4477): la transcripción se obtiene de los captions del
+      # player con el cliente ANDROID, en vez de scrapear la página watch (que exige
+      # PO Token y devuelve vacío). La API key y la version del cliente son
+      # configurables por si YouTube las rota.
+      innertube-base-url: ${LLM_RAG_VIDEO_INNERTUBE_BASE_URL:https://www.youtube.com}
+      innertube-api-key: ${LLM_RAG_VIDEO_INNERTUBE_API_KEY:AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8}
+      client-version: ${LLM_RAG_VIDEO_CLIENT_VERSION:20.10.38}
+      player-timeout-ms: ${LLM_RAG_VIDEO_PLAYER_TIMEOUT_MS:10000}
     # Contrato de material v1.4.0: LINK y VIDEO están PROPUESTOS (x-proposed-values). Mientras
     # Cursos no confirme el contrato, el listener los manda a dead-letter con los flags en false
     # (comportamiento actual, idéntico a producción). Encenderlos habilita el camino ya
