@@ -101,7 +101,6 @@ SUSPECT y como regex con límite de palabra (el filtro ya lo aplica).
 # spring-data-commons, jakarta.annotation-api, jakarta.persistence-api, lombok)
 javac -proc:full -processorpath <lombok.jar> -cp <jars> -d out \
   <clases de chat listadas en A.1> scripts/moderacion/prueba-cruzada-java/PruebaCruzadaDiccionario.java
-java -cp out;<jars> CrossCheck V23.sql   # primera versión (solo INSERT); hoy se usa PruebaCruzadaDiccionario: V37.sql calibration-set.jsonl golden-set.jsonl resultado.tsv
 ```
 
 Cuando chat tenga el diccionario versionado (spec §5.2), el arnés se reemplaza por el endpoint

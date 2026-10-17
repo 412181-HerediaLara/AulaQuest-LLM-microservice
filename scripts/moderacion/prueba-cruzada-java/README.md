@@ -39,6 +39,21 @@ mkdir /tmp/notif && git -C <tpi-notifications> archive <rama> \
 scripts/moderacion/prueba-cruzada-java/correr.sh /tmp/notif
 ```
 
+## Qué formato de migración entiende
+
+El script no ejecuta SQL: lee las migraciones con expresiones regulares (`apply` en
+`PruebaCruzadaDiccionario.java`). Solo entiende la forma que usan hoy las migraciones de chat:
+
+- Cada sentencia termina en `;` y no hay `;` dentro de un término.
+- Las filas del `INSERT INTO chat_moderation_dictionary` tienen la forma
+  `(gen_random_uuid(), '<término>', 'EXPLICIT'|'SUSPECT', true|false` (las comillas simples se escriben `''`).
+- Los cambios de categoría son `UPDATE chat_moderation_dictionary SET category = '…' … WHERE term IN ('…', …);`.
+- Los borrados son `DELETE FROM chat_moderation_dictionary … term IN ('…', …);`.
+
+Si una migración nueva usa otra forma (otro orden de columnas, `WHERE term = '…'`, un `ON CONFLICT DO UPDATE`), el
+script **no avisa**: esos términos no se aplican y el resultado parece válido. Antes de confiar en una corrida con
+migraciones nuevas, compará los `terms=` que imprime con la cantidad de términos que debería tener el diccionario.
+
 ## `probes.txt`
 
 Mensajes de prueba propios, uno por línea, con el formato `tipo | mensaje` (insulto, odio, amenaza, coerción, acoso,
