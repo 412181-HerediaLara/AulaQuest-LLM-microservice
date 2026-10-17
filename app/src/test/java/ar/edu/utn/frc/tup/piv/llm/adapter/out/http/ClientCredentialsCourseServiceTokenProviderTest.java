@@ -11,6 +11,8 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.http.ClientCredentialsCourseServiceTokenProvider.TokenRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.http.ClientCredentialsCourseServiceTokenProvider.TokenResponse;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -94,6 +96,23 @@ class ClientCredentialsCourseServiceTokenProviderTest {
     assertThat(sent.grantType()).isEqualTo("client_credentials");
     assertThat(sent.scope()).isEqualTo("course.enrollment.read");
     assertThat(sent.audience()).isEqualTo("course-service");
+  }
+
+  @Test
+  void serializesTokenRequestInSnakeCaseAsUsersExpects() throws Exception {
+    TokenRequest request = new TokenRequest(
+        CLIENT_ID, CLIENT_SECRET, "client_credentials", "course.enrollment.read", "course-service");
+
+    JsonNode json = new ObjectMapper().readTree(new ObjectMapper().writeValueAsString(request));
+
+    assertThat(json.get("client_id").asText()).isEqualTo(CLIENT_ID);
+    assertThat(json.get("client_secret").asText()).isEqualTo(CLIENT_SECRET);
+    assertThat(json.get("grant_type").asText()).isEqualTo("client_credentials");
+    assertThat(json.get("scope").asText()).isEqualTo("course.enrollment.read");
+    assertThat(json.get("audience").asText()).isEqualTo("course-service");
+    assertThat(json.has("clientId")).isFalse();
+    assertThat(json.has("clientSecret")).isFalse();
+    assertThat(json.has("grantType")).isFalse();
   }
 
   @Test

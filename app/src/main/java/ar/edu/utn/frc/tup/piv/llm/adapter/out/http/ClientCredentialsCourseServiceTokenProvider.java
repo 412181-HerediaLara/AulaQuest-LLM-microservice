@@ -239,7 +239,7 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
   public record Target(String scope, String audience) { }
 
   /**
-   * Request DTO para solicitud de token.
+   * Request DTO del token; Users lo valida en snake_case (en camelCase da 400).
    * @param clientId id de cliente
    * @param clientSecret secreto
    * @param grantType grant
@@ -247,9 +247,9 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
    * @param audience audiencia
    */
   public record TokenRequest(
-      String clientId,
-      String clientSecret,
-      String grantType,
+      @JsonProperty("client_id") String clientId,
+      @JsonProperty("client_secret") String clientSecret,
+      @JsonProperty("grant_type") String grantType,
       String scope,
       String audience
   ) { }
