@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.HistoricalCalibrationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort;
@@ -134,7 +135,8 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
             target.golden(),
             course);
     if (n == 0) {
-      throw new IllegalStateException("Las versiones publicadas no pertenecen al curso");
+      throw new CalibrationConflictException(
+          "CALIBRATION_VERSIONS_NOT_PUBLISHED", "Las versiones publicadas no pertenecen al curso");
     }
     return byId(id).orElseThrow();
   }
@@ -242,7 +244,8 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
                 target.golden(),
                 course);
         if (n == 0) {
-          throw new IllegalStateException("Las versiones publicadas no pertenecen al curso");
+          throw new CalibrationConflictException(
+          "CALIBRATION_VERSIONS_NOT_PUBLISHED", "Las versiones publicadas no pertenecen al curso");
         }
       }
     }

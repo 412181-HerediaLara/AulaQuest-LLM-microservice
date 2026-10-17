@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationRejectedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -54,24 +56,26 @@ public class ChallengeSubcalibrationService {
     UUID courseId = request.courseId();
     UUID challengeId = request.challengeId();
     var overlay = hierarchy.findOverlay(courseId, challengeId).orElseThrow(
-        () -> new IllegalStateException("Creá primero el borrador de calibración del desafío"));
+        () -> new CalibrationConflictException("CALIBRATION_CHALLENGE_DRAFT_REQUIRED",
+            "Creá primero el borrador de calibración del desafío"));
     if (!overlay.skills().isEmpty() || !overlay.dimensions().isEmpty()) {
       // El perfil efectivo con skills y pesos propios (D-49, D-160) todavía no
       // existe: correr ignorándolos mostraría una calibración que no es la que rige.
-      throw new IllegalArgumentException(
+      throw new CalibrationRejectedException("CALIBRATION_OVERLAY_CHANGE_UNSUPPORTED",
           "Por ahora la calibración propia del desafío solo admite reemplazar el Golden Set");
     }
     UUID active = subcalibrations.activeCourseRun(courseId).orElseThrow(
-        () -> new IllegalStateException(
+        () -> new CalibrationConflictException("CALIBRATION_PRECONDITION_REQUIRED",
             "El curso necesita una calibración activa y aprobada antes de calibrar un desafío"));
     var baseline = hierarchy.findBaseline(courseId, active).orElseThrow(
         () -> new IllegalStateException("CALIBRATION_PRECONDITION_REQUIRED"));
     if (!baseline.id().equals(overlay.baselineId())) {
-      throw new IllegalStateException(
+      throw new CalibrationConflictException("CALIBRATION_REBASE_REQUIRED",
           "El borrador parte de una calibración anterior del curso: actualizalo (rebase) antes de correrlo");
     }
     UUID model = courseEvaluators.courseEvaluator(courseId).or(subcalibrations::calibrationTarget).orElseThrow(
-        () -> new IllegalStateException("El administrador debe seleccionar un modelo candidato para calibrar"));
+        () -> new CalibrationConflictException("CALIBRATION_MODEL_NOT_SELECTED",
+            "El administrador debe seleccionar un modelo candidato para calibrar"));
     var run = runs.enqueue(new CalibrationRunService.EnqueueRequest(courseId, baseline.rubricVersionId(),
         overlay.goldenSetVersionId(), model, request.idempotencyKey(), request.actor()));
     subcalibrations.markChallengeScope(run.identity().id());
@@ -90,7 +94,8 @@ public class ChallengeSubcalibrationService {
     String state = subcalibrations.runState(courseId, challengeId, runId).orElseThrow(
         () -> new ResourceNotFoundException("La corrida no es una calibración de este desafío"));
     if (!PASSED.equals(state)) {
-      throw new IllegalStateException("Solo se activa una calibración aprobada (estado: " + state + ")");
+      throw new CalibrationConflictException("CALIBRATION_RUN_NOT_PASSED",
+          "Solo se activa una calibración aprobada (estado: " + state + ")");
     }
     governOrFail(courseId, challengeId, runId);
     subcalibrations.activeSlot(courseId, challengeId, runId);
@@ -104,7 +109,8 @@ public class ChallengeSubcalibrationService {
   @Transactional
   public void inherit(UUID courseId, UUID challengeId, CallerIdentity actor) {
     UUID active = subcalibrations.activeCourseRun(courseId).orElseThrow(
-        () -> new IllegalStateException("El curso no tiene una calibración activa para heredar"));
+        () -> new CalibrationConflictException("CALIBRATION_PRECONDITION_REQUIRED",
+            "El curso no tiene una calibración activa para heredar"));
     governOrFail(courseId, challengeId, active);
     subcalibrations.activeSlot(courseId, challengeId, null);
     record("calibration.challenge-inherits-course", active, actor, courseId, challengeId);
@@ -125,7 +131,7 @@ public class ChallengeSubcalibrationService {
 
   private void governOrFail(UUID courseId, UUID challengeId, UUID runId) {
     if (!subcalibrations.govern(courseId, challengeId, runId)) {
-      throw new IllegalStateException(
+      throw new CalibrationConflictException("CALIBRATION_CHALLENGE_LOCKED",
           "El desafío ya tiene intentos calificados: sigue con la calibración con la que empezaron");
     }
   }

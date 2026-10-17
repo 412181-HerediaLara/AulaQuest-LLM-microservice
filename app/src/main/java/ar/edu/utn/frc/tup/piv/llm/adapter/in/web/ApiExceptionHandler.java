@@ -850,6 +850,41 @@ public final class ApiExceptionHandler {
     return result;
   }
 
+  /** Conflicto de calibración con código estable: 409 con {@code code} y el detalle en
+   * castellano, para que la UI distinga cada caso sin leer el texto.
+   * @param exception conflicto con su código
+   * @param request petición HTTP en curso
+   * @return problema RFC 7807 con {@code code} */
+  @ExceptionHandler(
+      ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException.class)
+  ProblemDetail calibrationConflict(
+      ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException exception,
+      HttpServletRequest request) {
+    return codedCalibrationProblem(
+        HttpStatus.CONFLICT, exception.code(), exception.getMessage(), request);
+  }
+
+  /** Pedido de calibración inválido con código estable: 422 con {@code code} y el detalle.
+   * @param exception rechazo con su código
+   * @param request petición HTTP en curso
+   * @return problema RFC 7807 con {@code code} */
+  @ExceptionHandler(
+      ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationRejectedException.class)
+  ProblemDetail calibrationRejected(
+      ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationRejectedException exception,
+      HttpServletRequest request) {
+    return codedCalibrationProblem(
+        HttpStatus.UNPROCESSABLE_ENTITY, exception.code(), exception.getMessage(), request);
+  }
+
+  private ProblemDetail codedCalibrationProblem(
+      HttpStatus status, String code, String detail, HttpServletRequest request) {
+    ProblemDetail result = problem(status, detail, request);
+    result.setType(CalibrationProblemDetails.type(code));
+    result.setProperty(PROP_CODE, code);
+    return result;
+  }
+
   /** Expone como 409 al perdedor de una activación concurrente.
    * @param request petición HTTP en curso.
    * @return problema RFC 7807 con el código estable de conflicto. */

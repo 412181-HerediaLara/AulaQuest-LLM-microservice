@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CalibrationStatusAutho
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationStabilityGroup;
@@ -154,7 +155,7 @@ public class CalibrationRunController {
             .or(() -> deployments.calibrationTarget().map(ProviderCredentialRepository.Deployment::id))
             .orElseThrow(
                 () ->
-                    new IllegalStateException(
+                    new CalibrationConflictException("CALIBRATION_MODEL_NOT_SELECTED",
                         "El administrador debe seleccionar un modelo candidato para calibrar"));
     return ResponseEntity.accepted()
         .body(
