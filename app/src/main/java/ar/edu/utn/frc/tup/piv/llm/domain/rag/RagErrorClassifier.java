@@ -54,6 +54,9 @@ public final class RagErrorClassifier {
       // Documento cifrado, tipo no permitido, firma inválida o transcripción
       // ausente: reintentar devuelve exactamente el mismo resultado.
       case TranscriptNotFoundException ignored -> Boolean.FALSE;
+      // El proveedor de captions limitó o bloqueó la petición (cuerpo vacío, 429):
+      // es saturación, no un fallo del material, así que se reintenta con backoff.
+      case TranscriptBlockedException ignored -> Boolean.TRUE;
       case InvalidDocumentSourceException ignored -> Boolean.FALSE;
       case MaterialRejectionException ignored -> Boolean.FALSE;
       case HtmlExtractionException html -> isTransientHttpStatus(html.httpStatus());
