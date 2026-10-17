@@ -286,21 +286,22 @@ JdbcLogicalBalanceFloorAdapter participa de esa transacción y no abre REQUIRES_
 
 ```mermaid
 sequenceDiagram
-  participant F as Fixture o futuro adaptador aprobado
+  participant F as GatewayLogicalInvocation (Tutor)
   participant E as GatewayEconomicExecutor
   participant L as EconomicLedgerPort
+  participant A as GatewayPhysicalAccounting
   participant P as Callback del proveedor
-  F->>E: begin(cuenta, key, fingerprint, tarifa, lease)
+  F->>E: executeOperation(términos explícitos, plazo, cadena)
   E->>L: reserve
   L-->>E: HELD y claim nuevo
-  F->>E: executeProtected
-  E->>E: admisión operativa y deadline
-  E->>L: authorize(claim, intento)
-  L-->>E: EXPOSED y permiso nuevo, commit
-  E->>P: ejecutar fuera de transacción
-  P-->>E: resultado y uso
-  E->>E: extraer uso y validar resultado
-  E->>L: record(VALID)
+  E->>A: cadena existente, admisión y deadline
+  A->>L: authorize(claim, intento tras validar credencial)
+  L-->>A: EXPOSED y permiso nuevo, commit
+  A->>P: ejecutar fuera de transacción
+  P-->>A: resultado y uso
+  A->>A: extraer uso y validar resultado
+  A->>L: record(VALID)
+  A-->>E: resultado y ganador válido
   E->>E: comprobar deadline antes de confirmar
   E->>L: confirm(claim, intento VALID)
   L-->>E: CONFIRMED, un cargo

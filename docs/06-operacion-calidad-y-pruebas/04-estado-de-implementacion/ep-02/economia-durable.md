@@ -19,7 +19,7 @@ La [arquitectura canónica del Gateway](../../../02-arquitectura-y-plataforma/15
 explica componentes, once diagramas e integraciones. Este archivo conserva invariantes de
 implementación y antecedentes; no redefine contratos ni aprueba políticas de producto.
 
-## Estado vigente — integración de develop y frontera física
+## Antecedente histórico de #190 — integración de develop y frontera física
 
 Baseline integrado el 16/10/2026: `origin/develop` en
 `84fc83682935178b99eabcdd2bd972b18b085841`, incluyendo #182 y los fixes de RAG.
@@ -29,8 +29,8 @@ y dos conflictos documentales sin cambiar funcionalidades ajenas. AGENTS.md y CL
 
 Las migraciones propias definitivas de este bloque son **V146**, **V147** y **V148**.
 Las V138/V139 de Picco, V140 de Moderación y V141/V142/V145 integradas se preservan sin cambios.
-La coordinación del usuario prioriza V146–V148 para #190; #205 deberá adaptar su numeración.
-No se modifica #205. V97 de #7903 no se importa.
+En ese corte la coordinación priorizó V146–V148 para #190; #205 posteriormente se integró
+con V149–V152. No se modifica #205. V97 de #7903 no se importa.
 Picco informó que V146–V149 de su rama ya se aplicaron en un servidor PostgreSQL persistente.
 Ese servidor **no es compatible para desplegar #190** con este rango: necesita un plan
 posterior coordinado. La prioridad de merge no autoriza repair, cambios de historial ni

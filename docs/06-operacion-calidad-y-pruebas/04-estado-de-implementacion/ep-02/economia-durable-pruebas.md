@@ -30,9 +30,22 @@ Comando focalizado PostgreSQL (desde la raíz, sin otra corrida Maven concurrent
 .\mvnw.cmd -B -pl app -am test-compile failsafe:integration-test failsafe:verify '-Dintegration=true' '-Dit.test=EconomicLedgerIT,GatewayPhysicalAccountingIT,GatewayEconomicUpgradeIT,AiConsumptionRepositoryIT' '-Dfailsafe.failIfNoSpecifiedTests=false'
 ```
 
-Cabeza técnica del código: `fc4c7b57f` (los commits siguientes solo documentan).
-El gate completo está en ejecución sobre el mismo código, con base 9f4f2629b; no se
-considera aprobado hasta registrar su resultado y cobertura.
+Primer gate completo sobre base 9f4f2629b: `clean compile` aprobó los diez módulos (59,781 s).
+`clean verify -Dintegration=true` falló a los 7 min 55 s: 5.846 unitarios de app, un fallo,
+cero errores y nueve omisiones; no llegó a Failsafe ni a los módulos posteriores a app.
+La única aserción fallida era el inventario final de FlywaySchemaTest, que todavía esperaba
+V148 incluso en origin/develop aunque #205 ya incorporó V149–V152. Se actualiza el inventario
+exacto hasta V153, conservando la igualdad entre dos bases limpias, checksums, fingerprint y
+el salto intencional; no se quita ni flexibiliza ninguna validación. Se repite primero la
+clase focalizada y luego el gate completo. Las métricas de ese intento no son evidencia final.
+
+La repetición focalizada de FlywaySchemaTest aprobó sus cuatro pruebas, sin fallos, errores
+u omisiones (2 min 26 s); conserva la comprobación de dos esquemas limpios idénticos.
+
+RagAlertsPromtoolTest quedó omitida por el Bash del entorno Windows. El script canónico
+ejecutado directamente con `C:/Program Files/Git/bin/bash.exe scripts/validate-rag-alerts.sh
+--skip-exit-code=77` aprobó (`SUCCESS`, exit 0); es evidencia adicional, no una aprobación
+del caso JUnit omitido. El dumpstream solo recoge la salida nativa del mensaje SKIP.
 
 Una repetición de IT coincidió por error con otra recompilación Maven del mismo target y
 produjo NoClassDefFoundError; no acredita una regresión funcional ni una aprobación. Se
