@@ -172,4 +172,33 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
 
     assertThat(fundsRows()).isZero();
   }
+
+  @Test
+  @DisplayName("Un usuario ADMIN con su sesion del Gateway lee y carga; sin ADMIN, 403")
+  void anAdminUserFromTheGatewayReadsAndDeclares() throws Exception {
+    UUID adminUser = UUID.randomUUID();
+    mvc.perform(
+            get(CREDENTIALS)
+                .header("X-Principal-Type", "user")
+                .header("X-User-Id", adminUser.toString())
+                .header("X-User-Roles", "ADMIN"))
+        .andExpect(status().isOk());
+    mvc.perform(
+            put(CREDENTIALS + "/" + global + "/funds")
+                .header("X-Principal-Type", "user")
+                .header("X-User-Id", adminUser.toString())
+                .header("X-User-Roles", "ADMIN")
+                .header(IDEMPOTENCY_KEY, UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"amount_usd\":\"5\",\"reason\":\"alta\"}"))
+        .andExpect(status().isOk());
+    mvc.perform(
+            get(CREDENTIALS)
+                .header("X-Principal-Type", "user")
+                .header("X-User-Id", UUID.randomUUID().toString())
+                .header("X-User-Roles", "STUDENT"))
+        .andExpect(status().isForbidden());
+
+    assertThat(fundsRows()).isEqualTo(1);
+  }
 }

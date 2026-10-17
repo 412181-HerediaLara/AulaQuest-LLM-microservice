@@ -53,8 +53,8 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
   /** Cliente HTTP hacia courses-service, vía el API Gateway. */
   private final RestClient client;
 
-  /** Token de servicio M2M usado para autenticarse ante el Gateway. */
-  private final String serviceToken;
+  /** Token M2M para Courses: estático o renovable. */
+  private final CourseServiceBearerToken serviceToken;
 
   /** Vigencia del valor cacheado. */
   private final Duration ttl;
@@ -71,14 +71,14 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
 
   /** @param builder builder de {@link RestClient}
    * @param gatewayBaseUrl URL base del Gateway
-   * @param serviceTokenParam token de servicio M2M
+   * @param serviceTokenParam token M2M para Courses, estático o renovable
    * @param ttlSeconds vigencia de la caché, en segundos
    * @param timeoutMs timeout de conexión y de lectura, en ms
    * @param clockParam reloj del servicio */
   public GatewayCourseAiEnabledClient(
       RestClient.Builder builder,
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
-      @Value("${llm.courses.service-token}") String serviceTokenParam,
+      CourseServiceBearerToken serviceTokenParam,
       @Value("${llm.courses.ai-enabled-cache-ttl-seconds:60}") long ttlSeconds,
       @Value("${llm.courses.ai-enabled-timeout-ms:1500}") long timeoutMs,
       Clock clockParam) {
@@ -224,7 +224,8 @@ public class GatewayCourseAiEnabledClient implements CourseAiEnabledPort {
   }
 
   private void propagateCorrelation(MultiValueMap<String, String> headers) {
-    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken);
+    // Si el emisor falla, la excepción cae en refresh() y se aplica la espera.
+    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken.value());
     String requestId = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
     headers.set(
         "X-Request-Id",

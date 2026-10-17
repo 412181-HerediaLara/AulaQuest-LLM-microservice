@@ -186,7 +186,9 @@ Courses ref 7189); Tema 07 lo consume, no pide un campo nuevo (historia LLM-EP02
 
 **Consulta (🟢 confirmada por Courses, 2026-10-11):** `GET /api/course/course-cohorts/{id}` por el
 Gateway, con token de servicio y el scope `course.cohorts.read` (solo lectura de la cohorte; se pide
-en los `needs` de `tpi-integration.yml`).
+en los `needs` de `tpi-integration.yml`). Courses también acepta `course.enrollment.read` en esta
+ruta (`@PreAuthorize` de `CourseCohortsApiController` y `swagger.yaml` de tpi-course), que es el
+scope con el que hoy pide el token Tema 07 mientras Identity no registre `course.cohorts.read`.
 
 | Campo de respuesta | Tipo | Uso en Tema 07 |
 |---|---|---|

@@ -248,8 +248,8 @@ llega por URL o desde el tutor.
 
 | # | Punto | Estado |
 |---|---|---|
-| 1 | Que `llm-service` esté en el `GATEWAY_ALLOWLIST` del entorno y que el rol ADMIN llegue en `X-User-Roles` por `/api/llm/**` (lo verifica Tema 07, tarea G4; procedimiento y riesgo en la sección 13). | 🔴 Sin verificar |
-| 2 | Ir directo al Gateway (recomendado) en vez de `backoffice-service`, que es como pasan hoy las otras pantallas LLM. **Riesgo:** el servicio hoy solo acepta estos endpoints de un servicio con id `backoffice-service` (sección 13). | 🔴 A decidir en G5 |
+| 1 | Que `llm-service` esté en el `GATEWAY_ALLOWLIST` del entorno y que el rol ADMIN llegue en `X-User-Roles` por `/api/llm/**` (lo verifica Tema 07, tarea G4; procedimiento y riesgo en la sección 13). | 🟢 Verificado 2026-10-17: el front desplegado llega a `llm-service` por el Gateway como `X-Principal-Type: user` con ADMIN |
+| 2 | Ir directo al Gateway (recomendado) en vez de `backoffice-service`, que es como pasan hoy las otras pantallas LLM. Antes el servicio solo aceptaba un servicio con id `backoffice-service` y la sesión ADMIN recibía 401 (sección 13). | 🟢 Directo al Gateway: desde el PR 215 el servicio acepta también al usuario ADMIN |
 | 3 | Ubicación exacta de nuestros archivos dentro de `features/admin/` y nombre de la tarjeta/ícono (sección 12). | 🟡 A acordar en G5 |
 | 4 | Semántica de `PUT .../funds`: total vigente o incremento. | Implementado como total vigente en el OpenAPI 3.6.0; falta la firma de producto |
 | 5 | Lista cerrada de dominios y la etiqueta `unattributed` para llamadas anteriores al registro. | 🟡 A confirmar con PO |
@@ -475,6 +475,12 @@ por el Gateway como principal de tipo usuario, la opción «directo al Gateway»
 autorización en `llm-service` (requiere aprobación de Tema 07 y revisión de seguridad) y el camino vigente sería la
 opción II, por `backoffice-service`. Lo que **no** está verificado es qué identidad inyecta el Gateway real para una
 sesión de navegador: podría traducirla a esa identidad de servicio.
+
+**Resuelto (2026-10-17, PR 215).** El 2026-10-17 las cinco pantallas del front desplegado llegaron a `llm-service`
+por el Gateway como `X-Principal-Type: user` con `X-User-Roles: ADMIN` y recibieron `401`. Los endpoints de
+administración de consumo y `PUT /admin/courses/{id}/ai-budget` aceptan ahora un usuario ADMIN con su sesión del
+Gateway (`GoldenSetAuthorization.requireConsumptionAdmin`), además del servicio `backoffice-service` con scope y
+ADMIN. Un usuario sin ADMIN recibe `403`; la carga de fondos queda auditada con el UUID del usuario.
 
 **Procedimiento para quien tenga acceso al Gateway** (la tarea mide dos llamadas):
 
