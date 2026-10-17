@@ -197,6 +197,9 @@ class MyKeysAndCourseSetupIT extends AbstractIntegrationIT {
     // La misma clave con otro pedido no se reutiliza.
     teacher(ana, post(base + "/ai-setup").header("Idempotency-Key", key).content(body.replace("tutor\"]",
         "moderator\"]")), 422);
+    // Ni con otra key: aunque la huella no la incluya, se compara con la que quedó en el almacén.
+    teacher(ana, post(base + "/ai-setup").header("Idempotency-Key", key).content(body.replace("\"secrets\":{}",
+        "\"secrets\":{\"apiKey\":\"otra-key\"}")), 422);
   }
 
   /** Sin la transacción del test: el pedido abre y deshace la suya, como en producción. */

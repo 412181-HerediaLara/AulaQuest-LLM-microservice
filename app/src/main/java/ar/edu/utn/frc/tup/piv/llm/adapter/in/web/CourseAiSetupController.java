@@ -84,6 +84,12 @@ public class CourseAiSetupController {
     }
     var replayed = idempotency.replay(OPERATION, actor, idempotencyKey, fingerprint(courseId, request));
     if (replayed.isPresent()) {
+      if (request.newCredential() != null && !setup.savedKeyMatches(
+          UUID.fromString(replayed.get().path("credential_id").asText()), actor.delegatedUserId(),
+          request.newCredential().secrets())) {
+        // Misma clave, otra key: es otro pedido aunque el resto coincida.
+        throw new IllegalArgumentException("La Idempotency-Key fue usada con otro payload");
+      }
       return replayed.get();
     }
     try {

@@ -1,11 +1,16 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Credential;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,16 +39,50 @@ public class CourseAiSetupService {
   /** Para borrar del Vault la key nueva si algo falla después de guardarla. */
   private final ProviderSecretStorePort secrets;
 
+  /** Keys guardadas, para comparar la de un reintento con la del Vault. */
+  private final ProviderCredentialPort stored;
+
   /** @param credentialsParam alta de keys
    * @param keysParam modelos de las keys del docente
    * @param assignmentsParam asignaciones del curso
-   * @param secretsParam almacén de keys */
+   * @param secretsParam almacén de keys
+   * @param storedParam keys guardadas */
   public CourseAiSetupService(ProviderCredentialService credentialsParam, ProviderCredentialAdminService keysParam,
-      CourseModelAssignmentService assignmentsParam, ProviderSecretStorePort secretsParam) {
+      CourseModelAssignmentService assignmentsParam, ProviderSecretStorePort secretsParam,
+      ProviderCredentialPort storedParam) {
     this.credentials = credentialsParam;
     this.keys = keysParam;
     this.assignments = assignmentsParam;
     this.secrets = secretsParam;
+    this.stored = storedParam;
+  }
+
+  // La huella de la idempotencia no incluye la key (nada derivado del secreto
+  // queda en la base): en un reintento con key nueva se la compara con la que
+  // el primer pedido guardó en el Vault.
+  /** @param credentialId key que creó el primer pedido
+   * @param teacher docente que reintenta
+   * @param given key del reintento
+   * @return si es la misma key, de ese docente */
+  public boolean savedKeyMatches(UUID credentialId, UUID teacher, Map<String, String> given) {
+    var saved = stored.get(credentialId).filter(c -> Objects.equals(teacher, c.ownerUserId()));
+    if (saved.isEmpty()) {
+      return false;
+    }
+    Map<String, String> secret = secrets.resolve(saved.get().secretHandle());
+    Map<String, String> other = given == null ? Map.of() : given;
+    if (!secret.keySet().equals(other.keySet())) {
+      return false;
+    }
+    boolean same = true;
+    for (var entry : secret.entrySet()) {
+      same &= MessageDigest.isEqual(bytes(entry.getValue()), bytes(other.get(entry.getKey())));
+    }
+    return same;
+  }
+
+  private static byte[] bytes(String value) {
+    return value == null ? new byte[0] : value.getBytes(StandardCharsets.UTF_8);
   }
 
   /** Aplica la key, el modelo y las funciones en el curso; si algo falla no
@@ -125,8 +164,8 @@ public class CourseAiSetupService {
    * @param displayName nombre visible
    * @param configuration configuración pública
    * @param secrets key (solo escritura) */
-  public record NewKey(String providerKey, String displayName, java.util.Map<String, String> configuration,
-      java.util.Map<String, String> secrets) { }
+  public record NewKey(String providerKey, String displayName, Map<String, String> configuration,
+      Map<String, String> secrets) { }
 
   /** @param credentialId la key usada
    * @param model el modelo registrado (o el que ya estaba)
