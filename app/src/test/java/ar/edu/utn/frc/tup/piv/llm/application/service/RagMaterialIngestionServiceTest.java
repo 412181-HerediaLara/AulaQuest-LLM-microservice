@@ -39,6 +39,13 @@ class RagMaterialIngestionServiceTest {
   }
 
   @Test
+  void recordsAnEnvelopeRejectionOnTheMetrics() {
+    service.recordEnvelopeRejection("traceparent");
+
+    verify(metrics).recordEventRejected("traceparent");
+  }
+
+  @Test
   void anEnqueuedMaterialIsPrefetchedWhileItsUrlIsValid() {
     UUID courseId = UUID.randomUUID();
     var source = new RagIngestionJob.Source(
