@@ -117,7 +117,7 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
 
   /** @param url URL del video
    * @return el id de YouTube
-   * @throws TranscriptNotFoundException si la URL no expone un id válido (permanente) */
+   * @throws TranscriptNotFoundException si la URL no trae un id válido */
   private String parseVideoId(String url) {
     try {
       return YouTubeVideoId.parse(url);

@@ -93,7 +93,8 @@ final class RagJobFailureClassifier {
   }
 
   /** @param failure fallo capturado al procesar el trabajo
-   * @return {@code true} si la cadena de causas es un bloqueo del proveedor de captions */
+   * @return {@code true} si la cadena de causas es un bloqueo del proveedor
+   *     de captions */
   static boolean isTranscriptBlocked(RuntimeException failure) {
     for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
       if (cause instanceof TranscriptBlockedException) {

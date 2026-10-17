@@ -17,9 +17,7 @@ public interface VideoTranscriptPort {
    * @param url URL del video
    * @param preferredLanguage idioma ISO 639-1 preferido, o {@code null}
    * @return la transcripción en texto plano
-   * @throws TranscriptNotFoundException si el video no tiene subtítulos o no
-   *     es accesible (error permanente)
-   * @throws TranscriptBlockedException si el proveedor limita la petición
-   *     (error transitorio) */
+   * @throws TranscriptNotFoundException si el video no tiene subtítulos
+   * @throws TranscriptBlockedException si el proveedor limita (transitorio) */
   String extractTranscript(String url, String preferredLanguage);
 }

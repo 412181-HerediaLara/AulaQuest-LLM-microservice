@@ -5,17 +5,17 @@ import java.net.URISyntaxException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Extrae el identificador de video de una URL de YouTube (contrato de ingesta
- * v1.4.0, {@code source_type=VIDEO}). Admite {@code watch?v=}, {@code youtu.be/},
- * {@code /shorts/}, {@code /embed/}, {@code /live/} y el id pelado. La validación
- * del host de YouTube la hace el consumidor ({@code CourseMaterialListener}); acá
- * solo se aísla la identidad del video. Pura y sin Spring. */
+/** Extrae el id de video de una URL de YouTube (contrato v1.4.0,
+ * {@code source_type=VIDEO}). Admite {@code watch?v=}, {@code youtu.be/},
+ * {@code /shorts/}, {@code /embed/}, {@code /live/} y el id pelado.
+ * La validación del host la hace {@code CourseMaterialListener}; acá solo
+ * se aísla la identidad del video. Pura y sin Spring. */
 public final class YouTubeVideoId {
 
   /** Id válido de YouTube: exactamente 11 caracteres url-safe. */
   private static final Pattern VIDEO_ID = Pattern.compile("^[A-Za-z0-9_-]{11}$");
 
-  /** Segmento de ruta con prefijo conocido seguido del id ({@code /shorts/<id>}). */
+  /** Ruta de un formato conocido seguida del id ({@code /shorts/<id>}). */
   private static final Pattern PATH_PREFIX = Pattern.compile("^/(?:shorts|embed|live)/([^/?#]+)");
 
   private YouTubeVideoId() {
@@ -24,7 +24,7 @@ public final class YouTubeVideoId {
 
   /** @param rawUrl URL declarada para un VIDEO
    * @return el id de 11 caracteres
-   * @throws IllegalArgumentException si la URL no expone un id de YouTube válido */
+   * @throws IllegalArgumentException si la URL no trae un id válido */
   public static String parse(String rawUrl) {
     String id = bareId(rawUrl);
     if (id == null) {
@@ -73,7 +73,8 @@ public final class YouTubeVideoId {
   }
 
   /** @param uri URL del video
-   * @return el id tomado de la ruta ({@code youtu.be/<id>} o {@code /shorts/<id>}), o {@code null} */
+   * @return el id de la ruta ({@code youtu.be/<id>}, {@code /shorts/<id>}), o
+   *     {@code null} */
   private static String fromPath(URI uri) {
     String path = uri.getPath() == null ? "" : uri.getPath();
     Matcher prefixed = PATH_PREFIX.matcher(path);

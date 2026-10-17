@@ -12,16 +12,15 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
-/** Obtiene las pistas de captions del player innertube de YouTube con el cliente
- * ANDROID, evitando el PO Token que bloquea el scraping de la página {@code watch}
- * (la URL de {@code timedtext} de esa página responde vacío). HU 4477, contrato
+/** Obtiene las pistas de captions del player innertube de YouTube con el
+ * cliente ANDROID, evitando el PO Token que bloquea el scraping de la página
+ * {@code watch} (su {@code timedtext} responde vacío). HU 4477, contrato
  * v1.4.0 ({@code source_type=VIDEO}). */
 @Component
 public class YouTubeInnertubeClient {
@@ -29,7 +28,7 @@ public class YouTubeInnertubeClient {
   /** Ruta del endpoint innertube que devuelve el player response. */
   private static final String PLAYER_PATH = "/youtubei/v1/player";
 
-  /** Ruta de la página del video: solo se usa para releer la API key si el player falla. */
+  /** Ruta de la página del video: se usa para releer la API key. */
   private static final String WATCH_PATH = "/watch?v=";
 
   /** User-Agent del cliente móvil ANDROID de YouTube. */
@@ -90,13 +89,12 @@ public class YouTubeInnertubeClient {
         OutboundUrlGuard.DestinationPolicy.PUBLIC_ONLY);
   }
 
-  /** Visible para tests: el servidor de pruebas escucha en loopback.
-   * @param mapperParam decoder del player response
+  /** @param mapperParam decoder del player response
    * @param baseUrlParam base del proveedor
    * @param apiKeyParam clave de innertube
-   * @param clientVersionParam versión del cliente ANDROID
+   * @param clientVersionParam versión del cliente
    * @param timeoutMsParam timeout de red en milisegundos
-   * @param destinationPolicyParam destinos admitidos */
+   * @param destinationPolicyParam destinos admitidos; solo tests */
   YouTubeInnertubeClient(
       ObjectMapper mapperParam,
       String baseUrlParam,
@@ -120,7 +118,7 @@ public class YouTubeInnertubeClient {
   public JsonNode fetchCaptionTracks(String videoId, String language) {
     JsonNode tracks = player(videoId, language, apiKey);
     if (tracks == null) {
-      // La clave por defecto puede haber quedado obsoleta: releerla del watch y reintentar.
+      // La clave por defecto pudo quedar obsoleta: releerla del watch.
       tracks = player(videoId, language, apiKeyFromWatch(videoId));
     }
     if (tracks == null || tracks.isEmpty()) {
@@ -145,7 +143,12 @@ public class YouTubeInnertubeClient {
               .contentType(MediaType.APPLICATION_JSON)
               .accept(MediaType.APPLICATION_JSON)
               .header("User-Agent", ANDROID_UA)
-              .headers(headers -> setLanguage(headers, language))
+              .headers(
+                  headers -> {
+                    if (language != null && !language.isBlank()) {
+                      headers.set("Accept-Language", language);
+                    }
+                  })
               .body(
                   Map.of(
                       "context",
@@ -163,9 +166,7 @@ public class YouTubeInnertubeClient {
             "player " + httpFailure.getStatusCode().value(), httpFailure);
       }
       return null;
-    } catch (TranscriptBlockedException blocked) {
-      throw blocked;
-    } catch (Exception failure) {
+    } catch (RuntimeException failure) {
       throw new TranscriptBlockedException("player inaccesible", failure);
     }
   }
@@ -187,7 +188,7 @@ public class YouTubeInnertubeClient {
   }
 
   /** @param videoId id del video
-   * @return la API key embebida en la página watch, o la configurada si no se pudo leer */
+   * @return la API key de la página watch, o la configurada */
   private String apiKeyFromWatch(String videoId) {
     try {
       String uri = baseUrl + WATCH_PATH + videoId;
@@ -204,14 +205,6 @@ public class YouTubeInnertubeClient {
       return matcher.find() ? matcher.group(1) : apiKey;
     } catch (Exception watchFailure) {
       return apiKey;
-    }
-  }
-
-  /** @param headers headers de la petición
-   * @param language idioma preferido, o {@code null} */
-  private static void setLanguage(HttpHeaders headers, String language) {
-    if (language != null && !language.isBlank()) {
-      headers.set("Accept-Language", language);
     }
   }
 

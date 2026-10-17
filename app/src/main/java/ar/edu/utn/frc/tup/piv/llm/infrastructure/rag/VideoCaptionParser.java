@@ -69,7 +69,8 @@ public class VideoCaptionParser {
 
   /** @param tracks pistas del player
    * @param language idioma preferido, o {@code null}
-   * @return la pista manual en ese idioma, luego cualquier pista del idioma, o {@code null} */
+   * @return la pista manual del idioma, o cualquier pista del idioma, o
+   *     {@code null} */
   private JsonNode byLanguage(JsonNode tracks, String language) {
     if (language == null || language.isBlank()) {
       return null;

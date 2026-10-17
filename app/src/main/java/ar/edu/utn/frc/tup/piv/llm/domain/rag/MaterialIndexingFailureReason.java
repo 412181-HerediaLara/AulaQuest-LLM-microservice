@@ -41,8 +41,8 @@ public enum MaterialIndexingFailureReason {
       case "UNSUPPORTED_MEDIA_TYPE" -> UNSUPPORTED_MEDIA_TYPE;
       case "INVALID_FILE", "INVALID_SOURCE", "TRANSCRIPT_UNAVAILABLE", "VIDEO_DISABLED" ->
           INVALID_FILE;
-      // Un bloqueo/rate-limit del proveedor de captions es un fallo de plataforma
-      // republicable, no un material inválido.
+      // Un bloqueo/rate-limit del proveedor de captions es un fallo de
+      // plataforma republicable, no un material inválido.
       case "TRANSCRIPT_BLOCKED" -> EMBEDDING_UNAVAILABLE;
       case "QUALITY_BELOW_THRESHOLD", "QUALITY_CHECK_FAILED" -> QUALITY_CHECK_FAILED;
       default -> EMBEDDING_UNAVAILABLE;
