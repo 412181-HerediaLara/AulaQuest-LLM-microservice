@@ -39,6 +39,8 @@ class CourseBudgetDeferralIT extends AbstractIntegrationIT {
   @BeforeEach
   void cleanTheQueueAndTurnTheCutOn() {
     jdbc.update("DELETE FROM llm.event_outbox");
+    jdbc.update("DELETE FROM llm.deferred_evaluation_resumptions");
+    jdbc.update("DELETE FROM llm.deferred_evaluation_failures");
     jdbc.update("DELETE FROM llm.deferred_evaluations");
     jdbc.update("DELETE FROM llm.evaluator_incidents");
     ReflectionTestUtils.setField(gate, "enabled", true);
