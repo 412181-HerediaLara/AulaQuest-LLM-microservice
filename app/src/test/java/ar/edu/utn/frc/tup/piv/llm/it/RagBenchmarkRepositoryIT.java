@@ -117,7 +117,7 @@ class RagBenchmarkRepositoryIT extends AbstractIntegrationIT {
                 new RagCaseResult(
                     UUID.randomUUID(), "otra", false, 0, true, false, List.of())));
 
-    repository.saveRun(run);
+    repository.saveRun(run, null);
 
     RagBenchmarkRun stored = repository.findRunById(run.id()).orElseThrow();
     assertThat(stored.courseCohortId()).isEqualTo(cohort);
@@ -166,5 +166,39 @@ class RagBenchmarkRepositoryIT extends AbstractIntegrationIT {
     assertThat(stored.details())
         .singleElement()
         .satisfies(detail -> assertThat(detail.retrievedChunkIds()).isEmpty());
+  }
+
+  @Test
+  void theIdempotencyKeyIsUniqueAndRetrievable() {
+    UUID cohort = UUID.randomUUID();
+    RagBenchmarkRun run = emptyRun(cohort);
+    repository.saveRun(run, "key-abc");
+
+    assertThat(repository.findRunByIdempotencyKey("key-abc"))
+        .get()
+        .extracting(RagBenchmarkRun::id)
+        .isEqualTo(run.id());
+    assertThat(repository.findRunByIdempotencyKey(null)).isEmpty();
+    assertThat(repository.findRunByIdempotencyKey("   ")).isEmpty();
+
+    // El índice único parcial de V154 impide dos corridas con la misma clave.
+    RagBenchmarkRun duplicate = emptyRun(cohort);
+    assertThatThrownBy(() -> repository.saveRun(duplicate, "key-abc"))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  private static RagBenchmarkRun emptyRun(UUID cohort) {
+    return new RagBenchmarkRun(
+        UUID.randomUUID(),
+        cohort,
+        OffsetDateTime.now(),
+        0,
+        0,
+        BigDecimal.ZERO,
+        BigDecimal.ZERO,
+        BigDecimal.ZERO,
+        0,
+        false,
+        List.of());
   }
 }

@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagBenchmarkCaseRespons
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagBenchmarkRunResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagBenchmarkService;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagModality;
 import jakarta.validation.Valid;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -13,6 +14,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -39,13 +41,18 @@ public class RagBenchmarkController {
   }
 
   /** Dispara una corrida de evaluación sobre la cohorte indicada.
+   * @param idempotencyKey clave de idempotencia opcional (evita corridas duplicadas
+   *     concurrentes)
    * @param body cohorte y política opcional de la corrida
    * @return la corrida evaluada con sus KPIs */
   @PostMapping("/runs")
-  public RagBenchmarkRunResponse execute(@Valid @RequestBody ExecuteBenchmarkRequest body) {
+  public RagBenchmarkRunResponse execute(
+      @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+      @Valid @RequestBody ExecuteBenchmarkRequest body) {
     authorization.requireAdmin();
     return RagBenchmarkRunResponse.from(
-        service.execute(body.courseCohortId(), body.toPolicy()));
+        service.execute(
+            body.courseCohortId(), body.toPolicy(), RagModality.CON_IA, idempotencyKey));
   }
 
   /** Consulta una corrida por id.

@@ -52,6 +52,7 @@ class RagIngestionObservationWorkerTest {
         .observe();
 
     verify(metrics).recordIngestionObservation(7, 2, 1, 3, true);
+    verify(metrics).recordIngestionQueueState(any());
     verify(jobs).observeMaterialResults(eq(OffsetDateTime.now(clock).minusHours(24)),
         eq(OffsetDateTime.now(clock).minusMinutes(5)));
   }

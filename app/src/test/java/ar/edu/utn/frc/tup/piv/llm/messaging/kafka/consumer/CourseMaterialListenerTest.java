@@ -184,7 +184,7 @@ class CourseMaterialListenerTest {
     String body =
         envelope(
             "COURSE_MATERIAL_PUBLISHED",
-            externalPayload(cohort, materialId, "VIDEO", "https://video.example.com/clase")
+            externalPayload(cohort, materialId, "VIDEO", "https://www.youtube.com/watch?v=abc123")
                 .replace("\"url\":", "\"transcript_url\":\"https://example.com/subs.vtt\",\"url\":"));
 
     listener.onMessage(body, cohort.toString(), headers());
@@ -197,6 +197,47 @@ class CourseMaterialListenerTest {
                     source.sourceType() == SourceType.VIDEO
                         && "https://example.com/subs.vtt".equals(source.transcriptUrl())));
     verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
+  void anEnabledVideoMaterialWithANonYouTubeUrlGoesToDeadLetter() {
+    listener = newListener(false, true);
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            externalPayload(cohort, UUID.randomUUID(), "VIDEO", "https://vimeo.com/123456"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher)
+        .send(
+            eq(KafkaTopics.COURSES_EVENTS),
+            any(),
+            any(),
+            eq("COURSE_MATERIAL_PUBLISHED con url de VIDEO fuera de YouTube"));
+    verify(materialIngestion).recordEventRejection("invalid_published");
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void anEnabledVideoMaterialWithANonHttpUrlGoesToDeadLetter() {
+    listener = newListener(false, true);
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            externalPayload(cohort, UUID.randomUUID(), "VIDEO", "ftp://youtube.com/clase"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(deadLetterPublisher)
+        .send(
+            eq(KafkaTopics.COURSES_EVENTS),
+            any(),
+            any(),
+            eq("COURSE_MATERIAL_PUBLISHED con url de VIDEO fuera de YouTube"));
+    verify(materialIngestion, never()).enqueue(any(), any());
   }
 
   @Test
@@ -340,7 +381,89 @@ class CourseMaterialListenerTest {
             eq(
                 "header X-Request-Id ausente, vacío o de más de 200 caracteres,"
                     + " o con caracteres de control o separadores de línea"));
-    verifyNoInteractions(consumedEvents, materialIngestion, ingestionJobs, versions, documents);
+    verify(materialIngestion).recordEventRejection("request_id");
+    verifyNoInteractions(consumedEvents, ingestionJobs, versions, documents);
+  }
+
+  @Test
+  void aMissingTraceparentIsDeadLetteredAndCounted() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, UUID.randomUUID()));
+
+    // Sin header traceparent: la correlación W3C es obligatoria.
+    listener.onMessage(body, cohort.toString(), Map.of(IdentityHeaders.REQUEST_ID, "req-1"));
+
+    verify(deadLetterPublisher)
+        .send(
+            eq(KafkaTopics.COURSES_EVENTS),
+            eq(cohort.toString()),
+            any(),
+            eq("header traceparent ausente o no es un W3C Trace Context válido"));
+    verify(materialIngestion).recordEventRejection("traceparent");
+    verifyNoInteractions(consumedEvents);
+  }
+
+  @Test
+  void anInvalidTraceparentIsDeadLetteredAndCounted() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, UUID.randomUUID()));
+
+    listener.onMessage(
+        body,
+        cohort.toString(),
+        Map.of(
+            IdentityHeaders.TRACEPARENT, "not-a-traceparent",
+            IdentityHeaders.REQUEST_ID, "req-1"));
+
+    verify(materialIngestion).recordEventRejection("traceparent");
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+  }
+
+  @Test
+  void aRequestIdRejectionIsCountedByItsOwnReason() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, UUID.randomUUID()));
+
+    listener.onMessage(
+        body,
+        cohort.toString(),
+        Map.of(IdentityHeaders.TRACEPARENT, TRACEPARENT, IdentityHeaders.REQUEST_ID, "req\n1"));
+
+    // IMP-05: todo dead-letter se cuenta por motivo cerrado, no solo traceparent.
+    verify(materialIngestion).recordEventRejection("request_id");
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+  }
+
+  @Test
+  void anInvalidPayloadIsCountedWhenDeadLettered() {
+    UUID cohort = UUID.randomUUID();
+    // object.key de otra cohorte: el payload es inválido y va a dead-letter.
+    UUID otherCohort = UUID.randomUUID();
+    String body =
+        envelope(
+            "COURSE_MATERIAL_PUBLISHED",
+            publishedPayload(cohort, UUID.randomUUID())
+                .replace("cohorts/" + cohort + "/", "cohorts/" + otherCohort + "/"));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(materialIngestion).recordEventRejection("invalid_published");
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+  }
+
+  @Test
+  void aValidEnvelopeDoesNotCountAnyRejection() {
+    UUID cohort = UUID.randomUUID();
+    String body =
+        envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, UUID.randomUUID()));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    verify(materialIngestion, never()).recordEventRejection(any());
+    verifyNoInteractions(deadLetterPublisher);
   }
 
   @Test

@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.5.0
+  version: 9.7.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -77,7 +77,7 @@ channels:
       jailbreakIncidentDetected: { $ref: '#/components/messages/JailbreakIncident' }
       moderationDecisionResolved: { $ref: '#/components/messages/ModerationDecisionResolved' }
       moderationDecisionExpired: { $ref: '#/components/messages/ModerationDecisionExpired' }
-      materialIngestionFailed: { $ref: '#/components/messages/MaterialIngestionFailed' }
+      materialIndexingFailed: { $ref: '#/components/messages/MaterialIndexingFailed' }
   courses.events:
     address: courses.events
     x-topic-status: available
@@ -218,11 +218,11 @@ operations:
     action: send
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
-  publishMaterialIngestionFailed:
+  publishMaterialIndexingFailed:
     action: send
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
-    x-message-key: course_cohort_id
+    x-message-key: material_id
 components:
   messages:
     AttemptClosed:
@@ -282,9 +282,9 @@ components:
     CourseMaterialRetired:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/CourseMaterialRetiredEvent' }
-    MaterialIngestionFailed:
+    MaterialIndexingFailed:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
-      payload: { $ref: '#/components/schemas/MaterialIngestionFailedEvent' }
+      payload: { $ref: '#/components/schemas/MaterialIndexingFailedEvent' }
   schemas:
     MessageHeaders:
       type: object
@@ -750,8 +750,13 @@ components:
     CourseMaterialPublishedEvent:
       description: >
         Material publicado por Courses (documentos, texto o imágenes). El envelope y el payload de RAG usan
-        snake_case sin aliases. Espeja el contrato bilateral v1.3.0: un FILE (o un evento sin `source_type`)
-        exige objeto, hash, tamaño, tipo y nombre; LINK y VIDEO (propuestos) exigen `url`.
+        snake_case sin aliases. Espeja el contrato bilateral v1.4.0: un FILE (o un evento sin `source_type`)
+        exige objeto, hash, tamaño, tipo y nombre; LINK y VIDEO (propuestos, todavía no consumidos) exigen
+        `url` y no llevan campos de archivo.
+      x-source-types:
+        FILE: implemented
+        LINK: proposed
+        VIDEO: proposed
       allOf:
         - $ref: '#/components/schemas/EnvelopeEntrante'
         - type: object
@@ -774,6 +779,23 @@ components:
                     properties: { source_type: { enum: [LINK, VIDEO] } }
                   then:
                     required: [url]
+                    not:
+                      anyOf:
+                        - required: [object]
+                        - required: [content_hash]
+                        - required: [size_bytes]
+                        - required: [media_type]
+                        - required: [file_name]
+                # IMP-09: VIDEO solo admite un link de YouTube; el resto se rechaza
+                # temprano en el consumidor.
+                - if:
+                    required: [source_type]
+                    properties: { source_type: { const: VIDEO } }
+                  then:
+                    properties:
+                      url:
+                        type: string
+                        pattern: '^https?://([A-Za-z0-9-]+\.)*(youtube\.com|youtu\.be)([:/?#].*)?$'
               properties:
                 material_id: { type: string, format: uuid }
                 version: { type: integer, minimum: 1 }
@@ -781,13 +803,20 @@ components:
                   type: string
                   enum: [FILE, LINK, VIDEO]
                   default: FILE
-                  description: "Opcional, FILE por defecto. LINK y VIDEO propuestos, todavía no se consumen."
+                  description: >
+                    Opcional, FILE por defecto. FILE está implementado. LINK (página web) y VIDEO
+                    (transcripción) están propuestos: Cursos todavía no los emite y llm-service los manda
+                    a dead-letter mientras `llm.rag.sources.link-enabled` y `llm.rag.sources.video-enabled`
+                    estén en `false` (default).
                   x-proposed-values: [LINK, VIDEO]
                 object: { $ref: '#/components/schemas/CourseMaterialObject' }
                 content_hash: { $ref: '#/components/schemas/CourseMaterialContentHash' }
-                size_bytes: { type: integer, minimum: 1, maximum: 20971520 }
+                size_bytes: { type: integer, minimum: 1, maximum: 20971520, description: "Solo FILE. Tope efectivo 20 MB; no aplica a LINK ni VIDEO." }
                 media_type:
                   type: string
+                  description: >
+                    Solo FILE. Tipo MIME declarado; LINK y VIDEO no lo declaran (el tipo de extracción lo
+                    decide `source_type`).
                   enum:
                     - application/pdf
                     - application/msword
@@ -801,13 +830,21 @@ components:
                     - image/png
                     - image/jpeg
                     - image/webp
-                url: { type: string, format: uri, description: "PROPUESTO. LINK o VIDEO.", x-status: proposed }
+                url:
+                  type: string
+                  format: uri
+                  pattern: '^https?://'
+                  maxLength: 2048
+                  description: "PROPUESTO. LINK: página web a extraer. VIDEO: página del video en YouTube (host youtube.com o youtu.be; otro host se rechaza temprano). Absoluta, http/https y de destino público. No se registra en logs."
+                  x-status: proposed
                 transcript_url:
                   type: string
                   format: uri
-                  description: "PROPUESTO. Transcripción del VIDEO; opcional."
+                  pattern: '^https?://'
+                  maxLength: 2048
+                  description: "PROPUESTO. VIDEO: transcripción publicada por Cursos; opcional. Mismas reglas de destino público que `url`. No se registra en logs."
                   x-status: proposed
-                file_name: { type: string, pattern: '^[^/\\]+$' }
+                file_name: { type: string, pattern: '^[^/\\]+$', description: "Solo FILE. Nombre para mostrar; sin separadores de ruta." }
                 course_cohort_id: { type: string, format: uuid }
                 unit: { type: string, description: "Sección opcional del material." }
                 topic: { type: string, description: "Tema opcional del material." }
@@ -830,43 +867,66 @@ components:
                 course_cohort_id: { type: string, format: uuid }
                 retired_by: { type: string, format: uuid }
                 retired_at: { type: string, format: date-time, pattern: 'Z$' }
-    MaterialIngestionFailedEvent:
+    MaterialIndexingFailedEvent:
       description: >
         Emitido por llm-service cuando la ingesta de un material falla de forma permanente
-        (archivo corrupto/cifrado, tipo no soportado, objeto inaccesible). Tema 02 lo consume
+        (archivo corrupto/cifrado, tipo no soportado, objeto inaccesible). Cursos lo consume
         para avisar al docente. Los fallos transitorios no se publican: se reintentan internamente
         hasta cuatro ejecuciones (US #4446) y solo el agotamiento del reintento es permanente.
-        `details` es un código cerrado y estable: nunca contiene la URL ni el mensaje de la
+        `failure_reason` es un código cerrado y estable: nunca contiene la URL ni el mensaje de la
         excepción, que se quedan solo en la columna interna `last_error` de la cola.
-        La message key es `course_cohort_id`: es la clave de partición obligatoria de plataforma
-        (AGENTS.md §2), de modo que todos los fallos de una cohorte llegan en orden.
+        La message key es `material_id`: cada fallo se correlaciona con su material en Cursos
+        (contrato bilateral de ingesta v1.4.0).
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
-            event_type: { const: COURSE_MATERIAL_INGESTION_FAILED }
+            event_type: { const: MATERIAL_INDEXING_FAILED }
             payload:
               type: object
-              required: [course_cohort_id, content_id, reason, details]
+              required: [material_id, version, course_cohort_id, failure_reason]
               properties:
+                material_id: { type: string, format: uuid }
+                version: { type: integer, minimum: 1 }
                 course_cohort_id: { type: string, format: uuid }
-                content_id: { type: string }
-                reason: { type: string, const: PERMANENT_ERROR }
-                details:
+                failure_reason:
                   type: string
+                  description: >
+                    Código cerrado y estable; nunca contiene la URL, el transcript ni el mensaje de la
+                    excepción. LINK/VIDEO (propuestos) se clasifican con el mismo enum, por eso el origen
+                    externo no se distingue del archivo: URL inalcanzable en OBJECT_NOT_FOUND, destino
+                    rechazado en OBJECT_ACCESS_DENIED y transcripción ausente o ilegible (o VIDEO
+                    deshabilitado) en INVALID_FILE. Ver contrato bilateral v1.4.0.
                   enum:
-                    - INVALID_SOURCE
-                    - TRANSCRIPT_UNAVAILABLE
-                    - SOURCE_UNREACHABLE
-                    - SOURCE_REJECTED
-                    - GATEWAY_UNREACHABLE
-                    - GATEWAY_REJECTED
-                    - VIDEO_DISABLED
-                    - PROCESSING_ERROR
-                    - RETRIES_EXHAUSTED
+                    - OBJECT_NOT_FOUND
+                    - OBJECT_ACCESS_DENIED
+                    - HASH_MISMATCH
+                    - SIZE_LIMIT_EXCEEDED
+                    - UNSUPPORTED_MEDIA_TYPE
+                    - INVALID_FILE
+                    - EMBEDDING_UNAVAILABLE
+                    - QUALITY_CHECK_FAILED
 
 # Historial de versiones
 
+# - **v9.7.0 (2026-10-17):** se alinea `CourseMaterialPublishedEvent` con el contrato bilateral v1.4.0.
+#   Se explicita que FILE está implementado y que LINK/VIDEO están propuestos y no consumidos con
+#   `llm.rag.sources.link-enabled` / `video-enabled` en `false` (`x-source-types`, `x-proposed-values`,
+#   `x-status`). Se agrega `not` condicional para excluir `object`, `content_hash`, `size_bytes`,
+#   `media_type` y `file_name` en LINK/VIDEO, y las reglas `http`/`https` público, `maxLength` y
+#   no-logging de `url`/`transcript_url`. Se documenta el mapeo de fallos de origen externo a los
+#   ocho códigos existentes. Se restringe `url` de VIDEO a YouTube (`youtube.com` o `youtu.be`;
+#   IMP-09), rechazado temprano en el consumidor. Sin cambios de canales, keys, envelope ni del enum
+#   de `failure_reason`: compatible hacia atrás.
+# - **v9.6.0 (2026-10-16):** se alinea el evento de fallo de ingesta con el contrato bilateral
+#   Courses–LLM v1.3.0 y con el outbox: pasa de `COURSE_MATERIAL_INGESTION_FAILED` (key
+#   `course_cohort_id`, payload `{content_id, reason, details}`) a `MATERIAL_INDEXING_FAILED` (key
+#   `material_id`, payload snake_case `{material_id, version, course_cohort_id, failure_reason}` con
+#   los ocho códigos `OBJECT_NOT_FOUND`/`OBJECT_ACCESS_DENIED`/`HASH_MISMATCH`/`SIZE_LIMIT_EXCEEDED`/
+#   `UNSUPPORTED_MEDIA_TYPE`/`INVALID_FILE`/`EMBEDDING_UNAVAILABLE`/`QUALITY_CHECK_FAILED`). El
+#   código ya emitía el nombre nuevo; este cambio corrige la documentación y el mensaje/schema
+#   (`MaterialIndexingFailed`/`MaterialIndexingFailedEvent`). Breaking para quien lea el nombre viejo:
+#   **coordinar con Cursos (Tema 02)**, dueño del contrato bilateral.
 # - **v9.5.0 (2026-10-15):** `COURSE_MATERIAL_PUBLISHED` acepta los formatos del contrato bilateral de
 #   ingesta v1.3.0: `media_type` pasa de `const: application/pdf` a un enum de 12 tipos (PDF, Word, Excel,
 #   PowerPoint, CSV, TXT, PNG, JPG, WEBP). Se agrega `source_type` opcional (FILE por defecto) y los campos

@@ -12,6 +12,8 @@
 > 2. **Un error de base no pierde el evento:** el consumidor de `courses.events` tiene su propio manejador de errores Kafka (`CourseMaterialKafkaConfiguration`). Un dato rechazado va a `event_dead_letter`; una base caída se reintenta.
 > 3. **Descarga al recibir (nuevo):** la URL prefirmada vence a los 30 min y el worker procesa de a un material. Con CPU limitada, una cola de varios archivos grandes vencía antes de llegar a descargarlos. El archivo se baja al recibir el evento y se guarda en un staging temporal hasta indexarlo.
 > 4. **ONNX limitado por hilos (nuevo):** en lugar de limitar todo el contenedor con `cpus: 1`, `LLM_ONNX_LOCAL_THREADS` acota solo el cómputo de embeddings.
+> 5. **Contrato a v1.4.0 (2026-10-17):** se explicita el estado por tipo de origen sin cambiar canales, keys, envelope ni el enum de `failure_reason`. `FILE` queda declarado implementado y `LINK`/`VIDEO` **propuestos** (con `x-source-types`, `x-proposed-values` y `x-status`), aclarando que con `llm.rag.sources.link-enabled` / `video-enabled` en `false` (default) el consumidor los manda a `event_dead_letter`. El payload pasa a exigir, con `not` condicional, que LINK/VIDEO no lleven `object`, `content_hash`, `size_bytes`, `media_type` ni `file_name`; `url`/`transcript_url` suman `http`/`https` público, `maxLength: 2048` y no-logging; se documenta el mapeo de fallos de origen externo a los ocho códigos actuales. El AsyncAPI principal pasa a v9.7.0. Compatible hacia atrás para FILE.
+> 6. **VIDEO restringido a YouTube (IMP-09, 2026-10-17):** el `url` de un VIDEO debe ser `youtube.com` (o subdominio) o `youtu.be`, con esquema `http`/`https`. Se agrega un `pattern` condicional al contrato (bilateral v1.4.0 y principal v9.7.0) y el `CourseMaterialListener` rechaza temprano cualquier otro host con `COURSE_MATERIAL_PUBLISHED con url de VIDEO fuera de YouTube`, en lugar de fallar recién en la extracción de captions.
 
 ---
 
@@ -54,7 +56,7 @@ que Cursos implementará luego, sin bloquear la entrega actual.
 
 ## 2. Definition of Done
 
-- [ ] Contrato bilateral y contrato principal actualizados a **v1.3.0** (`media_type` enum + `source_type`).
+- [ ] Contrato bilateral y contrato principal actualizados a **v1.3.0** (`media_type` enum + `source_type`); **v1.4.0** desde 2026-10-17 explicita el estado de LINK/VIDEO (ver corrección 5).
 - [ ] El consumidor (`CourseMaterialListener`) y el worker aceptan los 12 MIME sin romper el caso PDF.
 - [ ] Documentos ofimáticos, CSV y TXT se extraen e indexan.
 - [ ] Imágenes PNG/JPG/WEBP se OCRizan e indexan; **imagen sin texto → no se procesa** (`FAILED`).
@@ -102,8 +104,8 @@ Referencias de código (ubicaciones actuales):
 
 Se actualizan **dos** archivos (deben quedar consistentes):
 
-1. `docs/contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml` (bilateral; **lo lee el test de conformidad**): `1.2.0 → 1.3.0`.
-2. `docs/contracts/llm-service.asyncapi.yaml` (principal): mismo `CourseMaterialPublishedEvent`.
+1. `docs/contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml` (bilateral; **lo lee el test de conformidad**): `1.2.0 → 1.3.0`; **v1.4.0** (2026-10-17) explicita LINK/VIDEO propuestos y las restricciones exclusivas de FILE.
+2. `docs/contracts/llm-service.asyncapi.yaml` (principal): mismo `CourseMaterialPublishedEvent`; **v9.7.0** espeja la v1.4.0.
 
 Cambios en `CourseMaterialPublishedEvent.payload`:
 
@@ -278,7 +280,7 @@ Convención (`AGENTS.md` §6.A): `fix/<desc>` o `feature/<desc>` → PR contra *
 **Propuesta:**
 
 - **Rama paraguas (esta):** `fix/ep09-ampliar-contrato-rag` (base `origin/develop`) — contiene el
-  contrato v1.3.0 y este spec.
+  contrato v1.4.0 y este spec.
 - **Opción A (recomendada) — una sola rama:** desarrollar todo en `fix/ep09-ampliar-contrato-rag`.
   Simple; adecuado porque el cambio es acotado (no hay migración). PR único contra `develop`.
 - **Opción B — rama paraguas + sub-ramas por PR:**
