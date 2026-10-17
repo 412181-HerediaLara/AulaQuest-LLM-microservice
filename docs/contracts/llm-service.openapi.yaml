@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.17.0
+  version: 3.18.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 3.18.0 (aditivo)
+
+    `POST /v1/courses/{courseCohortId}/open-answer-corrections` suma el camino con IA (LLM-EP12-H02), sin campos nuevos en el pedido. En un curso con IA, solo lo que las reglas sin IA dejan en duda (`PARTIAL_COVERAGE` o `NO_COVERAGE`) se compara por embeddings con el material y, en la zona gris, lo decide un modelo juez, todo por el AI Gateway. `correction_path` suma `AI` y `review_reason` suma `SEMANTIC_MATCH`, `SEMANTIC_MISMATCH`, `JUDGED_CONFIDENT` y `JUDGED_LOW_CONFIDENCE`. Como en el camino sin IA, `needs_review` sigue en `true`, salvo con `JUDGED_CONFIDENT`: solo el juez con confianza alta saca la respuesta de la revisión. Si la IA falla, la respuesta es la del camino sin IA. Apagado salvo `llm.open-answer.ai.enabled=true`.
 
     ## Cambios de la 3.17.0 (aditivo)
 
@@ -1413,7 +1417,7 @@ paths:
   /v1/courses/{courseCohortId}/open-answer-corrections:
     post:
       tags: [OpenAnswerCorrection]
-      summary: Sugiere la corrección de una pregunta abierta (LLM-EP12-H01)
+      summary: Sugiere la corrección de una pregunta abierta (LLM-EP12-H01 y H02)
       description: |
         Para Tema 04 (`theoretical-challenge-service`), desde su cola diferida: el alumno nunca espera esta
         llamada. Camino sin IA: mide qué parte de los términos clave del material de referencia aparece en la
@@ -1424,6 +1428,11 @@ paths:
 
         Idempotencia por `Idempotency-Key` y servicio que llama: la misma clave con el mismo cuerpo devuelve la
         respuesta guardada, aunque el material haya cambiado. Un pedido rechazado con `400` no reserva la clave.
+
+        Camino con IA (LLM-EP12-H02, apagado salvo `llm.open-answer.ai.enabled=true`): en un curso con IA, lo que
+        las reglas dejan en duda se compara por embeddings con el material; en la zona gris decide un modelo
+        juez. Una respuesta sospechosa de traer instrucciones no pasa a IA. Si la IA falla, queda el resultado
+        sin IA. La respuesta guardada por idempotencia evita volver a pagar el modelo ante un reintento.
 
         Apagado salvo `llm.open-answer.enabled=true`: sin la propiedad la ruta no existe y responde `404`. Ver
         `docs/contracts/equipos/tema-04-corrector-preguntas-abiertas-propuesta.md`.
@@ -4714,9 +4723,9 @@ components:
       required: [correct, needs_review, review_reason, correction_path, reference_kind, matched_terms, missing_terms, suspect_answer, corrector_version]
       properties:
         correct: { type: boolean, description: La respuesta parece correcta. }
-        needs_review: { type: boolean, description: El docente tiene que revisarla. Siempre true en el camino sin IA. }
-        review_reason: { type: string, enum: [FULL_COVERAGE, PARTIAL_COVERAGE, NO_COVERAGE, NO_SUPPORT], description: Motivo de la revisión. Un valor desconocido se trata como revisar. }
-        correction_path: { type: string, enum: [NO_AI], description: Camino que la resolvió. AI se suma con LLM-EP12-H02. }
+        needs_review: { type: boolean, description: El docente tiene que revisarla. Siempre true, salvo con JUDGED_CONFIDENT en el camino con IA. }
+        review_reason: { type: string, enum: [FULL_COVERAGE, PARTIAL_COVERAGE, NO_COVERAGE, NO_SUPPORT, SEMANTIC_MATCH, SEMANTIC_MISMATCH, JUDGED_CONFIDENT, JUDGED_LOW_CONFIDENCE], description: Motivo de la revisión. Los cuatro últimos solo en el camino con IA. Un valor desconocido se trata como revisar. }
+        correction_path: { type: string, enum: [NO_AI, AI], description: Camino que la resolvió. AI solo en un curso con IA y con el camino encendido (LLM-EP12-H02). }
         reference_kind: { type: string, enum: [GENERATOR_SOURCE, STATEMENT_SEARCH, NONE], description: De dónde salió el material. }
         coverage: { type: number, minimum: 0, maximum: 1, description: Proporción de términos clave presentes. Ausente con NO_SUPPORT. }
         matched_terms: { type: array, items: { type: string }, description: Términos clave hallados, normalizados. Solo para el docente. }

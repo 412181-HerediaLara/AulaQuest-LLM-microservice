@@ -18,10 +18,14 @@ public final class KeyTerms {
   /** Mínimo de términos que tiene que poder aportar el material. */
   public static final int MIN_FRAGMENT_TERMS = 1;
 
+  /** Términos que aporta como máximo la respuesta modelo: una rúbrica larga
+   * no puede diluir la cobertura hasta que ninguna respuesta la alcance. */
+  public static final int MAX_REFERENCE_TERMS = 15;
+
   private KeyTerms() { }
 
-  /** Términos clave de la referencia, sin repetir; primero los de la
-   * respuesta modelo, después los del material por frecuencia.
+  /** Términos clave sin repetir: los de la respuesta modelo y después los
+   * del material, cada grupo por frecuencia y con su tope.
    * @param fragments textos de los fragmentos de referencia
    * @param referenceAnswer respuesta modelo, posiblemente null
    * @param maxFragmentTerms cuántos términos aporta como máximo el material
@@ -32,8 +36,8 @@ public final class KeyTerms {
       throw new IllegalArgumentException(
           "El material tiene que aportar al menos un término");
     }
-    Set<String> terms =
-        new LinkedHashSet<>(AnswerTerms.contentWords(referenceAnswer));
+    List<String> reference = referenceAnswer == null ? List.of() : List.of(referenceAnswer);
+    Set<String> terms = new LinkedHashSet<>(mostFrequent(reference, MAX_REFERENCE_TERMS));
     terms.addAll(mostFrequent(fragments, maxFragmentTerms));
     return List.copyOf(terms);
   }

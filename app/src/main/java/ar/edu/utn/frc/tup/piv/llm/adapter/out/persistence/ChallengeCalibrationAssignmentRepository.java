@@ -104,15 +104,9 @@ public class ChallengeCalibrationAssignmentRepository implements
             + " where s.challenge_id = llm.challenge_calibration_assignments.challenge_id and s.active_slot)",
         run,
         course,
-        jdbcArray(challenges));
-  }
-
-  private java.sql.Array jdbcArray(Set<UUID> ids) {
-    try {
-      return j.getDataSource().getConnection().createArrayOf("uuid", ids.toArray());
-    } catch (Exception e) {
-      throw new IllegalStateException(e);
-    }
+        // El driver convierte UUID[] a uuid[]; pedir una conexión aparte para
+        // armar el array la dejaba tomada para siempre y agotaba el pool.
+        challenges.toArray(UUID[]::new));
   }
 
   /** Bloquea la asignación de un desafío en su primer intento calificado,

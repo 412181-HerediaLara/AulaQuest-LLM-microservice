@@ -305,6 +305,8 @@ llm:
   # LLM-EP12-H01: corrector de preguntas abiertas para Tema 04 (camino sin IA). Apagado por defecto:
   # sin la propiedad la ruta no existe (404). Los umbrales son provisorios hasta calibrarlos con
   # respuestas reales corregidas a mano (docs/contracts/equipos/tema-04-corrector-preguntas-abiertas-propuesta.md).
+  # El material sale del generador: encendido, también necesita LLM_GENERATOR_JOBS_ENABLED=true y
+  # LLM_GENERATOR_MATERIAL_SOURCE=rag; si no, toda corrección sale NO_SUPPORT (lo avisa al arrancar).
   open-answer:
     enabled: ${LLM_OPEN_ANSWER_ENABLED:false}
     trusted-service: ${LLM_OPEN_ANSWER_TRUSTED_SERVICE:theoretical-challenge-service}
@@ -313,6 +315,16 @@ llm:
     reject-coverage: ${LLM_OPEN_ANSWER_REJECT_COVERAGE:0.3}
     max-edit-distance: ${LLM_OPEN_ANSWER_MAX_EDIT_DISTANCE:2}
     max-fragment-terms: ${LLM_OPEN_ANSWER_MAX_FRAGMENT_TERMS:10}
+    # LLM-EP12-H02: camino con IA, solo para cursos con IA y solo para lo que las reglas dejan en
+    # duda. Similitud por embeddings (función embedding) y, en la zona gris, juez con el modelo de la
+    # función evaluator, todo por el AI Gateway. Apagado por defecto; umbrales provisorios hasta
+    # calibrarlos con respuestas corregidas a mano por la cátedra.
+    ai:
+      enabled: ${LLM_OPEN_ANSWER_AI_ENABLED:false}
+      accept-similarity: ${LLM_OPEN_ANSWER_AI_ACCEPT_SIMILARITY:0.85}
+      reject-similarity: ${LLM_OPEN_ANSWER_AI_REJECT_SIMILARITY:0.6}
+      judge-min-confidence: ${LLM_OPEN_ANSWER_AI_JUDGE_MIN_CONFIDENCE:0.8}
+      timeout: ${LLM_OPEN_ANSWER_AI_TIMEOUT:20s}
   tutor:
     trusted-service: practice-service
     required-scope: llm.tutor.interact

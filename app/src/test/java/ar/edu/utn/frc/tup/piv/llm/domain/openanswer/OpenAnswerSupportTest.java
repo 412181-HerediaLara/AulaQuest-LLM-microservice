@@ -86,6 +86,21 @@ class OpenAnswerSupportTest {
   }
 
   @Test
+  void aLongReferenceAnswerContributesAtMostItsCapOfTerms() {
+    var words = new StringBuilder("indice indice ");
+    for (int i = 0; i < KeyTerms.MAX_REFERENCE_TERMS * 2; i++) {
+      words.append("termino").append((char) ('a' + i % 26)).append((char) ('a' + i / 26))
+          .append(' ');
+    }
+
+    var terms = KeyTerms.of(List.of("tabla"), words.toString(), 1);
+
+    assertThat(terms).hasSize(KeyTerms.MAX_REFERENCE_TERMS + 1)
+        .startsWith("indice")
+        .endsWith("tabla");
+  }
+
+  @Test
   void keyTermsWithoutMaterialOrReferenceAreEmpty() {
     assertThat(KeyTerms.of(List.of(), null, 5)).isEmpty();
   }
