@@ -109,7 +109,7 @@ class RagIngestionFailureReporterTest {
 
   @Test
   void aJobThatIsNoLongerRunningPublishesNothing() {
-    RagIngestionJob job = aJob();
+    RagIngestionJob job = aVideoJob();
     RagDocument document = indexed(job, 3);
     when(jobs.markSucceeded(job.id(), document.id())).thenReturn(false);
 
@@ -153,9 +153,9 @@ class RagIngestionFailureReporterTest {
 
   @Test
   void aSuccessfulLegacyJobPublishesNoResult() {
-    // Simetría con reportFailed: un job previo al contrato (sin mediaType) no
+    // Simetría con reportFailed: un job previo al contrato (FILE sin mediaType) no
     // tiene a quién notificar su éxito. El trabajo se cierra igual.
-    RagIngestionJob job = aJob();
+    RagIngestionJob job = aLegacyFileJob();
     RagDocument document = indexed(job, 3);
     when(jobs.markSucceeded(job.id(), document.id())).thenReturn(true);
 
@@ -164,6 +164,70 @@ class RagIngestionFailureReporterTest {
     verify(eventProducer, never()).enqueueResult(any(), any(), any(), any());
   }
 
+  @Test
+  void aSuccessfulVideoJobPublishesMaterialIndexed() {
+    // H3: un VIDEO (sin media_type) sí es del contrato y notifica a Cursos.
+    RagIngestionJob job = aVideoJob();
+    RagDocument document = indexed(job, 3);
+    when(jobs.markSucceeded(job.id(), document.id())).thenReturn(true);
+
+    assertThat(reporter.completeAndReport(job, document, job.version())).isTrue();
+
+    verify(eventProducer)
+        .enqueueResult(
+            eq(KafkaTopics.LLM_EVENTS),
+            eq(job.contentId()),
+            eq(RagIngestionJobWorker.MATERIAL_INDEXED),
+            any());
+  }
+
+  @Test
+  void aFailedVideoJobPublishesMaterialIndexingFailed() {
+    RagIngestionJob job = aVideoJob();
+
+    reporter.discardAndReport(job, 1, "sin captions", "TRANSCRIPT_UNAVAILABLE");
+
+    verify(eventProducer)
+        .enqueueResult(
+            eq(KafkaTopics.LLM_EVENTS),
+            eq(job.contentId()),
+            eq(RagIngestionJobWorker.MATERIAL_INDEXING_FAILED),
+            any());
+  }
+
+  @Test
+  void aSuccessfulLinkJobPublishesMaterialIndexed() {
+    RagIngestionJob job = aLinkJob();
+    RagDocument document = indexed(job, 2);
+    when(jobs.markSucceeded(job.id(), document.id())).thenReturn(true);
+
+    assertThat(reporter.completeAndReport(job, document, job.version())).isTrue();
+
+    verify(eventProducer)
+        .enqueueResult(
+            eq(KafkaTopics.LLM_EVENTS),
+            eq(job.contentId()),
+            eq(RagIngestionJobWorker.MATERIAL_INDEXED),
+            any());
+  }
+
+  @Test
+  void aDiscardedLegacyFileJobPublishesNoResult() {
+    // Un FILE sin media_type es un job legacy: ni el fallo ni la recuperación avisan.
+    reporter.discardAndReport(aLegacyFileJob(), 1, "causa", "SOURCE_REJECTED");
+
+    verify(eventProducer, never()).enqueueResult(any(), any(), any(), any());
+  }
+
+  @Test
+  void aRecoveredLegacyFileJobPublishesNoResult() {
+    when(jobs.recoverStaleRunning(any(), anyInt(), any())).thenReturn(List.of(aLegacyFileJob()));
+
+    reporter.recoverAndReport(
+        OffsetDateTime.now().minusMinutes(15), 4, RETRY_DELAY, "PROCESSING_ERROR");
+
+    verify(eventProducer, never()).enqueueResult(any(), any(), any(), any());
+  }
   @Test
   void reprocessingAnIndexedVersionDoesNotRecordASecondMaterialIndexed() {
     // #7611: reprocesar una versión ya anunciada no registra un segundo resultado;
@@ -181,7 +245,7 @@ class RagIngestionFailureReporterTest {
   @Test
   void aFailureAlreadyReportedForThatVersionDoesNotRecordASecondFailedResult() {
     // #7611: un material y versión ya fallados no vuelven a registrar el fallo.
-    RagIngestionJob job = aJob();
+    RagIngestionJob job = aVideoJob();
     when(eventProducer.enqueueResult(any(), any(), any(), any())).thenReturn(false);
 
     reporter.discardAndReport(job, 1, "causa", "SOURCE_REJECTED");
@@ -192,7 +256,7 @@ class RagIngestionFailureReporterTest {
 
   @Test
   void discardsTheJobAndWarnsTema02InTheSameCall() {
-    RagIngestionJob job = aJob();
+    RagIngestionJob job = aVideoJob();
 
     reporter.discardAndReport(job, 4, "el origen respondió 404", "SOURCE_REJECTED");
 
@@ -207,13 +271,13 @@ class RagIngestionFailureReporterTest {
 
   @Test
   void aRecoverableFailureMarksTheJobFailedWithoutPublishingTheEvent() {
-    RagIngestionJob job = aJob();
+    RagIngestionJob job = aLegacyFileJob();
 
     reporter.reportFailed(job, 1, "QUALITY_BELOW_THRESHOLD", "QUALITY_BELOW_THRESHOLD");
 
     verify(jobs).markFailed(job.id(), 1, "QUALITY_BELOW_THRESHOLD");
     // MATERIAL_INDEXING_FAILED es exclusivo de los fallos permanentes; un FAILED
-    // recuperable no rompe el contrato (B1 PR #81).
+    // recuperable de un job legacy no rompe el contrato (B1 PR #81).
     verify(eventProducer, never()).enqueueResult(any(), any(), any(), any());
   }
 
@@ -252,7 +316,7 @@ class RagIngestionFailureReporterTest {
   @Test
   void publishesTheMaterialAsKeySoBothResultsOfAMaterialStayOrdered() {
     // #7609: la key pasa de courseCohortId a materialId, como MATERIAL_INDEXED.
-    RagIngestionJob job = aJob();
+    RagIngestionJob job = aVideoJob();
 
     reporter.discardAndReport(job, 1, "causa", "PROCESSING_ERROR");
 
@@ -282,7 +346,7 @@ class RagIngestionFailureReporterTest {
 
     for (Map.Entry<String, MaterialIndexingFailureReason> code : expected.entrySet()) {
       org.mockito.Mockito.clearInvocations(eventProducer);
-      reporter.discardAndReport(aJob(), 1, "causa", code.getKey());
+      reporter.discardAndReport(aVideoJob(), 1, "causa", code.getKey());
       assertThat(capturedPayload().failureReason()).as(code.getKey()).isEqualTo(code.getValue());
     }
     assertThat(expected.values()).containsAll(List.of(MaterialIndexingFailureReason.values()));
@@ -290,7 +354,7 @@ class RagIngestionFailureReporterTest {
 
   @Test
   void theEventCarriesTheContentAndAStableReasonButNeverTheRawMessage() {
-    RagIngestionJob job = aJob();
+    RagIngestionJob job = aVideoJob();
 
     reporter.discardAndReport(
         job, 1, "https://x fallo con detalle", "TRANSCRIPT_UNAVAILABLE");
@@ -325,7 +389,7 @@ class RagIngestionFailureReporterTest {
 
   @Test
   void theEventInheritsTheJobsCorrelationAndNotTheCallers() {
-    reporter.discardAndReport(aJob(), 1, "causa", "PROCESSING_ERROR");
+    reporter.discardAndReport(aVideoJob(), 1, "causa", "PROCESSING_ERROR");
 
     assertThat(traceparentsSeenByTheOutbox).containsExactly(TRACEPARENT);
     assertThat(requestIdsSeenByTheOutbox).containsExactly(REQUEST_ID);
@@ -336,7 +400,7 @@ class RagIngestionFailureReporterTest {
     MDC.put(TraceContext.TRACEPARENT_MDC_KEY, "00-del-hilo-0000000000000001-0000000000000001-01");
     MDC.put(TraceContext.REQUEST_ID_MDC_KEY, "req-del-hilo");
 
-    reporter.discardAndReport(aJob(), 1, "causa", "PROCESSING_ERROR");
+    reporter.discardAndReport(aVideoJob(), 1, "causa", "PROCESSING_ERROR");
 
     assertThat(MDC.get(TraceContext.REQUEST_ID_MDC_KEY)).isEqualTo("req-del-hilo");
     assertThat(MDC.get(TraceContext.TRACEPARENT_MDC_KEY))
@@ -346,7 +410,7 @@ class RagIngestionFailureReporterTest {
 
   @Test
   void leavesTheMdcCleanWhenTheCallerHadNoCorrelation() {
-    reporter.discardAndReport(aJob(), 1, "causa", "PROCESSING_ERROR");
+    reporter.discardAndReport(aVideoJob(), 1, "causa", "PROCESSING_ERROR");
 
     assertThat(MDC.get(TraceContext.REQUEST_ID_MDC_KEY)).isNull();
     assertThat(MDC.get(TraceContext.TRACEPARENT_MDC_KEY)).isNull();
@@ -354,8 +418,8 @@ class RagIngestionFailureReporterTest {
 
   @Test
   void aRecoveredJobWithoutCorrelationDoesNotFailTheWholeBatch() {
-    RagIngestionJob orphan = aJob();
-    RagIngestionJob legacy = aJobWithoutCorrelation();
+    RagIngestionJob orphan = aVideoJob();
+    RagIngestionJob legacy = aVideoJobWithoutCorrelation();
     when(jobs.recoverStaleRunning(any(), anyInt(), any())).thenReturn(List.of(orphan, legacy));
 
     List<RagIngestionJob> discarded =
@@ -385,7 +449,7 @@ class RagIngestionFailureReporterTest {
 
   @Test
   void anOrphanIsReportedAsAProcessingErrorNotAsExhaustedRetries() {
-    RagIngestionJob orphan = aJob();
+    RagIngestionJob orphan = aVideoJob();
     when(jobs.recoverStaleRunning(any(), anyInt(), any())).thenReturn(List.of(orphan));
 
     reporter.recoverAndReport(
@@ -406,14 +470,14 @@ class RagIngestionFailureReporterTest {
         .when(eventProducer)
         .enqueueResult(any(), any(), any(), any());
 
-    assertThatThrownBy(() -> reporter.discardAndReport(aJob(), 4, "causa", "SOURCE_REJECTED"))
+    assertThatThrownBy(() -> reporter.discardAndReport(aVideoJob(), 4, "causa", "SOURCE_REJECTED"))
         .isInstanceOf(IllegalStateException.class);
   }
 
   @Test
   void oneFailedEventDoesNotStopTheRecoveryOfTheRestOfTheBatch() {
-    RagIngestionJob orphan = aJob();
-    RagIngestionJob legacy = aJobWithoutCorrelation();
+    RagIngestionJob orphan = aVideoJob();
+    RagIngestionJob legacy = aVideoJobWithoutCorrelation();
     when(jobs.recoverStaleRunning(any(), anyInt(), any())).thenReturn(List.of(orphan, legacy));
     doThrow(new IllegalStateException("outbox caído"))
         .when(eventProducer)
@@ -438,8 +502,8 @@ class RagIngestionFailureReporterTest {
     return (MaterialIndexingFailedPayload) captor.getValue();
   }
 
-  private RagIngestionJob aJob() {
-    return aJobWith(new RagIngestionJob.Correlation(TRACEPARENT, REQUEST_ID));
+  private RagIngestionJob aVideoJob() {
+    return aVideoJobWith(new RagIngestionJob.Correlation(TRACEPARENT, REQUEST_ID));
   }
 
   /** @return un trabajo FILE del contrato de ingesta por referencia */
@@ -454,11 +518,31 @@ class RagIngestionFailureReporterTest {
         new RagIngestionJob.Progress(RagJobState.RUNNING, 0, null, null));
   }
 
-  private RagIngestionJob aJobWithoutCorrelation() {
-    return aJobWith(new RagIngestionJob.Correlation(null, null));
+  /** @return un trabajo FILE anterior al contrato de referencia (sin mediaType) */
+  private RagIngestionJob aLegacyFileJob() {
+    return new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), cohort),
+        new RagIngestionJob.Source(
+            UUID.randomUUID().toString(), SourceType.FILE, null, null, 1,
+            new RagIngestionJob.Correlation(TRACEPARENT, REQUEST_ID)),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 0, null, null));
   }
 
-  private RagIngestionJob aJobWith(RagIngestionJob.Correlation correlation) {
+  /** @return un trabajo LINK del contrato de ingesta por referencia (sin mediaType) */
+  private RagIngestionJob aLinkJob() {
+    return new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), cohort),
+        new RagIngestionJob.Source(
+            UUID.randomUUID().toString(), SourceType.LINK, "https://example.com/x", null, 1,
+            new RagIngestionJob.Correlation(TRACEPARENT, REQUEST_ID)),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 0, null, null));
+  }
+
+  private RagIngestionJob aVideoJobWithoutCorrelation() {
+    return aVideoJobWith(new RagIngestionJob.Correlation(null, null));
+  }
+
+  private RagIngestionJob aVideoJobWith(RagIngestionJob.Correlation correlation) {
     return new RagIngestionJob(
         new RagIngestionJob.Identity(UUID.randomUUID(), cohort),
         new RagIngestionJob.Source(

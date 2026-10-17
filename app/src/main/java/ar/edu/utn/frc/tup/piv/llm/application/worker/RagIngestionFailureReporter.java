@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexedPayload;
@@ -90,11 +91,10 @@ public class RagIngestionFailureReporter {
     if (!jobs.markSucceeded(job.id(), document.id())) {
       return false;
     }
-    // Solo los trabajos del contrato de ingesta por referencia (con mediaType)
-    // notifican a Cursos; los previos a la referencia se gestionan por la API.
-    // Es la misma guarda que reportFailed: un resultado de un job legacy no
-    // tiene a quién avisarle.
-    if (job.source().mediaType() == null) {
+    // Solo los trabajos del contrato de ingesta por referencia (FILE con mediaType,
+    // o LINK/VIDEO) notifican a Cursos; los previos a la referencia se gestionan
+    // por la API y no tienen a quién avisarle.
+    if (!reportsResultToCourses(job)) {
       return true;
     }
     // Idempotencia de publicación por material y versión (#7611): la barrera dura
@@ -138,9 +138,7 @@ public class RagIngestionFailureReporter {
     RagMaterialMetricContext context = RagMaterialMetricContext.from(job).orElse(null);
     metrics.recordIngestionFailure(context, job.sourceType().name(), RagFailureReason.fromDetails(details));
     metrics.recordJobStateTransition(context, RagJobState.FAILED);
-    if (job.source().mediaType() != null) {
-      publish(job, details);
-    }
+    publish(job, details);
   }
 
   /** Recupera los RUNNING huérfanos y notifica los que agotaron sus intentos.
@@ -166,6 +164,11 @@ public class RagIngestionFailureReporter {
   /** @param job trabajo fallido
    * @param details código estable del tipo de fallo, sin URL ni excepción */
   private void publish(RagIngestionJob job, String details) {
+    if (!reportsResultToCourses(job)) {
+      // Un trabajo legacy (FILE sin media_type) no tiene a quién notificar: es el
+      // único criterio de emisión, compartido por las cuatro rutas de cierre.
+      return;
+    }
     // Idempotencia de publicación por material y versión (#7611): la barrera dura
     // es el índice único parcial de V98 junto al ON CONFLICT del insert. Un
     // reproceso o reintento no encola un segundo MATERIAL_INDEXING_FAILED.
@@ -189,6 +192,16 @@ public class RagIngestionFailureReporter {
     if (queued) {
       metrics.recordMaterialResult("failed", failureReason.name());
     }
+  }
+
+  /** Un trabajo del contrato de ingesta por referencia con Cursos reporta
+   * resultado. LINK/VIDEO no llevan {@code media_type} (por contrato) pero sí son
+   * del contrato; un FILE sin {@code media_type} es un trabajo legacy de la API y
+   * no tiene a quién notificar.
+   * @param job trabajo a cerrar
+   * @return {@code true} si hay que publicar su resultado a Cursos */
+  private static boolean reportsResultToCourses(RagIngestionJob job) {
+    return job.sourceType() != SourceType.FILE || job.source().mediaType() != null;
   }
 
   /** Publica con la correlación del trabajo, no la del hilo. El worker corre
