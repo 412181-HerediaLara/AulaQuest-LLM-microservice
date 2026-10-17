@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.16.0
+  version: 3.17.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 3.17.0 (aditivo)
+
+    Calibración propia de un desafío, opcional (D-07 a D-09): sin ella el desafío hereda la calibración activa del curso. `POST /courses/{courseCohorteId}/challenge-calibrations/{challengeId}/runs` corre la calibración con el Golden Set del borrador del desafío, la rúbrica del curso y el modelo que calibra el curso; `POST .../activation` hace que una corrida aprobada rija solo para ese desafío; `DELETE .../activation` lo devuelve a heredar; `GET .../governing` dice qué calibración rige y si es propia o heredada. Recalibrar el curso no pisa a los desafíos con calibración propia, y un desafío con intentos calificados conserva la suya (D-11).
 
     ## Cambios de la 3.16.0 (aditivo)
 
@@ -2824,6 +2828,36 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{name: courseCohorteId, in: path, required: true, schema: {type: string, format: uuid}}, {name: challengeId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'200': {$ref: '#/components/responses/ApiObject'}, '403': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseCohorteId}/challenge-calibrations/{challengeId}/runs:
+    post:
+      summary: Calibrate a challenge with its own Golden Set (D-07 to D-09)
+      description: 'Optional. Without its own calibration a challenge inherits the active course calibration. Requires an active and PASSED course calibration and a challenge draft based on it (otherwise 409; rebase the draft first). The run uses the course rubric, the draft Golden Set and the model that calibrates the course. For now only the Golden Set can be replaced: drafts with skill or weight changes answer 422.'
+      operationId: runChallengeCalibration
+      security: [{gatewayUser: []}]
+      parameters: [{name: courseCohorteId, in: path, required: true, schema: {type: string, format: uuid}}, {name: challengeId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      responses: {'202': {$ref: '#/components/responses/CalibrationRun'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseCohorteId}/challenge-calibrations/{challengeId}/activation:
+    post:
+      summary: Make a PASSED own calibration govern the challenge
+      description: 'Only that challenge changes; recalibrating the course later does not override it. A challenge with graded attempts keeps the calibration they started with (409, D-11).'
+      operationId: activateChallengeCalibration
+      security: [{gatewayUser: []}]
+      parameters: [{name: courseCohorteId, in: path, required: true, schema: {type: string, format: uuid}}, {name: challengeId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [run_id], properties: {run_id: {type: string, format: uuid}}}}}}
+      responses: {'200': {description: Which calibration governs the challenge now, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengeCalibrationGoverning'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: The challenge goes back to inheriting the active course calibration
+      operationId: inheritCourseCalibration
+      security: [{gatewayUser: []}]
+      parameters: [{name: courseCohorteId, in: path, required: true, schema: {type: string, format: uuid}}, {name: challengeId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Which calibration governs the challenge now, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengeCalibrationGoverning'}}}}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseCohorteId}/challenge-calibrations/{challengeId}/governing:
+    get:
+      summary: Which calibration governs the challenge and whether it is its own or inherited
+      operationId: readChallengeCalibrationGoverning
+      security: [{gatewayUser: []}]
+      parameters: [{name: courseCohorteId, in: path, required: true, schema: {type: string, format: uuid}}, {name: challengeId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Governing calibration, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengeCalibrationGoverning'}}}}, '403': {$ref: '#/components/responses/Problem'}}
   /courses/{courseCohorteId}/calibrations/{runId}/metrics:
     get:
       summary: Read safe calibration metrics
@@ -3750,6 +3784,12 @@ components:
     RubricPackPage: {description: Página de packs modulares, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPackPage'}}}}
     ChallengePage: {description: Desafíos de la cohorte, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengePage'}}}}
   schemas:
+    ChallengeCalibrationGoverning:
+      type: object
+      required: [source]
+      properties:
+        source: {type: string, enum: [CHALLENGE, COURSE, NONE], description: 'CHALLENGE = its own calibration; COURSE = inherited from the course; NONE = the course has no active calibration yet'}
+        calibration_run_id: {type: [string, 'null'], format: uuid}
     SkillIncidentReprocessRequest:
       type: object
       required: [origin_skill_version_id, target_attempt_id, reason]

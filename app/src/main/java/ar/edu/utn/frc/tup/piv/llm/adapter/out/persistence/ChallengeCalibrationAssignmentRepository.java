@@ -96,9 +96,12 @@ public class ChallengeCalibrationAssignmentRepository implements
     if (challenges.isEmpty()) {
       return 0;
     }
+    // Un desafío con calibración propia activa no la pierde al recalibrar el curso.
     return j.update(
         "update llm.challenge_calibration_assignments set calibration_run_id=?,assigned_at=now()"
-            + " where course_id=? and locked_at is null and challenge_id = any(?)",
+            + " where course_id=? and locked_at is null and challenge_id = any(?)"
+            + " and not exists (select 1 from llm.challenge_subcalibration_runs s"
+            + " where s.challenge_id = llm.challenge_calibration_assignments.challenge_id and s.active_slot)",
         run,
         course,
         jdbcArray(challenges));

@@ -2,7 +2,7 @@
 
 ## Alineación de contratos de PR #174
 
-La referencia HTTP vigente es OpenAPI **3.16.0**: "Usar en este curso" acepta `Idempotency-Key` y "Probar conexión" tiene un tope por minuto (429 `rate_limited`). La 3.15.0 trajo "Mis keys" y "Usar en este curso" (ver la sección de IA del curso). La 3.13.1 permite repetir la URL de un proveedor (ver el 409 `credential_duplicated`); la 3.13.2 prueba la key al dar de alta un proveedor y rechaza URLs internas (ver la tabla de errores de Proveedores LLM). Las operaciones que heredaban seguridad global ahora declaran `gatewayUser`, `gatewayService` o ambas alternativas según los guards verificados. Las rutas existentes de moderation y generation conservan `serviceJwt` fuera de este cambio. La versión incorpora la ejecución de borradores de calibración, diagnostics autenticados, telemetría del Gateway y operaciones de documento RAG (muestra, retiro, chunks, imágenes y diagramas). `GET /public/ping` no forma parte del contrato privado. Los nombres JSON HTTP siguen el schema (snake_case salvo campos que el contrato conserva explícitamente en camelCase). Las respuestas administrativas y de calibración que antes apuntaban a `ApiObject` o `ApiPage` ahora usan schemas específicos, de modo que el workbench genera clientes tipados. Los nombres wire que siguen fuera de este contrato pertenecen a otra frontera (mentions del agente, consola de moderación local) y quedan enumerados con su motivo en `ContractCoherenceTest`.
+La referencia HTTP vigente es OpenAPI **3.17.0**: un desafío puede tener su calibración propia (ver "Calibración propia de un desafío") o hereda la del curso. La 3.16.0 suma que "Usar en este curso" acepta `Idempotency-Key` y "Probar conexión" tiene un tope por minuto (429 `rate_limited`). La 3.15.0 trajo "Mis keys" y "Usar en este curso" (ver la sección de IA del curso). La 3.13.1 permite repetir la URL de un proveedor (ver el 409 `credential_duplicated`); la 3.13.2 prueba la key al dar de alta un proveedor y rechaza URLs internas (ver la tabla de errores de Proveedores LLM). Las operaciones que heredaban seguridad global ahora declaran `gatewayUser`, `gatewayService` o ambas alternativas según los guards verificados. Las rutas existentes de moderation y generation conservan `serviceJwt` fuera de este cambio. La versión incorpora la ejecución de borradores de calibración, diagnostics autenticados, telemetría del Gateway y operaciones de documento RAG (muestra, retiro, chunks, imágenes y diagramas). `GET /public/ping` no forma parte del contrato privado. Los nombres JSON HTTP siguen el schema (snake_case salvo campos que el contrato conserva explícitamente en camelCase). Las respuestas administrativas y de calibración que antes apuntaban a `ApiObject` o `ApiPage` ahora usan schemas específicos, de modo que el workbench genera clientes tipados. Los nombres wire que siguen fuera de este contrato pertenecen a otra frontera (mentions del agente, consola de moderación local) y quedan enumerados con su motivo en `ContractCoherenceTest`.
 
 Las diferencias detectadas al cotejar el scanner con el contrato y el resultado de la validación están registradas en [`2026-10-13-pr174-h6-alineacion-contratos.md`](../../registro/2026-10-13-pr174-h6-alineacion-contratos.md).
 
@@ -245,3 +245,23 @@ solo las suyas: no ve ni puede asignar las de otro docente, aunque compartan el 
 End (Programación IV) — nginx como gateway, rolling update, etc. **No define contratos ni
 requisitos nuestros**, es contenido pedagógico compartido que además nutre el glosario de
 infraestructura (`11-glosario-y-metadata.md`).
+
+### Calibración propia de un desafío (OpenAPI 3.17.0, 2026-10-17)
+
+Es opcional: un desafío sin calibración propia **hereda la activa del curso**.
+
+| Acción | Llamada |
+|---|---|
+| Ver si la que rige es propia o heredada | `GET /api/llm/courses/{courseId}/challenge-calibrations/{challengeId}/governing` → `{source: CHALLENGE \| COURSE \| NONE, calibration_run_id}` |
+| Crear el borrador del desafío (hereda del curso) | `POST /api/llm/courses/{courseId}/challenge-calibrations` `{challenge_id, baseline_run_id}` |
+| Cambiar el Golden Set del desafío | `PUT .../challenge-calibrations/{challengeId}/draft` `{golden_set_version_id}` (un Golden Set publicado del curso) |
+| Calibrar el desafío | `POST .../challenge-calibrations/{challengeId}/runs` con `Idempotency-Key` → 202 con la corrida |
+| Hacer que rija la calibración aprobada | `POST .../challenge-calibrations/{challengeId}/activation` `{run_id}` |
+| Volver a heredar la del curso | `DELETE .../challenge-calibrations/{challengeId}/activation` |
+
+Errores a contemplar:
+
+- **409:** el curso no tiene una calibración activa y aprobada; el borrador parte de una calibración
+  vieja del curso (hacer rebase); el desafío ya tiene intentos calificados (conserva la calibración
+  con la que empezaron).
+- **422:** el borrador cambia skills o pesos; por ahora solo se puede reemplazar el Golden Set.
