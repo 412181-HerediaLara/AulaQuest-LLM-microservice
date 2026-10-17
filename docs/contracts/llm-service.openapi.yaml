@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.18.0
+  version: 3.19.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 3.19.0 (aditivo)
+
+    Tutor: `POST /tutor/interactions` documenta la cabecera opcional `Accept-Language` (`es` o `en`; por defecto `es`) para indicar el idioma de preferencia de la plataforma o del alumno como desempate ante consultas solo de código o ambiguas, y para localizar los avisos de contingencia (`jailbreak` en Capa 1 e indisponibilidad `state: unavailable`). Cambio aditivo y retrocompatible; no altera el esquema del cuerpo JSON ni de la respuesta.
 
     ## Cambios de la 3.18.0 (aditivo)
 
@@ -1195,7 +1199,7 @@ paths:
         payload devuelve la respuesta original.
       operationId: createTutorInteraction
       security: [{gatewayService: []}]
-      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}, {$ref: '#/components/parameters/AcceptLanguage'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TutorInteractionInput'}}}}
       responses:
         '200': { description: Respuesta del tutor, content: { application/json: { schema: { $ref: '#/components/schemas/TutorInteractionResponse' } } } }
@@ -3692,6 +3696,12 @@ components:
     gatewayUser: {type: apiKey, in: header, name: X-User-Id, description: 'Docente autenticado por el API Gateway, que inyecta X-Principal-Type: user, X-User-Id y X-User-Roles (rol PROFESSOR). No lo envía el cliente.'}
     gatewayService: {type: apiKey, in: header, name: X-Service-Id, description: 'Principal M2M que el API Gateway valida e inyecta con X-Principal-Type: service y sus scopes autorizados en X-Service-Scopes. El cliente no envía estas cabeceras.'}
   parameters:
+    AcceptLanguage:
+      name: Accept-Language
+      in: header
+      required: false
+      description: Cabecera HTTP estándar de preferencia de idioma del alumno o plataforma ('es' o 'en'). Opcional; por defecto 'es'.
+      schema: {type: string, default: es}
     IdempotencyKey: {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
     OptionalIdempotencyKey:
       name: Idempotency-Key
