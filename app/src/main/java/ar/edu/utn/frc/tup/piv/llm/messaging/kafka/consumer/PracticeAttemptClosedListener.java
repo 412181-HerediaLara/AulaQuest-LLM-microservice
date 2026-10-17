@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.AttemptClosedRejectionNotifier.RejectedMessage;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
@@ -31,8 +32,8 @@ import org.springframework.transaction.annotation.Transactional;
 /** Consumidor idempotente (LLM-EP01-H07) de {@code ATTEMPT_CLOSED} en {@code
  * llm.events}, publicado por practice-service (Tema 05). Los demás eventType
  * del tópico (incluidos los propios) se ignoran sin reservar. Aplica CA2-CA4
- * (dedupe + tabla {@code event_dead_letter}) y dispara la evaluación ({@link
- * AttemptEvaluationService}). Corre en una sola transacción. */
+ * (dedupe, {@code event_dead_letter} y {@code ATTEMPT_CLOSED_REJECTED}) y
+ * dispara la evaluación ({@link AttemptEvaluationService}). Una transacción. */
 @Component
 @ConditionalOnProperty(prefix = "llm.kafka", name = "enabled", havingValue = "true")
 public class PracticeAttemptClosedListener {
@@ -49,8 +50,8 @@ public class PracticeAttemptClosedListener {
 
   /** Deduplicación del lado consumidor. */
   private final KafkaConsumedEventsRepository consumedEvents;
-  /** Destino de los eventos mal formados o inválidos. */
-  private final DeadLetterPublisher deadLetterPublisher;
+  /** Deja en dead-letter los avisos inválidos y anuncia el rechazo a Tema 05. */
+  private final AttemptClosedRejectionNotifier rejections;
   /** Servicio que dispara la evaluación del intento cerrado. */
   private final AttemptEvaluationService evaluation;
   /** Comprueba si hay calibración activa; si no, encola el intento (T751/T752). */
@@ -61,20 +62,20 @@ public class PracticeAttemptClosedListener {
   private final AttemptEvaluationGuard guard;
 
   /** @param consumedEventsParam repositorio de deduplicación de eventos
-   * @param deadLetterPublisherParam destino de eventos inválidos
+   * @param rejectionsParam dead-letter y aviso de los eventos inválidos
    * @param evaluationParam servicio que evalúa el intento cerrado
    * @param availabilityParam compuerta de calibración previa a la evaluación
    * @param mapperParam parser del envelope del evento
    * @param guardParam aísla los errores inesperados de la evaluación */
   public PracticeAttemptClosedListener(
       KafkaConsumedEventsRepository consumedEventsParam,
-      DeadLetterPublisher deadLetterPublisherParam,
+      AttemptClosedRejectionNotifier rejectionsParam,
       AttemptEvaluationService evaluationParam,
       EvaluationAvailabilityService availabilityParam,
       ObjectMapper mapperParam,
       AttemptEvaluationGuard guardParam) {
     this.consumedEvents = consumedEventsParam;
-    this.deadLetterPublisher = deadLetterPublisherParam;
+    this.rejections = rejectionsParam;
     this.evaluation = evaluationParam;
     this.availability = availabilityParam;
     this.mapper = mapperParam;
@@ -122,7 +123,10 @@ public class PracticeAttemptClosedListener {
       envelope = mapper.readTree(rawValue);
     } catch (Exception malformed) {
       // Motivo fijo: el mensaje de Jackson puede citar un tramo del aviso.
-      deadLetterPublisher.sendRedacted(KafkaTopics.LLM_EVENTS, key, rawValue, "JSON malformado");
+      rejections.reject(
+          new RejectedMessage(key, rawValue, null),
+          AttemptClosedRejection.MALFORMED_JSON,
+          "JSON malformado");
       return;
     }
 
@@ -132,10 +136,12 @@ public class PracticeAttemptClosedListener {
       return;
     }
 
+    RejectedMessage message = new RejectedMessage(key, rawValue, envelope);
     UUID eventId = eventId(envelope);
-    String rejection = rejection(envelope, eventId, correlation);
-    if (rejection != null) {
-      deadLetterPublisher.sendRedacted(KafkaTopics.LLM_EVENTS, key, rawValue, rejection);
+    Rejected rejected = rejection(envelope, eventId, correlation);
+    if (rejected != null) {
+      // Antes de reservar: si el bus lo reentrega, el rechazo se anuncia de nuevo.
+      rejections.reject(message, rejected.code(), rejected.deadLetterReason());
       return;
     }
 
@@ -148,23 +154,22 @@ public class PracticeAttemptClosedListener {
 
     ClosedAttempt attempt = closedAttempt(envelope.path("payload"));
     if (attempt == null) {
-      deadLetterPublisher.sendRedacted(
-          KafkaTopics.LLM_EVENTS,
-          key,
-          rawValue,
+      rejections.reject(
+          message,
+          AttemptClosedRejection.INVALID_PAYLOAD,
           "ATTEMPT_CLOSED sin attempt_id, course_cohort_id, learner_id o transcript válidos");
       return;
     }
     // La compuerta va fuera del guard: si falla, el aviso se reentrega y no se
     // evalúa sin ella. Solo la evaluación se aísla (CA3 #367): el guard deshace
     // lo que quedó a medias y encola el intento para reintentarlo.
-    if (!gateHandled(attempt, eventId, key, rawValue)) {
+    if (!gateHandled(attempt, eventId, message)) {
       guard.run(attempt, () -> evaluate(attempt, eventId, eventType));
     }
   }
 
   // true si la compuerta resolvió el aviso y no hay que evaluarlo.
-  private boolean gateHandled(ClosedAttempt attempt, UUID eventId, String key, String rawValue) {
+  private boolean gateHandled(ClosedAttempt attempt, UUID eventId, RejectedMessage message) {
     try {
       boolean queued =
           availability.queueWhenUnavailable(attempt.attemptId(), attempt.challengeId(), eventId);
@@ -183,10 +188,9 @@ public class PracticeAttemptClosedListener {
           eventId,
           attempt.attemptId(),
           attempt.challengeId());
-      deadLetterPublisher.sendRedacted(
-          KafkaTopics.LLM_EVENTS,
-          key,
-          rawValue,
+      rejections.reject(
+          message,
+          AttemptClosedRejection.CALIBRATION_NOT_ASSIGNED,
           "Desafío sin calibración asignada: " + attempt.challengeId());
     }
     return true;
@@ -206,29 +210,39 @@ public class PracticeAttemptClosedListener {
    * @param envelope envelope del evento recibido
    * @param eventId eventId ya parseado, o null si falta o no es UUID
    * @param correlation headers de correlación recibidos
-   * @return el motivo de rechazo a dead-letter, o null si cumple el contrato */
-  private static String rejection(JsonNode envelope, UUID eventId, Correlation correlation) {
+   * @return el motivo del rechazo, o null si cumple el contrato */
+  private static Rejected rejection(JsonNode envelope, UUID eventId, Correlation correlation) {
     if (eventId == null) {
-      return hasText(envelope.get("event_id"))
-          ? "event_id no es un UUID válido"
-          : "Evento sin event_id";
+      return new Rejected(
+          AttemptClosedRejection.INVALID_EVENT_ID,
+          hasText(envelope.get("event_id"))
+              ? "event_id no es un UUID válido"
+              : "Evento sin event_id");
     }
     if (!hasValidEventVersion(envelope)) {
-      return "event_version ausente o distinto de 1";
+      return new Rejected(
+          AttemptClosedRejection.INVALID_EVENT_VERSION, "event_version ausente o distinto de 1");
     }
     if (!hasValidTimestamp(envelope)) {
-      return "timestamp ausente o no es texto ISO-8601 UTC";
+      return new Rejected(
+          AttemptClosedRejection.INVALID_TIMESTAMP, "timestamp ausente o no es texto ISO-8601 UTC");
     }
     if (!PRODUCER.matcher(envelope.path("producer").asText("")).matches()) {
-      return "producer ausente o no sigue tema-XX-service-name";
+      return new Rejected(
+          AttemptClosedRejection.INVALID_PRODUCER,
+          "producer ausente o no sigue tema-XX-service-name");
     }
     if (!TraceContext.isValidTraceparent(correlation.traceparent())) {
-      return "header traceparent ausente o no es un W3C Trace Context válido";
+      return new Rejected(
+          AttemptClosedRejection.INVALID_TRACEPARENT,
+          "header traceparent ausente o no es un W3C Trace Context válido");
     }
     if (!TraceContext.isValidRequestId(correlation.requestId())) {
-      return "header X-Request-Id ausente, vacío o de más de "
-          + TraceContext.MAX_REQUEST_ID_LENGTH
-          + " caracteres, o con caracteres de control o separadores de línea";
+      return new Rejected(
+          AttemptClosedRejection.INVALID_REQUEST_ID,
+          "header X-Request-Id ausente, vacío o de más de "
+              + TraceContext.MAX_REQUEST_ID_LENGTH
+              + " caracteres, o con caracteres de control o separadores de línea");
     }
     return null;
   }
@@ -325,4 +339,9 @@ public class PracticeAttemptClosedListener {
    * @param traceparent header W3C {@code traceparent}
    * @param requestId header {@code X-Request-Id} */
   private record Correlation(String traceparent, String requestId) { }
+
+  /** Motivo de un rechazo del envelope o de sus headers.
+   * @param code código estable que viaja en ATTEMPT_CLOSED_REJECTED
+   * @param deadLetterReason texto que se guarda en event_dead_letter */
+  private record Rejected(AttemptClosedRejection code, String deadLetterReason) { }
 }

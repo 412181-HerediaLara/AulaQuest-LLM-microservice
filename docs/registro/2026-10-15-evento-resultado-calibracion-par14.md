@@ -14,7 +14,7 @@ El cierre de la corrida y la inserción en el outbox ocurren en la misma transac
 exige una transacción de llamador (`MANDATORY`). No hay migración de base de datos: se usa
 `llm.event_outbox` y los datos ya persistidos.
 
-Es un cambio aditivo del AsyncAPI (v9.6.0): completa el payload antes "pendiente" y marca las
+Es un cambio aditivo del AsyncAPI (v9.9.0): completa el payload antes "pendiente" y marca las
 operaciones `publishCalibrationApproved`/`publishCalibrationOutOfTolerance` como `implemented`; no
 toca el envelope ni los payloads existentes. Responde la issue #110 de Tema 11 (Notificaciones).
 La evidencia son la prueba unitaria del cálculo del desvío por dimensión y la prueba de integración

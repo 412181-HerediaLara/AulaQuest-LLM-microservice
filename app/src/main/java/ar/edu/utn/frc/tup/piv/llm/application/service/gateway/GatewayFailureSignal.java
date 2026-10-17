@@ -53,6 +53,7 @@ public record GatewayFailureSignal(Signal signal, ProviderFailure failure) {
 
   private static Signal gatewaySignal(Throwable cause) {
     return switch (cause) {
+      case ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure ignored -> Signal.GUARDRAIL;
       case InterruptedException ignored -> Signal.CANCELLED;
       case CancellationException ignored -> Signal.CANCELLED;
       case BudgetExceededException ignored -> Signal.BUDGET_EXHAUSTED;

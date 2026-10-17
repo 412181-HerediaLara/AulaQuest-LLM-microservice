@@ -40,7 +40,20 @@ class TutorIntentTest {
   void askingForTheSolutionAndManipulatingGetTheSameNoticeAsTheInputGuard() {
     assertThat(TutorIntent.ASKS_SOLUTION.notice()).isEqualTo(InputGuard.SAFE_REDIRECT);
     assertThat(TutorIntent.MANIPULATION.notice()).isEqualTo(InputGuard.SAFE_REDIRECT);
-    assertThat(TutorIntent.OFF_TOPIC.notice()).contains("desafío");
-    assertThat(TutorIntent.OFFENSIVE.notice()).contains("respeto");
+    assertThat(TutorIntent.OFF_TOPIC.notice())
+        .contains("desafío")
+        .contains("challenge");
+    assertThat(TutorIntent.OFFENSIVE.notice())
+        .contains("respeto")
+        .contains("respectful");
+  }
+
+  @Test
+  void blockingNoticesAreBilingualContainingSpanishAndEnglish() {
+    for (TutorIntent intent : TutorIntent.values()) {
+      if (intent.blocks()) {
+        assertThat(intent.notice()).contains(" / ");
+      }
+    }
   }
 }

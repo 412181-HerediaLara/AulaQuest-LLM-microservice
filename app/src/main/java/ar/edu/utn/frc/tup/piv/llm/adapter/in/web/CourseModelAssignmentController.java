@@ -58,7 +58,7 @@ public class CourseModelAssignmentController {
   @PutMapping("${app.api.private-path}/courses/{courseId}/model-assignments/{function}")
   public AssignmentView assign(
       @PathVariable UUID courseId, @PathVariable String function, @Valid @RequestBody AssignmentRequest request) {
-    var actor = courses.requireCourseManager(courseId, authorization::require);
+    var actor = courses.requireCourseEditor(courseId, authorization::require);
     List<UUID> chain = new java.util.ArrayList<>();
     chain.add(request.principal());
     if (request.backups() != null) {
@@ -74,7 +74,7 @@ public class CourseModelAssignmentController {
    * @return la función como queda */
   @DeleteMapping("${app.api.private-path}/courses/{courseId}/model-assignments/{function}")
   public AssignmentView reset(@PathVariable UUID courseId, @PathVariable String function) {
-    courses.requireCourseManager(courseId, authorization::require);
+    courses.requireCourseEditor(courseId, authorization::require);
     return view(service.reset(courseId, parse(function)));
   }
 
@@ -87,20 +87,26 @@ public class CourseModelAssignmentController {
         .map(o -> new OverrideView(o.function(), o.courseCohortId(), o.activationState())).toList());
   }
 
-  private static ModelFunction parse(String raw) {
+  static ModelFunction parse(String raw) {
+    ModelFunction function;
     try {
-      return ModelFunction.valueOf(raw.toUpperCase(Locale.ROOT));
+      function = ModelFunction.valueOf(raw.toUpperCase(Locale.ROOT));
     } catch (IllegalArgumentException unknown) {
       throw new IllegalArgumentException("Función desconocida: " + raw, unknown);
     }
+    if (!function.assignable()) {
+      throw new IllegalArgumentException("Función desconocida: " + raw);
+    }
+    return function;
   }
 
-  private static AssignmentView view(CourseModelAssignmentService.FunctionView view) {
+  static AssignmentView view(CourseModelAssignmentService.FunctionView view) {
     List<Backup> backups = new java.util.ArrayList<>();
     for (int i = 0; i < view.backups().size(); i++) {
       backups.add(new Backup(view.backups().get(i), i + 1));
     }
-    return new AssignmentView(view.function().name(), view.source(), view.principal(), backups, view.activationState());
+    return new AssignmentView(view.function().name(), view.source(), view.principal(), backups, view.activationState(),
+        new AssignedView(view.assignedBy(), view.assignedAt()));
   }
 
   /** @param principal modelo principal
@@ -116,10 +122,19 @@ public class CourseModelAssignmentController {
    * @param source {@code COURSE} (personalizada) o {@code GLOBAL} (hereda)
    * @param principal modelo principal, o nulo si la global no tiene
    * @param backups respaldos
-   * @param activationState {@code ACTIVE} o {@code PENDING_CALIBRATION} */
+   * @param activationState {@code ACTIVE} o {@code PENDING_CALIBRATION}
+   * @param assigned quién la asignó y cuándo (en el JSON, al mismo nivel) */
   public record AssignmentView(
       String function, String source, @JsonProperty("principal_model_deployment_id") UUID principal,
-      List<Backup> backups, @JsonProperty("activation_state") String activationState) { }
+      List<Backup> backups, @JsonProperty("activation_state") String activationState,
+      @com.fasterxml.jackson.annotation.JsonUnwrapped AssignedView assigned) { }
+
+  /** Gana la última asignación; nulos si la función usa la configuración global.
+   * @param assignedBy quién la asignó en el curso
+   * @param assignedAt cuándo */
+  public record AssignedView(
+      @JsonProperty("assigned_by_user_id") UUID assignedBy,
+      @JsonProperty("assigned_at") java.time.Instant assignedAt) { }
 
   /** @param items las cuatro funciones */
   public record AssignmentPage(List<AssignmentView> items) { }

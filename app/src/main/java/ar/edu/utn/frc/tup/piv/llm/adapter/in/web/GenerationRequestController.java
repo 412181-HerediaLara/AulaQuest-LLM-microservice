@@ -9,13 +9,18 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequest;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationSpec;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import java.net.URI;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -141,19 +146,26 @@ public class GenerationRequestController {
     }
   }
 
-  // Documento del pedido, con claves snake_case.
+  // Documento del pedido, con claves snake_case; el rango ausente no se envía.
+  @JsonInclude(JsonInclude.Include.NON_NULL)
   public record DocumentItem(
       @JsonProperty("document_id") UUID documentId,
       @JsonProperty("page_from") Integer pageFrom,
       @JsonProperty("page_to") Integer pageTo) {
 
-    // Un elemento nulo pasa como nulo para que lo rechace el validador.
+    static DocumentItem of(DocumentRange range) {
+      return new DocumentItem(range.documentId(), range.pageFrom(), range.pageTo());
+    }
+
+    // Un elemento nulo pasa sin id para que lo rechace el validador.
     static DocumentRange toRange(DocumentItem item) {
-      return item == null ? null : new DocumentRange(item.documentId, item.pageFrom, item.pageTo);
+      return item == null
+          ? new DocumentRange(null, null, null)
+          : new DocumentRange(item.documentId, item.pageFrom, item.pageTo);
     }
   }
 
-  // Estado del pedido en snake_case, sin indicaciones libres.
+  // Estado del pedido en snake_case; los parámetros permiten reintentarlo igual.
   public record Status(
       UUID id,
       GenerationKind kind,
@@ -164,7 +176,8 @@ public class GenerationRequestController {
       @JsonProperty("finished_at") Instant finishedAt,
       int attempts,
       @JsonProperty("failure_code") String failureCode,
-      @JsonProperty("failure_detail") String failureDetail) {
+      @JsonProperty("failure_detail") String failureDetail,
+      Parameters parameters) {
 
     static Status of(GenerationRequest request) {
       var state = request.state();
@@ -179,7 +192,36 @@ public class GenerationRequestController {
           state.finishedAt(),
           state.attempts(),
           failure == null ? null : failure.code(),
-          failure == null ? null : failure.detail());
+          failure == null ? null : failure.detail(),
+          Parameters.of(request.spec()));
+    }
+  }
+
+  // Parámetros para reintentar el pedido igual, en el formato del alta.
+  // Sin kind ni total_questions; lo opcional ausente no se envía.
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record Parameters(
+      @JsonProperty("type_percent") Map<String, Integer> typePercent,
+      @JsonProperty("difficulty_percent") Map<String, Integer> difficultyPercent,
+      List<DocumentItem> documents,
+      @JsonProperty("focus_topic") String focusTopic,
+      String instructions) {
+
+    static Parameters of(GenerationSpec spec) {
+      return new Parameters(
+          snakeCaseKeys(spec.plan().typePercent()),
+          snakeCaseKeys(spec.plan().difficultyPercent()),
+          spec.scope().documents().stream().map(DocumentItem::of).toList(),
+          spec.scope().focusTopic(),
+          spec.instructions());
+    }
+
+    // Claves en minúscula y en el orden del enum, como las acepta el alta.
+    private static <E extends Enum<E>> Map<String, Integer> snakeCaseKeys(Map<E, Integer> percents) {
+      Map<String, Integer> result = new LinkedHashMap<>();
+      new TreeMap<>(percents)
+          .forEach((key, value) -> result.put(key.name().toLowerCase(Locale.ROOT), value));
+      return result;
     }
   }
 

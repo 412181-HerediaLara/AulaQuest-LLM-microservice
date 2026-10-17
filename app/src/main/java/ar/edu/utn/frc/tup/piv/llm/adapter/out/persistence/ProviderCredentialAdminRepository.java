@@ -18,9 +18,11 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
   /** Filas afectadas esperadas de un {@code update} puntual por id. */
   private static final int ONE_ROW = 1;
 
-  /** Alcance de una credencial: el mismo curso, o global si es nulo. */
+  /** Alcance de una credencial: el mismo curso, o global si es nulo. Las keys de
+   * un docente ("Mis keys") tienen su propio alcance y no chocan con las
+   * globales. */
   private static final String SAME_SCOPE =
-      " and coalesce(course_cohort_id,'00000000-0000-0000-0000-000000000000'::uuid)"
+      " and owner_user_id is null and coalesce(course_cohort_id,'00000000-0000-0000-0000-000000000000'::uuid)"
           + "=coalesce(?::uuid,'00000000-0000-0000-0000-000000000000'::uuid)";
 
   /** Acceso JDBC a la base propia del servicio. */
@@ -46,20 +48,6 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
         "select exists(select 1 from llm.provider_credentials where state='ACTIVE' and lower(display_name)=lower(?)"
             + " and id is distinct from ?" + SAME_SCOPE + ")",
         Boolean.class, name.trim(), excludeId, courseCohortId));
-  }
-
-  /** @param courseCohortId curso del alcance, o {@code null} si es global
-   * @param providerKey protocolo
-   * @param baseUrl URL base, comparada sin la barra final
-   * @param excludeId credencial que se está editando, o {@code null}
-   * @return si otra credencial activa del alcance ya usa ese protocolo y URL */
-  @Override
-  public boolean endpointTaken(UUID courseCohortId, String providerKey, String baseUrl, UUID excludeId) {
-    return Boolean.TRUE.equals(jdbc.queryForObject(
-        "select exists(select 1 from llm.provider_credentials where state='ACTIVE' and provider_key=?"
-            + " and rtrim(public_configuration->>'baseUrl','/')=rtrim(?,'/') and id is distinct from ?"
-            + SAME_SCOPE + ")",
-        Boolean.class, providerKey, baseUrl.trim(), excludeId, courseCohortId));
   }
 
   /** @param id credencial activa
@@ -105,6 +93,27 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
         "update llm.model_deployments set candidate_archived_at=now(),candidate_slot=null,calibration_target=false"
             + " where credential_id=? and candidate_archived_at is null",
         credentialId);
+  }
+
+  /** @param owner docente dueño
+   * @param name nombre visible a comprobar
+   * @param excludeId credencial que se edita, o {@code null} en un alta
+   * @return si el docente ya tiene una key activa con ese nombre */
+  @Override
+  public boolean ownerNameTaken(UUID owner, String name, UUID excludeId) {
+    return Boolean.TRUE.equals(jdbc.queryForObject(
+        "select exists(select 1 from llm.provider_credentials where state='ACTIVE' and lower(display_name)=lower(?)"
+            + " and id is distinct from ? and owner_user_id=?)",
+        Boolean.class, name.trim(), excludeId, owner));
+  }
+
+  /** @param owner docente dueño
+   * @return sus keys activas ("Mis keys"), de la más vieja a la más nueva */
+  @Override
+  public List<UUID> ownedCredentialIds(UUID owner) {
+    return jdbc.queryForList(
+        "select id from llm.provider_credentials where state='ACTIVE' and owner_user_id=? order by created_at",
+        UUID.class, owner);
   }
 
   /** @param course curso

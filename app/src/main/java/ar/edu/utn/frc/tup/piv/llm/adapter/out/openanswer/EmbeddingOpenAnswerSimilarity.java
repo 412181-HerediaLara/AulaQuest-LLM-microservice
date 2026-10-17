@@ -1,0 +1,54 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.out.openanswer;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerSimilarityPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiCorrectionUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.VectorCosine;
+import java.time.Duration;
+import java.util.List;
+
+/**
+ * Similitud por embeddings (LLM-EP12-H02): vectoriza la respuesta como
+ * consulta y el material como documentos con la función {@code embedding}
+ * del AI Gateway (presupuesto, breaker y uso incluidos) y devuelve el coseno
+ * con el fragmento más cercano. No toca el RAG ni guarda vectores.
+ */
+public final class EmbeddingOpenAnswerSimilarity implements OpenAnswerSimilarityPort {
+
+  /** Vectorización por el AI Gateway. */
+  private final EmbeddingInvocationService embeddings;
+
+  /** Espera máxima de cada llamada. */
+  private final Duration timeout;
+
+  /** @param embeddingsParam vectorización por el AI Gateway
+   * @param timeoutParam espera máxima de cada llamada */
+  public EmbeddingOpenAnswerSimilarity(
+      EmbeddingInvocationService embeddingsParam, Duration timeoutParam) {
+    this.embeddings = embeddingsParam;
+    this.timeout = timeoutParam;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public double similarity(String studentAnswer, List<String> references) {
+    try {
+      float[] answer = embeddings.embed(studentAnswer, timeout).vector();
+      double best = -1;
+      for (EmbeddingResult reference : embeddings.embedBatch(references, timeout)) {
+        if (reference != null && reference.vector() != null && reference.vector().length > 0) {
+          best = Math.max(best, VectorCosine.between(answer, reference.vector()));
+        }
+      }
+      if (best < 0) {
+        throw new IllegalStateException("Ningún fragmento de referencia se pudo vectorizar");
+      }
+      return best;
+    } catch (RuntimeException failure) {
+      throw new AiCorrectionUnavailableException(
+          "Similitud por embeddings no disponible (" + failure.getClass().getSimpleName() + ")",
+          failure);
+    }
+  }
+}

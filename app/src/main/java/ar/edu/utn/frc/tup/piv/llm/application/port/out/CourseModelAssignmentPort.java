@@ -44,11 +44,22 @@ public interface CourseModelAssignmentPort {
 
   /** @param principal modelo principal
    * @param backups respaldos en orden de prioridad
-   * @param activationState {@code ACTIVE} o {@code PENDING_CALIBRATION} */
-  record Assignment(UUID principal, List<UUID> backups, String activationState) {
+   * @param activationState {@code ACTIVE} o {@code PENDING_CALIBRATION}
+   * @param assignedBy quién la cambió por última vez (gana la última asignación)
+   * @param assignedAt cuándo */
+  record Assignment(UUID principal, List<UUID> backups, String activationState, UUID assignedBy,
+      java.time.Instant assignedAt) {
     /** Copia defensiva de los respaldos. */
     public Assignment {
       backups = List.copyOf(backups);
+    }
+
+    /** Para guardar: quién y cuándo los pone la base.
+     * @param principalParam modelo principal
+     * @param backupsParam respaldos en orden
+     * @param activationStateParam {@code ACTIVE} o {@code PENDING_CALIBRATION} */
+    public Assignment(UUID principalParam, List<UUID> backupsParam, String activationStateParam) {
+      this(principalParam, backupsParam, activationStateParam, null, null);
     }
   }
 
@@ -58,9 +69,42 @@ public interface CourseModelAssignmentPort {
   record CourseOverride(String function, UUID courseCohortId, String activationState) { }
 
   /** @param id modelo
-   * @param usable si el modelo y su credencial están habilitados
-   * @param credentialId proveedor configurado
-   * @param courseCohortId curso de la credencial, o {@code null} si es global
-   * @param kind {@code chat} o {@code embedding} */
-  record Candidate(UUID id, boolean usable, UUID credentialId, UUID courseCohortId, String kind) { }
+   * @param usable modelo y credencial habilitados y del mismo proveedor
+   * @param key key del modelo, su curso y su dueño
+   * @param kind {@code chat} o {@code embedding}
+   * @param providerKey protocolo del modelo, para saber si está instalado */
+  record Candidate(UUID id, boolean usable, CandidateKey key, String kind, String providerKey) {
+    // Modelo de una key global o del curso.
+    /** @param idParam modelo
+     * @param usableParam modelo y credencial habilitados, del mismo proveedor
+     * @param credentialIdParam proveedor configurado
+     * @param courseCohortIdParam curso de la credencial, o {@code null}
+     * @param kindParam {@code chat} o {@code embedding}
+     * @param providerKeyParam protocolo del modelo */
+    public Candidate(UUID idParam, boolean usableParam, UUID credentialIdParam, UUID courseCohortIdParam,
+        String kindParam, String providerKeyParam) {
+      this(idParam, usableParam, new CandidateKey(credentialIdParam, courseCohortIdParam, null), kindParam,
+          providerKeyParam);
+    }
+
+    /** @return proveedor configurado */
+    public UUID credentialId() {
+      return key.credentialId();
+    }
+
+    /** @return curso de la credencial, o {@code null} si no es del curso */
+    public UUID courseCohortId() {
+      return key.courseCohortId();
+    }
+
+    /** @return docente dueño de la key ("Mis keys"), o {@code null} */
+    public UUID ownerUserId() {
+      return key.ownerUserId();
+    }
+  }
+
+  /** @param credentialId proveedor configurado
+   * @param courseCohortId curso de la credencial, o {@code null}
+   * @param ownerUserId docente dueño de la key ("Mis keys"), o {@code null} */
+  record CandidateKey(UUID credentialId, UUID courseCohortId, UUID ownerUserId) { }
 }

@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -48,7 +49,8 @@ class AttemptClosedDeadLetterRedactionTest {
   private final PracticeAttemptClosedListener listener =
       new PracticeAttemptClosedListener(
           consumed,
-          new DeadLetterPublisher(jdbc),
+          new AttemptClosedRejectionNotifier(
+              new DeadLetterPublisher(jdbc), mock(KafkaEventProducer.class)),
           evaluation,
           availability,
           new ObjectMapper(),

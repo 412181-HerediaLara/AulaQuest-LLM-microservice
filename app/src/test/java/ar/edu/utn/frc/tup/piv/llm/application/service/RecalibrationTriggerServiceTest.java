@@ -30,6 +30,38 @@ class RecalibrationTriggerServiceTest {
   }
 
   @Test
+  void enqueuesTheRecalibrationOfOneCourseWhenItChangesEvaluator() {
+    var jdbc = mock(JdbcTemplate.class);
+    UUID course = UUID.randomUUID();
+    UUID deployment = UUID.randomUUID();
+
+    new RecalibrationTriggerService(jdbc).enqueueForCourseModelChange(course, deployment);
+
+    verify(jdbc).update(org.mockito.ArgumentMatchers.contains("a.course_id=?"), eq(deployment), eq(course),
+        eq(deployment));
+  }
+
+  @Test
+  void theDefaultCourseTriggerFallsBackToTheModelChange() {
+    var calls = new java.util.ArrayList<UUID>();
+    ar.edu.utn.frc.tup.piv.llm.application.worker.RecalibrationScheduler.RecalibrationTrigger trigger =
+        new ar.edu.utn.frc.tup.piv.llm.application.worker.RecalibrationScheduler.RecalibrationTrigger() {
+          @Override
+          public void enqueueMonthlyDue() { }
+
+          @Override
+          public void enqueueForModelChange(UUID deploymentId) {
+            calls.add(deploymentId);
+          }
+        };
+    UUID deployment = UUID.randomUUID();
+
+    trigger.enqueueForCourseModelChange(UUID.randomUUID(), deployment);
+
+    org.assertj.core.api.Assertions.assertThat(calls).containsExactly(deployment);
+  }
+
+  @Test
   void handlesAnEmptyModelChangeScan() {
     var jdbc = mock(JdbcTemplate.class);
     UUID deployment = UUID.randomUUID();

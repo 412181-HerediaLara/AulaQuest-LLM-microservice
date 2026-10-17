@@ -2,7 +2,7 @@
 
 - **Estado:** Propuesto (2026-10-08) — redactado por pedido explícito del responsable de
   `LLM-EP09-SPIKE-01`. Congela la recomendación del spike
-  [`04 — RAG comparado`](../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-rag-deterministico.md);
+  [`04 — RAG comparado`](../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-de-rag.md);
   queda pendiente la **aceptación formal** por quien gobierna los ADR y el equipo (ver `Pendientes`).
 - **Fecha:** 2026-10-08
 - **Origen:** tarea **T7** de `LLM-EP09-SPIKE-01` (spike de la doble implementación de RAG), rama
@@ -263,7 +263,7 @@ Se adopta la **doble implementación** con el siguiente dictamen por caso:
 
 El **cómo** detallado —flujo completo, DDL `rag_chunks_lexical`, puertos `LexicalIndexPort` /
 `LexicalSearchPort` y plan de pruebas— vive en el spike
-[`04` §3.4 y §12](../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-rag-deterministico.md)
+[`04` §3.4 y §12](../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-de-rag.md)
 y **no se duplica acá**. Esta subsección fija a nivel de decisión las dos fases, los componentes del
 código vigente en cada paso y los puntos que no admiten improvisación (`AGENTS.md` §3).
 
@@ -352,6 +352,16 @@ flowchart TD
   `[0,1]`** antes de entregarlo a `RagCitationFactory` y a la compuerta, de modo que `minScore`
   conserva una semántica única. La regla vive en `domain`, no en el adapter. *(Cierra `§12.3 #1` del
   spike `04`.)*
+- **Normalización única.** El `ts_rank_cd` de la consulta se toma **sin** el flag de normalización de
+  Postgres (`32`): el rango crudo se acota a `[0,1)` **una sola vez** en `LexicalScoreNormalizer`
+  (`domain`). Aplicar la normalización dos veces (flag `32` **y** el normalizador) capa el score en
+  `[0, 0,5)`; con un `minScore` calibrado a 0,5 o más, el modo SIN IA y el fallback quedarían siempre
+  en abstención.
+- **Decisión abierta — umbral por modalidad.** Aun normalizado, el rank léxico y el coseno **no** son
+  estrictamente comparables entre sí; al calibrar es esperable necesitar un `minScore` **por
+  modalidad**. Implementarlo exige **migración** de `rag_support_settings` (aprobación `AGENTS.md`
+  §3). Mientras tanto, `minScore = -1` (migración `V56`) es el default permisivo y no altera el
+  comportamiento.
 
 #### Pendiente de aprobación (`AGENTS.md` §3) — fuera de esta decisión
 
@@ -536,7 +546,7 @@ y la migración del índice. `section_title`/`idioma`/`visibility`/`instruction_
 
 ## Referencias
 
-- Informe comparado: [`04 — RAG comparado (SIN IA vs. CON IA vs. capa de decisiones con JEV)`](../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-rag-deterministico.md).
+- Informe comparado: [`04 — RAG comparado (SIN IA vs. CON IA vs. capa de decisiones con JEV)`](../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-de-rag.md).
 - Detalle del modo SIN IA y del dedup: spike `04` `§3` (motor léxico), `§6.3` (dedup de casi-duplicados) y `§12` (proceso operativo).
 - Contrato de ingesta con Tema 02: AsyncAPI [`llm-service-courses-service-material-ingestion.asyncapi.yaml`](../../contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml) y adenda borrador [`tema-02-adenda-ingesta-rag-borrador.md`](../../contracts/equipos/tema-02-adenda-ingesta-rag-borrador.md) (spike `04` §12.6; implementación H05, T13–T33).
 - Spike multifuente: [`02 — Spike RAG multifuente`](../../03-capacidades-de-ia/rag-e-ingesta/02-spike-rag-multifuente.md) y [`01 — Almacenamiento e ingesta`](../../03-capacidades-de-ia/rag-e-ingesta/01-almacenamiento-e-ingesta.md).

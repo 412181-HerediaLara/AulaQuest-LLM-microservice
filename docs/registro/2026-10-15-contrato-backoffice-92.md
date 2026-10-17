@@ -12,7 +12,7 @@ Se responde la issue #92 con cambios acotados y sin migración de base de datos.
   `failure_code` y "fuera de tolerancia" cuando no lo trae. No hay un estado separado "fuera de
   tolerancia".
 
-## Eventos (AsyncAPI 9.6.0, aditivo)
+## Eventos (AsyncAPI 9.9.0, aditivo)
 
 Se agregan los shapes todavía `proposed` sin publicador: `CALIBRATION_RUN_FAILED` (key `course_id`;
 `run_id`, `course_id`, `reason`, `failed_at`), `LLM_BUDGET_ALERT` (key `llm-budget`; `percentage`,

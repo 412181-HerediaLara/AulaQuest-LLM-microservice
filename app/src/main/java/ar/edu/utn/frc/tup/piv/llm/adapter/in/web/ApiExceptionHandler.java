@@ -195,6 +195,34 @@ public final class ApiExceptionHandler {
     return p;
   }
 
+  /** Misma clave mientras el pedido original sigue en curso: 409.
+   * @param exception pedido original todavía sin respuesta.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 409. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.application.exception.RequestInProgressException.class)
+  ProblemDetail requestInProgress(
+      ar.edu.utn.frc.tup.piv.llm.application.exception.RequestInProgressException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "request_in_progress");
+    return p;
+  }
+
+  /** Pedido de corrección de pregunta abierta inválido: 400 con cada motivo.
+   * @param exception motivos del rechazo, sin el texto recibido.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 400. */
+  @ExceptionHandler(
+      ar.edu.utn.frc.tup.piv.llm.domain.openanswer.InvalidCorrectionRequestException.class)
+  ProblemDetail invalidCorrectionRequest(
+      ar.edu.utn.frc.tup.piv.llm.domain.openanswer.InvalidCorrectionRequestException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.BAD_REQUEST, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, ERROR_VALIDATION);
+    p.setProperty("violations", exception.violations());
+    return p;
+  }
+
   @ExceptionHandler(GoldenSetSizeException.class)
   ProblemDetail goldenSetSize(GoldenSetSizeException exception, HttpServletRequest request) {
     return problem(HttpStatus.CONFLICT, exception.getMessage(), request);
@@ -260,6 +288,24 @@ public final class ApiExceptionHandler {
           String.valueOf(exception.getRetryAfterSeconds()));
     }
     return response.body(p);
+  }
+
+  /** "Probar conexión" demasiadas veces seguidas (HU 10087): 429 con Retry-After.
+   * @param exception tope alcanzado
+   * @param request petición en curso
+   * @return 429 {@code rate_limited} */
+  @ExceptionHandler(
+      ar.edu.utn.frc.tup.piv.llm.application.exception.ConnectionTestRateLimitedException.class)
+  org.springframework.http.ResponseEntity<ProblemDetail> connectionTestRateLimited(
+      ar.edu.utn.frc.tup.piv.llm.application.exception.ConnectionTestRateLimitedException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.TOO_MANY_REQUESTS, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, "rate_limited");
+    p.setProperty("retry_after", exception.retryAfterSeconds());
+    return org.springframework.http.ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+        .contentType(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON)
+        .header(org.springframework.http.HttpHeaders.RETRY_AFTER, String.valueOf(exception.retryAfterSeconds()))
+        .body(p);
   }
 
   @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException.class)
@@ -346,9 +392,9 @@ public final class ApiExceptionHandler {
       HttpServletRequest request) {
     HttpStatus status = providerStatus(exception.code());
     ProblemDetail p = problem(status, exception.getMessage(), request);
-    p.setProperty(
-        PROP_ERROR,
-        status == HttpStatus.UNPROCESSABLE_ENTITY ? ERROR_VALIDATION : "provider_unavailable");
+    String error = status == HttpStatus.UNPROCESSABLE_ENTITY ? ERROR_VALIDATION : "provider_unavailable";
+    p.setProperty(PROP_ERROR,
+        "SECRET_STORE_UNAVAILABLE".equals(exception.code()) ? "secret_store_unavailable" : error);
     p.setProperty("provider_code", exception.code());
     return p;
   }

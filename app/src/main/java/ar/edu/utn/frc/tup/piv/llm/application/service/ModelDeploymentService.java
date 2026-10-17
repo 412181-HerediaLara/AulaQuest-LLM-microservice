@@ -30,4 +30,13 @@ public class ModelDeploymentService {
   public List<ModelDeploymentSummary> listEnabledForCourse(java.util.UUID courseCohortId) {
     return repository.listEnabledForCourse(courseCohortId);
   }
+
+  /** @param courseCohortId curso
+   * @param viewer usuario que elige
+   * @return modelos globales, del curso y de las keys propias de quien mira,
+   * con su tipo */
+  public List<ModelDeploymentPort.CourseModelOption> courseOptions(
+      java.util.UUID courseCohortId, java.util.UUID viewer) {
+    return repository.courseOptions(courseCohortId, viewer);
+  }
 }

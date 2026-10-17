@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.6.0
+  version: 9.9.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -56,18 +56,22 @@ channels:
       para MODERATION_DECISION_RESOLVED y MODERATION_DECISION_EXPIRED, el valor del
       campo `message_id` de su payload (la key es el valor, no el nombre del campo); `course_id` para
       CALIBRATION_ACTIVATED/CALIBRATION_SUSPENDED y los eventos de calibración
-      (CALIBRATION_APPROVED/CALIBRATION_OUT_OF_TOLERANCE/CALIBRATION_RUN_FAILED); `llm-budget` para
-      LLM_BUDGET_ALERT.
+      (CALIBRATION_APPROVED/CALIBRATION_OUT_OF_TOLERANCE/CALIBRATION_RUN_FAILED); `rubric_version_id`
+      para otros CALIBRATION_*; `llm-budget` para LLM_BUDGET_ALERT; `attempt_id` para
+      ATTEMPT_CLOSED_REJECTED o, si no se pudo leer, el `original_event_id` y, si tampoco, un UUID nuevo
+      (la key recibida no se reusa).
       ESTILOS: el envelope y los payloads de los eventos implementados en este tópico viajan en snake_case
       (v9.0.0). Los contratos propuestos de activación también declaran snake_case. Cada consumidor filtra por event_type.
       Dead Letter Topic oficial:
-      llm.events.DLT; llm-service no publica ahí, sus rechazos quedan en la tabla event_dead_letter. Los dos
+      llm.events.DLT; llm-service no publica ahí, sus rechazos quedan en la tabla event_dead_letter y además se
+      anuncian con ATTEMPT_CLOSED_REJECTED. Los dos
       tópicos existen en el broker compartido desde el 2026-09-28.
     messages:
       attemptClosed: { $ref: '#/components/messages/AttemptClosed' }
       scoreCalculated: { $ref: '#/components/messages/ScoreResult' }
       scoreCorrected: { $ref: '#/components/messages/ScoreCorrected' }
       scoreNotEvaluated: { $ref: '#/components/messages/ScoreNotEvaluated' }
+      attemptClosedRejected: { $ref: '#/components/messages/AttemptClosedRejected' }
       scoreDeferred: { $ref: '#/components/messages/DeferredScore' }
       scoreDeferredRetryExhausted: { $ref: '#/components/messages/ScoreDeferredRetryExhausted' }
       evaluatorUnavailable: { $ref: '#/components/messages/EvaluatorUnavailable' }
@@ -81,7 +85,7 @@ channels:
       jailbreakIncidentDetected: { $ref: '#/components/messages/JailbreakIncident' }
       moderationDecisionResolved: { $ref: '#/components/messages/ModerationDecisionResolved' }
       moderationDecisionExpired: { $ref: '#/components/messages/ModerationDecisionExpired' }
-      materialIngestionFailed: { $ref: '#/components/messages/MaterialIngestionFailed' }
+      materialIndexingFailed: { $ref: '#/components/messages/MaterialIndexingFailed' }
   courses.events:
     address: courses.events
     x-topic-status: available
@@ -160,6 +164,14 @@ operations:
       Lo emite AttemptEvaluationService cuando el intento no tiene evidencia que evaluar: transcript vacío
       (NO_CHAT) o solo turnos `unavailable` (NO_USABLE_TUTOR_RESPONSE). Acordado con Tema 05, que lo consume
       (US #4463). Una sola vez por intento. Key `attempt_id`.
+  publishAttemptClosedRejected:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    description: >
+      Lo emite PracticeAttemptClosedListener (vía AttemptClosedRejectionNotifier) cada vez que rechaza un
+      ATTEMPT_CLOSED, además de guardarlo en event_dead_letter, en la misma transacción. PROPUESTO a Tema 05,
+      sin conformidad todavía. Key `attempt_id`, o `original_event_id`, o un UUID nuevo.
   publishScoreDeferred:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -246,11 +258,11 @@ operations:
     action: send
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
-  publishMaterialIngestionFailed:
+  publishMaterialIndexingFailed:
     action: send
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
-    x-message-key: course_cohort_id
+    x-message-key: material_id
 components:
   messages:
     AttemptClosed:
@@ -271,6 +283,9 @@ components:
     ScoreNotEvaluated:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/ScoreNotEvaluatedEvent' }
+    AttemptClosedRejected:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/AttemptClosedRejectedEvent' }
     DeferredScore:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/ScoreDeferredEvent' }
@@ -316,9 +331,9 @@ components:
     CourseMaterialRetired:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/CourseMaterialRetiredEvent' }
-    MaterialIngestionFailed:
+    MaterialIndexingFailed:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
-      payload: { $ref: '#/components/schemas/MaterialIngestionFailedEvent' }
+      payload: { $ref: '#/components/schemas/MaterialIndexingFailedEvent' }
   schemas:
     MessageHeaders:
       type: object
@@ -604,6 +619,46 @@ components:
                 reason:
                   type: string
                   enum: [NO_CHAT, NO_USABLE_TUTOR_RESPONSE]
+    AttemptClosedRejectedEvent:
+      description: >
+        PROPUESTO a Tema 05 (sin conformidad todavía). llm-service rechazó un ATTEMPT_CLOSED y no lo va a
+        evaluar: el mensaje queda en event_dead_letter y este evento le avisa al productor. Nunca lleva el
+        transcript, learner_id, challenge_id, el valor recibido ni el texto de una excepción. Los campos que no
+        se pudieron leer como UUID viajan en null. Entrega at-least-once: un rechazo del envelope o de sus
+        headers ocurre antes de reservar el event_id y se repite si el bus reentrega el mensaje; deduplicar por
+        original_event_id. INVALID_PAYLOAD y CALIBRATION_NOT_ASSIGNED se anuncian una sola vez por event_id. La
+        correlación (traceparent, X-Request-Id) es la del mensaje rechazado; si el rechazo es INVALID_TRACEPARENT
+        o INVALID_REQUEST_ID, el evento sale con un traceparent raíz o un X-Request-Id nuevo. Para reintentar,
+        Tema 05 reenvía el ATTEMPT_CLOSED corregido: con el mismo event_id si el rechazo fue del envelope o de
+        los headers (no se reservó), y con un event_id nuevo si fue INVALID_PAYLOAD o CALIBRATION_NOT_ASSIGNED.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: ATTEMPT_CLOSED_REJECTED }
+            payload:
+              type: object
+              required: [reason_code, reason]
+              properties:
+                attempt_id: { type: [string, 'null'], format: uuid, description: "Intento rechazado, si se pudo leer." }
+                course_cohort_id: { type: [string, 'null'], format: uuid, description: "Cohorte del intento, si se pudo leer." }
+                original_event_id: { type: [string, 'null'], format: uuid, description: "event_id del ATTEMPT_CLOSED rechazado." }
+                reason_code:
+                  type: string
+                  description: Código estable del rechazo; nuevos valores solo de forma aditiva.
+                  enum:
+                    - MALFORMED_JSON
+                    - INVALID_EVENT_ID
+                    - INVALID_EVENT_VERSION
+                    - INVALID_TIMESTAMP
+                    - INVALID_PRODUCER
+                    - INVALID_TRACEPARENT
+                    - INVALID_REQUEST_ID
+                    - INVALID_PAYLOAD
+                    - CALIBRATION_NOT_ASSIGNED
+                reason:
+                  type: string
+                  description: Texto fijo en español por reason_code; nunca cita el mensaje recibido.
     ScoreDeferredRetryExhaustedEvent:
       description: >
         Un intento diferido agotó sus reintentos ("pendiente prolongada", US #369). Se publica una sola vez;
@@ -851,8 +906,13 @@ components:
     CourseMaterialPublishedEvent:
       description: >
         Material publicado por Courses (documentos, texto o imágenes). El envelope y el payload de RAG usan
-        snake_case sin aliases. Espeja el contrato bilateral v1.3.0: un FILE (o un evento sin `source_type`)
-        exige objeto, hash, tamaño, tipo y nombre; LINK y VIDEO (propuestos) exigen `url`.
+        snake_case sin aliases. Espeja el contrato bilateral v1.4.0: un FILE (o un evento sin `source_type`)
+        exige objeto, hash, tamaño, tipo y nombre; LINK y VIDEO (propuestos, todavía no consumidos) exigen
+        `url` y no llevan campos de archivo.
+      x-source-types:
+        FILE: implemented
+        LINK: proposed
+        VIDEO: proposed
       allOf:
         - $ref: '#/components/schemas/EnvelopeEntrante'
         - type: object
@@ -875,6 +935,23 @@ components:
                     properties: { source_type: { enum: [LINK, VIDEO] } }
                   then:
                     required: [url]
+                    not:
+                      anyOf:
+                        - required: [object]
+                        - required: [content_hash]
+                        - required: [size_bytes]
+                        - required: [media_type]
+                        - required: [file_name]
+                # IMP-09: VIDEO solo admite un link de YouTube; el resto se rechaza
+                # temprano en el consumidor.
+                - if:
+                    required: [source_type]
+                    properties: { source_type: { const: VIDEO } }
+                  then:
+                    properties:
+                      url:
+                        type: string
+                        pattern: '^https?://([A-Za-z0-9-]+\.)*(youtube\.com|youtu\.be)([:/?#].*)?$'
               properties:
                 material_id: { type: string, format: uuid }
                 version: { type: integer, minimum: 1 }
@@ -882,13 +959,20 @@ components:
                   type: string
                   enum: [FILE, LINK, VIDEO]
                   default: FILE
-                  description: "Opcional, FILE por defecto. LINK y VIDEO propuestos, todavía no se consumen."
+                  description: >
+                    Opcional, FILE por defecto. FILE está implementado. LINK (página web) y VIDEO
+                    (transcripción) están propuestos: Cursos todavía no los emite y llm-service los manda
+                    a dead-letter mientras `llm.rag.sources.link-enabled` y `llm.rag.sources.video-enabled`
+                    estén en `false` (default).
                   x-proposed-values: [LINK, VIDEO]
                 object: { $ref: '#/components/schemas/CourseMaterialObject' }
                 content_hash: { $ref: '#/components/schemas/CourseMaterialContentHash' }
-                size_bytes: { type: integer, minimum: 1, maximum: 20971520 }
+                size_bytes: { type: integer, minimum: 1, maximum: 20971520, description: "Solo FILE. Tope efectivo 20 MB; no aplica a LINK ni VIDEO." }
                 media_type:
                   type: string
+                  description: >
+                    Solo FILE. Tipo MIME declarado; LINK y VIDEO no lo declaran (el tipo de extracción lo
+                    decide `source_type`).
                   enum:
                     - application/pdf
                     - application/msword
@@ -902,13 +986,21 @@ components:
                     - image/png
                     - image/jpeg
                     - image/webp
-                url: { type: string, format: uri, description: "PROPUESTO. LINK o VIDEO.", x-status: proposed }
+                url:
+                  type: string
+                  format: uri
+                  pattern: '^https?://'
+                  maxLength: 2048
+                  description: "PROPUESTO. LINK: página web a extraer. VIDEO: página del video en YouTube (host youtube.com o youtu.be; otro host se rechaza temprano). Absoluta, http/https y de destino público. No se registra en logs."
+                  x-status: proposed
                 transcript_url:
                   type: string
                   format: uri
-                  description: "PROPUESTO. Transcripción del VIDEO; opcional."
+                  pattern: '^https?://'
+                  maxLength: 2048
+                  description: "PROPUESTO. VIDEO: transcripción publicada por Cursos; opcional. Mismas reglas de destino público que `url`. No se registra en logs."
                   x-status: proposed
-                file_name: { type: string, pattern: '^[^/\\]+$' }
+                file_name: { type: string, pattern: '^[^/\\]+$', description: "Solo FILE. Nombre para mostrar; sin separadores de ruta." }
                 course_cohort_id: { type: string, format: uuid }
                 unit: { type: string, description: "Sección opcional del material." }
                 topic: { type: string, description: "Tema opcional del material." }
@@ -931,54 +1023,53 @@ components:
                 course_cohort_id: { type: string, format: uuid }
                 retired_by: { type: string, format: uuid }
                 retired_at: { type: string, format: date-time, pattern: 'Z$' }
-    MaterialIngestionFailedEvent:
+    MaterialIndexingFailedEvent:
       description: >
         Emitido por llm-service cuando la ingesta de un material falla de forma permanente
-        (archivo corrupto/cifrado, tipo no soportado, objeto inaccesible). Tema 02 lo consume
+        (archivo corrupto/cifrado, tipo no soportado, objeto inaccesible). Cursos lo consume
         para avisar al docente. Los fallos transitorios no se publican: se reintentan internamente
         hasta cuatro ejecuciones (US #4446) y solo el agotamiento del reintento es permanente.
-        `details` es un código cerrado y estable: nunca contiene la URL ni el mensaje de la
+        `failure_reason` es un código cerrado y estable: nunca contiene la URL ni el mensaje de la
         excepción, que se quedan solo en la columna interna `last_error` de la cola.
-        La message key es `course_cohort_id`: es la clave de partición obligatoria de plataforma
-        (AGENTS.md §2), de modo que todos los fallos de una cohorte llegan en orden.
+        La message key es `material_id`: cada fallo se correlaciona con su material en Cursos
+        (contrato bilateral de ingesta v1.4.0).
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
           properties:
-            event_type: { const: COURSE_MATERIAL_INGESTION_FAILED }
+            event_type: { const: MATERIAL_INDEXING_FAILED }
             payload:
               type: object
-              required: [course_cohort_id, content_id, reason, details]
+              required: [material_id, version, course_cohort_id, failure_reason]
               properties:
+                material_id: { type: string, format: uuid }
+                version: { type: integer, minimum: 1 }
                 course_cohort_id: { type: string, format: uuid }
-                content_id: { type: string }
-                reason: { type: string, const: PERMANENT_ERROR }
-                details:
+                failure_reason:
                   type: string
+                  description: >
+                    Código cerrado y estable; nunca contiene la URL, el transcript ni el mensaje de la
+                    excepción. LINK/VIDEO (propuestos) se clasifican con el mismo enum, por eso el origen
+                    externo no se distingue del archivo: URL inalcanzable en OBJECT_NOT_FOUND, destino
+                    rechazado en OBJECT_ACCESS_DENIED y transcripción ausente o ilegible (o VIDEO
+                    deshabilitado) en INVALID_FILE. Ver contrato bilateral v1.4.0.
                   enum:
-                    - INVALID_SOURCE
-                    - TRANSCRIPT_UNAVAILABLE
-                    - SOURCE_UNREACHABLE
-                    - SOURCE_REJECTED
-                    - GATEWAY_UNREACHABLE
-                    - GATEWAY_REJECTED
-                    - VIDEO_DISABLED
-                    - PROCESSING_ERROR
-                    - RETRIES_EXHAUSTED
+                    - OBJECT_NOT_FOUND
+                    - OBJECT_ACCESS_DENIED
+                    - HASH_MISMATCH
+                    - SIZE_LIMIT_EXCEEDED
+                    - UNSUPPORTED_MEDIA_TYPE
+                    - INVALID_FILE
+                    - EMBEDDING_UNAVAILABLE
+                    - QUALITY_CHECK_FAILED
 
 # Historial de versiones
 
-# - **v9.6.0 (2026-10-15):** se declara implementado el resultado PAR-14 de una corrida de calibración:
-#   `CALIBRATION_APPROVED` y `CALIBRATION_OUT_OF_TOLERANCE` en `llm.events` (Key `course_id`, producer
-#   `tema-07-llm-service`), con payload snake_case `calibration_run_id`, `course_id`, `deviation_metric`
-#   (MAE absoluto del score final), `dimension_deviations` (mayor desvío absoluto entre casos, por
-#   dimensión) y `occurred_at`; cada corrida publica exactamente uno y el `event_id` es determinista
-#   por corrida y tipo. En la misma versión se agregan los shapes todavía `proposed`, sin publicador,
-#   acordados con el Backoffice (Tema 12): `CALIBRATION_RUN_FAILED` en `llm.events` (Key `course_id`;
-#   `run_id`, `course_id`, `reason`, `failed_at`), `LLM_BUDGET_ALERT` (Key `llm-budget`; `percentage`,
-#   `threshold`, `remaining_usd`, `monthly_cap_usd`, `date`) y el payload entrante de `MODEL_CHANGED`
-#   desde `administration.events` (`deployment_id`, `provider_key`, `model_id`, `activated_at`).
-#   Cambio aditivo: no toca los payloads existentes ni el envelope.
+      CALIBRATION_ACTIVATED/CALIBRATION_SUSPENDED y los eventos de calibración
+      (CALIBRATION_APPROVED/CALIBRATION_OUT_OF_TOLERANCE/CALIBRATION_RUN_FAILED); `rubric_version_id`
+      para otros CALIBRATION_*; `llm-budget` para LLM_BUDGET_ALERT; `attempt_id` para
+      ATTEMPT_CLOSED_REJECTED o, si no se pudo leer, el `original_event_id` y, si tampoco, un UUID nuevo
+      (la key recibida no se reusa).
 # - **v9.5.0 (2026-10-15):** `COURSE_MATERIAL_PUBLISHED` acepta los formatos del contrato bilateral de
 #   ingesta v1.3.0: `media_type` pasa de `const: application/pdf` a un enum de 12 tipos (PDF, Word, Excel,
 #   PowerPoint, CSV, TXT, PNG, JPG, WEBP). Se agrega `source_type` opcional (FILE por defecto) y los campos

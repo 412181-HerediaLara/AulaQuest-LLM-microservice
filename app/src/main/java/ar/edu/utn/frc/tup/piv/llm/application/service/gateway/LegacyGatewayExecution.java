@@ -34,8 +34,9 @@ final class LegacyGatewayExecution {
    * @return resultado validado */
   <T> T run(Spec<T> spec) {
     String provider = spec.provider() == null ? "" : spec.provider().toLowerCase(Locale.ROOT);
-    var ctx = new CallContext(policy.breakerEnabled() ? breakers.of(provider) : null,
-        provider, spec.function(), System.nanoTime(), new AtomicBoolean(), spec.attribution());
+    var ctx = new CallContext(policy.breakerEnabled() ? breakers.of(spec.target().breakerKey()) : null,
+        new GatewayExecutor.Endpoint(provider, spec.credentialId()), spec.function(), System.nanoTime(),
+        new AtomicBoolean(), spec.attribution());
     executor.checkBudget(spec, ctx);
     executor.checkBreaker(spec, ctx);
 
@@ -55,7 +56,7 @@ final class LegacyGatewayExecution {
         cause.addSuppressed(failure);
         releasePermission(ctx);
         executor.recordOutcome(ctx, spec.model(), executor.elapsed(ctx.started()),
-            Outcome.PROVIDER_ERROR, spec.inputTokens(), 0, attempt);
+            GatewayCallFailure.failureOutcome(cause), spec.inputTokens(), 0, attempt);
         throw cause;
       } catch (Transient failure) {
         timedOut = false;

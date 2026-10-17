@@ -6,6 +6,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -42,11 +43,25 @@ public class AiProviderFundsRepository implements AiProviderFundsPort {
 
   /** {@inheritDoc} */
   @Override
+  public void appendForCredential(ProviderFundsEntry entry, UUID credentialId) {
+    jdbc.update(
+        "insert into llm.ai_provider_funds (" + COLUMNS + ", credential_id) values (?, ?, ?, ?, ?, ?, ?)",
+        entry.id(),
+        entry.providerKey(),
+        entry.amountUsd(),
+        entry.reason(),
+        entry.createdBy(),
+        Timestamp.from(entry.createdAt()),
+        credentialId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public Map<String, ProviderFundsEntry> latestByProvider() {
     Map<String, ProviderFundsEntry> latest = new LinkedHashMap<>();
     jdbc.query(
         "select distinct on (provider_key) " + COLUMNS
-            + " from llm.ai_provider_funds order by provider_key, created_at desc",
+            + " from llm.ai_provider_funds where credential_id is null order by provider_key, created_at desc",
         rs -> {
           ProviderFundsEntry entry = entry(rs);
           latest.put(entry.providerKey(), entry);
@@ -60,12 +75,35 @@ public class AiProviderFundsRepository implements AiProviderFundsPort {
     return jdbc
         .query(
             "select " + COLUMNS
-                + " from llm.ai_provider_funds where provider_key = ?"
+                + " from llm.ai_provider_funds where provider_key = ? and credential_id is null"
                 + " order by created_at desc limit 1",
             (rs, row) -> entry(rs),
             providerKey)
         .stream()
         .findFirst();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Map<UUID, ProviderFundsEntry> latestByCredential() {
+    Map<UUID, ProviderFundsEntry> latest = new LinkedHashMap<>();
+    jdbc.query(
+        "select distinct on (credential_id) " + COLUMNS + ", credential_id"
+            + " from llm.ai_provider_funds where credential_id is not null order by credential_id, created_at desc",
+        rs -> {
+          latest.put(rs.getObject("credential_id", UUID.class), entry(rs));
+        });
+    return latest;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<GlobalKey> globalKeys() {
+    return jdbc.query(
+        "select id, provider_key, display_name from llm.provider_credentials"
+            + " where scope = 'GLOBAL' and state = 'ACTIVE' order by created_at",
+        (rs, row) -> new GlobalKey(
+            rs.getObject("id", UUID.class), rs.getString("provider_key"), rs.getString("display_name")));
   }
 
   private static ProviderFundsEntry entry(ResultSet rs) throws SQLException {

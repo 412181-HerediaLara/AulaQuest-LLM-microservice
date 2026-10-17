@@ -96,20 +96,17 @@ public class ChallengeCalibrationAssignmentRepository implements
     if (challenges.isEmpty()) {
       return 0;
     }
+    // Un desafío con calibración propia activa no la pierde al recalibrar el curso.
     return j.update(
         "update llm.challenge_calibration_assignments set calibration_run_id=?,assigned_at=now()"
-            + " where course_id=? and locked_at is null and challenge_id = any(?)",
+            + " where course_id=? and locked_at is null and challenge_id = any(?)"
+            + " and not exists (select 1 from llm.challenge_subcalibration_runs s"
+            + " where s.challenge_id = llm.challenge_calibration_assignments.challenge_id and s.active_slot)",
         run,
         course,
-        jdbcArray(challenges));
-  }
-
-  private java.sql.Array jdbcArray(Set<UUID> ids) {
-    try {
-      return j.getDataSource().getConnection().createArrayOf("uuid", ids.toArray());
-    } catch (Exception e) {
-      throw new IllegalStateException(e);
-    }
+        // El driver convierte UUID[] a uuid[]; pedir una conexión aparte para
+        // armar el array la dejaba tomada para siempre y agotaba el pool.
+        challenges.toArray(UUID[]::new));
   }
 
   /** Bloquea la asignación de un desafío en su primer intento calificado,

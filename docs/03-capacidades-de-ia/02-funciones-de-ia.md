@@ -314,6 +314,11 @@ El PRD construye alrededor del evaluador una rúbrica versionada, Golden Set, ca
 tolerancia numérica, deriva, auditoría y apelación. Esos mecanismos no se extienden por analogía a
 la corrección del contenido. La decisión P-01 de [08](../00-gobierno-y-evolucion/02-decisiones-y-pendientes.md) cerró ese punto.
 
+> 🔄 **Actualización del 2026-10-15:** P-01 quedó superada. El corrector de preguntas abiertas para
+> Tema 04 es una función propia, con su propio contrato, umbrales y conjunto de oro: no hereda por
+> analogía la rúbrica, el Golden Set ni la calibración del evaluador. Ver el
+> [registro](../registro/2026-10-16-corrector-preguntas-abiertas-en-alcance.md).
+
 ## 1b. ¿Hace falta una IA para esto? Buena parte, no
 
 **Es la pregunta correcta y la respuesta es que gran parte de la rúbrica se puede calcular con código
@@ -448,9 +453,11 @@ los tipos de desafío teórico:
 **Consecuencia de alcance:** los formatos objetivos (incluida la respuesta corta con clave única) se
 validan con código y las respuestas abiertas se derivan a revisión docente. Ninguno de esos flujos
 utiliza el Golden Set del evaluador ni pasa por `llm-service` — la respuesta corta tampoco: es
-lógica de comparación de texto en el motor que la dueño (Tema 04), no una función de IA. Ver
-[P-01](../00-gobierno-y-evolucion/02-decisiones-y-pendientes.md#-p-01--corrector-de-respuestas-abiertas-fuera-de-alcance) para
-por qué la corrección semántica con LLM sigue sin incorporarse.
+lógica de comparación de texto en el motor que la dueño (Tema 04), no una función de IA. Las
+respuestas abiertas, en cambio, pueden pedir una sugerencia a `llm-service` desde el 2026-10-15: el
+corrector de preguntas abiertas (P-01 superada) sugiere bien o mal y la respuesta sigue yendo a
+revisión docente. Ver el [registro](../registro/2026-10-16-corrector-preguntas-abiertas-en-alcance.md)
+y el [contrato](../contracts/equipos/tema-04-corrector-preguntas-abiertas-propuesta.md).
 
 ## 2. El patrón común: "LLM como juez"
 

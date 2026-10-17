@@ -18,7 +18,7 @@ final class TutorTimedCall {
    * @param timeout tiempo efectivo restante
    * @return respuesta del provider */
   static <T> T call(Spec<T> spec, Duration timeout) {
-    var task = new FutureTask<>(() -> spec.timedCall().apply(timeout));
+    var task = new FutureTask<>(AiCallScope.propagate(() -> spec.timedCall().apply(timeout))::get);
     Thread.startVirtualThread(task);
     try {
       return task.get(timeout.toMillis(), TimeUnit.MILLISECONDS);

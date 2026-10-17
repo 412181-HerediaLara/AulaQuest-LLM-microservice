@@ -91,4 +91,33 @@ class MessageRepositoryIT extends AbstractIntegrationIT {
     assertThatThrownBy(() -> messageRepository.save(orphan))
         .isInstanceOf(DataIntegrityViolationException.class);
   }
+
+  @Test
+  void aTutorMessageChosenByRulesIsStoredWithItsOrigin() {
+    UUID conversationId = setupConversation();
+    Message rules =
+        Message.deTutor(
+            conversationId,
+            "¿Qué valor tiene n en cada vuelta?",
+            Message.ORIGEN_REGLAS,
+            new Message.AuditMetadata(
+                null, "trace-rules", null, null, 0L, Message.INCIDENTE_PROVEEDOR_NO_DISPONIBLE));
+
+    messageRepository.save(rules);
+
+    var stored = messageRepository.findByConversationId(conversationId);
+    assertThat(stored).hasSize(1);
+    assertThat(stored.get(0).origen()).isEqualTo(Message.ORIGEN_REGLAS);
+    assertThat(stored.get(0).motivoIncidente())
+        .isEqualTo(Message.INCIDENTE_PROVEEDOR_NO_DISPONIBLE);
+  }
+
+  @Test
+  void anOriginOutsideTheCatalogIsStillRejected() {
+    Message unknown =
+        Message.deTutor(setupConversation(), "texto", "invented", Message.AuditMetadata.EMPTY);
+
+    assertThatThrownBy(() -> messageRepository.save(unknown))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
 }

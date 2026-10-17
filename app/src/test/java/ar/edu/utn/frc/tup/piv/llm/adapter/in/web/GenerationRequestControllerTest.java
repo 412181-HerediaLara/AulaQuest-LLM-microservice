@@ -21,10 +21,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundExceptio
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationRequestService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayIdentityFilter;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationFixtures;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequest;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationSpec;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidGenerationRequestException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialScope;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -130,6 +134,25 @@ class GenerationRequestControllerTest {
                         && command.difficultyPercent().size() == 1),
             eq(UUID.fromString(KEY)),
             org.mockito.ArgumentMatchers.argThat(actor -> teacher.equals(actor.delegatedUserId())));
+  }
+
+  @Test
+  void aNullDocumentReachesTheServiceAsAnEmptyRangeSoTheValidatorRejectsIt() throws Exception {
+    when(service.request(any(), any(), any(), any()))
+        .thenReturn(new GenerationRequestService.Accepted(pending(), true));
+    String withNull = BODY.replaceAll("\"documents\":\\[.*?],", "\"documents\":[null],");
+
+    mvc.perform(asTeacher(post(base)).header("Idempotency-Key", KEY).content(withNull))
+        .andExpect(status().isAccepted());
+
+    verify(service)
+        .request(
+            eq(course),
+            org.mockito.ArgumentMatchers.argThat(
+                command ->
+                    command.documents().equals(List.of(new DocumentRange(null, null, null)))),
+            eq(UUID.fromString(KEY)),
+            any());
   }
 
   @Test
@@ -246,7 +269,7 @@ class GenerationRequestControllerTest {
   }
 
   @Test
-  void theStatusShowsEveryStateWithItsFailureAndDatesButNeverTheInstructions() throws Exception {
+  void theStatusShowsEveryStateWithItsFailureAndDatesAndNoTopLevelInstructions() throws Exception {
     var base = pending();
     var failed =
         new GenerationRequest(
@@ -274,6 +297,74 @@ class GenerationRequestControllerTest {
         .andExpect(jsonPath("$.started_at").exists())
         .andExpect(jsonPath("$.finished_at").exists())
         .andExpect(jsonPath("$.instructions").doesNotExist());
+  }
+
+  @Test
+  void theStatusCarriesTheParametersToRetryWithSnakeCaseLowercaseKeys() throws Exception {
+    var request = pending();
+    var documentId = request.spec().scope().documents().get(0).documentId();
+    when(service.get(eq(course), eq(request.id()), any())).thenReturn(request);
+
+    mvc.perform(asTeacher(get(base + "/" + request.id())))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.parameters.type_percent.multiple_choice").value(60))
+        .andExpect(jsonPath("$.parameters.type_percent.true_false").value(20))
+        .andExpect(jsonPath("$.parameters.type_percent.essay").value(20))
+        .andExpect(jsonPath("$.parameters.type_percent.single_word").doesNotExist())
+        .andExpect(jsonPath("$.parameters.difficulty_percent.medium").value(100))
+        .andExpect(jsonPath("$.parameters.documents[0].document_id").value(documentId.toString()))
+        .andExpect(jsonPath("$.parameters.documents[0].page_from").value(1))
+        .andExpect(jsonPath("$.parameters.documents[0].page_to").value(2))
+        .andExpect(jsonPath("$.parameters.focus_topic").value("listas"))
+        .andExpect(jsonPath("$.parameters.instructions").value("Preguntas cortas"))
+        .andExpect(jsonPath("$.parameters.kind").doesNotExist())
+        .andExpect(jsonPath("$.parameters.total_questions").doesNotExist());
+  }
+
+  @Test
+  void theAbsentOptionalParametersAreNotSent() throws Exception {
+    var original = pending();
+    var documentId = UUID.randomUUID();
+    var bare =
+        new GenerationRequest(
+            original.id(),
+            original.courseCohortId(),
+            original.requestedBy(),
+            new GenerationSpec(
+                GenerationKind.THEORY,
+                original.spec().plan(),
+                new MaterialScope(List.of(new DocumentRange(documentId, null, null)), null),
+                null,
+                GenerationFixtures.SEED),
+            original.state(),
+            original.trace());
+    when(service.get(eq(course), eq(bare.id()), any())).thenReturn(bare);
+
+    var json =
+        mvc.perform(asTeacher(get(base + "/" + bare.id())))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.parameters.documents[0].document_id").value(documentId.toString()))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+
+    org.assertj.core.api.Assertions.assertThat(json)
+        .doesNotContain("page_from", "page_to", "focus_topic", "instructions");
+  }
+
+  @Test
+  void theParametersAreAlsoInTheCreationAndTheListAnswers() throws Exception {
+    var request = pending();
+    when(service.request(any(), any(), any(), any()))
+        .thenReturn(new GenerationRequestService.Accepted(request, true));
+    when(service.list(eq(course), any())).thenReturn(List.of(request));
+
+    mvc.perform(asTeacher(post(base)).header("Idempotency-Key", KEY).content(BODY))
+        .andExpect(jsonPath("$.parameters.instructions").value("Preguntas cortas"))
+        .andExpect(jsonPath("$.parameters.type_percent.multiple_choice").value(60));
+    mvc.perform(asTeacher(get(base)))
+        .andExpect(jsonPath("$.items[0].parameters.instructions").value("Preguntas cortas"))
+        .andExpect(jsonPath("$.items[0].parameters.difficulty_percent.medium").value(100));
   }
 
   @Test

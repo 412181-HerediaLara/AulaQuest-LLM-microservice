@@ -109,7 +109,8 @@ class ProviderCredentialRepositoryTest {
             any(),
             eq("LOCAL"),
             any(),
-            any());
+            any(),
+            org.mockito.ArgumentMatchers.isNull());
   }
 
   @Test

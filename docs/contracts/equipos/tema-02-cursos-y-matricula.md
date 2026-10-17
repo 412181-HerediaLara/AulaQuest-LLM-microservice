@@ -252,7 +252,7 @@ de desarrollo de ningún equipo. Seguimiento en
 | 1 | Semántica exacta `403` vs `404` en RQ-CS-01 (membresía docente). | 🔴 A confirmar |
 | 2 | Nombre y payload del evento de archivo/cierre de cohorte (`COURSE_ARCHIVED` vs `COURSE_COHORT_ARCHIVED`). | 🔴 A confirmar |
 | 3 | Aprobación del catálogo de calibración RQ-CS-03 (ruta, paginación, `updatedSince`). | 🔴 A confirmar |
-| 4 | Payload de `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE`. | 🟢 Acordado e implementado (AsyncAPI v9.6.0) |
+| 4 | Payload de `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE`. | 🟢 Acordado e implementado (AsyncAPI 9.9.0) |
 | 5 | Message key definitiva de los tópicos entre ambos equipos. | 🔴 A confirmar |
 | 6 | Tópicos: `courses.events` (entrada, ya existe) y `llm.events` (salida, asignado en `contratos-kafka`, falta que Notificaciones lo cree). | 🔴 Pendiente de Notificaciones, no de Tema 02 |
 | 7 | RQ-CS-04: ruta y forma de `ai_enabled`, activación de cohortes sin IA sin calibración (§3.4). | 🟢 Confirmado por Courses el 2026-10-11 (tpi-course#111) |
@@ -263,7 +263,7 @@ de las secciones 3 y 4.
 
 ## 7. Alineación de auditoría Kafka (2026-09-26)
 
-- `COURSE_ARCHIVED` está declarado como **proposed** en AsyncAPI: todavía no hay listener implementado. `CALIBRATION_APPROVED` y `CALIBRATION_OUT_OF_TOLERANCE` ya están implementados (AsyncAPI v9.6.0).
+- `COURSE_ARCHIVED` está declarado como **proposed** en AsyncAPI: todavía no hay listener implementado. `CALIBRATION_APPROVED` y `CALIBRATION_OUT_OF_TOLERANCE` ya están implementados (AsyncAPI 9.9.0).
 - El envelope exige los seis campos (con `event_version: 1`) y `timestamp` ISO-8601 UTC. La implementación consumidora todavía no valida `timestamp` ni `producer`; no se debe interpretar esa brecha como una aceptación contractual de valores ausentes o numéricos.
 - `traceparent` y `X-Request-Id` son correlación obligatoria de plataforma y deben preservarse como headers Kafka. La propagación Kafka→Kafka sigue pendiente de implementación.
 

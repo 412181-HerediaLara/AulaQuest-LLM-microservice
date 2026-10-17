@@ -223,6 +223,33 @@ class TutorInteractionHttpTest {
     verify(service, never()).respond(any(), any(), any());
   }
 
+  @Test
+  void propagatesAcceptLanguageHeaderToService() throws Exception {
+    mvc.perform(
+            gateway(TRUSTED, "MS,llm.tutor.interact")
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .content(interaction(learner)))
+        .andExpect(status().isOk());
+
+    verify(service)
+        .respond(
+            argThat(req -> "en".equals(req.language())),
+            any(),
+            any());
+  }
+
+  @Test
+  void defaultsAcceptLanguageToSpanishWhenHeaderMissing() throws Exception {
+    mvc.perform(gateway(TRUSTED, "MS,llm.tutor.interact").content(interaction(learner)))
+        .andExpect(status().isOk());
+
+    verify(service)
+        .respond(
+            argThat(req -> "es".equals(req.language())),
+            any(),
+            any());
+  }
+
   private static MockHttpServletRequestBuilder gateway(String serviceId, String scopes) {
     return post(PATH)
         .header("X-Principal-Type", "service")
