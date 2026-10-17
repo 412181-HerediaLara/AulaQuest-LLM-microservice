@@ -10,6 +10,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-10-17 | [g03-evaluador-motor-reglas-sin-ia](2026-10-17-g03-evaluador-motor-reglas-sin-ia.md) | Motor de reglas del evaluador sin ningún modelo (16 dimensiones, nota reproducible con checklist de evidencia); código de dominio sin cablear: no cambia ningún flujo, contrato ni migración |
 | 2026-10-16 | [corrector-preguntas-abiertas-en-alcance](2026-10-16-corrector-preguntas-abiertas-en-alcance.md) | P-01 queda superada: el corrector de preguntas abiertas para Tema 04 entra en el alcance con sus caminos sin IA y con IA, siempre con revisión docente; P-03 sigue vigente para el evaluador del uso de IA |
 | 2026-10-16 | [politica-respaldo-rag-default](2026-10-16-politica-respaldo-rag-default.md) | La política de respaldo del RAG pasa a default de fábrica calibrado (`min_score = 0.818`, `top_k = 8`, `min_chunks = 2`) con la migración V145; el seed de laboratorio baja `min_score` a `-1` y `min_chunks` a `1` con el proveedor fake |
 | 2026-10-16 | [rag-integracion-multiformato-y-calibracion](2026-10-16-rag-integracion-multiformato-y-calibracion.md) | El server enciende embeddings ONNX por defecto (`compose.server.yaml`) y LINK/VIDEO quedan implementados tras flag apagado (sin tocar contrato); el default calibrado de la política vive en `feature/rag-support-policy-default` y debe renumerar su V142 a V145 |
