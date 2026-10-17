@@ -4,8 +4,9 @@
 
 Develop actualizado: `72c9ea3644d35b2086eca03c161514fb79f96c43`, merge aprobado de #206
 con HEAD `ab672a0b34d28f4735fdab1830bbc3a43536b0c7`. Se verificó al finalizar el gate
-anterior y se rebasaron los nueve commits sin conflictos. #206 no agrega migraciones;
-V153 sigue libre en develop. No se tomó la rama de Picco directamente.
+anterior y se rebasaron los nueve commits sin conflictos. #206 no agrega migraciones.
+La migración definitiva propia es V155; la coordinación por V153–V154 se detalla debajo.
+No se tomó la rama de Picco directamente.
 
 La corrección de idempotencia ante un secreto distinto responde 422 en #206. También
 incorpora subcalibración propia por desafío con herencia del curso; ambas implementaciones,
@@ -24,11 +25,42 @@ El gate sobre la base anterior terminó verde, pero no acredita el árbol rebasa
 resultados posteriores se registran aquí antes de recomendar publicación o revisión.
 
 Validación focalizada posterior al rebase: 49 unitarios aprobados sin omisiones, incluyendo
-las correcciones de #206 y el contexto de Calibración; luego ocho casos de
+las correcciones de #206 y el contexto de Calibración; luego siete casos de
 CalibrationProviderAdapterTest aprobados (incluido OFF sin acceso económico), dos de
 CalibrationPhysicalAccountingIT PostgreSQL aprobados y Checkstyle/PMD aprobados. Estas
 selecciones se solapan y no se suman como casos distintos. El gate completo posterior al
 rebase no se acredita con el corte anterior.
+
+### Coordinación Flyway con RAG #210: V155
+
+La revisión focalizada de archivos de las ocho PR abiertas encontró una colisión no
+presente en develop: [#210](https://github.com/2026-P4-BE/tpi-llm/pull/210), HEAD
+`144a317e1e3f4ddd86d0b744839040c0b13bf213`, contiene V153__rag_chunks_page_type_not_blank.sql
+y V154__rag_benchmark_run_idempotency.sql. Ninguna de las otras siete PR listadas incluía
+migraciones y V155 estaba libre. Develop volvió a verificarse en 72c9ea364, hasta V152.
+
+El usuario eligió expresamente **V155 y coordinar #210 antes del despliegue**. Se renombra
+únicamente nuestra V153 local a V155, sin alterar SQL; no se modifica/importa #210, ni se
+usan repair, outOfOrder o cambios de historial. Esta rama nunca fue publicada y las bases
+utilizadas por el agente fueron Testcontainers efímeros, no servidores persistentes.
+No se presume por ello compatibilidad con el servidor divergente anterior de Picco.
+
+El verify de V153 sobre `af65cbfd37e26fe456023104d22f3c2ad1e8fe67` fue interrumpido mediante
+Ctrl+C de su propia sesión tras la decisión: no es un gate aprobado. Antes del corte habían
+aprobado los 5.868 unitarios de app (nueve omitidos), las IT de no fuga y observación de
+Calibración, las 34 de EconomicLedgerIT, las 23 de GatewayPhysicalAccountingIT y las dos de
+GatewayEconomicUpgradeIT. Se preservaron sus reportes/log y no se mataron procesos ajenos.
+
+El inventario estricto de Flyway de esta rama termina 149,150,151,152,155. Los saltos
+153–154 representan esa dependencia aún no integrada, no SQL de RAG copiado ni validado.
+Las pruebas locales limpia/V152→V155 acreditan nuestra ampliación aislada; **no autorizan
+desplegar V155 antes de RAG**. Tras integrar #210 hay que actualizar contra develop,
+comprobar el inventario conjunto 153/154/155 y validar su upgrade antes del despliegue.
+No se afirma completo ese escenario conjunto con los resultados de esta rama.
+
+Otra concurrencia observada: #209 abierta toca TutorInteractionService y su configuración.
+No se importa ni se reimplementa ese fallback; si ingresa a develop antes del cierre,
+corresponde rebase y revisión de los puntos compartidos.
 
 ### Fuga JDBC heredada: reproducción y corrección autorizada
 
@@ -157,7 +189,7 @@ El servidor divergente de Picco sigue sin compatibilidad de despliegue acreditad
 | #9837/#9838, #9856/#9861 | Sesión canónica compartida; tokens parciales, USER reutilizada, failover sin doble fila | Precio desconocido sigue NULL; no facturación comercial |
 | #9839/#9866 | Conexión al núcleo existente, replay sin despacho, confirmación/fencing | Apertura histórica y política aprobada ausentes |
 | #9840/#9871 | Vault/pre-despacho sin penalizar breaker, devolución HALF_OPEN | No reimplementa breaker por key de Picco |
-| #9841 | V153 y pruebas de upgrade; documentación canónica | No certifica bases persistentes divergentes |
+| #9841 | V155 y pruebas de upgrade; documentación canónica | #210 antes de desplegar; sin certificar bases divergentes |
 | #9843/#9884/#9885/#9886 | Contexto e identidad principal de Tutor, puerto de política y ejecución protegida | No habilita una política de pagador, tarifa, unidad o agotamiento |
 | #9844/#9889/#9892 | Atribución y diagnóstico pre-despacho; streaming | #9890/#9891 requieren acuerdo F5/#177 |
 | #7903 | Piso administrativo bajo lock común y pruebas de concurrencia | #7914–#7919 no se consideran íntegramente terminadas |
@@ -173,7 +205,7 @@ Descripción: conecta la invocación principal de Tutor al ledger de #190 sin ha
 con una reserva lógica por operación y autorización física única por intento. Agrega mínimos
 administrativos opt-in, clasificación pre-despacho/HALF_OPEN, contexto de streaming y preserva
 tokens parciales. Reutiliza GLOBAL/COURSE/USER, selección y multikey de #205. Única migración
-nueva: V153 para dos request_id de 200 caracteres. Sin cambios OpenAPI/AsyncAPI, políticas
+nueva: V155 para dos request_id de 200 caracteres. Sin cambios OpenAPI/AsyncAPI, políticas
 comerciales, nuevas dependencias, despliegues ni operaciones sobre bases persistentes.
 
 Dependencias de integración: #206 corregida y mergeada y rebase posterior ya realizados;

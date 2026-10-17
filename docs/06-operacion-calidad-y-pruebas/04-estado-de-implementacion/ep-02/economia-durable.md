@@ -12,7 +12,9 @@ El intento físico comparte identidad, snapshot y evidencia con el ledger: se us
 sin cargo o authorize con claim, nunca ambos. Una reserva agrupa el failover completo y
 se confirma una vez contra el ganador VALID; EXPOSED no se libera por timeout.
 La protección opt-in de asignaciones lee los compromisos bajo la transacción administrativa.
-V153 amplía solo los dos request_id a 200; V146–V152 permanecen intactas.
+V155 amplía solo los dos request_id a 200; V146–V152 permanecen intactas.
+V153–V154 pertenecen a la PR RAG #210 abierta: por coordinación aprobada debe integrarse
+antes de desplegar la cadena con V155. No se importó esa rama ni se certifica ese upgrade aún.
 La evidencia anterior y posterior al rebase de #206 se registra en la matriz de pruebas.
 
 La [arquitectura canónica del Gateway](../../../02-arquitectura-y-plataforma/15-ai-gateway-y-economia-durable.md)
@@ -178,7 +180,7 @@ contiene el catálogo de clases y los diagramas; aquí se precisan sus garantía
 | EconomicAccount | STUDENT o COURSE, cohorte obligatoria; student_id solo para STUDENT; identidad determinista |
 | LogicalOperation.Key | caller y operation hasta 64 caracteres, Idempotency-Key UUID y fingerprint SHA-256 canónico |
 | LogicalOperation.Terms | Función, versión de tarifa e importe positivo explícitos; hasta cuatro decimales, sin valor de negocio por defecto |
-| LogicalOperation.Trace | Request id hasta 200 (V153) y traceparent hasta 255, no vacíos y sin controles |
+| LogicalOperation.Trace | Request id hasta 200 (V155) y traceparent hasta 255, no vacíos y sin controles |
 | EconomicClaim | operationId, token y generación; capacidad del dueño vigente, no identidad del usuario HTTP |
 | EconomicLedgerPort | open, reserve, authorize, confirm, release, pending, recover y reconcile |
 | PhysicalAttemptPort | prepare, record, recoverPhysical y reconcilePrice; comparte ai_call_log con el ledger |

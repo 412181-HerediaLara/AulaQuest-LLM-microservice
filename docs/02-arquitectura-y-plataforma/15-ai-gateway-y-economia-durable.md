@@ -380,7 +380,7 @@ flowchart LR
 ```
 
 Las referencias de credencial se toman del destino resuelto; no de un header de cliente.
-La correlación económica admite request_id hasta 200 caracteres desde V153 y traceparent
+La correlación económica admite request_id hasta 200 caracteres desde V155 y traceparent
 hasta 255. Se conserva el identificador completo del contrato transversal sin modificarlo.
 La propagación a workers usa `AiCallScope.propagate` y restaura el contexto anterior incluso
 si falla el callback. Un worker creado antes de esa frontera necesita propagación explícita
@@ -424,7 +424,11 @@ SQL y conexiones reales. Una integración existente con IA no implica integraci�
 
 V141/V142/V145 ya están integradas en develop. Por coordinación explícita del usuario,
 #190 utiliza V146–V148 y #205 ya integró sus cambios en V149–V152.
-V153 amplía únicamente request_id de ai_call_log y gateway_economic_operations a 200 caracteres.
+V155 amplía únicamente request_id de ai_call_log y gateway_economic_operations a 200 caracteres.
+Su SQL no cambia respecto de la V153 local nunca publicada. Por decisión del usuario,
+V153–V154 quedan para RAG #210: esa PR debe integrarse antes de desplegar la cadena con V155.
+El upgrade local aislado desde V152 no autoriza aplicar V155 antes de las migraciones de RAG.
+No se usa outOfOrder, repair ni se modifica historial persistente para salvar el orden.
 La base persistente del servidor de Picco ya recibió sus V146–V149: no se declara compatible
 ni se despliega #190 sobre ella. El plan de integración/despliegue de ese entorno queda pendiente.
 No se ha confirmado si versiones económicas anteriores se aplicaron en bases persistentes:

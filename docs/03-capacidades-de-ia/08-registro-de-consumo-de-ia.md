@@ -14,7 +14,7 @@ separa evidencia y límites. Las pantallas de Tema 12 siguen en su
 ## Qué se guarda
 
 Base V82, extendida por V138/V139 de #182, V146–V148 económicas de #190 y V149–V152 de Picco.
-V153 amplía exclusivamente la correlación request_id a 200 caracteres, sin truncar identidad.
+V155 amplía exclusivamente la correlación request_id a 200 caracteres, sin truncar identidad.
 Solo metadatos de la llamada; **nunca** el texto del
 pedido, de la respuesta, soluciones ni material secreto de credenciales.
 

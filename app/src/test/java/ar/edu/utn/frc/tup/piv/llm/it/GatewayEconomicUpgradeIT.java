@@ -34,7 +34,7 @@ class GatewayEconomicUpgradeIT {
       assertEquals(1, combined.migrate().migrationsExecuted);
       combined.validate();
       assertEquals(history, jdbc.queryForList("select version,checksum from llm.flyway_schema_history"
-          + " where version is null or version <> '153' order by installed_rank"));
+          + " where version is null or version <> '155' order by installed_rank"));
       assertEquals("a".repeat(128), jdbc.queryForObject("select request_id from llm.ai_call_log where id = ?", String.class, id));
       assertEquals(java.util.List.of(200, 200), jdbc.queryForList("select character_maximum_length"
           + " from information_schema.columns where table_schema = 'llm' and column_name = 'request_id'"
@@ -79,7 +79,7 @@ class GatewayEconomicUpgradeIT {
 
       var combined = Flyway.configure().dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
           .schemas("llm").defaultSchema("llm").load();
-      // V146-V148 (economía durable) y V149-V152 (keys por curso, #205), en ese orden.
+      // V146-V148, V149-V152 (#205) y V155; V153-V154 siguen en la PR RAG #210, no importada.
       assertEquals(8, combined.migrate().migrationsExecuted);
       combined.validate();
 
