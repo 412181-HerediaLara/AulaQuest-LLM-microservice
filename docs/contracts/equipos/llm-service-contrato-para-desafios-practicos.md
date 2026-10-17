@@ -1,6 +1,6 @@
 # llm-service — contrato para Desafíos Prácticos (Tema 05) · guía y contrato v7
 
-> **Novedad de la v7 (2026-10-16), contrato 3.15.0 (aditivo), acordado con ustedes el 2026-10-15.**
+> **Novedad de la v7 (2026-10-16), contrato 3.16.0 (aditivo), acordado con ustedes el 2026-10-15.**
 > `origin` suma el valor **`rules`**: si el modelo no responde y el tutor sin IA está encendido, la
 > respuesta es `state: completed`, una pregunta guía elegida por reglas de un catálogo, `origin: rules` e
 > `incident_reason: provider_unavailable`. El tutor sin IA arranca **apagado**: no lo encendemos en el
@@ -322,7 +322,7 @@ Los campos desconocidos se ignoran.
 | Respuesta reemplazada por tener forma de código | `guardrail_output` | `codigo_reemplazado` |
 | Respuesta reemplazada por coincidir con el `expected_solution` | `guardrail_output` | `fuga_solucion` |
 | El modelo no pudo responder y el tutor sin IA está apagado | `unavailable` | `provider_unavailable` |
-| El modelo no pudo responder y respondió el tutor sin IA (desde el 3.15.0) | `rules` | `provider_unavailable` |
+| El modelo no pudo responder y respondió el tutor sin IA (desde el 3.16.0) | `rules` | `provider_unavailable` |
 
 Una respuesta reemplazada por el guardarraíl de salida se ve así:
 
@@ -926,7 +926,7 @@ fallo.
 Contrato ejecutable de `POST /api/llm/tutor/interactions`, para validar un cliente o generar uno. Es un
 extracto del contrato completo de `llm-service` recortado al tutor; cuando difiera de las secciones 2 y 5,
 avísennos. El número de versión que figura adentro (`2.0.0-proposed`) es el del archivo completo de
-`llm-service` cuando se armó el extracto; el contrato completo vigente es el 3.15.0, y para ustedes rige la versión v7 de esta guía.
+`llm-service` cuando se armó el extracto; el contrato completo vigente es el 3.16.0, y para ustedes rige la versión v7 de esta guía.
 
 ```yaml
 openapi: 3.1.0
@@ -1112,7 +1112,7 @@ components:
           - guardrail_output
           - unavailable
           - rules
-          description: "Opcional. De dónde salió el texto de message: model (lo generó el modelo, aunque se le haya ocultado código); guardrail_input (aviso fijo: el mensaje del alumno se cortó antes de llegar al modelo); guardrail_output (texto de reemplazo: la respuesta del modelo se descartó); unavailable (aviso fijo: el modelo no pudo responder); rules (pregunta guía elegida por reglas de un catálogo porque el modelo no pudo responder; desde la 3.15.0). Ausente en respuestas repetidas con una Idempotency-Key completada antes de la versión 3.9.0."
+          description: "Opcional. De dónde salió el texto de message: model (lo generó el modelo, aunque se le haya ocultado código); guardrail_input (aviso fijo: el mensaje del alumno se cortó antes de llegar al modelo); guardrail_output (texto de reemplazo: la respuesta del modelo se descartó); unavailable (aviso fijo: el modelo no pudo responder); rules (pregunta guía elegida por reglas de un catálogo porque el modelo no pudo responder; desde la 3.16.0). Ausente en respuestas repetidas con una Idempotency-Key completada antes de la versión 3.9.0."
         incident_reason:
           type: string
           description: "Opcional. Motivo cuando hubo una intervención o una caída; ausente en una respuesta normal. Valores: jailbreak, intent_asks_solution, intent_manipulation, intent_off_topic, intent_offensive (con origin guardrail_input); codigo_reemplazado, fuga_solucion (con origin guardrail_output); codigo_oculto (con origin model); provider_unavailable (con origin unavailable). Puede sumar valores: un cliente debe tratar uno desconocido como una intervención sin clasificar."
