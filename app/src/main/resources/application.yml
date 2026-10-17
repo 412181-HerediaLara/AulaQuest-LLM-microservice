@@ -447,13 +447,12 @@ llm:
       innertube-api-key: ${LLM_RAG_VIDEO_INNERTUBE_API_KEY:}
       client-version: ${LLM_RAG_VIDEO_CLIENT_VERSION:20.10.38}
       player-timeout-ms: ${LLM_RAG_VIDEO_PLAYER_TIMEOUT_MS:10000}
-    # Contrato de material v1.4.0: LINK y VIDEO están PROPUESTOS (x-proposed-values). Mientras
-    # Cursos no confirme el contrato, el listener los manda a dead-letter con los flags en false
-    # (comportamiento actual, idéntico a producción). Encenderlos habilita el camino ya
-    # implementado en el worker; no cambia el contrato ni el comportamiento por defecto.
+    # Contrato de material v1.4.0: LINK y VIDEO están implementados. Los flags quedan en true por
+    # defecto: el listener encola el material externo y el worker extrae su texto (VIDEO desde los
+    # captions de YouTube). Ponerlos en false manda LINK/VIDEO a dead-letter.
     sources:
-      link-enabled: ${LLM_RAG_SOURCES_LINK_ENABLED:false}
-      video-enabled: ${LLM_RAG_SOURCES_VIDEO_ENABLED:false}
+      link-enabled: ${LLM_RAG_SOURCES_LINK_ENABLED:true}
+      video-enabled: ${LLM_RAG_SOURCES_VIDEO_ENABLED:true}
     worker-delay-ms: ${LLM_RAG_WORKER_DELAY_MS:5000}
     observability:
       material-metrics:

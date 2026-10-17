@@ -25,7 +25,7 @@ info:
     - LINK y VIDEO: PROPUESTOS. Están definidos en este contrato para que ambas partes acuerden su
       forma, pero todavía no hay emisión ni consumo en producción. Tema 02 aún no los publica y
       llm-service los rechaza con dead-letter mientras `llm.rag.sources.link-enabled` y
-      `llm.rag.sources.video-enabled` estén en `false` (default). Los campos, límites y semántica de
+      `llm.rag.sources.video-enabled` estén en `false` (hoy habilitados por defecto). Los campos, límites y semántica de
       error de LINK/VIDEO quedan a confirmar con Tema 02 y pueden cambiar sin compatibilidad.
 
     FORMATOS FILE (v1.3.0). `media_type` admite PDF, Word, Excel y PowerPoint (formatos legacy y OOXML),
@@ -250,7 +250,7 @@ components:
                     Tipo de fuente. Opcional; si falta, FILE. FILE está implementado. LINK (página web)
                     y VIDEO (transcripción) están PROPUESTOS: Tema 02 todavía no los emite y llm-service
                     los manda a dead-letter mientras `llm.rag.sources.link-enabled` y
-                    `llm.rag.sources.video-enabled` estén en `false` (default).
+                    `llm.rag.sources.video-enabled` estén en `false` (hoy habilitados por defecto).
                   x-proposed-values: [LINK, VIDEO]
                 object: { $ref: '#/components/schemas/MaterialObject' }
                 content_hash: { $ref: '#/components/schemas/ContentHash' }
@@ -392,7 +392,7 @@ components:
 # - **v1.4.0 (2026-10-17):** se explicita el estado por tipo de origen. FILE queda declarado
 #   implementado de punta a punta; LINK y VIDEO quedan PROPUESTOS con `x-source-types`, `x-status`
 #   y la aclaración de que llm-service los manda a dead-letter mientras
-#   `llm.rag.sources.link-enabled` / `llm.rag.sources.video-enabled` estén en `false` (default).
+#   `llm.rag.sources.link-enabled` / `llm.rag.sources.video-enabled` estén en `false` (hoy habilitados por defecto).
 #   Se documenta la extracción de LINK (texto del HTML) y VIDEO (transcripción, sin descargar el
 #   video), la regla de destino público http/https, el no-logging de `url`/`transcript_url`, que
 #   `object`/`content_hash`/`size_bytes`/`media_type`/`file_name` son exclusivos de FILE (ahora

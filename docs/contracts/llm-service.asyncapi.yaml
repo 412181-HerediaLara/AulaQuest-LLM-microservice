@@ -862,7 +862,7 @@ components:
                     Opcional, FILE por defecto. FILE está implementado. LINK (página web) y VIDEO
                     (transcripción) están propuestos: Cursos todavía no los emite y llm-service los manda
                     a dead-letter mientras `llm.rag.sources.link-enabled` y `llm.rag.sources.video-enabled`
-                    estén en `false` (default).
+                    estén en `false` (hoy habilitados por defecto).
                   x-proposed-values: [LINK, VIDEO]
                 object: { $ref: '#/components/schemas/CourseMaterialObject' }
                 content_hash: { $ref: '#/components/schemas/CourseMaterialContentHash' }
