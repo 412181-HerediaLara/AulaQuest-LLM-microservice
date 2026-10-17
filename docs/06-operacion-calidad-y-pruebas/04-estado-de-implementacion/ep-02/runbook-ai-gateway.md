@@ -16,8 +16,13 @@
 - El worker externo del streaming captura y restaura AiCallScope/MDC explícitamente.
 - La protección administrativa del ledger usa el lock de cohorte existente y no cambia
   los DTO informativos. Fondos por key no son una reserva ni crédito autorizado.
-- #206 debe integrarse antes del cierre definitivo; no se modifica su rama ni se presume
-  instrumentada su nueva secuencia de reintentos de Calibración.
+- #206 está integrada desde develop 72c9ea364. Cada intento de Calibración, incluidos los
+  retries 429 existentes, abre su sesión física; no otra cuota, presupuesto ni cargo lógico.
+  La respuesta cruda conserva outcome UNKNOWN: no acredita validación académica. Los 429
+  conservan FAILED cuando existe esa evidencia. Se respetan los tiempos y retries de Picco.
+  El worker abre request_id=runId y una raíz W3C nueva por ejecución y restaura el MDC.
+  Es correlación técnica, no la HTTP original (no persistida en la cola). No se inventa
+  usuario; la cohorte viene de la ejecución y queda NULL cuando no existe.
 - V153 amplía correlación. Las bases persistentes con numeraciones divergentes siguen
   bloqueadas: no repair, out-of-order, edición del historial ni despliegues desde esta tarea.
 
@@ -444,8 +449,9 @@ Repetir una reconciliación idéntica es idempotente; cambiar su significado deb
 
 Antes de activar cobros falta acordar pagadores/tarifas y apertura por cohorte. El piso
 administrativo lógico está protegido opt-in bajo el lock existente; no representa otra tarifa.
-Antes de activar observación general falta completar Calibración después de #206 y la
-revisión de calidad/presentación de reportes F7. El streaming administrativo ya propaga contexto.
+Antes de activar observación general falta acordar calidad/presentación de reportes F7 y
+las limitaciones de causalidad HTTP de la cola de Calibración. La observación por intento de
+Calibración no duplica su cuota; el streaming administrativo ya propaga contexto.
 No modificar otros módulos para completar esos acuerdos desde esta PR.
 
 ### Gates y cierre de revisión

@@ -83,7 +83,8 @@ como texto y deja vacío el que no sea UUID.
 | RAG | `rag` | — | Propuesta al dueño: [propuesta-atribucion-consumo-rag.md](../contracts/equipos/propuesta-atribucion-consumo-rag.md) |
 | Moderación del chat | `moderation` | `ModerationCandidateDecisionService` y `ModerationRemoderationWorker` | Atribuye curso y emisor (`llm.moderation.via-gateway`, `true` por defecto); con `false` no pasa por el Gateway (ver abajo) |
 | Corrector de abiertas | `open_answer_grader` | — | No hay código en el servicio todavía |
-| Calibración y evaluación en sombra | — | — | Sin curso: quedan `unattributed` |
+| Calibración | `platform` | RealCalibrationExecutor y frontera física de CalibrationProviderAdapter | Cohorte de la ejecución si existe; usuario desconocido NULL; cada retry es físico, sin otra cuota |
+| Evaluación en sombra | — | — | Sin atribución nueva en este incremento |
 
 La llamada de TUTOR que hace el agente conserva su función (`TUTOR`) y se atribuye al dominio `agent`:
 la función y el dominio son cosas distintas.
@@ -92,7 +93,10 @@ La conexión lógica del cierre Sprint 3 envuelve solamente la invocación princ
 con su identidad autenticada y su Idempotency-Key/fingerprint original. El clasificador, el
 agente y RAG no adquieren cargos por compartir la función TUTOR. La política interna no tiene
 implementación productiva ni tarifas por defecto; ambos flags económicos continúan apagados.
-La instrumentación específica de Calibración debe reevaluarse después del merge de #206.
+Calibración conserva su cuota y retries de #206; cada despacho tiene sesión física propia,
+sin cargo lógico. La respuesta cruda queda UNKNOWN hasta su validación posterior. La cohorte
+sale de la ejecución y no se deduce un usuario desde la key. El worker usa una raíz técnica
+por ejecución (request_id=runId), no una correlación HTTP original reconstruida.
 
 Las consultas de consumo siguen contando intentos físicos, no operaciones ni cargos lógicos.
 El total de tokens conserva cada contador conocido aunque el otro sea NULL. Los importes son

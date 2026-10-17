@@ -1,7 +1,7 @@
 # 15 — AI Gateway interno y economía durable
 
-Estado: cierre técnico Sprint 3 sobre develop `9f4f2629b` (#190 y #205 integradas).
-La integración final de #206 y su instrumentación de Calibración siguen pendientes mientras esa PR esté abierta.
+Estado: cierre técnico Sprint 3 sobre develop `72c9ea364` (#190, #205 y #206 integradas).
+La validación anterior al rebase no sustituye los gates posteriores de esta base.
 La infraestructura económica existe y sus flags están apagados. Este documento no aprueba
 pagadores, tarifas, una activación general ni el reparto de fondos de ADR-027.
 
@@ -392,7 +392,7 @@ La activación del evaluador por calibración de #186 es código del baseline, n
 | Tutor / equipo Tutor | TutorInteractionService abre AiCallScope y usa ModelInvocationService TUTOR | Invocación principal conectada opt-in con identidad original; pagador/tarifa solo mediante política explícita, sin valores productivos |
 | RAG / equipo RAG | RagChatService usa TUTOR; EmbeddingInvocationService para vectores, también reindexado | Curso/dominio y trazas por cada worker; atribución y ledger funcional requieren su dueño |
 | Evaluador / equipo Evaluador | AttemptEvaluationService usa perfil EVALUATOR dedicado | Curso/alumno y versión de perfil; conservar deployment único, acordar tarifa/cuenta |
-| Calibración / equipo Calibración | CalibrationProviderAdapter usa ProviderInvocationGateway por puerto específico, sin GatewayExecutor | No afirmar observación durable automática; acordar sesión, contexto y autoridad GatewayBudgetPort/G177 |
+| Calibración / equipo Calibración | CalibrationProviderAdapter abre una sesión física por intento de #206, sin GatewayExecutor | Sin nueva reserva; cuota de corrida intacta; contexto técnico propio, validación académica separada |
 | Moderación / equipo Moderación | Classifiers propios en el baseline; #181 propone su paso por Gateway | No incorporada aquí; acordar función MODERATOR, dominio, curso y normalización sin cambiar decisiones |
 | Generación / equipo Generación | GatewayQuestionModel usa GatewayExecutor; QuestionDraftProducer y DraftReviewService aportan atribución | Mantener selección global GENERATOR; cobro lógico no conectado; validación funcional pertenece al generador |
 | Agentes / equipo Agentes | AgentMentionService usa TUTOR; RagQueryService usa embeddings | Curso/dominio agent y usuario válido; límites y permisos funcionales permanecen en su módulo |
@@ -405,8 +405,8 @@ Los dueños indicados son roles funcionales: salvo los responsables identificado
 se debe confirmar la persona de contacto en el equipo/Taiga antes de acordar cambios.
 No se deduce autorización de alcance del autor de un commit.
 
-La observación solo cubre recorridos que abren su sesión en GatewayExecutor y alcanzan el
-adapter con contexto. Un fake o adapter alternativo que no atraviesa ProviderInvocationGateway
+La observación solo cubre recorridos que abren su sesión en GatewayExecutor o en la frontera
+específica de Calibración y alcanzan el adapter con contexto. Un fake o adapter alternativo que no atraviesa ProviderInvocationGateway
 no prueba una llamada física real. Los fakes de test demuestran orquestación; los IT demuestran
 SQL y conexiones reales. Una integración existente con IA no implica integración con saldo.
 
@@ -419,7 +419,7 @@ SQL y conexiones reales. Una integración existente con IA no implica integraci�
 | Probado | Invariantes de unidad y SQL, failover, timeout/tardío, rollback/commit incierto y migraciones; resultados por corte en la matriz |
 | Desactivado deliberadamente | Observación y cargos por defecto; ninguna tarifa, débito o activación económica de producción |
 | Conectado sin activar | Invocación principal de Tutor, sesión compartida y protección de asignaciones |
-| Bloqueado externamente | #206, G177/F5, pagadores/tarifas, aperturas históricas y contratos económicos públicos |
+| Bloqueado externamente | G177/F5, pagadores/tarifas, aperturas históricas y contratos económicos públicos |
 | Fuera del incremento | Administración nueva, Vault/ABM, CI compartida, despliegue/F8 y funcionalidades pedagógicas |
 
 V141/V142/V145 ya están integradas en develop. Por coordinación explícita del usuario,

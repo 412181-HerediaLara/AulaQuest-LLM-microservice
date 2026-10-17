@@ -22,7 +22,8 @@ Nota de trazabilidad del cierre Sprint 3: el estado original y las enmiendas de 
 se conservan. #182/#205 ya están integradas; el estado técnico vigente se consulta en la
 [arquitectura del Gateway](../../02-arquitectura-y-plataforma/15-ai-gateway-y-economia-durable.md).
 La conexión opt-in al ledger conserva GLOBAL/COURSE/USER y no aprueba pagadores, tarifas,
-débitos de fondos ni activación productiva. #206 requiere una reevaluación después de su merge.
+débitos de fondos ni activación productiva. #206 se integró en 72c9ea364; el cierre conserva
+sus reintentos, subcalibración e idempotencia corregida, sin redefinirlos.
 
 ### En el código (`origin/develop`, `310ff4be2`)
 

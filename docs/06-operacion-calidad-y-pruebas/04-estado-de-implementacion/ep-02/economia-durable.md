@@ -13,7 +13,7 @@ sin cargo o authorize con claim, nunca ambos. Una reserva agrupa el failover com
 se confirma una vez contra el ganador VALID; EXPOSED no se libera por timeout.
 La protección opt-in de asignaciones lee los compromisos bajo la transacción administrativa.
 V153 amplía solo los dos request_id a 200; V146–V152 permanecen intactas.
-La evidencia del cierre y el pendiente de #206 se registran en la matriz de pruebas.
+La evidencia anterior y posterior al rebase de #206 se registra en la matriz de pruebas.
 
 La [arquitectura canónica del Gateway](../../../02-arquitectura-y-plataforma/15-ai-gateway-y-economia-durable.md)
 explica componentes, once diagramas e integraciones. Este archivo conserva invariantes de
@@ -123,9 +123,10 @@ ai_provider_funds ni course_ai_budget, ni decide la distribución entre bolsa y 
 El acuerdo F7 debe precisar esos débitos y la presentación de calidad/desglose en reportes.
 COURSE cambia la facturación comercial, no elimina el control presupuestario interno.
 
-La cobertura conectada exige pasar por GatewayExecutor. El adapter de Calibración invoca
-ProviderInvocationGateway por su contrato específico y permanece fuera de esta conexión:
-necesita coordinación con su dueño para aportar sesión/identidad/admisión sin duplicar su consumo.
+La cobertura general pasa por GatewayExecutor. Calibración conserva su frontera específica
+de #206 y abre la misma sesión física por intento sin entrar de nuevo al presupuesto del
+Gateway. Su cuota de corrida no cambia. El outcome de una respuesta cruda queda UNKNOWN,
+sin atribuirle una validación académica que todavía no ocurrió ni producir un cargo lógico.
 El streaming administrativo crea además un worker antes del Gateway; este cierre propaga
 explícitamente su atribución, raíz física y trazas, sin cambiar su contrato ni selección.
 Estos límites impiden considerar autorizada una activación general de observación.
@@ -159,11 +160,11 @@ este incremento no cambia su funcionalidad.
 | Implementado y conectado opt-in | Registro físico por intento, uso/calidad, credencial y cierre técnico |
 | Conexión técnica opt-in | Ledger y consumidor principal de Tutor; apertura y reconciliación siguen explícitas |
 | Desactivado deliberadamente | Ambos flags económicos, tarifas y cobros reales |
-| Pendiente externo | #206/Calibración, G177/F5, F7, pagadores y aperturas históricas |
+| Pendiente externo | G177/F5, F7, pagadores, aperturas históricas y causalidad HTTP no persistida de Calibración |
 | Cierre de calidad | El resultado final y cualquier gate fallido se registran en la matriz |
 
 Estos pendientes no autorizan activar cargos. La PR debe permanecer sin recomendación de
-integración hasta incorporar #206 y completar los gates finales. Los antecedentes
+integración hasta completar los gates finales sobre develop con #206. Los antecedentes
 con otra numeración y baseline permanecen en Git, sin reemplazar la evidencia actual.
 
 ## Contratos internos e invariantes de persistencia

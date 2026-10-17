@@ -1,10 +1,40 @@
 # Economía durable — matriz y evidencia de validación
 
-## Cierre Sprint 3 — incremento actual, en validación
+## Cierre Sprint 3 — base posterior a #206, en validación
+
+Develop actualizado: `72c9ea3644d35b2086eca03c161514fb79f96c43`, merge aprobado de #206
+con HEAD `ab672a0b34d28f4735fdab1830bbc3a43536b0c7`. Se verificó al finalizar el gate
+anterior y se rebasaron los nueve commits sin conflictos. #206 no agrega migraciones;
+V153 sigue libre en develop. No se tomó la rama de Picco directamente.
+
+La corrección de idempotencia ante un secreto distinto responde 422 en #206. También
+incorpora subcalibración propia por desafío con herencia del curso; ambas implementaciones,
+su contrato OpenAPI y sus pruebas se preservan. No pertenecen al diff propio del Gateway.
+
+La revisión posterior conecta observación física por cada intento de CalibrationProviderAdapter,
+incluidos los retries 429 de Picco, sin otra reserva GatewayBudgetPort ni cargo lógico.
+La respuesta cruda conserva UNKNOWN (uso/costo pueden ser conocidos); no se certifica su
+validación académica. Los errores HTTP conocidos conservan FAILED y Vault antes del envío
+no genera consumo. El worker abre una correlación técnica nueva por ejecución y restaura
+el MDC incluso ante excepción. request_id es runId; no se presenta como el request HTTP
+original, que no está persistido en la cola. La cohorte conocida viene de la ejecución;
+el usuario desconocido sigue NULL, nunca se deduce desde el dueño de la key.
+
+El gate sobre la base anterior terminó verde, pero no acredita el árbol rebasado. Los
+resultados posteriores se registran aquí antes de recomendar publicación o revisión.
+
+Validación focalizada posterior al rebase: 49 unitarios aprobados sin omisiones, incluyendo
+las correcciones de #206 y el contexto de Calibración; luego ocho casos de
+CalibrationProviderAdapterTest aprobados (incluido OFF sin acceso económico), dos de
+CalibrationPhysicalAccountingIT PostgreSQL aprobados y Checkstyle/PMD aprobados. Estas
+selecciones se solapan y no se suman como casos distintos. El gate completo posterior al
+rebase sigue pendiente hasta su resultado final; el corte anterior no lo sustituye.
+
+## Corte previo al rebase de #206 — 16–17/10/2026
 
 Base: develop `9f4f2629bd0da445c62e1aa82ac526381a905497`, con #190 y #205 mergeadas.
-#206 continúa abierta: su integración e instrumentación de Calibración quedan pendientes;
-no se importó su rama. La evidencia de #190 que sigue abajo es histórica y no acredita este código.
+En este corte #206 todavía estaba abierta; no se importó su rama. El estado actual figura
+arriba. La evidencia de #190 conservada más abajo también es histórica.
 
 El incremento conecta la operación principal de Tutor al ledger canónico mediante una política
 interna explícita (sin implementación productiva), comparte la autorización con la sesión física,
@@ -47,6 +77,16 @@ ejecutado directamente con `C:/Program Files/Git/bin/bash.exe scripts/validate-r
 --skip-exit-code=77` aprobó (`SUCCESS`, exit 0); es evidencia adicional, no una aprobación
 del caso JUnit omitido. El dumpstream solo recoge la salida nativa del mensaje SKIP.
 
+Segundo gate completo de este corte: **BUILD SUCCESS, exit 0**, diez módulos, 34 min 55 s.
+Unitarios del reactor: 5.951, cero fallos/errores, once omitidos; app incluye 5.846 con nueve
+omisiones. Failsafe: app 1.086 (dos omitidos), fixtures 26 aprobados; total 1.112 IT, cero
+fallos/errores y dos omisiones. Checkstyle/PMD aprobaron sin cambiar reglas. No hubo dumps
+Failsafe ni avisos de cierre forzado. `jacoco:report` y `-pl app jacoco:check@check` aprobaron.
+Cobertura app: instrucciones 93,7154 % (165.403/176.495), líneas 93,8254 % (31.880/33.978),
+ramas 82,2733 % (10.271/12.484), umbral de instrucciones 90 % intacto. Este corte corresponde
+al HEAD anterior al rebase `97ee36990e4898dbbf51908b1bbb2bf580a3e472` sobre base 9f4f2629b,
+no al resultado final después de #206.
+
 Una repetición de IT coincidió por error con otra recompilación Maven del mismo target y
 produjo NoClassDefFoundError; no acredita una regresión funcional ni una aprobación. Se
 repite secuencialmente. Las pruebas de streaming detectaron además una regresión propia
@@ -67,7 +107,7 @@ El servidor divergente de Picco sigue sin compatibilidad de despliegue acreditad
 | #9843/#9884/#9885/#9886 | Contexto e identidad principal de Tutor, puerto de política y ejecución protegida | No habilita una política de pagador, tarifa, unidad o agotamiento |
 | #9844/#9889/#9892 | Atribución y diagnóstico pre-despacho; streaming | #9890/#9891 requieren acuerdo F5/#177 |
 | #7903 | Piso administrativo bajo lock común y pruebas de concurrencia | #7914–#7919 no se consideran íntegramente terminadas |
-| #10114 | Integración local PostgreSQL y compatibilidad de Picco | Sin pruebas de servidor real ni cierre de #206 |
+| #10114 | Integración local PostgreSQL y compatibilidad de Picco | Sin pruebas de servidor real; validar también sobre la base posterior a #206 |
 
 No se actualizaron estados ni asignaciones de Taiga. #9842 es antecedente de #190, ya mergeada.
 
@@ -82,15 +122,16 @@ tokens parciales. Reutiliza GLOBAL/COURSE/USER, selección y multikey de #205. �
 nueva: V153 para dos request_id de 200 caracteres. Sin cambios OpenAPI/AsyncAPI, políticas
 comerciales, nuevas dependencias, despliegues ni operaciones sobre bases persistentes.
 
-Dependencias de integración: #206 corregida y mergeada, rebase posterior y reevaluación de
-Calibración antes del gate definitivo. No solicitar Ready mientras falte esa integración.
+Dependencias de integración: #206 corregida y mergeada y rebase posterior ya realizados;
+la instrumentación de Calibración y su validación posterior forman parte del cierre actual.
+No solicitar Ready sin el gate definitivo de esa base.
 Pruebas y cobertura: adjuntar únicamente los resultados del cierre actual de esta sección,
 no los números históricos de #190. El checklist de Javadoc no se presume ejecutado.
 
 Comentario técnico preparado: «El núcleo independiente conecta una reserva por operación a
 sus intentos físicos canónicos; flags y funciones permanecen apagados. La evidencia distingue
 costos físicos de cargos lógicos y no certifica despliegue en la base divergente de Picco.
-La preparación para merge queda condicionada a #206 y a la validación final posterior.»
+La preparación para merge queda condicionada a la validación final sobre develop con #206.»
 
 ## Evidencia histórica de #190 — 16/10/2026
 

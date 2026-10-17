@@ -3,7 +3,7 @@
 > Lectura vigente del cierre Sprint 3: las secciones originales conservan el corte del diseño
 > del 14/10. #182/#205 ya integraron Vault, multikey, USER y configuración por curso; no se
 > reimplementan aquí. El estado comprobable y la separación costo/fondos/presupuesto/cargo
-> están en [arquitectura 15](15-ai-gateway-y-economia-durable.md). #206 sigue pendiente.
+> están en [arquitectura 15](15-ai-gateway-y-economia-durable.md). #206 se integró en 72c9ea364.
 > La conexión económica preserva esas identidades; no introduce nuevas reglas de selección,
 > fondos ni Vault, y no constituye aprobación de una política comercial.
 
