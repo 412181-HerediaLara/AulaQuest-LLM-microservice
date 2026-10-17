@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -8,6 +9,8 @@ import java.util.Map;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -15,27 +18,42 @@ import org.testcontainers.utility.DockerImageName;
 
 /** Upgrade real desde el esquema integrado de Picco; sin repair ni out-of-order. */
 class GatewayEconomicUpgradeIT {
-  @Test
-  void upgradeFrom154PreservesHistoryAndWidensOnlyCorrelation() {
+  @ParameterizedTest
+  @CsvSource({"152,4", "154,2", "156,1"})
+  void upgradeFromIntegratedBaselinesPreservesHistoryAndWidensOnlyCorrelation(String baselineVersion, int migrations) {
     try (var database = new PostgreSQLContainer<>(DockerImageName.parse("pgvector/pgvector:pg16")
         .asCompatibleSubstituteFor("postgres"))) {
       database.start();
       var baseline = Flyway.configure().dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
-          .schemas("llm").defaultSchema("llm").createSchemas(true).target("154").load();
+          .schemas("llm").defaultSchema("llm").createSchemas(true).target(baselineVersion).load();
       baseline.migrate();
+      assertEquals(baselineVersion, baseline.info().current().getVersion().toString());
       var jdbc = new JdbcTemplate(new DriverManagerDataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword()));
       var history = jdbc.queryForList("select version,checksum from llm.flyway_schema_history order by installed_rank");
+      var lastRank = jdbc.queryForObject("select max(installed_rank) from llm.flyway_schema_history", Integer.class);
+      assertEquals(java.util.List.of(128, 128), jdbc.queryForList("select character_maximum_length"
+          + " from information_schema.columns where table_schema = 'llm' and column_name = 'request_id'"
+          + " and table_name in ('ai_call_log','gateway_economic_operations') order by table_name", Integer.class));
       UUID id = UUID.randomUUID();
       jdbc.update("insert into llm.ai_call_log(id,occurred_at,function_key,provider,model,input_tokens,output_tokens,cost_usd,"
           + "latency_ms,outcome,attempts,request_id) values (?,clock_timestamp(),'TUTOR','synthetic','model',0,0,0,0,'OK',1,?)",
           id, "a".repeat(128));
       var combined = Flyway.configure().dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
           .schemas("llm").defaultSchema("llm").load();
-      // V155 (capacidad de request_id) y V156 (#209), que no toca ai_call_log.
-      assertEquals(2, combined.migrate().migrationsExecuted);
+      assertFalse(combined.getConfiguration().isOutOfOrder());
+      assertEquals(migrations, combined.migrate().migrationsExecuted);
       combined.validate();
       assertEquals(history, jdbc.queryForList("select version,checksum from llm.flyway_schema_history"
-          + " where version is null or version not in ('155','156') order by installed_rank"));
+          + " where installed_rank <= ? order by installed_rank", lastRank));
+      assertEquals(java.util.List.of("153", "154", "156", "157"), jdbc.queryForList(
+          "select version from llm.flyway_schema_history where version in ('153','154','156','157')"
+              + " order by installed_rank", String.class));
+      assertTrue(jdbc.queryForObject("select exists(select 1 from pg_constraint"
+          + " where conrelid = 'llm.rag_chunks'::regclass and conname = 'rag_chunks_page_type_not_blank')", Boolean.class));
+      assertEquals(200, jdbc.queryForObject("select character_maximum_length from information_schema.columns"
+          + " where table_schema = 'llm' and table_name = 'rag_benchmark_runs' and column_name = 'idempotency_key'", Integer.class));
+      assertTrue(jdbc.queryForObject("select indisunique from pg_index"
+          + " where indexrelid = 'llm.rag_benchmark_runs_idempotency_key_idx'::regclass", Boolean.class));
       assertEquals("a".repeat(128), jdbc.queryForObject("select request_id from llm.ai_call_log where id = ?", String.class, id));
       assertEquals(java.util.List.of(200, 200), jdbc.queryForList("select character_maximum_length"
           + " from information_schema.columns where table_schema = 'llm' and column_name = 'request_id'"
@@ -81,7 +99,7 @@ class GatewayEconomicUpgradeIT {
       var combined = Flyway.configure().dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
           .schemas("llm").defaultSchema("llm").load();
       // V146-V148 (economía durable), V149-V152 (keys por curso, #205), V153-V154 (auditoría RAG EP-09),
-      // V155 (capacidad de request_id) y V156 (origen rules del tutor sin IA, #209).
+      // V156 (origen rules del tutor sin IA, #209) y V157 (capacidad de request_id).
       assertEquals(11, combined.migrate().migrationsExecuted);
       combined.validate();
 
