@@ -92,7 +92,7 @@ se agregan acá todos los temas nuevos que salgan de la charla.
 - [ ] **Reintentos y dead-letter:** qué esperan que hagamos ante un `AttemptClosed` inválido o duplicado
   (hoy: idempotencia por `eventId` + tabla `event_dead_letter`, sin tópico `.dlt` porque no podemos crear
   tópicos) y quién revisa esos rechazos. **Propuesto el 2026-10-16:** cada rechazo se les avisa además con
-  `ATTEMPT_CLOSED_REJECTED` en `llm.events` (AsyncAPI 9.6.0). Falta que confirmen que lo consumen, el enum de `reason_code`
+  `ATTEMPT_CLOSED_REJECTED` en `llm.events` (AsyncAPI 9.8.0). Falta que confirmen que lo consumen, el enum de `reason_code`
   y que deduplican por `original_event_id`.
 - [x] **Scope del tutor:** alineado a `llm.tutor.interact` (el registrado en el Gateway y el que exige el
   código). Se corrigieron los documentos que decían `llm.tutor.invoke`; hay que avisarle a Tema 05.

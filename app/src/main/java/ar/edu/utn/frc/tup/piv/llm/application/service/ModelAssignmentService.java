@@ -49,7 +49,12 @@ public class ModelAssignmentService {
   public void replaceSingle(ModelFunction function, UUID principalId, CallerIdentity actor) {
     try {
       candidates.lock(function);
-      rejectCourseModels(candidates.lockDeployments(List.of(principalId)));
+      var deployments = candidates.lockDeployments(List.of(principalId));
+      if (deployments.isEmpty()) {
+        // Sin esto fallaba la clave foránea y respondía 503, como una caída.
+        throw new IllegalArgumentException("El modelo no existe");
+      }
+      rejectCourseModels(deployments);
       configs.upsert(function, principalId, actor);
       candidates.deleteBackups(function);
     } catch (DataAccessException exception) {

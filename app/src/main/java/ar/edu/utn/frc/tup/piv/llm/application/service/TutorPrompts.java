@@ -37,11 +37,26 @@ final class TutorPrompts {
    * @return los dos prompts del turno y la versión que se registra */
   Rendered render(
       Object challengeId, String studentMessage, List<Message> history, List<String> fragments) {
+    return render(challengeId, studentMessage, history, fragments, "es");
+  }
+
+  /** @param challengeId desafío en curso
+   * @param studentMessage mensaje del alumno
+   * @param history turnos recientes de la conversación
+   * @param fragments material del curso; vacío si el turno va sin material
+   * @param language código de idioma de la plataforma ("es" o "en")
+   * @return los dos prompts del turno y la versión que se registra */
+  Rendered render(
+      Object challengeId,
+      String studentMessage,
+      List<Message> history,
+      List<String> fragments,
+      String language) {
     boolean hasMaterial = !fragments.isEmpty();
     TutorPromptTemplate template = hasMaterial ? withMaterial : base;
     return new Rendered(
         template.buildSystemPrompt(),
-        template.buildUserPrompt(challengeId, studentMessage, history, fragments),
+        template.buildUserPrompt(challengeId, studentMessage, history, fragments, language),
         hasMaterial ? MATERIAL_VERSION : BASE_VERSION);
   }
 

@@ -35,9 +35,15 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
-  /** @param jdbcParam plantilla JDBC del datasource propio del servicio. */
-  public PgVectorStoreAdapter(JdbcTemplate jdbcParam) {
+  /** Diagnóstico de una búsqueda vacía por modelo de embeddings (T6). */
+  private final RagEmbeddingDiagnostics diagnostics;
+
+  /** @param jdbcParam plantilla JDBC del datasource propio del servicio
+   * @param diagnosticsParam diagnóstico de búsquedas vacías */
+  public PgVectorStoreAdapter(
+      JdbcTemplate jdbcParam, RagEmbeddingDiagnostics diagnosticsParam) {
     this.jdbc = jdbcParam;
+    this.diagnostics = diagnosticsParam;
   }
 
   /** Reemplaza todos los fragmentos indexados de un documento por los dados
@@ -82,14 +88,16 @@ public class PgVectorStoreAdapter implements VectorStorePort {
             toPgVector(embedding),
             instructionSuspectIds.contains(chunk.id()),
             modelKey(embedding),
-            chunk.pageType(),
-            chunk.imageRef()
+            pageTypeOrNull(chunk.pageType()),
+            chunk.imageRef(),
+            chunk.sectionTitle()
           });
     }
     jdbc.batchUpdate(
         "insert into llm.rag_chunks (id, document_id, document_name, page_number, chunk_index,"
-            + " content, embedding, instruction_suspect, embedding_model, page_type, image_ref)"
-            + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            + " content, embedding, instruction_suspect, embedding_model, page_type, image_ref,"
+            + " section_title)"
+            + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         batchArgs);
   }
 
@@ -100,8 +108,8 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   public void addChunk(DocumentChunk chunk, EmbeddingResult embedding) {
     jdbc.update(
         "insert into llm.rag_chunks (id, document_id, document_name, page_number, chunk_index,"
-            + " content, embedding, embedding_model, page_type, image_ref) values (?, ?, ?, ?, ?, ?,"
-            + " ?, ?, ?, ?)",
+            + " content, embedding, embedding_model, page_type, image_ref, section_title) values"
+            + " (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         chunk.id(),
         chunk.documentId(),
         chunk.documentName(),
@@ -110,8 +118,17 @@ public class PgVectorStoreAdapter implements VectorStorePort {
         chunk.contentText(),
         toPgVector(embedding),
         modelKey(embedding),
-        chunk.pageType(),
-        chunk.imageRef());
+        pageTypeOrNull(chunk.pageType()),
+        chunk.imageRef(),
+        chunk.sectionTitle());
+  }
+
+  /** Normaliza el tipo de página del fragmento: una cadena vacía se persiste
+   * como SQL {@code NULL} (auditoría EP-09, T09), nunca como {@code ''}.
+   * @param pageType tipo de página del fragmento, o {@code null}
+   * @return el tipo recortado, o {@code null} si viene ausente o en blanco */
+  private static String pageTypeOrNull(String pageType) {
+    return pageType == null || pageType.isBlank() ? null : pageType.trim();
   }
 
   /** Busca los fragmentos más similares al vector de consulta, restringidos.
@@ -160,7 +177,7 @@ public class PgVectorStoreAdapter implements VectorStorePort {
     // llamador la haya pedido por id.
     String sql =
         "select c.id, d.course_cohort_id, c.document_id, c.document_name, c.page_number,"
-            + " c.chunk_index, c.content, c.page_type, c.image_ref, (1 -"
+            + " c.chunk_index, c.content, c.section_title, c.page_type, c.image_ref, (1 -"
             + " (c.embedding OPERATOR(llm.<=>) ?)) as similarity from llm.rag_chunks c join"
             + " llm.rag_documents d on d.id = c.document_id and d.active = true and"
             + " d.course_cohort_id = ? where c.document_id in ("
@@ -178,7 +195,7 @@ public class PgVectorStoreAdapter implements VectorStorePort {
     params.add(pgQueryVector);
     params.add(topK);
 
-    return jdbc.query(
+    List<DocumentChunk> results = jdbc.query(
         sql,
         (rs, row) ->
             DocumentChunk.of(
@@ -187,13 +204,18 @@ public class PgVectorStoreAdapter implements VectorStorePort {
                 new DocumentChunk.Location(
                     rs.getString("document_name"),
                     rs.getInt("page_number"),
-                    rs.getInt("chunk_index")),
+                    rs.getInt("chunk_index"),
+                    rs.getString("section_title")),
                 new DocumentChunk.Content(
                     rs.getString("content"),
                     rs.getDouble("similarity"),
                     rs.getString("page_type"),
                     rs.getString("image_ref"))),
         params.toArray());
+    if (results.isEmpty()) {
+      diagnostics.warnIfNoActiveVectors(courseCohortId, documentIds);
+    }
+    return results;
   }
 
   /** Lista los fragmentos de un documento, en orden.
@@ -203,7 +225,7 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   public List<DocumentChunk> getChunks(UUID documentId) {
     return jdbc.query(
         "select c.id, d.course_cohort_id, c.document_id, c.document_name, c.page_number,"
-            + " c.chunk_index, c.content, c.page_type, c.image_ref from"
+            + " c.chunk_index, c.content, c.section_title, c.page_type, c.image_ref from"
             + " llm.rag_chunks c join llm.rag_documents d on d.id = c.document_id where c.document_id = ? order by c.chunk_index asc",
         (rs, row) ->
             DocumentChunk.of(
@@ -212,7 +234,8 @@ public class PgVectorStoreAdapter implements VectorStorePort {
                 new DocumentChunk.Location(
                     rs.getString("document_name"),
                     rs.getInt("page_number"),
-                    rs.getInt("chunk_index")),
+                    rs.getInt("chunk_index"),
+                    rs.getString("section_title")),
                 new DocumentChunk.Content(
                     rs.getString("content"),
                     0.0,

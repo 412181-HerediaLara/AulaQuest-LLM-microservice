@@ -57,4 +57,21 @@ class RagIngestionJobStatesIT extends AbstractIntegrationIT {
     assertThat(jobs.retryFailed(job.id())).isFalse();
     assertThat(jobs.findById(job.id()).orElseThrow().state()).isEqualTo(RagJobState.QUEUED);
   }
+
+  @Test
+  void countsActionableJobsByStateWithoutCountingTerminalOnes() {
+    UUID cohort = UUID.randomUUID();
+    RagIngestionJob toFail = enqueue(cohort, "c-4");
+    jobs.claimNextQueued();
+    jobs.markFailed(toFail.id(), 1, "quality_below_threshold");
+    RagIngestionJob queued = enqueue(cohort, "c-3");
+
+    assertThat(jobs.countJobsByState())
+        .containsEntry(RagJobState.QUEUED, 1L)
+        .containsEntry(RagJobState.FAILED, 1L)
+        .doesNotContainKey(RagJobState.RUNNING)
+        .doesNotContainKey(RagJobState.SUCCEEDED)
+        .doesNotContainKey(RagJobState.DEAD_LETTER);
+    assertThat(jobs.findById(queued.id()).orElseThrow().state()).isEqualTo(RagJobState.QUEUED);
+  }
 }

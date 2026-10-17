@@ -147,9 +147,11 @@ public class GenerationRequestController {
       @JsonProperty("page_from") Integer pageFrom,
       @JsonProperty("page_to") Integer pageTo) {
 
-    // Un elemento nulo pasa como nulo para que lo rechace el validador.
+    // Un elemento nulo pasa sin id para que lo rechace el validador.
     static DocumentRange toRange(DocumentItem item) {
-      return item == null ? null : new DocumentRange(item.documentId, item.pageFrom, item.pageTo);
+      return item == null
+          ? new DocumentRange(null, null, null)
+          : new DocumentRange(item.documentId, item.pageFrom, item.pageTo);
     }
   }
 

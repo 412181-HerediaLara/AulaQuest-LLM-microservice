@@ -72,6 +72,13 @@ inexistente falla). Sin test de integración contra Postgres/pgvector real en es
 - **`media_type` de `COURSE_MATERIAL_PUBLISHED`:** desde el contrato v1.3.0 (2026-10-15) se admiten
   los 12 tipos de `SupportedMediaTypes` (PDF, Office, CSV, TXT, PNG, JPG, WEBP) sin distinguir
   mayúsculas; `size_bytes` ≤ 20 MB. `V141` agranda `rag_ingestion_jobs.media_type` a `VARCHAR(255)`.
-  Ver [registro](../../../registro/2026-10-15-contrato-ingesta-material-multiformato.md).
+  El contrato v1.4.0 (2026-10-17) explicita que LINK/VIDEO siguen propuestos y con los flags apagados.
+  Ver [registro](../../../registro/2026-10-15-contrato-ingesta-material-multiformato.md) y
+  [registro v1.4.0](../../../registro/2026-10-17-contrato-ingesta-material-v1-4-0.md).
+- **VIDEO (YouTube):** `LLM_RAG_SOURCES_VIDEO_ENABLED=true` habilita la ingesta de un link de YouTube;
+  la transcripción se obtiene de los captions, así que el contenedor necesita egress. `LLM_RAG_SOURCES_LINK_ENABLED`
+  sigue opcional. El `url` de VIDEO se valida contra `youtube.com`/`youtu.be` en el listener y todo
+  dead-letter de `courses.events` se cuenta por motivo cerrado (ver
+  [registro](../../../registro/2026-10-17-ep09-video-youtube-observabilidad-e2e.md)).
 - **Migración `V98__event_outbox_unique_material_result.sql`:** deduplica `llm.event_outbox` y crea un
   índice único parcial. Este PR mergea primero; `#174` renumera su bloque.

@@ -1,7 +1,9 @@
 # Moderación: corpus editable por el ADMIN (diseño de MOD-H09 · H09-T01)
 
-> **Estado: DISEÑO APROBADO el 2026-10-10** (decisiones de la sección 11). Todavía no hay migración
-> ni código de endpoints. El contrato (H09-T02) y la migración (H09-T03) se aprueban por separado.
+> **Estado: IMPLEMENTADO y mergeado en `develop` (PR #139).** Diseño aprobado el 2026-10-10 (decisiones
+> de la sección 11). La migración quedó como `V84` (más `V85` para la segunda anotación) y las rutas están en
+> el contrato principal bajo `/api/llm/admin/moderation/corpus/**`. Las secciones 3 a 6 conservan el texto
+> de la propuesta; donde difieran, mandan la migración y el OpenAPI.
 
 ## 1. Qué resuelve
 

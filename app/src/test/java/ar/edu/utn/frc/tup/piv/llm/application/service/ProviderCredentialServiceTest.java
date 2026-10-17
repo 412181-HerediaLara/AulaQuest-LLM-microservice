@@ -99,6 +99,33 @@ class ProviderCredentialServiceTest {
   }
 
   @Test
+  void theKeyIsTestedWithTheProviderBeforeSavingIt() {
+    when(secrets.store(any(), any())).thenReturn(new VaultSecret("p", 1));
+
+    service.create(groq(null), actor);
+
+    var order = org.mockito.Mockito.inOrder(adapter, secrets, repository);
+    order.verify(adapter).validate(any());
+    order.verify(adapter).discoverModels(new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial(
+        "openai-compatible", Map.of("baseUrl", "https://api.groq.com/openai/v1"),
+        Map.of("apiKey", "gsk_abcdefghij1234a91F")));
+    order.verify(secrets).store(any(), any());
+    order.verify(repository).create(any(StoredCredential.class), eq(actor));
+  }
+
+  @Test
+  void aKeyTheProviderRejectsIsNotSaved() {
+    // HU 10087: antes una key inventada quedaba "activa"; ahora el alta la prueba igual que la rotación.
+    when(adapter.discoverModels(any()))
+        .thenThrow(new ProviderException("PROVIDER_HTTP_401", "El proveedor respondió HTTP 401", null));
+
+    assertThatThrownBy(() -> service.create(groq(null), actor))
+        .isInstanceOfSatisfying(ProviderException.class, e -> assertThat(e.code()).isEqualTo("PROVIDER_HTTP_401"));
+    verify(secrets, never()).store(any(), any());
+    verify(repository, never()).create(any(StoredCredential.class), any());
+  }
+
+  @Test
   void ifTheRowFailsTheKeyAlreadyWrittenIsDeleted() {
     var written = new VaultSecret("p", 1);
     when(secrets.store(any(), any())).thenReturn(written);

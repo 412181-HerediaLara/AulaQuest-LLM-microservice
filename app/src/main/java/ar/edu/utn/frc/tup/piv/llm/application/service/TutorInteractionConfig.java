@@ -25,11 +25,15 @@ public class TutorInteractionConfig {
   /** @param quota política de cuotas y tope por desafío
    * @param classifier clasificador de intención del mensaje
    * @param material búsqueda de material del curso
+   * @param rules tutor sin IA para cuando el modelo no responde
    * @return lo que se resuelve antes del modelo, agrupado */
   @Bean
   public TutorInteractionService.Guards tutorGuards(
-      TutorQuotaPolicy quota, TutorIntentClassifier classifier, TutorMaterialLookup material) {
-    return new TutorInteractionService.Guards(quota, classifier, material);
+      TutorQuotaPolicy quota,
+      TutorIntentClassifier classifier,
+      TutorMaterialLookup material,
+      TutorRulesFallback rules) {
+    return new TutorInteractionService.Guards(quota, classifier, material, rules);
   }
 
   /** @param idempotency repositorio de idempotencia

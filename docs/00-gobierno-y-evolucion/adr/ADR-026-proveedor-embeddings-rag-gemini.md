@@ -28,7 +28,7 @@
 ADR-023 recomendó la **Opción A (ONNX local en proceso)** por privacidad del material del docente y
 por conservar `vector(768)` sin migración, dejando la **Opción B (Gemini por M1)** documentada como
 alternativa sujeta a aprobación formal y a la supersesión de ADR-006. El spike de medición
-([Spike 04 §10.7.11](../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-rag-deterministico.md)
+([Spike 04 §10.7.11](../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-de-rag.md)
 y [reporte de EP-09](../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-09/comparacion-embeddings-gemini-embedding-001.md))
 midió `gemini-embedding-001` (cloud) con `recall@1/3/5 = 100 %`, `MRR = 1.000` y latencia P50/P95 de
 621/763 ms (números relativos sobre corpus sintético `DRAFT_PENDING_CATEDRA`).
@@ -124,5 +124,5 @@ Esta decisión es **transitoria**: habilita la Opción B mientras no esté opera
 - [ADR-023 — Proveedor real de embeddings para el RAG](ADR-023-proveedor-de-embeddings-rag.md)
 - [ADR-006 — Embeddings locales, no por API](../02-decisiones-y-pendientes.md#adr-006--embeddings-locales-no-por-api)
 - [ADR-016 — langchain4j como cliente de LLM](../02-decisiones-y-pendientes.md#adr-016--langchain4j-como-cliente-de-llm-y-capa-de-salida-estructurada)
-- [Spike 04 — Automatización del RAG determinístico](../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-rag-deterministico.md)
+- [Spike 04 — Automatización del RAG determinístico](../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-de-rag.md)
 - [Estado de EP-09](../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-09/README.md)

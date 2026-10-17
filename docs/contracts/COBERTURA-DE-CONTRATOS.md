@@ -10,7 +10,7 @@
 | Contrato | Versión | Consumidor principal | Rutas que cubre |
 |---|---|---|---|
 | [`llm-service.openapi.yaml`](llm-service.openapi.yaml) | 2.0.0 (OpenAPI 3.1.0) | `admin-service`, equipos de integración | Golden set, calibración, rúbrica, proveedores, shadow, credenciales |
-| [`llm-service-v1-moderacion.openapi.yaml`](llm-service-v1-moderacion.openapi.yaml) | 1.2.0 (OpenAPI 3.0.3) | `chat-service` | Decisiones (veredicto + severidad); apelación, incidentes y retención pasaron a chat (EP-08) y solo existen como plan B (`llm.moderation.human-loop.enabled=true`) |
+| [`llm-service-v1-moderacion.openapi.yaml`](llm-service-v1-moderacion.openapi.yaml) | 4.0.1 (OpenAPI 3.0.3) | chat (cliente registrado `notifications-service`, scope `llm.moderation.decide`) | Solo `POST /moderation/v1/decisions` (veredicto + severidad). Apelación, incidentes y retención son de chat desde INT-06: el código se borró, no queda plan B |
 | [`llm-service.asyncapi.yaml`](llm-service.asyncapi.yaml) | AsyncAPI 3.0.0 | `practice-service`, `notifications-service` | Eventos Kafka (productor/consumidor) |
 
 ---
@@ -23,6 +23,13 @@ Resultado del 2026-09-23: `OpenApiContractTest` reportó 41 rutas en código que
 
 > **Actualizado el 2026-10-02 (EP-08)** con la salida de `OpenApiContractTest` de ese día. Los grupos B y C
 > siguen siendo la foto del 2026-09-23.
+
+> ⚠️ **Cambió el 2026-10-07 (INT-06).** Apelaciones, incidentes, retención y la ruta `DELETE` de retiro se
+> **borraron** del código: ya no son plan B y `llm.moderation.human-loop.enabled` no existe. El contrato de
+> moderación (OpenAPI 4.0.1) tiene una sola ruta, `POST /api/llm/moderation/v1/decisions`. Las rutas de
+> administración (`/api/llm/admin/moderation/corpus/**`, `golden/**` y `policy/**`, MOD-H09 a MOD-H10b) están
+> en el contrato principal [`llm-service.openapi.yaml`](llm-service.openapi.yaml). El párrafo y el bloque de
+> abajo quedan como antecedente del 2026-10-02.
 
 Desde `H01-06` la moderación responde solo bajo `/api/llm` (se quitaron las variantes sin prefijo). Desde
 `TEC-01` apelaciones, incidentes y política de retención pasaron a chat: siguen en el código como plan B pero

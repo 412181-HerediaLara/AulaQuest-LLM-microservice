@@ -20,15 +20,16 @@ public class AiCallLogRepository implements AiCallLogPort {
       "insert into llm.ai_call_log (id, occurred_at, function_key, provider,"
           + " model, domain, course_cohort_id, user_id, course_ai_enabled,"
           + " input_tokens, output_tokens, cost_usd, latency_ms, outcome,"
-          + " attempts, request_id, traceparent)"
-          + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+          + " attempts, request_id, traceparent, credential_id, credential_scope)"
+          + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,"
+          + " (select scope from llm.provider_credentials where id = ?))";
 
   /** Llamadas exitosas y costo por funcion desde un instante. */
   private static final String USAGE_SINCE_SQL =
       "select function_key, count(*) as calls,"
           + " coalesce(sum(cost_usd), 0) as cost_usd"
           + " from llm.ai_call_log where occurred_at >= ?"
-          + " and (outcome = 'OK' or cost_usd > 0)"
+          + " and (outcome in ('OK','VALID') or cost_usd > 0)"
           + " group by function_key";
 
   /** Acceso JDBC a la base propia del servicio. */
@@ -63,7 +64,9 @@ public class AiCallLogRepository implements AiCallLogPort {
         measure.outcome(),
         measure.attempts(),
         entry.trace().requestId(),
-        entry.trace().traceparent());
+        entry.trace().traceparent(),
+        call.credentialId(),
+        call.credentialId());
   }
 
   /** {@inheritDoc} */

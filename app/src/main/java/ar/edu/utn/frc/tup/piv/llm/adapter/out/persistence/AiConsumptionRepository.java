@@ -37,7 +37,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
       "count(*) as calls, coalesce(sum(input_tokens), 0) as tokens_in,"
           + " coalesce(sum(output_tokens), 0) as tokens_out,"
           + " coalesce(sum(cost_usd), 0) as cost_usd,"
-          + " count(*) filter (where outcome <> 'OK') as errors,"
+          + " count(*) filter (where outcome not in ('OK','VALID')) as errors,"
           + " coalesce(avg(latency_ms), 0) as avg_latency";
 
   /** Dominios de los que se deduce que el usuario es alumno. */
@@ -163,6 +163,19 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
             + (includeNonAi ? "" : " where (course_ai_enabled is null or course_ai_enabled)")
             + " group by provider order by provider",
         (rs, row) -> new ProviderUsage(rs.getString("provider"), rs.getBigDecimal(COST_USD)));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Map<UUID, BigDecimal> consumedByCredential(boolean includeNonAi) {
+    Map<UUID, BigDecimal> consumed = new HashMap<>();
+    jdbc.query(
+        "select credential_id, coalesce(sum(cost_usd), 0) as cost_usd from llm.ai_call_log"
+            + " where credential_id is not null" + (includeNonAi ? "" : ONLY_AI) + " group by credential_id",
+        rs -> {
+          consumed.put(rs.getObject("credential_id", UUID.class), rs.getBigDecimal(COST_USD));
+        });
+    return consumed;
   }
 
   /** {@inheritDoc} */

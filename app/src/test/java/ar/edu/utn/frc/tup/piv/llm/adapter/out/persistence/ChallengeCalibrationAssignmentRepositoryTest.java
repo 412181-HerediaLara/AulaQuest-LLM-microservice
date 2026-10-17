@@ -10,7 +10,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
@@ -18,7 +17,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.mockito.stubbing.Answer;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -83,16 +81,12 @@ class ChallengeCalibrationAssignmentRepositoryTest {
     verify(jdbc, never()).update(any(String.class), any(), any(), any());
   }
 
+  // Los desafíos viajan como UUID[]: sin pedir una conexión aparte, que quedaba
+  // tomada y agotaba el pool.
   @Test
-  void migrateUpdatesUnlockedChallengesUsingAnArray() throws Exception {
+  void migrateUpdatesUnlockedChallengesUsingAnArray() {
     var jdbc = mock(JdbcTemplate.class);
     var repository = new ChallengeCalibrationAssignmentRepository(jdbc);
-    DataSource dataSource = mock(DataSource.class);
-    Connection connection = mock(Connection.class);
-    java.sql.Array array = mock(java.sql.Array.class);
-    when(jdbc.getDataSource()).thenReturn(dataSource);
-    when(dataSource.getConnection()).thenReturn(connection);
-    when(connection.createArrayOf(eq("uuid"), any())).thenReturn(array);
     UUID course = UUID.randomUUID();
     UUID run = UUID.randomUUID();
     UUID challenge = UUID.randomUUID();
@@ -101,7 +95,9 @@ class ChallengeCalibrationAssignmentRepositoryTest {
     int updated = repository.migrate(course, run, Set.of(challenge));
 
     assertThat(updated).isEqualTo(2);
-    verify(jdbc).update(contains("set calibration_run_id=?"), eq(run), eq(course), eq(array));
+    verify(jdbc).update(contains("set calibration_run_id=?"), eq(run), eq(course),
+        eq(new UUID[] {challenge}));
+    verify(jdbc, never()).getDataSource();
   }
 
   @Test

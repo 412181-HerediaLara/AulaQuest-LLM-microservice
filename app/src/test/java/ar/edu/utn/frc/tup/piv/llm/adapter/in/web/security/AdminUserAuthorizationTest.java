@@ -202,4 +202,75 @@ class AdminUserAuthorizationTest {
     when(memberships.membership(COURSE, delegated, serviceIdentity)).thenReturn(new Membership("ALUMNO", "ACTIVO"));
     assertStatus(() -> courses.requireCourseManager(COURSE, () -> serviceIdentity), HttpStatus.FORBIDDEN);
   }
+
+  @Test
+  void theRealTeacherRolesOfCoursesSeeTheCourseAi() {
+    CourseMembershipPort memberships = mock(CourseMembershipPort.class);
+    var courses = new CourseAuthorization(memberships, true);
+    UUID teacher = user("PROFESSOR");
+
+    for (String role : List.of("PROFESSOR", "GESTOR", "PROFESSOR_READ_ONLY")) {
+      when(memberships.membership(eq(COURSE), eq(teacher), any()))
+          .thenReturn(new Membership(role, "ACTIVE", true, false));
+      assertThat(courses.requireCourseManager(COURSE, () -> null).delegatedUserId()).isEqualTo(teacher);
+    }
+
+    when(memberships.membership(eq(COURSE), eq(teacher), any()))
+        .thenReturn(new Membership("PROFESSOR", "INACTIVE", true, true));
+    assertStatus(() -> courses.requireCourseManager(COURSE, () -> null), HttpStatus.FORBIDDEN);
+
+    when(memberships.membership(eq(COURSE), eq(teacher), any()))
+        .thenReturn(new Membership("PROFESSOR", "ACTIVE", false, true));
+    assertStatus(() -> courses.requireCourseManager(COURSE, () -> null), HttpStatus.FORBIDDEN);
+  }
+
+  @Test
+  void onlyATeacherWithWritePermissionChangesTheCourseAi() {
+    CourseMembershipPort memberships = mock(CourseMembershipPort.class);
+    var courses = new CourseAuthorization(memberships, true);
+    UUID teacher = user("PROFESSOR");
+
+    for (String role : List.of("PROFESSOR", "GESTOR")) {
+      when(memberships.membership(eq(COURSE), eq(teacher), any()))
+          .thenReturn(new Membership(role, "ACTIVE", true, true));
+      assertThat(courses.requireCourseEditor(COURSE, () -> null).delegatedUserId()).isEqualTo(teacher);
+    }
+
+    when(memberships.membership(eq(COURSE), eq(teacher), any()))
+        .thenReturn(new Membership("PROFESSOR_READ_ONLY", "ACTIVE", true, true));
+    CourseMembershipFixtures.assertWriteForbidden(() -> courses.requireCourseEditor(COURSE, () -> null));
+
+    when(memberships.membership(eq(COURSE), eq(teacher), any()))
+        .thenReturn(new Membership("PROFESSOR", "ACTIVE", true, false));
+    CourseMembershipFixtures.assertWriteForbidden(() -> courses.requireCourseEditor(COURSE, () -> null));
+
+    when(memberships.membership(eq(COURSE), eq(teacher), any())).thenReturn(new Membership("TEACHER", "ACTIVE"));
+    CourseMembershipFixtures.assertWriteForbidden(() -> courses.requireCourseEditor(COURSE, () -> null));
+  }
+
+  @Test
+  void anAdminUserChangesAnyCourseAiWithoutAskingCourses() {
+    CourseMembershipPort memberships = mock(CourseMembershipPort.class);
+    var courses = new CourseAuthorization(memberships, true);
+    UUID admin = user("ADMIN");
+
+    assertThat(courses.requireCourseEditor(COURSE, () -> null).delegatedUserId()).isEqualTo(admin);
+    verify(memberships, never()).membership(any(), any(), any());
+  }
+
+  @Test
+  void aServiceChangesTheCourseAiOnlyForADelegatedTeacherWithWritePermission() {
+    CourseMembershipPort memberships = mock(CourseMembershipPort.class);
+    var courses = new CourseAuthorization(memberships, true);
+    UUID delegated = delegatingService();
+    var serviceIdentity = new CallerIdentity(SERVICE, delegated, "req-s", "tp-s");
+    when(memberships.membership(COURSE, delegated, serviceIdentity))
+        .thenReturn(new Membership("PROFESSOR", "ACTIVE", true, true));
+
+    assertThat(courses.requireCourseEditor(COURSE, () -> serviceIdentity)).isSameAs(serviceIdentity);
+
+    when(memberships.membership(COURSE, delegated, serviceIdentity))
+        .thenReturn(new Membership("PROFESSOR_READ_ONLY", "ACTIVE", true, false));
+    CourseMembershipFixtures.assertWriteForbidden(() -> courses.requireCourseEditor(COURSE, () -> serviceIdentity));
+  }
 }

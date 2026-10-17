@@ -72,7 +72,7 @@ public final class PdfBoxTableExtractionAdapter implements TableExtractionPort {
     } catch (IOException | RuntimeException invalidPdf) {
       return List.of();
     }
-    return tables;
+    return TableContinuationMerger.merge(tables, this::toMarkdown);
   }
 
   private void collectPageTables(

@@ -28,6 +28,7 @@ Después elegí tu recorrido según el trabajo que vas a hacer:
 | Si vas a… | Leé primero | Después seguí con |
 |---|---|---|
 | Implementar una funcionalidad del backend | Arquitectura y la capacidad de IA correspondiente | Seguridad, contratos, operación y la historia/tarea asignada. |
+| Entender o continuar el AI Gateway interno | [Arquitectura del Gateway](02-arquitectura-y-plataforma/15-ai-gateway-y-economia-durable.md) | Economía, runbook y matriz EP-02 enlazados desde esa entrada. |
 | Integrar otro microservicio | [Mapa de integración](contracts/00-mapa-de-integracion.md) | Requisitos de entrada, vista del equipo y OpenAPI/AsyncAPI. |
 | Cambiar un endpoint o evento | [Contratos](contracts/README.md) | El schema ejecutable y los consumidores afectados. |
 | Trabajar Golden Set, rúbricas o calibración | [Golden Set y calibración](03-capacidades-de-ia/golden-set-y-calibracion/README.md) | Dominio MVP, contratos de Backoffice y pruebas. |

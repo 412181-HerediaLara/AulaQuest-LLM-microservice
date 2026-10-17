@@ -91,6 +91,101 @@ class TutorPromptAndMetricsComprehensiveTest {
           .contains("</mensaje_alumno>");
     }
 
+    @Test
+    @DisplayName("GIVEN plantilla v1 WHEN buildUserPrompt THEN incluye directiva de mimetismo y síntesis cross-lingual")
+    void givenTemplateV1_whenBuildUserPrompt_thenIncludesLanguageMimetismDirective() {
+      TutorPromptTemplate template =
+          new TutorPromptTemplate("system-v1.txt", "user-v1.txt");
+
+      String rendered = template.buildUserPrompt("desafio-i18n", "How do I reverse a list?", List.of());
+
+      assertThat(rendered)
+          .contains("en el mismo idioma en que el alumno formula su consulta:");
+      assertThat(template.buildSystemPrompt())
+          .contains("MIMETISMO LINGÜÍSTICO")
+          .contains("SÍNTESIS CROSS-LINGUAL");
+    }
+
+    @Test
+    @DisplayName("GIVEN plantilla v2 con material WHEN buildUserPrompt THEN incluye síntesis cross-lingual")
+    void givenTemplateV2_whenBuildSystemPrompt_thenIncludesCrossLingualSynthesis() {
+      TutorPromptTemplate template =
+          new TutorPromptTemplate("system-v2.txt", "user-v2.txt");
+
+      assertThat(template.buildSystemPrompt())
+          .contains("MIMETISMO LINGÜÍSTICO")
+          .contains("SÍNTESIS CROSS-LINGUAL")
+          .contains("Si el material está en un idioma distinto")
+          .contains("síntesis cross-lingual")
+          .contains("fallback el idioma de la plataforma");
+    }
+
+    @Test
+    @DisplayName("GIVEN idioma ingles WHEN buildUserPrompt THEN incluye fallback de plataforma en ingles")
+    void givenEnglishLanguage_whenBuildUserPrompt_thenIncludesEnglishFallback() {
+      TutorPromptTemplate template =
+          new TutorPromptTemplate("system-v1.txt", "user-v1.txt");
+
+      String rendered =
+          template.buildUserPrompt("desafio-i18n", "int a = 10;", List.of(), List.of(), "en");
+
+      assertThat(rendered)
+          .contains("IDIOMA DE LA PLATAFORMA (fallback si la consulta es solo código o ambigua):")
+          .contains("en (inglés / English)");
+    }
+
+    @Test
+    @DisplayName("GIVEN idioma español por defecto WHEN buildUserPrompt THEN incluye fallback de plataforma en español")
+    void givenDefaultSpanish_whenBuildUserPrompt_thenIncludesSpanishFallback() {
+      TutorPromptTemplate template =
+          new TutorPromptTemplate("system-v1.txt", "user-v1.txt");
+
+      String rendered =
+          template.buildUserPrompt("desafio-i18n", "int a = 10;", List.of());
+
+      assertThat(rendered)
+          .contains("IDIOMA DE LA PLATAFORMA (fallback si la consulta es solo código o ambigua):")
+          .contains("es (español / Spanish)");
+    }
+
+    @Test
+    @DisplayName("GIVEN sobrecarga de 4 argumentos y plantilla vacía WHEN buildUserPrompt y TutorPrompts.render THEN cubren ramas de respaldo")
+    void givenOverloadsAndBlankUserTemplate_whenRender_thenCoverAllBranches() {
+      TutorPromptTemplate blankUserTemplate =
+          new TutorPromptTemplate("prompts/non-existent-system.txt", "prompts/non-existent-user.txt");
+      assertThat(blankUserTemplate.buildUserPrompt("desafio-1", "mi pregunta directa", List.of()))
+          .isEqualTo("<mensaje_alumno>\nmi pregunta directa\n</mensaje_alumno>");
+
+      ClassLoader originalClassLoader = Thread.currentThread().getContextClassLoader();
+      try {
+        Thread.currentThread().setContextClassLoader(null);
+        assertThat(TutorPromptTemplate.readPrompt("system-v1.txt")).isNotEmpty();
+      } finally {
+        Thread.currentThread().setContextClassLoader(originalClassLoader);
+      }
+
+      TutorPromptTemplate templateV2 =
+          new TutorPromptTemplate("system-v2.txt", "user-v2.txt");
+      String rendered4Args =
+          templateV2.buildUserPrompt("desafio-1", "mi pregunta", List.of(), List.of("fragmento 1"));
+      assertThat(rendered4Args)
+          .contains("es (español / Spanish)")
+          .contains("fragmento 1");
+
+      TutorPrompts tutorPrompts = new TutorPrompts();
+      TutorPrompts.Rendered r1 =
+          tutorPrompts.render("desafio-1", "¿Qué es recursión?", List.of(), List.of());
+      assertThat(r1.version()).isEqualTo(TutorPrompts.BASE_VERSION);
+      assertThat(r1.user()).contains("es (español / Spanish)");
+
+      TutorPrompts.Rendered r2 =
+          tutorPrompts.render("desafio-1", "What is recursion?", List.of(), List.of("Apunte de recursión"), "en");
+      assertThat(r2.version()).isEqualTo(TutorPrompts.MATERIAL_VERSION);
+      assertThat(r2.user())
+          .contains("en (inglés / English)")
+          .contains("Apunte de recursión");
+    }
+
     /**
      * Valida que el historial de mensajes se serializa con turnos cronológicos
      * delimitados con rol y contenido mediante UntrustedText.

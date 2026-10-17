@@ -12,6 +12,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -38,6 +39,27 @@ class RagMetricsTest {
     assertThat(registry.find("llm.rag.ingestion.pages").counter().count()).isEqualTo(3.0);
     assertThat(registry.find("llm.rag.ingestion.chunks").counter().count()).isEqualTo(12.0);
     assertThat(registry.find("llm.rag.ingestion.duration").timer().count()).isEqualTo(1);
+  }
+
+  @Test
+  void recordsModalityAndFallback() {
+    metrics.recordModality(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagModality.SIN_IA);
+    metrics.recordModality(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagModality.CON_IA);
+    metrics.recordModality(null);
+    metrics.recordFallback("embedding");
+    metrics.recordFallback("model");
+
+    assertThat(
+            registry.find("llm.rag.modality").tag("mode", "sin_ia").counter().count())
+        .isEqualTo(1.0);
+    assertThat(
+            registry.find("llm.rag.modality").tag("mode", "con_ia").counter().count())
+        .isEqualTo(1.0);
+    assertThat(
+            registry.find("llm.rag.fallback").tag("cause", "embedding").counter().count())
+        .isEqualTo(1.0);
+    assertThat(registry.find("llm.rag.fallback").tag("cause", "model").counter().count())
+        .isEqualTo(1.0);
   }
 
   @Test
@@ -147,11 +169,34 @@ class RagMetricsTest {
         .isEqualTo(1.0);
     assertThat(registry.find("llm.rag.unactivated.indices").counter().count()).isEqualTo(1.0);
     assertThat(
-            registry.find("llm.rag.ingestion.jobs").tag("state", "failed").counter().count())
+            registry.find("llm.rag.ingestion.job.transitions").tag("state", "failed").counter().count())
         .isEqualTo(1.0);
     assertThat(
-            registry.find("llm.rag.ingestion.jobs").tag("state", "dead_letter").counter().count())
+            registry.find("llm.rag.ingestion.job.transitions").tag("state", "dead_letter").counter().count())
         .isEqualTo(1.0);
+  }
+
+  @Test
+  void recordsTheIngestionQueueStateAsAGaugeFromTheRealCounts() {
+    metrics.recordIngestionQueueState(
+        Map.of(RagJobState.QUEUED, 3L, RagJobState.RUNNING, 1L, RagJobState.FAILED, 2L));
+
+    assertThat(registry.find("llm.rag.ingestion.jobs").tag("state", "queued").gauge().value())
+        .isEqualTo(3.0);
+    assertThat(registry.find("llm.rag.ingestion.jobs").tag("state", "running").gauge().value())
+        .isEqualTo(1.0);
+    assertThat(registry.find("llm.rag.ingestion.jobs").tag("state", "failed").gauge().value())
+        .isEqualTo(2.0);
+
+    // Al vaciarse la cola, el gauge vuelve a cero (a diferencia de un contador).
+    metrics.recordIngestionQueueState(Map.of());
+
+    assertThat(registry.find("llm.rag.ingestion.jobs").tag("state", "queued").gauge().value())
+        .isZero();
+    assertThat(registry.find("llm.rag.ingestion.jobs").tag("state", "running").gauge().value())
+        .isZero();
+    assertThat(registry.find("llm.rag.ingestion.jobs").tag("state", "failed").gauge().value())
+        .isZero();
   }
 
   @Test
@@ -175,7 +220,7 @@ class RagMetricsTest {
     assertThat(prometheus.scrape())
         .contains("llm_rag_ingestion_pages_total")
         .contains("source_type=\"file\"")
-        .contains("llm_rag_ingestion_jobs_total")
+        .contains("llm_rag_ingestion_job_transitions_total")
         .contains("state=\"succeeded\"")
         .contains("llm_rag_ingestion_ocr_truncated_total");
   }
@@ -190,6 +235,40 @@ class RagMetricsTest {
     assertThat(registry.find("llm.rag.ingestion.material.pages")
         .tag("materialId", "material-17").tag("version", "3").counter().count())
         .isEqualTo(4.0);
+  }
+
+  @Test
+  void forgetsMaterialVersionMetersWhenTheVersionLeaves() {
+    RagMaterialMetricContext context = new RagMaterialMetricContext("material-9", 2);
+    metrics.recordPagesExtracted(context, 3, "file", "text");
+
+    assertThat(registry.find("llm.rag.ingestion.material.pages")
+        .tag("materialId", "material-9").tag("version", "2").counter()).isNotNull();
+    assertThat(registry.find("llm.rag.ingestion.material.detail.active").gauge().value())
+        .isEqualTo(1.0);
+
+    metrics.forgetMaterialVersion(context);
+
+    assertThat(registry.find("llm.rag.ingestion.material.pages")
+        .tag("materialId", "material-9").tag("version", "2").counter()).isNull();
+    assertThat(registry.find("llm.rag.ingestion.material.detail.active").gauge().value())
+        .isZero();
+
+    // Olvidar algo inexistente o nulo no debe romper.
+    metrics.forgetMaterialVersion(context);
+    metrics.forgetMaterialVersion(null);
+  }
+
+  @Test
+  void recordsEnvelopeRejectionsByClosedReason() {
+    metrics.recordEventRejected("traceparent");
+    metrics.recordEventRejected("traceparent");
+    metrics.recordEventRejected(null);
+
+    assertThat(registry.find("llm.rag.ingestion.events.rejected")
+        .tag("reason", "traceparent").counter().count())
+        .isEqualTo(2.0);
+    assertThat(registry.find("llm.rag.ingestion.events.rejected").counters()).hasSize(1);
   }
 
   @Test

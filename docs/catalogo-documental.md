@@ -33,6 +33,7 @@ y [`registro/coverage-matrix-agente-B-cuotas-contratos.md`](registro/coverage-ma
 |---|---|
 | Entregables, evidencia y coordinación con otros equipos | [01/03 — Entregas](01-vision-alcance-y-entrega/03-entregas/README.md) |
 | Reglas de Gateway, descubrimiento y comunicación micro a micro | [02/06 — Gateway y discovery](02-arquitectura-y-plataforma/06-gateway-y-discovery/README.md) |
+| AI Gateway interno: ejecución, economía, ownership y diagramas | [02/15 — AI Gateway y economía durable](02-arquitectura-y-plataforma/15-ai-gateway-y-economia-durable.md) |
 | Golden Set, rúbricas editables y calibración | [03 — Golden Set y calibración](03-capacidades-de-ia/golden-set-y-calibracion/README.md) |
 | RAG e ingesta de material | [03 — RAG e ingesta](03-capacidades-de-ia/rag-e-ingesta/README.md) |
 | Registro persistente de consumo y costo de IA (tablas, campos, índices, dominios) y sus consultas de administrador | [03 — Registro de consumo de IA](03-capacidades-de-ia/08-registro-de-consumo-de-ia.md) |

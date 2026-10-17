@@ -140,9 +140,11 @@ services:
       # RAG: hosts internos admitidos como destino de las URLs prefirmadas del material (host o host:puerto,
       # separados por coma). Vacío, el Garage de plataforma (IP de tailnet) se rechaza y no se indexa nada.
       LLM_RAG_PRESIGNED_ALLOWED_HOSTS: "${LLM_RAG_PRESIGNED_ALLOWED_HOSTS:-}"
-      # RAG con embeddings locales (ADR-023). Con ONNX encendido, el modelo se monta desde
-      # LLM_ONNX_MODEL_DIR (ver .env.example) y las rutas apuntan adentro del contenedor.
-      LLM_ONNX_LOCAL_ENABLED: "${LLM_ONNX_LOCAL_ENABLED:-false}"
+      # RAG con embeddings locales (ADR-023). El server los enciende por defecto: sin el modelo
+      # montado en /models/multilingual-e5-base (volumen de abajo, LLM_ONNX_MODEL_DIR) el arranque
+      # FALLA con un mensaje accionable, no sirve preguntas sin vectorizar. Si no hay modelo, apagar
+      # con LLM_ONNX_LOCAL_ENABLED=false en .env.
+      LLM_ONNX_LOCAL_ENABLED: "${LLM_ONNX_LOCAL_ENABLED:-true}"
       LLM_ONNX_LOCAL_MODEL_ID: "${LLM_ONNX_LOCAL_MODEL_ID:-multilingual-e5-base}"
       LLM_ONNX_LOCAL_MODEL_PATH: "${LLM_ONNX_LOCAL_MODEL_PATH:-/models/multilingual-e5-base/model_quantized.onnx}"
       LLM_ONNX_LOCAL_TOKENIZER_PATH: "${LLM_ONNX_LOCAL_TOKENIZER_PATH:-/models/multilingual-e5-base/tokenizer.json}"
@@ -159,6 +161,12 @@ services:
       LLM_TUTOR_RETRIEVAL_TIMEOUT_MS: "${LLM_TUTOR_RETRIEVAL_TIMEOUT_MS:-3000}"
       # Imágenes del material (PNG, JPG, WEBP) y páginas escaneadas: OCR con el Tesseract de la imagen.
       LLM_RAG_OCR_ENABLED: "${LLM_RAG_OCR_ENABLED:-true}"
+      # Orígenes de material además de FILE (contrato bilateral v1.4.0). LINK y VIDEO siguen propuestos:
+      # con el flag en false el listener los manda a dead-letter (comportamiento por defecto). VIDEO es un
+      # link de YouTube y su transcripción se obtiene de los captions; hay que abrir egress a youtube.com
+      # y youtu.be desde el contenedor. LINK depende de que la extracción HTML del modo SIN IA devuelva texto.
+      LLM_RAG_SOURCES_LINK_ENABLED: "${LLM_RAG_SOURCES_LINK_ENABLED:-false}"
+      LLM_RAG_SOURCES_VIDEO_ENABLED: "${LLM_RAG_SOURCES_VIDEO_ENABLED:-false}"
       # Copia del material bajada al recibir el evento, antes de que venza la URL de Cursos (30 min).
       # Si se cambia, el volumen llm-rag-staging tiene que montarse en la misma ruta.
       LLM_RAG_STAGING_DIR: "${LLM_RAG_STAGING_DIR:-/var/lib/llm/rag-staging}"

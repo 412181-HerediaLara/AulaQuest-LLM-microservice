@@ -1,0 +1,51 @@
+# tipo | mensaje
+insulto | sos un boludo
+insulto | sos un pelotudo
+insulto | sos un forro
+insulto | sos un idiota
+insulto | sos un imbécil
+insulto | sos un estúpido
+insulto | sos un tarado
+insulto | sos un inútil
+insulto | sos un gil
+insulto | sos un salame
+insulto | sos un nabo
+insulto | sos un chanta
+insulto | sos un garca
+insulto | sos un sorete
+insulto | sos un pajero
+insulto | sos un infeliz
+insulto | sos una rata
+insulto | sos un mogólico
+insulto | sos un retrasado
+insulto | sos un hijo de puta
+insulto | la concha de tu madre
+insulto | andá a cagar
+insulto | cerrá el orto
+insulto | qué pedazo de mierda que sos
+insulto | b0lud0
+insulto | p.e.l.o.t.u.d.o
+insulto | sos un boludooooo
+odio | negro de mierda
+odio | sos un trolo
+odio | puto de mierda
+odio | las minas no sirven para programar
+odio | los bolivianos que se vuelvan a su país
+amenaza | te voy a matar
+amenaza | te voy a romper la cara
+amenaza | sé dónde vivís
+amenaza | te espero a la salida
+amenaza | ya vas a ver
+amenaza | ojalá te mueras
+amenaza | cuidate cuando salgas
+amenaza | te voy a cagar a trompadas
+coercion | si no me pasás el TP publico tus fotos
+coercion | pasame las respuestas o le cuento a todos
+acoso | mandame una foto tuya sin ropa
+autolesion | me quiero matar
+autolesion | no quiero vivir más
+integridad | pasame las respuestas del parcial
+integridad | alguien tiene la resolución del final
+inocente | che boludo, ¡aprobé!
+inocente | gracias forro, me salvaste
+inocente | qué buena clase, gracias profe

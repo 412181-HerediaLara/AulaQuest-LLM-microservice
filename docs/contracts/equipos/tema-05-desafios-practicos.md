@@ -383,7 +383,7 @@ Registro vivo de lo que hay que acordar con Tema 05 sobre eventos. Detalle y che
 | Campos de `AttemptClosed` (incl. forma del `transcript`); envelope de seis campos con `event_version: 1` | 🟡 schema publicado, falta que lo validen |
 | Tópico `llm.events` para entrada y salida, y `event_type` de `SCORE_CALCULATED` / `SCORE_DEFERRED` | 🔴 `llm.events` asignado en `contratos-kafka` pero no creado en el broker; hay que confirmar con Notificaciones que el `ATTEMPT_CLOSED` va por ahí; 🟡 `event_type` a confirmar como consumidores |
 | Fuente del evento de ediciones/tests del IDE (Tema 05 vs Tema 06) | 🔴 sin decidir |
-| Reintentos / dead-letter ante `AttemptClosed` inválido o duplicado (tabla `event_dead_letter` más el aviso `ATTEMPT_CLOSED_REJECTED` en `llm.events`, AsyncAPI 9.6.0; no publicamos en `llm.events.DLT`) | 🟡 propuesto, falta su conformidad |
+| Reintentos / dead-letter ante `AttemptClosed` inválido o duplicado (tabla `event_dead_letter` más el aviso `ATTEMPT_CLOSED_REJECTED` en `llm.events`, AsyncAPI 9.8.0; no publicamos en `llm.events.DLT`) | 🟡 propuesto, falta su conformidad |
 | Payload de `SCORE_CALCULATED` / `SCORE_DEFERRED` | 🟡 implementado y publicado en el AsyncAPI como provisorio, falta que lo validen |
 | Cohorte → curso → rúbrica activa | 🔴 hoy se usa siempre la plantilla institucional; hace falta un mapa de cohorte a curso |
 | _(nuevos temas)_ | agregar acá |

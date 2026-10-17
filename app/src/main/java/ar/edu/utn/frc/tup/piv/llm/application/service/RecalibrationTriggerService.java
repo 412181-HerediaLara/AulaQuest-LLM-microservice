@@ -35,6 +35,25 @@ public class RecalibrationTriggerService implements RecalibrationScheduler.Recal
             + " q.reason='MONTHLY' and q.state in ('QUEUED','RUNNING'))");
   }
 
+  /** {@inheritDoc} Copia la rúbrica y el golden set de la calibración activa del
+   * curso. */
+  @Override
+  @Transactional
+  public void enqueueForCourseModelChange(UUID courseId, UUID deployment) {
+    jdbc.update(
+        "insert into"
+            + " llm.calibration_runs(id,course_id,rubric_version_id,golden_set_version_id,"
+            + "model_deployment_id,reason,created_by_user_id,idempotency_key)"
+            + " select"
+            + " gen_random_uuid(),r.course_id,r.rubric_version_id,r.golden_set_version_id,"
+            + "?,'MODEL_CHANGED',r.created_by_user_id,gen_random_uuid()"
+            + " from llm.active_calibrations a join llm.calibration_runs r on"
+            + " r.id=a.calibration_run_id where a.course_id=? and not exists(select 1 from llm.calibration_runs q"
+            + " where q.course_id=r.course_id and q.model_deployment_id=? and"
+            + " q.reason='MODEL_CHANGED' and q.state in ('QUEUED','RUNNING'))",
+        deployment, courseId, deployment);
+  }
+
   /** @param deployment deployment cuyo cambio dispara la recalibración */
   @Override
   @Transactional
