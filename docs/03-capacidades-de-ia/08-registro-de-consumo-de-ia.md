@@ -13,7 +13,8 @@ separa evidencia y límites. Las pantallas de Tema 12 siguen en su
 
 ## Qué se guarda
 
-Base V82, extendida por V138/V139 de #182 y V146–V148 económicas de esta rama.
+Base V82, extendida por V138/V139 de #182, V146–V148 económicas de #190 y V149–V152 de Picco.
+V153 amplía exclusivamente la correlación request_id a 200 caracteres, sin truncar identidad.
 Solo metadatos de la llamada; **nunca** el texto del
 pedido, de la respuesta, soluciones ni material secreto de credenciales.
 
@@ -32,7 +33,7 @@ pedido, de la respuesta, soluciones ni material secreto de credenciales.
 | `gateway_operation_id`, `attempt_sequence`, `deployment_id` | Camino económico | Identidad/correlación y destino del intento |
 | `economic_operation_id` | Solo con ledger lógico | NULL en observación física sin cargo |
 | `attempt_state`, `usage_quality`, `cost_quality` | Sí, default LEGACY | Separan estado técnico, procedencia del uso y calidad del costo |
-| `credential_id`, `credential_scope` | Credencial efectiva cuando se conoce | Columnas de #182; GLOBAL/COURSE no decide el pagador lógico |
+| `credential_id`, `credential_scope` | Credencial efectiva cuando se conoce | GLOBAL/COURSE/USER; no decide el pagador lógico. Una USER reutilizada conserva su identidad en distintos cursos |
 | Snapshot de precio y `observed_at` | Camino económico | Tasas/origen/vigencia, referencia de reconciliación y última observación |
 
 El usuario es dato personal. La retención propuesta es de 13 meses de detalle; está pendiente de
@@ -68,7 +69,9 @@ var result = AiCallScope.with(
     () -> modelInvocationService.invokeWithActor(...));
 ```
 
-El alcance vale solo en el hilo que lo abre y se cierra siempre. `AiCallAttribution.lenient` acepta ids
+El alcance vale solo en el hilo que lo abre y se cierra siempre. `AiCallScope.propagate` captura
+explícitamente atribución, operación física y MDC para workers; el streaming administrativo lo utiliza.
+No existe herencia implícita. `AiCallAttribution.lenient` acepta ids
 como texto y deja vacío el que no sea UUID.
 
 | Función | Dominio | Dónde se informa | Estado |
@@ -84,6 +87,17 @@ como texto y deja vacío el que no sea UUID.
 
 La llamada de TUTOR que hace el agente conserva su función (`TUTOR`) y se atribuye al dominio `agent`:
 la función y el dominio son cosas distintas.
+
+La conexión lógica del cierre Sprint 3 envuelve solamente la invocación principal de Tutor,
+con su identidad autenticada y su Idempotency-Key/fingerprint original. El clasificador, el
+agente y RAG no adquieren cargos por compartir la función TUTOR. La política interna no tiene
+implementación productiva ni tarifas por defecto; ambos flags económicos continúan apagados.
+La instrumentación específica de Calibración debe reevaluarse después del merge de #206.
+
+Las consultas de consumo siguen contando intentos físicos, no operaciones ni cargos lógicos.
+El total de tokens conserva cada contador conocido aunque el otro sea NULL. Los importes son
+subtotales conocidos: un costo NULL no prueba costo cero. El failover puede producir varias
+filas físicas y una sola confirmación lógica; no deben sumarse ambas magnitudes como gasto.
 
 ## Cálculo legacy y costo físico con calidad explícita
 

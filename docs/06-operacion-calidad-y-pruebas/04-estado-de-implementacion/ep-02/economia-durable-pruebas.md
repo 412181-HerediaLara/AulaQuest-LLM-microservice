@@ -1,6 +1,70 @@
 # Economía durable — matriz y evidencia de validación
 
-## Resultado vigente — 16/10/2026
+## Cierre Sprint 3 — incremento actual, en validación
+
+Base: develop `9f4f2629bd0da445c62e1aa82ac526381a905497`, con #190 y #205 mergeadas.
+#206 continúa abierta: su integración e instrumentación de Calibración quedan pendientes;
+no se importó su rama. La evidencia de #190 que sigue abajo es histórica y no acredita este código.
+
+El incremento conecta la operación principal de Tutor al ledger canónico mediante una política
+interna explícita (sin implementación productiva), comparte la autorización con la sesión física,
+protege compromisos administrativos opt-in y separa rechazos pre-despacho del breaker.
+V153 amplía solamente los dos request_id a VARCHAR(200). No cambia contratos públicos ni SQL aplicado.
+
+Validaciones focalizadas: los 109 unitarios del corte inicial aprobaron; la selección posterior
+de 95 pruebas (incluyendo sesión lógica, rechazo sin correlación, consumidor y streaming)
+también aprobó sin omisiones. Checkstyle y PMD aprobaron tras las correcciones propias.
+La primera selección PostgreSQL encontró un adaptador
+final no proxyable y una comparación de historial que omitía la fila de versión NULL; ambas
+causas fueron corregidas sin cambiar reglas ni migraciones aplicadas. La repetición y los
+gates finales se registrarán aquí con sus resultados reales, incluidas las omisiones.
+
+Una repetición de IT coincidió por error con otra recompilación Maven del mismo target y
+produjo NoClassDefFoundError; no acredita una regresión funcional ni una aprobación. Se
+repite secuencialmente. Las pruebas de streaming detectaron además una regresión propia
+en la extracción del helper (ID solicitado frente a ID recuperado), corregida preservando
+el comportamiento anterior; la selección de 95 pruebas es posterior a esa corrección.
+
+No se habilitaron observación ni cobros, no se consultaron bases persistentes y no se publicó la rama.
+El servidor divergente de Picco sigue sin compatibilidad de despliegue acreditada.
+
+### Trazabilidad del alcance actual
+
+| Referencia | Aporte técnico de este cierre | Límite para cierre funcional |
+|---|---|---|
+| #9837/#9838, #9856/#9861 | Sesión canónica compartida; tokens parciales, USER reutilizada, failover sin doble fila | Precio desconocido sigue NULL; no facturación comercial |
+| #9839/#9866 | Conexión al núcleo existente, replay sin despacho, confirmación/fencing | Apertura histórica y política aprobada ausentes |
+| #9840/#9871 | Vault/pre-despacho sin penalizar breaker, devolución HALF_OPEN | No reimplementa breaker por key de Picco |
+| #9841 | V153 y pruebas de upgrade; documentación canónica | No certifica bases persistentes divergentes |
+| #9843/#9884/#9885/#9886 | Contexto e identidad principal de Tutor, puerto de política y ejecución protegida | No habilita una política de pagador, tarifa, unidad o agotamiento |
+| #9844/#9889/#9892 | Atribución y diagnóstico pre-despacho; streaming | #9890/#9891 requieren acuerdo F5/#177 |
+| #7903 | Piso administrativo bajo lock común y pruebas de concurrencia | #7914–#7919 no se consideran íntegramente terminadas |
+| #10114 | Integración local PostgreSQL y compatibilidad de Picco | Sin pruebas de servidor real ni cierre de #206 |
+
+No se actualizaron estados ni asignaciones de Taiga. #9842 es antecedente de #190, ya mergeada.
+
+### Material para la futura PR (no publicado)
+
+Título: `feat(gateway): conexión económica explícita y cierre técnico Sprint 3`.
+
+Descripción: conecta la invocación principal de Tutor al ledger de #190 sin habilitar cobros,
+con una reserva lógica por operación y autorización física única por intento. Agrega mínimos
+administrativos opt-in, clasificación pre-despacho/HALF_OPEN, contexto de streaming y preserva
+tokens parciales. Reutiliza GLOBAL/COURSE/USER, selección y multikey de #205. Única migración
+nueva: V153 para dos request_id de 200 caracteres. Sin cambios OpenAPI/AsyncAPI, políticas
+comerciales, nuevas dependencias, despliegues ni operaciones sobre bases persistentes.
+
+Dependencias de integración: #206 corregida y mergeada, rebase posterior y reevaluación de
+Calibración antes del gate definitivo. No solicitar Ready mientras falte esa integración.
+Pruebas y cobertura: adjuntar únicamente los resultados del cierre actual de esta sección,
+no los números históricos de #190. El checklist de Javadoc no se presume ejecutado.
+
+Comentario técnico preparado: «El núcleo independiente conecta una reserva por operación a
+sus intentos físicos canónicos; flags y funciones permanecen apagados. La evidencia distingue
+costos físicos de cargos lógicos y no certifica despliegue en la base divergente de Picco.
+La preparación para merge queda condicionada a #206 y a la validación final posterior.»
+
+## Evidencia histórica de #190 — 16/10/2026
 
 Código validado: `d1c6cd298f618b4090453759edaceb5685805cc0`, sobre develop
 `84fc83682935178b99eabcdd2bd972b18b085841`. Los cambios posteriores son documentales.

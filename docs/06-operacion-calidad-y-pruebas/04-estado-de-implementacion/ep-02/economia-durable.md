@@ -1,5 +1,20 @@
 # Sprint 3 — infraestructura económica interna del Gateway
 
+## Cierre técnico posterior a #190/#205
+
+La conexión técnica ahora existe en GatewayLogicalInvocation/GatewayLogicalSession, limitada
+a la llamada principal de Tutor y detrás de ambos flags false más enabled-functions vacío.
+No hay implementación productiva de GatewayEconomicPolicyPort ni aperturas automáticas.
+El contrato de presupuestos permanece INFORMATIVE y no se publica un nuevo 429.
+La política comercial de pagador, unidad, tarifa y agotamiento sigue pendiente.
+
+El intento físico comparte identidad, snapshot y evidencia con el ledger: se usa prepare
+sin cargo o authorize con claim, nunca ambos. Una reserva agrupa el failover completo y
+se confirma una vez contra el ganador VALID; EXPOSED no se libera por timeout.
+La protección opt-in de asignaciones lee los compromisos bajo la transacción administrativa.
+V153 amplía solo los dos request_id a 200; V146–V152 permanecen intactas.
+La evidencia del cierre y el pendiente de #206 se registran en la matriz de pruebas.
+
 La [arquitectura canónica del Gateway](../../../02-arquitectura-y-plataforma/15-ai-gateway-y-economia-durable.md)
 explica componentes, once diagramas e integraciones. Este archivo conserva invariantes de
 implementación y antecedentes; no redefine contratos ni aprueba políticas de producto.
@@ -42,7 +57,7 @@ los resultados históricos y el bloqueo de despliegue del servidor persistente d
    de credenciales, transportes HTTP y observaciones de fingerprint integrados. Solo después de
    resolver y validar la credencial, `PhysicalProviderCall` prepara el intento en PostgreSQL.
 5. El intento registra proveedor/modelo/deployment y la credencial realmente utilizada.
-   `credential_scope` deriva de su propietario resuelto GLOBAL/COURSE; no de un header del
+   `credential_scope` deriva de su propietario resuelto GLOBAL/COURSE/USER; no de un header del
    cliente ni de la cuenta lógica. Se reutilizan las columnas y el enum de V138.
 6. La preparación confirma la fila AUTHORIZED antes de entrar al adapter. Un replay, un fallo
    de lectura/escritura o la pérdida del acknowledgement no permiten despacho. Después de una
@@ -69,9 +84,8 @@ reprodujo permiso retenido antes de corregir y pasó después. LegacyTimedCall c
 worker extraído del ejecutor, conservando su algoritmo, timeout, clasificación e interrupción.
 La extracción responde al gate de complejidad y no cambia las políticas de TUTOR/EVALUATOR.
 
-GatewayEconomicExecutor conserva su puerto interno protegido, sin caller funcional nuevo.
-Una futura integración lógica debe reutilizar identidad y autorización de la misma fila:
-no envolver una llamada ya observada con otro escritor o wrapper independiente.
+GatewayEconomicExecutor conserva su puerto interno protegido y añade la sesión compartida
+del consumidor principal de Tutor: no hay otro escritor ni una segunda autorización física.
 
 ### Uso, precio, incertidumbre e identidad
 
@@ -112,12 +126,13 @@ COURSE cambia la facturación comercial, no elimina el control presupuestario in
 La cobertura conectada exige pasar por GatewayExecutor. El adapter de Calibración invoca
 ProviderInvocationGateway por su contrato específico y permanece fuera de esta conexión:
 necesita coordinación con su dueño para aportar sesión/identidad/admisión sin duplicar su consumo.
-El streaming administrativo crea además un worker antes del Gateway; la propagación de su
-contexto externo pertenece a esa integración con Picco y no se modifica unilateralmente.
+El streaming administrativo crea además un worker antes del Gateway; este cierre propaga
+explícitamente su atribución, raíz física y trazas, sin cambiar su contrato ni selección.
 Estos límites impiden considerar autorizada una activación general de observación.
 Las estimaciones/sumas legacy tampoco son un contrato de costo total si existen UNKNOWN.
 
-Siguen bloqueados F5/G177, el piso de asignaciones conectado al administrador, los pagadores,
+El piso de asignaciones está conectado opt-in al administrador bajo su lock de cohorte.
+Siguen bloqueados F5/G177, los pagadores,
 las tarifas, la apertura por cohorte, la política monetaria de incertidumbre y la activación.
 Ambos flags conservan default false; no hay OpenAPI definitivo nuevo, rutas de reconciliación,
 scheduler económico, F8, cambios de servidor o migraciones productivas.
@@ -142,13 +157,13 @@ este incremento no cambia su funcionalidad.
 | Categoría | Estado del incremento |
 |---|---|
 | Implementado y conectado opt-in | Registro físico por intento, uso/calidad, credencial y cierre técnico |
-| Implementado y probado sin caller funcional | Ledger lógico, fencing, apertura y reconciliación internas |
+| Conexión técnica opt-in | Ledger y consumidor principal de Tutor; apertura y reconciliación siguen explícitas |
 | Desactivado deliberadamente | Ambos flags económicos, tarifas y cobros reales |
-| Pendiente externo | G177/F5, F7, pagadores, piso de asignaciones e integraciones funcionales |
+| Pendiente externo | #206/Calibración, G177/F5, F7, pagadores y aperturas históricas |
 | Cierre de calidad | El resultado final y cualquier gate fallido se registran en la matriz |
 
-Estos pendientes no amplían esta PR ni condicionan su revisión Draft desactivada. No se
-conectan funcionalidades adicionales para intentar cerrar otras historias. Los antecedentes
+Estos pendientes no autorizan activar cargos. La PR debe permanecer sin recomendación de
+integración hasta incorporar #206 y completar los gates finales. Los antecedentes
 con otra numeración y baseline permanecen en Git, sin reemplazar la evidencia actual.
 
 ## Contratos internos e invariantes de persistencia
@@ -162,7 +177,7 @@ contiene el catálogo de clases y los diagramas; aquí se precisan sus garantía
 | EconomicAccount | STUDENT o COURSE, cohorte obligatoria; student_id solo para STUDENT; identidad determinista |
 | LogicalOperation.Key | caller y operation hasta 64 caracteres, Idempotency-Key UUID y fingerprint SHA-256 canónico |
 | LogicalOperation.Terms | Función, versión de tarifa e importe positivo explícitos; hasta cuatro decimales, sin valor de negocio por defecto |
-| LogicalOperation.Trace | Request id hasta 128 y traceparent hasta 255, no vacíos y sin controles; compatibilidad transversal 128/200 pendiente antes de activar |
+| LogicalOperation.Trace | Request id hasta 200 (V153) y traceparent hasta 255, no vacíos y sin controles |
 | EconomicClaim | operationId, token y generación; capacidad del dueño vigente, no identidad del usuario HTTP |
 | EconomicLedgerPort | open, reserve, authorize, confirm, release, pending, recover y reconcile |
 | PhysicalAttemptPort | prepare, record, recoverPhysical y reconcilePrice; comparte ai_call_log con el ledger |
@@ -218,11 +233,12 @@ No se reconstruye automáticamente el ledger sumando ai_call_log: físico y lóg
 semánticas distintas y podrían duplicar gasto histórico. El plan de apertura conciliada por
 cohorte requiere aprobación y control operacional posterior.
 
-La serialización por cohorte permite consultar/validar capacidad coherentemente, pero el
-administrador de asignaciones todavía no protege retenciones lógicas al reducir una
-asignación. Ese piso debe integrarse con su dueño antes de activar cargos; no se modifica
-CourseBudgetService desde esta PR. No hay garantía de esa integración funcional por los
-tests del núcleo.
+La serialización por cohorte permite consultar/validar capacidad coherentemente. Con charging
+habilitado, CourseBudgetService consulta el histórico y HELD/EXPOSED/CONFIRMED bajo ese mismo
+lock y transacción. El mínimo de alumno es max(consumo físico legacy, compromiso lógico),
+no su suma. Las cuentas COURSE comprometen la parte no asignada de la bolsa. RELEASED no
+retiene capacidad. Con charging apagado no se leen pisos lógicos y permanece el camino legacy.
+Esta conexión no abre cuentas históricas ni activa cobros por sí sola.
 
 ### Una sola bitácora física
 
