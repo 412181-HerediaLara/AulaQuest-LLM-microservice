@@ -56,8 +56,69 @@ incluyen Java y tests reales, no migraciones ni AGENTS/CLAUDE. Para no repetir l
 incorrecta de evidencia antigua, se integró sin conflictos mediante el merge local
 `036a97457f2654d4c989608a0a2a426a2452cb57`, sin editar la implementación ajena. Se preserva
 el gate verde anterior, pero no se usa para acreditar ese nuevo árbol. V157 sigue libre
-respecto de develop. La validación definitiva posterior a #217 queda registrada a continuación
-cuando termine; el body debe distinguir validación local de código todavía no publicado.
+respecto de develop. La validación definitiva posterior a #217 se registra a continuación;
+el body distingue validación local de código todavía no publicado.
+
+### Gate definitivo posterior a #217 — 2026-10-17
+
+HEAD técnico validado: `d1b1bc407247058c2d27268d587a14b1c3a7f888`.
+Base: `3ae40ec8581cdb05430bb0277a9b7df127b1e9d9`, confirmada de nuevo mediante
+`git ls-remote` después del gate. Los cambios de cierre posteriores son documentación,
+no código ni tests. Esta evidencia sustituye los cortes anteriores para la revisión actual.
+
+| Control | Resultado definitivo |
+| --- | --- |
+| `git diff --check` | Aprobado, antes y después del gate |
+| `.\mvnw.cmd -B clean compile` | BUILD SUCCESS, diez módulos, 1 min 08 s |
+| Pruebas focalizadas posteriores a #217 | 50 unitarios aprobados: GatewayLogicalInvocationTest 5, TutorInteractionServiceCoverageTest 25, TutorMaterialLayerTest 14 y TutorRagContextServiceTest 6; cero fallos, errores u omisiones; 1 min 33 s |
+| `.\mvnw.cmd -B clean verify '-Dintegration=true'` | BUILD SUCCESS, diez módulos, 35 min 11 s; finalizó 2026-10-17 20:22:29 -03:00 |
+| Checkstyle y PMD | Aprobados por el ciclo oficial; reglas, exclusiones y umbrales intactos |
+| `.\mvnw.cmd -B jacoco:report` | BUILD SUCCESS, 22,368 s |
+| `.\mvnw.cmd -B -pl app jacoco:check@check` | BUILD SUCCESS, 8,529 s; finalizó 20:23:11 -03:00; umbral de instrucciones 90 % satisfecho |
+| `bash scripts/validate-rag-alerts.sh --skip-exit-code=77` | SUCCESS, exit 0, ejecutado directamente con Git Bash sobre este árbol |
+
+Conteos obtenidos de los XML del `clean verify` definitivo; «casos» incluye las omisiones:
+
+| Suite | Casos | Fallos | Errores | Omitidos |
+| --- | ---: | ---: | ---: | ---: |
+| Unitarios app | 6.161 | 0 | 0 | 9 |
+| Unitarios demás módulos | 105 | 0 | 0 | 2 |
+| **Unitarios reactor** | **6.266** | **0** | **0** | **11** |
+| IT app | 1.136 | 0 | 0 | 2 |
+| IT platform-fixtures | 26 | 0 | 0 | 0 |
+| **IT reactor** | **1.162** | **0** | **0** | **2** |
+
+Cobertura `app/target/site/jacoco/jacoco.xml`: instrucciones **93,937626 %**
+(172.260/183.377), líneas **94,049779 %** (33.177/35.276), ramas **82,842725 %**
+(10.835/13.079). El umbral obligatorio de instrucciones no se cambia; no se afirma 90 %
+de ramas.
+
+El gate incluye los cuatro FlywaySchemaTest y cuatro GatewayEconomicUpgradeIT aprobados,
+además de EconomicLedgerIT (34), GatewayPhysicalAccountingIT (23), MyKeysAndCourseSetupIT
+(6), CalibrationAssignmentConnectionIT (2) y CalibrationPhysicalAccountingIT (2).
+La cadena conjunta de #210 y V156→V157 queda validada en PostgreSQL efímero; ya no es una
+dependencia de código pendiente. No demuestra compatibilidad con historiales divergentes.
+
+Omisiones individuales conservadas: RagAlertsPromtoolTest (1), ModerationCorpusGateTest (2),
+ModerationCorpusReportTest (1), ModerationProviderRecorderTest (2),
+ModerationReplayGeneratorTest (1), ModerationSeverityCalibrationGateTest (2),
+OnnxTextEmbedderRealModelTest (2) y RagQualityCalibrationIT (2). Requieren herramientas,
+corpus/opt-in o modelo ONNX no disponibles en ese recorrido. Promtool directo sí aprueba;
+el JUnit omitido en Windows no se presenta como aprobado. El único dumpstream Surefire
+registra el mensaje nativo SKIP de ese script; no hubo dumps Failsafe ni errores de tests.
+
+Logs preservados fuera del árbol versionado en el directorio Git del worktree:
+`g03-pr211-post217-compile.log`, `g03-pr211-post217-focused.log`,
+`g03-pr211-post217-verify.log`, `g03-pr211-post217-jacoco-report.log`,
+`g03-pr211-post217-jacoco-check.log` y `g03-pr211-post217-promtool.log`.
+
+Límite de publicación: los commits corregidos están locales; el remoto observado al cerrar
+el gate seguía en `22be77080aaa7743fc78c81209eb5562e7e1d2f7`. El agente no hace push.
+El autor debe publicar y confirmar V157 en el diff remoto, ejecutar/revisar CI y obtener
+aprobaciones antes del merge. No se declara listo para desplegar sobre bases que aplicaron
+la antigua V155 o el historial divergente de Picco. Permanecen pendientes la coordinación
+con #194, el riesgo F5 del lease ante retries largos y las decisiones comerciales; no se
+activan cargos para sortearlas.
 
 ## Evidencia histórica anterior al merge 22be770 — V155
 

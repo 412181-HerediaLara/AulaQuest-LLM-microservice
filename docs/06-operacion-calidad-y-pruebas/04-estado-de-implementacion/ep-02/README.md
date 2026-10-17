@@ -9,9 +9,11 @@ documento de entrada declara las excepciones del baseline y la cobertura económ
 
 Base de la corrección de PR #211: develop `3ae40ec8581cdb05430bb0277a9b7df127b1e9d9`,
 con #190/#205/#206 y también #210/#209/#215/#217 integradas. La ampliación usa V157.
-La conexión principal de Tutor, el piso administrativo y el streaming se revalidan sobre el
-HEAD corregido. La evidencia de V155/ce5d77b no acredita los cambios del merge 22be770.
-Consultar el resultado vigente en la matriz, separado de los gates históricos.
+La conexión principal de Tutor, el piso administrativo y el streaming quedaron revalidados:
+clean verify con integración aprobado sobre d1b1bc407, 6.266 unitarios y 1.162 IT, cero
+fallos/errores, trece omisiones documentadas e instrucciones 93,937626 %. La evidencia de
+V155/ce5d77b no acredita los cambios del merge 22be770. Consultar el resultado vigente en
+la matriz, separado de los gates históricos. Publicación pendiente de push manual.
 No hay políticas productivas ni activación económica. Calibración conserva la cuota y los
 reintentos de #206, añadiendo solo observación física. La matriz distingue los gates previos
 al rebase de la validación posterior, así como la evidencia histórica de #190.
