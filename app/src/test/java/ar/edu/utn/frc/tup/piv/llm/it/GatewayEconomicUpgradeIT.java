@@ -16,6 +16,37 @@ import org.testcontainers.utility.DockerImageName;
 /** Upgrade real desde el esquema integrado de Picco; sin repair ni out-of-order. */
 class GatewayEconomicUpgradeIT {
   @Test
+  void upgradeFrom152PreservesHistoryAndWidensOnlyCorrelation() {
+    try (var database = new PostgreSQLContainer<>(DockerImageName.parse("pgvector/pgvector:pg16")
+        .asCompatibleSubstituteFor("postgres"))) {
+      database.start();
+      var baseline = Flyway.configure().dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
+          .schemas("llm").defaultSchema("llm").createSchemas(true).target("152").load();
+      baseline.migrate();
+      var jdbc = new JdbcTemplate(new DriverManagerDataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword()));
+      var history = jdbc.queryForList("select version,checksum from llm.flyway_schema_history order by installed_rank");
+      UUID id = UUID.randomUUID();
+      jdbc.update("insert into llm.ai_call_log(id,occurred_at,function_key,provider,model,input_tokens,output_tokens,cost_usd,"
+          + "latency_ms,outcome,attempts,request_id) values (?,clock_timestamp(),'TUTOR','synthetic','model',0,0,0,0,'OK',1,?)",
+          id, "a".repeat(128));
+      var combined = Flyway.configure().dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
+          .schemas("llm").defaultSchema("llm").load();
+      assertEquals(1, combined.migrate().migrationsExecuted);
+      combined.validate();
+      assertEquals(history, jdbc.queryForList("select version,checksum from llm.flyway_schema_history"
+          + " where version is null or version <> '153' order by installed_rank"));
+      assertEquals("a".repeat(128), jdbc.queryForObject("select request_id from llm.ai_call_log where id = ?", String.class, id));
+      assertEquals(java.util.List.of(200, 200), jdbc.queryForList("select character_maximum_length"
+          + " from information_schema.columns where table_schema = 'llm' and column_name = 'request_id'"
+          + " and table_name in ('ai_call_log','gateway_economic_operations') order by table_name", Integer.class));
+      jdbc.update("update llm.ai_call_log set request_id = ? where id = ?", "b".repeat(200), id);
+      assertEquals("b".repeat(200), jdbc.queryForObject("select request_id from llm.ai_call_log where id = ?", String.class, id));
+      assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
+          () -> jdbc.update("update llm.ai_call_log set request_id = ? where id = ?", "c".repeat(201), id));
+    }
+  }
+
+  @Test
   void upgradeFromDevelopPreservesCredentialCourseSelectionLegacyRowsAndChecksums() {
     try (var database = new PostgreSQLContainer<>(DockerImageName.parse("pgvector/pgvector:pg16")
         .asCompatibleSubstituteFor("postgres"))) {
@@ -49,7 +80,7 @@ class GatewayEconomicUpgradeIT {
       var combined = Flyway.configure().dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
           .schemas("llm").defaultSchema("llm").load();
       // V146-V148 (economía durable) y V149-V152 (keys por curso, #205), en ese orden.
-      assertEquals(7, combined.migrate().migrationsExecuted);
+      assertEquals(8, combined.migrate().migrationsExecuted);
       combined.validate();
 
       assertEquals(history, jdbc.queryForList("select version,checksum from llm.flyway_schema_history where version in ('138','139','140','141','142','145') order by version"));
