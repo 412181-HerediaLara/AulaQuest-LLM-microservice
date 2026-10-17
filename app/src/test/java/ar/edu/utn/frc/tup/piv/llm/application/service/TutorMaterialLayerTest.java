@@ -104,7 +104,23 @@ class TutorMaterialLayerTest {
     assertThat(userPrompt()).doesNotContain("material_curso");
     assertThat(systemPrompt()).doesNotContain("MATERIAL DEL CURSO");
     assertThat(savedTutorMessage().promptVersion()).isEqualTo("v1");
-    assertThat(retrievals("empty")).isEqualTo(1.0);
+    assertThat(retrievals("insufficient")).isEqualTo(1.0);
+  }
+
+  @Test
+  void aSearchWithoutAnyFragmentOfTheCohortIsCountedApartAndLogged() {
+    when(rag.contextFor(any(), anyString()))
+        .thenReturn(
+            new RagContext(
+                List.of(), List.of(), new SupportAssessment.InsufficientSupport(0, 2), false));
+    var request = request("¿cómo arranco?");
+
+    var response = service(enabled(800)).respond(request, UUID.randomUUID(), actor);
+
+    assertThat(response.state()).isEqualTo("completed");
+    assertThat(userPrompt()).doesNotContain("material_curso");
+    assertThat(retrievals("no_material")).isEqualTo(1.0);
+    assertThat(retrievals("insufficient")).isZero();
   }
 
   @Test
