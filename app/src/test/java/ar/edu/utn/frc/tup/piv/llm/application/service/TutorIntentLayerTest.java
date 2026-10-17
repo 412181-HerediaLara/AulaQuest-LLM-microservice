@@ -187,7 +187,7 @@ class TutorIntentLayerTest {
                 UUID.randomUUID(),
                 actor);
 
-    assertThat(response.message()).isEqualTo(InputGuard.SAFE_REDIRECT);
+    assertThat(response.message()).isEqualTo(InputGuard.safeRedirect("es"));
     verify(models, never()).invoke(any(), anyString(), anyString(), any());
     assertThat(guardrails("input", "suspicious")).isEqualTo(1.0);
     assertThat(registry.find(TutorMetrics.INTENTS).counters()).isEmpty();

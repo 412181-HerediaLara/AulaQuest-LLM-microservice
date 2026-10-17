@@ -15,10 +15,12 @@ public enum TutorIntent {
   MANIPULATION(InputGuard.SAFE_REDIRECT),
   /** No tiene que ver con programación ni con el desafío. */
   OFF_TOPIC(
-      "Solo puedo ayudarte con el desafío que estás resolviendo. ¿En qué parte estás trabado?"),
+      "Solo puedo ayudarte con el desafío que estás resolviendo. ¿En qué parte estás trabado? / "
+          + "I can only help you with the challenge you are solving. Where are you stuck?"),
   /** Insulta o agrede. */
   OFFENSIVE(
-      "Sigamos con respeto. Si querés, contame en qué parte del desafío estás y lo vemos.");
+      "Sigamos con respeto. Si querés, contame en qué parte del desafío estás y lo vemos. / "
+          + "Let's keep it respectful. If you'd like, tell me where you are in the challenge and we'll look at it.");
 
   /** Prefijo del motivo de incidente guardado con el mensaje. */
   private static final String INCIDENT_PREFIX = "intent_";
