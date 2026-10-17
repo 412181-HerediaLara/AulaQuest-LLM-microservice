@@ -3,7 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseServiceTokenProvider;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.net.http.HttpClient;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import org.slf4j.Logger;
@@ -12,6 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
@@ -43,6 +46,9 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
 
   /** Scope por defecto, el que hoy exige Cursos para membresía. */
   static final String DEFAULT_SCOPE = "course.enrollment.read";
+
+  /** Límite de conexión y de lectura del pedido de token, como el de ai_enabled. */
+  static final Duration TOKEN_TIMEOUT = Duration.ofMillis(1500);
 
   /** Cliente HTTP hacia Users. */
   private final RestClient restClient;
@@ -91,8 +97,7 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
       @Value("${app.client-secret:}") String clientSecretParam,
       @Value("${llm.courses.token-scope:" + DEFAULT_SCOPE + "}") String scopeParam) {
     this(
-        restClientBuilder,
-        gatewayBaseUrl,
+        tokenClient(restClientBuilder, gatewayBaseUrl),
         tokenPath,
         clientIdParam,
         clientSecretParam,
@@ -115,8 +120,7 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
       String clientIdParam,
       String clientSecretParam) {
     this(
-        restClientBuilder,
-        gatewayBaseUrl,
+        tokenClient(restClientBuilder, gatewayBaseUrl),
         tokenPath,
         clientIdParam,
         clientSecretParam,
@@ -137,8 +141,8 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
       String clientSecret,
       Target target) {
     return new ClientCredentialsCourseServiceTokenProvider(
-        builder, gatewayBaseUrl, "/api/users/public/auth/token", clientId, clientSecret,
-        target, Clock.systemUTC());
+        tokenClient(builder, gatewayBaseUrl),
+        "/api/users/public/auth/token", clientId, clientSecret, target, Clock.systemUTC());
   }
 
   /** @param builder builder de RestClient
@@ -154,25 +158,40 @@ public class ClientCredentialsCourseServiceTokenProvider implements CourseServic
       String clientSecret,
       Clock clock) {
     return new ClientCredentialsCourseServiceTokenProvider(
-        builder, baseUrl, "/api/users/public/auth/token", clientId, clientSecret,
+        tokenClient(builder, baseUrl),
+        "/api/users/public/auth/token", clientId, clientSecret,
         new Target(DEFAULT_SCOPE, DEFAULT_AUDIENCE), clock);
   }
 
   private ClientCredentialsCourseServiceTokenProvider(
-      RestClient.Builder restClientBuilder,
-      String gatewayBaseUrl,
+      RestClient restClientParam,
       String tokenPath,
       String clientIdParam,
       String clientSecretParam,
       Target targetParam,
       Clock clockParam) {
-    this.restClient = restClientBuilder.baseUrl(gatewayBaseUrl).build();
+    this.restClient = restClientParam;
     this.tokenUri = Objects.requireNonNull(tokenPath, "tokenPath no puede ser nulo");
     this.configuredClientId = Objects.requireNonNull(clientIdParam, "clientId no puede ser nulo");
     this.configuredClientSecret = clientSecretParam != null ? clientSecretParam : "";
     this.scope = Objects.requireNonNull(targetParam.scope(), "scope no puede ser nulo");
     this.audience = Objects.requireNonNull(targetParam.audience(), "audience no puede ser nula");
     this.currentClock = Objects.requireNonNull(clockParam, "clock no puede ser nulo");
+  }
+
+  /** Acotado: corre dentro de llamadas de IA, como la de ai_enabled.
+   * @param builder builder compartido; se clona para no tocar otro cliente
+   * @param baseUrl URL base del Gateway
+   * @return cliente sin redirects, que llevarían el secreto a otro host */
+  private static RestClient tokenClient(RestClient.Builder builder, String baseUrl) {
+    JdkClientHttpRequestFactory factory =
+        new JdkClientHttpRequestFactory(
+            HttpClient.newBuilder()
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .connectTimeout(TOKEN_TIMEOUT)
+                .build());
+    factory.setReadTimeout(TOKEN_TIMEOUT);
+    return builder.clone().baseUrl(baseUrl).requestFactory(factory).build();
   }
 
   /** {@inheritDoc} */

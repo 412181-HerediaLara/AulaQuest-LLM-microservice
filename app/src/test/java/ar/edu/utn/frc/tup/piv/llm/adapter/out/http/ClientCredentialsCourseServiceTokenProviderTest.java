@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -13,9 +14,12 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.http.ClientCredentialsCourseServic
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.http.ClientCredentialsCourseServiceTokenProvider.TokenResponse;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
 import java.lang.reflect.Modifier;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.Test;
@@ -58,7 +62,9 @@ class ClientCredentialsCourseServiceTokenProviderTest {
     RestClient.RequestBodySpec bodySpec = mock(RestClient.RequestBodySpec.class);
     RestClient.ResponseSpec responseSpec = mock(RestClient.ResponseSpec.class);
 
+    when(builder.clone()).thenReturn(builder);
     when(builder.baseUrl(anyString())).thenReturn(builder);
+    when(builder.requestFactory(any())).thenReturn(builder);
     when(builder.build()).thenReturn(client);
 
     when(client.post()).thenReturn(uriSpec);
@@ -307,6 +313,55 @@ class ClientCredentialsCourseServiceTokenProviderTest {
         new ClientCredentialsCourseServiceTokenProvider(
             chain.builder, GATEWAY_BASE, TOKEN_PATH, CLIENT_ID, CLIENT_SECRET);
     assertThat(provider).isNotNull();
+  }
+
+  @Test
+  void aSlowTokenEndpointFailsWithinTheTokenTimeout() throws Exception {
+    HttpServer slowUsers = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    slowUsers.createContext(TOKEN_PATH, exchange -> {
+      try {
+        Thread.sleep(2_000);
+      } catch (InterruptedException interrupted) {
+        Thread.currentThread().interrupt();
+      }
+      byte[] body = "{\"access_token\":\"late\",\"expires_in\":60}".getBytes(StandardCharsets.UTF_8);
+      exchange.getResponseHeaders().add(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE);
+      exchange.sendResponseHeaders(200, body.length);
+      exchange.getResponseBody().write(body);
+      exchange.close();
+    });
+    slowUsers.start();
+    try {
+      ClientCredentialsCourseServiceTokenProvider provider =
+          new ClientCredentialsCourseServiceTokenProvider(
+              RestClient.builder(), "http://127.0.0.1:" + slowUsers.getAddress().getPort(),
+              TOKEN_PATH, CLIENT_ID, CLIENT_SECRET);
+
+      long start = System.nanoTime();
+      assertThatThrownBy(provider::getAccessToken)
+          .isInstanceOfSatisfying(ResponseStatusException.class,
+              ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+      assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(ClientCredentialsCourseServiceTokenProvider.TOKEN_TIMEOUT.plusMillis(900));
+    } finally {
+      slowUsers.stop(0);
+    }
+  }
+
+  @Test
+  void buildingTheProviderDoesNotChangeTheSharedBuilder() {
+    RestClient.Builder shared = mock(RestClient.Builder.class);
+    RestClient.Builder copy = mock(RestClient.Builder.class);
+    when(shared.clone()).thenReturn(copy);
+    when(copy.baseUrl(anyString())).thenReturn(copy);
+    when(copy.requestFactory(any())).thenReturn(copy);
+    when(copy.build()).thenReturn(mock(RestClient.class));
+
+    new ClientCredentialsCourseServiceTokenProvider(
+        shared, GATEWAY_BASE, TOKEN_PATH, CLIENT_ID, CLIENT_SECRET);
+
+    verify(shared).clone();
+    verify(shared, never()).requestFactory(any());
+    verify(shared, never()).baseUrl(anyString());
   }
 
   private static class MutableClock extends Clock {
