@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagBenchmarkCase;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagBenchmarkRun;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagBenchmarkPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagCaseResult;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -20,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
  * queries van al esquema {@code llm}.
  */
 @Repository
-public class RagBenchmarkRepository {
+public class RagBenchmarkRepository implements RagBenchmarkPort {
   /** Prefijo común de los SELECT de este repositorio. */
   private static final String SELECT = "select ";
 
@@ -49,6 +50,7 @@ public class RagBenchmarkRepository {
 
   /** @param item caso de prueba a persistir
    * @return el mismo caso persistido */
+  @Override
   public RagBenchmarkCase saveCase(RagBenchmarkCase item) {
     jdbc.update(
         "insert into llm.rag_benchmark_cases (id, course_cohort_id, query_text,"
@@ -68,6 +70,7 @@ public class RagBenchmarkRepository {
   /** @param courseCohortId cohorte a consultar
    * @return los casos activos de la cohorte, más recientes primero y desempatando
    *     por id para que el orden sea determinista */
+  @Override
   public List<RagBenchmarkCase> findActiveCases(UUID courseCohortId) {
     return jdbc.query(
         SELECT + CASE_COLUMNS + " from llm.rag_benchmark_cases where course_cohort_id = ? and"
@@ -91,6 +94,7 @@ public class RagBenchmarkRepository {
   /** Persiste una corrida completa (cabecera + detalle) en una transacción.
    * @param run corrida a persistir */
   @Transactional
+  @Override
   public void saveRun(RagBenchmarkRun run) {
     jdbc.update(
         "insert into llm.rag_benchmark_runs (id, course_cohort_id, executed_at, total_cases,"
@@ -134,6 +138,7 @@ public class RagBenchmarkRepository {
 
   /** @param id corrida a buscar
    * @return la corrida con su detalle si existe */
+  @Override
   public Optional<RagBenchmarkRun> findRunById(UUID id) {
     Optional<RagBenchmarkRun> header =
         jdbc

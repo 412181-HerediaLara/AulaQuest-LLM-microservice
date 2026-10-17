@@ -1,0 +1,121 @@
+@if (preset(); as p) {
+  <section class="preset-detail" aria-labelledby="preset-detail-title">
+    <header class="detail-header">
+      <div class="heading-group">
+        <generic-back-link href="/presets" label="Volver al Catálogo" />
+        <h2 id="preset-detail-title">{{ p.title }}</h2>
+        <generic-badge [tone]="p.visibility === 'PUBLIC' ? 'success' : 'neutral'" size="sm">
+          {{ p.visibility }}
+        </generic-badge>
+      </div>
+      <generic-button variant="primary" [disabled]="!canClone()" (click)="onClonePreset()">
+        @if (cloning()) { Clonando... } @else { Clonar Rúbrica al Curso Activo }
+      </generic-button>
+    </header>
+
+    @if (feedback(); as msg) {
+      <generic-callout tone="success" [title]="msg" />
+    }
+    @if (error(); as err) {
+      <generic-callout tone="danger" [title]="err" role="alert" />
+    }
+
+    <generic-card>
+      <section class="overview-panel" aria-label="Información del preset">
+        <p class="description">{{ p.description }}</p>
+        <div class="meta-row">
+          <span>Autor: <strong>{{ p.authorName }}</strong></span>
+          <span>Creado el: <strong>{{ p.createdAt | date: 'dd/MM/yyyy HH:mm' }}</strong></span>
+          @if (p.courseId) {
+            <span>Curso Asociado: <code>{{ p.courseId }}</code></span>
+          }
+        </div>
+      </section>
+    </generic-card>
+
+    @if (p.suggestedUserPrompt) {
+      <generic-disclosure title="Prompt de Usuario Sugerido" summary="Ver el prompt sugerido">
+        <pre class="prompt-content">{{ p.suggestedUserPrompt }}</pre>
+      </generic-disclosure>
+    }
+
+    <generic-disclosure
+      title="Rúbrica Pedagógica Snapshot"
+      [summary]="(p.rubricSnapshot.dimensions?.length ?? 0) + ' Dimensiones'"
+    >
+      <div class="dimensions-list">
+        @for (dim of p.rubricSnapshot.dimensions ?? []; track dim.key) {
+          <generic-card class="dimension-card">
+            <article>
+              <header class="dimension-header">
+                <h3>{{ dim.label }} (<code>{{ dim.key }}</code>)</h3>
+                <generic-badge tone="primary" size="sm">Peso: {{ dim.weight }}%</generic-badge>
+              </header>
+              <p class="criterion">{{ dim.criterion }}</p>
+              <div class="anchors-grid">
+                <section class="anchor">
+                  <h4>Bajo ({{ dim.anchors.low.referenceScore }})</h4>
+                  <p>{{ dim.anchors.low.behavior }}</p>
+                </section>
+                <section class="anchor">
+                  <h4>Medio ({{ dim.anchors.medium.referenceScore }})</h4>
+                  <p>{{ dim.anchors.medium.behavior }}</p>
+                </section>
+                <section class="anchor">
+                  <h4>Alto ({{ dim.anchors.high.referenceScore }})</h4>
+                  <p>{{ dim.anchors.high.behavior }}</p>
+                </section>
+              </div>
+            </article>
+          </generic-card>
+        } @empty {
+          <generic-empty-state title="Sin dimensiones" description="Esta rúbrica no contiene dimensiones." />
+        }
+      </div>
+    </generic-disclosure>
+
+    @if (p.goldenSetSnapshot; as gs) {
+      <generic-disclosure
+        title="Golden Set Snapshot"
+        [summary]="(gs.cases?.length ?? 0) + ' Casos de Prueba Calibrados'"
+      >
+        <div class="cases-list">
+          @for (c of gs.cases ?? []; track c.id ?? $index) {
+            <generic-card class="case-card">
+              <article>
+                <header class="case-header">
+                  <strong>Caso #{{ c.order ?? ($index + 1) }}</strong>
+                  @if (c.challengeContext) { <span>{{ c.challengeContext }}</span> }
+                </header>
+                <div class="dialogue">
+                  @for (msg of c.transcript; track $index) {
+                    <div class="message" [class.student-message]="msg.role === 'STUDENT'" [class.tutor-message]="msg.role === 'TUTOR'">
+                      <strong>{{ msg.role }}:</strong>
+                      <p>{{ msg.content }}</p>
+                    </div>
+                  }
+                </div>
+                @if (c.referenceScores) {
+                  <section class="scores" aria-label="Puntuaciones de referencia">
+                    <h4>Puntuaciones de Referencia:</h4>
+                    <dl>
+                      @for (entry of c.referenceScores | keyvalue; track entry.key) {
+                        <div><dt>{{ entry.key }}</dt><dd>{{ entry.value }}</dd></div>
+                      }
+                    </dl>
+                  </section>
+                }
+              </article>
+            </generic-card>
+          } @empty {
+            <generic-empty-state title="Sin casos de prueba" description="Este Golden Set no contiene casos calibrados." />
+          }
+        </div>
+      </generic-disclosure>
+    }
+  </section>
+} @else if (loading()) {
+  <generic-spinner size="md" label="Cargando especificación de la plantilla..." />
+} @else if (error()) {
+  <generic-callout tone="danger" [title]="error()!" role="alert" />
+}

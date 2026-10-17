@@ -27,9 +27,11 @@
 
 - Todo endpoint se expone exclusivamente bajo `/api/llm/**` mediante API
   Gateway; no se habilitan puertos directos entre microservicios.
-- Las operaciones requieren JWT M2M con `aud=llm-service` y scope mínimo. La
-  identidad delegada, curso y tenancy se validan desde los headers/token del
-  Gateway; no se confía en valores de identidad enviados en el body.
+- Las operaciones M2M requieren JWT con `aud=llm-service` y scope mínimo. El
+  Gateway inyecta exclusivamente el principal de usuario o el de servicio; no
+  existe identidad delegada. Los identificadores funcionales del body (por
+  ejemplo, alumno, curso o desafío) no sustituyen la autorización del
+  principal y se validan según el caso de uso.
 - `traceparent` y `X-Request-Id` son headers obligatorios. La respuesta replica
   `X-Request-Id`.
 - Toda escritura requiere `Idempotency-Key` UUID. La misma clave, operación,
@@ -41,13 +43,13 @@
 ### Asincrónico
 
 - Envelope de plataforma vigente (`contratos-kafka`, resumido en `KAFKA_EVENT_STANDARD.md`, ADR-022):
-  `eventId`, `eventType`, `eventVersion` (exactamente `1`), `timestamp`, `producer` y `payload`, en JSON
+  `event_id`, `event_type`, `event_version` (exactamente `1`), `timestamp`, `producer` y `payload`, en JSON
   plano, por el tópico del dominio (`llm.events`).
-  `eventType` va en `MAYÚSCULAS_CON_GUION_BAJO`, en inglés, y es estable una vez
+  `event_type` va en `MAYÚSCULAS_CON_GUION_BAJO`, en inglés, y es estable una vez
   publicado (no se le agrega sufijo de versión al nombre del topic ni del
   evento).
 - `traceparent` y `X-Request-Id` viajan sólo en headers Kafka.
-- La entrega es *at-least-once*: todo consumidor deduplica por `eventId`.
+- La entrega es *at-least-once*: todo consumidor deduplica por `event_id`.
 - La publicación se escribe en outbox en la misma transacción que el hecho de
   dominio; un relay publica posteriormente. No se publica desde un controller
   o worker sin outbox.
@@ -65,7 +67,7 @@ explícitamente.
 | Tutor | `POST /tutor/interactions` desde `practice-service`: contexto del intento y mensaje. | Respuesta pedagógica; nunca corrección académica ni solución esperada. |
 | Rúbricas | Plantillas institucionales y rúbricas versionadas por curso. | Borradores/versiones, dimensiones, pesos y estado. |
 | Golden Set | Versiones, casos, importaciones, anonimización y casos sintéticos. | Golden Sets, lotes, resultados de validación y propuestas. |
-| Calibración actual | Crear/listar/consultar corridas, preview y activación. | Corrida, métricas PAR-14, preview, calibración activa y asignaciones. |
+| Calibración actual | El servicio dueño del flujo solicita crear/listar/consultar corridas, preview y activación. LLM no consulta un catálogo externo para decidir si debe calibrar. | Corrida, métricas PAR-14, preview, calibración activa y asignaciones. |
 | Evaluaciones pendientes | Consulta por curso. | Página de pendientes en el modelo histórico actual. |
 | Modelos y proveedores | Administración de credenciales, deployments y modelo evaluador. | Recursos administrativos y modelos disponibles. |
 
@@ -82,7 +84,7 @@ asociaciones de curso sólo clasifiquen/filtren, sin otorgar permisos.
 
 | Método y ruta propuesta | Entrada mínima | Salida mínima | Nota |
 |---|---|---|---|
-| `GET /api/llm/skills` | Query opcional: `courseId`, `q`, `tag`, `visibility`, `scope`, `sort`, `page`, `size`. | `SkillPage` con nombre, función, autor, versión visible, estado, visibilidad, etiquetas y cursos asociados autorizados. | No expone skills privadas de terceros. |
+| `GET /api/llm/skills` | Query opcional: `course_id`, `q`, `tag`, `visibility`, `scope`, `sort`, `page`, `size`. | `SkillPage` con nombre, función, autor, versión visible, estado, visibilidad, etiquetas y cursos asociados autorizados. | No expone skills privadas de terceros. |
 | `POST /api/llm/skills` | `multipart/form-data`: archivo Markdown, nombre, descripción funcional, etiquetas, `associatedCourseIds`, visibilidad. | `201 SkillVersion`. | La validación/sanitización previa a disponibilidad depende del punto 4, hoy fuera de alcance. |
 | `GET /api/llm/skills/{skillId}` | Path. | Metadatos de familia y versión vigente visible. | `404` si no existe o no está autorizada. |
 | `PATCH /api/llm/skills/{skillId}` | `If-Match`; nombre, descripción, etiquetas, visibilidad y cursos asociados. | Metadatos actualizados. | No altera Markdown ni crea versión de contenido. |
@@ -93,7 +95,7 @@ asociaciones de curso sólo clasifiquen/filtren, sin otorgar permisos.
 | `GET /api/llm/skills/favorites` | Paginación. | Favoritos del actor, fijados a `skillVersionId`. | No actualiza favoritos automáticamente. |
 | `PUT /api/llm/skills/favorites/{skillVersionId}` | Sin body. | `204`. | Idempotente; crea favorito del actor. |
 | `DELETE /api/llm/skills/favorites/{skillVersionId}` | Sin body. | `204`. | Idempotente; sólo afecta favorito propio. |
-| `GET /api/llm/skills/{skillId}/versions/{skillVersionId}/usages` | `courseId` opcional autorizado, paginación. | Usos actuales e históricos por curso/desafío/calibración. | No revela recursos de cursos no autorizados. |
+| `GET /api/llm/skills/{skillId}/versions/{skillVersionId}/usages` | `course_id` opcional autorizado, paginación. | Usos actuales e históricos por curso/desafío/calibración. | No revela recursos de cursos no autorizados. |
 
 Las acciones de archivar, deshabilitar, marcar revisión y cerrar una revisión
 administrativa se reservan para el punto 4. No se implementan ni publican en
@@ -110,11 +112,11 @@ esta iteración aunque el plan registre su comportamiento futuro.
   "description": "Instrucciones pedagógicas para feedback formativo.",
   "visibility": "PUBLIC",
   "state": "AVAILABLE",
-  "contentHash": "sha256-hex",
+  "content_hash": "sha256-hex",
   "tags": ["feedback"],
   "associatedCourseIds": ["uuid"],
   "authorId": "uuid",
-  "createdAt": "date-time"
+  "created_at": "date-time"
 }
 ```
 
@@ -129,15 +131,15 @@ entran al historial compartido del curso conforme a permisos vigentes.
 
 | Método y ruta propuesta | Entrada mínima | Salida mínima | Regla |
 |---|---|---|---|
-| `GET /api/llm/courses/{courseId}/calibration-drafts` | `scope`, `challengeId` opcional, paginación. | `CalibrationDraftPage`. | Sólo borradores del actor; Admin sólo lectura según la política vigente. |
-| `POST /api/llm/courses/{courseId}/calibration-drafts` | `scope=COURSE|CHALLENGE`, `challengeId` cuando aplique y selección parcial de recursos. | `201 CalibrationDraft`. | No invoca proveedor ni exige configuración completa. |
+| `GET /api/llm/courses/{courseId}/calibration-drafts` | `scope`, `challenge_id` opcional, paginación. | `CalibrationDraftPage`. | Sólo borradores del actor; Admin sólo lectura según la política vigente. |
+| `POST /api/llm/courses/{courseId}/calibration-drafts` | `scope=COURSE|CHALLENGE`, `challenge_id` cuando aplique y selección parcial de recursos. | `201 CalibrationDraft`. | No invoca proveedor ni exige configuración completa. |
 | `GET /api/llm/courses/{courseId}/calibration-drafts/{draftId}` | Path. | `CalibrationDraft`. | `404` fuera de actor/curso. |
 | `PATCH /api/llm/courses/{courseId}/calibration-drafts/{draftId}` | `If-Match`; cambios parciales de recursos/overlay. | Borrador actualizado. | Si hay conflictos de rebase, devuelve el borrador `CONFLICTED`. |
 | `DELETE /api/llm/courses/{courseId}/calibration-drafts/{draftId}` | Path. | `204`. | Sólo borra un borrador no iniciado; la semántica física queda sujeta a retención. |
 | `POST /api/llm/courses/{courseId}/calibration-drafts/{draftId}/runs` | Sin body. | `202 CalibrationRun` y `Location`. | Materializa snapshot; valida recursos, baseline y reglas de inicio. |
 | `GET /api/llm/courses/{courseId}/calibration-status` | Path. | `CalibrationStatus`. | Consulta agnóstica para el curso registrado. |
 | `GET /api/llm/courses/{courseId}/challenges/{challengeId}/calibration-status` | Path. | `CalibrationStatus`. | Consulta agnóstica para el desafío registrado. |
-| `GET /api/llm/courses/{courseId}/calibration-status/challenges` | Path (sin filtro). | `CalibrationStatus[]` por `challengeId`. | Evita N+1 desde la GUI que arma la lista calibrados/no calibrados; devuelve sólo lo ya registrado, no el catálogo completo (ver D-165 en el doc 03). |
+| `GET /api/llm/courses/{courseId}/calibration-status/challenges` | Path (sin filtro). | `CalibrationStatus[]` por `challenge_id`. | Evita N+1 desde la GUI que arma la lista calibrados/no calibrados; devuelve sólo lo ya registrado, no el catálogo completo (ver D-165 en el doc 03). |
 | `GET /api/llm/courses/{courseId}/deferred-evaluation-summary` | Path. | `DeferredEvaluationSummary`. | Sólo indicadores, nunca datos de alumnos/entregas. |
 | `POST /api/llm/courses/{courseId}/calibration-runs/{runId}/activation-previews` | Sin body. | `201 ActivationPreview`. | Fija revisiones y asociaciones migrables/bloqueadas. |
 | `POST /api/llm/courses/{courseId}/calibration-activations` | `calibrationRunId`, `previewId`, `migrateChallengeIds`, `reason` sólo para reactivación histórica. | `201 CalibrationActivation`. | Rechaza preview vencido/obsoleto o desafío bloqueado. |
@@ -165,26 +167,27 @@ editar OpenAPI.
 ```json
 // GET deferred-evaluation-summary
 {
-  "pendingCount": 12,
-  "oldestPendingAt": "date-time | null",
+  "pending_count": 12,
+  "oldest_pending_at": "date-time | null",
   "retryExhaustedCount": 1,
   "hasRetryExhausted": true,
-  "updatedAt": "date-time"
+  "updated_at": "date-time"
 }
 ```
 
-`pendingCount` incluye `DEFERRED`, `QUEUED`, `RUNNING`, `RETRY_WAIT` y
+`pending_count` incluye `DEFERRED`, `QUEUED`, `RUNNING`, `RETRY_WAIT` y
 `RETRY_EXHAUSTED`; sólo `COMPLETED` resuelve el pendiente.
 
 ### 2.4 Salidas HTTP que LLM requiere de otros servicios — PROPUESTAS
 
 | Consumidor/servidor | Llamada que realiza LLM | Datos mínimos requeridos | Estado |
 |---|---|---|---|
-| `courses-service` | `GET /api/courses/{courseCohortId}/members/{userId}` por Gateway. | Cohorte, usuario, rol y estado de membresía. | Pendiente de aprobación de Courses. |
+| `course-service` | `GET /api/course/course-cohorts/{courseCohortId}/membership?user_id={userId}` por Gateway, con `client_credentials` (`aud=course-service`, scope `course.enrollment.read`). | Cohorte, estado, rol y permisos efectivos de membresía. | Implementado en el LLM (`GatewayCoursesMembershipClient`); confirmación final pendiente del dueño de Courses. |
 
-LLM no consulta ni escribe directamente en `challenges-service`. La selección y
-estado de desafíos se obtienen mediante los contratos que acuerde el dueño del
-catálogo, sin acceder a su base de datos.
+LLM no consulta ni escribe directamente en `engine-challenge-service`. El
+microservicio que solicita una calibración decide si corresponde hacerlo y la
+invoca con `llm.calibration.manage`; LLM procesa el recurso identificado sin
+inferir publicación ni requisitos desde un catálogo ajeno.
 
 ### 2.5 Contrato interno con AI Gateway — PROPUESTO
 
@@ -214,30 +217,30 @@ El [AsyncAPI actual](llm-service.asyncapi.yaml) declara estado `PROPOSED` e
 implementación `PARTIAL`. Los siguientes topics están definidos en ese schema,
 pero requieren confirmación de consumidores antes de considerarse acordados.
 
-| Topic | `eventType` | `payload` mínimo | Consumidor previsto |
+| Topic | `event_type` | `payload` mínimo | Consumidor previsto |
 |---|---|---|---|
-| `llm.events` | `SCORE_CALCULATED` | `attemptId`, `courseCohortId`, `learnerId`, `rubricVersionId`, `rubricKind` (`DEFAULT_INSTITUTIONAL` \| `MODULAR_CUSTOM`), `score`, `dimensions` (mapa de enteros 0-100 para N dimensiones) y `evaluator`. Implementado (US #368). | `practice-service`. |
-| `llm.events` | `SCORE_DEFERRED` | `attemptId`, `courseCohortId`, `learnerId`, `reason`, `retryFrom`. Implementado. | Practice y servicio que controla cierre. |
+| `llm.events` | `SCORE_CALCULATED` | `attempt_id`, `course_cohort_id`, `learner_id`, `rubric_version_id`, `rubric_kind` (`DEFAULT_INSTITUTIONAL` \| `MODULAR_CUSTOM`), `score`, `dimensions` (mapa de enteros 0-100 para N dimensiones) y `evaluator`. Implementado (US #368). | `practice-service`. |
+| `llm.events` | `SCORE_DEFERRED` | `attempt_id`, `course_cohort_id`, `learner_id`, `reason`, `retry_from`. Implementado. | Practice y servicio que controla cierre. |
 | `llm.events` | `CALIBRATION_APPROVED` | Propuesto: cohorte, corrida, rúbrica, Golden Set, métricas y fecha. | Courses y Admin. |
 | `llm.events` | `CALIBRATION_OUT_OF_TOLERANCE` | Propuesto: mismos IDs, código de fallo, métricas y fecha. | Courses y Admin. |
 | `llm.events` | `JAILBREAK_INCIDENT_DETECTED` | Propuesto: incidente, intento, desafío, cohorte, alumno, función y severidad. | Admin y Seguridad. |
 
 ### 3.2 Eventos que LLM consume — REQUISITOS PENDIENTES
 
-| Topic solicitado | `eventType` | Productor dueño | `payload` mínimo requerido por LLM | Efecto idempotente |
+| Topic solicitado | `event_type` | Productor dueño | `payload` mínimo requerido por LLM | Efecto idempotente |
 |---|---|---|---|---|
-| `llm.events` (propuesto) | `PRACTICE_PUBLISHED` | `practice-service` | `challengeId`, `courseCohortId`, `publishedAt`, `publicationVersion`. | Crea/recupera asignación de calibración. |
-| `llm.events` (propuesto) | `ATTEMPT_STARTED` | `practice-service` | `attemptId`, `challengeId`, `courseCohortId`, `learnerId`, `startedAt`. | Bloquea la asignación del desafío. |
-| `llm.events` | `ATTEMPT_CLOSED` | `practice-service` | Ya definido en el AsyncAPI actual: `attemptId`, `courseCohortId`, `learnerId` y `transcript` (conversación completa). | Crea/recupera una única `DeferredEvaluation`. |
-| `courses.events` (propuesto) | Evento de curso/requisito de calibración (nombre a definir) | `courses-service` | Tipo/ID de recurso, `courseId`, activo, `requiresCalibration`, nombre snapshot y versión. | Actualiza el registro acotado de LLM. |
-| `courses.events` | `COURSE_ARCHIVED` | `courses-service` | Ya definido en el AsyncAPI actual: `courseId`, instante y estado final. | Falta implementar el consumidor. |
+| `llm.events` (propuesto) | `PRACTICE_PUBLISHED` | `practice-service` | `challenge_id`, `course_cohort_id`, `published_at`, `publicationVersion`. | Crea/recupera asignación de calibración. |
+| `llm.events` (propuesto) | `ATTEMPT_STARTED` | `practice-service` | `attempt_id`, `challenge_id`, `course_cohort_id`, `learner_id`, `started_at`. | Bloquea la asignación del desafío. |
+| `llm.events` | `ATTEMPT_CLOSED` | `practice-service` | Ya definido en el AsyncAPI actual: `attempt_id`, `course_cohort_id`, `learner_id` y `transcript` (conversación completa). | Crea/recupera una única `DeferredEvaluation`. |
+| `courses.events` (propuesto) | Evento de curso/requisito de calibración (nombre a definir) | `courses-service` | Tipo/ID de recurso, `course_id`, activo, `requiresCalibration`, nombre snapshot y versión. | Actualiza el registro acotado de LLM. |
+| `courses.events` | `COURSE_ARCHIVED` | `courses-service` | Ya definido en el AsyncAPI actual: `course_id`, instante y estado final. | Falta implementar el consumidor. |
 
 Los eventos de entrada deben acordarse con sus dueños y añadirse al AsyncAPI
 como operaciones `receive`. Por la regla "un dominio = un tópico" de `contratos-kafka`, lo que se le dirige
 al dominio LLM entra por `llm.events` y lo de otros dominios se lee de su propio tópico (`courses.events`).
 LLM rechaza eventos inválidos sin efecto parcial y los guarda en su tabla `event_dead_letter`.
 
-### 3.3 Eventos nuevos propuestos por Skills y calibración
+### 3.3 Eventos de Skills y calibración
 
 **Un evento por hecho, no un evento por consumidor** (`KAFKA_EVENT_STANDARD.md`
 §7): no se publica un evento de dominio y, además, uno separado sólo para que
@@ -246,17 +249,23 @@ hecho de negocio en dos eventos. `notification-service` se suscribe
 directamente a los eventos de abajo, igual que cualquier otro consumidor, y
 decide él mismo destinatarios y severidad.
 
-| Topic propuesto | `eventType` | Hecho | `payload` mínimo propuesto | Consumidores a acordar |
+| Topic | `event_type` | Hecho | `payload` mínimo | Consumidores previstos |
 |---|---|---|---|---|
-| `llm.events` | `CALIBRATION_ACTIVATED` | Se crea o reemplaza una activación. | `activationId`, alcance, `courseId`, `challengeId` opcional, `calibrationRunId`. | Servicios que proyectan disponibilidad. |
-| `llm.events` | `CALIBRATION_SUSPENDED` | Una activación deja de ser apta. | `activationId`, alcance, recurso, `reasonCode` (`RECALIBRATION_REQUIRED` \| `SECURITY_SUSPENDED`). | Consumidores de estado y `notification-service` (suscripción directa). |
+| `llm.events` | `CALIBRATION_ACTIVATED` | Se crea o reemplaza una activación. | `activation_id`, `scope`, `course_id`, `challenge_id` nullable, `calibration_run_id`, `occurred_at`. | Servicios que proyectan disponibilidad; `notification-service`. |
+| `llm.events` | `CALIBRATION_SUSPENDED` | Una activación deja de ser apta. | `activation_id`, `scope`, `course_id`, `challenge_id` nullable, `reason_code` (`NEW_RUBRIC_VERSION` \| `NEW_GOLDEN_SET_VERSION` \| `TIME_LIMIT_EXCEEDED` \| `SKILLS_CHANGED`), `occurred_at`. | Consumidores de estado y `notification-service` (suscripción directa). |
 | `llm.events` | `SCORE_DEFERRED_RETRY_EXHAUSTED` | Un pendiente llega al límite. | `evaluationId`, intento, curso, desafío, contador. | `notification-service` (suscripción directa) y operación. |
-| `llm.events` | `EVALUATOR_UNAVAILABLE` | Se abre indisponibilidad total del evaluador. | `incidentId`, deployment, `reasonCode`, recursos afectados sólo si se acuerda. | `notification-service` (suscripción directa). |
-| `llm.events` | `EVALUATOR_RECOVERED` | Se recupera una indisponibilidad. | `incidentId`, deployment, fecha. | `notification-service` (suscripción directa). |
+| `llm.events` | `EVALUATOR_UNAVAILABLE` | Se abre indisponibilidad total del evaluador. | `incident_id`, deployment, `reason_code`, recursos afectados sólo si se acuerda. | `notification-service` (suscripción directa). |
+| `llm.events` | `EVALUATOR_RECOVERED` | Se recupera una indisponibilidad. | `incident_id`, deployment, fecha. | `notification-service` (suscripción directa). |
+
+Cada evento usa un `event_id` UUID propio por hecho. `activation_id` identifica la instancia durable de activación y
+se conserva al suspenderla. Reactivar una corrida histórica crea otra instancia y emite `CALIBRATION_ACTIVATED`;
+`event_id` es determinista por `(activation_id, event_type)` para deduplicar reentregas. Los consumidores no deben
+deduplicar por curso y corrida. El contrato ejecutable y el outbox coinciden en topic `llm.events`, producer
+`tema-07-llm-service` y payload snake_case.
 
 `CALIBRATION_APPROVED` no equivale a `CALIBRATION_ACTIVATED`: la primera
 confirma PAR-14 de una corrida; la segunda cambia el puntero efectivo. Tampoco
-una suspensión equivale a una falla de ejecución. Los `eventType` se mantienen
+una suspensión equivale a una falla de ejecución. Los `event_type` se mantienen
 separados para no mezclar hechos de dominio, aunque compartan topic.
 
 ### 3.4 Qué necesita `notification-service` de estos eventos — PENDIENTE
@@ -266,19 +275,19 @@ leído/no leído a partir de los eventos de dominio de 3.3 (no de un evento
 "de solicitud" separado — ver la regla de 3.3). LLM no persiste estado de
 lectura ni intenta entregar avisos. Falta acordar con ese equipo: la creación de
 `llm.events` en el broker (todos estos eventos van por ahí), el enum de
-`reasonCode` por evento, y su tratamiento de DLQ.
+`reason_code` por evento, y su tratamiento de DLQ.
 
 ## 4. Bloqueos antes de publicar schemas
 
 1. Aprobar D-162 a D-166; hoy son propuestas, no decisiones implementables.
 2. Congelar nombres de rutas, scopes y campos con cada consumidor HTTP.
-3. Resolver la equivalencia o mapeo entre `courseId` de HTTP y
-   `courseCohortId` de eventos existentes.
+3. Resolver la equivalencia o mapeo entre `course_id` de HTTP y
+   `course_cohort_id` de eventos existentes.
 4. Decidir la evolución de cinco dimensiones fijas hacia dimensiones/subcriterios
    extensibles antes de alterar schemas de scores o Golden Set.
-5. Acordar los eventos recibidos con `practice-service` y `courses-service`, y
+5. Acordar los eventos recibidos con `practice-service` y `course-service`, y
    qué eventos de dominio consume directamente `notification-service`.
 6. Al aprobar, actualizar el YAML correspondiente, el documento por equipo y
-   las pruebas de contrato en el mismo cambio. Un `eventType` ya publicado no
+   las pruebas de contrato en el mismo cambio. Un `event_type` ya publicado no
    se renombra ni se le cambia el tipo de campo (`KAFKA_EVENT_STANDARD.md` §3,
    §11); un cambio incompatible se avisa antes por escrito y se coordina.

@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagDocumentIngestionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -75,17 +76,17 @@ public class RagIngestionService {
   private final DiagramDetectionPort diagramDetector;
   /** Construye los chunks visuales: diagramas, tablas y OCR (HU #3989). */
   private final RagVisualIndexer visualIndexer;
-  /** Almacén vectorial donde se indexan los chunks del documento. */
-  private final VectorStorePort vectorStore;
+  /** Almacén de indexación configurable (vectores y/o léxico). */
+  private final MaterialIndexPort materialIndex;
   /** Mismas reglas que la consulta del alumno, aplicadas al material para
    * marcar fragmentos con patrones de instrucción (#3960). */
   private final InputGuard inputGuard = new InputGuard();
   /** Repositorio de documentos RAG. */
-  private final RagDocumentRepository documents;
+  private final RagDocumentIngestionPort documents;
   /** Vectorización de los chunks del documento. */
   private final EmbeddingInvocationService embeddings;
   /** Repositorio de idempotencia, para no duplicar la subida en reintentos. */
-  private final IdempotencyRepository idempotency;
+  private final VerificationIdempotencyPort idempotency;
   /** Mapper Jackson usado para persistir/leer el payload idempotente. */
   private final ObjectMapper mapper;
   /** Divide el texto extraído en fragmentos indexables. */
@@ -125,19 +126,38 @@ public class RagIngestionService {
    * siempre usados juntos.
    * @param idempotency repositorio de idempotencia
    * @param mapper mapper Jackson para el payload idempotente */
-  public record IdempotentUpload(IdempotencyRepository idempotency, ObjectMapper mapper) { }
+  public record IdempotentUpload(VerificationIdempotencyPort idempotency, ObjectMapper mapper) { }
 
-  /** @param vectorStore almacén vectorial de indexación
+  /** @param materialIndex indexación configurable (vectores y/o léxico)
    * @param documents repositorio de documentos RAG
    * @param embeddings vectorización de los chunks
    * @param chunker divide el texto extraído en fragmentos indexables
    * @param postProcessing clasificación de páginas y calidad */
   public record Indexing(
-      VectorStorePort vectorStore,
-      RagDocumentRepository documents,
+      MaterialIndexPort materialIndex,
+      RagDocumentIngestionPort documents,
       EmbeddingInvocationService embeddings,
       TextChunker chunker,
       PostProcessing postProcessing) {
+
+    /** @param vectorStoreParam almacén vectorial de indexación
+     * @param documentsParam repositorio de documentos RAG
+     * @param embeddingsParam vectorización de los chunks
+     * @param chunkerParam divide el texto extraído en fragmentos indexables
+     * @param postProcessingParam clasificación de páginas y calidad */
+    public Indexing(
+        VectorStorePort vectorStoreParam,
+        RagDocumentIngestionPort documentsParam,
+        EmbeddingInvocationService embeddingsParam,
+        TextChunker chunkerParam,
+        PostProcessing postProcessingParam) {
+      this(
+          MaterialIndexPort.vectorsOnly(vectorStoreParam),
+          documentsParam,
+          embeddingsParam,
+          chunkerParam,
+          postProcessingParam);
+    }
 
     /** @param vectorStoreParam almacén vectorial de indexación
      * @param documentsParam repositorio de documentos RAG
@@ -147,13 +167,13 @@ public class RagIngestionService {
      * @param qualityParam evalúa y persiste la calidad */
     public Indexing(
         VectorStorePort vectorStoreParam,
-        RagDocumentRepository documentsParam,
+        RagDocumentIngestionPort documentsParam,
         EmbeddingInvocationService embeddingsParam,
         TextChunker chunkerParam,
         PageClassificationService pageClassificationParam,
         RagQualityService qualityParam) {
       this(
-          vectorStoreParam,
+          MaterialIndexPort.vectorsOnly(vectorStoreParam),
           documentsParam,
           embeddingsParam,
           chunkerParam,
@@ -190,7 +210,7 @@ public class RagIngestionService {
       Limits limits) {
     this.textExtractor = documentProcessing.textExtractor();
     this.diagramDetector = documentProcessing.diagramDetector();
-    this.vectorStore = indexing.vectorStore();
+    this.materialIndex = indexing.materialIndex();
     this.documents = indexing.documents();
     this.embeddings = indexing.embeddings();
     this.idempotency = idempotentUpload.idempotency();
@@ -308,11 +328,15 @@ public class RagIngestionService {
     }
 
     List<String> chunkTexts = chunks.stream().map(DocumentChunk::contentText).toList();
-    List<EmbeddingResult> chunkEmbeddings = embedInLots(chunkTexts, documentId, actor);
+    // En modo léxico no se invoca al proveedor de embeddings (LLM-EP09-H10, CA2):
+    // la fila igual se escribe y materializa el tsvector.
+    List<EmbeddingResult> chunkEmbeddings =
+        RagEmbeddingPolicy.whenEnabled(
+            materialIndex.vectorsEnabled(), () -> embedInLots(chunkTexts, documentId, actor));
     Set<UUID> suspects = instructionSuspects(chunks);
     try {
       if (suspects.isEmpty()) {
-        vectorStore.indexChunks(documentId, chunks, chunkEmbeddings);
+        materialIndex.indexChunks(documentId, chunks, chunkEmbeddings);
       } else {
         LOG.warn(
             "Material con patrones de instrucción [documentId={}, courseCohortId={},"
@@ -322,7 +346,7 @@ public class RagIngestionService {
             suspects.size(),
             actor.traceparent(),
             actor.requestId());
-        vectorStore.indexChunks(documentId, chunks, chunkEmbeddings, suspects);
+        materialIndex.indexChunks(documentId, chunks, chunkEmbeddings, suspects);
       }
     } catch (RuntimeException failure) {
       metrics.recordIngestionDuration(Duration.ofNanos(System.nanoTime() - start), METRIC_SOURCE_FILE, "failure");
@@ -443,7 +467,7 @@ public class RagIngestionService {
   /** @param id id del documento
    * @return chunks indexados del documento */
   public List<DocumentChunk> getChunks(UUID id) {
-    return vectorStore.getChunks(id);
+    return materialIndex.getChunks(id);
   }
 
   /** @param id id del documento
@@ -485,7 +509,8 @@ public class RagIngestionService {
             result.pageNumber(),
             document.chunkCount() + 1,
             content);
-    vectorStore.addChunk(chunk, visualIndexer.embedSafely(content));
+    materialIndex.addChunk(
+        chunk, materialIndex.vectorsEnabled() ? visualIndexer.embedSafely(content) : null);
   }
 
   /** Carga y auto-indexa el PDF de demostración PRD en la base de datos.

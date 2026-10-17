@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.DraftProducerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationJobsEnabled;
+import ar.edu.utn.frc.tup.piv.llm.application.service.generator.ModelBackedProducer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.QuestionGenerationService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
@@ -22,7 +23,6 @@ import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
@@ -31,14 +31,11 @@ import org.springframework.stereotype.Component;
  * con {@link GenerationDraftStore}. Es idempotente por pedido: si ya hay un
  * borrador guardado no vuelve a llamar al modelo, así un reintento del trabajo
  * no duplica el contenido ni consume cupo del proveedor. Solo existe con
- * {@code llm.generator.jobs.producer=real}.
+ * {@code llm.generator.jobs.producer=real} o {@code demo} (solo fake).
  */
 @Component
 @GenerationJobsEnabled
-@ConditionalOnProperty(
-    prefix = "llm.generator.jobs",
-    name = "producer",
-    havingValue = "real")
+@ModelBackedProducer
 public class QuestionDraftProducer implements DraftProducerPort {
 
   /** Generación de preguntas a partir del material. */

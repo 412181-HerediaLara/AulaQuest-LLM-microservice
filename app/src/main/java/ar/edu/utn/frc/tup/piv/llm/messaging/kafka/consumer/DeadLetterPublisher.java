@@ -58,4 +58,23 @@ public class DeadLetterPublisher {
         RedactedEvent.metadata(rawValue),
         reason);
   }
+
+  /** Registra el evento conservando el cuerpo crudo para que sea replayable;
+   * delega en {@link #send(String, String, String, String)}.
+   * @param sourceTopic tópico del que vino el evento
+   * @param key clave del mensaje Kafka, si viene informada
+   * @param reason motivo por el que no se pudo procesar
+   * @param rawValue cuerpo crudo del mensaje consumido */
+  public void deadLetter(String sourceTopic, String key, String reason, String rawValue) {
+    send(sourceTopic, key, rawValue, reason);
+  }
+
+  /** Variante de compatibilidad sin cuerpo crudo; delega con {@code null} en
+   * {@link #deadLetter(String, String, String, String)}.
+   * @param sourceTopic tópico del que vino el evento
+   * @param key clave del mensaje Kafka, si viene informada
+   * @param reason motivo por el que no se pudo procesar */
+  public void deadLetter(String sourceTopic, String key, String reason) {
+    deadLetter(sourceTopic, key, reason, null);
+  }
 }

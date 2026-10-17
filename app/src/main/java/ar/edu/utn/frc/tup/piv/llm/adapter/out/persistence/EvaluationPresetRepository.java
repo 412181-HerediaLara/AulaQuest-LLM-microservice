@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.PresetDetail;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.PresetSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.PresetVisibility;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationPresetCatalogPort;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -16,9 +17,11 @@ import org.springframework.stereotype.Repository;
 
 /** Persistencia de la biblioteca comunitaria de plantillas y su clonado. */
 @Repository
-public class EvaluationPresetRepository {
-  /** Filtro de visibilidad: públicas o privadas del propio llamador. */
-  private static final String VISIBLE = "(visibility = 'PUBLIC' or author_user_id = ?)";
+public class EvaluationPresetRepository implements EvaluationPresetCatalogPort {
+  /** Filtro de visibilidad con cursos autorizados por courses-service. */
+  private static final String VISIBLE =
+      "(visibility = 'PUBLIC' or (visibility = 'PRIVATE' and author_user_id = ?)"
+          + " or (visibility = 'COURSE' and course_id = any(?)))";
   /** Filtro de búsqueda por texto en título o descripción. */
   private static final String MATCHES = " and (title ilike ? or description ilike ?)";
   /** Columnas de la tarjeta del catálogo. */
@@ -54,12 +57,24 @@ public class EvaluationPresetRepository {
    * @param size tamaño de página.
    * @return tarjetas visibles para el usuario, de la más nueva a la vieja. */
   public List<PresetSummary> findAvailable(UUID userId, String query, int page, int size) {
+    return findAvailable(userId, List.of(), query, page, size);
+  }
+
+  /** @param userId usuario que consulta.
+   * @param courseIds cursos activos visibles para el usuario.
+   * @param query texto a buscar, opcional.
+   * @param page página desde cero.
+   * @param size tamaño de página.
+   * @return las tarjetas visibles. */
+  @Override
+  public List<PresetSummary> findAvailable(
+      UUID userId, List<UUID> courseIds, String query, int page, int size) {
     String pattern = pattern(query);
     String sql = SUMMARY_COLUMNS + VISIBLE + (pattern == null ? "" : MATCHES)
         + " order by created_at desc, id limit ? offset ?";
     Object[] args = pattern == null
-        ? new Object[] {userId, size, page * size}
-        : new Object[] {userId, pattern, pattern, size, page * size};
+        ? new Object[] {userId, courseIds.toArray(UUID[]::new), size, page * size}
+        : new Object[] {userId, courseIds.toArray(UUID[]::new), pattern, pattern, size, page * size};
     return jdbc.query(
         sql,
         (rs, row) -> new PresetSummary(
@@ -77,10 +92,20 @@ public class EvaluationPresetRepository {
    * @param query texto a buscar en título o descripción, opcional.
    * @return cantidad de plantillas visibles para el usuario. */
   public int countAvailable(UUID userId, String query) {
+    return countAvailable(userId, List.of(), query);
+  }
+
+  /** @param userId usuario que consulta.
+   * @param courseIds cursos activos visibles para el usuario.
+   * @param query texto a buscar, opcional.
+   * @return cantidad de plantillas visibles. */
+  @Override
+  public int countAvailable(UUID userId, List<UUID> courseIds, String query) {
     String pattern = pattern(query);
     String sql = "select count(*) from llm.evaluation_presets where " + VISIBLE
         + (pattern == null ? "" : MATCHES);
-    Object[] args = pattern == null ? new Object[] {userId} : new Object[] {userId, pattern, pattern};
+    Object[] args = pattern == null ? new Object[] {userId, courseIds.toArray(UUID[]::new)}
+        : new Object[] {userId, courseIds.toArray(UUID[]::new), pattern, pattern};
     Integer count = jdbc.queryForObject(sql, Integer.class, args);
     return count == null ? 0 : count;
   }
@@ -89,25 +114,27 @@ public class EvaluationPresetRepository {
    * @param userId usuario que consulta.
    * @return la plantilla si existe y es visible para el usuario. */
   public Optional<PresetDetail> findByIdAndVisible(UUID id, UUID userId) {
+    return findByIdAndVisible(id, userId, List.of());
+  }
+
+  /** @param id plantilla buscada.
+   * @param userId usuario que consulta.
+   * @param courseIds cursos con membresía activa.
+   * @return la plantilla si existe y es visible para el llamador. */
+  @Override
+  public Optional<PresetDetail> findByIdAndVisible(UUID id, UUID userId, List<UUID> courseIds) {
     return jdbc.query(
             "select id, title, description, author_user_id, author_name, visibility, rubric_snapshot,"
-                + " suggested_user_prompt, golden_set_snapshot, created_at"
+                + " suggested_user_prompt, golden_set_snapshot, created_at, course_id"
                 + " from llm.evaluation_presets where id = ? and " + VISIBLE,
             (rs, row) -> new PresetDetail(
-                rs.getObject(COL_ID, UUID.class),
-                rs.getString("title"),
-                rs.getString("description"),
-                rs.getObject("author_user_id", UUID.class),
-                rs.getString("author_name"),
-                PresetVisibility.valueOf(rs.getString("visibility")),
-                read(rs.getString("rubric_snapshot")),
-                rs.getString("suggested_user_prompt"),
-                read(rs.getString("golden_set_snapshot")),
-                rs.getTimestamp("created_at").toInstant()),
-            id,
-            userId)
-        .stream()
-        .findFirst();
+                rs.getObject(COL_ID, UUID.class), rs.getString("title"), rs.getString("description"),
+                rs.getObject("author_user_id", UUID.class), rs.getString("author_name"),
+                PresetVisibility.valueOf(rs.getString("visibility")), rs.getObject(COL_COURSE_ID, UUID.class),
+                read(rs.getString("rubric_snapshot")), rs.getString("suggested_user_prompt"),
+                read(rs.getString("golden_set_snapshot")), rs.getTimestamp("created_at").toInstant()),
+            id, userId, courseIds.toArray(UUID[]::new))
+        .stream().findFirst();
   }
 
   /** @param preset plantilla a guardar, con su fecha de creación. */
@@ -115,9 +142,9 @@ public class EvaluationPresetRepository {
     jdbc.update(
         """
         insert into llm.evaluation_presets
-          (id, title, description, author_user_id, author_name, visibility, rubric_snapshot,
+          (id, title, description, author_user_id, author_name, visibility, course_id, rubric_snapshot,
            suggested_user_prompt, golden_set_snapshot, created_at)
-        values (?, ?, ?, ?, ?, ?, cast(? as jsonb), ?, cast(? as jsonb), ?)
+        values (?, ?, ?, ?, ?, ?, ?, cast(? as jsonb), ?, cast(? as jsonb), ?)
         """,
         preset.id(),
         preset.title(),
@@ -125,6 +152,7 @@ public class EvaluationPresetRepository {
         preset.authorUserId(),
         preset.authorName(),
         preset.visibility().name(),
+        preset.courseId(),
         preset.rubricSnapshot().toString(),
         preset.suggestedUserPrompt(),
         preset.goldenSetSnapshot() == null ? null : preset.goldenSetSnapshot().toString(),

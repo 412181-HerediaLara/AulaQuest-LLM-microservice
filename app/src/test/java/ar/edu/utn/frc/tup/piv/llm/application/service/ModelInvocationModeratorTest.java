@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -86,8 +87,8 @@ class ModelInvocationModeratorTest {
 
   @Test
   void withoutAnAssignedModelTheClassifierDecidesNothingAndCallsNoProvider() {
-    var models = new ModelInvocationService(configs, deployments, port);
-    when(configs.find(ModelFunction.MODERATOR)).thenReturn(Optional.empty());
+    var models = ModelInvocationServiceTestFactory.create(configs, deployments, port);
+    when(configs.findConfiguration(ModelFunction.MODERATOR)).thenReturn(Optional.empty());
 
     assertThatThrownBy(
             () -> models.invoke(ModelFunction.MODERATOR, "s", "p", Duration.ofSeconds(1)))
@@ -100,13 +101,13 @@ class ModelInvocationModeratorTest {
   }
 
   private ModelInvocationService models() {
-    when(configs.find(ModelFunction.MODERATOR))
-        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(deploymentId, true)));
+    when(configs.findConfiguration(ModelFunction.MODERATOR))
+        .thenReturn(Optional.of(new FunctionModelConfiguration(deploymentId, true)));
     when(deployments.byId(deploymentId))
         .thenReturn(
             Optional.of(new ModelDeploymentSummary(deploymentId, "fake", "small", "1", "ENABLED")));
     var policy = new GatewayPolicy(3, Duration.ZERO, 2, 50f, Duration.ofMinutes(1));
-    return new ModelInvocationService(
+    return ModelInvocationServiceTestFactory.create(
         configs,
         deployments,
         port,

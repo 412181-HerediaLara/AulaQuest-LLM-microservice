@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.application;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContentHash;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationCategory;
@@ -179,8 +182,11 @@ public class ModerationRemoderationWorker {
 
     long start = System.currentTimeMillis();
     Optional<ProviderVerdict> result =
-        classifiers.router().classify(
-            new ClassificationRequest(item.candidate(), item.context(), item.courseId(), null));
+        AiCallScope.with(
+            AiCallAttribution.lenient(AiCallDomain.MODERATION, item.courseId(), item.senderId()),
+            () ->
+                classifiers.router().classify(
+                    new ClassificationRequest(item.candidate(), item.context(), item.courseId(), null)));
     if (result.isEmpty()) {
       return false;
     }

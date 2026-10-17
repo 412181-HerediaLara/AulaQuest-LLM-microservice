@@ -216,6 +216,10 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
   }
 
   private RagIngestionJob enqueuedDescriptor() {
+    return enqueuedDescriptor(null, null);
+  }
+
+  private RagIngestionJob enqueuedDescriptor(String unit, String topic) {
     return repository
         .enqueue(
             cohort,
@@ -231,10 +235,63 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
                 "application/pdf",
                 "f.pdf",
                 2048L,
-                null,
-                null,
+                unit,
+                topic,
                 null))
         .orElseThrow();
+  }
+
+  @Test
+  void anOfficeMediaTypeLongerThanSixtyFourCharactersIsPersisted() {
+    // El MIME de un .pptx mide 73 caracteres: no entraba en el VARCHAR(64) de V89.
+    String pptx = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+    RagIngestionJob job =
+        repository
+            .enqueue(
+                cohort,
+                new RagIngestionJob.Source(
+                    UUID.randomUUID().toString(),
+                    SourceType.FILE,
+                    "https://storage.internal/clase.pptx?sig=x",
+                    null,
+                    1,
+                    null,
+                    "course-materials/cohorts/x/clase.pptx",
+                    "a".repeat(64),
+                    pptx,
+                    "clase.pptx",
+                    2048L,
+                    null,
+                    null,
+                    null))
+            .orElseThrow();
+
+    assertThat(repository.findById(job.id()).orElseThrow().source().mediaType())
+        .isEqualTo(pptx);
+  }
+
+  @Test
+  void descriptorUnitAndTopicSurviveQueueClaimAndRetry() {
+    RagIngestionJob job = enqueuedDescriptor("Unidad 1", "Vectores");
+
+    assertThat(repository.findById(job.id()).orElseThrow().source())
+        .extracting(RagIngestionJob.Source::unit, RagIngestionJob.Source::topic)
+        .containsExactly("Unidad 1", "Vectores");
+    repository.claimNextQueued();
+    repository.requeue(job.id(), 1, OffsetDateTime.now().minusSeconds(1), "temporary failure");
+
+    assertThat(repository.findById(job.id()).orElseThrow().source())
+        .extracting(RagIngestionJob.Source::unit, RagIngestionJob.Source::topic)
+        .containsExactly("Unidad 1", "Vectores");
+  }
+
+  @Test
+  void legacyJobsReadNullUnitAndTopic() {
+    RagIngestionJob job = enqueued();
+
+    assertThat(repository.findById(job.id()).orElseThrow().source())
+        .extracting(RagIngestionJob.Source::unit, RagIngestionJob.Source::topic)
+        .containsExactly(null, null);
   }
 
   /** `next_attempt_at` crudo: {@code RagIngestionJob.Progress} no lo expone. */

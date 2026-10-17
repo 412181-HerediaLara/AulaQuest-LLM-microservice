@@ -18,6 +18,9 @@ public final class RagErrorClassifier {
   /** Primer status de la familia 5xx (fallo del servidor remoto). */
   private static final int SERVER_ERROR = 500;
 
+  /** Objeto inexistente en el almacenamiento (404 / NoSuchKey). */
+  private static final int NOT_FOUND = 404;
+
   /** Umbral de error de servidor aplicado por esta instancia. */
   private final int serverErrorStatus;
 
@@ -55,10 +58,15 @@ public final class RagErrorClassifier {
       case MaterialRejectionException ignored -> Boolean.FALSE;
       case HtmlExtractionException html -> isTransientHttpStatus(html.httpStatus());
       case CourseContentException content -> isTransientHttpStatus(content.httpStatus());
-      case ObjectDownloadException download -> isTransientHttpStatus(download.httpStatus());
+      // Un 404 del almacenamiento puede ser una réplica que todavía no tiene el
+      // objeto recién subido: se reintenta con el backoff (#7607). Una URL
+      // vencida o con firma inválida (400/403) no se arregla reintentando.
+      case ObjectDownloadException download ->
+          download.httpStatus() == NOT_FOUND || isTransientHttpStatus(download.httpStatus());
       // El proveedor no respondió a tiempo: es saturación, no un fallo del material.
       case SocketTimeoutException ignored -> Boolean.TRUE;
       case EmbeddingTimeoutException ignored -> Boolean.TRUE;
+      case OcrTimeoutException ignored -> Boolean.TRUE;
       // El AI Gateway (M1) ya distinguió caída del proveedor y timeout de modelo.
       // ProviderException es final y estas dos no la extienden, así que sin este
       // caso caían al default y mandaban el trabajo a DLQ en el primer intento.

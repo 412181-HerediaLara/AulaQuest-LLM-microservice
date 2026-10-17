@@ -36,7 +36,7 @@ class ModelInvocationFailoverSelectorTest {
   private final ModelCandidateChainPort chains = org.mockito.Mockito.mock(ModelCandidateChainPort.class);
   private final CandidateEligibilityService eligibility = org.mockito.Mockito.mock(CandidateEligibilityService.class);
   private final ModelInvocationPort adapter = org.mockito.Mockito.mock(ModelInvocationPort.class);
-  private final ModelInvocationService service = new ModelInvocationService(
+  private final ModelInvocationService service = ModelInvocationServiceTestFactory.create(
       org.mockito.Mockito.mock(FunctionModelConfigRepository.class),
       org.mockito.Mockito.mock(ModelDeploymentRepository.class), List.of(adapter),
       GatewayExecutor.disabled(), chains, eligibility);

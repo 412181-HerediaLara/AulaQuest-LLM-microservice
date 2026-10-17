@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorInteractionAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorMetrics.Guardrail;
@@ -71,9 +71,9 @@ public class TutorInteractionService {
   /** Invocación al modelo tutor, vía AI Gateway. */
   private final ModelInvocationService models;
   /** Repositorio de idempotencia, para no duplicar interacciones. */
-  private final IdempotencyRepository idempotency;
+  private final VerificationIdempotencyPort idempotency;
   /** Registro de auditoría de cada interacción. */
-  private final AuditRepository audit;
+  private final TutorInteractionAuditPort audit;
   /** Repositorio de conversaciones. */
   private final ConversationRepository conversations;
   /** Repositorio de mensajes de una conversación. */
@@ -111,7 +111,7 @@ public class TutorInteractionService {
    * @param audit registro de auditoría
    * @param mapper mapper Jackson para el payload idempotente */
   public record Bookkeeping(
-      IdempotencyRepository idempotency, AuditRepository audit, ObjectMapper mapper) { }
+      VerificationIdempotencyPort idempotency, TutorInteractionAuditPort audit, ObjectMapper mapper) { }
 
   /** Lo que se resuelve antes del modelo: cuota, intención y material.
    * @param quota política de cuotas y tope por desafío
@@ -508,11 +508,12 @@ public class TutorInteractionService {
       // Tema 05 igual: 200 + unavailable. Un error HTTP dejaría además
       // la Idempotency-Key reservada sin respuesta, y todo reintento con
       // la misma clave respondería "sigue en curso".
+      // Solo el tipo: el mensaje de un proveedor puede traer el prompt, la respuesta
+      // o la solución de referencia del desafío.
       LOG.warn(
-          "Tutor no disponible [attemptId={}, motivo={}]: {}",
+          "Tutor no disponible [attemptId={}, motivo={}]",
           request.attemptId(),
-          exception.getClass().getSimpleName(),
-          exception.getMessage());
+          failureKind(exception));
       return new InvocationOutcome(
           new Response(
               "El tutor no está disponible en este momento. Podés seguir intentando el desafío mientras"
@@ -524,6 +525,13 @@ public class TutorInteractionService {
           latenciaMs,
           Message.INCIDENTE_PROVEEDOR_NO_DISPONIBLE);
     }
+  }
+
+  // De un error de proveedor suma la categoría, que es un enum propio.
+  // No su código, que es texto libre.
+  private static String failureKind(RuntimeException failure) {
+    String type = failure.getClass().getSimpleName();
+    return failure instanceof ProviderException provider ? type + "/" + provider.category() : type;
   }
 
   private String auditDetails(Request request, Response response, Guardrail guard) {

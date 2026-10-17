@@ -18,6 +18,35 @@ services:
     # ocupado de H02 (CA4), usar el overlay compose.debug.yaml — no se publica en el compose base
     # (docs/02-arquitectura-y-plataforma/05-servicios-docker.md).
 
+  # ADR-027: todas las API keys de proveedores van al Vault. En local, un Vault 2.1.1 (la versión de la
+  # plataforma) en modo dev con el AppRole g03 y la política team-g03 de la plataforma (lab/vault/).
+  # Modo dev = en memoria: reiniciar este contenedor borra las keys. Si pasa, `docker compose down -v` y arrancar
+  # de nuevo (la base también se limpia, así no quedan credenciales apuntando a keys que ya no existen).
+  vault:
+    image: hashicorp/vault:2.1.1
+    command: ["server", "-dev", "-dev-listen-address=0.0.0.0:8200"]
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: dev-root
+    cap_add:
+      - IPC_LOCK
+    healthcheck:
+      test: ["CMD-SHELL", "VAULT_ADDR=http://127.0.0.1:8200 vault status >/dev/null"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  vault-init:
+    image: hashicorp/vault:2.1.1
+    # root: el usuario de la imagen (uid 100) no puede escribir en un volumen nuevo, que nace de root.
+    user: "0:0"
+    entrypoint: ["sh", "/init/init.sh"]
+    volumes:
+      - ./lab/vault:/init:ro
+      - llm-vault-auth:/vault/auth
+    depends_on:
+      vault:
+        condition: service_healthy
+
   llm-service:
     build: .
     container_name: llm-service
@@ -31,6 +60,10 @@ services:
       SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:-llm}
       SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:?Set SPRING_DATASOURCE_PASSWORD in .env}
       LLM_CREDENTIALS_MASTER_KEY: ${LLM_CREDENTIALS_MASTER_KEY:?Set a base64-encoded 32-byte AES key before starting llm-service}
+      # Vault de desarrollo (servicio vault): sin TLS; el AppRole lo deja vault-init en llm-vault-auth.
+      VAULT_ADDR: ${VAULT_ADDR:-http://vault:8200}
+      LLM_VAULT_ROLE_ID_FILE: /vault/auth/role_id
+      LLM_VAULT_SECRET_ID_FILE: /vault/auth/secret_id
       EUREKA_URL: ${EUREKA_URL:-http://eureka:8761/eureka/}
       GATEWAY_URL: ${GATEWAY_URL:-http://api-gateway:8080}
       APP_CLIENT_ID: llm-service
@@ -43,6 +76,12 @@ services:
       # como practical-challenge-service (su tpi-integration.yml): mismo default que mesh, server y
       # scripts/probar-bot-tutor.sh. Contra un cliente con el default del contrato, practice-service.
       LLM_TUTOR_TRUSTEDSERVICE: ${LLM_TUTOR_TRUSTEDSERVICE:-practical-challenge-service}
+      # US #4423/#4424: X-Service-Id que pueden leer y apelar notas (llm.evaluation.read|appeal.trusted-service).
+      # Desafíos se registra como practical-challenge-service; el default del servicio es practice-service y con él
+      # el Gateway no pasa: las dos rutas responden 401/403. Los scopes llm.evaluation.read y llm.evaluation.appeal
+      # tienen que estar en el needs de su tpi-integration.yml y en el offers del nuestro.
+      LLM_EVALUATION_READ_TRUSTED_SERVICE: ${LLM_EVALUATION_READ_TRUSTED_SERVICE:-practical-challenge-service}
+      LLM_EVALUATION_APPEAL_TRUSTED_SERVICE: ${LLM_EVALUATION_APPEAL_TRUSTED_SERVICE:-practical-challenge-service}
       # Local se prueba contra el bot (provider fake), que exige el perfil dev y el flag.
       # Ojo: en el primer arranque FakeFunctionDefaultsSeed guarda en llm-postgres-data una asignación fake para
       # TUTOR y EVALUATOR, y nunca pisa una existente. Apagar el flag (o sumar compose.groq.yaml) no la cambia:
@@ -59,11 +98,15 @@ services:
       LLM_MODERATION_LLAMA_GUARD_ENABLED: ${LLM_MODERATION_LLAMA_GUARD_ENABLED:-true}
       LLM_MODERATION_LLAMA_GUARD_API_KEY: ${LLM_MODERATION_LLAMA_GUARD_API_KEY:-}
       LLM_MODERATION_LLAMA_GUARD_MODEL: ${LLM_MODERATION_LLAMA_GUARD_MODEL:-openai/gpt-oss-safeguard-20b}
+    volumes:
+      - llm-vault-auth:/vault/auth:ro
     depends_on:
       postgres:
         condition: service_healthy
       kafka-local:
         condition: service_healthy
+      vault-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:8087/actuator/health | grep -q UP"]
       interval: 5s
@@ -144,6 +187,8 @@ services:
   # cuando exista.
 
 volumes:
+  # role_id y secret_id del AppRole g03 del Vault de desarrollo.
+  llm-vault-auth:
   # Persiste los datos de Postgres entre `down`/`up` (necesario para H06). Solo se borra con
   # `docker compose down --volumes`.
   llm-postgres-data:

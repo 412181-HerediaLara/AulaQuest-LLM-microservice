@@ -1,0 +1,77 @@
+.scenario p {
+  margin: 0.4rem 0;
+  line-height: 1.4;
+}
+
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.5rem;
+
+  h3 {
+    margin: 0;
+    font-size: 1rem;
+  }
+}
+
+.expect {
+  font-size: 0.9rem;
+}
+
+.note {
+  font-size: 0.85rem;
+  opacity: 0.85;
+  font-style: italic;
+}
+
+.kv {
+  display: flex;
+  gap: 1rem;
+  font-size: 0.85rem;
+}
+
+.checks {
+  margin: 0.4rem 0;
+  padding-left: 0;
+  list-style: none;
+  font-size: 0.88rem;
+
+  li.ok {
+    color: var(--tpi-green, #22c55e);
+  }
+
+  li.fail {
+    color: var(--tpi-red, #ef4444);
+  }
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+
+.link:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.5rem;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

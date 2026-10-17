@@ -54,6 +54,18 @@ class ModelAssignmentControllerCoverageTest {
   }
 
   @Test
+  void socialModerationFunctionsAreNotAssignableAndNeverReachTheDatabase() {
+    var assignments = mock(ModelAssignmentService.class);
+    authenticate();
+
+    for (String function : List.of("social_moderation", "SOCIAL_MODERATION_QUEUE", "social_moderation_batch")) {
+      assertThatThrownBy(() -> controller(assignments).get(function))
+          .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Función desconocida");
+    }
+    org.mockito.Mockito.verifyNoInteractions(assignments);
+  }
+
+  @Test
   void candidatePutPreservesOrderedBackupsInResponse() {
     var assignments = mock(ModelAssignmentService.class);
     UUID principal = UUID.randomUUID();
@@ -165,6 +177,39 @@ class ModelAssignmentControllerCoverageTest {
   private static ModelAssignmentController delegatingController(ModelAssignmentService assignments) {
     return new ModelAssignmentController(assignments, "backoffice-service",
         "llm.model-assignment.manage", "backoffice-service");
+  }
+
+  @Test
+  void anAdminUserFromTheGatewayAssignsWithoutBackoffice() {
+    var assignments = mock(ModelAssignmentService.class);
+    UUID deploymentId = UUID.randomUUID();
+    UUID admin = authenticateUser(Set.of("ADMIN"));
+
+    controller(assignments).put("moderator", new ModelAssignmentController.Assignment(deploymentId),
+        UUID.randomUUID());
+
+    verify(assignments).replaceSingle(org.mockito.ArgumentMatchers.eq(ModelFunction.MODERATOR),
+        org.mockito.ArgumentMatchers.eq(deploymentId),
+        org.mockito.ArgumentMatchers.argThat(actor -> actor.user() && admin.equals(actor.delegatedUserId())));
+  }
+
+  @Test
+  void aGatewayUserWithoutAdminCannotReadAssignments() {
+    authenticateUser(Set.of("PROFESSOR"));
+
+    var error = catchThrowableOfType(
+        () -> controller(mock(ModelAssignmentService.class)).get("tutor"), ResponseStatusException.class);
+
+    assertThat(error.getStatusCode().value()).isEqualTo(403);
+  }
+
+  private static UUID authenticateUser(Set<String> roles) {
+    UUID userId = UUID.randomUUID();
+    var auth = new UsernamePasswordAuthenticationToken(userId.toString(), "n/a",
+        roles.stream().map(role -> new SimpleGrantedAuthority("ROLE_" + role)).toList());
+    auth.setDetails(new GatewayCallerDetails(userId.toString(), "request", "trace", Set.of(), roles));
+    SecurityContextHolder.getContext().setAuthentication(auth);
+    return userId;
   }
 
   private static void authenticateService(String service, Set<String> scopes, String delegated) {

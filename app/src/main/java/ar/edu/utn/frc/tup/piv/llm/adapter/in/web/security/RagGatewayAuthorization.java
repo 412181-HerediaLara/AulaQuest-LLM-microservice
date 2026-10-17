@@ -33,4 +33,27 @@ public class RagGatewayAuthorization {
   public CallerIdentity require() {
     return GatewayIdentitySupport.requireServiceAndScope(trustedService, requiredScope);
   }
+
+  /** Flujo humano RAG: usuario con rol docente o ADMIN, sin servicio.
+   * @return actor humano resuelto. */
+  public CallerIdentity requireHuman() {
+    return HumanPrincipalSupport.requireUserWithRole(
+        "GESTOR", "PROFESSOR", "PROFESSOR_READ_ONLY", "TEACHER", "DOCENTE", "ADMIN");
+  }
+
+  /** Chat RAG del alumno (clase C): servicio confiable con el alumno del cuerpo
+   * como sujeto. Sin identidad delegada ni alumno no hay sujeto.
+   * @param learnerId alumno del cuerpo, puede ser {@code null}.
+   * @return servicio como actor y el alumno como sujeto.
+   * @throws org.springframework.web.server.ResponseStatusException 401/403 */
+  public CallerIdentity requireLearner(java.util.UUID learnerId) {
+    CallerIdentity identity =
+        GatewayIdentitySupport.requireServiceAndScopeForLearner(
+            trustedService, requiredScope, learnerId);
+    if (identity.delegatedUserId() == null) {
+      throw new org.springframework.web.server.ResponseStatusException(
+          org.springframework.http.HttpStatus.FORBIDDEN, "Identidad delegada ausente");
+    }
+    return identity;
+  }
 }

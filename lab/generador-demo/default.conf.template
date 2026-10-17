@@ -6,19 +6,21 @@
 # las variables de nginx en minúscula quedan intactas, así que acá no se necesitan variables de entorno.
 #
 # Cada identidad es un prefijo de ruta; el generador necesita DOS perfiles porque la asignación de
-# modelos exige el scope `llm.golden-set.manage` y los endpoints de generación/revisión exigen
+# modelos exige el servicio `backoffice-service` con los scopes `llm.golden-set.manage` y
+# `llm.model-assignment.manage`, y los endpoints de generación/revisión exigen
 # `llm.generator.manage`:
-#   /demo/admin/api/llm/...        admin-service con scope llm.golden-set.manage (asignar el modelo)
+#   /demo/admin/api/llm/...        backoffice-service con llm.golden-set.manage y llm.model-assignment.manage
+#                                  (credenciales, despliegue y asignación del modelo)
 #   /demo/generador/api/llm/...    admin-service con scope llm.generator.manage (pedido y revisión)
 #   /api/llm/...                   igual que `generador` (perfil por defecto del borde)
 
 map $perfil $demo_service_id {
-    admin   "admin-service";
+    admin   "backoffice-service";
     default "admin-service";
 }
 
 map $perfil $demo_service_scopes {
-    admin   "llm.golden-set.manage";
+    admin   "llm.golden-set.manage llm.model-assignment.manage";
     default "llm.generator.manage";
 }
 

@@ -80,6 +80,7 @@ class PresetDetailResponseTest {
             UUID.randomUUID(),
             "Ana",
             PresetVisibility.PUBLIC,
+            null,
             rubric,
             "Guia",
             goldenSet,

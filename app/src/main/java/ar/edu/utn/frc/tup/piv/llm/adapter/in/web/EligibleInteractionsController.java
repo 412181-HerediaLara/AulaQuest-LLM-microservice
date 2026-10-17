@@ -49,8 +49,8 @@ public class EligibleInteractionsController {
   @GetMapping
   public EligibleInteractionPage list(
       @PathVariable UUID courseId) {
-    var actor = authorization.require();
-    courseAuthorization.requireTeacher(courseId, actor);
+    var actor = authorize();
+    courseAuthorization.requireCourseTeacher(courseId, actor);
     return new EligibleInteractionPage(
         service.listEligible(courseId).stream()
             .map(EligibleInteractionResponse::from)
@@ -66,8 +66,8 @@ public class EligibleInteractionsController {
   public ResponseEntity<JsonNode> preview(
       @PathVariable UUID courseId,
       @PathVariable UUID interactionId) {
-    var actor = authorization.require();
-    courseAuthorization.requireTeacher(courseId, actor);
+    var actor = authorize();
+    courseAuthorization.requireCourseTeacher(courseId, actor);
     return service
         .anonymizePreview(courseId, interactionId)
         .map(ResponseEntity::ok)
@@ -75,6 +75,10 @@ public class EligibleInteractionsController {
             () ->
                 new ResponseStatusException(
                     HttpStatus.NOT_FOUND, "Interacción elegible no encontrada"));
+  }
+
+  private ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity authorize() {
+    return authorization.requireHumanTeacherOrService();
   }
 
   /** @param items interacciones elegibles del curso. */

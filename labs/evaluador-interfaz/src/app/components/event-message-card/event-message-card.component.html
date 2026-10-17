@@ -1,0 +1,47 @@
+<generic-card [tone]="tone()" [padding]="'sm'">
+  <article class="event" [attr.aria-label]="event().type">
+    <header class="event-head">
+      <generic-badge [tone]="tone()" [text]="event().type" />
+      <span class="muted">offset {{ event().offset }} · {{ when() }}</span>
+    </header>
+
+    @switch (event().type) {
+      @case ('SCORE_CALCULATED') {
+        <p class="score">
+          <strong class="score-big">{{ score() ?? '—' }}</strong>
+          <span class="muted"> / 100 · {{ evaluator() }}</span>
+        </p>
+        <ul class="dimensions">
+          @for (d of dimensions(); track d.key) {
+            <li>
+              <span class="dim-label">{{ d.label }}</span>
+              <span
+                class="bar"
+                role="meter"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                [attr.aria-valuenow]="d.value"
+                [attr.aria-label]="d.label"
+              ><i [style.width.%]="d.value ?? 0"></i></span>
+              <span class="dim-value">{{ d.value ?? '—' }}</span>
+            </li>
+          }
+        </ul>
+      }
+      @case ('SCORE_DEFERRED') {
+        <p>motivo <strong>{{ reason() }}</strong> · reintentar desde <strong>{{ retryFrom() }}</strong></p>
+      }
+      @case ('SCORE_NOT_EVALUATED') {
+        <p>sin nota · motivo <strong>{{ reason() }}</strong></p>
+      }
+      @case ('ATTEMPT_CLOSED') {
+        <p class="muted">transcripción de {{ transcriptSize() }} mensajes</p>
+      }
+    }
+
+    <details>
+      <summary>Ver mensaje y headers</summary>
+      <pre class="json">{{ raw() }}</pre>
+    </details>
+  </article>
+</generic-card>

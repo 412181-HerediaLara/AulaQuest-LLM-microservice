@@ -91,7 +91,7 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
       autenticar(
           req.getHeader(IdentityHeaders.USER_ID),
           rolesDe(req.getHeader(IdentityHeaders.USER_ROLES)),
-          details);
+          conUsuarioAutenticado(details, req.getHeader(IdentityHeaders.USER_ID)));
     } else if (TIPO_SERVICE.equals(tipo)) {
       autenticar(
           req.getHeader(IdentityHeaders.SERVICE_ID),
@@ -141,6 +141,24 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
         req.getHeader(IdentityHeaders.TRACEPARENT),
         cursosDe(req.getHeader(IdentityHeaders.TEACHER_COURSE_IDS)),
         rolesCrudosDe(req.getHeader(IdentityHeaders.USER_ROLES)));
+  }
+
+  /** Registra el usuario de {@code X-User-Id} en los detalles. Un
+   * {@code X-Delegated-User} con este principal se descarta.
+   * @param details detalles leídos de los headers
+   * @param userId valor de {@code X-User-Id}, puede ser {@code null}
+   * @return copia con el usuario autenticado, o los mismos detalles */
+  private GatewayCallerDetails conUsuarioAutenticado(
+      GatewayCallerDetails details, String userId) {
+    if (userId == null || userId.isBlank()) {
+      return details;
+    }
+    return new GatewayCallerDetails(
+        userId,
+        details.requestId(),
+        details.traceparent(),
+        details.teacherCourseIds(),
+        details.userRoles());
   }
 
   /** A diferencia de {@link #rolesDe}, conserva los roles sin prefijo

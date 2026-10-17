@@ -70,6 +70,12 @@ services:
       SPRING_DATASOURCE_USERNAME: "${SPRING_DATASOURCE_USERNAME:-llm}"
       SPRING_DATASOURCE_PASSWORD: "${SPRING_DATASOURCE_PASSWORD:?Set SPRING_DATASOURCE_PASSWORD in .env}"
       LLM_CREDENTIALS_MASTER_KEY: "${LLM_CREDENTIALS_MASTER_KEY}"
+      # ADR-027: todas las API keys van al Vault de la plataforma (FQDN: "tpi-vault" a secas no resuelve
+      # desde la mesh). .vault/ trae role_id, secret_id y ca.pem del AppRole g03 (nunca se commitea).
+      VAULT_ADDR: "${VAULT_ADDR:-https://tpi-vault.tail767776.ts.net:8200}"
+      VAULT_CACERT: /vault/tls/ca.pem
+      LLM_VAULT_ROLE_ID_FILE: /vault/auth/role_id
+      LLM_VAULT_SECRET_ID_FILE: /vault/auth/secret_id
       # Conectividad a plataforma vía MagicDNS
       EUREKA_URL: "${EUREKA_URL:-http://tpi-plataforma.tail767776.ts.net:8761/eureka/}"
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: "${EUREKA_URL:-http://tpi-plataforma.tail767776.ts.net:8761/eureka/}"
@@ -83,6 +89,12 @@ services:
       # como practical-challenge-service (su tpi-integration.yml), y es el X-Service-Id que manda el Gateway:
       # con otro valor el tutor responde 401 a todas sus llamadas.
       LLM_TUTOR_TRUSTEDSERVICE: "${LLM_TUTOR_TRUSTEDSERVICE:-practical-challenge-service}"
+      # US #4423/#4424: X-Service-Id que pueden leer y apelar notas (llm.evaluation.read|appeal.trusted-service).
+      # Desafíos se registra como practical-challenge-service; el default del servicio es practice-service y con él
+      # el Gateway no pasa: las dos rutas responden 401/403. Los scopes llm.evaluation.read y llm.evaluation.appeal
+      # tienen que estar en el needs de su tpi-integration.yml y en el offers del nuestro.
+      LLM_EVALUATION_READ_TRUSTED_SERVICE: "${LLM_EVALUATION_READ_TRUSTED_SERVICE:-practical-challenge-service}"
+      LLM_EVALUATION_APPEAL_TRUSTED_SERVICE: "${LLM_EVALUATION_APPEAL_TRUSTED_SERVICE:-practical-challenge-service}"
       # Bot de prueba (provider fake): solo se carga con el perfil dev y LLM_PROVIDER_FAKE_ENABLED=true.
       # Mientras Tema 05 prueba contra el bot, en el .env: SPRING_PROFILES_ACTIVE=dev y LLM_PROVIDER_FAKE_ENABLED=true.
       SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-default}"
@@ -101,6 +113,9 @@ services:
       EUREKA_INSTANCE_INSTANCE_ID: "llm-service:${SERVER_PORT:-8086}"
     volumes:
       - ./resolv.conf:/etc/resolv.conf:ro
+      - ./.vault/role_id:/vault/auth/role_id:ro
+      - ./.vault/secret_id:/vault/auth/secret_id:ro
+      - ./.vault/ca.pem:/vault/tls/ca.pem:ro
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:${MANAGEMENT_PORT:-8087}/actuator/health | grep -q UP"]
       interval: 10s

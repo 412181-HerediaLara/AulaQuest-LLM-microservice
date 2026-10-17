@@ -9,14 +9,15 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.EvaluatorSkill;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeferredEvaluationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorIncidentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluatorSkillDirective;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorSkillDirectivePort;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationExplanation;
+import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationExplanation;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationReviewFlagPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AttemptEvaluationPublicationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationConfig;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
@@ -51,16 +52,16 @@ class AttemptEvaluationSkillsTest {
   private final ObjectMapper mapper = new ObjectMapper();
   private final UUID rubricVersionId = UUID.randomUUID();
   private final RubricVersionRepository rubrics = mock(RubricVersionRepository.class);
-  private final EvaluatorSkillRepository skills = mock(EvaluatorSkillRepository.class);
+  private final EvaluatorSkillDirectivePort skills = mock(EvaluatorSkillDirectivePort.class);
   private final ModelInvocationService models = mock(ModelInvocationService.class);
   private final KafkaEventProducer events = mock(KafkaEventProducer.class);
-  private final PublishedEvaluationRepository published = mock(PublishedEvaluationRepository.class);
+  private final AttemptEvaluationPublicationPort published = mock(AttemptEvaluationPublicationPort.class);
   private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
   private final EvaluationOutcomeRecorder outcomes =
       new EvaluationOutcomeRecorder(
           events,
-          mock(DeferredEvaluationRepository.class),
-          mock(EvaluatorIncidentRepository.class),
+          mock(DeferredEvaluationPort.class),
+          mock(EvaluatorIncidentPort.class),
           new EvaluationMetrics(registry),
           mock(EvaluationReviewFlagPort.class),
           mock(EvaluationAvailabilityService.class));
@@ -91,7 +92,9 @@ class AttemptEvaluationSkillsTest {
             Arrays.stream(Dimension.values())
                 .map(d -> new DimensionInput(d, d.name(), "criterio corto", null, BigDecimal.valueOf(20)))
                 .toList());
-    when(published.append(any(), any())).thenReturn(Optional.of(UUID.randomUUID()));
+    when(published.publish(
+        any(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class),
+        any(EvaluationExplanation.class))).thenReturn(Optional.of(UUID.randomUUID()));
     theModelJustifiesAutonomyWith("Se observa en los mensajes.");
   }
 
@@ -109,13 +112,13 @@ class AttemptEvaluationSkillsTest {
         .thenReturn(new ModelInvocationResult(reply.toString(), "fake", "fake-evaluator-v1"));
   }
 
-  private void theCourseHas(EvaluatorSkill... active) {
-    when(skills.findActiveByCourse(attempt.courseCohortId())).thenReturn(List.of(active));
+  private void theCourseHas(EvaluatorSkillDirective... active) {
+    when(skills.findActiveDirectives(attempt.courseCohortId())).thenReturn(List.of(active));
   }
 
-  private static EvaluatorSkill codeQuality() {
-    return new EvaluatorSkill(
-        "code_quality", "Revisor de Calidad de Código", "d", "STATIC_ANALYSIS", INSTRUCTION, true);
+  private static EvaluatorSkillDirective codeQuality() {
+    return new EvaluatorSkillDirective(
+        "code_quality", "Revisor de Calidad de Código", INSTRUCTION);
   }
 
   private String systemPromptSentBy(AttemptEvaluationService service) {
@@ -137,7 +140,7 @@ class AttemptEvaluationSkillsTest {
     assertThat(prompt.indexOf(section)).isLessThan(prompt.indexOf(FORMAT_START));
     assertThat(prompt.replace(section, ""))
         .isEqualTo(ExplainedEvaluatorPrompt.render(effectiveDimensions()).systemPrompt());
-    verify(skills).findActiveByCourse(attempt.courseCohortId());
+    verify(skills).findActiveDirectives(attempt.courseCohortId());
   }
 
   @Test
@@ -147,7 +150,7 @@ class AttemptEvaluationSkillsTest {
     String prompt = systemPromptSentBy(service(false));
 
     assertThat(prompt).isEqualTo(ExplainedEvaluatorPrompt.render(effectiveDimensions()).systemPrompt());
-    verify(skills, never()).findActiveByCourse(any());
+    verify(skills, never()).findActiveDirectives(any());
   }
 
   @Test
@@ -172,7 +175,7 @@ class AttemptEvaluationSkillsTest {
     service(true).evaluate(attempt);
 
     var explanation = ArgumentCaptor.forClass(EvaluationExplanation.class);
-    verify(published).append(any(), explanation.capture());
+    verify(published).publish(any(), explanation.capture());
     assertThat(explanation.getValue().effectivePrompt()).contains(INSTRUCTION);
   }
 
@@ -183,18 +186,22 @@ class AttemptEvaluationSkillsTest {
 
     assertThat(service(true).evaluate(attempt)).isEqualTo(EvaluationOutcome.DEFERRED);
 
-    verify(published, never()).append(any(), any());
+    verify(published, never()).publish(
+        any(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class),
+        any(EvaluationExplanation.class));
     assertThat(registry.find(EvaluationMetrics.JUSTIFICATION_LEAKS_COUNTER).counter().count())
         .isEqualTo(1.0);
   }
 
   @Test
   void aFailureReadingTheSkillsDoesNotStopTheEvaluation() {
-    when(skills.findActiveByCourse(any()))
+    when(skills.findActiveDirectives(any()))
         .thenThrow(new DataAccessResourceFailureException("base caída"));
 
     assertThat(service(true).evaluate(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
-    verify(published).append(any(), any());
+    verify(published).publish(
+        any(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class),
+        any(EvaluationExplanation.class));
   }
 
   private List<EffectiveRubricResolver.EffectiveDimension> effectiveDimensions() {

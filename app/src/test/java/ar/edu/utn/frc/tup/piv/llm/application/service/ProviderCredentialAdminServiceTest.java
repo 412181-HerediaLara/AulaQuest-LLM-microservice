@@ -1,0 +1,314 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.RoutingSecretStore;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialAdminRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialAdminPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Credential;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialSecrets;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialStatus;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialConflictException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialInUseException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelLimitException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretSlot;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.VaultSecret;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.CredentialField;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** ADR-027: lo que hace cada botón de la maqueta de Proveedores LLM, para cualquier protocolo. */
+class ProviderCredentialAdminServiceTest {
+  private static final ProviderCapabilities CAPS =
+      new ProviderCapabilities(true, true, true, false, false, false, false, false);
+  private static final UUID ID = UUID.randomUUID();
+  private static final UUID ACTOR = UUID.randomUUID();
+  private static final VaultSecret CURRENT = new VaultSecret("tpi/g03/llm-providers/global/" + ID, 3);
+
+  private final ProviderCredentialRepository repository = mock(ProviderCredentialRepository.class);
+  private final ProviderCredentialAdminRepository admin = mock(ProviderCredentialAdminRepository.class);
+  private final RoutingSecretStore secrets = mock(RoutingSecretStore.class);
+  private final ProviderRegistry registry = mock(ProviderRegistry.class);
+  private final AiProviderAdapter adapter = mock(AiProviderAdapter.class);
+  private ProviderCredentialAdminService service;
+
+  @BeforeEach
+  void setUp() {
+    service = new ProviderCredentialAdminService(
+        repository, admin, new ProviderCredentialService(repository, admin, secrets, registry), secrets, registry);
+  }
+
+  /** Anthropic: URL fija, solo API key (no asumimos OpenAI). */
+  private void anthropic() {
+    when(registry.required("anthropic")).thenReturn(adapter);
+    when(adapter.descriptor()).thenReturn(new ProviderDescriptor("anthropic", "Anthropic", "1",
+        List.of(new CredentialField("apiKey", "API key", true, true, null)), CAPS));
+  }
+
+  private void stored(String providerKey, Map<String, String> config, String state, UUID course) {
+    when(repository.get(ID)).thenReturn(Optional.of(new Credential(
+        new CredentialIdentity(ID, providerKey, "Proveedor"),
+        new CredentialSecrets(null, null, "sk-a••••7Qx2", CURRENT.path(), CURRENT.version()),
+        new CredentialStatus(config, state, Instant.parse("2026-09-03T10:00:00Z"), course, null))));
+    when(secrets.resolve(CURRENT)).thenReturn(Map.of("apiKey", "sk-ant-actual"));
+  }
+
+  @Test
+  void editingKeepsTheKeyAndRejectsOnlyARepeatedName() {
+    when(registry.required("openai-compatible")).thenReturn(adapter);
+    stored("openai-compatible", Map.of("baseUrl", "https://api.groq.com/openai/v1"), "ACTIVE", null);
+
+    service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit("  Groq tutor  ", null), ACTOR);
+
+    verify(admin).updateDetails(ID, "Groq tutor", Map.of("baseUrl", "https://api.groq.com/openai/v1"), ACTOR);
+    verify(secrets, never()).store(any(), any());
+
+    when(admin.nameTaken(null, "OpenAI", ID)).thenReturn(true);
+    assertThatThrownBy(() -> service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit("OpenAI", null), ACTOR))
+        .isInstanceOfSatisfying(CredentialConflictException.class, e -> assertThat(e.field()).isEqualTo("display_name"));
+
+    // HU 10111: otra cuenta del mismo proveedor puede tener la misma URL; solo el nombre es único.
+    service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit(null, Map.of("baseUrl", "https://api.openai.com/v1")), ACTOR);
+    verify(admin).updateDetails(
+        eq(ID), any(),
+        eq(Map.of("baseUrl", "https://api.openai.com/v1")),
+        eq(ACTOR));
+  }
+
+  @Test
+  void rotatingProbesTheNewKeyFirstAndKeepsTheSameId() {
+    anthropic();
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    var next = new VaultSecret(CURRENT.path(), 4);
+    when(secrets.store(new SecretSlot(ID, null), Map.of("apiKey", "sk-ant-api03-nueva9Zz1"))).thenReturn(next);
+
+    service.rotate(null, ID, Map.of("apiKey", "sk-ant-api03-nueva9Zz1"), ACTOR);
+
+    var order = inOrder(adapter, secrets, admin);
+    order.verify(adapter).discoverModels(any());
+    order.verify(secrets).store(new SecretSlot(ID, null), Map.of("apiKey", "sk-ant-api03-nueva9Zz1"));
+    order.verify(admin).rotate(ID, next, "sk-a••••9Zz1", ACTOR);
+  }
+
+  @Test
+  void ifTheProviderRejectsTheNewKeyTheCurrentOneStays() {
+    anthropic();
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    when(adapter.discoverModels(any()))
+        .thenThrow(new ProviderException("PROVIDER_AUTHENTICATION_FAILED", "401", null));
+
+    assertThatThrownBy(() -> service.rotate(null, ID, Map.of("apiKey", "sk-ant-mala"), ACTOR))
+        .isInstanceOf(ProviderException.class);
+    verify(secrets, never()).store(any(), any());
+    verify(admin, never()).rotate(any(), any(), anyString(), any());
+  }
+
+  @Test
+  void aProviderInUseCannotBeRemovedAndSaysWhoUsesIt() {
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    when(admin.usages(ID)).thenReturn(List.of(
+        new ProviderCredentialAdminPort.Usage("TUTOR", "respaldo 1", UUID.randomUUID(), "claude-haiku-5-5", null)));
+
+    assertThatThrownBy(() -> service.remove(null, ID))
+        .isInstanceOfSatisfying(CredentialInUseException.class,
+            e -> assertThat(e.usages()).containsExactly("TUTOR · respaldo 1 · claude-haiku-5-5"));
+    verify(secrets, never()).destroy(any());
+    verify(repository, never()).disable(any());
+  }
+
+  @Test
+  void removingAFreeProviderDeletesItsKeyFromTheVaultArchivesItsModelsAndDisablesIt() {
+    stored("anthropic", Map.of(), "ACTIVE", null);
+
+    service.remove(null, ID);
+
+    var order = inOrder(secrets, admin, repository);
+    order.verify(secrets).destroy(CURRENT);
+    order.verify(admin).archiveModelsOf(ID);
+    order.verify(repository).disable(ID);
+  }
+
+  @Test
+  void onlyActiveGlobalProvidersCanBeManagedHere() {
+    stored("anthropic", Map.of(), "DISABLED", null);
+    assertThatThrownBy(() -> service.remove(null, ID)).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> service.testConnection(null, ID)).isInstanceOf(ResourceNotFoundException.class);
+
+    stored("anthropic", Map.of(), "ACTIVE", UUID.randomUUID());
+    assertThatThrownBy(() -> service.testConnection(null, ID)).isInstanceOf(ResourceNotFoundException.class);
+
+    when(repository.get(ID)).thenReturn(Optional.empty());
+    assertThatThrownBy(() -> service.rotate(null, ID, Map.of(), ACTOR)).isInstanceOf(ResourceNotFoundException.class);
+  }
+
+  @Test
+  void testingAConnectionReturnsTheModelsAndTheirKindWithoutSavingAnything() {
+    when(registry.required("gemini")).thenReturn(adapter);
+    when(adapter.descriptor()).thenReturn(new ProviderDescriptor("gemini", "Gemini", "1",
+        List.of(new CredentialField("apiKey", "API key", true, true, null)), CAPS));
+    when(adapter.discoverModels(any())).thenReturn(List.of(
+        new ModelDescriptor("gemini-2.5-flash", "Gemini 2.5 Flash", null, CAPS, Map.of()),
+        new ModelDescriptor("text-embedding-004", "Embedding 004", null, CAPS, Map.of())));
+
+    var result = service.testConnection("gemini", Map.of(), Map.of("apiKey", "AIza-ejemplo"));
+
+    assertThat(result.latencyMs()).isNotNegative();
+    assertThat(result.models()).extracting(ProviderCredentialAdminService.DiscoveredModel::kind)
+        .containsExactly("chat", "embedding");
+    verify(secrets, never()).store(any(), any());
+    verify(repository, never()).create(any(ProviderCredentialPort.StoredCredential.class), any());
+  }
+
+  @Test
+  void testingAStoredProviderUsesItsKeyFromTheVault() {
+    anthropic();
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    when(adapter.discoverModels(any())).thenReturn(List.of());
+
+    service.testConnection(null, ID);
+
+    verify(adapter).discoverModels(org.mockito.ArgumentMatchers.argThat(
+        material -> "sk-ant-actual".equals(material.secrets().get("apiKey"))));
+  }
+
+  @Test
+  void aProviderAcceptsUpToThreeModelsAndRegisteringOneTwiceReturnsTheSameOne() {
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    var sonnet = new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-sonnet-5-5", "chat");
+    when(admin.models(ID)).thenReturn(List.of(sonnet));
+    when(admin.register(ID, "anthropic", "claude-haiku-5-5", "chat"))
+        .thenReturn(new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-haiku-5-5", "chat"));
+
+    assertThat(service.registerModel(null, ID, "claude-sonnet-5-5", null).id()).isEqualTo(sonnet.id());
+    assertThat(service.registerModel(null, ID, " claude-haiku-5-5 ", null).modelId()).isEqualTo("claude-haiku-5-5");
+
+    when(admin.models(ID)).thenReturn(List.of(sonnet, sonnet, sonnet));
+    assertThatThrownBy(() -> service.registerModel(null, ID, "claude-opus-5-5", null)).isInstanceOf(ModelLimitException.class);
+  }
+
+  @Test
+  void eachCourseOnlyManagesItsOwnKeysAndTheGlobalScopeIsSeparate() {
+    UUID course = UUID.randomUUID();
+    stored("anthropic", Map.of(), "ACTIVE", course);
+
+    assertThatThrownBy(() -> service.testConnection(UUID.randomUUID(), ID)).isInstanceOf(ResourceNotFoundException.class);
+    assertThatThrownBy(() -> service.remove(null, ID)).isInstanceOf(ResourceNotFoundException.class);
+
+    service.remove(course, ID);
+    verify(secrets).destroy(CURRENT);
+    verify(repository).disable(ID);
+  }
+
+  @Test
+  void aCourseListsItsCardsWithModelsAndUsage() {
+    UUID course = UUID.randomUUID();
+    stored("anthropic", Map.of(), "ACTIVE", course);
+    when(admin.activeCredentialIds(course)).thenReturn(List.of(ID));
+    when(admin.models(ID)).thenReturn(List.of());
+    when(admin.usages(ID)).thenReturn(List.of(
+        new ProviderCredentialAdminPort.Usage("TUTOR", "principal", UUID.randomUUID(), "claude", course)));
+
+    var cards = service.cards(course);
+
+    assertThat(cards).hasSize(1);
+    assertThat(cards.getFirst().view().mask()).isEqualTo("sk-a••••7Qx2");
+    assertThat(cards.getFirst().usages().getFirst().courseCohortId()).isEqualTo(course);
+  }
+
+  @Test
+  void aCourseUsageIsNamedWhenTheProviderCannotBeRemoved() {
+    UUID course = UUID.randomUUID();
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    when(admin.usages(ID)).thenReturn(List.of(
+        new ProviderCredentialAdminPort.Usage("TUTOR", "principal", UUID.randomUUID(), "claude", course)));
+
+    assertThatThrownBy(() -> service.remove(null, ID)).isInstanceOfSatisfying(CredentialInUseException.class,
+        e -> assertThat(e.usages()).containsExactly("TUTOR · principal · claude · curso " + course));
+  }
+
+  @Test
+  void theKindComesFromTheRequestOrFromTheName() {
+    assertThat(ProviderCredentialAdminService.kindOf("text-embedding-3-small", null)).isEqualTo("embedding");
+    assertThat(ProviderCredentialAdminService.kindOf("mistral-embed", " ")).isEqualTo("embedding");
+    assertThat(ProviderCredentialAdminService.kindOf("llama-3.3-70b-versatile", null)).isEqualTo("chat");
+    assertThat(ProviderCredentialAdminService.kindOf("modelo-propio", "EMBEDDING")).isEqualTo("embedding");
+    assertThatThrownBy(() -> ProviderCredentialAdminService.kindOf("x", "imagen"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void aModelInUseCannotBeRemoved() {
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    UUID model = UUID.randomUUID();
+    when(admin.credentialOf(model)).thenReturn(ID);
+    when(admin.deploymentUsages(model)).thenReturn(List.of("TUTOR · principal"));
+
+    assertThatThrownBy(() -> service.removeModel(null, model)).isInstanceOf(CredentialInUseException.class);
+    verify(repository, never()).archiveCandidate(model);
+
+    when(admin.deploymentUsages(model)).thenReturn(List.of());
+    service.removeModel(null, model);
+    verify(repository).archiveCandidate(model);
+
+    when(admin.credentialOf(model)).thenReturn(null);
+    assertThatThrownBy(() -> service.removeModel(null, model)).isInstanceOf(ResourceNotFoundException.class);
+  }
+
+  @Test
+  void listsModelsAndUsagesForTheCard() {
+    UUID deployment = UUID.randomUUID();
+    when(admin.models(ID)).thenReturn(List.of(new ProviderCredentialAdminPort.Model(deployment, "m", "chat")));
+    when(admin.usages(ID)).thenReturn(
+        List.of(new ProviderCredentialAdminPort.Usage("MODERATOR", "principal", deployment, "m", null)));
+
+    assertThat(service.models(ID)).containsExactly(new ProviderCredentialAdminService.RegisteredModel(deployment, "m", "chat"));
+    assertThat(service.usages(ID))
+        .containsExactly(new ProviderCredentialAdminService.Usage("MODERATOR", "principal", deployment, "m", null));
+  }
+
+  @Test
+  void theStatusLineSaysWhereKeysLiveAndWhetherTheVaultAnswers() {
+    when(secrets.writesToVault()).thenReturn(true);
+    when(secrets.vaultReachable()).thenReturn(false);
+    assertThat(service.status()).isEqualTo(new ProviderCredentialAdminService.SecretStoreStatus("VAULT", false));
+
+    when(secrets.writesToVault()).thenReturn(false);
+    assertThat(service.status()).isEqualTo(new ProviderCredentialAdminService.SecretStoreStatus("LOCAL", true));
+  }
+
+  @Test
+  void anInvalidConfigurationIsRejectedBeforeSavingTheEdit() {
+    when(registry.required("openai-compatible")).thenReturn(adapter);
+    stored("openai-compatible", Map.of("baseUrl", "https://api.groq.com/openai/v1"), "ACTIVE", null);
+    doThrow(new ProviderException("INVALID_CONFIGURATION", "baseUrl", null)).when(adapter).validate(any());
+
+    assertThatThrownBy(() -> service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit(null, Map.of("baseUrl", "http://inseguro")), ACTOR))
+        .isInstanceOf(ProviderException.class);
+    verify(admin, never()).updateDetails(eq(ID), anyString(), any(), any());
+  }
+}

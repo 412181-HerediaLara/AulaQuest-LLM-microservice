@@ -96,7 +96,7 @@ class ProviderCredentialRepositoryTest {
     assertThat(saved.state()).isEqualTo("ACTIVE");
     verify(jdbc)
         .update(
-            contains("insert into llm.provider_credentials"),
+            contains("secret_source,secret_ref,secret_version"),
             any(),
             any(),
             any(),
@@ -104,7 +104,13 @@ class ProviderCredentialRepositoryTest {
             any(),
             any(),
             any(),
-            any());
+            any(),
+            eq("GLOBAL"),
+            any(),
+            eq("LOCAL"),
+            any(),
+            any(),
+            org.mockito.ArgumentMatchers.isNull());
   }
 
   @Test

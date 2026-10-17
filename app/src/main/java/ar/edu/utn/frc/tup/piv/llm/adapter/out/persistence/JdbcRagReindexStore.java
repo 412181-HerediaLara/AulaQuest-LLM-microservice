@@ -37,8 +37,10 @@ public class JdbcRagReindexStore implements RagReindexStore {
   @Override
   public List<PendingChunk> claimBatch(int limit) {
     return jdbc.query(
-        "select c.id, c.content" + NEEDS_REINDEX + " order by c.id limit ? for update of c skip locked",
-        (rs, row) -> new PendingChunk(rs.getObject("id", UUID.class), rs.getString("content")),
+        "select c.id, c.content, d.course_cohort_id" + NEEDS_REINDEX
+            + " order by c.id limit ? for update of c skip locked",
+        (rs, row) -> new PendingChunk(
+            rs.getObject("id", UUID.class), rs.getString("content"), rs.getObject("course_cohort_id", UUID.class)),
         limit);
   }
 

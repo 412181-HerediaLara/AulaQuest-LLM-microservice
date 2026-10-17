@@ -93,7 +93,7 @@ public class ChallengeRubricOverlayController {
       @PathVariable UUID courseId,
       @PathVariable UUID challengeId,
       @Valid @RequestBody CreateOverlayRequest input) {
-    var actor = authorize(courseId);
+    var actor = authorizeMutation(courseId);
     var created =
         overlayService.createDraft(
             new ChallengeRubricOverlayService.CreateDraftRequest(
@@ -122,7 +122,7 @@ public class ChallengeRubricOverlayController {
       @PathVariable UUID versionId,
       @RequestHeader("If-Match") long revision,
       @Valid @RequestBody OverlayInputRequest input) {
-    authorize(courseId);
+    authorizeMutation(courseId);
     return ChallengeOverlayVersionResponse.from(
         overlayService.autosave(
             new ChallengeRubricOverlayService.AutosaveRequest(
@@ -139,7 +139,7 @@ public class ChallengeRubricOverlayController {
       @PathVariable UUID courseId,
       @PathVariable UUID challengeId,
       @PathVariable UUID versionId) {
-    var actor = authorize(courseId);
+    var actor = authorizeMutation(courseId);
     overlayService.publish(courseId, challengeId, versionId, actor);
     return ResponseEntity.noContent().build();
   }
@@ -154,7 +154,7 @@ public class ChallengeRubricOverlayController {
       @PathVariable UUID courseId,
       @PathVariable UUID challengeId,
       @PathVariable UUID versionId) {
-    var actor = authorize(courseId);
+    var actor = authorizeMutation(courseId);
     var created = overlayService.createNextVersion(courseId, challengeId, versionId, actor);
     return ResponseEntity.created(
             java.net.URI.create(
@@ -185,8 +185,14 @@ public class ChallengeRubricOverlayController {
   }
 
   private CallerIdentity authorize(UUID courseId) {
-    var actor = authorization.require();
-    courseAuthorization.requireTeacher(courseId, actor);
+    var actor = authorization.requireHumanTeacher();
+    courseAuthorization.requireCourseTeacher(courseId, actor);
+    return actor;
+  }
+
+  private CallerIdentity authorizeMutation(UUID courseId) {
+    var actor = authorization.requireHumanTeacher();
+    courseAuthorization.requireCourseMutation(courseId, actor);
     return actor;
   }
 

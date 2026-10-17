@@ -1,0 +1,86 @@
+<section class="wb-runs-list">
+  <header class="wb-runs-list__header">
+    <div>
+      <h2 class="wb-runs-list__title">Historial de corridas</h2>
+      <p class="wb-runs-list__subtitle">Corridas de calibración del curso actual.</p>
+    </div>
+    <generic-button
+      variant="secondary"
+      type="button"
+      [disabled]="loading()"
+      (click)="refresh()"
+    >
+      Refrescar
+    </generic-button>
+  </header>
+
+  @if (error(); as problem) {
+    <wb-problem-banner [problem]="problem" (dismiss)="dismissError()" />
+  }
+
+  <generic-segmented [options]="filterOptions()" [value]="filter()" label="Filtrar corridas" (valueChange)="onFilterChange($event)" />
+
+  @if (loading()) {
+    <generic-spinner label="Cargando corridas…" />
+  }
+
+  @if (!hasRuns()) {
+    <generic-empty-state
+      title="Sin corridas"
+      description="El curso todavía no tiene corridas de calibración registradas."
+    />
+  } @else if (!hasFilteredRuns()) {
+    <generic-empty-state
+      title="Sin resultados"
+      description="Ninguna corrida coincide con el filtro seleccionado."
+    />
+  } @else {
+    <!-- TODO(ui-kit): GenericTable cellTemplates no conviene para estado + navegación enriquecidos en esta tabla. -->
+    <div class="wb-runs-list__table-wrap">
+      <table class="wb-runs-list__table">
+        <thead>
+          <tr>
+            <th scope="col">Corrida</th>
+            <th scope="col">Rúbrica</th>
+            <th scope="col">Golden Set</th>
+            <th scope="col">Creada</th>
+            <th scope="col">Estado</th>
+            <th scope="col">Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (run of filteredRuns(); track run.id) {
+            <tr>
+              <td>
+                <code [title]="run.id">{{ shortId(run.id) }}</code>
+              </td>
+              <td>
+                <code [title]="run.rubricVersionId">{{ shortId(run.rubricVersionId) }}</code>
+              </td>
+              <td>
+                <code [title]="run.goldenSetVersionId">{{ shortId(run.goldenSetVersionId) }}</code>
+              </td>
+              <td>{{ run.createdAt | dateEs }}</td>
+              <td><wb-status-badge [state]="run.state" /></td>
+              <td>
+                <a class="wb-runs-list__link" [routerLink]="runMonitorLink(run)">
+                  Ver monitor
+                </a>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+
+  <generic-pagination
+    [page]="page()"
+    [total]="totalElements()"
+    [pageSize]="20"
+    noun="corridas"
+    (pageChange)="onPageChange($event)"
+  />
+
+  <wb-stability-groups />
+</section>

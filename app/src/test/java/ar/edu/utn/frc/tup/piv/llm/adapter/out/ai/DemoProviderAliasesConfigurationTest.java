@@ -1,14 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.RETURNS_SELF;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayPolicy;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.ProviderBreakers;
@@ -18,9 +10,14 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import dev.langchain4j.model.openai.OpenAiChatModel;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -63,26 +60,37 @@ class DemoProviderAliasesConfigurationTest {
   }
 
   @Test
-  void aliasesDelegateOpenAiCompatibleInvocationWithTheirOwnCredentialKey() {
-    try (var sdk = mockStatic(OpenAiChatModel.class)) {
-      var builder = mock(OpenAiChatModel.OpenAiChatModelBuilder.class, RETURNS_SELF);
-      var model = mock(OpenAiChatModel.class);
-      sdk.when(OpenAiChatModel::builder).thenReturn(builder);
-      when(builder.build()).thenReturn(model);
-      when(model.chat(anyString())).thenReturn("respuesta demo");
-
+  void aliasesDelegateOpenAiCompatibleInvocationWithTheirOwnCredentialKey() throws IOException {
+    List<String> authorizationHeaders = new CopyOnWriteArrayList<>();
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext("/v1/chat/completions", exchange -> {
+      authorizationHeaders.add(exchange.getRequestHeaders().getFirst("Authorization"));
+      exchange.getRequestBody().readAllBytes();
+      byte[] response = "{\"choices\":[{\"message\":{\"content\":\"respuesta demo\"}}]}"
+          .getBytes(StandardCharsets.UTF_8);
+      exchange.getResponseHeaders().add("Content-Type", "application/json");
+      exchange.sendResponseHeaders(200, response.length);
+      exchange.getResponseBody().write(response);
+      exchange.close();
+    });
+    server.start();
+    try {
       providers.withPropertyValues("spring.profiles.active=local-demo").run(context -> {
         var registry = registry(context.getBeansOfType(AiProviderAdapter.class));
         for (String providerKey : new String[] {DEMO_A, DEMO_B, DEMO_C}) {
-          assertThat(registry.required(providerKey).invoke(credential(providerKey), invocation()).text())
-              .isEqualTo("respuesta demo");
+          var credential = credential(providerKey, server.getAddress().getPort());
+          var reply = registry.required(providerKey).invoke(credential, invocation());
+          assertThat(reply.text()).isEqualTo("respuesta demo");
+          assertThat(reply.usageReported()).isFalse();
+          assertThat(reply.reportedUsage().inputTokens()).isNull();
+          assertThat(reply.reportedUsage().outputTokens()).isNull();
         }
       });
-
-      verify(builder, times(3)).baseUrl("http://127.0.0.1:9876/v1");
-      verify(builder, times(3)).apiKey("dummy-local-key");
-      verify(model, times(3)).chat("pregunta demo");
+    } finally {
+      server.stop(0);
     }
+    assertThat(authorizationHeaders).containsExactly(
+        "Bearer dummy-local-key", "Bearer dummy-local-key", "Bearer dummy-local-key");
   }
 
   @Test
@@ -122,13 +130,14 @@ class DemoProviderAliasesConfigurationTest {
   }
 
   private static ProviderRegistry registry(Map<String, AiProviderAdapter> adapters) {
-    return new ProviderRegistry(adapters.values().stream().toList());
+    // El perfil local-demo admite proveedores en 127.0.0.1 (application-local-demo.yml).
+    return new ProviderRegistry(adapters.values().stream().toList(), new ProviderEndpointGuard(true));
   }
 
-  private static ProviderCredentialMaterial credential(String providerKey) {
+  private static ProviderCredentialMaterial credential(String providerKey, int port) {
     return new ProviderCredentialMaterial(
         providerKey,
-        Map.of("baseUrl", "http://127.0.0.1:9876"),
+        Map.of("baseUrl", "http://127.0.0.1:" + port),
         Map.of("apiKey", "dummy-local-key"));
   }
 

@@ -116,6 +116,13 @@ Para corregirlo:
 | `DATABASE_ERROR` | Error de persistencia en pgvector o en la base | Reportar; puede requerir reindexado |
 | `RETRIES_EXHAUSTED` | Fallo transitorio que agotó los reintentos | Reintentar; si persiste, coordinar con Tema 02 |
 | Trabajo `DEAD_LETTER` | Error permanente o reintentos agotados | Coordinar con Tema 02 para re-publicar el material |
+| `UNSUPPORTED_MEDIA_TYPE` | El `media_type` declarado no está entre los 12 del contrato v1.3.0 | Pedir a Cursos un formato admitido (ver §6) |
+| `UNSUPPORTED_MEDIA_TYPE` con una imagen | El entorno tiene el OCR apagado (`LLM_RAG_OCR_ENABLED=false`) | Encender el OCR y pedir a Cursos que republique |
+| `QUALITY_CHECK_FAILED` con regla `IMAGE_OCR_TIMEOUT` | El OCR de la imagen venció en 2 intentos | Revisar `LLM_RAG_MAX_PROCESSING_MS` o pedir una imagen más chica |
+| `INVALID_FILE` | Los bytes no tienen la firma del tipo declarado (p. ej. un `.docx` que en realidad es PDF) | Re-publicar con el `media_type` correcto |
+| Imagen en `FAILED` con `QUALITY_CHECK_FAILED` | El OCR no reconoció texto (imagen sin texto, OCR apagado o presupuesto vencido) | Verificar `LLM_RAG_OCR_ENABLED`; si la imagen no tiene texto, no se indexa por diseño |
+| Evento en `event_dead_letter` con `COURSE_EVENT_DATA_REJECTED` | La base rechazó un dato del evento (columna, restricción) | Revisar el evento guardado (URL redactada) y corregir el esquema o el emisor |
+| `OBJECT_ACCESS_DENIED` con varios materiales en cola | La URL prefirmada venció antes de descargar | Verificar que el volumen de staging exista y se pueda escribir (ver §6) |
 
 ---
 
@@ -146,6 +153,67 @@ Todos requieren rol docente sobre la cohorte; un acceso a material de otra cohor
   valor viejo deben actualizarse.
 - La alerta `RagWorkerStalled` exige trabajo `RUNNING` **y** ninguna transición terminal en 30
   minutos; una cola ocupada pero sana no la dispara.
+- Las series de detalle `llm.rag.ingestion.material.*` llevan `materialId` y `version` para los
+  trabajos por referencia. No reemplazan las métricas agregadas `llm.rag.ingestion.*`: ambas se
+  exponen en `/actuator/prometheus`.
+- Para proteger Prometheus, el detalle admite por instancia hasta **1.000** pares activos durante
+  **24 horas** de inactividad. Se configuran con `LLM_RAG_MATERIAL_METRICS_MAX_PAIRS` y
+  `LLM_RAG_MATERIAL_METRICS_IDLE_TTL` (`PT24H`); al alcanzar el límite se conserva el agregado y
+  se incrementa `llm.rag.ingestion.material.detail.omitted{reason="capacity"}`. La alerta
+  `RagMaterialMetricDetailSaturated` y el panel "Capacidad del detalle por material y versión"
+  muestran esa condición. Ajustar el límite sólo después de revisar la memoria y la capacidad de
+  series de Prometheus.
+- Los resultados terminales por referencia son `MATERIAL_INDEXED` o
+  `MATERIAL_INDEXING_FAILED`; este último usa solamente los ocho códigos canónicos del contrato.
+  Ambos se persisten primero en el outbox con `material_id`, `version`, `course_cohort_id` y la
+  correlación en `snake_case`.
+- `RagIngestionObservationWorker` compara sólo trabajos terminales por referencia contra el
+  outbox. Espera cinco minutos por defecto (`LLM_RAG_INGESTION_OBSERVATION_RESULT_GRACE`) y observa
+  las últimas 24 horas (`LLM_RAG_INGESTION_OBSERVATION_LOOKBACK`); excluye trabajos retirados y
+  versiones superadas por un resultado posterior. Un evento en outbox sin `published_at` no es un
+  resultado ausente: se mide como demora con `LLM_RAG_INGESTION_OBSERVATION_OUTBOX_DELAY`.
+- Los gauges `llm.rag.ingestion.observation.*` no llevan etiquetas de material. Cuando detecta una
+  ausencia, el worker registra `materialId`, versión, cohorte, `requestId` y `traceparent`; el
+  outbox conserva la evidencia. Las alertas `RagMaterialIndexingFailed`,
+  `RagMaterialResultMissing`, `RagMaterialResultOutboxDelayed` y
+  `RagIngestionObservationUnhealthy` separan fallo terminal, ausencia, demora de Kafka y salud del
+  monitor.
 - El OCR corre en un pool acotado de 2 hilos; Tesseract es una llamada nativa no interrumpible, así
   que una página que vence por timeout queda sin texto, el reporte de calidad se marca
   `passed=false` (regla `OCR_BUDGET_EXHAUSTED`) y se incrementa `llm.rag.ingestion.ocr.truncated`.
+
+---
+
+## 6. Formatos, descarga al recibir y timeouts del server (contrato v1.3.0)
+
+**Formatos.** `COURSE_MATERIAL_PUBLISHED` admite PDF, Word, Excel y PowerPoint (legacy y OOXML), CSV,
+TXT, PNG, JPG y WEBP, con un tope de 20 MB. La lista única vive en `SupportedMediaTypes` y el test de
+conformidad la compara con el contrato. Cada tipo se valida por la firma de sus bytes; CSV y TXT no
+tienen firma y los protege el SHA-256. Las imágenes van por OCR; si no tienen texto, no se indexan.
+`source_type` LINK y VIDEO están propuestos: hoy un evento con esos valores va a `event_dead_letter`.
+
+**Descarga al recibir.** La URL de Cursos vence a los 30 min y el worker procesa de a un material.
+Por eso, apenas se confirma el encolado, el archivo se descarga y queda una copia en
+`LLM_RAG_STAGING_DIR` (en el server, el volumen `llm-rag-staging`). El worker usa esa copia y
+recalcula su SHA-256. La borra al cerrar el trabajo; las copias huérfanas se borran a las 24 h. Si la
+descarga anticipada falla, el worker descarga como antes.
+
+La descarga corre en 2 hilos propios con una cola de 16, no en el consumidor de Kafka: una ráfaga de
+materiales no frena `courses.events`. Con la cola llena, o con el staging por encima de
+`LLM_RAG_STAGING_MAX_TOTAL_MB` (500), no se guarda la copia y descarga el worker. Si el worker cierra
+el trabajo mientras se descargaba, la copia se borra enseguida.
+
+**Errores de base.** Si la base rechaza un evento de `courses.events` (por ejemplo, un valor que no
+entra en una columna), va a `event_dead_letter` sin reintentos y con la URL redactada. Si la base
+está caída, se reintenta sin tope.
+
+**Timeouts y CPU del server** (`compose.server.yaml`, medidos el 2026-10-15):
+
+| Parámetro | Valor | Por qué |
+|---|---|---|
+| `LLM_ONNX_LOCAL_THREADS` | 2 | Limita solo los embeddings; el resto del servicio no tiene techo de CPU |
+| `LLM_RAG_EMBEDDINGTIMEOUTMS` | 90 000 | Un lote de 16 tarda ~19-30 s con ONNX limitado: margen ×3 |
+| `LLM_RAG_REINDEX_BATCH_SIZE` | 16 | Con 32, el reindexado entraba justo en el timeout |
+| `LLM_TUTOR_RETRIEVAL_TIMEOUT_MS` | 3 000 | Si la búsqueda tarda más (ingesta pesada), el tutor responde sin material |
+| `mem_limit` | 4 GiB | Servicio ~0,9 GiB + ONNX ~0,6 GiB (pico medido 1,2 GiB); el resto queda de margen para OCR de imágenes y Office grandes |
+| `JAVA_TOOL_OPTIONS` | `-XX:MaxRAMPercentage=50 -XX:G1PeriodicGCInterval=60000` | Heap de ~2 GiB (el resto queda para ONNX y Tesseract, que usan memoria nativa); tras 1 min sin actividad Java devuelve la memoria que no usa |

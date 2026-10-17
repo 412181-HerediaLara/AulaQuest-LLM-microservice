@@ -1,0 +1,230 @@
+.wb-wizard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 1rem;
+  border: 1px solid var(--tpi-border);
+  border-radius: 0.9rem;
+  background: var(--tpi-surface);
+}
+
+.wb-wizard__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.wb-wizard__title {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.wb-wizard__hint {
+  margin: 0.15rem 0 0;
+  font-size: 0.82rem;
+  color: var(--tpi-text-secondary);
+}
+
+.wb-wizard__inheritance {
+  margin: 0.45rem 0 0;
+  color: var(--tpi-text-secondary);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.wb-wizard__resource-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+
+.wb-wizard__resource-link {
+  min-height: 2.75rem;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--tpi-text);
+  border-radius: 0.5rem;
+  color: var(--tpi-text);
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 0.35rem 0.65rem;
+  text-decoration: none;
+}
+
+.wb-wizard__resource-link:focus-visible {
+  outline: 3px solid var(--tpi-text);
+  outline-offset: 2px;
+}
+
+.wb-wizard__resource-help {
+  margin: 0.55rem 0 0;
+  color: var(--tpi-text-secondary);
+  font-size: 0.8rem;
+}
+
+.wb-wizard__body {
+  min-height: 8rem;
+}
+
+.wb-wizard__section-title,
+.wb-wizard__order-title {
+  margin: 0 0 0.4rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.wb-wizard__order {
+  margin-top: 0.8rem;
+}
+
+.wb-wizard__skill-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.wb-wizard__skill {
+  border: 1px solid var(--tpi-border);
+  border-radius: 0.6rem;
+  padding: 0.5rem 0.7rem;
+}
+
+.wb-wizard__skill--on {
+  border-color: var(--tpi-text);
+  background: var(--tpi-bg);
+}
+
+.wb-wizard__skill-label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+.wb-wizard__skill-name {
+  font-weight: 600;
+  font-size: 0.88rem;
+}
+
+.wb-wizard__skill-desc {
+  margin: 0.25rem 0 0;
+  font-size: 0.8rem;
+  color: var(--tpi-text-secondary);
+}
+
+.wb-wizard__order-list {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.85rem;
+}
+
+.wb-wizard__order-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.wb-wizard__order-actions {
+  display: inline-flex;
+  gap: 0.3rem;
+}
+
+
+
+
+
+.wb-wizard__review {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.wb-wizard__problem {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--tpi-danger);
+  border-radius: 0.6rem;
+  background: color-mix(in srgb, var(--tpi-danger) 12%, var(--tpi-surface));
+  color: var(--tpi-danger);
+  font-size: 0.85rem;
+}
+
+.wb-wizard__problem-title {
+  font-weight: 700;
+}
+
+.wb-wizard__footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0 -1rem -1rem;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--tpi-border);
+  border-radius: 0 0 0.9rem 0.9rem;
+  background: var(--tpi-surface);
+}
+
+.wb-wizard__btn {
+  min-height: 2.75rem;
+  border: 1px solid var(--tpi-border);
+  border-radius: 0.5rem;
+  background: var(--tpi-surface);
+  color: var(--tpi-text);
+  padding: 0.45rem 0.95rem;
+  font-size: 0.85rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.wb-wizard__btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.wb-wizard__btn:focus-visible {
+  outline: 3px solid var(--tpi-text);
+  outline-offset: 3px;
+}
+
+.wb-wizard__btn--primary {
+  border-color: var(--tpi-text);
+  background: var(--tpi-text);
+  color: var(--tpi-surface);
+  box-shadow: 0 5px 14px color-mix(in srgb, var(--tpi-success) 16%, transparent);
+}
+
+.wb-wizard__challenge-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.wb-wizard__execution-note,
+.wb-wizard__saved {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--tpi-text-secondary);
+}
+
+.wb-wizard__saved {
+  color: var(--tpi-text);
+}

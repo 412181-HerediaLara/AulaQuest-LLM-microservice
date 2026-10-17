@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AttemptEvaluationLookupPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -16,14 +16,14 @@ final class AttemptEvidenceGate {
   private static final Logger LOG = LoggerFactory.getLogger(AttemptEvidenceGate.class);
 
   /** Evaluaciones ya publicadas, append-only. */
-  private final PublishedEvaluationRepository published;
+  private final AttemptEvaluationLookupPort published;
   /** Publica el resultado y cierra la fila diferida del intento. */
   private final EvaluationOutcomeRecorder outcomes;
 
   /** @param publishedParam evaluaciones publicadas
    * @param outcomesParam publicación del resultado y cola diferida */
   AttemptEvidenceGate(
-      PublishedEvaluationRepository publishedParam, EvaluationOutcomeRecorder outcomesParam) {
+      AttemptEvaluationLookupPort publishedParam, EvaluationOutcomeRecorder outcomesParam) {
     this.published = publishedParam;
     this.outcomes = outcomesParam;
   }
@@ -48,7 +48,7 @@ final class AttemptEvidenceGate {
     // Sin el candado, el listener (cierre reenviado) y el worker (fila diferida)
     // podrían resolver el mismo intento a la vez y publicar dos resultados.
     published.lockAttempt(attemptId);
-    if (published.findByAttempt(attemptId).isPresent()) {
+    if (published.alreadyEvaluated(attemptId)) {
       LOG.warn("Intento {} ya está puntuado, suprimiendo evento duplicado", attemptId);
       outcomes.recordAlreadyScored(attemptId);
       return new Admission(null, EvaluationOutcome.COMPLETED);

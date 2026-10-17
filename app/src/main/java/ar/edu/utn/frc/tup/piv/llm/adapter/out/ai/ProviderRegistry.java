@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCatalogPort;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -13,15 +14,28 @@ import org.springframework.stereotype.Component;
 /** Selector Registry/Strategy. Una clave duplicada es un error de deployment,
  * nunca una elección arbitraria. */
 @Component
-public class ProviderRegistry implements ProviderAvailabilityPort {
+public class ProviderRegistry implements ProviderAvailabilityPort, ProviderCatalogPort {
   /** Adaptadores de proveedor instalados, indexados por clave normalizada. */
   private final Map<String, AiProviderAdapter> adapters;
 
-  /** @param candidates adaptadores de proveedor descubiertos por Spring.
+  /** Con el control de direcciones de producción: no admite direcciones internas.
+   * @param candidates adaptadores de proveedor descubiertos por Spring.
    * @throws IllegalStateException si dos adaptadores declaran la misma */
   public ProviderRegistry(List<AiProviderAdapter> candidates) {
+    this(candidates, ProviderEndpointGuard.strict());
+  }
+
+  /** Cada adapter queda envuelto con el control de direcciones (HU 10087).
+   * @param candidates adaptadores de proveedor descubiertos por Spring.
+   * @param guard control de URLs de proveedor que apuntan a la red interna.
+   * @throws IllegalStateException si dos adaptadores declaran la misma */
+  @org.springframework.beans.factory.annotation.Autowired
+  public ProviderRegistry(List<AiProviderAdapter> candidates, ProviderEndpointGuard guard) {
     var resolved = new LinkedHashMap<String, AiProviderAdapter>();
-    for (var candidate : candidates) {
+    List<AiProviderAdapter> guarded = candidates.stream()
+        .<AiProviderAdapter>map(candidate -> new EndpointGuardedProviderAdapter(candidate, guard))
+        .toList();
+    for (var candidate : guarded) {
       String key = normalize(candidate.descriptor().key());
       if (resolved.putIfAbsent(key, candidate) != null) {
         throw new IllegalStateException("Hay más de un adaptador registrado para " + key);
@@ -34,6 +48,7 @@ public class ProviderRegistry implements ProviderAvailabilityPort {
    * @param providerKey clave del proveedor.
    * @return el adaptador instalado.
    * @throws ProviderException si la clave es inválida o no hay */
+  @Override
   public AiProviderAdapter required(String providerKey) {
     var adapter = adapters.get(normalize(providerKey));
     if (adapter == null) {
@@ -57,6 +72,7 @@ public class ProviderRegistry implements ProviderAvailabilityPort {
   /** Lista los descriptores de todos los adaptadores instalados, ordenados por
    * clave.
    * @return los descriptores instalados. */
+  @Override
   public List<ProviderDescriptor> descriptors() {
     return adapters.values().stream()
         .map(AiProviderAdapter::descriptor)

@@ -1,15 +1,16 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.DimensionRow;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluatedAttempt;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationExplanation;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationVersions;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.Trace;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationAttemptData;
+import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationDimensionData;
+import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationExplanation;
+import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationTrace;
+import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationVersionData;
+import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AttemptEvaluationPublicationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
@@ -32,11 +33,11 @@ import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 
-/** Evalúa un intento cerrado (`ATTEMPT_CLOSED`, Tema 05) con la función
- * EVALUATOR y publica `SCORE_CALCULATED`, `SCORE_DEFERRED` si no se pudo
- * evaluar o `SCORE_NOT_EVALUATED` si no hay evidencia. La rúbrica sale de
- * config (no de la calibración del curso: no hay mapeo cohorte→curso). Debe
- * llamarse dentro de la transacción del consumidor (encola en el outbox).
+/** Evalúa un intento cerrado (`ATTEMPT_CLOSED`, Tema 05) con EVALUATOR y
+ * publica `SCORE_CALCULATED`, `SCORE_DEFERRED` o `SCORE_NOT_EVALUATED`. La
+ * rúbrica sale de config o, si hay {@link CalibratedRubricPort}, de la
+ * calibración vigente; sin ella se difiere. Va dentro de la transacción del
+ * consumidor (encola en el outbox).
  * @see AttemptEvidenceGate */
 @Service
 public class AttemptEvaluationService {
@@ -64,14 +65,14 @@ public class AttemptEvaluationService {
 
   /** Repositorio de rúbricas, de donde se toman pesos y prompts de la versión
    * configurada. */
-  private final RubricVersionRepository rubrics;
+  private final EffectiveRubricConfigurationPort rubrics;
   /** Invocación al modelo evaluador, vía AI Gateway. */
   private final ModelInvocationService models;
   /** Mapper Jackson usado para leer la respuesta del evaluador y armar el
    * prompt. */
   private final ObjectMapper mapper;
   /** Repositorio de persistencia. */
-  private final PublishedEvaluationRepository published;
+  private final AttemptEvaluationPublicationPort published;
   /** Versión de rúbrica configurada a usar (fixture provisorio, ver clase). */
   private final UUID rubricVersionId;
   /** Timeout aplicado a la invocación del modelo evaluador. */
@@ -88,6 +89,8 @@ public class AttemptEvaluationService {
   private final AttemptEvidenceGate evidence;
   /** Directivas de las skills activas del curso (US #7638). */
   private final EvaluatorSkillDirectives skillDirectives;
+  /** Rúbrica de la calibración vigente; null si no se configuró. */
+  private final CalibratedRubricPort calibratedRubrics;
 
   /** Resultado de intentar evaluar un intento; el worker de reintentos lo usa
    * para contar el reintento. */
@@ -122,7 +125,10 @@ public class AttemptEvaluationService {
    * @param attemptId intento evaluado
    * @param courseCohortId cohorte del intento
    * @param learnerId alumno evaluado */
-  public record AttemptIdentity(UUID attemptId, UUID courseCohortId, UUID learnerId) { }
+  public record AttemptIdentity(
+      UUID attemptId,
+      UUID courseCohortId,
+      UUID learnerId) { }
 
   /** @param rubricVersionId versión de rúbrica aplicada
    * @param rubricKind clase de rúbrica aplicada (DEFAULT o MODULAR)
@@ -196,14 +202,21 @@ public class AttemptEvaluationService {
    * @param reason motivo del diferimiento (ver constantes `*_UNAVAILABLE`)
    * @param retryFrom momento sugerido para reintentar */
   public record ScoreDeferred(
-      UUID attemptId, UUID courseCohortId, UUID learnerId, String reason, String retryFrom) { }
+      UUID attemptId,
+      UUID courseCohortId,
+      UUID learnerId,
+      String reason,
+      String retryFrom) { }
 
   /** @param attemptId intento que cerró sin nota
    * @param courseCohortId curso/cohorte del intento
    * @param learnerId alumno que hizo el intento
    * @param reason {@code NO_CHAT} o {@code NO_USABLE_TUTOR_RESPONSE} */
   public record ScoreNotEvaluated(
-      UUID attemptId, UUID courseCohortId, UUID learnerId, String reason) { }
+      UUID attemptId,
+      UUID courseCohortId,
+      UUID learnerId,
+      String reason) { }
 
   /** @param rubricVersionId versión de rúbrica configurada a usar
    * @param timeout timeout de invocación al modelo evaluador
@@ -221,8 +234,22 @@ public class AttemptEvaluationService {
   /** De dónde sale el prompt de sistema: la rúbrica configurada y las skills
    * activas del curso del intento.
    * @param rubrics repositorio de rúbricas
-   * @param skills directivas de las skills activas del curso */
-  public record PromptSources(RubricVersionRepository rubrics, EvaluatorSkillDirectives skills) { }
+   * @param skills directivas de las skills activas del curso
+   * @param calibrated rúbrica de la calibración vigente; null evalúa con la
+   *     rúbrica configurada */
+  public record PromptSources(
+      EffectiveRubricConfigurationPort rubrics,
+      EvaluatorSkillDirectives skills,
+      CalibratedRubricPort calibrated) {
+
+    /** Fuentes sin selección por calibración.
+     * @param rubricsParam repositorio de rúbricas
+     * @param skillsParam directivas de las skills activas del curso */
+    public PromptSources(
+        EffectiveRubricConfigurationPort rubricsParam, EvaluatorSkillDirectives skillsParam) {
+      this(rubricsParam, skillsParam, null);
+    }
+  }
 
   /** @param sources rúbricas y directivas de skills del prompt
    * @param modelsParam invocación al modelo evaluador
@@ -233,12 +260,13 @@ public class AttemptEvaluationService {
   public AttemptEvaluationService(
       PromptSources sources,
       ModelInvocationService modelsParam,
-      PublishedEvaluationRepository publishedParam,
+      AttemptEvaluationPublicationPort publishedParam,
       ObjectMapper mapperParam,
       EvaluationConfig config,
       EvaluationOutcomeRecorder outcomesParam) {
     this.rubrics = sources.rubrics();
     this.skillDirectives = sources.skills();
+    this.calibratedRubrics = sources.calibrated();
     this.models = modelsParam;
     this.published = publishedParam;
     this.mapper = mapperParam;
@@ -299,11 +327,12 @@ public class AttemptEvaluationService {
       return EvaluationOutcome.BUDGET_PENDING;
     }
     try {
+      UUID versionId = rubricVersionFor(attempt);
       EffectiveRubric effectiveRubric;
       try {
-        effectiveRubric = resolveEffectiveRubric(rubricVersionId);
+        effectiveRubric = resolveEffectiveRubric(versionId);
       } catch (RuntimeException e) {
-        throw new Deferral(RUBRIC_UNAVAILABLE, "la rúbrica " + rubricVersionId + " no define dimensiones válidas: " + e.getMessage(), e);
+        throw new Deferral(RUBRIC_UNAVAILABLE, "la rúbrica " + versionId + " no define dimensiones válidas: " + e.getMessage(), e);
       }
       // Las skills activas del curso se suman al prompt de sistema; sin skills,
       // o con el interruptor apagado, el prompt queda igual.
@@ -328,6 +357,27 @@ public class AttemptEvaluationService {
    * @param attempt intento que no se pudo evaluar */
   public void deferAfterUnexpectedFailure(ClosedAttempt attempt) {
     outcomes.recordUnexpectedFailure(attempt, Instant.now().plus(retryAfter));
+  }
+
+  /** Con el interruptor apagado, la rúbrica configurada; encendido, la de la
+   * calibración vigente, y sin ella no hay rúbrica por defecto: se difiere y el
+   * reintento automático lo retoma cuando exista.
+   * @param attempt intento a evaluar
+   * @return versión de rúbrica con la que evaluarlo */
+  private UUID rubricVersionFor(ClosedAttempt attempt) {
+    if (calibratedRubrics == null) {
+      return rubricVersionId;
+    }
+    return calibratedRubrics
+        .rubricVersionOf(attempt.challengeId(), attempt.courseCohortId())
+        .orElseThrow(
+            () ->
+                new Deferral(
+                    RUBRIC_UNAVAILABLE,
+                    "sin calibración vigente para el desafío "
+                        + attempt.challengeId()
+                        + " ni para el curso "
+                        + attempt.courseCohortId()));
   }
 
   private EffectiveRubric resolveEffectiveRubric(UUID versionId) {
@@ -444,7 +494,7 @@ public class AttemptEvaluationService {
         new ScoreCalculated(
             new AttemptIdentity(attempt.attemptId(), attempt.courseCohortId(), attempt.learnerId()),
             new ScoreDetails(
-                rubricVersionId,
+                rubric.rubricVersionId(),
                 rubric.rubricKind(),
                 score.overall(),
                 dimensions,
@@ -477,21 +527,23 @@ public class AttemptEvaluationService {
       scoresByKey.put(entry.getKey().toLowerCase(Locale.ROOT), entry.getValue());
     }
 
-    List<DimensionRow> dimRows = new ArrayList<>();
+    List<EvaluationDimensionData> dimRows = new ArrayList<>();
     short displayOrder = 1;
     for (var dim : rubric.dimensions()) {
       Integer dimScore = scoresByKey.get(dim.key().toLowerCase(Locale.ROOT));
       if (dimScore == null) {
         throw new Deferral(INVALID_MODEL_RESPONSE, "Falta puntaje para " + dim.key());
       }
-      dimRows.add(new DimensionRow(null, dim.key().toLowerCase(Locale.ROOT), dim.label(), dim.weight(), displayOrder++, dimScore));
+      dimRows.add(new EvaluationDimensionData(
+          null, dim.key().toLowerCase(Locale.ROOT), dim.label(), dim.weight(), displayOrder++, dimScore));
     }
 
     String hash = EvaluatorTranscriptScreen.sha256(contentHashOf(attempt));
-    EvaluationRow row = new EvaluationRow(
+    PublishedEvaluation row = new PublishedEvaluation(
         null,
-        new EvaluatedAttempt(attempt.attemptId(), attempt.courseCohortId(), attempt.learnerId(), hash),
-        new EvaluationVersions(
+        new EvaluationAttemptData(
+            attempt.attemptId(), attempt.courseCohortId(), attempt.learnerId(), hash),
+        new EvaluationVersionData(
             rubric.rubricVersionId(),
             rubric.rubricKind().name(),
             result.provider(),
@@ -507,10 +559,10 @@ public class AttemptEvaluationService {
             evaluation.systemPrompt(),
             justificationsInRubricOrder(evaluation, rubric),
             attempt.transcript() == null ? null : attempt.transcript().toString(),
-            new Trace(
+            new EvaluationTrace(
                 MDC.get(TraceContext.REQUEST_ID_MDC_KEY), MDC.get(TraceContext.TRACEPARENT_MDC_KEY)));
 
-    return published.append(row, explanation).isPresent();
+    return published.publish(row, explanation).isPresent();
   }
 
   /** @param result respuesta del modelo

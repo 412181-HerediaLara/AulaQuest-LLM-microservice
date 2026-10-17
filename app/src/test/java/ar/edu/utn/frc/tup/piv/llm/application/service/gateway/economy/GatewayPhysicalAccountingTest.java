@@ -1,0 +1,130 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiModelPricePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PriceSnapshot;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.slf4j.MDC;
+import org.springframework.dao.DataAccessResourceFailureException;
+
+/** Fallos de la frontera de admisión; la atomicidad se demuestra en los IT PostgreSQL. */
+class GatewayPhysicalAccountingTest {
+  private final PhysicalAttemptPort physical = mock(PhysicalAttemptPort.class);
+  private final AiModelPricePort prices = mock(AiModelPricePort.class);
+  private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+  private final GatewayPhysicalAccounting observer =
+      new GatewayPhysicalAccounting(physical, prices, new EconomicTelemetry(meters), true);
+  private final EconomicLedgerPort.Target target = new EconomicLedgerPort.Target("synthetic", "model", UUID.randomUUID());
+
+  @BeforeEach
+  void trace() {
+    MDC.put(TraceContext.REQUEST_ID_MDC_KEY, "synthetic-request");
+    MDC.put(TraceContext.TRACEPARENT_MDC_KEY, "synthetic-trace");
+    when(physical.prepare(any())).thenReturn(true);
+    when(prices.findSnapshot(any(), any(), any())).thenReturn(Optional.empty());
+  }
+
+  @AfterEach
+  void close() {
+    MDC.clear();
+    meters.close();
+  }
+
+  @Test
+  void disabledModeNeverReadsPriceOrTouchesPhysicalPersistenceEvenWithoutTrace() {
+    MDC.clear();
+    var disabled = new GatewayPhysicalAccounting(physical, prices, new EconomicTelemetry(meters), false);
+    assertThat(disabled.<String>execute(ModelFunction.TUTOR, AiCallAttribution.NONE, Duration.ofSeconds(5), session -> {
+      assertThat(session).isNull();
+      return "legacy";
+    })).isEqualTo("legacy");
+    verifyNoInteractions(physical, prices);
+  }
+
+  @Test
+  void missingTraceIsTypedConfigurationFailureBeforeDispatch() {
+    MDC.clear();
+    assertThatThrownBy(() -> GatewayPhysicalScope.operation(() ->
+        observer.execute(ModelFunction.TUTOR, AiCallAttribution.NONE, Duration.ofSeconds(5), session -> "unused")))
+        .isInstanceOfSatisfying(EconomicFailure.class,
+            failure -> assertThat(failure.reason()).isEqualTo(EconomicFailure.Reason.MISSING_CONFIGURATION));
+    verifyNoInteractions(physical, prices);
+  }
+
+  @Test
+  void missingOperationScopeCannotInventAnEconomicIdentity() {
+    assertThatThrownBy(() -> observer.session(ModelFunction.TUTOR, AiCallAttribution.NONE, Duration.ofSeconds(5)))
+        .isInstanceOfSatisfying(EconomicFailure.class,
+            failure -> assertThat(failure.reason()).isEqualTo(EconomicFailure.Reason.MISSING_CONFIGURATION));
+    verifyNoInteractions(physical, prices);
+  }
+
+  @Test
+  void priceLookupFailurePreventsPrepareAndProviderAndKeepsInternalCause() {
+    var cause = new DataAccessResourceFailureException("synthetic-db-failure");
+    when(prices.findSnapshot(any(), any(), any())).thenThrow(cause);
+    var dispatched = new AtomicBoolean();
+    assertThatThrownBy(() -> GatewayPhysicalScope.operation(() ->
+        observer.execute(ModelFunction.TUTOR, AiCallAttribution.NONE, Duration.ofSeconds(5), session -> {
+          session.prepare(target);
+          dispatched.set(true);
+          return "unused";
+        }))).isInstanceOfSatisfying(EconomicFailure.class, failure -> {
+          assertThat(failure.reason()).isEqualTo(EconomicFailure.Reason.PERSISTENCE_UNAVAILABLE);
+          assertThat(failure.getCause()).isSameAs(cause);
+        });
+    assertThat(dispatched).isFalse();
+    verifyNoInteractions(physical);
+  }
+
+  @Test
+  void replayNeverAuthorizesProviderCallbackOrAnotherObservation() {
+    when(physical.prepare(any())).thenReturn(false);
+    var dispatched = new AtomicBoolean();
+    assertThatThrownBy(() -> GatewayPhysicalScope.operation(() ->
+        observer.execute(ModelFunction.TUTOR, AiCallAttribution.NONE, Duration.ofSeconds(5), session -> {
+          session.prepare(target);
+          dispatched.set(true);
+          return "unused";
+        }))).isInstanceOfSatisfying(EconomicFailure.class,
+            failure -> assertThat(failure.reason()).isEqualTo(EconomicFailure.Reason.ATTEMPT_IN_FLIGHT));
+    assertThat(dispatched).isFalse();
+    verify(physical, times(1)).prepare(any());
+    verify(physical, never()).record(any(), any());
+  }
+
+  @Test
+  void callerCompletionDoesNotCountTheSamePhysicalCostTwice() {
+    when(prices.findSnapshot(any(), any(), any())).thenReturn(Optional.of(
+        new PriceSnapshot(BigDecimal.ONE, BigDecimal.ONE, "synthetic", Instant.EPOCH)));
+    GatewayPhysicalScope.operation(() -> observer.execute(ModelFunction.TUTOR, AiCallAttribution.NONE,
+        Duration.ofSeconds(5), session -> {
+          session.prepare(target);
+          session.reply(new ProviderReply("ok", 2, 3, null), 99);
+          session.finish(ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence.Outcome.VALID);
+          return null;
+        }));
+    assertThat(meters.get("llm.gateway.economy.physical.calculated.usd").counter().count()).isEqualTo(0.005);
+    verify(physical, times(1)).prepare(any());
+  }
+}

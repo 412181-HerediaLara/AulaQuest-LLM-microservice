@@ -9,13 +9,13 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredAttempt;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.model.DeferredRetryAttempt;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeferredEvaluationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationReviewFlagPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorIncidentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationConfig;
@@ -55,8 +55,8 @@ class AttemptEvaluationCourseBudgetTest {
 
   private final ModelInvocationService models = mock(ModelInvocationService.class);
   private final KafkaEventProducer events = mock(KafkaEventProducer.class);
-  private final DeferredEvaluationRepository queue = mock(DeferredEvaluationRepository.class);
-  private final EvaluatorIncidentRepository incidents = mock(EvaluatorIncidentRepository.class);
+  private final DeferredEvaluationPort queue = mock(DeferredEvaluationPort.class);
+  private final EvaluatorIncidentPort incidents = mock(EvaluatorIncidentPort.class);
   private final EvaluationAvailabilityService availability =
       mock(EvaluationAvailabilityService.class);
   private final EvaluationOutcomeRecorder outcomes =
@@ -85,7 +85,7 @@ class AttemptEvaluationCourseBudgetTest {
 
     assertThat(outcome).isEqualTo(EvaluationOutcome.BUDGET_PENDING);
     verify(models, never()).invoke(any(), any(), any(), any(), any());
-    var parked = ArgumentCaptor.forClass(DeferredAttempt.class);
+    var parked = ArgumentCaptor.forClass(DeferredRetryAttempt.class);
     verify(queue).park(parked.capture(), eq(REASON));
     assertThat(parked.getValue().attemptId()).isEqualTo(attempt.attemptId());
     assertThat(parked.getValue().courseCohortId()).isEqualTo(attempt.courseCohortId());

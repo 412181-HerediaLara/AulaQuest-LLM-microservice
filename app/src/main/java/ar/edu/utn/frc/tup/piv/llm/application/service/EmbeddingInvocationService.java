@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingPort;
@@ -12,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.stereotype.Service;
 
 /** Paralelo a {@link ModelInvocationService} pero para el puerto de
@@ -26,9 +29,9 @@ public class EmbeddingInvocationService {
 
   /** Configuración de la función embedding (deployment asignado, habilitada o
    * no). */
-  private final FunctionModelConfigRepository configs;
+  private final FunctionModelAssignmentPort configs;
   /** Repositorio de deployments, de donde se toma proveedor y modelo. */
-  private final ModelDeploymentRepository deployments;
+  private final ModelDeploymentPort deployments;
   /** Adaptador que efectivamente vectoriza el texto. */
   private final EmbeddingPort adapter;
   /** Decorador de presupuesto/breaker/timeout/reintentos/uso del AI Gateway. */
@@ -40,8 +43,8 @@ public class EmbeddingInvocationService {
    * @param executorParam decorador del AI Gateway */
   @org.springframework.beans.factory.annotation.Autowired
   public EmbeddingInvocationService(
-      FunctionModelConfigRepository configsParam,
-      ModelDeploymentRepository deploymentsParam,
+      FunctionModelAssignmentPort configsParam,
+      ModelDeploymentPort deploymentsParam,
       EmbeddingPort adapterParam,
       GatewayExecutor executorParam) {
     this.configs = configsParam;
@@ -55,8 +58,8 @@ public class EmbeddingInvocationService {
    * @param deploymentsParam repositorio de deployments de modelo
    * @param adapterParam adaptador de vectorización */
   public EmbeddingInvocationService(
-      FunctionModelConfigRepository configsParam,
-      ModelDeploymentRepository deploymentsParam,
+      FunctionModelAssignmentPort configsParam,
+      ModelDeploymentPort deploymentsParam,
       EmbeddingPort adapterParam) {
     this(configsParam, deploymentsParam, adapterParam, GatewayExecutor.disabled());
   }
@@ -110,11 +113,8 @@ public class EmbeddingInvocationService {
    * de ahí.
    * @return el deployment asignado y habilitado para la función embedding */
   private ModelDeploymentSummary requireEnabled() {
-    var config =
-        configs
-            .find(ModelFunction.EMBEDDING)
-            .orElseThrow(
-                () -> new IllegalStateException("La función embedding no tiene modelo asignado"));
+    var config = configurationFor().orElseThrow(
+        () -> new IllegalStateException("La función embedding no tiene modelo asignado"));
     if (!config.enabled()) {
       throw new IllegalStateException("La función embedding está deshabilitada");
     }
@@ -122,6 +122,14 @@ public class EmbeddingInvocationService {
         .byId(config.modelDeploymentId())
         .orElseThrow(
             () -> new IllegalStateException("El despliegue asignado a embedding ya no existe"));
+  }
+
+  // ADR-027: el modelo del curso de la llamada; si no lo personalizó, el global.
+  private Optional<FunctionModelConfiguration> configurationFor() {
+    var course = AiCallScope.current().courseCohortId();
+    return course == null ? configs.findConfiguration(ModelFunction.EMBEDDING)
+        : configs.findConfiguration(ModelFunction.EMBEDDING, course)
+            .or(() -> configs.findConfiguration(ModelFunction.EMBEDDING));
   }
 
   private <T> T run(
@@ -133,7 +141,8 @@ public class EmbeddingInvocationService {
       java.util.function.Consumer<T> validator) {
     return executor.run(
         new GatewayExecutor.Spec<>(
-            new GatewayExecutor.Target(ModelFunction.EMBEDDING, config.provider(), config.modelId()),
+            new GatewayExecutor.Target(ModelFunction.EMBEDDING, config.provider(), config.modelId(),
+                deployments.credentialOf(config.id()).orElse(null)),
             new GatewayExecutor.Execution<>(
                 tokens, timeout, new GatewayExecutor.Callbacks<>(call, usage, validator)),
             new GatewayExecutor.FailurePolicy(

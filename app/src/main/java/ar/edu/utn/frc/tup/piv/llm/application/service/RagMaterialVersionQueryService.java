@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagMaterialVersionRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialVersionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialVersionState;
@@ -17,14 +17,14 @@ import org.springframework.stereotype.Service;
 @Service
 public class RagMaterialVersionQueryService {
   /** Versiones del material con su estado derivado. */
-  private final RagMaterialVersionRepository versions;
+  private final RagMaterialVersionQueryPort versions;
   /** Auditoría de transiciones, de donde sale la fecha de activación. */
   private final RagVersionAuditPort audit;
 
   /** @param versionsParam lectura de versiones de material
    * @param auditParam auditoría de transiciones de versión */
   public RagMaterialVersionQueryService(
-      RagMaterialVersionRepository versionsParam, RagVersionAuditPort auditParam) {
+      RagMaterialVersionQueryPort versionsParam, RagVersionAuditPort auditParam) {
     this.versions = versionsParam;
     this.audit = auditParam;
   }

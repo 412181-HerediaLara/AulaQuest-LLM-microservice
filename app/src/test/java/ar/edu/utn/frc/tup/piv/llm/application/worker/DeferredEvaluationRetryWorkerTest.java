@@ -9,10 +9,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredAttempt;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredEvaluationEntry;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.RetrySchedule;
+import ar.edu.utn.frc.tup.piv.llm.application.model.DeferredRetryAttempt;
+import ar.edu.utn.frc.tup.piv.llm.application.model.DeferredRetryConfiguration;
+import ar.edu.utn.frc.tup.piv.llm.application.model.DeferredRetryEntry;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeferredEvaluationRetryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
@@ -36,32 +36,35 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 
 class DeferredEvaluationRetryWorkerTest {
 
-  private final DeferredEvaluationRepository deferred = mock(DeferredEvaluationRepository.class);
+  private final DeferredEvaluationRetryPort deferred = mock(DeferredEvaluationRetryPort.class);
   private final AttemptEvaluationService evaluation = mock(AttemptEvaluationService.class);
   private final EvaluationOutcomeRecorder recorder = mock(EvaluationOutcomeRecorder.class);
   private final PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
   private final RetryPolicy policy =
-      new RetryPolicy(10, Duration.ofMinutes(30), Duration.ofMinutes(240), Duration.ofMinutes(10));
+      new RetryPolicy(10, Duration.ofMinutes(10));
   private final EvaluationMetrics metrics = new EvaluationMetrics(null);
   private final DeferredEvaluationRetryWorker worker;
 
   private final UUID incidentId = UUID.randomUUID();
   private final UUID challengeId = UUID.randomUUID();
-  private final DeferredEvaluationEntry entry = entryIn(DeferredEvaluationRepository.RUNNING, 1);
+  private final DeferredRetryEntry entry = entryIn("RUNNING", 1);
 
   DeferredEvaluationRetryWorkerTest() {
     when(transactions.getTransaction(any(TransactionDefinition.class)))
         .thenReturn(new SimpleTransactionStatus());
     when(deferred.countsByState()).thenReturn(java.util.Map.of());
+    when(deferred.currentPolicy())
+        .thenReturn(new DeferredRetryConfiguration(5, Duration.ofMinutes(30), Duration.ofMinutes(240)));
     worker =
         new DeferredEvaluationRetryWorker(deferred, evaluation, recorder, transactions, policy, metrics);
-    when(deferred.claimDueRetries(10)).thenReturn(List.of(entry));
+    when(deferred.claimDueRetries(10, policy.lease())).thenReturn(List.of(entry));
+    when(deferred.renewLease(any(), any(), any())).thenReturn(true);
     when(deferred.releaseStaleRunning(policy.lease())).thenReturn(List.of());
   }
 
-  private DeferredEvaluationEntry entryIn(String state, int retryCount) {
-    return new DeferredEvaluationEntry(
-        new DeferredAttempt(
+  private DeferredRetryEntry entryIn(String state, int retryCount) {
+    return new DeferredRetryEntry(
+        new DeferredRetryAttempt(
             UUID.randomUUID(),
             UUID.randomUUID(),
             UUID.randomUUID(),
@@ -69,10 +72,8 @@ class DeferredEvaluationRetryWorkerTest {
             new ObjectMapper().createArrayNode(),
             incidentId),
         retryCount,
-        5,
         state,
-        "MODEL_UNAVAILABLE",
-        new RetrySchedule(Instant.now(), Instant.now()));
+        UUID.randomUUID());
   }
 
   @Test
@@ -128,7 +129,7 @@ class DeferredEvaluationRetryWorkerTest {
 
     var order = org.mockito.Mockito.inOrder(recorder, deferred);
     order.verify(recorder).resumeBudgetParked(policy.batchSize());
-    order.verify(deferred).claimDueRetries(policy.batchSize());
+    order.verify(deferred).claimDueRetries(policy.batchSize(), policy.lease());
   }
 
   @Test
@@ -202,7 +203,7 @@ class DeferredEvaluationRetryWorkerTest {
 
   @Test
   void anEmptyQueueDoesNothing() {
-    when(deferred.claimDueRetries(10)).thenReturn(List.of());
+    when(deferred.claimDueRetries(10, policy.lease())).thenReturn(List.of());
 
     worker.retryDue();
 
@@ -211,23 +212,23 @@ class DeferredEvaluationRetryWorkerTest {
 
   @Test
   void staleRunningRowsAreReleasedBeforeClaimingTheDueOnes() {
-    var requeued = entryIn(DeferredEvaluationRepository.DEFERRED, 2);
+    var requeued = entryIn("DEFERRED", 2);
     when(deferred.releaseStaleRunning(policy.lease())).thenReturn(List.of(requeued));
-    when(deferred.claimDueRetries(10)).thenReturn(List.of());
+    when(deferred.claimDueRetries(10, policy.lease())).thenReturn(List.of());
 
     worker.retryDue();
 
     var order = org.mockito.Mockito.inOrder(deferred);
     order.verify(deferred).releaseStaleRunning(policy.lease());
-    order.verify(deferred).claimDueRetries(10);
+    order.verify(deferred).claimDueRetries(10, policy.lease());
     verify(recorder, never()).recordRetryExhausted(any());
   }
 
   @Test
   void aStaleRowWithNoRetriesLeftIsAnnouncedAsExhausted() {
-    var spent = entryIn(DeferredEvaluationRepository.RETRY_EXHAUSTED, 5);
+    var spent = entryIn("RETRY_EXHAUSTED", 5);
     when(deferred.releaseStaleRunning(policy.lease())).thenReturn(List.of(spent));
-    when(deferred.claimDueRetries(10)).thenReturn(List.of());
+    when(deferred.claimDueRetries(10, policy.lease())).thenReturn(List.of());
 
     worker.retryDue();
 
@@ -236,10 +237,12 @@ class DeferredEvaluationRetryWorkerTest {
 
   @Test
   void theBackoffDoublesAndStopsAtTheCap() {
-    assertThat(policy.delayAfter(0)).isEqualTo(Duration.ofMinutes(30));
-    assertThat(policy.delayAfter(1)).isEqualTo(Duration.ofMinutes(60));
-    assertThat(policy.delayAfter(2)).isEqualTo(Duration.ofMinutes(120));
-    assertThat(policy.delayAfter(3)).isEqualTo(Duration.ofMinutes(240));
-    assertThat(policy.delayAfter(50)).isEqualTo(Duration.ofMinutes(240));
+    DeferredRetryConfiguration persisted =
+        new DeferredRetryConfiguration(5, Duration.ofMinutes(30), Duration.ofMinutes(240));
+    assertThat(persisted.delayAfter(0)).isEqualTo(Duration.ofMinutes(30));
+    assertThat(persisted.delayAfter(1)).isEqualTo(Duration.ofMinutes(60));
+    assertThat(persisted.delayAfter(2)).isEqualTo(Duration.ofMinutes(120));
+    assertThat(persisted.delayAfter(3)).isEqualTo(Duration.ofMinutes(240));
+    assertThat(persisted.delayAfter(50)).isEqualTo(Duration.ofMinutes(240));
   }
 }

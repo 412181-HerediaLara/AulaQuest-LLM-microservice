@@ -1,19 +1,30 @@
 # EP-02 · AI Gateway, modelos y resiliencia — estado
 
-Esta carpeta describe el estado implementado del AI Gateway en `develop`. El Gateway es el único
+Esta carpeta distingue el baseline del AI Gateway en `develop` del incremento económico de esta rama. El Gateway es el único
 camino de ejecución de los proveedores: resuelve un deployment administrado, aplica presupuesto,
 timeout, breaker y validación, y devuelve un resultado o error normalizado sin exponer detalles del
 SDK. La operación TUTOR además cuenta con routing A→B→C y failover controlado.
+La obligación de centralizar proveedores es arquitectónica: la matriz de consumidores del
+documento de entrada declara las excepciones del baseline y la cobertura económica real.
+
+## Entrada para lectores nuevos
+
+Empezar por la [arquitectura del AI Gateway](../../../02-arquitectura-y-plataforma/15-ai-gateway-y-economia-durable.md).
+Incluye mapas de clases, once diagramas y matriz de ownership. Esta carpeta conserva estado,
+operación y evidencia; los contratos públicos siguen en contracts y no cambian en este incremento.
 
 ## Índice
 
 | Documento | Rol | Estado frente a `develop` |
 |---|---|---|
+| [economia-durable](economia-durable.md) | Núcleo económico de Sprint 3, aislado y desactivado | En esta rama; esquema combinado probado con PostgreSQL, activación pendiente |
+| [economia-durable-pruebas](economia-durable-pruebas.md) | Matriz y ejecución del incremento económico | Evidencia local; no implica integración en develop |
 | [runbook-ai-gateway](runbook-ai-gateway.md) | Arquitectura operativa, routing TUTOR, límites, normalización, breaker y auditoría | 🟢 vigente |
 | [us4925-failover-smoke](us4925-failover-smoke.md) | Evidencia reproducible y smoke local del bloque de failover | 🟢 vigente |
 | [model-deployments](model-deployments.md) | Catálogo de providers/deployments y su superficie administrativa | 🟢 vigente |
 | [h03](h03.md) | Foto de la resiliencia base (reintentos, breaker, presupuesto y uso) | 🟡 histórica parcialmente; el routing TUTOR vigente se documenta en el runbook |
 | [H10](h10.md) | Puerto de proveedor, fake y base del Gateway | 🟢 con antecedentes históricos |
+| [plan-api-keys-vault-y-por-curso](plan-api-keys-vault-y-por-curso.md) | Pasos para guardar las keys en el Vault, rotarlas y configurarlas por curso (ADR-027) | Backend integrado por #182; F7/F8 y activación coordinada pendientes |
 | H02 | Verificación con provider real y calibración de EVALUATOR | 🟡 pendiente: rehacer la verificación contra el SPI OpenAI-compatible; el evaluador aún puede repetir una misma ancla en las cinco dimensiones y requiere calibración con golden set |
 
 ## Estado implementado
@@ -25,7 +36,18 @@ SDK. La operación TUTOR además cuenta con routing A→B→C y failover control
 | Failover, deadline global y recuperación natural del principal | 🟢 | `ModelInvocationService`, `TutorOperation`, `TutorGatewayExecution` y `ProviderBreakers` |
 | EVALUATOR de deployment único, sin failover | 🟢 | D-88 y `ModelInvocationEvaluatorSingleDeploymentTest` |
 | Auditoría durable y métricas de routing TUTOR | 🟢 con semántica fail-open | `RoutingObservability`, `JdbcRoutingAuditAdapter` y `RoutingAuditPersistenceIT` |
+| Núcleo económico interno de Sprint 3 | Desactivado; baseline #182 integrado y esquema probado en PostgreSQL | `GatewayPhysicalAccounting`, V146–V148 y [matriz](economia-durable-pruebas.md) |
 | Presupuesto y bitácora general de uso | 🟡 | `GatewayBudget` y `GatewayUsageLog` siguen en memoria; no confundirlos con la auditoría durable de routing |
+
+La repetición final sobre código de `041e084ea0686dde7e3b1eb896207e4273d53445` aprobó la suite
+completa: 1.039 IT, 1.037 aprobados y dos omitidos por falta de modelo ONNX local, sin fallos ni errores.
+Incluye 50 IT económicos PostgreSQL y 16 de compatibilidad; otros cinco tests de esquema/Flyway
+pasaron en la selección unitaria. Compilación, Checkstyle/PMD y control de cobertura aprobaron:
+93,48 % de instrucciones. El `verify` completo sigue **fallido** por RagAlertsPromtoolTest en
+Windows. Failsafe terminó con exit 0 y un aviso de cierre forzado del fork: el dump muestra
+Spring esperando detener componentes, con workers RAG esperando conexiones. Esto no acredita
+un cierre limpio de la JVM ni autoriza modificar RAG. La [matriz vigente](economia-durable-pruebas.md)
+conserva comandos, resultados y límites; los commits posteriores a esa cabeza técnica son documentales.
 
 ## Alcance de Sprint 2 y trazabilidad
 
@@ -58,4 +80,10 @@ externa no se infiere aquí.
 - Para las razones de producto que excluyen al evaluador: consultar D-88 a D-91 en
   [arquitectura](../../../02-arquitectura-y-plataforma/08-limites-seguridad-de-skills-y-evaluador.md).
 
-No se modificaron contratos, código ni migraciones para producir esta documentación.
+La documentación de Sprint 2 refleja el baseline integrado. El núcleo económico de Sprint 3
+corresponde a esta rama y conserva flags apagados. El baseline develop 84fc83682 incluye #182 y
+las migraciones V141/V142/V145. Las propias V146–V148 tienen prioridad de integración por
+coordinación del usuario; #205 deberá adaptar su numeración. El servidor persistente de Picco
+con sus V146–V149 queda bloqueado para desplegar #190 sin un plan de compatibilidad.
+El clean verify local pasó; las integraciones externas y la activación siguen pendientes.
+Su diseño, estado y límites de activación se registran en los documentos económicos del índice.

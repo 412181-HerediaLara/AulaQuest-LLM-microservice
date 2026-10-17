@@ -1,22 +1,23 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionFallbackPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
-import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
-import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayPolicy;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.FallbackInvocationExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayFailureSignal;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Action;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Signal;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorOperation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.RoutingAuditTrail;
-import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.RoutingObservability;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorRoutingDependencies;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -29,149 +30,71 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-/** El caso de uso de `LLM-S01-H10` y `LLM-EP02-H02`: resuelve la función contra
- * {@link FunctionModelConfigRepository}, selecciona el despliegue persistido
- * y lo invoca con el {@link ModelInvocationPort} runtime a través del
+/** El caso de uso de `LLM-S01-H10` y `LLM-EP02-H02`: resuelve la función
+ * contra {@link FunctionModelAssignmentPort} y su despliegue persistido, y lo
+ * invoca con el {@link ModelInvocationPort} runtime a través del
  * {@link GatewayExecutor} (presupuesto, breaker, timeout, reintentos, registro
- * de uso), validando la respuesta contra el schema.
- * Permite alternar proveedores en runtime sin redespliegue (CA2). */
+ * de uso), validando la respuesta contra el schema. Permite alternar
+ * proveedores en runtime sin redespliegue (CA2). */
 @Service
 public class ModelInvocationService {
+  /** Prefijo para mensajes de configuración ligados a una función. */
+  private static final String FUNCTION_LABEL_PREFIX = "La función ";
   /** Cantidad de puertos runtime esperada en producción. */
   private static final int EXPECTED_RUNTIME_ADAPTERS = 1;
   /** Diagnóstico técnico sin causas, prompts, respuestas ni credenciales. */
   private static final Logger LOG = LoggerFactory.getLogger(ModelInvocationService.class);
 
   /** Configuración de qué modelo atiende cada función de IA. */
-  private final FunctionModelConfigRepository configs;
+  private final FunctionModelAssignmentPort configs;
   /** Repositorio de deployments, de donde se toma proveedor y modelo. */
-  private final ModelDeploymentRepository deployments;
+  private final ModelDeploymentPort deployments;
   /** Puerto runtime único; el proveedor concreto se selecciona en
    * {@code ProviderRegistry}. */
   private final ModelInvocationPort adapter;
   /** Decorador de presupuesto/breaker/timeout/reintentos/uso del AI Gateway. */
   private final GatewayExecutor executor;
-  /** Cadena administrativa inmutable durante una operación TUTOR. */
-  private final ModelCandidateChainPort candidateChains;
-  /** Revalidación viva inmediatamente antes de cada inferencia TUTOR. */
-  private final CandidateEligibilityService candidateEligibility;
-  /** Auditoría durable y métricas del recorrido TUTOR. */
-  private final RoutingObservability routingObservability;
+  /** Dependencias opcionales del recorrido TUTOR. */
+  private final Optional<TutorRoutingDependencies> tutorRouting;
+  /** Fallbacks for non-TUTOR functions. */
+  private final Optional<FallbackInvocationExecutor> fallbackExecutor;
+  /** Key de cada llamada, elección del curso y precarga (HU 10086, 10088, 10113). */
+  private final CourseKeyRouting keys;
 
   /** @param configsParam configuración de qué modelo atiende cada función
    * @param deploymentsParam repositorio de deployments de modelo
    * @param adaptersParam adaptadores de invocación disponibles, uno
    * @param executorParam decorador del AI Gateway
-   * @param routingParam selección, elegibilidad y observabilidad TUTOR */
+   * @param routingParam selección, elegibilidad y observabilidad TUTOR
+   * @param fallbacksParam optional repository for configured function fallbacks
+   */
   @org.springframework.beans.factory.annotation.Autowired
   public ModelInvocationService(
-      FunctionModelConfigRepository configsParam,
-      ModelDeploymentRepository deploymentsParam,
+      FunctionModelAssignmentPort configsParam,
+      ModelDeploymentPort deploymentsParam,
       List<ModelInvocationPort> adaptersParam,
       GatewayExecutor executorParam,
-      TutorRoutingDependencies routingParam) {
-    this.configs = configsParam;
-    this.deployments = deploymentsParam;
+      Optional<TutorRoutingDependencies> routingParam,
+      Optional<FunctionFallbackPort> fallbacksParam) {
+    this.configs = Objects.requireNonNull(configsParam, "configsParam");
+    this.deployments = Objects.requireNonNull(deploymentsParam, "deploymentsParam");
     this.adapter = singleRuntimeAdapter(adaptersParam);
-    this.executor = executorParam;
-    this.candidateChains = routingParam.chains();
-    this.candidateEligibility = routingParam.eligibility();
-    this.routingObservability = routingParam.observability();
-  }
-
-  /** @param configsParam configuración de funciones
-   * @param deploymentsParam repositorio de deployments
-   * @param adaptersParam adaptadores runtime
-   * @param executorParam decorador del AI Gateway
-   * @param candidateChainsParam cadena TUTOR
-   * @param candidateEligibilityParam elegibilidad de candidatos */
-  public ModelInvocationService(
-      FunctionModelConfigRepository configsParam,
-      ModelDeploymentRepository deploymentsParam,
-      List<ModelInvocationPort> adaptersParam,
-      GatewayExecutor executorParam,
-      ModelCandidateChainPort candidateChainsParam,
-      CandidateEligibilityService candidateEligibilityParam) {
-    this(configsParam, deploymentsParam, adaptersParam, executorParam,
-        new TutorRoutingDependencies(candidateChainsParam, candidateEligibilityParam, null));
-  }
-
-  /** Constructor compatible para pruebas sin cadena administrativa.
-   * @param configsParam configuración de funciones
-   * @param deploymentsParam repositorio de deployments
-   * @param adaptersParam adaptadores runtime
-   * @param executorParam decorador del AI Gateway */
-  public ModelInvocationService(
-      FunctionModelConfigRepository configsParam,
-      ModelDeploymentRepository deploymentsParam,
-      List<ModelInvocationPort> adaptersParam,
-      GatewayExecutor executorParam) {
-    this(configsParam, deploymentsParam, adaptersParam, executorParam,
-        new TutorRoutingDependencies(null, null, null));
-  }
-
-  /** @param configsParam configuración de qué modelo atiende cada función
-   * @param deploymentsParam repositorio de deployments de modelo
-   * @param adaptersParam adaptadores de invocación disponibles, uno
-   * @param policy política de reintentos/circuit breaker a aplicar
-   * @param budget presupuesto diario por función
-   * @param usageLog registro de uso/costo/latencia */
-  public ModelInvocationService(
-      FunctionModelConfigRepository configsParam,
-      ModelDeploymentRepository deploymentsParam,
-      List<ModelInvocationPort> adaptersParam,
-      GatewayPolicy policy,
-      GatewayBudget budget,
-      GatewayUsageLog usageLog) {
-    this(configsParam, deploymentsParam, adaptersParam, new GatewayExecutor(policy, budget, usageLog),
-        null, null);
-  }
-
-  /** Sin reintentos, breaker ni presupuesto: comportamiento previo a EP-02·H03.
-   * @param configsParam configuración de qué modelo atiende cada función
-   * @param deploymentsParam repositorio de deployments de modelo
-   * @param adaptersParam adaptadores de invocación disponibles, uno */
-  public ModelInvocationService(
-      FunctionModelConfigRepository configsParam,
-      ModelDeploymentRepository deploymentsParam,
-      List<ModelInvocationPort> adaptersParam) {
-    this(configsParam, deploymentsParam, adaptersParam, GatewayExecutor.disabled(), null, null);
-  }
-
-  /** Constructor de conveniencia con un único adaptador (para tests).
-   * @param configsParam configuración de qué modelo atiende cada función
-   * @param deploymentsParam repositorio de deployments de modelo
-   * @param adapterParam único adaptador de invocación disponible */
-  public ModelInvocationService(
-      FunctionModelConfigRepository configsParam,
-      ModelDeploymentRepository deploymentsParam,
-      ModelInvocationPort adapterParam) {
-    this(configsParam, deploymentsParam, adapterParam, GatewayExecutor.disabled());
-  }
-
-  /** Constructor de conveniencia con un único adaptador y executor explícito.
-   * @param configsParam configuración de qué modelo atiende cada función
-   * @param deploymentsParam repositorio de deployments de modelo
-   * @param adapterParam único adaptador runtime
-   * @param executorParam decorador del AI Gateway */
-  public ModelInvocationService(
-      FunctionModelConfigRepository configsParam,
-      ModelDeploymentRepository deploymentsParam,
-      ModelInvocationPort adapterParam,
-      GatewayExecutor executorParam) {
-    this.configs = configsParam;
-    this.deployments = deploymentsParam;
-    this.adapter = adapterParam;
-    this.executor = executorParam;
-    this.candidateChains = null;
-    this.candidateEligibility = null;
-    this.routingObservability = null;
+    this.executor = Objects.requireNonNull(executorParam, "executorParam");
+    this.tutorRouting = Objects.requireNonNull(routingParam, "routingParam")
+        .map(ModelInvocationService::requireCompleteRouting);
+    this.fallbackExecutor = Objects.requireNonNull(fallbacksParam, "fallbacksParam")
+        .map(fallbacks -> new FallbackInvocationExecutor(
+            this.deployments, this.adapter, this.executor, fallbacks));
+    this.keys = new CourseKeyRouting(this.configs, this.deployments,
+        this.tutorRouting.map(TutorRoutingDependencies::chains),
+        this.tutorRouting.map(TutorRoutingDependencies::prefetch));
   }
 
   /** @param function función de IA
@@ -200,6 +123,117 @@ public class ModelInvocationService {
     return invokeInternal(function, systemPrompt, userPrompt, timeout, expectedScoreKeys, null);
   }
 
+  /** @param function función a invocar
+   * @param systemPrompt instrucciones de sistema
+   * @param userPrompt entrada de usuario
+   * @param timeout plazo de invocación
+   * @param options validación estructurada del evaluador
+   * @return resultado validado */
+  public ModelInvocationResult invokeEvaluator(
+      ModelFunction function, String systemPrompt, String userPrompt, Duration timeout,
+      EvaluatorInvocationOptions options) {
+    return GatewayPhysicalScope.operation(() -> invokeEvaluatorScoped(function, systemPrompt, userPrompt, timeout, options));
+  }
+
+  private ModelInvocationResult invokeEvaluatorScoped(ModelFunction function, String systemPrompt, String userPrompt,
+      Duration timeout, EvaluatorInvocationOptions options) {
+    if (function != ModelFunction.EVALUATOR) {
+      return invoke(function, systemPrompt, userPrompt, timeout, options.expectedScoreKeys());
+    }
+    var deployment = resolveEnabledDeployment(function);
+    return invokeWithFallback(function, deployment, systemPrompt, userPrompt, timeout,
+        options.expectedScoreKeys(), new InvocationOptions(
+            options.expectedProfileHash(), null, options.requireExplanation()));
+  }
+
+  /** Structured requirements for an evaluator model response.
+   * @param expectedScoreKeys expected rubric dimensions
+   * @param expectedProfileHash immutable effective profile identity
+   * @param requireExplanation whether evaluator metadata is mandatory
+   */
+  public record EvaluatorInvocationOptions(
+      List<String> expectedScoreKeys, String expectedProfileHash, boolean requireExplanation) { }
+
+  /** @param function model function whose deployment is required
+   * @return configured deployment identity */
+  public java.util.UUID resolveDeploymentId(ModelFunction function) {
+    return resolveEnabledDeployment(function).id();
+  }
+
+  private ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary resolveEnabledDeployment(
+      ModelFunction function) {
+    var config = requireEnabledConfig(function);
+    return deployments.byId(config.modelDeploymentId()).orElseThrow(
+        () -> configurationFailure(function, "No hay deployment para " + name(function)));
+  }
+
+  private FunctionModelConfiguration requireEnabledConfig(ModelFunction function) {
+    var config = configurationFor(function).orElseThrow(
+        () -> configurationFailure(
+            function, FUNCTION_LABEL_PREFIX + name(function) + " no tiene modelo asignado"));
+    if (!config.enabled()) {
+      throw configurationFailure(function,
+          FUNCTION_LABEL_PREFIX + name(function) + " está deshabilitada");
+    }
+    return config;
+  }
+
+  // ADR-027: la configuración del curso; si no la personalizó, la global.
+  private Optional<FunctionModelConfiguration> configurationFor(ModelFunction function) {
+    var course = AiCallScope.current().courseCohortId();
+    return course == null ? configs.findConfiguration(function)
+        : configs.findConfiguration(function, course).or(() -> configs.findConfiguration(function));
+  }
+
+  private ModelInvocationResult invokeWithFallback(
+      ModelFunction function, ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary deployment,
+      String systemPrompt, String userPrompt, Duration timeout, List<String> expectedScoreKeys,
+      InvocationOptions options) {
+    if (globalFallbacks(function)) {
+      ModelInvocationResult result = fallbackExecutor.orElseThrow().invokeWithFallback(
+          new FallbackInvocationExecutor.InvocationInput(
+              function, deployment, systemPrompt, timeout, userPrompt, expectedScoreKeys),
+          new FallbackInvocationExecutor.EvaluatorValidation(
+              options.profileHash(), options.requireExplanation()));
+      return withDeployment(function, result, result.deploymentId() == null
+          ? deployment.id() : result.deploymentId(), options.profileHash());
+    }
+    String providerKey = deployment.provider() == null ? ""
+        : deployment.provider().toLowerCase(Locale.ROOT);
+    var invocation = new ResolvedModelInvocation(
+        new ModelInvocationRequest(function, systemPrompt, userPrompt, timeout, deployment.modelId()),
+        deployment);
+    int estimatedIn = GatewayUsageLog.estimateTokens(systemPrompt)
+        + GatewayUsageLog.estimateTokens(userPrompt);
+    var schema = expectedScoreKeys == null ? new ModelResponseSchema()
+        : ModelResponseSchema.structuredScores(expectedScoreKeys, options.profileHash(),
+            options.requireExplanation());
+    var spec = new GatewayExecutor.Spec<>(
+        new GatewayExecutor.Target(function, providerKey, deployment.modelId(), keys.credentialOf(deployment)),
+        new GatewayExecutor.Execution<>(estimatedIn, timeout,
+            new GatewayExecutor.Callbacks<>(
+                () -> normalized(function, adapter.invoke(invocation), schema),
+                result -> new int[] {
+                    result.inputTokens() == null ? estimatedIn : result.inputTokens(),
+                    result.outputTokens() == null
+                        ? GatewayUsageLog.estimateTokens(result.text()) : result.outputTokens()
+                }, result -> schema.validate(function, result.text()))),
+        new GatewayExecutor.FailurePolicy(
+            "El adaptador de " + name(function) + " superó el timeout de " + timeout.toMillis() + "ms",
+            "Fallo al invocar el modelo de " + name(function), ModelTimeoutException::new,
+            function != ModelFunction.TUTOR));
+    return withDeployment(function, executor.run(spec), deployment.id(), options.profileHash());
+  }
+
+  // HU 10113 (ADR-027): si el curso eligió el modelo, una falla no cae a
+  // los respaldos globales; el TUTOR tiene su propia cadena del curso.
+  private boolean globalFallbacks(ModelFunction function) {
+    return fallbackExecutor.isPresent() && function != ModelFunction.TUTOR && !keys.courseChose(function);
+  }
+
+  private record InvocationOptions(String profileHash, TutorOperation operation,
+      boolean requireExplanation) { }
+
   /** @param function función solicitada
    * @param systemPrompt instrucciones del sistema
    * @param userPrompt contenido del usuario
@@ -218,19 +252,17 @@ public class ModelInvocationService {
   private ModelInvocationResult invokeInternal(
       ModelFunction function, String systemPrompt, String userPrompt, Duration timeout,
       List<String> expectedScoreKeys, CallerIdentity actor) {
-    if (function == ModelFunction.TUTOR && candidateChains != null) {
+    return GatewayPhysicalScope.operation(() ->
+        invokeInternalScoped(function, systemPrompt, userPrompt, timeout, expectedScoreKeys, actor));
+  }
+
+  private ModelInvocationResult invokeInternalScoped(ModelFunction function, String systemPrompt, String userPrompt,
+      Duration timeout, List<String> expectedScoreKeys, CallerIdentity actor) {
+    if (function == ModelFunction.TUTOR && tutorRouting.isPresent()) {
       return invokeTutor(systemPrompt, userPrompt, timeout, expectedScoreKeys, actor);
     }
-    TutorOperation operation = function == ModelFunction.TUTOR ? executor.startTutorOperation(timeout) : null;
-    var config =
-        configs
-            .find(function)
-            .orElseThrow(
-                () ->
-                    configurationFailure(function, "La función " + name(function) + " no tiene modelo asignado"));
-    if (!config.enabled()) {
-      throw configurationFailure(function, "La función " + name(function) + " está deshabilitada");
-    }
+    TutorOperation operation = startOperation(function, timeout);
+    var config = requireEnabledConfig(function);
 
     // Desde la V26, proveedor y modelo salen del despliegue asignado.
     var deployment =
@@ -261,12 +293,17 @@ public class ModelInvocationService {
         expectedScoreKeys != null
             ? new ModelResponseSchema(expectedScoreKeys)
             : new ModelResponseSchema();
+    if (globalFallbacks(function)) {
+      return fallbackExecutor.orElseThrow().invokeWithFallback(
+          new FallbackInvocationExecutor.InvocationInput(
+              function, deployment, systemPrompt, timeout, userPrompt, expectedScoreKeys));
+    }
     Function<Duration, ModelInvocationResult> timedCall = operation == null ? null
         : effectiveTimeout -> normalized(function, adapter.invoke(new ResolvedModelInvocation(
             new ModelInvocationRequest(function, systemPrompt, userPrompt,
                 effectiveTimeout, deployment.modelId(), false), deployment, operation)), callSchema);
     var spec = new GatewayExecutor.Spec<>(
-            new GatewayExecutor.Target(function, providerKey, deployment.modelId()),
+            new GatewayExecutor.Target(function, providerKey, deployment.modelId(), keys.credentialOf(deployment)),
             new GatewayExecutor.Execution<>(
                 estimatedIn,
                 timeout,
@@ -296,13 +333,21 @@ public class ModelInvocationService {
         : executor.run(spec);
   }
 
+  private TutorOperation startOperation(ModelFunction function, Duration timeout) {
+    return function == ModelFunction.TUTOR ? executor.startTutorOperation(timeout) : null;
+  }
+
   private ModelInvocationResult invokeTutor(
       String systemPrompt, String userPrompt, Duration timeout, List<String> expectedScoreKeys,
       CallerIdentity actor) {
+    keys.prefetchTutorKey();
     TutorOperation operation = executor.startTutorOperation(timeout);
     var trail = new RoutingAuditTrail();
     try {
-      var chain = candidateChains.loadRuntime(ModelFunction.TUTOR);
+      var routing = tutorRouting.orElseThrow();
+      var course = AiCallScope.current().courseCohortId();
+      var courseChain = course == null ? null : routing.chains().loadRuntime(ModelFunction.TUTOR, course);
+      var chain = courseChain != null ? courseChain : routing.chains().loadRuntime(ModelFunction.TUTOR);
       if (!chain.enabled()) {
         throw configurationFailure(ModelFunction.TUTOR, "La función tutor está deshabilitada");
       }
@@ -310,7 +355,7 @@ public class ModelInvocationService {
       for (var candidate : chain.candidates()) {
         long candidateStarted = trail.startCandidate();
         guardCandidate(candidate, operation, failures, trail);
-        if (!candidateEligibility.isEligible(candidate)) {
+        if (!routing.eligibility().isEligible(candidate)) {
           trail.skipped(candidate, candidateStarted);
           continue;
         }
@@ -334,10 +379,17 @@ public class ModelInvocationService {
       failures.exhausted();
       throw new ProviderUnavailableException("La función tutor no tiene candidato invocable");
     } finally {
-      if (routingObservability != null) {
-        routingObservability.record(trail, actor);
-      }
+      tutorRouting.orElseThrow().observability().record(trail, actor);
     }
+  }
+
+  private static TutorRoutingDependencies requireCompleteRouting(
+      TutorRoutingDependencies routing) {
+    Objects.requireNonNull(routing, "routing");
+    Objects.requireNonNull(routing.chains(), "routing.chains");
+    Objects.requireNonNull(routing.eligibility(), "routing.eligibility");
+    Objects.requireNonNull(routing.observability(), "routing.observability");
+    return routing;
   }
 
   private void guardCandidate(
@@ -465,7 +517,8 @@ public class ModelInvocationService {
         adapter.invoke(new ResolvedModelInvocation(new ModelInvocationRequest(ModelFunction.TUTOR, systemPrompt,
             userPrompt, effectiveTimeout, deployment.modelId(), false), deployment, operation)), schema);
     var spec = new GatewayExecutor.Spec<>(
-        new GatewayExecutor.Target(ModelFunction.TUTOR, deployment.provider(), deployment.modelId()),
+        new GatewayExecutor.Target(ModelFunction.TUTOR, deployment.provider(), deployment.modelId(),
+            keys.credentialOf(deployment)),
         new GatewayExecutor.Execution<>(estimatedIn, timeout,
             new GatewayExecutor.Callbacks<>(
                 () -> normalized(ModelFunction.TUTOR, adapter.invoke(new ResolvedModelInvocation(
@@ -530,6 +583,17 @@ public class ModelInvocationService {
         ? result
         : new ModelInvocationResult(
             text, result.provider(), result.model(), result.inputTokens(), result.outputTokens());
+  }
+
+  private static ModelInvocationResult withDeployment(
+      ModelFunction function, ModelInvocationResult result, java.util.UUID deploymentId,
+      String profileHash) {
+    if (result == null || function != ModelFunction.EVALUATOR) {
+      return result;
+    }
+    return ModelInvocationResult.withEvaluatorContext(result,
+        new ModelInvocationResult.EvaluatorContext(deploymentId,
+            profileHash, result.profileSnapshotId(), result.systemPrompt(), result.userPrompt()));
   }
 
   private String name(ModelFunction function) {

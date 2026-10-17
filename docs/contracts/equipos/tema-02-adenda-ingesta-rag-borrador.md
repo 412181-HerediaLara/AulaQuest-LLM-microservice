@@ -40,27 +40,27 @@ Todos los campos están **(a confirmar con Tema 02)**: nombres, tipos y obligato
 
 | Campo | Tipo | Oblig. | Para qué lo usa Tema 07 |
 |---|---|---|---|
-| `materialId` | UUID | Sí | Identidad estable del material en Tema 02; clave de deduplicación junto con `version`. |
+| `material_id` | UUID | Sí | Identidad estable del material en Tema 02; clave de deduplicación junto con `version`. |
 | `version` | entero ≥ 1, creciente | Sí | Una versión mayor **reemplaza** el índice de la anterior; una menor o igual a la indexada se ignora. |
 | `object.bucket` + `object.key` | string | Sí (o `object.uri`) | Referencia al objeto en el almacenamiento compartido (MinIO/S3). Ver P-1 a P-3. |
 | `object.uri` | string (URI) | Alternativa | Si Tema 02 prefiere entregar una URI (p. ej. prefirmada con vencimiento) en lugar de bucket+key. |
 | `object.versionId` | string | No | Versión del objeto en el bucket, si está versionado: asegura que leemos exactamente lo publicado. |
-| `contentHash.algorithm` | `SHA-256` | Sí | Algoritmo del hash. |
-| `contentHash.value` | hex (64) | Sí | Verificamos el archivo descargado contra este valor; distinto → `HASH_MISMATCH` y no se indexa. También detecta re-publicaciones sin cambios. |
-| `sizeBytes` | entero | Sí | Rechazo temprano si supera el tope (§7). |
-| `mediaType` | string | Sí | Hoy solo `application/pdf` (validamos además la firma `%PDF-`). DOCX/PPTX: ver T02-7. |
-| `fileName` | string | Sí | Se muestra en las citas ("Fuente: … Pág. …"). |
+| `content_hash.algorithm` | `SHA-256` | Sí | Algoritmo del hash. |
+| `content_hash.value` | hex (64) | Sí | Verificamos el archivo descargado contra este valor; distinto → `HASH_MISMATCH` y no se indexa. También detecta re-publicaciones sin cambios. |
+| `size_bytes` | entero | Sí | Rechazo temprano si supera el tope (§7). |
+| `media_type` | string | Sí | **Cerrado en el contrato v1.3.0 (2026-10-15):** enum de 12 tipos (PDF, Office, CSV, TXT, PNG, JPG, WEBP); se valida la firma del tipo declarado. T02-7 resuelto. |
+| `file_name` | string | Sí | Se muestra en las citas ("Fuente: … Pág. …"). |
 | `courseTemplateId` | UUID | **B-7** | Clave si el material cuelga del template (recomendación de Tema 07). |
-| `courseCohortId` | UUID | **B-7** | Clave si el material cuelga de la cohorte, o material específico de una cohorte. |
+| `course_cohort_id` | UUID | **B-7** | Clave si el material cuelga de la cohorte, o material específico de una cohorte. |
 | `unit` / `topic` | string | No (recomendado) | Habilita el retrieval por cobertura del generador (doc 12 §12: "el campo que más duele si falta"). |
-| `visibility` | `STUDENT` \| `TEACHER` | Sí | Las soluciones **no** se indexan junto con la teoría: material `TEACHER` nunca llega al tutor del alumno (doc 12 §12). |
+| `visibility` | `STUDENT` \| `TEACHER` | Sí (fuera del contrato v1.3.0: queda interno de Tema 07) | Las soluciones **no** se indexan junto con la teoría: material `TEACHER` nunca llega al tutor del alumno (doc 12 §12). |
 | `language` | ISO 639-1 | No | RF-NFR-08; default `es`. |
 | `ownership.uploadedBy` | UUID | Sí | Docente que publicó el material (auditoría). |
 | `ownership.ownerService` | string | Sí | `courses-service` (o el `producer` del evento). |
-| `publishedAt` | date-time ISO-8601 UTC | Sí | Orden y auditoría. |
+| `published_at` | date-time ISO-8601 UTC | Sí | Orden y auditoría. |
 
 > **B-7, pregunta explícita (T02-1):** ¿el material cuelga del **template** (se reutiliza entre
-> cohortes) o de la **cohorte**? Propuesta de Tema 07: del template, con `courseCohortId` opcional
+> cohortes) o de la **cohorte**? Propuesta de Tema 07: del template, con `course_cohort_id` opcional
 > para material propio de una cohorte; cada chunk lleva las dos claves. Mientras no se confirme,
 > **no se define el esquema** del lado de Tema 07.
 
@@ -76,18 +76,18 @@ inmediato y procesa en segundo plano.
 | Autenticación | JWT M2M `client_credentials`, `audience: llm-service`, servicio confiable `courses-service`, scope **`llm.rag.ingest`** (nuevo, a confirmar con Tema 02 y Tema 01). |
 | Headers | `Authorization`, `Idempotency-Key` (UUID), `traceparent`, `X-Request-Id`. |
 | Body | Los campos de §2. |
-| Respuesta | **`202 Accepted`** `{ "jobId", "state": "QUEUED", "materialId", "version" }` + header `Location: /api/llm/rag/material-ingestions/{jobId}`. |
-| Idempotencia | Misma `Idempotency-Key` + mismo body → mismo `jobId`. Misma clave + body distinto → `422`. Mismo `materialId` + `version` + `contentHash` ya indexado → `202` con el `jobId` existente (deduplicación por contenido). |
+| Respuesta | **`202 Accepted`** `{ "jobId", "state": "QUEUED", "material_id", "version" }` + header `Location: /api/llm/rag/material-ingestions/{jobId}`. |
+| Idempotencia | Misma `Idempotency-Key` + mismo body → mismo `jobId`. Misma clave + body distinto → `422`. Mismo `material_id` + `version` + `content_hash` ya indexado → `202` con el `jobId` existente (deduplicación por contenido). |
 
-**`GET /api/llm/rag/material-ingestions/{jobId}`** → `{ jobId, state, materialId, version,
-chunkCount?, failureReason?, updatedAt }`, con `state`: `QUEUED | RUNNING | INDEXED | FAILED |
+**`GET /api/llm/rag/material-ingestions/{jobId}`** → `{ jobId, state, material_id, version,
+chunk_count?, failure_reason?, updated_at }`, con `state`: `QUEUED | RUNNING | INDEXED | FAILED |
 SUPERSEDED`.
 
-`failureReason` (códigos estables, a confirmar): `OBJECT_NOT_FOUND`, `OBJECT_ACCESS_DENIED`,
+`failure_reason` (códigos estables, a confirmar): `OBJECT_NOT_FOUND`, `OBJECT_ACCESS_DENIED`,
 `HASH_MISMATCH`, `SIZE_LIMIT_EXCEEDED`, `UNSUPPORTED_MEDIA_TYPE`, `INVALID_PDF`,
 `EMBEDDING_UNAVAILABLE`, `QUALITY_CHECK_FAILED` (doc 12 §11).
 
-**Errores síncronos** (RFC 7807 `application/problem+json`, siempre con `requestId`):
+**Errores síncronos** (RFC 7807 `application/problem+json`, siempre con `request_id`):
 
 | Código | Cuándo |
 |---|---|
@@ -95,13 +95,13 @@ SUPERSEDED`.
 | `401` | Servicio o scope incorrecto. |
 | `404` | `jobId` inexistente o no visible para el llamador. |
 | `409` | La misma `Idempotency-Key` todavía está en curso. |
-| `413` | `sizeBytes` declarado supera el tope (§7). |
-| `415` | `mediaType` no soportado. |
+| `413` | `size_bytes` declarado supera el tope (§7). |
+| `415` | `media_type` no soportado. |
 | `422` | Body inválido (campos faltantes, UUID mal formados, `version` < 1) o clave reutilizada con otro body. |
 | `503` | Tema 07 no puede encolar el trabajo; reintentar con la misma `Idempotency-Key`. |
 
 Los fallos **posteriores** al `202` (hash distinto, objeto inexistente, PDF corrupto) no son errores
-HTTP: dejan el job en `FAILED` con `failureReason`. ¿Cómo se entera Tema 02? Ver T02-5.
+HTTP: dejan el job en `FAILED` con `failure_reason`. ¿Cómo se entera Tema 02? Ver T02-5.
 
 ## 4. Alternativa B — Evento Kafka "material publicado"
 
@@ -110,16 +110,16 @@ Tema 02 publica un evento en **su** tópico de dominio; Tema 07 lo consume.
 | Elemento | Propuesta |
 |---|---|
 | Tópico | `courses.events` (dominio Cursos en contratos-kafka; ya existe en el broker compartido). |
-| `eventType` | **`COURSE_MATERIAL_PUBLISHED`** (nombre a confirmar con Tema 02). |
-| Envelope | Los seis campos de plataforma: `eventId` (UUID), `eventType`, `eventVersion: 1`, `timestamp` (ISO-8601 UTC), `producer` (`tema-02-courses-service`, a confirmar), `payload` = campos de §2. JSON plano. |
+| `event_type` | **`COURSE_MATERIAL_PUBLISHED`** (nombre a confirmar con Tema 02). |
+| Envelope | Los seis campos de plataforma: `event_id` (UUID), `event_type`, `event_version: 1`, `timestamp` (ISO-8601 UTC), `producer` (`tema-02-courses-service`, a confirmar), `payload` = campos de §2. JSON plano. |
 | Headers Kafka | `eventId`, `eventType`, `traceparent`, `X-Request-Id` (obligatorios, como en `ATTEMPT_CLOSED`). |
-| Key | contratos-kafka fija `Key = courseId` para Cursos: conserva el orden de versiones dentro del curso. ¿Usan `courseTemplateId` o `courseCohortId` como `courseId`? Depende de B-7 (T02-1). |
-| Del lado de Tema 02 | Publicación con **outbox** (reintento con el mismo `eventId`). A confirmar que lo tienen (T02-6). |
-| Del lado de Tema 07 | Mismo patrón ya probado con `ATTEMPT_CLOSED`: filtra por `eventType`, **deduplica por `eventId`** (tabla `kafka_consumed_events`, V36), valida envelope y headers **antes** de reservar el `eventId` y manda lo inválido a `event_dead_letter` sin bloquear la partición. Además deduplica por `materialId` + `version` + `contentHash`. |
+| Key | contratos-kafka fija `Key = course_id` para Cursos: conserva el orden de versiones dentro del curso. ¿Usan `courseTemplateId` o `course_cohort_id` como `course_id`? Depende de B-7 (T02-1). |
+| Del lado de Tema 02 | Publicación con **outbox** (reintento con el mismo `event_id`). A confirmar que lo tienen (T02-6). |
+| Del lado de Tema 07 | Mismo patrón ya probado con `ATTEMPT_CLOSED`: filtra por `event_type`, **deduplica por `event_id`** (tabla `kafka_consumed_events`, V36), valida envelope y headers **antes** de reservar el `event_id` y manda lo inválido a `event_dead_letter` sin bloquear la partición. Además deduplica por `material_id` + `version` + `content_hash`. |
 
 **Resultado hacia Tema 02** (ambas alternativas pueden usarlo): Tema 07 publicaría en `llm.events`
-`MATERIAL_INDEXED` y `MATERIAL_INDEXING_FAILED` (payload `materialId`, `version`, `chunkCount` o
-`failureReason`; key `materialId`). **Propuesto, no implementado**; solo si Tema 02 lo necesita
+`MATERIAL_INDEXED` y `MATERIAL_INDEXING_FAILED` (payload `material_id`, `version`, `chunk_count` o
+`failure_reason`; key `material_id`). **Propuesto, no implementado**; solo si Tema 02 lo necesita
 (T02-5).
 
 ## 5. Comparación para que elija Tema 02
@@ -142,28 +142,28 @@ broker compartido. **A** queda como alternativa si Tema 02 no va a tener product
 | Situación | Disparador propuesto | Efecto en Tema 07 |
 |---|---|---|
 | Nueva versión del material | `COURSE_MATERIAL_PUBLISHED` (o `POST`) con `version` mayor | Indexa la nueva y retira la anterior de la búsqueda **sin borrar** su historial (demo S16: "nueva versión sustituye resultados"). |
-| Material retirado por el docente | **`COURSE_MATERIAL_RETIRED`** `{materialId, version?, retiredBy, retiredAt}` (a confirmar), o `DELETE /api/llm/rag/material-ingestions/...` en la alternativa A | Retiro lógico: deja de participar de la búsqueda y conserva fila y chunks para auditoría (hoy `RagDocumentRepository.deactivate()`, sin `DELETE`). |
-| Cohorte archivada | `COURSE_ARCHIVED` (ya **propuesto** en el AsyncAPI, con payload pendiente; ver el punto 2 del contrato consolidado) | Cancela las ingestas pendientes de esa cohorte. Si el material cuelga del **template** (B-7), archivar una cohorte **no** retira el material del template: solo lo hace el retiro explícito. A confirmar (T02-8). |
+| Material retirado por el docente | **`COURSE_MATERIAL_RETIRED`** `{materialId, version?, retired_by, retiredAt}` (a confirmar), o `DELETE /api/llm/rag/material-ingestions/...` en la alternativa A | Retiro lógico: deja de participar de la búsqueda y conserva fila y chunks para auditoría (hoy `RagDocumentRepository.deactivate()`, sin `DELETE`). |
+| Cohorte archivada | `COURSE_ARCHIVED` (payload **confirmado**, ver §6.1; consumido por llm-service) | Cancela las ingestas pendientes de esa cohorte y retira su material. Si el material cuelga del **template** (B-7), archivar una cohorte **no** retira el material del template: solo lo hace el retiro explícito. A confirmar (T02-8). |
 
-### 6.1 Propuesta de payload para `COURSE_ARCHIVED` (#3985)
+### 6.1 Payload de `COURSE_ARCHIVED` (confirmado, #3985)
 
-El AsyncAPI ya nombra `COURSE_ARCHIVED` en `courses.events`, pero sin payload ("lo define el
-productor"). Tema 07 ya tiene el caso de uso que lo atendería
+`COURSE_ARCHIVED` viaja en `courses.events`. Tema 07 lo consume con
 (`RagMaterialRetirementService.retireCourse`): descarta los trabajos de ingesta abiertos de la
 cohorte (`QUEUED`, `RUNNING` y `FAILED`), retira cada versión no retirada y deja la transición en la
-auditoría append-only (`llm.rag_version_transitions`). **El consumidor no se implementa hasta que
-Tema 02 acuerde el payload.** Propuesta, todo **(a confirmar con Tema 02)**:
+auditoría append-only (`llm.rag_version_transitions`). **Payload confirmado con Tema 02 (2026-10-12)
+e implementado por llm-service.** Los campos van en snake_case, como el resto de los eventos de
+material:
 
 | Campo | Tipo | Obligatorio | Para qué lo usa Tema 07 |
 |---|---|---:|---|
-| `courseCohortId` | UUID | Sí | Cohorte cuyo material se retira. También es la key del mensaje. |
-| `courseId` | UUID | No | Trazabilidad del curso académico. |
-| `archivedAt` | date-time ISO-8601 | Sí | Instante del archivo; queda en los logs del retiro. |
-| `archivedBy` | UUID | No | Usuario que archivó; si viene, es el actor de la auditoría. |
-| `finalState` | `ARCHIVED` \| `CLOSED` | Sí | Distingue archivo de cierre; Tema 07 retira el material en ambos. |
+| `course_cohort_id` | UUID | Sí | Cohorte cuyo material se retira. También es la key del mensaje. |
+| `course_id` | UUID | No | Trazabilidad del curso académico. |
+| `archived_at` | date-time ISO-8601 | Sí | Instante del archivo; queda en los logs del retiro. |
+| `archived_by` | UUID | No | Usuario que archivó; si viene, es el actor de la auditoría. |
+| `final_state` | `ARCHIVED` \| `CLOSED` | Sí | Distingue archivo de cierre; Tema 07 retira el material en ambos. |
 
-Envelope estándar (`eventId`, `eventType`, `eventVersion: 1`, `timestamp`, `producer`) con
-`traceparent` y `X-Request-Id` en headers; Tema 07 deduplica por `eventId` igual que los eventos
+Envelope estándar (`event_id`, `event_type`, `event_version: 1`, `timestamp`, `producer`) con
+`traceparent` y `X-Request-Id` en headers; Tema 07 deduplica por `event_id` igual que los eventos
 de material. Depende de **B-7**: si el material termina colgando del template y no de la cohorte,
 archivar una cohorte no debería retirarlo, y este caso de uso pasaría a ser solo el descarte de
 trabajos pendientes.
@@ -172,15 +172,15 @@ trabajos pendientes.
 
 | Regla | Valor | Hoy en el código |
 |---|---|---|
-| Tamaño máximo | **25 MB** (26.214.400 bytes) | `llm.rag.max-upload-bytes` + `spring.servlet.multipart.max-file-size: 25MB`. Se aplica sobre `sizeBytes` declarado **y** sobre lo descargado. |
-| Tipo | `application/pdf` + firma `%PDF-` | `PdfUploadValidator` ya detecta un `.docx` renombrado. |
-| Integridad | SHA-256 del objeto descargado = `contentHash.value` | Nuevo. Si no coincide → `HASH_MISMATCH`, no se indexa. |
+| Tamaño máximo | **25 MB** (26.214.400 bytes) | `llm.rag.max-upload-bytes` + `spring.servlet.multipart.max-file-size: 25MB`. Se aplica sobre `size_bytes` declarado **y** sobre lo descargado. |
+| Tipo | Uno de los 12 del contrato v1.3.0 + firma del tipo declarado | `DocumentUploadValidator.validateDocumentSignature`; CSV/TXT sin firma (los protege el SHA-256). |
+| Integridad | SHA-256 del objeto descargado = `content_hash.value` | Nuevo. Si no coincide → `HASH_MISMATCH`, no se indexa. |
 | Calidad de ingesta | Umbrales de doc 12 §11 (caracteres por página, no imprimibles, páginas sin chunks) | Parcial. Un material que no los supera queda `FAILED` / `QUALITY_CHECK_FAILED`. |
 
 ## 8. Compatibilidad hacia atrás
 
 - **Aditivo.** No cambia ninguna operación ni evento publicados. Se agregarían paths nuevos al
-  OpenAPI (versión menor) y un mensaje nuevo **propuesto** al AsyncAPI, con `eventVersion: 1`.
+  OpenAPI (versión menor) y un mensaje nuevo **propuesto** al AsyncAPI, con `event_version: 1`.
 - La subida multipart actual (`POST /api/llm/rag/documents`, usada por el docente vía Gateway)
   **sigue funcionando** mientras se adopta esto; su retiro, o su paso a "solo laboratorio", se
   acuerda aparte.
@@ -195,14 +195,14 @@ trabajos pendientes.
 ### Para Tema 02
 
 1. **T02-1 (B-7):** ¿el material cuelga del template o de la cohorte? ¿Puede haber material propio
-   de una cohorte además del heredado del template? ¿Qué id va como `courseId` en la key Kafka?
+   de una cohorte además del heredado del template? ¿Qué id va como `course_id` en la key Kafka?
 2. **T02-2:** ¿Siguen contando con mandarnos material para indexar? (El endpoint de ingesta no
    figura en el contrato v1.) Si no, ¿quién dispara la ingesta: el docente desde nuestro front?
 3. **T02-3:** ¿Alternativa A (HTTP + `202`) o B (evento en `courses.events`)?
 4. **T02-4:** ¿Qué identificador estable y qué esquema de versiones tienen para un material?
 5. **T02-5:** ¿Necesitan enterarse del resultado de la indexación? ¿Por evento en `llm.events`
    (`MATERIAL_INDEXED` / `MATERIAL_INDEXING_FAILED`) o consultando el job?
-6. **T02-6:** En la alternativa B, ¿publican con outbox y reintentan con el mismo `eventId`? ¿Qué
+6. **T02-6:** En la alternativa B, ¿publican con outbox y reintentan con el mismo `event_id`? ¿Qué
    `producer` usan (`tema-02-courses-service`)?
 7. **T02-7:** ¿Hay materiales que no sean PDF (DOCX, PPTX, imágenes)? ¿Tienen escaneados?
 8. **T02-8:** Al archivar una cohorte, ¿el material del template sigue disponible para otras

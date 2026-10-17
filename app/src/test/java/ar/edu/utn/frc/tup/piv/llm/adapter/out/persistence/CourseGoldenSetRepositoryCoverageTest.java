@@ -31,6 +31,19 @@ class CourseGoldenSetRepositoryCoverageTest {
   private final ObjectMapper json = new ObjectMapper();
 
   @Test
+  void referenceScoreCompletenessGuardsJsonShapeAndAcceptsDecimalsCaseInsensitively() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new CourseGoldenSetRepository(jdbc);
+    UUID version = UUID.randomUUID();
+    when(jdbc.queryForObject(anyString(), eq(Integer.class), any(Object[].class))).thenReturn(0);
+
+    assertThat(repository.hasCompleteReferenceScores(version, List.of("Clarity"))).isTrue();
+
+    verify(jdbc).queryForObject(contains("jsonb_typeof(c.reference_scores) = 'object'"),
+        eq(Integer.class), any(Object[].class));
+  }
+
+  @Test
   void copyPublishedPlatformVersionCopiesWhenSourceExists() throws Exception {
     var jdbc = mock(JdbcTemplate.class);
     var repository = new CourseGoldenSetRepository(jdbc);
@@ -434,6 +447,46 @@ class CourseGoldenSetRepositoryCoverageTest {
     assertThat(result).isPresent();
     assertThat(result.get().version()).isEqualTo(5);
     assertThat(result.get().state()).isEqualTo("DRAFT");
+  }
+
+  @Test
+  void createNextDraftPreparedForRubricReturnsEmptyWithoutPublishedSource() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new CourseGoldenSetRepository(jdbc);
+    when(jdbc.query(
+            contains("f.id as family_id"), any(RowMapper.class), any(UUID.class), any(UUID.class)))
+        .thenReturn(List.of());
+
+    assertThat(repository.createNextDraftPreparedForRubric(UUID.randomUUID(), UUID.randomUUID(),
+            UUID.randomUUID(), UUID.randomUUID(), List.of("argumentacion")))
+        .isEmpty();
+  }
+
+  @Test
+  void createNextDraftPreparedForRubricStampsTheRubricAndItsKeys() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new CourseGoldenSetRepository(jdbc);
+    UUID family = UUID.randomUUID();
+    UUID rubricVersionId = UUID.randomUUID();
+    when(jdbc.query(
+            contains("f.id as family_id"), any(RowMapper.class), any(UUID.class), any(UUID.class)))
+        .thenAnswer(
+            rowsOf(
+                r -> {
+                  when(r.getObject("family_id", UUID.class)).thenReturn(family);
+                  when(r.getString("name")).thenReturn("Golden");
+                }));
+    when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(family))).thenReturn(2);
+    when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
+
+    var result = repository.createNextDraftPreparedForRubric(UUID.randomUUID(), UUID.randomUUID(),
+        UUID.randomUUID(), rubricVersionId, List.of("argumentacion", "claridad"));
+
+    assertThat(result).isPresent();
+    assertThat(result.get().version()).isEqualTo(2);
+    assertThat(result.get().state()).isEqualTo("DRAFT");
+    assertThat(result.get().preparedForRubricVersionId()).isEqualTo(rubricVersionId);
+    assertThat(result.get().preparedDimensionKeys()).containsExactly("argumentacion", "claridad");
   }
 
   @Test

@@ -30,7 +30,7 @@ Es idempotente por `message_id`: reenviarlo devuelve la decisión original aunqu
 | `text` | sí | Máx. 4096 caracteres. Solo el mensaje, nunca el historial. |
 | `context_flags` | no | `thread_id`, `is_reply`. |
 
-Autenticación: principal de **servicio** con scope `moderation:decide` (headers de Gateway).
+Autenticación: principal de **servicio** con scope `llm.moderation.decide` (headers de Gateway).
 
 ## 3. Decisiones que tiene que cerrar el equipo de chat
 
@@ -40,7 +40,7 @@ Autenticación: principal de **servicio** con scope `moderation:decide` (headers
 | C2 | ¿Cómo manejan `PENDING` / `PENDING_REVIEW` en la UI del alumno (spinner, "en revisión", reintento)? | Definir si reintentan con el mismo `message_id` (recomendado, es idempotente). |
 | C3 | ¿Qué hace chat si el timeout de 800 ms vence del lado de ellos (sin respuesta nuestra)? | Debe tratarlo como `PENDING`, no publicar. Confirmar. |
 | C4 | ¿Quién reintenta y cuántas veces si `llm-service` responde 5xx? | Evitar duplicados: siempre reusar `message_id`. |
-| C5 | ¿Escuchan el evento `MESSAGE_UNBLOCKED` (topic `llm.events`, key `messageId`) para publicar el mensaje tras una reversión docente? | Al revertir, chat es quien debe publicar/mostrar el mensaje. Definir si consumen Kafka o prefieren callback HTTP. |
+| C5 | ¿Escuchan el evento `MESSAGE_UNBLOCKED` (topic `llm.events`, key `message_id`) para publicar el mensaje tras una reversión docente? | Al revertir, chat es quien debe publicar/mostrar el mensaje. Definir si consumen Kafka o prefieren callback HTTP. |
 | C6 | ¿Retirar un mensaje ya publicado? | Un `ALLOW` no se puede retirar sin revisión explícita. Si chat necesita retirar mensajes, debe pasar por moderación: `DELETE /api/llm/moderation/v1/decisions/{message_id}` responde `409 PROTOCOL_VIOLATION` para un `ALLOW` o sin revisión previa. |
 
 ## 4. Pendiente con `notifications-service` (otro equipo)
@@ -51,7 +51,7 @@ POST HTTP por el Gateway a `/api/notifications/v1/moderation-events` (ruta **sup
 
 | # | Pregunta |
 |---|---|
-| N1 | ¿La ruta y el payload actuales (`eventId`, `messageId`, `incidentId`, `courseId`, `userId`, `resolvedBy`, `resolution`, `resolutionReason`) son los que esperan, o prefieren solo Kafka? |
+| N1 | ¿La ruta y el payload actuales (`event_id`, `message_id`, `incident_id`, `course_id`, `userId`, `resolvedBy`, `resolution`, `resolutionReason`) son los que esperan, o prefieren solo Kafka? |
 | N2 | ¿Qué texto/plantilla reciben los alumnos para `REVERSED` y `CONFIRMED`? Hoy solo se notifica `REVERSED`. |
 | N3 | Política ante fallo: hoy es *best effort* (se loguea y no se revierte la resolución). ¿Alcanza? |
 

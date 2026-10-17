@@ -38,27 +38,27 @@ Consumidores principales: `practice-service`, `courses-service` y `admin-service
 
 ### Eventos Kafka — `llm-service.asyncapi.yaml`
 
-El schema (v5.0.1) usa el envelope de plataforma vigente de `contratos-kafka` (`eventId`, `eventType` en
-`MAYÚSCULAS_CON_GUION_BAJO`, `eventVersion` = 1, `timestamp`, `producer`, `payload`; ver
+El schema (v5.0.1) usa el envelope de plataforma vigente de `contratos-kafka` (`event_id`, `event_type` en
+`MAYÚSCULAS_CON_GUION_BAJO`, `event_version` = 1, `timestamp`, `producer`, `payload`; ver
 `KAFKA_EVENT_STANDARD.md`). Un dominio = un tópico: lo del dominio LLM va por `llm.events`.
 
 Publicados por `llm-service`:
 
-- `SCORE_CALCULATED` / `SCORE_DEFERRED` (topic `llm.events`, key `attemptId`) para `practice-service`;
+- `SCORE_CALCULATED` / `SCORE_DEFERRED` (topic `llm.events`, key `attempt_id`) para `practice-service`;
 - `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE` (topic `llm.events`, propuestos) para
   `courses-service` y `admin-service`;
-- `MESSAGE_UNBLOCKED` (topic `llm.events`, key `messageId`) para chat, y `JAILBREAK_INCIDENT_DETECTED`
+- `MESSAGE_UNBLOCKED` (topic `llm.events`, key `message_id`) para chat, y `JAILBREAK_INCIDENT_DETECTED`
   (propuesto) para `admin-service` y seguridad.
 
 Consumidos por `llm-service`:
 
-- `ATTEMPT_CLOSED` (topic `llm.events`, key `attemptId`) desde `practice-service`;
+- `ATTEMPT_CLOSED` (topic `llm.events`, key `attempt_id`) desde `practice-service`;
 - `COURSE_ARCHIVED` (topic `courses.events`, propuesto) desde `courses-service`;
 - `MODEL_CHANGED` (topic `administration.events`, propuesto) desde backoffice.
 
 `llm.events` está asignado en `contratos-kafka` pero **todavía no existe en el broker compartido**
 (`x-topic-status: assigned`); `courses.events` y `administration.events` ya existen. Todos usan envelope
-común, correlación en headers Kafka, entrega al menos una vez, outbox y deduplicación por `eventId`.
+común, correlación en headers Kafka, entrega al menos una vez, outbox y deduplicación por `event_id`.
 
 ## Contratos parciales o pendientes de aprobación
 

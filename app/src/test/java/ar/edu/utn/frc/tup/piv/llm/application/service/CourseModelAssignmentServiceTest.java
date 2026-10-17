@@ -1,0 +1,206 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort.Assignment;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort.Candidate;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+/** ADR-027 §4: cada curso elige el modelo de Tutor, Moderador, Evaluador y Embeddings. */
+class CourseModelAssignmentServiceTest {
+  private static final UUID COURSE = UUID.randomUUID();
+  private static final UUID ACTOR = UUID.randomUUID();
+
+  private final CourseModelAssignmentPort courses = mock(CourseModelAssignmentPort.class);
+  private final ModelCandidateChainPort global = mock(ModelCandidateChainPort.class);
+  private final ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort providers =
+      key -> !"desinstalado".equals(key);
+  private final CourseModelAssignmentService service = new CourseModelAssignmentService(courses, global, providers);
+
+  private static Candidate chat(UUID id, UUID credential, UUID course) {
+    return new Candidate(id, true, credential, course, "chat", "fake");
+  }
+
+  @Test
+  void theTutorTakesAGlobalPrincipalAndABackupFromTheCourseKey() {
+    UUID groq = UUID.randomUUID();
+    UUID ownKey = UUID.randomUUID();
+    when(courses.candidates(List.of(groq, ownKey))).thenReturn(List.of(
+        chat(groq, UUID.randomUUID(), null), chat(ownKey, UUID.randomUUID(), COURSE)));
+
+    var view = service.assign(COURSE, ModelFunction.TUTOR, List.of(groq, ownKey), ACTOR);
+
+    assertThat(view.source()).isEqualTo("COURSE");
+    assertThat(view.backups()).containsExactly(ownKey);
+    verify(courses).replace(COURSE, "tutor", new Assignment(groq, List.of(ownKey), "ACTIVE"), ACTOR);
+  }
+
+  @Test
+  void aTeacherAssignsTheirOwnKeyButNotAnotherTeachersOne() {
+    UUID mine = UUID.randomUUID();
+    UUID theirs = UUID.randomUUID();
+    when(courses.candidates(List.of(mine))).thenReturn(List.of(
+        new Candidate(mine, true, new CourseModelAssignmentPort.CandidateKey(UUID.randomUUID(), null, ACTOR), "chat",
+            "fake")));
+    when(courses.candidates(List.of(theirs))).thenReturn(List.of(
+        new Candidate(theirs, true, new CourseModelAssignmentPort.CandidateKey(UUID.randomUUID(), null,
+            UUID.randomUUID()), "chat", "fake")));
+
+    var view = service.assign(COURSE, ModelFunction.MODERATOR, List.of(mine), ACTOR);
+
+    assertThat(view.assignedBy()).isEqualTo(ACTOR);
+    assertThat(view.assignedAt()).isNotNull();
+    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.MODERATOR, List.of(theirs), ACTOR))
+        .hasMessageContaining("otro docente");
+  }
+
+  @Test
+  void goingBackToTheGlobalEvaluatorAsksToRecalibrateTheCourse() {
+    var recalibration = mock(ar.edu.utn.frc.tup.piv.llm.application.worker.RecalibrationScheduler
+        .RecalibrationTrigger.class);
+    var withTrigger = new CourseModelAssignmentService(courses, global, providers, recalibration);
+    UUID globalEvaluator = UUID.randomUUID();
+    when(global.loadRuntime(any())).thenReturn(new ModelCandidateChainPort.RuntimeChain(
+        ModelFunction.EVALUATOR, true, List.of(new ModelCandidateChainPort.ModelCandidate(0,
+            new ModelDeploymentSummary(globalEvaluator, "fake", "fake-evaluator", "1", "ENABLED"), UUID.randomUUID()))));
+    when(courses.delete(COURSE, "evaluator")).thenReturn(true);
+    when(courses.delete(COURSE, "moderator")).thenReturn(true);
+
+    withTrigger.reset(COURSE, ModelFunction.EVALUATOR);
+    withTrigger.reset(COURSE, ModelFunction.MODERATOR);
+
+    verify(recalibration).enqueueForCourseModelChange(COURSE, globalEvaluator);
+    org.mockito.Mockito.verifyNoMoreInteractions(recalibration);
+  }
+
+  @Test
+  void aCourseThatHadNoEvaluatorOfItsOwnHasNothingToRecalibrate() {
+    var recalibration = mock(ar.edu.utn.frc.tup.piv.llm.application.worker.RecalibrationScheduler
+        .RecalibrationTrigger.class);
+    var withTrigger = new CourseModelAssignmentService(courses, global, providers, recalibration);
+    when(global.loadRuntime(any())).thenThrow(new IllegalStateException("La función no tiene modelo asignado"));
+    when(courses.delete(COURSE, "evaluator")).thenReturn(false);
+
+    withTrigger.reset(COURSE, ModelFunction.EVALUATOR);
+
+    verifyNoInteractions(recalibration);
+  }
+
+  @Test
+  void theEvaluatorWaitsForTheCourseCalibration() {
+    UUID model = UUID.randomUUID();
+    when(courses.candidates(List.of(model))).thenReturn(List.of(chat(model, UUID.randomUUID(), null)));
+
+    var view = service.assign(COURSE, ModelFunction.EVALUATOR, List.of(model), ACTOR);
+
+    assertThat(view.activationState()).isEqualTo("PENDING_CALIBRATION");
+  }
+
+  @Test
+  void rejectsWhatTheScreenDoesNotAllow() {
+    UUID a = UUID.randomUUID();
+    UUID b = UUID.randomUUID();
+    UUID credential = UUID.randomUUID();
+
+    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.MODERATOR, List.of(a, b), ACTOR))
+        .hasMessageContaining("Solo el tutor admite respaldos");
+    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.GENERATOR, List.of(a), ACTOR))
+        .hasMessageContaining("no se puede personalizar");
+    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.TUTOR, List.of(a, b, UUID.randomUUID(), a), ACTOR))
+        .hasMessageContaining("hasta 2 respaldos");
+    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.TUTOR, List.of(a, a), ACTOR))
+        .hasMessageContaining("modelos distintos");
+    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.TUTOR, List.of(), ACTOR))
+        .hasMessageContaining("principal");
+
+    when(courses.candidates(List.of(a, b))).thenReturn(List.of(chat(a, credential, null), chat(b, credential, null)));
+    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.TUTOR, List.of(a, b), ACTOR))
+        .hasMessageContaining("providers distintos");
+
+    when(courses.candidates(List.of(a))).thenReturn(List.of(chat(a, credential, UUID.randomUUID())));
+    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.MODERATOR, List.of(a), ACTOR))
+        .hasMessageContaining("de otro curso");
+
+    when(courses.candidates(List.of(a))).thenReturn(List.of(new Candidate(a, false, credential, null, "chat", "fake")));
+    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.MODERATOR, List.of(a), ACTOR))
+        .hasMessageContaining("no está habilitado");
+
+    when(courses.candidates(List.of(a))).thenReturn(List.of(chat(a, credential, null)));
+    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.EMBEDDING, List.of(a), ACTOR))
+        .hasMessageContaining("solo admite modelos de embeddings");
+
+    when(courses.candidates(List.of(a))).thenReturn(List.of(new Candidate(a, true, credential, null, "embedding", "fake")));
+    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.TUTOR, List.of(a), ACTOR))
+        .hasMessageContaining("modelo de chat");
+
+    when(courses.candidates(List.of(a))).thenReturn(List.of());
+    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.TUTOR, List.of(a), ACTOR))
+        .hasMessageContaining("no existe");
+
+    // HU 10113: las mismas reglas que la asignación global; un proveedor desinstalado no se elige.
+    when(courses.candidates(List.of(a)))
+        .thenReturn(List.of(new Candidate(a, true, credential, null, "chat", "desinstalado")));
+    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.MODERATOR, List.of(a), ACTOR))
+        .hasMessageContaining("no está instalado");
+
+    verify(courses, never()).replace(any(), any(), any(), any());
+  }
+
+  @Test
+  void listingShowsWhatTheCourseOverridesAndWhatItInherits() {
+    UUID own = UUID.randomUUID();
+    UUID globalTutor = UUID.randomUUID();
+    UUID globalBackup = UUID.randomUUID();
+    when(courses.find(COURSE, "moderator")).thenReturn(Optional.of(new Assignment(own, List.of(), "ACTIVE")));
+    when(courses.find(eq(COURSE), eq("tutor"))).thenReturn(Optional.empty());
+    when(global.loadRuntime(ModelFunction.TUTOR)).thenReturn(new ModelCandidateChainPort.RuntimeChain(
+        ModelFunction.TUTOR, true, List.of(candidate(0, globalTutor), candidate(1, globalBackup))));
+    when(global.loadRuntime(ModelFunction.EVALUATOR)).thenThrow(new IllegalStateException("sin modelo"));
+    when(global.loadRuntime(ModelFunction.EMBEDDING))
+        .thenThrow(new org.springframework.dao.InvalidDataAccessApiUsageException("sin modelo"));
+
+    var views = service.list(COURSE);
+
+    assertThat(views).extracting(CourseModelAssignmentService.FunctionView::function).containsExactly(
+        ModelFunction.TUTOR, ModelFunction.MODERATOR, ModelFunction.EVALUATOR, ModelFunction.EMBEDDING);
+    assertThat(views.get(0).source()).isEqualTo("GLOBAL");
+    assertThat(views.get(0).backups()).containsExactly(globalBackup);
+    assertThat(views.get(1).source()).isEqualTo("COURSE");
+    assertThat(views.get(1).principal()).isEqualTo(own);
+    assertThat(views.get(2).principal()).isNull();
+  }
+
+  @Test
+  void resettingGoesBackToTheGlobalAndOverridesFeedTheAdminIndicator() {
+    when(global.loadRuntime(ModelFunction.TUTOR)).thenThrow(new IllegalStateException("sin modelo"));
+    when(courses.overrides()).thenReturn(List.of(
+        new CourseModelAssignmentPort.CourseOverride("TUTOR", COURSE, "ACTIVE")));
+
+    assertThat(service.reset(COURSE, ModelFunction.TUTOR).source()).isEqualTo("GLOBAL");
+    verify(courses).delete(COURSE, "tutor");
+    assertThat(service.overrides()).containsExactly(
+        new CourseModelAssignmentService.CourseOverride("TUTOR", COURSE, "ACTIVE"));
+    verify(courses, never()).candidates(anyList());
+  }
+
+  private static ModelCandidateChainPort.ModelCandidate candidate(int priority, UUID id) {
+    return new ModelCandidateChainPort.ModelCandidate(priority,
+        new ModelDeploymentSummary(id, "openai-compatible", "m", "1", "ENABLED"), UUID.randomUUID());
+  }
+}

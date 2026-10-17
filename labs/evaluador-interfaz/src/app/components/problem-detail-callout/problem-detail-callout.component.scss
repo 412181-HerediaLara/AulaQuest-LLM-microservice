@@ -1,0 +1,46 @@
+.problem-container {
+  margin: 0.75rem 0;
+
+  .content {
+    margin-top: 0.5rem;
+  }
+
+  .detail {
+    margin: 0 0 0.5rem;
+    line-height: 1.4;
+  }
+
+  .subheading {
+    display: block;
+    margin-bottom: 0.25rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+
+  .violations-section ul {
+    margin: 0;
+    padding-left: 1.25rem;
+  }
+
+  .retry-notice {
+    margin: 0.5rem 0;
+  }
+
+  .raw-details {
+    margin-top: 0.75rem;
+    font-size: 0.85rem;
+  }
+
+  .json-code {
+    max-height: 220px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+
+  .callout-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 0.75rem;
+  }
+}

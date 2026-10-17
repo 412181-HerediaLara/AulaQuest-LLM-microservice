@@ -59,7 +59,7 @@ Los errores HTTP usan RFC 7807 Problem Details e incluyen `requestId` como exten
 | Fase 2 | Chat interno y moderador de chat. |
 | Fase 3 | RAG pedagógico, ingesta de material, desafíos personalizados por LLM y agentes `@mención`. |
 
-El tutor MVP recibe contexto pedagógico validado por `practice-service`; no requiere retrieval RAG. El corrector y la generación de parciales quedan fuera del alcance vigente.
+El tutor MVP recibe contexto pedagógico validado por `practice-service`; no requiere retrieval RAG. La generación de parciales queda fuera del alcance vigente. El corrector de preguntas abiertas teóricas para Tema 04 entró en el alcance el 2026-10-15 (P-01 superada): sugiere bien o mal y el docente decide siempre la nota. Ver el [registro](../registro/2026-10-16-corrector-preguntas-abiertas-en-alcance.md) y el [contrato](../contracts/equipos/tema-04-corrector-preguntas-abiertas-propuesta.md).
 
 El evaluador analiza exclusivamente **cómo el alumno utilizó al tutor de IA**. Recibe la conversación completa, el contexto del desafío y la metadata del intento, y produce cinco puntuaciones según la rúbrica publicada. El Golden Set calibra esta función con conversaciones puntuadas por personas.
 
@@ -95,7 +95,7 @@ Los service IDs canónicos son `practice-service`, `challenges-service`, `course
 | `practice-service` | `llm.tutor.interact`; desde el 2026-09-13 también publica el cierre de intento y consume el score del evaluador (🟡 nombre de scope todavía no acordado) |
 | `challenges-service` | — ya no llama directo a `llm-service` (🟡 retirado; antes `llm.evaluation.read`). La nota y la apelación del alumno las llama `practice-service` (`llm.evaluation.read`, `llm.evaluation.appeal`) |
 | `courses-service` | `llm.calibration.read`, `llm.pending.read` |
-| `admin-service` | `llm.golden-set.manage`, `llm.calibration.manage`, `llm.model-assignment.manage` (`llm.evaluation.override` no existe: el docente corrige con su identidad, ver ADR-025) |
+| `admin-service` | `llm.golden-set.manage`, `llm.calibration.manage`, `llm.model-assignment.manage` (`llm.evaluation.override` no existe: el docente corrige con su identidad, ver ADR-025 del registro narrado) |
 
 - `practice-service` invoca tutoría por M2M. Desde el 2026-09-13, también publica el cierre de
   intento (con la transcripción) y recibe el resultado del evaluador — reemplaza en ambos roles a

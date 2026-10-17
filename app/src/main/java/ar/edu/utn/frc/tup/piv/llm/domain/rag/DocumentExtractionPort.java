@@ -10,4 +10,10 @@ public interface DocumentExtractionPort {
    * @return el texto extraído, conservando la paginación
    * @throws IOException si el documento no se puede leer o parsear */
   ExtractedDocument extractTextWithPages(byte[] documentBytes) throws IOException;
+
+  /** @param documentBytes contenido crudo del documento
+   * @return el tipo MIME detectado por contenido, o {@code null} si no se sabe */
+  default String detectMediaType(byte[] documentBytes) {
+    return null;
+  }
 }

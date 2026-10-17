@@ -1,0 +1,117 @@
+.wb-run-monitor {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.25rem;
+  border: 1px solid var(--border-default);
+  border-radius: 0.75rem;
+  background: var(--bg-surface);
+}
+
+.wb-run-monitor__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.wb-run-monitor__title {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.wb-run-monitor__id {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.wb-run-monitor__progress {
+  height: 0.6rem;
+  border-radius: 999px;
+  background: var(--border-default);
+  overflow: hidden;
+}
+
+.wb-run-monitor__progress-fill {
+  display: block;
+  height: 100%;
+  background: var(--text-primary);
+  transition: width 0.3s ease;
+}
+
+.wb-run-monitor__failure {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--accent-danger-fill);
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--accent-danger-fill) 8%, var(--bg-surface));
+  color: var(--accent-danger-fill);
+}
+
+.wb-run-monitor__failure-title {
+  margin: 0 0 0.35rem;
+  font-size: 0.95rem;
+}
+
+.wb-run-monitor__failure-reason {
+  margin: 0;
+  font-weight: 700;
+}
+
+.wb-run-monitor__failure-detail {
+  margin: 0.25rem 0 0;
+}
+
+.wb-run-monitor__hint {
+  margin: 0.5rem 0 0;
+  font-size: 0.82rem;
+  color: var(--accent-danger-fill);
+}
+
+.wb-run-monitor__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.wb-run-monitor__refresh,
+.wb-run-monitor__activate {
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--border-default);
+  border-radius: 0.5rem;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wb-run-monitor__activate {
+  border-color: var(--text-primary);
+  background: var(--text-primary);
+  color: var(--bg-surface);
+}
+
+.wb-run-monitor__refresh:disabled,
+.wb-run-monitor__activate:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.wb-run-monitor__progress-label {
+  margin: 0.25rem 0 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.wb-run-monitor__verdict {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--accent-gold-fill);
+  border-radius: 0.5rem;
+  background: var(--bg-surface)beb;
+  color: var(--text-primary);
+}
+
+.wb-run-monitor__verdict-hint {
+  margin: 0.5rem 0 0;
+  font-size: 0.82rem;
+}

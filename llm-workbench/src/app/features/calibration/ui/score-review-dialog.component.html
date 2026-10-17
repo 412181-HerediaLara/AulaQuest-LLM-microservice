@@ -1,0 +1,14 @@
+<generic-drawer [open]="true" [title]="'Revisar Caso ' + row().caseNumber + ' · ' + row().dimensionLabel" closeLabel="Cerrar" side="right" size="md" (closed)="cancel()">
+  <p class="wb-review__scores">El docente puso <strong>{{ row().humanScore }}</strong> y el modelo <strong>{{ row().modelScore }}</strong> (diferencia de {{ row().absoluteError }}).</p>
+  <section class="wb-review__section" aria-label="Conversación del caso"><h4 class="wb-review__subtitle">Conversación</h4>@for (message of transcript(); track $index) { <p class="wb-review__message"><span class="wb-review__role">{{ roleLabel(message.role) }}:</span> {{ message.content }}</p> } @empty { <generic-empty-state description="No se pudo cargar la conversación de este caso." /> }</section>
+  @if (levels().length > 0) { <section class="wb-review__section" aria-label="Niveles de la rúbrica"><h4 class="wb-review__subtitle">Qué dice la rúbrica para {{ row().dimensionLabel }}</h4><ul class="wb-review__levels">@for (level of levels(); track level.name) { <li><generic-button type="button" size="sm" variant="secondary" (click)="chooseLevel(level.anchor.referenceScore)">{{ level.name }} · {{ level.anchor.referenceScore }}</generic-button><span>{{ level.anchor.behavior }}</span></li> }</ul></section> }
+  <form class="wb-review__form" (ngSubmit)="confirm()">
+    <!-- TODO(ui-kit): GenericInput no expone min/max para tipos numéricos; canConfirm valida el rango antes de emitir. -->
+    <generic-input label="Puntaje correcto" type="number" name="score" [value]="effectiveScore().toString()" (valueChange)="newScore.set($event === '' ? null : +$event)" />
+    @if (scoreError(); as error) { <generic-callout tone="danger">{{ error }}</generic-callout> }
+    <generic-textarea label="Motivo del cambio" name="reason" [rows]="3" placeholder="Por qué este puntaje refleja mejor la conversación según la rúbrica" [value]="reason()" (valueChange)="reason.set($event)" />
+    @if (reasonError(); as error) { <p class="wb-review__hint">{{ error }}</p> }
+    <p class="wb-review__note">La corrección no cambia la versión actual del Golden Set: se publica una versión nueva con el motivo registrado, y las corridas anteriores conservan su versión.</p>
+    <footer class="wb-review__footer" footer><generic-button type="button" variant="secondary" (click)="cancel()">Cancelar</generic-button><generic-button type="submit" [disabled]="!canConfirm()">Agregar corrección</generic-button></footer>
+  </form>
+</generic-drawer>

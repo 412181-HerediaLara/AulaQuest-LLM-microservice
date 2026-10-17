@@ -1,8 +1,7 @@
 ---
 slug: llm-service-kafka-contract
 title: LLM Service Kafka contract
-description: Canonical payloads, keys and event types of llm-service Kafka events on llm.events, conforming
-  to the notifications team's contratos-kafka v3.
+description: Historical Kafka integration notes. The executable source of truth is docs/contracts/llm-service.asyncapi.yaml.
 when_to_use: 'Use when consuming llm-service scores or moderation events, or publishing ATTEMPT_CLOSED,
   over Kafka on llm.events: payloads, keys, eventVersion, filtering by eventType.'
 stack: shared
@@ -22,9 +21,13 @@ tags:
 - practice-service
 ---
 
-## Rule
+## Status
 
-Use the attached AsyncAPI document (v5.0.1) as the canonical contract for the **payloads, keys and event types** of the Kafka events llm-service publishes and consumes. The platform rules — one topic per domain, envelope, broker governance — come from the notifications team's [[contratos-kafka]] (v3; its rules for `llm.events` are unchanged since v2), and this contract conforms to them: the LLM domain owns `llm.events`, every event uses the six-field envelope `eventId`, `eventType`, `eventVersion` (exactly `1`), `timestamp`, `producer`, `payload` as plain JSON text, and event types are UPPER_SNAKE_CASE in English. The example LLM payloads in contratos-kafka §4.2 are illustrative and do not match; the payloads below and in the attachment are the real ones. Each `operations` entry carries `x-implementation-status` (`implemented` or `proposed`) and each channel carries `x-topic-status` (`available` or `assigned`).
+**Historical reference — not an executable contract.** This document predates the v9.0.0
+snake_case migration and its assertions about v3, camelCase payloads and implemented events can be
+stale. Use [`docs/contracts/llm-service.asyncapi.yaml`](../docs/contracts/llm-service.asyncapi.yaml)
+as the source of truth for current schemas, headers and implementation status. The official source
+of `contratos-kafka` v8 remains to be confirmed with Tema 11; do not infer it from this file.
 
 ## Topic and broker status
 
@@ -71,14 +74,16 @@ The step-by-step build and test guide for practice-service is [[building-the-pra
 
 ## Chat moderation (chat-service)
 
-Implemented. llm-service publishes `MESSAGE_UNBLOCKED` on `llm.events` (key `messageId`) when a teacher reverses a message block: payload `messageId`, `incidentId`, `courseId`, `userId`, `resolvedBy`, `resolution`, optional `resolutionReason`. `JAILBREAK_INCIDENT_DETECTED` is defined but not implemented — no payload agreed. The full chat integration is [[chat-service-moderation-contract]].
+`MESSAGE_UNBLOCKED` is proposed, not implemented: no producer exists in the current codebase and
+no Kafka schema, topic or key is active. The integration decision remains open with Tema 11; see
+[[chat-service-moderation-contract]].
 
 ## Proposed, not implemented
 
 - **Automatic retry of deferred evaluations inside llm-service.** Until it exists, re-evaluation is practice-service resending `ATTEMPT_CLOSED` with a new `eventId`.
 - **Retries-exhausted signal.** No event exists for "a deferred attempt hit the retry limit"; no `eventType` assigned. Do not use `score_diferido_reintentos_agotados.v1`, that name is retired.
 - **Administrative resumption.** `POST /api/llm/admin/deferred-evaluations/{evaluationId}/resumptions` (D-118) is not in the current OpenAPI. Proposed shape only: requires `reason`, idempotent.
-- **Alerts toward the notifications team** (not owned by llm-service). `LLM_BUDGET_ALERT` — proposed payload `percentage`, `threshold`, `remainingUsd`, `monthlyCapUsd`, `date`, requested by the Backoffice team. `CALIBRATION_SUSPENDED` — listed by contratos-kafka for `llm.events`; payload not agreed yet; open question whether it replaces `ALERTA_DESVIACION_IA` / `CALIBRATION_OUT_OF_TOLERANCE`.
+- **Alerts toward the notifications team** (not owned by llm-service). `LLM_BUDGET_ALERT` — proposed payload `percentage`, `threshold`, `remainingUsd`, `monthlyCapUsd`, `date`, requested by the Backoffice team. `CALIBRATION_SUSPENDED` is implemented on `llm.events` with the snake_case payload and reason codes in `docs/contracts/llm-service.asyncapi.yaml`; whether it replaces `ALERTA_DESVIACION_IA` / `CALIBRATION_OUT_OF_TOLERANCE` remains open.
 
 ## Reasoning
 

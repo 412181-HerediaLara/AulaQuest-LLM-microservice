@@ -74,13 +74,13 @@ class AttemptClosedDeadLetterRedactionTest {
   }
 
   private String payload(String attempt) {
-    return "{\"attemptId\":\"" + attempt + "\",\"courseCohortId\":\"" + cohortId + "\","
-        + "\"learnerId\":\"" + UUID.randomUUID() + "\",\"challengeId\":\"" + challengeId + "\","
+    return "{\"attempt_id\":\"" + attempt + "\",\"course_cohort_id\":\"" + cohortId + "\","
+        + "\"learner_id\":\"" + UUID.randomUUID() + "\",\"challenge_id\":\"" + challengeId + "\","
         + "\"transcript\":[{\"role\":\"student\",\"content\":\"" + SECRET + "\"}]}";
   }
 
   private String envelope(String eventIdText, String payload) {
-    return "{\"eventId\":\"" + eventIdText + "\",\"eventType\":\"ATTEMPT_CLOSED\",\"eventVersion\":1,"
+    return "{\"event_id\":\"" + eventIdText + "\",\"event_type\":\"ATTEMPT_CLOSED\",\"event_version\":1,"
         + "\"timestamp\":\"2026-09-20T15:00:00Z\",\"producer\":\"tema-05-practice-service\","
         + "\"payload\":" + payload + "}";
   }
@@ -119,7 +119,7 @@ class AttemptClosedDeadLetterRedactionTest {
     Object[] stored = stored();
 
     assertNothingOfTheLearnerIsKeptOrLogged(stored, "JSON malformado");
-    assertThat(String.valueOf(stored[2])).contains("sizeBytes", "sha256").doesNotContain("attemptId");
+    assertThat(String.valueOf(stored[2])).contains("size_bytes", "sha256").doesNotContain("attempt_id");
   }
 
   @Test
@@ -128,7 +128,7 @@ class AttemptClosedDeadLetterRedactionTest {
 
     Object[] stored = stored();
 
-    assertNothingOfTheLearnerIsKeptOrLogged(stored, "eventId no es un UUID válido");
+    assertNothingOfTheLearnerIsKeptOrLogged(stored, "event_id no es un UUID válido");
     assertThat(String.valueOf(stored[2])).contains(attemptId.toString(), cohortId.toString());
   }
 
@@ -207,7 +207,7 @@ class AttemptClosedDeadLetterRedactionTest {
     Object[] stored = stored();
 
     assertNothingOfTheLearnerIsKeptOrLogged(
-        stored, "ATTEMPT_CLOSED sin attemptId, courseCohortId, learnerId o transcript válidos");
+        stored, "ATTEMPT_CLOSED sin attempt_id, course_cohort_id, learner_id o transcript válidos");
     assertThat(String.valueOf(stored[2]))
         .contains(eventId.toString(), cohortId.toString())
         .doesNotContain("no-es-uuid");

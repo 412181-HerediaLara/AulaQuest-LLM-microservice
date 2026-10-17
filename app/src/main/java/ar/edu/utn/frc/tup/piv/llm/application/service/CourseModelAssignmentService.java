@@ -1,0 +1,255 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort.Assignment;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort.Candidate;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
+import ar.edu.utn.frc.tup.piv.llm.application.worker.RecalibrationScheduler;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.dao.DataAccessException;
+import org.springframework.stereotype.Service;
+
+/** Modelos por función de un curso (ADR-027 §4): Tutor, Moderador, Evaluador y
+ * Embeddings. Sin personalizar, el curso usa la configuración global. */
+@Service
+public class CourseModelAssignmentService {
+  /** Funciones que un curso puede personalizar; el Generador sigue global. */
+  static final List<ModelFunction> COURSE_FUNCTIONS =
+      List.of(ModelFunction.TUTOR, ModelFunction.MODERATOR, ModelFunction.EVALUATOR, ModelFunction.EMBEDDING);
+
+  /** Respaldos que admite el Tutor. */
+  private static final int MAX_BACKUPS = 2;
+
+  /** Estado de una asignación que ya rige. */
+  private static final String ACTIVE = "ACTIVE";
+
+  /** Asignaciones por curso. */
+  private final CourseModelAssignmentPort courses;
+
+  /** Configuración global, para mostrar lo que hereda el curso. */
+  private final ModelCandidateChainPort globalChains;
+
+  /** Proveedores instalados: lo mismo que exige la asignación global (HU 10113). */
+  private final ProviderAvailabilityPort providers;
+
+  /** Encola la recalibración del curso cuando vuelve al evaluador global; nulo
+   * en tests. */
+  private final RecalibrationScheduler.RecalibrationTrigger recalibration;
+
+  /** @param coursesParam asignaciones por curso
+   * @param globalChainsParam cadenas globales
+   * @param providersParam proveedores instalados */
+  public CourseModelAssignmentService(
+      CourseModelAssignmentPort coursesParam, ModelCandidateChainPort globalChainsParam,
+      ProviderAvailabilityPort providersParam) {
+    this(coursesParam, globalChainsParam, providersParam, null);
+  }
+
+  /** @param coursesParam asignaciones por curso
+   * @param globalChainsParam cadenas globales
+   * @param providersParam proveedores instalados
+   * @param recalibrationParam recalibración al volver al evaluador global */
+  @org.springframework.beans.factory.annotation.Autowired
+  public CourseModelAssignmentService(
+      CourseModelAssignmentPort coursesParam, ModelCandidateChainPort globalChainsParam,
+      ProviderAvailabilityPort providersParam, RecalibrationScheduler.RecalibrationTrigger recalibrationParam) {
+    this.courses = coursesParam;
+    this.globalChains = globalChainsParam;
+    this.providers = providersParam;
+    this.recalibration = recalibrationParam;
+  }
+
+  /** @param course curso
+   * @return las cuatro funciones con el modelo que rige y si es del curso o global */
+  public List<FunctionView> list(UUID course) {
+    List<FunctionView> views = new ArrayList<>();
+    for (ModelFunction function : COURSE_FUNCTIONS) {
+      var own = courses.find(course, key(function));
+      views.add(own.map(a -> new FunctionView(function, "COURSE", a.principal(), a.backups(), a.activationState(),
+              new Assigned(a.assignedBy(), a.assignedAt())))
+          .orElseGet(() -> global(function)));
+    }
+    return views;
+  }
+
+  /** Personaliza la función; el Evaluador queda pendiente de calibración.
+   * @param course curso
+   * @param function función a personalizar
+   * @param requested principal primero y después los respaldos (solo Tutor)
+   * @param actor usuario que la cambia
+   * @return la función como queda */
+  public FunctionView assign(UUID course, ModelFunction function, List<UUID> requested, UUID actor) {
+    if (requested == null || requested.isEmpty()) {
+      throw new IllegalArgumentException("Elegí un modelo principal");
+    }
+    UUID principal = requested.getFirst();
+    List<UUID> chain = validateShape(function, principal, requested.subList(1, requested.size()));
+    Map<UUID, Candidate> found = courses.candidates(chain).stream()
+        .collect(Collectors.toMap(Candidate::id, Function.identity()));
+    var credentials = new HashSet<UUID>();
+    for (UUID id : chain) {
+      Candidate candidate = found.get(id);
+      if (candidate == null) {
+        throw new IllegalArgumentException("El modelo no existe");
+      }
+      validateCandidate(course, function, candidate);
+      requireOwnKey(candidate, actor);
+      if (!credentials.add(candidate.credentialId())) {
+        throw new IllegalArgumentException("Los candidatos TUTOR deben usar providers distintos");
+      }
+    }
+    String state = function == ModelFunction.EVALUATOR ? "PENDING_CALIBRATION" : ACTIVE;
+    var assignment = new Assignment(principal, chain.subList(1, chain.size()), state);
+    courses.replace(course, key(function), assignment, actor);
+    return new FunctionView(function, "COURSE", principal, assignment.backups(), state,
+        new Assigned(actor, java.time.Instant.now()));
+  }
+
+  /** "Volver a la configuración global".
+   * @param course curso
+   * @param function función
+   * @return la función como queda (global) */
+  public FunctionView reset(UUID course, ModelFunction function) {
+    requireCourseFunction(function);
+    boolean hadOwn = courses.delete(course, key(function));
+    var global = global(function);
+    // Decisión del 16/10: la calibración del curso se hizo con su evaluador; al
+    // volver al global hay que recalibrar con ese modelo (misma rúbrica y
+    // golden set, motivo MODEL_CHANGED).
+    if (hadOwn && function == ModelFunction.EVALUATOR && recalibration != null && global.principal() != null) {
+      recalibration.enqueueForCourseModelChange(course, global.principal());
+    }
+    return global;
+  }
+
+  /** @return qué cursos personalizan cada función (indicador de Modelos LLM) */
+  public List<CourseOverride> overrides() {
+    return courses.overrides().stream()
+        .map(o -> new CourseOverride(o.function(), o.courseCohortId(), o.activationState())).toList();
+  }
+
+  private static List<UUID> validateShape(ModelFunction function, UUID principal, List<UUID> backups) {
+    requireCourseFunction(function);
+    if (principal == null) {
+      throw new IllegalArgumentException("Elegí un modelo principal");
+    }
+    if (function != ModelFunction.TUTOR && !backups.isEmpty()) {
+      throw new IllegalArgumentException("Solo el tutor admite respaldos");
+    }
+    if (backups.size() > MAX_BACKUPS || backups.stream().anyMatch(Objects::isNull)) {
+      throw new IllegalArgumentException("El tutor admite hasta 2 respaldos");
+    }
+    List<UUID> chain = new ArrayList<>();
+    chain.add(principal);
+    chain.addAll(backups);
+    if (new HashSet<>(chain).size() != chain.size()) {
+      throw new IllegalArgumentException("El principal y los respaldos tienen que ser modelos distintos");
+    }
+    return chain;
+  }
+
+  private void validateCandidate(UUID course, ModelFunction function, Candidate candidate) {
+    if (!candidate.usable()) {
+      throw new IllegalArgumentException("El modelo no está habilitado");
+    }
+    if (!providers.isInstalled(candidate.providerKey())) {
+      throw new IllegalArgumentException("El proveedor del modelo no está instalado");
+    }
+    if (candidate.courseCohortId() != null && !candidate.courseCohortId().equals(course)) {
+      throw new IllegalArgumentException("El modelo es de otro curso");
+    }
+    boolean embedding = "embedding".equals(candidate.kind());
+    if (function == ModelFunction.EMBEDDING && !embedding) {
+      throw new IllegalArgumentException("Embeddings solo admite modelos de embeddings");
+    }
+    if (function != ModelFunction.EMBEDDING && embedding) {
+      throw new IllegalArgumentException("Esta función necesita un modelo de chat");
+    }
+  }
+
+  // HU 10110: cada docente maneja solo sus keys; la de otro docente no se puede
+  // asignar, aunque sea del mismo curso. El dueño ya pasó como docente activo
+  // del curso para poder asignar.
+  private static void requireOwnKey(Candidate candidate, UUID actor) {
+    if (candidate.ownerUserId() != null && !candidate.ownerUserId().equals(actor)) {
+      throw new IllegalArgumentException("El modelo usa la key de otro docente");
+    }
+  }
+
+  private static void requireCourseFunction(ModelFunction function) {
+    if (!COURSE_FUNCTIONS.contains(function)) {
+      throw new IllegalArgumentException("Esa función no se puede personalizar por curso");
+    }
+  }
+
+  private FunctionView global(ModelFunction function) {
+    try {
+      var chain = globalChains.loadRuntime(function);
+      var ids = chain.candidates().stream().map(c -> c.deployment().id()).toList();
+      return new FunctionView(function, "GLOBAL", ids.getFirst(), ids.subList(1, ids.size()), ACTIVE);
+    } catch (IllegalStateException | DataAccessException unassigned) {
+      // El @Repository traduce "sin modelo asignado" a DataAccessException.
+      return new FunctionView(function, "GLOBAL", null, List.of(), ACTIVE);
+    }
+  }
+
+  private static String key(ModelFunction function) {
+    return function.name().toLowerCase(Locale.ROOT);
+  }
+
+  /** @param function función
+   * @param source {@code COURSE} o {@code GLOBAL}
+   * @param principal modelo principal, o {@code null} si la global no tiene
+   * @param backups respaldos en orden
+   * @param activationState {@code ACTIVE} o {@code PENDING_CALIBRATION}
+   * @param assigned quién la asignó en el curso y cuándo, o {@code null} */
+  public record FunctionView(
+      ModelFunction function, String source, UUID principal, List<UUID> backups, String activationState,
+      Assigned assigned) {
+    /** Copia defensiva de los respaldos. */
+    public FunctionView {
+      backups = List.copyOf(backups);
+    }
+
+    /** Sin datos de quién la asignó (configuración global).
+     * @param functionParam función
+     * @param sourceParam {@code COURSE} o {@code GLOBAL}
+     * @param principalParam modelo principal
+     * @param backupsParam respaldos en orden
+     * @param activationStateParam {@code ACTIVE} o {@code PENDING_CALIBRATION} */
+    public FunctionView(ModelFunction functionParam, String sourceParam, UUID principalParam,
+        List<UUID> backupsParam, String activationStateParam) {
+      this(functionParam, sourceParam, principalParam, backupsParam, activationStateParam, null);
+    }
+
+    /** @return quién la cambió por última vez en el curso, o {@code null} */
+    public UUID assignedBy() {
+      return assigned == null ? null : assigned.by();
+    }
+
+    /** @return cuándo, o {@code null} */
+    public java.time.Instant assignedAt() {
+      return assigned == null ? null : assigned.at();
+    }
+  }
+
+  /** Gana la última asignación: quién la hizo y cuándo (decisión del 16/10).
+   * @param by docente o admin que la asignó
+   * @param at cuándo */
+  public record Assigned(UUID by, java.time.Instant at) { }
+
+  /** @param function función en mayúscula
+   * @param courseCohortId curso que la personaliza
+   * @param activationState estado de activación */
+  public record CourseOverride(String function, UUID courseCohortId, String activationState) { }
+}

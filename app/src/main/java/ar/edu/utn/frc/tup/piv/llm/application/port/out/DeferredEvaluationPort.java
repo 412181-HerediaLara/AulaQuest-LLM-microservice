@@ -1,0 +1,49 @@
+package ar.edu.utn.frc.tup.piv.llm.application.port.out;
+
+import ar.edu.utn.frc.tup.piv.llm.application.model.DeferredRetryAttempt;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/** Persistence of the deferred evaluation queue. */
+public interface DeferredEvaluationPort {
+  /** Enqueues an attempt that could not be evaluated.
+   * @param attempt deferred attempt data
+   * @param reason deferred reason code
+   * @param nextRetryAt earliest moment to retry
+   */
+  void enqueue(DeferredRetryAttempt attempt, String reason, Instant nextRetryAt);
+
+  /** Parks an attempt waiting on something external, such as the course budget:
+   * it stays deferred without a next retry date, so no claim picks it up.
+   * @param attempt deferred attempt data
+   * @param reason deferred reason code
+   */
+  void park(DeferredRetryAttempt attempt, String reason);
+
+  /** @param reason reason the attempts are parked with
+   * @param limit maximum courses to return
+   * @return courses with attempts parked for that reason
+   */
+  List<UUID> parkedCohorts(String reason, int limit);
+
+  /** Returns a course's parked attempts to the retry queue, due now.
+   * @param courseCohortId course whose wait ended
+   * @param reason reason the attempts were parked with
+   * @return attempts woken up
+   */
+  int wakeParked(UUID courseCohortId, String reason);
+
+  /** Marks the attempt row as completed.
+   * @param attemptId attempt whose row closes
+   * @return incident id carried by the closed row, if any
+   */
+  Optional<UUID> markCompleted(UUID attemptId);
+
+  /** Counts open deferred rows of an incident.
+   * @param incidentId incident to inspect
+   * @return number of still open rows
+   */
+  int countOpenByIncident(UUID incidentId);
+}

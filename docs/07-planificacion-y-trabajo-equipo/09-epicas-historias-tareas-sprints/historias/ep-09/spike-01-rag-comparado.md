@@ -6,7 +6,7 @@
 - **Tipo:** Spike (enabler; no acredita la **V** de INVEST como funcionalidad de usuario)
 - **Sprint:** S14 (previo al primer recorrido RAG completo) · **Estimación (plan):** ~16 h · **Puntos sugeridos (Fibonacci):** 5
 - **Dependencias:** ninguna historia depende de él; se relaciona con LLM-EP09-H01/H02 (ingesta/consulta) y H09 (operación)
-- **Insumo:** spike [`04 — RAG comparado (SIN IA vs. CON IA vs. capa de decisiones con JEV)`](../../../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-rag-deterministico.md)
+- **Insumo:** spike [`04 — RAG comparado (SIN IA vs. CON IA vs. capa de decisiones con JEV)`](../../../../03-capacidades-de-ia/rag-e-ingesta/04-spike-automatizacion-de-rag.md)
 - **Referente de producto:** *(a completar en Planning)*
 
 ---
@@ -185,12 +185,18 @@ Desglose SMART completo en [`tareas/ep-09/spike-01.md`](../../tareas/ep-09/spike
 
 > T1–T6 quedan documentadas en el spike `04` (T1 con la muestra del PRD y el set de `LLM-EP09-H08`
 > designado; la promoción al corpus real de cátedra es **#4000**) y T7 con el ADR. Las **historias
-> derivadas** quedan **propuestas** en el spike §11 — HU-A `LLM-EP09-H10` (indexado con y sin IA) y
-> HU-B `LLM-EP09-H11` (consulta con contrato único y conmutación), sin cargar en Taiga. Las cifras
+> derivadas** quedan **propuestas** en el spike §11 — HU-A `LLM-EP09-H10` (modo SIN IA: indexado +
+> consulta + conmutación; consolida las ex-HU-A y HU-B), sin cargar en Taiga. Las cifras
 > cuantitativas marcadas `(a medir)` (recall@K, latencia, costo) se completan al correr el set con
 > material real de la cátedra. La decisión se congela en el
 > [`ADR-025`](../../../../00-gobierno-y-evolucion/adr/ADR-025-arquitectura-doble-implementacion-rag.md)
 > (redactado; **pendiente de aceptación formal**).
+
+> **Salvedad de alcance de la medición (2026-10-13).** El **modo SIN IA** se **documentó** (T2) pero
+> **no se midió en vivo**: no existe índice léxico ni selector de modalidad en el código, así que las
+> corridas comparadas del spike `04` §10.7 (e5-base/-small, mpnet, `nomic`, Jina, Gemini) cubren
+> **solo el modo CON IA** (embeddings). Los `Pendientes` #4–#6 del ADR-025 (modo SIN IA, HU-A)
+> siguen sin implementar.
 
 ---
 

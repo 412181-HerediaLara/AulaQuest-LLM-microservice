@@ -12,7 +12,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EnabledModelDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.DeclareFunds;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderFundsEntry;
@@ -47,7 +47,7 @@ class AiProviderFundsServiceTest {
 
   private final AiConsumptionQueryPort queries = mock(AiConsumptionQueryPort.class);
   private final AiProviderFundsPort funds = mock(AiProviderFundsPort.class);
-  private final ModelDeploymentRepository deployments = mock(ModelDeploymentRepository.class);
+  private final EnabledModelDeploymentPort deployments = mock(EnabledModelDeploymentPort.class);
   private final FundsBookkeeping bookkeeping = mock(FundsBookkeeping.class);
   private AiProviderFundsService service;
 

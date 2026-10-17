@@ -1,7 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagActiveDocumentQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
@@ -32,7 +35,7 @@ public class RagQueryService {
   private static final long DEFAULT_TIMEOUT_MS = 8000L;
 
   /** Repositorio de documentos RAG, para filtrar los activos de la cohorte. */
-  private final RagDocumentRepository documents;
+  private final RagActiveDocumentQueryPort documents;
   /** Genera el embedding de la consulta del alumno. */
   private final EmbeddingInvocationService embeddings;
   /** Almacén vectorial donde se busca la similitud entre consulta. */
@@ -50,7 +53,7 @@ public class RagQueryService {
    * @param minScoreThresholdParam score mínimo de similitud para considerar */
   @Autowired
   public RagQueryService(
-      RagDocumentRepository documentsParam,
+      RagActiveDocumentQueryPort documentsParam,
       EmbeddingInvocationService embeddingsParam,
       VectorStorePort vectorStoreParam,
       @Value("${llm.rag.embedding-timeout-ms:8000}") long timeoutMs,
@@ -67,7 +70,7 @@ public class RagQueryService {
    * @param embeddingsParam generación de embeddings de la consulta
    * @param vectorStoreParam almacén vectorial de búsqueda por similitud */
   public RagQueryService(
-      RagDocumentRepository documentsParam,
+      RagActiveDocumentQueryPort documentsParam,
       EmbeddingInvocationService embeddingsParam,
       VectorStorePort vectorStoreParam) {
     this(documentsParam, embeddingsParam, vectorStoreParam, DEFAULT_TIMEOUT_MS, DEFAULT_MIN_SCORE);
@@ -124,7 +127,9 @@ public class RagQueryService {
     // 2. Vectorizar la consulta
     float[] queryVector;
     try {
-      EmbeddingResult embeddingResult = embeddings.embed(queryText, timeout);
+      // ADR-027: la consulta se vectoriza con el modelo de embeddings del curso.
+      EmbeddingResult embeddingResult = AiCallScope.with(
+          new AiCallAttribution(AiCallDomain.AGENT, cohortId, null), () -> embeddings.embed(queryText, timeout));
       queryVector = embeddingResult.vector();
     } catch (Exception e) {
       LOG.warn(

@@ -55,6 +55,10 @@ tiene que inferir la intención. Hoy ese producto no existe.
 
 > ⚠️ **Alcance actualizado por P-01 (2026-09-06):** la mención al corrector se conserva como texto
 > histórico del ADR, pero esa función quedó fuera del alcance vigente.
+>
+> 🔄 **Actualización del 2026-10-15:** P-01 quedó superada y el corrector de preguntas abiertas volvió
+> al alcance. El camino sin IA es sincrónico porque Tema 04 lo llama desde su propia cola diferida, sin
+> que el alumno espere; ver el [registro](../registro/2026-10-16-corrector-preguntas-abiertas-en-alcance.md).
 
 **Por qué:** tres beneficios de un mismo corte — Batch API (−50%), RF-IA-27 (score diferido) queda
 implementado por construcción, y el pico de carga se absorbe sin escalar nada.
@@ -170,6 +174,8 @@ prompt caching.
 > ⚠️ **Alcance actualizado por P-01 y ADR-018:** el corrector quedó fuera del producto y el docente
 > puede seleccionar por curso un modelo habilitado que supere la doble calibración. Los nombres de
 > esta decisión se conservan como punto de partida histórico, no como asignación obligatoria.
+> Desde el 2026-10-15 el corrector volvió al alcance (P-01 superada): el modelo de su camino con IA se
+> define con LLM-EP12-H02, no por esta asignación histórica.
 
 > ⚠️ **La cláusula del moderador quedó superada por ADR-012**, que lo dejó sin LLM: esa línea del
 > presupuesto pasó de USD 0,31 a **USD 0**. El resto del escenario sigue vigente, y el total apenas se
@@ -686,6 +692,12 @@ Van con recomendación, no solo con la pregunta.
 
 ### ✅ P-01 — Corrector de respuestas abiertas fuera de alcance
 
+> ⚠️ **Superada el 2026-10-15.** Los equipos de LLM y Desafíos Teóricos incorporaron el corrector de
+> preguntas abiertas teóricas, con sus caminos sin IA y con IA, y el docente decide siempre la nota.
+> Ver el [registro](../registro/2026-10-16-corrector-preguntas-abiertas-en-alcance.md) y el
+> [contrato con Tema 04](../contracts/equipos/tema-04-corrector-preguntas-abiertas-propuesta.md). El
+> texto de abajo se conserva como antecedente.
+
 **Resuelta el 2026-09-06:** el PRD calibra al evaluador del uso de IA. No especifica un corrector
 académico basado en LLM y no se lo incorporará por analogía. La validación de una entrega corresponde
 a reglas determinísticas del dominio o revisión docente. Incorporar un corrector en el futuro exige
@@ -720,6 +732,11 @@ resiliencia sin sacrificar seguridad: el chat social no se cae por una dependenc
 **Resuelta el 2026-09-06:** no existe una nota académica producida por este evaluador, definitiva ni
 sugerida. El resultado es un score sobre el uso de IA y sigue el flujo de transparencia, apelación y
 override del PRD.
+
+> **Aclaración del 2026-10-16:** sigue vigente y aplica al **evaluador del uso de IA** (EP-06). El
+> corrector de preguntas abiertas que reemplazó a [P-01](#-p-01--corrector-de-respuestas-abiertas-fuera-de-alcance)
+> es otra función, con su propio endpoint, y solo sugiere bien o mal para que el docente decida. Ver
+> el [registro](../registro/2026-10-16-corrector-preguntas-abiertas-en-alcance.md).
 
 📄 [00](01-fuentes-de-verdad-y-convenciones.md)md)
 
@@ -1437,7 +1454,7 @@ dónde está, quién lo define y cuándo.
 
 | # | Qué | Dónde | Marca | Quién lo define |
 |---|---|---|---|---|
-| E-30 | **Quién provee el gestor de secretos en producción.** [06](../06-operacion-calidad-y-pruebas/01-operacion-e-ingenieria.md)Parte 5 dice *"secretos del orquestador"* sin decir cuál | [15](../02-arquitectura-y-plataforma/02-sincronizacion-arquitectura-y-despliegue.md) §7 | ⬜ | 🔴 **La sesión de integración**: es infraestructura compartida |
+| E-30 | **Quién provee el gestor de secretos en producción.** [06](../06-operacion-calidad-y-pruebas/01-operacion-e-ingenieria.md)Parte 5 dice *"secretos del orquestador"* sin decir cuál | [15](../02-arquitectura-y-plataforma/02-sincronizacion-arquitectura-y-despliegue.md) §7 | 🟡 | 🔴 **La sesión de integración**: es infraestructura compartida. **2026-10-14:** existe el Vault de la plataforma (`tpi-vault`, operado por Identity) y G03 tiene AppRole; ver [ADR-027](adr/ADR-027-api-keys-en-vault-y-configuracion-por-curso.md) |
 | E-31 | El modo shadow del evaluador: dónde se activa, dónde va la salida descartada, cómo se compara | [15](../02-arquitectura-y-plataforma/02-sincronizacion-arquitectura-y-despliegue.md) §7 | ✅ **Fase 1** (2026-09-19): job aparte por replay, salida solo a tablas propias, comparación candidata vs. baseline. ⬜ Fase 2 (tráfico real) bloqueada por el pipeline de evaluación. Umbrales de la recomendación a confirmar. | Nosotros — ver [04](../03-capacidades-de-ia/golden-set-y-calibracion/04-shadow-del-evaluador.md) |
 
 ## Lo que hay que definir esta semana

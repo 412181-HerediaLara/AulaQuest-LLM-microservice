@@ -29,7 +29,6 @@ import dev.langchain4j.exception.RateLimitException;
 import dev.langchain4j.exception.TimeoutException;
 import dev.langchain4j.exception.UnresolvedModelServerException;
 import dev.langchain4j.model.googleai.GoogleAiEmbeddingModel;
-import dev.langchain4j.model.googleai.GoogleAiGeminiChatModel;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -37,14 +36,21 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.StreamSupport;
 
 /** Adapter para el proveedor Google Gemini, vía LangChain4j + HTTP directo
  * para el descubrimiento de modelos. */
 final class GeminiProviderAdapter implements AiProviderAdapter {
   /** Nombre del campo de credencial que guarda la API key. */
   private static final String API_KEY_FIELD = "apiKey";
+  /** Cabecera documentada por Google para autenticar llamadas a Gemini API. */
+  private static final String API_KEY_HEADER = "x-goog-api-key";
+  /** URL base de la API REST de Gemini, incluida la versión beta de previews. */
+  private static final String API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
   /** Capacidades soportadas por este adapter (chat, streaming, tools, etc.). */
   private static final ProviderCapabilities CAPABILITIES =
       new ProviderCapabilities(true, true, true, true, true, true, true, true);
@@ -65,12 +71,19 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   private static final int HTTP_SUCCESS_UPPER_BOUND_EXCLUSIVE = 300;
   /** Serializador JSON para armar/parsear payloads de la API de Gemini. */
   private final ObjectMapper json;
+  /** Transporte HTTP sustituible para pruebas de respuestas del proveedor. */
+  private final Function<HttpRequest, String> responseTransport;
   /** Cliente HTTP usado para las llamadas que no pasan por el SDK de LangChain4j. */
   private final HttpClient http =
       HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS)).build();
 
   GeminiProviderAdapter(ObjectMapper jsonParam) {
+    this(jsonParam, null);
+  }
+
+  GeminiProviderAdapter(ObjectMapper jsonParam, Function<HttpRequest, String> transport) {
     this.json = jsonParam;
+    this.responseTransport = transport == null ? this::send : transport;
   }
 
   @Override
@@ -96,24 +109,54 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   public List<ModelDescriptor> discoverModels(ProviderCredentialMaterial credential) {
     validate(credential);
     try {
-      String key = URLEncoder.encode(credential.secret(API_KEY_FIELD), StandardCharsets.UTF_8);
       HttpRequest request =
           HttpRequest.newBuilder(
-                  URI.create("https://generativelanguage.googleapis.com/v1beta/models?key=" + key))
+                  URI.create(API_BASE_URL + "/models"))
               .timeout(Duration.ofSeconds(MODEL_DISCOVERY_TIMEOUT_SECONDS))
+              .header(API_KEY_HEADER, credential.secret(API_KEY_FIELD))
               .GET()
               .build();
       JsonNode values = json.readTree(send(request)).path("models");
-      return values.findValuesAsText("name").stream()
-          .map(value -> value.replaceFirst("^models/", ""))
-          .filter(value -> !value.isBlank())
-          .sorted()
-          .map(value -> new ModelDescriptor(value, value, null, CAPABILITIES, Map.of()))
+      return StreamSupport.stream(values.spliterator(), false)
+          .filter(GeminiProviderAdapter::supportsGenerateContent)
+          .filter(model -> GeminiModelCatalog.isTextModel(model.path("name").asText()))
+          .map(GeminiProviderAdapter::toModelDescriptor)
+          .filter(model -> !model.modelId().isBlank())
+          .sorted(Comparator.comparing(ModelDescriptor::modelId))
           .toList();
     } catch (java.io.IOException exception) {
       throw new ProviderException(
           "MODEL_DISCOVERY_FAILED", "No se pudieron descubrir modelos", exception);
     }
+  }
+
+  /** Google lista recursos de imagen, audio y agentes junto a los modelos de
+   * chat. Solo se ofrecen candidatos de texto que el proveedor declara
+   * invocables con {@code generateContent}.
+   *
+   * @param model recurso del catálogo devuelto por el proveedor
+   * @return {@code true} si el modelo admite {@code generateContent} */
+  private static boolean supportsGenerateContent(JsonNode model) {
+    return StreamSupport.stream(model.path("supportedGenerationMethods").spliterator(), false)
+        .map(JsonNode::asText)
+        .anyMatch("generateContent"::equals);
+  }
+
+  /** Conserva la etiqueta y revisión del catálogo para que el selector pueda
+   * diferenciar los modelos compatibles sin inventar capacidades.
+   *
+   * @param model recurso del catálogo devuelto por el proveedor
+   * @return descriptor normalizado del modelo con sus capacidades */
+  private static ModelDescriptor toModelDescriptor(JsonNode model) {
+    String id = model.path("name").asText().replaceFirst("^models/", "").trim();
+    String displayName = model.path("displayName").asText().trim();
+    String revision = model.path("version").asText().trim();
+    return new ModelDescriptor(
+        id,
+        displayName.isBlank() ? id : displayName,
+        revision.isBlank() ? null : revision,
+        CAPABILITIES,
+        Map.of("generation_method", "generateContent"));
   }
 
   @Override
@@ -122,34 +165,46 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
     validate(credential);
     try {
       InferenceSettings settings = invocation.settings();
-      var builder =
-          GoogleAiGeminiChatModel.builder()
-              .apiKey(credential.secret(API_KEY_FIELD))
-              .modelName(invocation.modelId())
-              .maxOutputTokens(settings.maxOutputTokens())
-              .timeout(invocation.effectiveTimeout())
-              .logRequests(false)
-              .logResponses(false);
+      var payload = json.createObjectNode();
+      payload.putArray("contents").addObject().putArray("parts").addObject()
+          .put("text", invocation.prompt());
+      var generation = payload.putObject("generationConfig");
+      generation.put("maxOutputTokens", settings.maxOutputTokens());
       if (settings.temperature() != null) {
-        builder.temperature(settings.temperature());
+        generation.put("temperature", settings.temperature());
       }
       if (settings.topP() != null) {
-        builder.topP(settings.topP());
+        generation.put("topP", settings.topP());
       }
       if (settings.topK() != null) {
-        builder.topK(settings.topK());
+        generation.put("topK", settings.topK());
       }
       if (settings.seed() != null) {
-        builder.seed(Math.toIntExact(settings.seed()));
+        generation.put("seed", settings.seed());
       }
-      if (!invocation.providerRetriesAllowed()) {
-        builder.maxRetries(0);
-      }
-      return new ProviderReply(builder.build().chat(invocation.prompt()), 0, 0, null);
+      String model = URLEncoder.encode(invocation.modelId(), StandardCharsets.UTF_8);
+      HttpRequest request = HttpRequest.newBuilder(
+          URI.create(API_BASE_URL + "/models/" + model + ":generateContent"))
+          .timeout(invocation.effectiveTimeout())
+          .header(API_KEY_HEADER, credential.secret(API_KEY_FIELD))
+          .header("Content-Type", "application/json")
+          .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload))).build();
+      return ChatReplyMapper.map(json.readTree(responseTransport.apply(request)));
     } catch (Exception exception) {
-      throw ProviderFailureNormalizer.normalize(
-          "Gemini no pudo responder", exception, GeminiProviderAdapter::sdkSignal);
+      throw translateFailure(exception);
     }
+  }
+
+  /** Conserva la clasificación HTTP de send(); normaliza solo lo demás.
+   * @param exception fallo capturado durante la invocación
+   * @return la excepción original si ya es SPI, o su normalización */
+  private static RuntimeException translateFailure(Exception exception) {
+    // La respuesta HTTP ya viene clasificada por send(): se conserva.
+    if (exception instanceof ProviderException providerException) {
+      return providerException;
+    }
+    return ProviderFailureNormalizer.normalize(
+        "Gemini no pudo responder", exception, GeminiProviderAdapter::sdkSignal);
   }
 
   @Override
@@ -193,6 +248,7 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
 
   private static ProviderFailure sdkSignal(Throwable cause) {
     return switch (cause) {
+      case ProviderException provider -> provider.metadata();
       case HttpException http -> ProviderFailure.http(http.statusCode());
       case AuthenticationException access -> ProviderFailure.of(ProviderFailureCategory.ACCESS_DENIED);
       case ModelNotFoundException missing -> ProviderFailure.of(ProviderFailureCategory.RESOURCE_NOT_FOUND);
@@ -212,7 +268,8 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
           || response.statusCode() >= HTTP_SUCCESS_UPPER_BOUND_EXCLUSIVE) {
         throw new ProviderException(
             "PROVIDER_HTTP_" + response.statusCode(),
-            "El proveedor respondió HTTP " + response.statusCode());
+            "El proveedor respondió HTTP " + response.statusCode(), null,
+            ProviderFailure.http(response.statusCode()));
       }
       return response.body();
     } catch (java.io.IOException exception) {

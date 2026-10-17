@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessException;
 
@@ -14,21 +15,33 @@ class ModerationCorpusSchemaIT extends AbstractIntegrationIT {
           + " category, expected_severity, expected_block) values (?, ?, 'hola', 'hola', 'colloquial',"
           + " ?, ?)";
 
+  /** Quita los casos de prueba para no contaminar el export del golden set de otros ITs. */
+  @AfterEach
+  void removeTestCases() {
+    jdbc.update("delete from llm.moderation_corpus_cases where case_ref like 't-%'");
+  }
+
   @Test
   void aCaseIsStoredAndItsRefIsUniquePerDataset() {
     String ref = "t-" + UUID.randomUUID().toString().substring(0, 8);
 
-    jdbc.update(INSERT_CASE, ref, "CALIBRATION", "BAJA", false);
-    jdbc.update(INSERT_CASE, ref, "GOLDEN", "BAJA", false);
+    try {
+      jdbc.update(INSERT_CASE, ref, "CALIBRATION", "BAJA", false);
+      jdbc.update(INSERT_CASE, ref, "GOLDEN", "BAJA", false);
 
-    assertThat(
-            jdbc.queryForObject(
-                "select count(*) from llm.moderation_corpus_cases where case_ref = ?",
-                Integer.class,
-                ref))
-        .isEqualTo(2);
-    assertThatThrownBy(() -> jdbc.update(INSERT_CASE, ref, "CALIBRATION", "BAJA", false))
-        .isInstanceOf(DataAccessException.class);
+      assertThat(
+              jdbc.queryForObject(
+                  "select count(*) from llm.moderation_corpus_cases where case_ref = ?",
+                  Integer.class,
+                  ref))
+          .isEqualTo(2);
+      assertThatThrownBy(() -> jdbc.update(INSERT_CASE, ref, "CALIBRATION", "BAJA", false))
+          .isInstanceOf(DataAccessException.class);
+    } finally {
+      // La base es compartida por toda la suite: un caso GOLDEN que quede acá
+      // aparece en el export de ModerationCorpusExportIT y lo hace fallar.
+      jdbc.update("delete from llm.moderation_corpus_cases where case_ref = ?", ref);
+    }
   }
 
   @Test

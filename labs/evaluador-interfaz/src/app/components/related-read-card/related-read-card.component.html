@@ -1,0 +1,17 @@
+<generic-card [tone]="'neutral'" [padding]="'sm'">
+  <article class="related">
+    <h3>{{ read().title }}</h3>
+    <p>{{ read().why }}</p>
+    <code class="ref">GET {{ read().path }}</code>
+    <div class="kv">
+      <generic-badge [tone]="verdict().tone" [text]="verdict().text" />
+      @if (exchange(); as ex) {
+        <span class="muted">{{ ex.ms }} ms</span>
+      }
+    </div>
+    <details>
+      <summary>Ver respuesta</summary>
+      <pre class="json">{{ body() }}</pre>
+    </details>
+  </article>
+</generic-card>

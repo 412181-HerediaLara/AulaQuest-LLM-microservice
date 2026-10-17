@@ -3,10 +3,14 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagReindexStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagReindexStore.EmbeddedChunk;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagReindexStore.PendingChunk;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -59,18 +63,29 @@ public class RagReindexService {
     if (batch.isEmpty()) {
       return 0;
     }
-    List<EmbeddingResult> results =
-        embeddings.embedBatch(batch.stream().map(PendingChunk::content).toList(), timeout);
+    // ADR-027: cada curso puede tener su modelo de embeddings; se vectoriza por curso.
+    Map<UUID, List<PendingChunk>> byCourse = new LinkedHashMap<>();
+    batch.forEach(chunk -> byCourse.computeIfAbsent(chunk.courseCohortId(), k -> new ArrayList<>()).add(chunk));
     List<EmbeddedChunk> embedded = new ArrayList<>(batch.size());
-    for (int i = 0; i < batch.size() && i < results.size(); i++) {
-      EmbeddingResult result = results.get(i);
-      if (result != null && result.vector() != null && result.vector().length > 0) {
-        embedded.add(new EmbeddedChunk(batch.get(i).id(), result.vector(), result.modelKey()));
-      }
-    }
+    byCourse.forEach((course, chunks) -> embedded.addAll(embed(course, chunks)));
     store.update(embedded);
     LOG.info("Reindexado RAG [lote={}, actualizados={}]", batch.size(), embedded.size());
     return embedded.size();
+  }
+
+  private List<EmbeddedChunk> embed(UUID course, List<PendingChunk> chunks) {
+    List<EmbeddingResult> results =
+        AiCallScope.with(
+            new AiCallAttribution(AiCallDomain.RAG, course, null),
+            () -> embeddings.embedBatch(chunks.stream().map(PendingChunk::content).toList(), timeout));
+    List<EmbeddedChunk> embedded = new ArrayList<>(chunks.size());
+    for (int i = 0; i < chunks.size() && i < results.size(); i++) {
+      EmbeddingResult result = results.get(i);
+      if (result != null && result.vector() != null && result.vector().length > 0) {
+        embedded.add(new EmbeddedChunk(chunks.get(i).id(), result.vector(), result.modelKey()));
+      }
+    }
+    return embedded;
   }
 
   /** @param documentIds documentos a consultar

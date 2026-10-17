@@ -14,15 +14,17 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Cola persistente de intentos que no se pudieron evaluar (US #369).
  * Guarda la transcripción solo mientras haga falta para reintentar: al
  * completarse o agotar los reintentos la fila la pone en {@code NULL}. */
 @Repository
 public class DeferredEvaluationRepository {
+  /** Bounds exponential retry calculations to a safe shift width. */
+  private static final int MAX_BACKOFF_EXPONENT = 16;
 
   /** Estado de una fila que espera su próximo reintento. */
   public static final String DEFERRED = "DEFERRED";
@@ -37,31 +39,18 @@ public class DeferredEvaluationRepository {
   private static final String COLUMNS =
       "attempt_id, course_cohort_id, learner_id, challenge_id, transcript, retry_count,"
           + " max_retries,"
-          + " state, last_reason, last_attempt_at, next_retry_at, incident_id";
+          + " state, last_reason, last_attempt_at, next_retry_at, incident_id, lease_id";
 
   /** Acceso JDBC a la base del servicio. */
   private final JdbcTemplate jdbc;
   /** Serializa y lee la transcripción guardada como JSONB. */
   private final ObjectMapper mapper;
-  /** Reintentos que recibe cada fila al encolarse o al rearmarse. */
-  private final int maxRetries;
 
   /** @param jdbcParam plantilla JDBC del datasource
-   * @param mapperParam mapper Jackson para la transcripción
-   * @param maxRetriesParam límite de reintentos por intento (US #5002)
-   * @throws IllegalArgumentException si el límite no es positivo */
-  public DeferredEvaluationRepository(
-      JdbcTemplate jdbcParam,
-      ObjectMapper mapperParam,
-      @Value("${llm.evaluation.deferred-retry.max-retries:5}") int maxRetriesParam) {
-    if (maxRetriesParam <= 0) {
-      throw new IllegalArgumentException(
-          "El límite de reintentos de evaluación debe ser mayor que cero"
-              + " (llm.evaluation.deferred-retry.max-retries=" + maxRetriesParam + ")");
-    }
+   * @param mapperParam mapper Jackson para la transcripción */
+  public DeferredEvaluationRepository(JdbcTemplate jdbcParam, ObjectMapper mapperParam) {
     this.jdbc = jdbcParam;
     this.mapper = mapperParam;
-    this.maxRetries = maxRetriesParam;
   }
 
   /** Registra un intento diferido, o lo vuelve a diferir si ya estaba.
@@ -70,13 +59,15 @@ public class DeferredEvaluationRepository {
    * @param attempt intento con su transcripción
    * @param reason motivo ciego del diferimiento
    * @param nextRetryAt momento desde el cual se puede reintentar */
+  @Transactional
   public void enqueue(DeferredAttempt attempt, String reason, Instant nextRetryAt) {
+    int maxRetries = currentPolicy().maxRetries();
     jdbc.update(
         """
         insert into llm.deferred_evaluations (
           attempt_id, course_cohort_id, learner_id, challenge_id, transcript, state,
-          last_reason, next_retry_at, incident_id, max_retries
-        ) values (?, ?, ?, ?, ?::jsonb, 'DEFERRED', ?, ?, ?, ?)
+          last_reason, next_retry_at, next_attempt_at, incident_id, max_retries, deferral_cause
+        ) values (?, ?, ?, ?, ?::jsonb, 'DEFERRED', ?, ?, ?, ?, ?, ?)
         on conflict (attempt_id) do update set
           transcript = excluded.transcript,
           challenge_id = coalesce(excluded.challenge_id, deferred_evaluations.challenge_id),
@@ -92,6 +83,10 @@ public class DeferredEvaluationRepository {
           state = 'DEFERRED',
           last_reason = excluded.last_reason,
           next_retry_at = excluded.next_retry_at,
+          next_attempt_at = excluded.next_attempt_at,
+          lease_id = null,
+          lease_until = null,
+          deferral_cause = excluded.deferral_cause,
           incident_id = coalesce(excluded.incident_id, deferred_evaluations.incident_id),
           updated_at = now()
         """,
@@ -102,8 +97,11 @@ public class DeferredEvaluationRepository {
         toJson(attempt.transcript()),
         reason,
         Timestamp.from(nextRetryAt),
+        Timestamp.from(nextRetryAt),
         attempt.incidentId(),
-        maxRetries);
+        maxRetries,
+        deferralCause(reason));
+    resumeWaitingReprocessing(attempt.attemptId());
   }
 
   /** Estaciona un intento que espera algo externo (la bolsa del curso): queda
@@ -112,6 +110,7 @@ public class DeferredEvaluationRepository {
    * @param attempt intento con su transcripción
    * @param reason motivo con el que espera */
   public void park(DeferredAttempt attempt, String reason) {
+    int maxRetries = currentPolicy().maxRetries();
     jdbc.update(
         """
         insert into llm.deferred_evaluations (
@@ -135,6 +134,9 @@ public class DeferredEvaluationRepository {
           state = 'DEFERRED',
           last_reason = excluded.last_reason,
           next_retry_at = null,
+          next_attempt_at = null,
+          lease_id = null,
+          lease_until = null,
           updated_at = now()
         """,
         attempt.attemptId(),
@@ -153,7 +155,8 @@ public class DeferredEvaluationRepository {
     return jdbc.queryForList(
         """
         select distinct course_cohort_id from llm.deferred_evaluations
-        where state = 'DEFERRED' and next_retry_at is null and last_reason = ?
+        where state = 'DEFERRED' and next_retry_at is null and next_attempt_at is null
+          and last_reason = ?
         limit ?
         """,
         UUID.class,
@@ -170,43 +173,117 @@ public class DeferredEvaluationRepository {
     return jdbc.update(
         """
         update llm.deferred_evaluations
-        set next_retry_at = now(), updated_at = now()
+        set next_retry_at = now(), next_attempt_at = now(), updated_at = now()
         where course_cohort_id = ? and state = 'DEFERRED'
-          and next_retry_at is null and last_reason = ?
+          and next_retry_at is null and next_attempt_at is null and last_reason = ?
         """,
         courseCohortId,
         reason);
   }
 
-  /** Toma hasta {@code limit} filas vencidas y las pasa a {@code RUNNING}.
-   * {@code SKIP LOCKED} evita que dos workers tomen la misma fila; el mismo
-   * {@code UPDATE} cuenta el reintento y fija {@code last_attempt_at}.
-   * @param limit máximo de filas a tomar
-   * @return las filas tomadas, ya con el reintento contado */
-  public List<DeferredEvaluationEntry> claimDueRetries(int limit) {
+  /** Completa el reproceso pendiente sólo después de recibir el transcript de origen.
+   * @param attemptId intento cuyo origen reenvió el transcript */
+  private void resumeWaitingReprocessing(UUID attemptId) {
+    jdbc.update(
+        """
+        with waiting as (
+          select reprocessing_run_id, origin_incident_id, idempotency_key,
+                 request_id, traceparent
+            from llm.skill_incident_reprocessing_runs
+           where target_attempt_id = ? and status = 'AWAITING_ORIGIN_RESEND'
+           for update
+        ), rearmed as (
+          update llm.deferred_evaluations d
+             set resume_epoch = d.resume_epoch + 1,
+                 origin_incident_id = waiting.origin_incident_id,
+                 updated_at = now()
+            from waiting
+           where d.attempt_id = ? and d.state = 'DEFERRED' and d.transcript is not null
+          returning d.attempt_id, d.resume_epoch - 1 as previous_epoch,
+                    d.resume_epoch as new_epoch, waiting.reprocessing_run_id,
+                    waiting.idempotency_key, waiting.request_id, waiting.traceparent
+        ), audited as (
+          insert into llm.deferred_evaluation_resumptions
+            (attempt_id, previous_epoch, new_epoch, admin_user_id, reason,
+             idempotency_key, request_id, traceparent)
+          select attempt_id, previous_epoch, new_epoch, null,
+                 'SKILL_INCIDENT_ORIGIN_RESEND', idempotency_key,
+                 coalesce(request_id, idempotency_key), traceparent
+            from rearmed
+          returning attempt_id
+        )
+        update llm.skill_incident_reprocessing_runs r
+           set status = 'PENDING'
+          from rearmed
+         where r.reprocessing_run_id = rearmed.reprocessing_run_id
+           and exists (select 1 from audited where audited.attempt_id = rearmed.attempt_id)
+        """,
+        attemptId,
+        attemptId);
+  }
+
+  /** Lee los límites vigentes desde la política persistida del evaluador.
+   * @return política aplicable a intentos diferidos */
+  public DeferredRetryPolicy currentPolicy() {
+    return jdbc.queryForObject(
+        """
+        select max_retries, backoff_base_seconds, backoff_max_seconds
+          from llm.deferred_evaluation_policies
+         where evaluation_kind = 'AI_USAGE' and effective_to is null
+        """,
+        (rs, row) -> new DeferredRetryPolicy(
+            rs.getInt("max_retries"),
+            Duration.ofSeconds(rs.getLong("backoff_base_seconds")),
+            Duration.ofSeconds(rs.getLong("backoff_max_seconds"))));
+  }
+
+  /** @param limit máximo de filas a reclamar
+   * @param lease duración del lease que protege cada reclamo
+   * @return filas reclamadas con su lease individual */
+  public List<DeferredEvaluationEntry> claimDueRetries(int limit, Duration lease) {
     return jdbc.query(
         """
         with due as (
           select attempt_id
           from llm.deferred_evaluations
-          where state = 'DEFERRED' and next_retry_at <= now() and retry_count < max_retries
-          order by next_retry_at, created_at
+          where state in ('DEFERRED', 'QUEUED', 'RETRY_WAIT')
+            and coalesce(next_attempt_at, next_retry_at) <= now() and retry_count < max_retries
+          order by coalesce(next_attempt_at, next_retry_at), created_at
           limit ?
           for update skip locked
         )
         update llm.deferred_evaluations d
         set state = 'RUNNING',
             retry_count = d.retry_count + 1,
+            lease_id = gen_random_uuid(),
+            lease_until = now() + make_interval(secs => cast(? as double precision)),
             last_attempt_at = now(),
             updated_at = now()
         from due
         where d.attempt_id = due.attempt_id
         returning d.attempt_id, d.course_cohort_id, d.learner_id, d.challenge_id,
                   d.transcript, d.retry_count, d.max_retries, d.state, d.last_reason,
-                  d.last_attempt_at, d.next_retry_at, d.incident_id
+                  d.last_attempt_at, d.next_retry_at, d.incident_id, d.lease_id
         """,
         (rs, row) -> mapEntry(rs),
-        limit);
+        limit,
+        lease.toSeconds());
+  }
+
+  /** Extiende la lease si el intento sigue perteneciendo al worker.
+   * @param attemptId intento reclamado
+   * @param leaseId token individual del reclamo
+   * @param lease duración nueva
+   * @return si el worker todavía conserva el reclamo */
+  public boolean renewLease(UUID attemptId, UUID leaseId, Duration lease) {
+    return jdbc.update(
+        """
+        update llm.deferred_evaluations
+           set lease_until = now() + make_interval(secs => cast(? as double precision)),
+               updated_at = now()
+         where attempt_id = ? and state = 'RUNNING' and lease_id = ?
+        """,
+        lease.toSeconds(), attemptId, leaseId) == 1;
   }
 
   /** Cierra un reintento fallido: vuelve a diferir o agota la fila.
@@ -218,6 +295,7 @@ public class DeferredEvaluationRepository {
     return jdbc
         .query(
             """
+            with changed as (
             update llm.deferred_evaluations
             set state = case when retry_count >= max_retries then 'RETRY_EXHAUSTED'
                              else 'DEFERRED' end,
@@ -225,12 +303,26 @@ public class DeferredEvaluationRepository {
                                   else transcript end,
                 next_retry_at = case when retry_count >= max_retries then null
                                      else cast(? as timestamptz) end,
+                next_attempt_at = case when retry_count >= max_retries then null
+                                       else cast(? as timestamptz) end,
                 last_reason = coalesce(cast(? as varchar), last_reason),
+                last_failure_at = now(), lease_id = null, lease_until = null,
                 updated_at = now()
             where attempt_id = ? and state in ('RUNNING', 'DEFERRED')
-            returning state
+            returning attempt_id, resume_epoch, retry_count, state, last_reason,
+                      next_attempt_at
+            ), logged as (
+              insert into llm.deferred_evaluation_failures
+                (attempt_id, resume_epoch, attempt_number, reason_code, next_attempt_at)
+              select attempt_id, resume_epoch, greatest(retry_count, 1),
+                     left(coalesce(last_reason, 'RETRY_FAILED'), 64), next_attempt_at
+                from changed
+              on conflict (attempt_id, resume_epoch, attempt_number) do nothing
+            )
+            select state from changed
             """,
             (rs, row) -> RETRY_EXHAUSTED.equals(rs.getString("state")),
+            Timestamp.from(nextRetryAt),
             Timestamp.from(nextRetryAt),
             reason,
             attemptId)
@@ -247,17 +339,35 @@ public class DeferredEvaluationRepository {
   public List<DeferredEvaluationEntry> releaseStaleRunning(Duration lease) {
     return jdbc.query(
         """
+        with recovered as (
         update llm.deferred_evaluations
         set state = case when retry_count >= max_retries then 'RETRY_EXHAUSTED'
                          else 'DEFERRED' end,
             transcript = case when retry_count >= max_retries then null
                               else transcript end,
             next_retry_at = case when retry_count >= max_retries then null else now() end,
+            next_attempt_at = case when retry_count >= max_retries then null else now() end,
+            lease_id = null,
+            lease_until = null,
             updated_at = now()
-        where state = 'RUNNING' and updated_at < now() - make_interval(secs => cast(? as double precision))
+        where state = 'RUNNING'
+          and (lease_until <= now() or (lease_until is null and updated_at < now()
+               - make_interval(secs => cast(? as double precision))))
         returning attempt_id, course_cohort_id, learner_id, challenge_id, transcript,
                   retry_count, max_retries, state, last_reason, last_attempt_at,
-                  next_retry_at, incident_id
+                  next_retry_at, incident_id, lease_id, resume_epoch, next_attempt_at
+        ), logged as (
+          insert into llm.deferred_evaluation_failures
+            (attempt_id, resume_epoch, attempt_number, reason_code, next_attempt_at)
+          select attempt_id, resume_epoch, greatest(retry_count, 1),
+                 'WORKER_LEASE_EXPIRED', next_attempt_at
+            from recovered
+          on conflict (attempt_id, resume_epoch, attempt_number) do nothing
+        )
+        select attempt_id, course_cohort_id, learner_id, challenge_id, transcript,
+               retry_count, max_retries, state, last_reason, last_attempt_at,
+               next_retry_at, incident_id, lease_id
+          from recovered
         """,
         (rs, row) -> mapEntry(rs),
         lease.toSeconds());
@@ -272,7 +382,9 @@ public class DeferredEvaluationRepository {
         .query(
             """
             update llm.deferred_evaluations
-            set state = 'COMPLETED', transcript = null, next_retry_at = null, updated_at = now()
+            set state = 'COMPLETED', transcript = null, next_retry_at = null,
+                next_attempt_at = null, lease_id = null, lease_until = null,
+                completed_at = now(), updated_at = now()
             where attempt_id = ? and state <> 'COMPLETED'
             returning incident_id
             """,
@@ -333,6 +445,19 @@ public class DeferredEvaluationRepository {
     return transcript == null ? "[]" : transcript.toString();
   }
 
+  private String deferralCause(String reason) {
+    if (reason == null) {
+      return null;
+    }
+    return switch (reason) {
+      case "CALIBRATION_UNAVAILABLE", "CALIBRATION_NOT_ASSIGNED" -> "CALIBRATION_UNAVAILABLE";
+      case "EVALUATOR_UNAVAILABLE", "MODEL_UNAVAILABLE" -> "EVALUATOR_UNAVAILABLE";
+      case "CALIBRATION_RECALIBRATION_REQUIRED" -> "CALIBRATION_RECALIBRATION_REQUIRED";
+      case "PROFILE_SECURITY_SUSPENDED" -> "PROFILE_SECURITY_SUSPENDED";
+      default -> null;
+    };
+  }
+
   private DeferredEvaluationEntry mapEntry(ResultSet rs) throws SQLException {
     return new DeferredEvaluationEntry(
         new DeferredAttempt(
@@ -348,7 +473,8 @@ public class DeferredEvaluationRepository {
         rs.getString("last_reason"),
         new RetrySchedule(
             toInstant(rs.getTimestamp("last_attempt_at")),
-            toInstant(rs.getTimestamp("next_retry_at"))));
+            toInstant(rs.getTimestamp("next_retry_at"))),
+        rs.getObject("lease_id", UUID.class));
   }
 
   private JsonNode readTranscript(String json) {
@@ -384,17 +510,28 @@ public class DeferredEvaluationRepository {
    * @param nextRetryAt desde cuándo se puede reintentar, si corresponde */
   public record RetrySchedule(Instant lastAttemptAt, Instant nextRetryAt) { }
 
-  /** @param attempt intento diferido
-   * @param retryCount reintentos ya hechos
-   * @param maxRetries límite de reintentos
-   * @param state estado actual
-   * @param lastReason último motivo de falla
-   * @param schedule último reintento y próximo reintento posible */
+  // Fila de la cola con su estado de reintento y lease.
   public record DeferredEvaluationEntry(
       DeferredAttempt attempt,
       int retryCount,
       int maxRetries,
       String state,
       String lastReason,
-      RetrySchedule schedule) { }
+      RetrySchedule schedule,
+      UUID leaseId) { }
+
+  /** Política de reintentos leída desde la fila vigente en base.
+   * @param maxRetries intentos máximos por época
+   * @param backoffBase tiempo base de espera
+   * @param backoffMaximum tope de espera */
+  public record DeferredRetryPolicy(int maxRetries, Duration backoffBase, Duration backoffMaximum) {
+    /** Calcula la espera exponencial acotada para el reintento indicado.
+     * @param retryCount cantidad de reintentos ya realizados
+     * @return demora hasta el siguiente intento, limitada por el máximo configurado */
+    public Duration delayAfter(int retryCount) {
+      int exponent = Math.max(0, Math.min(retryCount, MAX_BACKOFF_EXPONENT));
+      Duration delay = backoffBase.multipliedBy(1L << exponent);
+      return delay.compareTo(backoffMaximum) > 0 ? backoffMaximum : delay;
+    }
+  }
 }

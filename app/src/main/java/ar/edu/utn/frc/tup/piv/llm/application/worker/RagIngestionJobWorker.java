@@ -1,19 +1,24 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionWorkerQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialMetricContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialStagingPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportedMediaTypes;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptTextNormalizer;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VideoTranscriptPort;
@@ -24,7 +29,6 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -34,17 +38,18 @@ import org.springframework.stereotype.Component;
 /** Worker de ingesta asíncrona de material del curso (HU 4477). Reclama
  * trabajos y, según el tipo, descarga y extrae el texto. Un fallo transitorio
  * se reprograma; uno permanente va a DLQ y emite
- * {@code COURSE_MATERIAL_INGESTION_FAILED}. */
+ * {@code MATERIAL_INDEXING_FAILED}; uno exitoso emite {@code MATERIAL_INDEXED}. */
 @Component
 public class RagIngestionJobWorker {
   /** Logger de esta clase. */
   private static final Logger LOG = LoggerFactory.getLogger(RagIngestionJobWorker.class);
 
-  /** eventType de plataforma del fallo permanente, hacia Tema 02. */
-  static final String INGESTION_FAILED = "COURSE_MATERIAL_INGESTION_FAILED";
+  /** eventType del fallo permanente, hacia Tema 02. Antes era
+   * {@code COURSE_MATERIAL_INGESTION_FAILED} (#7609). */
+  static final String MATERIAL_INDEXING_FAILED = "MATERIAL_INDEXING_FAILED";
 
-  /** Razón estable informada al emisor del evento. */
-  static final String PERMANENT_ERROR = "PERMANENT_ERROR";
+  /** eventType del resultado exitoso de la ingesta, hacia Tema 02 (#7444). */
+  static final String MATERIAL_INDEXED = "MATERIAL_INDEXED";
 
   /** details del evento cuando el material no es una fuente indexable. */
   static final String INVALID_SOURCE = "INVALID_SOURCE";
@@ -75,6 +80,17 @@ public class RagIngestionJobWorker {
    * la plataforma no consiguió procesarlo dentro del presupuesto de intentos. */
   static final String RETRIES_EXHAUSTED = "RETRIES_EXHAUSTED";
 
+  /** details del evento cuando el objeto no existe en el almacenamiento,
+   * después de agotar los reintentos (#7607). */
+  static final String OBJECT_NOT_FOUND = "OBJECT_NOT_FOUND";
+
+  /** details del evento cuando la URL prefirmada venció, su firma es
+   * inválida o el destino no se admite (#7607). */
+  static final String OBJECT_ACCESS_DENIED = "OBJECT_ACCESS_DENIED";
+
+  /** details del evento cuando el objeto descargado supera el tope. */
+  static final String SIZE_LIMIT_EXCEEDED = "SIZE_LIMIT_EXCEEDED";
+
   /** details del evento cuando el material no supera el umbral de calidad. */
   static final String QUALITY_BELOW_THRESHOLD = "QUALITY_BELOW_THRESHOLD";
 
@@ -88,7 +104,7 @@ public class RagIngestionJobWorker {
   private static final Duration STALE_JOB_AFTER = Duration.ofMinutes(15);
 
   /** Cola interna de trabajos de ingesta. */
-  private final RagIngestionJobRepository jobs;
+  private final RagIngestionWorkerQueuePort jobs;
 
   /** Indexa el texto extraído reutilizando el pipeline RAG. */
   private final RagMaterialIndexer ingestion;
@@ -99,8 +115,8 @@ public class RagIngestionJobWorker {
   /** Descarga binarios y transcripciones de Cursos por el Gateway (VIDEO). */
   private final CourseContentPort courseContent;
 
-  /** Descarga el PDF por la URL prefirmada del almacenamiento (FILE, T17). */
-  private final ObjectDownloadPort objectDownload;
+  /** Material por referencia: copia del staging o URL prefirmada (T17). */
+  private final MaterialFetcher materials;
 
   /** Extrae la transcripción de subtítulos de un video (VIDEO). */
   private final VideoTranscriptPort videoTranscript;
@@ -111,13 +127,16 @@ public class RagIngestionJobWorker {
   /** Detecta y decodifica diagramas del PDF (FILE, #3989). */
   private final DiagramSignalEnricher diagramEnricher;
 
+  /** OCR de una imagen publicada como material (FILE, contrato v1.3.0). */
+  private final ImageTextExtractor imageText;
+
   /** Valida tamaño y firma de un documento descargado (FILE). */
   private final DocumentUploadValidator uploadValidator;
 
   /** Clasifica los fallos del trabajo y resuelve su código estable. */
   private final RagJobFailureClassifier failureClassifier = new RagJobFailureClassifier();
 
-  /** Descarta el trabajo y notifica el fallo a Tema 02 en una transacción. */
+  /** Cierra el trabajo y publica su resultado a Tema 02 en una transacción. */
   private final RagIngestionFailureReporter failures;
 
   /** Métricas de observabilidad RAG (gauge de trabajos en ejecución, #4009). */
@@ -139,11 +158,17 @@ public class RagIngestionJobWorker {
     this.ingestion = dependencies.ingestion();
     this.urlExtraction = dependencies.extractors().urlExtraction();
     this.courseContent = dependencies.extractors().downloads().courseContent();
-    this.objectDownload = dependencies.extractors().downloads().objectDownload();
+    this.materials =
+        new MaterialFetcher(
+            dependencies.extractors().downloads().objectDownload(),
+            dependencies.extractors().downloads().staging());
     this.videoTranscript = dependencies.extractors().videoTranscript();
-    this.documentExtraction = dependencies.extractors().documentExtraction();
+    this.documentExtraction = dependencies.extractors().documents().extraction();
     this.diagramEnricher =
-        new DiagramSignalEnricher(dependencies.extractors().diagramDetector());
+        new DiagramSignalEnricher(dependencies.extractors().documents().diagramDetector());
+    this.imageText =
+        new ImageTextExtractor(
+            dependencies.extractors().documents().ocr(), options.imageOcrBudget());
     this.uploadValidator = new DocumentUploadValidator(options.maxUploadBytes());
     this.failures = dependencies.failures();
     this.metrics = dependencies.metrics();
@@ -161,20 +186,30 @@ public class RagIngestionJobWorker {
    * @param urlExtraction extractor de enlaces (LINK)
    * @param downloads descargas de Cursos y del almacenamiento (FILE/VIDEO)
    * @param videoTranscript subtítulos del proveedor (VIDEO)
-   * @param documentExtraction extracción de documentos (FILE)
-   * @param diagramDetector detección de diagramas del PDF (FILE) */
+   * @param documents extractores de archivos (FILE) */
   public record Extractors(
       UrlExtractionPort urlExtraction,
       Downloads downloads,
       VideoTranscriptPort videoTranscript,
-      DocumentExtractionPort documentExtraction,
-      DiagramDetectionPort diagramDetector) {
+      Documents documents) {
+
+    /** Extractores de archivos.
+     * @param extraction texto y páginas de documentos y texto plano
+     * @param diagramDetector detección de diagramas del PDF
+     * @param ocr OCR de imágenes publicadas como material */
+    public record Documents(
+        DocumentExtractionPort extraction,
+        DiagramDetectionPort diagramDetector,
+        OcrPort ocr) { }
 
     /** Descargas de material.
      * @param courseContent descarga de transcripciones de Cursos (VIDEO)
-     * @param objectDownload descarga el PDF por URL prefirmada (FILE, T17) */
+     * @param objectDownload descarga el material por URL prefirmada (FILE, T17)
+     * @param staging copia del material bajada al recibir el evento (FILE) */
     public record Downloads(
-        CourseContentPort courseContent, ObjectDownloadPort objectDownload) { }
+        CourseContentPort courseContent,
+        ObjectDownloadPort objectDownload,
+        MaterialStagingPort staging) { }
   }
 
   /** Colaboradores de extracción, indexado y reporte de fallos del worker.
@@ -184,7 +219,7 @@ public class RagIngestionJobWorker {
    * @param failures descarte transaccional con su evento de aviso
    * @param metrics métricas de observabilidad RAG */
   public record Dependencies(
-      RagIngestionJobRepository jobs,
+      RagIngestionWorkerQueuePort jobs,
       RagMaterialIndexer ingestion,
       Extractors extractors,
       RagIngestionFailureReporter failures,
@@ -194,9 +229,14 @@ public class RagIngestionJobWorker {
    * @param videoEnabled extracción de video habilitada
    * @param maxUploadBytes tope de bytes del documento
    * @param clock reloj inyectable
-   * @param backoff espera antes de cada reintento */
+   * @param backoff espera antes de cada reintento
+   * @param imageOcrBudget presupuesto máximo del OCR de una imagen */
   public record Options(
-      boolean videoEnabled, long maxUploadBytes, Clock clock, List<Duration> backoff) { }
+      boolean videoEnabled,
+      long maxUploadBytes,
+      Clock clock,
+      List<Duration> backoff,
+      Duration imageOcrBudget) { }
 
   /** Procesa todos los trabajos listos, uno por uno, hasta vaciar la cola. */
   @Scheduled(
@@ -237,8 +277,10 @@ public class RagIngestionJobWorker {
     metrics.markJobRunning();
     long start = System.nanoTime();
     LOG.info(
-        "Ingesta RAG [jobId={}, type={}, requestId={}, traceparent={}]",
+        "Ingesta RAG [jobId={}, materialId={}, version={}, type={}, requestId={}, traceparent={}]",
         job.id(),
+        job.contentId(),
+        job.version(),
         job.sourceType(),
         job.requestId(),
         job.traceparent());
@@ -251,6 +293,7 @@ public class RagIngestionJobWorker {
       MDC.put(TraceContext.TRACEPARENT_MDC_KEY, job.traceparent());
     }
     MDC.put(TraceContext.COURSE_COHORT_ID_MDC_KEY, job.courseCohortId().toString());
+    boolean requeued = false;
     try {
       if (job.sourceType() == SourceType.VIDEO && !videoEnabled) {
         discardPermanently(
@@ -258,25 +301,36 @@ public class RagIngestionJobWorker {
         return;
       }
       Extraction extracted = extract(job);
-      RagDocument document =
-          extracted.bytes() == null
-              ? ingestion.ingestText(job, extracted.pages())
-              : ingestion.ingestText(job, extracted.pages(), extracted.bytes());
-      jobs.markSucceeded(job.id(), document.id());
-      metrics.recordJobStateTransition(RagJobState.SUCCEEDED);
-      metrics.recordPagesExtracted(document.pageCount(), job.sourceType().name(), "text");
-      metrics.recordChunksCreated(document.chunkCount(), job.sourceType().name());
+      RagMaterialIndexer.Indexed indexed =
+          ingestion.ingestText(job, extracted.pages(), extracted.bytes());
+      RagDocument document = indexed.document();
+      if (!failures.completeAndReport(job, document, indexed.reportedVersion())) {
+        // Retirado mientras se indexaba: el listener ya cerró el trabajo.
+        LOG.info("Ingesta terminada sobre un trabajo ya cerrado, sin resultado [jobId={}]",
+            job.id());
+        return;
+      }
+      RagMaterialMetricContext metricContext = RagMaterialMetricContext.from(job).orElse(null);
+      metrics.recordJobStateTransition(metricContext, RagJobState.SUCCEEDED);
+      metrics.recordPagesExtracted(
+          metricContext, document.pageCount(), job.sourceType().name(), "text");
+      metrics.recordChunksCreated(metricContext, document.chunkCount(), job.sourceType().name());
       metrics.recordIngestionDuration(
-          Duration.ofNanos(System.nanoTime() - start), job.sourceType().name(), "success");
+          metricContext, Duration.ofNanos(System.nanoTime() - start), job.sourceType().name(), "success");
       if (!document.active()) {
         // Shadow Indexing: la versión nueva quedó pendiente de activación manual.
         metrics.recordUnactivatedIndexAlert();
       }
     } catch (RuntimeException failure) {
       metrics.recordIngestionDuration(
+          RagMaterialMetricContext.from(job).orElse(null),
           Duration.ofNanos(System.nanoTime() - start), job.sourceType().name(), "failure");
-      handleFailure(job, failure);
+      requeued = handleFailure(job, failure);
     } finally {
+      if (!requeued) {
+        // Cerrado (indexado, fallido o descartado): la copia ya no se usa.
+        materials.release(job);
+      }
       MDC.remove(TraceContext.REQUEST_ID_MDC_KEY);
       MDC.remove(TraceContext.TRACEPARENT_MDC_KEY);
       MDC.remove(TraceContext.COURSE_COHORT_ID_MDC_KEY);
@@ -301,22 +355,48 @@ public class RagIngestionJobWorker {
     };
   }
 
-  /** Descarga el PDF por la URL prefirmada, valida el descriptor declarado
-   * (tipo y tamaño) y la firma binaria, y extrae texto y páginas. Los jobs
-   * anteriores al contrato de referencia (sin {@code mediaType}) siguen por el
-   * Gateway con su ruta relativa, para no morir al desplegar (T17).
+  /** Descarga por URL prefirmada, valida tipo, tamaño, SHA-256 (#7606) y
+   * firma, y extrae. Los jobs sin {@code mediaType}, previos al contrato,
+   * siguen por el Gateway para no morir al desplegar (T17).
    * @param job trabajo FILE
    * @return las páginas extraídas y el binario descargado */
   private Extraction extractFile(RagIngestionJob job) {
     if (job.source().mediaType() == null) {
       return extractLegacyFile(job);
     }
+    String mediaType = job.source().mediaType();
     // Rechazo temprano por metadatos declarados, antes de descargar (T19).
-    uploadValidator.validatePdfMediaType(job.source().mediaType());
+    uploadValidator.validateMediaType(mediaType);
     uploadValidator.validateDeclaredMaterialSize(job.source().sizeBytes());
-    byte[] bytes = objectDownload.download(job.url(), job.traceparent(), job.requestId());
-    uploadValidator.validatePdfSignature(bytes);
-    return extractPdf(bytes);
+    if (SupportedMediaTypes.isImage(mediaType)) {
+      imageText.ensureAvailable();
+    }
+    DownloadedObject downloaded = materials.fetch(job);
+    // Antes de extraer: con la huella distinta no se indexa nada.
+    uploadValidator.validateContentHash(job.source().contentHash(), downloaded.sha256());
+    uploadValidator.validateDocumentSignature(downloaded.bytes(), mediaType);
+    if (SupportedMediaTypes.isImage(mediaType)) {
+      return new Extraction(imageText.extract(job, downloaded.bytes()), downloaded.bytes());
+    }
+    return extractDocument(downloaded.bytes(), mediaType);
+  }
+
+  /** Extrae un documento o texto del contrato. Las señales de diagramas se
+   * calculan solo sobre un PDF: PDFBox no abre un ofimático ni un CSV.
+   * @param bytes contenido descargado y ya validado
+   * @param mediaType tipo declarado
+   * @return las páginas extraídas y el binario */
+  private Extraction extractDocument(byte[] bytes, String mediaType) {
+    if (SupportedMediaTypes.isPdf(mediaType)) {
+      return extractPdf(bytes);
+    }
+    uploadValidator.validateDetectedOfficeType(
+        mediaType, documentExtraction.detectMediaType(bytes));
+    try {
+      return new Extraction(documentExtraction.extractTextWithPages(bytes).pages(), bytes);
+    } catch (IOException readFailure) {
+      throw new UncheckedIOException(readFailure);
+    }
   }
 
   /** Job FILE previo al contrato: ruta relativa del Gateway y validación
@@ -351,26 +431,25 @@ public class RagIngestionJobWorker {
   }
 
   /** @param job trabajo fallido
-   * @param failure fallo capturado */
-  private void handleFailure(RagIngestionJob job, RuntimeException failure) {
+   * @param failure fallo capturado
+   * @return {@code true} si el trabajo volvió a la cola para reintentarse */
+  private boolean handleFailure(RagIngestionJob job, RuntimeException failure) {
     if (failure instanceof RagMaterialIndexer.MaterialRemovedException) {
       // El listener ya dejó el trabajo en DEAD_LETTER al procesar la baja. No se
-      // reintenta ni se emite evento: un INGESTION_FAILED por un material
+      // reintenta ni se emite evento: un INDEXING_FAILED por un material
       // deliberadamente retirado sería ruido para Tema 02.
       LOG.info("Ingesta abortada, el material fue dado de baja [jobId={}]", job.id());
-      return;
+      return false;
     }
     int attempts = job.attempts() + 1;
     String errorCode = failureClassifier.lastErrorCode(failure);
     if (RagJobFailureClassifier.isQualityFailure(failure)) {
-      // Material bajo el umbral de calidad (#3989/3995): es recuperable, no
-      // terminal. Queda en FAILED para que se corrija y se reintente. No se
-      // publica COURSE_MATERIAL_INGESTION_FAILED: ese evento es exclusivo de los
-      // fallos permanentes (reason PERMANENT_ERROR) y este es reintentable; la
-      // cohorte lo consulta por GET /rag/jobs y lo reintenta por la API.
+      // Material bajo el umbral de calidad (#3989/3995): queda FAILED. Si es
+      // por referencia es terminal y el reporter publica QUALITY_CHECK_FAILED
+      // (#7610); si es anterior al contrato se reintenta por la API.
       LOG.warn("Ingesta RAG: material bajo umbral de calidad, queda FAILED [jobId={}]", job.id());
       failures.reportFailed(job, attempts, errorCode, QUALITY_BELOW_THRESHOLD);
-      return;
+      return false;
     }
     boolean transientFailure = failureClassifier.isTransient(failure);
     if (transientFailure && attempts < MAX_ATTEMPTS) {
@@ -382,14 +461,18 @@ public class RagIngestionJobWorker {
           attempts,
           errorCode);
       jobs.requeue(job.id(), attempts, OffsetDateTime.now(clock).plus(wait), errorCode);
-      metrics.recordJobStateTransition(RagJobState.QUEUED);
-    } else {
-      discardPermanently(
-          job,
-          attempts,
-          errorCode,
-          transientFailure ? RETRIES_EXHAUSTED : RagJobFailureClassifier.stableDetails(failure));
+      metrics.recordJobStateTransition(
+          RagMaterialMetricContext.from(job).orElse(null), RagJobState.QUEUED);
+      return true;
     }
+    discardPermanently(
+        job,
+        attempts,
+        errorCode,
+        transientFailure
+            ? RagJobFailureClassifier.exhaustedDetails(failure)
+            : RagJobFailureClassifier.stableDetails(failure));
+    return false;
   }
 
   /** @param attempts intentos ya consumidos, incluyendo este
@@ -409,12 +492,4 @@ public class RagIngestionJobWorker {
     LOG.warn("Ingesta a Dead-Letter [jobId={}, reason={}]", job.id(), reason);
     failures.discardAndReport(job, attempts, reason, details);
   }
-
-  /** Payload del evento {@code COURSE_MATERIAL_INGESTION_FAILED} (contrato Tema 02).
-   * @param courseCohortId cohorte propietaria
-   * @param contentId identidad del material
-   * @param reason código estable del fallo
-   * @param details código estable del tipo de fallo, sin URL ni excepción */
-  public record MaterialIngestionFailedPayload(
-      UUID courseCohortId, String contentId, String reason, String details) { }
 }

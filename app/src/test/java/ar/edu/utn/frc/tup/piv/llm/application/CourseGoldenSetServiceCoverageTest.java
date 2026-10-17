@@ -29,6 +29,36 @@ class CourseGoldenSetServiceCoverageTest {
   private final CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
 
   @Test
+  void returnsBatchDetailsInRequestedOrderAndRejectsMissingVersions() {
+    var repository = mock(CourseGoldenSetRepository.class);
+    var service = new CourseGoldenSetService(repository);
+    UUID course = UUID.randomUUID(), first = UUID.randomUUID(), second = UUID.randomUUID();
+    var firstDetail = new GoldenSetDetail(first, UUID.randomUUID(), "A", 1, "PUBLISHED", null, List.of());
+    var secondDetail = new GoldenSetDetail(second, UUID.randomUUID(), "B", 1, "PUBLISHED", null, List.of());
+    when(repository.findDetails(course, List.of(second, first)))
+        .thenReturn(List.of(secondDetail, firstDetail));
+
+    assertThat(service.getDetails(course, List.of(second, first)))
+        .containsExactly(secondDetail, firstDetail);
+    when(repository.findDetails(course, List.of(first, second))).thenReturn(List.of(firstDetail));
+    assertThatThrownBy(() -> service.getDetails(course, List.of(first, second)))
+        .isInstanceOf(ResourceNotFoundException.class);
+  }
+
+  @Test
+  void rejectsInvalidBatchSizesAndUnpublishedVersions() {
+    var repository = mock(CourseGoldenSetRepository.class);
+    var service = new CourseGoldenSetService(repository);
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID();
+    assertThatThrownBy(() -> service.getDetails(course, List.of()))
+        .isInstanceOf(IllegalArgumentException.class);
+    var draft = new GoldenSetDetail(version, UUID.randomUUID(), "A", 1, "DRAFT", null, List.of());
+    when(repository.findDetails(course, List.of(version))).thenReturn(List.of(draft));
+    assertThatThrownBy(() -> service.getDetails(course, List.of(version)))
+        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+  }
+
+  @Test
   void wrapsDuplicateKeyAsExistingGoldenSetError() {
     var repository = mock(CourseGoldenSetRepository.class);
     var service = new CourseGoldenSetService(repository);

@@ -24,6 +24,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort.Membership;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationPresetService.ClonedRubric;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationPresetService.PublishPresetCommand;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationPresetService.PresetSources;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.PresetDetail;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.PresetSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.PresetVisibility;
@@ -68,21 +69,21 @@ class EvaluationPresetServiceTest {
 
   @Test
   void listSkipsTheItemsQueryWhenNothingIsVisible() {
-    when(presets.countAvailable(actor.delegatedUserId(), "java")).thenReturn(0);
+    when(presets.countAvailable(actor.delegatedUserId(), List.of(), "java")).thenReturn(0);
 
     var page = service.findAvailable(actor, "java", 0, 20);
 
     assertThat(page.items()).isEmpty();
     assertThat(page.total()).isZero();
-    verify(presets, never()).findAvailable(any(), any(), anyInt(), anyInt());
+    verify(presets, never()).findAvailable(any(), any(), any(), anyInt(), anyInt());
   }
 
   @Test
   void listReturnsTheVisibleItemsWithTheirTotal() {
     var summary =
         new PresetSummary(UUID.randomUUID(), "Plantilla", "Ana", PresetVisibility.PUBLIC, 2, 3, Instant.now());
-    when(presets.countAvailable(actor.delegatedUserId(), null)).thenReturn(1);
-    when(presets.findAvailable(actor.delegatedUserId(), null, 1, 10)).thenReturn(List.of(summary));
+    when(presets.countAvailable(actor.delegatedUserId(), List.of(), null)).thenReturn(1);
+    when(presets.findAvailable(actor.delegatedUserId(), List.of(), null, 1, 10)).thenReturn(List.of(summary));
 
     var page = service.findAvailable(actor, null, 1, 10);
 
@@ -93,9 +94,49 @@ class EvaluationPresetServiceTest {
   }
 
   @Test
+  void listingWithoutCourseIdDoesNotQueryMembershipsAndPassesEmptyCourseFilter() {
+    var summary = new PresetSummary(
+        UUID.randomUUID(), "Public preset", "Ana", PresetVisibility.PUBLIC, 2, 3, Instant.now());
+    when(presets.countAvailable(actor.delegatedUserId(), List.of(), null)).thenReturn(1);
+    when(presets.findAvailable(actor.delegatedUserId(), List.of(), null, 0, 20))
+        .thenReturn(List.of(summary));
+
+    var page = service.findAvailable(actor, null, 0, 20);
+
+    assertThat(page.items()).containsExactly(summary);
+    verifyNoInteractions(memberships);
+  }
+
+  @Test
+  void coursePresetListingRequiresActiveTeacherMembershipAndFiltersToThatCourse() {
+    var summary = new PresetSummary(
+        UUID.randomUUID(), "Course preset", "Ana", PresetVisibility.COURSE, 2, 3, Instant.now());
+    when(memberships.membership(sourceCourse, actor.delegatedUserId(), actor))
+        .thenReturn(new Membership("TEACHER", "ACTIVE"));
+    when(presets.countAvailable(actor.delegatedUserId(), List.of(sourceCourse), null)).thenReturn(1);
+    when(presets.findAvailable(actor.delegatedUserId(), List.of(sourceCourse), null, 0, 20))
+        .thenReturn(List.of(summary));
+
+    var page = service.findAvailable(actor, sourceCourse, null, 0, 20);
+
+    assertThat(page.items()).containsExactly(summary);
+    verify(memberships).membership(sourceCourse, actor.delegatedUserId(), actor);
+  }
+
+  @Test
+  void coursePresetListingRejectsNonTeacherMembership() {
+    when(memberships.membership(sourceCourse, actor.delegatedUserId(), actor))
+        .thenReturn(new Membership("STUDENT", "ACTIVE"));
+
+    assertThatThrownBy(() -> service.findAvailable(actor, sourceCourse, null, 0, 20))
+        .isInstanceOf(EvaluationPresetService.CourseVisibilityException.class);
+    verify(presets, never()).countAvailable(any(), any(), any());
+  }
+
+  @Test
   void findByIdReturnsAVisiblePresetOr404() {
     PresetDetail preset = preset(null);
-    when(presets.findByIdAndVisible(preset.id(), actor.delegatedUserId())).thenReturn(Optional.of(preset));
+    when(presets.findByIdAndVisible(preset.id(), actor.delegatedUserId(), List.of())).thenReturn(Optional.of(preset));
 
     assertThat(service.findById(preset.id(), actor)).isEqualTo(preset);
     assertThatThrownBy(() -> service.findById(UUID.randomUUID(), actor))
@@ -166,8 +207,7 @@ class EvaluationPresetServiceTest {
     givenTeacher();
 
     assertThatThrownBy(() -> service.publish(command(null), actor, key))
-        .isInstanceOf(EvaluationPresetService.SnapshotSizeException.class)
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOf(EvaluationPresetService.SnapshotSizeException.class);
     verify(presets, never()).save(any());
   }
 
@@ -198,6 +238,23 @@ class EvaluationPresetServiceTest {
   }
 
   @Test
+  void publishCourseVisibilityRequiresCourseAndActiveTeacher() {
+    PublishPresetCommand missingCourse = new PublishPresetCommand(
+        "T", "D", "Ana", PresetVisibility.COURSE, null, new PresetSources(rubricId, null));
+    assertThatThrownBy(() -> service.publish(missingCourse, actor, key))
+        .isInstanceOf(EvaluationPresetService.InvalidPresetVisibilityException.class);
+
+    UUID courseId = UUID.randomUUID();
+    PublishPresetCommand courseCommand = new PublishPresetCommand(
+        "T", "D", "Ana", PresetVisibility.COURSE, courseId, new PresetSources(rubricId, null));
+    when(memberships.membership(courseId, actor.delegatedUserId(), actor))
+        .thenReturn(new Membership("STUDENT", "ACTIVE"));
+    assertThatThrownBy(() -> service.publish(courseCommand, actor, key))
+        .isInstanceOf(EvaluationPresetService.CourseVisibilityException.class);
+    verify(presets, never()).findPublishedModularRubric(any());
+  }
+
+  @Test
   void publishWithoutGoldenSetKeepsItNullAndDefaultsAMissingPrompt() throws Exception {
     when(presets.findPublishedModularRubric(rubricId)).thenReturn(Optional.of(rubricSource(null)));
     givenTeacher();
@@ -218,19 +275,56 @@ class EvaluationPresetServiceTest {
     UUID presetId = UUID.randomUUID();
     UUID course = UUID.randomUUID();
     var stored = new ClonedRubric(UUID.randomUUID(), UUID.randomUUID(), 1, "P", "DRAFT", 1, "MODULAR_CUSTOM", "", List.of());
+    when(memberships.membership(course, actor.delegatedUserId(), actor))
+        .thenReturn(new Membership("TEACHER", "ACTIVE"));
+    when(presets.findByIdAndVisible(presetId, actor.delegatedUserId(), List.of(course)))
+        .thenReturn(Optional.of(preset(null)));
     when(idempotency.replay(eq("evaluation_preset.clone"), eq(actor), eq(key), anyString()))
         .thenReturn(Optional.of(mapper.valueToTree(stored)));
 
     assertThat(service.clonePresetToCourse(presetId, course, actor, key)).isEqualTo(stored);
-    verifyNoInteractions(presets, audit);
+    verify(presets, never()).createModularRubricDraft(any(), any(), any(), any());
+    verifyNoInteractions(audit);
+  }
+
+  @Test
+  void cloneReplayStillRequiresVisiblePresetAndActiveTargetMembership() {
+    UUID presetId = UUID.randomUUID();
+    UUID course = UUID.randomUUID();
+    when(memberships.membership(course, actor.delegatedUserId(), actor))
+        .thenReturn(new Membership("STUDENT", "ACTIVE"));
+    when(idempotency.replay(eq("evaluation_preset.clone"), eq(actor), eq(key), anyString()))
+        .thenReturn(Optional.of(mapper.createObjectNode()));
+
+    assertThatThrownBy(() -> service.clonePresetToCourse(presetId, course, actor, key))
+        .isInstanceOf(EvaluationPresetService.CourseVisibilityException.class);
+    verifyNoInteractions(idempotency, audit);
   }
 
   @Test
   void cloneOfAnInvisiblePresetIs404AndCreatesNothing() {
     UUID presetId = UUID.randomUUID();
-    when(presets.findByIdAndVisible(presetId, actor.delegatedUserId())).thenReturn(Optional.empty());
+    UUID targetCourse = UUID.randomUUID();
+    when(memberships.membership(targetCourse, actor.delegatedUserId(), actor))
+        .thenReturn(new Membership("TEACHER", "ACTIVE"));
+    when(presets.findByIdAndVisible(presetId, actor.delegatedUserId(), List.of(targetCourse)))
+        .thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> service.clonePresetToCourse(presetId, UUID.randomUUID(), actor, key))
+    assertThatThrownBy(() -> service.clonePresetToCourse(presetId, targetCourse, actor, key))
+        .isInstanceOf(ResourceNotFoundException.class);
+    verify(presets, never()).createModularRubricDraft(any(), any(), any(), any());
+  }
+
+  @Test
+  void cloningCoursePresetRequiresItToBelongToTheAuthorizedTargetCourse() {
+    UUID presetId = UUID.randomUUID();
+    UUID targetCourse = UUID.randomUUID();
+    when(memberships.membership(targetCourse, actor.delegatedUserId(), actor))
+        .thenReturn(new Membership("TEACHER", "ACTIVE"));
+    when(presets.findByIdAndVisible(presetId, actor.delegatedUserId(), List.of(targetCourse)))
+        .thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.clonePresetToCourse(presetId, targetCourse, actor, key))
         .isInstanceOf(ResourceNotFoundException.class);
     verify(presets, never()).createModularRubricDraft(any(), any(), any(), any());
   }
@@ -239,7 +333,10 @@ class EvaluationPresetServiceTest {
   void cloneCreatesAModularDraftWithTheDimensionsAndCopiesTheGoldenSet() {
     UUID course = UUID.randomUUID();
     PresetDetail preset = preset(goldenSetSnapshot());
-    when(presets.findByIdAndVisible(preset.id(), actor.delegatedUserId())).thenReturn(Optional.of(preset));
+    when(memberships.membership(course, actor.delegatedUserId(), actor))
+        .thenReturn(new Membership("TEACHER", "ACTIVE"));
+    when(presets.findByIdAndVisible(preset.id(), actor.delegatedUserId(), List.of(course)))
+        .thenReturn(Optional.of(preset));
     var draft = new ClonedDraft(UUID.randomUUID(), UUID.randomUUID());
     when(presets.createModularRubricDraft(course, "Plantilla Java", "Guía", actor.delegatedUserId()))
         .thenReturn(draft);
@@ -267,7 +364,10 @@ class EvaluationPresetServiceTest {
   void cloneWithoutGoldenSetOnlyCreatesTheRubric() {
     UUID course = UUID.randomUUID();
     PresetDetail preset = preset(null);
-    when(presets.findByIdAndVisible(preset.id(), actor.delegatedUserId())).thenReturn(Optional.of(preset));
+    when(memberships.membership(course, actor.delegatedUserId(), actor))
+        .thenReturn(new Membership("TEACHER", "ACTIVE"));
+    when(presets.findByIdAndVisible(preset.id(), actor.delegatedUserId(), List.of(course)))
+        .thenReturn(Optional.of(preset));
     when(presets.createModularRubricDraft(any(), any(), any(), any()))
         .thenReturn(new ClonedDraft(UUID.randomUUID(), UUID.randomUUID()));
 
@@ -279,11 +379,15 @@ class EvaluationPresetServiceTest {
   @Test
   void cloneFailsClearlyWhenAStoredSnapshotIsUnreadable() {
     PresetDetail broken =
-        new PresetDetail(UUID.randomUUID(), "P", "D", actor.delegatedUserId(), "Ana", PresetVisibility.PUBLIC,
+        new PresetDetail(UUID.randomUUID(), "P", "D", actor.delegatedUserId(), "Ana", PresetVisibility.PUBLIC, null,
             mapper.createObjectNode().put("dimensions", "no-es-un-arreglo"), "", null, Instant.now());
-    when(presets.findByIdAndVisible(broken.id(), actor.delegatedUserId())).thenReturn(Optional.of(broken));
+    UUID targetCourse = UUID.randomUUID();
+    when(memberships.membership(targetCourse, actor.delegatedUserId(), actor))
+        .thenReturn(new Membership("TEACHER", "ACTIVE"));
+    when(presets.findByIdAndVisible(broken.id(), actor.delegatedUserId(), List.of(targetCourse)))
+        .thenReturn(Optional.of(broken));
 
-    assertThatThrownBy(() -> service.clonePresetToCourse(broken.id(), UUID.randomUUID(), actor, key))
+    assertThatThrownBy(() -> service.clonePresetToCourse(broken.id(), targetCourse, actor, key))
         .isInstanceOf(IllegalStateException.class);
     verify(presets, never()).createModularRubricDraft(any(), any(), any(), any());
   }
@@ -304,7 +408,8 @@ class EvaluationPresetServiceTest {
 
   private PublishPresetCommand command(UUID goldenSet) {
     return new PublishPresetCommand(
-        "  Plantilla Java ", " Descripción ", " Ana ", PresetVisibility.PUBLIC, rubricId, goldenSet);
+        "  Plantilla Java ", " Descripción ", " Ana ", PresetVisibility.PUBLIC, null,
+        new PresetSources(rubricId, goldenSet));
   }
 
   private JsonNode dimensions() {
@@ -337,6 +442,6 @@ class EvaluationPresetServiceTest {
     rubric.set("dimensions", dimensions());
     return new PresetDetail(
         UUID.randomUUID(), "Plantilla Java", "Descripción", actor.delegatedUserId(), "Ana",
-        PresetVisibility.PUBLIC, rubric, "Guía", goldenSet, Instant.parse("2026-09-27T10:00:00Z"));
+        PresetVisibility.PUBLIC, null, rubric, "Guía", goldenSet, Instant.parse("2026-09-27T10:00:00Z"));
   }
 }

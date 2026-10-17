@@ -1,11 +1,21 @@
 package ar.edu.utn.frc.tup.piv.llm.architecture;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
+import com.tngtech.archunit.library.freeze.FreezingArchRule;
+import com.tngtech.archunit.library.freeze.ViolationLineMatcher;
+import com.tngtech.archunit.library.freeze.ViolationStore;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -17,6 +27,22 @@ import org.junit.jupiter.api.Test;
  * application). Jackson en domain es una excepción documentada y queda explícitamente permitido.
  */
 class ArchitectureTest {
+
+  private static final String PR_174_PENDING_CLASSES =
+      ".*(CalibrationDraftService|CalibrationActivationService|CalibrationEvaluationPrompts|"
+          + "CalibrationEvaluationRunner|CalibrationExpirationService|CalibrationRunService|"
+          + "CourseGoldenSetService|CourseRubricPackService|DeferredEvaluationRetryWorker|"
+          + "EvaluationOutcomeRecorder|EvaluationPresetService|EvaluatorSkillsService|"
+          + "ModelInvocationService|RealCalibrationExecutor).*";
+
+  private static final String DEVELOP_ADAPTER_STORE =
+      "/archunit_store_develop/7701ee19-04e1-4753-ab37-7166cc199e56";
+
+  private static final String PR_174_PENDING_STORE =
+      "/archunit_store_pr174_pendiente/violations.txt";
+
+  private static final ViolationLineMatcher IGNORE_SOURCE_LINE_NUMBERS =
+      (first, second) -> normalizeSourceLineNumber(first).equals(normalizeSourceLineNumber(second));
 
   private static JavaClasses classes;
 
@@ -135,6 +161,111 @@ class ArchitectureTest {
             .dependOnClassesThat()
             .resideInAPackage("..api..");
     rule.check(classes);
+  }
+
+  /**
+   * Freezes origin/develop debt; PR #174 deltas live in a separate shrink-only snapshot. Exact
+   * regeneration steps are in {@code src/test/resources/archunit_stores_README.md}; use a clean
+   * origin/develop worktree, temporarily enable creation and update, then reset both flags.
+   * Never regenerate on a feature branch; new dependencies must fail instead of extending stores.
+   */
+  @Test
+  void applicationDoesNotDependOnAdaptersBeyondDevelopDebt() {
+    ArchRule rule =
+        FreezingArchRule.freeze(applicationAdapterDevelopRule())
+            .associateViolationLinesVia(IGNORE_SOURCE_LINE_NUMBERS);
+    rule.check(classes);
+  }
+
+  @Test
+  void applicationAdapterDependenciesAddedByPr174DoNotGrow() throws IOException {
+    Set<String> developViolations = new HashSet<>(readStore(DEVELOP_ADAPTER_STORE));
+    Set<String> pendingViolations = new HashSet<>(readStore(PR_174_PENDING_STORE));
+    List<String> newViolations =
+        FreezingArchRule.freeze(applicationAdapterDependencyRule())
+            .persistIn(new InMemoryShrinkOnlyViolationStore(developViolations))
+            .associateViolationLinesVia(IGNORE_SOURCE_LINE_NUMBERS)
+            .evaluate(classes)
+            .getFailureReport()
+            .getDetails();
+
+    assertTrue(
+        pendingViolations.containsAll(new HashSet<>(newViolations)),
+        () ->
+            "PR #174 application-to-adapter debt grew; remove new dependencies instead of "
+                + "updating archunit_store_pr174_pendiente: "
+                + newViolations.stream()
+                    .filter(violation -> !pendingViolations.contains(violation))
+                    .toList());
+  }
+
+  private static ArchRule applicationAdapterDependencyRule() {
+    return noClasses()
+        .that()
+        .resideInAPackage("..application..")
+        .should()
+        .dependOnClassesThat()
+        .resideInAPackage("..adapter..");
+  }
+
+  private static ArchRule applicationAdapterDevelopRule() {
+    return noClasses()
+        .that()
+        .resideInAPackage("..application..")
+        .and()
+        .haveNameNotMatching(PR_174_PENDING_CLASSES)
+        .should()
+        .dependOnClassesThat()
+        .resideInAPackage("..adapter..");
+  }
+
+  private static List<String> readStore(String resource) throws IOException {
+    try (InputStream input = ArchitectureTest.class.getResourceAsStream(resource)) {
+      if (input == null) {
+        throw new IOException("Missing frozen ArchUnit store resource: " + resource);
+      }
+      return new String(input.readAllBytes(), StandardCharsets.UTF_8)
+          .lines()
+          .filter(line -> !line.isBlank() && !line.startsWith("#"))
+          .toList();
+    }
+  }
+
+  private static String normalizeSourceLineNumber(String violation) {
+    return violation.replaceAll("\\([\\w$.-]+\\.java:\\d+\\)", "(source)");
+  }
+
+  private static final class InMemoryShrinkOnlyViolationStore implements ViolationStore {
+
+    private Set<String> violations;
+
+    InMemoryShrinkOnlyViolationStore(Set<String> violations) {
+      this.violations = Set.copyOf(violations);
+    }
+
+    @Override
+    public void initialize(java.util.Properties properties) {
+      // The snapshot is loaded from a versioned resource by the test.
+    }
+
+    @Override
+    public boolean contains(ArchRule rule) {
+      return true;
+    }
+
+    @Override
+    public void save(ArchRule rule, List<String> updatedViolations) {
+      Set<String> updated = new HashSet<>(updatedViolations);
+      if (!violations.containsAll(updated)) {
+        throw new IllegalStateException("The origin/develop violation snapshot cannot grow");
+      }
+      violations = Set.copyOf(updated);
+    }
+
+    @Override
+    public List<String> getViolations(ArchRule rule) {
+      return List.copyOf(violations);
+    }
   }
 
   @Test

@@ -1,28 +1,39 @@
-# 08 — Registro persistente de consumo de IA y sus consultas (Fase 1)
+# 08 — Registro de consumo de IA, calidad del costo y consultas
 
-> Cada llamada que pasa por el AI Gateway deja una fila en `llm.ai_call_log` con su costo exacto.
-> Es la base de las consultas de consumo y del reparto de dinero de la Fase 1 (informativa: no corta
-> ningún uso). Contrato de las pantallas, propuesto:
-> [`tema-12-consumo-ia-pantallas.md`](../contracts/equipos/tema-12-consumo-ia-pantallas.md).
-> Los endpoints de consulta ya están en el OpenAPI (ver "Consultas de consumo").
+> ai_call_log es el registro canónico de consumo físico. El camino legacy usa una cola y
+> cálculos/estimaciones; no garantiza una fila por cada invocación ni una factura exacta.
+> La feature económica de Sprint 3 añade un camino durable opt-in, con flags apagados.
+> Las consultas y contratos existentes siguen siendo informativos: no activan saldo.
+
+Para la arquitectura y los recorridos actuales, leer
+[AI Gateway interno](../02-arquitectura-y-plataforma/15-ai-gateway-y-economia-durable.md).
+La [matriz EP-02](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-02/economia-durable-pruebas.md)
+separa evidencia y límites. Las pantallas de Tema 12 siguen en su
+[contrato propuesto](../contracts/equipos/tema-12-consumo-ia-pantallas.md).
 
 ## Qué se guarda
 
-Migración `V82__ai_call_log_and_model_price.sql`. Solo metadatos de la llamada; **nunca** el texto del
-pedido, de la respuesta, soluciones ni credenciales.
+Base V82, extendida por V138/V139 de #182 y V146–V148 económicas de esta rama.
+Solo metadatos de la llamada; **nunca** el texto del
+pedido, de la respuesta, soluciones ni material secreto de credenciales.
 
 | Columna | Obligatoria | Nota |
 |---|---|---|
-| `occurred_at` | Sí | Fin de la llamada, UTC |
-| `function_key` | Sí | `TUTOR`, `EVALUATOR`, `MODERATOR`, `GENERATOR`, `EMBEDDING` |
+| `occurred_at` | Sí | Legacy: momento de escritura; durable: preparación anterior al adapter, UTC |
+| `function_key` | Sí | `TUTOR`, `EVALUATOR`, `MODERATOR`, `GENERATOR`, `EMBEDDING`, `SOCIAL_MODERATION`, `SOCIAL_MODERATION_QUEUE`, `SOCIAL_MODERATION_BATCH` |
 | `provider`, `model` | Sí | `unknown` si no se conocen |
 | `domain` | Sí | Lista cerrada; por defecto `unattributed` |
 | `course_cohort_id`, `user_id` | No | Sin curso la llamada se muestra como `PLATFORM` en las consultas |
 | `course_ai_enabled` | No | Solo con curso; lo resuelve `CourseAiEnabledPort` (hoy una propiedad global, ver abajo) |
-| `input_tokens`, `output_tokens` | Sí | Los del proveedor; estimados (caracteres / 4) si no los informa |
-| `cost_usd` | Sí | `NUMERIC(16,8)`, `0` en llamadas que no terminaron `OK` |
-| `latency_ms`, `outcome`, `attempts` | Sí | `outcome` es el de `GatewayUsageLog.Outcome` |
-| `request_id`, `traceparent` | No | Del MDC; `request_id` se corta a 128 caracteres |
+| `input_tokens`, `output_tokens` | No en esquema económico | Reportados, parciales, estimados o NULL; consultar usage_quality |
+| `cost_usd` | No en esquema económico | NUMERIC(24,8); NULL desconocido. Un error físico no significa costo cero |
+| `latency_ms`, `outcome`, `attempts` | Sí | Legacy usa GatewayUsageLog.Outcome; económico usa VALID/INVALID/FAILED/TIMEOUT/UNKNOWN |
+| `request_id`, `traceparent` | Requeridos por núcleo económico | Del MDC propagado; legacy puede truncar, el camino económico rechaza metadatos inválidos |
+| `gateway_operation_id`, `attempt_sequence`, `deployment_id` | Camino económico | Identidad/correlación y destino del intento |
+| `economic_operation_id` | Solo con ledger lógico | NULL en observación física sin cargo |
+| `attempt_state`, `usage_quality`, `cost_quality` | Sí, default LEGACY | Separan estado técnico, procedencia del uso y calidad del costo |
+| `credential_id`, `credential_scope` | Credencial efectiva cuando se conoce | Columnas de #182; GLOBAL/COURSE no decide el pagador lógico |
+| Snapshot de precio y `observed_at` | Camino económico | Tasas/origen/vigencia, referencia de reconciliación y última observación |
 
 El usuario es dato personal. La retención propuesta es de 13 meses de detalle; está pendiente de
 confirmar por el responsable de datos y **todavía no hay un proceso que borre filas vencidas**.
@@ -67,14 +78,16 @@ como texto y deja vacío el que no sea UUID.
 | Evaluador de intentos | `evaluator` | `AttemptEvaluationService.invokeModel` | Atribuye curso y alumno |
 | Generador | `generator` | `QuestionDraftProducer` y `DraftReviewService` (regeneración) | Atribuye curso y docente |
 | RAG | `rag` | — | Propuesta al dueño: [propuesta-atribucion-consumo-rag.md](../contracts/equipos/propuesta-atribucion-consumo-rag.md) |
-| Moderación del chat | `moderation` | — | No pasa por el Gateway hoy: no hay llamada que atribuir |
+| Moderación del chat | `moderation` | `ModerationCandidateDecisionService` y `ModerationRemoderationWorker` | Atribuye curso y emisor (`llm.moderation.via-gateway`, `true` por defecto); con `false` no pasa por el Gateway (ver abajo) |
 | Corrector de abiertas | `open_answer_grader` | — | No hay código en el servicio todavía |
 | Calibración y evaluación en sombra | — | — | Sin curso: quedan `unattributed` |
 
 La llamada de TUTOR que hace el agente conserva su función (`TUTOR`) y se atribuye al dominio `agent`:
 la función y el dominio son cosas distintas.
 
-## Costo exacto
+## Cálculo legacy y costo físico con calidad explícita
+
+### Camino legacy: estimación informativa
 
 `AiCallCostCalculator` calcula con `BigDecimal` y 8 decimales:
 
@@ -86,14 +99,20 @@ la función y el dominio son cosas distintas.
 
 Si la base no responde al leer precios, usa el último precio conocido o el de la configuración.
 
-Cargar o cambiar un precio no requiere desplegar; es una fila nueva con su vigencia:
-
-```sql
-INSERT INTO llm.ai_model_price (provider, model, usd_per_1k_input, usd_per_1k_output, effective_from)
-VALUES ('openai-compatible', 'gpt-oss-120b', 0.000150, 0.000600, now());
-```
+Los precios del catálogo son datos administrados con vigencia. Este documento no autoriza
+cargas en producción ni fija valores monetarios oficiales.
 
 Rige el precio con `effective_from` más reciente que no sea futuro. Tabla vacía: nada cambia.
+
+### Camino durable opt-in de Sprint 3
+
+GatewayPhysicalAccounting consulta findSnapshot al preparar cada intento y conserva el precio
+con origen/vigencia. No usa los fallback monetarios anteriores como precio físico comprobado.
+Sin precio o con uso insuficiente conserva NULL y calidad UNKNOWN. CALCULATED es cálculo con
+tokens reportados y catálogo; ESTIMATED incluye estimación de uso. Ninguno prueba la factura real.
+Con el flag activo solo PhysicalAttemptPort escribe ese intento; AiCallLogWriter no lo duplica.
+Los reportes existentes agregan subtotales conocidos: necesitan el acuerdo F7 para presentar
+calidad y separación comercial GLOBAL/COURSE. No convertir UNKNOWN a consumo gratuito.
 
 ## Contadores del presupuesto diario
 
@@ -116,7 +135,7 @@ como `UNKNOWN`, que no habilita gasto.
 ## Consultas de consumo (etapa 3)
 
 Seis endpoints bajo `/api/llm/admin/consumption/**`, publicados en
-[`llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml) (3.6.0). Solo ADMIN: el Gateway
+[`llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml) (versión vigente en el YAML). Solo ADMIN: el Gateway
 inyecta `X-User-Roles` y la sesión debe traer el scope `llm.golden-set.manage` (no hay un scope propio de
 consumo todavía). Sin identidad responde 401 y sin el rol 403.
 
@@ -145,6 +164,12 @@ Reglas comunes:
   `llm.consumption.monthly-ceiling-usd` (20 por defecto).
 
 ### Saldo por proveedor y carga de fondos
+
+Límite F7 del incremento económico: las consultas legacy no implementan aquí la nueva
+liquidación por credencial comercial. La regla de descontar fondos globales solo por GLOBAL
+y de conservar el control de curso también con COURSE debe coordinarse con Picco. Estos
+reportes no deben confundirse con el saldo protegido de una cuenta del ledger.
+
 
 Migración `V88__ai_provider_funds.sql`: tabla `llm.ai_provider_funds` y el índice
 `ai_call_log_provider_time_idx` sobre `ai_call_log (provider, occurred_at)`.
@@ -277,3 +302,49 @@ Decisión y riesgos de privacidad:
 - No existe una pantalla para cargar fondos ni para repartir el dinero: llegan en la etapa 5.
 - Los precios de la tabla no tienen API de administración: se cargan por SQL.
 - No hay un proceso que borre las filas vencidas por la retención.
+
+## Moderación social vía AI Gateway (MOD-H08)
+
+Con `llm.moderation.via-gateway=true` (variable `LLM_MODERATION_VIA_GATEWAY`, **por defecto `true`**) los
+clasificadores de moderación del chat corren dentro de `GatewayExecutor.run`. Con `false` rige el camino
+anterior, con su propio breaker (`llm.moderation.resilience.*`); ponerlo en `false` es el rollback, sin cambiar
+código.
+
+**Riesgos aceptados al prenderlo por defecto** (decisión del equipo, sin las verificaciones de abajo hechas):
+los topes diarios son provisorios, la latencia y las aperturas del breaker no se midieron en staging y el precio
+`0.0` de omni no se confirmó contra la facturación. Si alguno falla en producción, la mitigación inmediata es
+`LLM_MODERATION_VIA_GATEWAY=false` y reiniciar.
+
+| Uso | Función | Clave de breaker y de costo (Groq / OpenAI) |
+|---|---|---|
+| Chat en vivo | `SOCIAL_MODERATION` | `groq-moderation` / `openai-moderation` |
+| Cola de re-moderación | `SOCIAL_MODERATION_QUEUE` | `groq-moderation-queue` / `openai-moderation-queue`: un proveedor lento en la cola (timeout 5 s) no abre el breaker del chat |
+| Calibración, completado de respuestas y corpus | `SOCIAL_MODERATION_BATCH` | `groq-moderation-batch` / `openai-moderation-batch` |
+
+- **Presupuesto diario** por función, en `llm.gateway.budget.limits.<función>` (`max-calls`, `max-cost-usd`).
+  Los valores por defecto son altos y provisorios: al agotarse el del chat ningún mensaje se modera hasta el día
+  siguiente (queda PENDING, nunca ALLOW). Ajustarlos con el volumen real en cuanto se mida. La cola tiene el suyo
+  para poder rescatar los PENDING aunque el del chat se agote.
+- **Breaker**: el del gateway (`llm.gateway.resilience.*`, compartido con el tutor). `llm.moderation.resilience.*` deja
+  de aplicar, salvo `call-timeout-ms`. En HALF_OPEN el gateway permite 1 llamada de prueba (el breaker anterior, 3):
+  con varios mensajes a la vez, los que no obtienen el permiso pasan al siguiente proveedor del Round Robin.
+  **Pendiente:** medir latencia y aperturas del breaker en staging. El breaker siempre está activo con la
+  configuración del servicio; solo queda deshabilitado con `GatewayExecutor.disabled()` (pruebas), y ahí ningún
+  proveedor figura caído.
+- **Precios**: `llm.gateway.pricing.usd-per-1k-tokens` necesita una entrada por cada clave de la tabla; sin precio el
+  costo se registra en 0. `openai-moderation*` es `0.0` a propósito: se asume gratuita la API de moderaciones de
+  OpenAI. **Pendiente:** confirmarlo contra la facturación de la cuenta.
+- **Panel y métrica**: `llm.moderation.breaker.state` y el panel del Round Robin leen el breaker del chat del gateway
+  sin consumir permisos; un breaker abierto cuya espera venció figura `HALF_OPEN`. Los breakers de la cola y del lote
+  no aparecen en el panel.
+- **Corridas en lote detenidas** (`stopped_reason`): el contrato no cambia. Un 429 es `RATE_LIMITED`; el presupuesto
+  del lote agotado, el breaker abierto y cualquier otra falla son `PROVIDER_DOWN`. El motivo real queda en el log del
+  servicio y en `ai_call_log` (`BUDGET_EXCEEDED`, `BREAKER_OPEN`).
+- **Reversión**: hay dos niveles.
+  1. **Apagar el flag** (`LLM_MODERATION_VIA_GATEWAY=false`) es el rollback normal: no cambia código y deja de escribir
+     filas nuevas. Las filas `SOCIAL_MODERATION*` ya escritas se siguen leyendo bien, porque el código las conoce.
+  2. **Volver a una versión del servicio anterior a este cambio** rompe la lectura de `ai_call_log`: el código viejo no
+     conoce esas funciones y `ModelFunction.valueOf` falla en `/usage/calls` y en las consultas de consumo. Antes de
+     desplegar una versión anterior hay que decidir con el dueño de los datos qué hacer con esas filas (exportarlas y
+     quitarlas, o desplegar primero una versión que las tolere). Esto no se puede resolver desde este cambio, porque el
+     código que falla es el viejo.

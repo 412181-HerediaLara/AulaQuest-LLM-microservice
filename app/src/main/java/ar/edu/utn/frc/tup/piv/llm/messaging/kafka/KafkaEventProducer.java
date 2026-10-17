@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.CorrelationFactory;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import java.time.OffsetDateTime;
 import java.util.UUID;
@@ -17,6 +18,9 @@ public class KafkaEventProducer {
 
   /** Valor de {@code producer} según contratos-kafka §2 (Tema 07). */
   static final String DEFAULT_PRODUCER = "tema-07-llm-service";
+
+  /** Correlación determinística para hechos originados fuera de una request HTTP. */
+  private static final CorrelationFactory CORRELATIONS = new CorrelationFactory();
 
   /** Destino de los eventos encolados para publicación asíncrona. */
   private final EventOutboxRepository outboxRepository;
@@ -39,12 +43,39 @@ public class KafkaEventProducer {
    * @param <T> tipo del payload del evento
    * @return el identificador generado para el evento encolado */
   public <T> UUID enqueue(String topic, String messageKey, String eventType, T payload) {
+    return enqueueEnvelope(topic, messageKey, eventType, payload).eventId();
+  }
+
+  /** @param topic topic por dominio (ver {@link KafkaTopics})
+   * @param messageKey Kafka Message Key del dominio
+   * @param eventType hecho del dominio en MAYÚSCULAS_CON_GUION_BAJO
+   * @param payload datos específicos del evento (serializados como JSON)
+   * @param <T> tipo del payload del evento
+   * @return {@code true} si insertó; {@code false} si era duplicado del índice */
+  public <T> boolean enqueueResult(String topic, String messageKey, String eventType, T payload) {
+    return enqueueEnvelope(topic, messageKey, eventType, payload).inserted();
+  }
+
+  /** @param topic topic destino
+   * @param messageKey clave de partición
+   * @param eventType hecho del dominio
+   * @param payload datos del evento
+   * @param <T> tipo del payload
+   * @return el id generado y si la fila se insertó */
+  private <T> Enqueued enqueueEnvelope(
+      String topic, String messageKey, String eventType, T payload) {
     UUID eventId = UUID.randomUUID();
     EventEnvelope<T> envelope =
         new EventEnvelope<>(eventId, eventType, OffsetDateTime.now(), producerId, payload);
-    outboxRepository.insert(envelope, topic, messageKey, requestId(), traceparent());
-    return eventId;
+    boolean inserted =
+        outboxRepository.insert(
+            envelope, topic, messageKey, requestId(eventId), traceparent(eventId));
+    return new Enqueued(eventId, inserted);
   }
+
+  /** @param eventId identificador generado para el evento
+   * @param inserted si la fila se insertó (no era duplicado del índice) */
+  private record Enqueued(UUID eventId, boolean inserted) { }
 
   /** @param eventType tipo del evento buscado
    * @param messageKey clave de partición del mensaje
@@ -53,14 +84,18 @@ public class KafkaEventProducer {
     return outboxRepository.exists(eventType, messageKey);
   }
 
-  /** @return el request id de la operación en curso si es válido, o uno nuevo */
-  private static String requestId() {
+  /** @param eventId identidad del hecho, usada si no hay request vigente
+   * @return el request id de la operación en curso si es válido, o el del hecho */
+  private static String requestId(UUID eventId) {
     String current = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
-    return TraceContext.isValidRequestId(current) ? current : UUID.randomUUID().toString();
+    return TraceContext.isValidRequestId(current) ? current : eventId.toString();
   }
 
-  /** @return un traceparent hijo del de la operación en curso, o uno raíz */
-  private static String traceparent() {
-    return TraceContext.childOf(MDC.get(TraceContext.TRACEPARENT_MDC_KEY));
+  /** @param eventId identidad del hecho, usada si no hay traza vigente
+   * @return un traceparent hijo del vigente, o uno derivado del hecho */
+  private static String traceparent(UUID eventId) {
+    String current = MDC.get(TraceContext.TRACEPARENT_MDC_KEY);
+    return CORRELATIONS.isValidTraceparent(current)
+        ? TraceContext.childOf(current) : CorrelationFactory.deriveTraceparent(eventId);
   }
 }

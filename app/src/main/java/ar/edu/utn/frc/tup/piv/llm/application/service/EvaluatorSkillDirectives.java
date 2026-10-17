@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.EvaluatorSkill;
+import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluatorSkillDirective;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorSkillDirectivePort;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -25,7 +25,7 @@ public class EvaluatorSkillDirectives {
   private static final Logger LOG = LoggerFactory.getLogger(EvaluatorSkillDirectives.class);
 
   /** Catálogo y activación de skills por curso. */
-  private final EvaluatorSkillRepository skills;
+  private final EvaluatorSkillDirectivePort skills;
   /** Si las skills entran en la evaluación de intentos. */
   private final boolean enabled;
   /** Tope de caracteres de la instrucción de una skill. */
@@ -38,7 +38,7 @@ public class EvaluatorSkillDirectives {
    * @param maxCharsPerSkillParam tope de caracteres por instrucción
    * @param maxTotalCharsParam tope de caracteres de todas las instrucciones */
   public EvaluatorSkillDirectives(
-      EvaluatorSkillRepository skillsParam,
+      EvaluatorSkillDirectivePort skillsParam,
       @Value("${llm.evaluation.skills.enabled:false}") boolean enabledParam,
       @Value("${llm.evaluation.skills.max-chars-per-skill:500}") int maxCharsPerSkillParam,
       @Value("${llm.evaluation.skills.max-total-chars:2000}") int maxTotalCharsParam) {
@@ -54,9 +54,9 @@ public class EvaluatorSkillDirectives {
     if (!enabled || courseCohortId == null) {
       return Resolved.NONE;
     }
-    List<EvaluatorSkill> active;
+    List<EvaluatorSkillDirective> active;
     try {
-      active = skills.findActiveByCourse(courseCohortId);
+      active = skills.findActiveDirectives(courseCohortId);
     } catch (RuntimeException failure) {
       // Sin skills se sigue evaluando con la rúbrica: no se frena la nota.
       LOG.warn("No se pudieron leer las skills del curso {}; se evalúa sin ellas [error={}]",
@@ -73,12 +73,12 @@ public class EvaluatorSkillDirectives {
    * @param courseCohortId curso/cohorte, solo para el aviso de omitidas
    * @param active skills activas del curso, ordenadas por clave
    * @return las directivas que entran; vacías si no entra ninguna */
-  private Resolved withinLimits(UUID courseCohortId, List<EvaluatorSkill> active) {
+  private Resolved withinLimits(UUID courseCohortId, List<EvaluatorSkillDirective> active) {
     List<String> lines = new ArrayList<>();
     List<String> instructions = new ArrayList<>();
     List<String> omitted = new ArrayList<>();
     int total = codePoints(HEADING);
-    for (EvaluatorSkill skill : active) {
+    for (EvaluatorSkillDirective skill : active) {
       String instruction = singleLine(skill.systemInstruction());
       if (instruction.isEmpty()) {
         continue;

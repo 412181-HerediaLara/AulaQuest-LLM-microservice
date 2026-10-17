@@ -5,7 +5,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ChallengeCalibrationAssignmentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ChallengeCalibrationAssignmentPort;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -13,7 +13,7 @@ class MockChallengeEnablementAdapterTest {
 
   @Test
   void enablesTheChallengeWhenAnActiveCalibrationExists() {
-    var assignments = mock(ChallengeCalibrationAssignmentRepository.class);
+    var assignments = mock(ChallengeCalibrationAssignmentPort.class);
     var adapter = new MockChallengeEnablementAdapter(assignments);
     UUID challenge = UUID.randomUUID();
     UUID course = UUID.randomUUID();
@@ -26,7 +26,7 @@ class MockChallengeEnablementAdapterTest {
 
   @Test
   void rejectsTheEnablementWithoutAnActiveCalibration() {
-    var assignments = mock(ChallengeCalibrationAssignmentRepository.class);
+    var assignments = mock(ChallengeCalibrationAssignmentPort.class);
     var adapter = new MockChallengeEnablementAdapter(assignments);
     UUID challenge = UUID.randomUUID();
     UUID course = UUID.randomUUID();

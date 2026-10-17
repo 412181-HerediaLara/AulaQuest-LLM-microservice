@@ -1,0 +1,31 @@
+<generic-card class="attachment-panel" padding="md">
+  @if (loadError(); as error) {
+    <generic-callout tone="danger" title="No se pudieron cargar las asignaciones" role="alert">{{ error }}</generic-callout>
+  }
+  <div class="panel-header">
+    <div class="header-info">
+      <h3>Skills Asignados al Curso</h3>
+      <p class="subtitle">Selecciona los skills del evaluador activos en las calibraciones de este curso.</p>
+    </div>
+    @if (contextEstimate(); as estimate) {
+      <generic-badge [tone]="estimate.withinLimit ? 'success' : 'danger'">
+        {{ estimate.estimatedTokens }} tokens estimados ({{ selectedCount() }} skills de {{ estimate.limitTokens }} disponibles)
+      </generic-badge>
+    }
+  </div>
+  <div class="skills-selection-grid">
+    @if (catalog().length === 0) {
+      <generic-empty-state title="No hay skills disponibles en el catálogo." />
+    } @else {
+      @for (skill of catalog(); track skill.skillKey) {
+        <generic-card class="skill-select-card" padding="sm">
+          <generic-checkbox [label]="skill.name" [description]="skill.description" [checked]="isSelected()(skill.skillKey)" (checkedChange)="toggleKey(skill.skillKey)" />
+          <generic-badge tone="neutral">{{ skill.skillKey }}</generic-badge>
+        </generic-card>
+      }
+    }
+  </div>
+  <div class="panel-actions">
+    <generic-button [disabled]="!canSave()" (click)="onSave()">Guardar Asignaciones del Curso</generic-button>
+  </div>
+</generic-card>

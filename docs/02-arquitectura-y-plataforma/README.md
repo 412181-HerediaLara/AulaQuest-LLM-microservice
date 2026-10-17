@@ -28,13 +28,30 @@ servicios o dependencias.
 10. [Moderación: traducción por proveedor](10-moderacion-traduccion-por-proveedor.md): cómo cada
    IA del rotativo se traduce a una severidad (`ProviderVerdict`) y cómo sumar un proveedor nuevo.
 11. [Moderación: corpus editable por el ADMIN](11-moderacion-corpus-editable.md): diseño de MOD-H09
-   (tablas, versiones, auditoría, reglas y scope). Borrador para aprobación.
+   (tablas, versiones, auditoría, reglas y scope). Implementado (PR #139).
+12. [Moderación: golden coherente con el corpus](12-moderacion-golden-coherente.md): diseño de MOD-H12. El
+   examen se deriva del corpus, se versiona y nunca se usa para calibrar.
+13. [Moderación: guion de la demo del panel](13-moderacion-guion-demo-panel.md): cómo mostrar en unos
+   20 minutos el panel de IAs, el chat simulado y las pestañas Corpus y Política (editar el corpus,
+   calibrar, activar y volver atrás), y qué se verificó.
+14. [API keys en el Vault y modelos por curso](14-api-keys-vault-y-modelos-por-curso.md): diseño de
+   ADR-027. Keys de proveedor en el Vault de la plataforma, alcance global y por curso, rotación
+   sin perder modelos, override de modelo por función y curso, y autorización desde el front.
+15. [Moderación: vista general](15-moderacion-vista-general.md): puerta de entrada al moderador (EP-08).
+   Recorrido de un candidato, partes, código, configuración, reversiones de chat y dónde está el detalle.
+16. [Moderación: política versionada](16-moderacion-politica-versionada.md): diseño de MOD-H10a y MOD-H10b.
+   Versiones, caché de respuestas, calibrar, vista previa con examen, activar sin reiniciar y volver atrás.
+
+15. [AI Gateway interno y economía durable](15-ai-gateway-y-economia-durable.md): entrada para
+    entender ejecución, perfiles, once diagramas, ledger, intentos físicos e integraciones/ownership.
 
 ## Cómo leerla
 
 Para entender el servicio, empezá por `01`, seguí por `04` y después `06`. Consultá `02`, `03` y
 `05` cuando el cambio involucre despliegue, librerías o infraestructura. El README de Gateway tiene
 su propio orden porque sus reglas se aplican a toda comunicación de red.
+
+Para la moderación empezá por `15`, que ordena el resto (`09`, `10`, `11`, `12`, `13` y `16`).
 
 Arquitectura explica el mecanismo y las fronteras; no define por sí sola los campos de una llamada.
 Antes de crear o cambiar un endpoint/evento, continuá con [`contracts/`](../contracts/README.md).

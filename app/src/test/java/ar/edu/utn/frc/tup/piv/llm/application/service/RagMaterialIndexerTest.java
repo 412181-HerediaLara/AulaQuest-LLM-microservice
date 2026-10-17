@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -79,7 +80,8 @@ class RagMaterialIndexerTest {
     when(documents.findByContentAndHash(job.courseCohortId(), job.contentId(), hash))
         .thenReturn(Optional.of(alreadyIndexed));
 
-    RagDocument result = indexer.ingestText(job, List.of(new ExtractedPage(1, "texto")), bytes);
+    RagDocument result = indexer.ingestText(job, List.of(new ExtractedPage(1, "texto")), bytes)
+        .document();
 
     assertThat(result).isSameAs(alreadyIndexed);
     verify(documents, never()).saveMaterial(any(), any(), any());
@@ -98,11 +100,54 @@ class RagMaterialIndexerTest {
     when(documents.findByContentAndHash(job.courseCohortId(), job.contentId(), hash))
         .thenReturn(Optional.of(alreadyIndexed));
 
-    RagDocument result = indexer.ingestText(job, pages);
+    RagDocument result = indexer.ingestText(job, pages).document();
 
     assertThat(result).isSameAs(alreadyIndexed);
     verify(documents, never()).saveMaterial(any(), any(), any());
     verify(embeddings, never()).embedBatch(anyList(), any());
+  }
+
+  @Test
+  void reusingIdenticalContentReportsTheJobsVersionNotTheStoredOne() {
+    // #7611: Cursos republica v2 con el mismo contenido que la v1 ya indexada. El
+    // evento debe declarar v2 (la versión que Cursos espera), no la v1 guardada.
+    RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 2);
+    List<ExtractedPage> pages = List.of(new ExtractedPage(1, "material web"));
+    String hash = sha256("material web".getBytes(StandardCharsets.UTF_8));
+    RagDocument storedV1 = existing(job, 5);
+    when(documents.activeVersion(job.courseCohortId(), job.contentId()))
+        .thenReturn(Optional.empty());
+    when(documents.findByContentAndHash(job.courseCohortId(), job.contentId(), hash))
+        .thenReturn(Optional.of(storedV1));
+
+    RagMaterialIndexer.Indexed result = indexer.ingestText(job, pages, null);
+
+    assertThat(result.document()).isSameAs(storedV1);
+    assertThat(result.reportedVersion()).isEqualTo(2);
+  }
+
+  @Test
+  void aJobSupersededByANewerActiveVersionReportsTheActiveVersion() {
+    // #7611: el job v1 llega cuando la v2 ya está activa: la v1 no se indexa y el
+    // evento declara la v2 (lo que sí está indexado), no la v1 del job.
+    RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 1);
+    RagDocument activeV2 =
+        new RagDocument(
+            new RagDocument.Identity(
+                UUID.randomUUID(), job.courseCohortId(), OffsetDateTime.now()),
+            new RagDocument.Metadata("m.pdf", 10, 1, 4, "preview", "LINK", 2, job.contentId()),
+            new RagDocument.Lifecycle(true));
+    when(documents.activeVersion(job.courseCohortId(), job.contentId()))
+        .thenReturn(Optional.of(2));
+    when(documents.findActiveByContent(job.courseCohortId(), job.contentId()))
+        .thenReturn(List.of(activeV2));
+
+    RagMaterialIndexer.Indexed result =
+        indexer.ingestText(job, List.of(new ExtractedPage(1, "material v1")), null);
+
+    assertThat(result.document()).isSameAs(activeV2);
+    assertThat(result.reportedVersion()).isEqualTo(2);
+    verify(documents, never()).saveMaterial(any(), any(), any());
   }
 
   private void stubFullIngestion(RagIngestionJob job, boolean replacing) {
@@ -127,13 +172,33 @@ class RagMaterialIndexerTest {
   }
 
   @Test
+  void theIndexerDelegatesImageClassificationForImageMaterials() {
+    RagIngestionJob job = imageJob();
+    byte[] bytes = {(byte) 0x89, 'P', 'N', 'G'};
+    stubFullIngestion(job, false);
+
+    indexer.ingestText(job, List.of(new ExtractedPage(1, "texto reconocido de la imagen")), bytes);
+
+    verify(visualIndexer).classifyImageChunks(any(), eq("image/png"), eq(bytes), anyList());
+  }
+
+  private RagIngestionJob imageJob() {
+    return new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
+        new RagIngestionJob.Source(
+            "cnt-img", SourceType.FILE, "http://example.com/f.png", null, 1, null,
+            null, null, "image/png", "f.png", 4L, null, null, null),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
+  }
+
+  @Test
   void newVersionOfAnExistingMaterialEntersInactiveWithoutAutoReplacing() {
     RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 2);
     List<ExtractedPage> pages =
         List.of(new ExtractedPage(1, "contenido suficientemente largo del material nuevo"));
     stubFullIngestion(job, true);
 
-    RagDocument result = indexer.ingestText(job, pages);
+    RagDocument result = indexer.ingestText(job, pages).document();
 
     assertThat(result.active()).isFalse();
     org.mockito.ArgumentCaptor<RagDocument> saved =
@@ -152,10 +217,52 @@ class RagMaterialIndexerTest {
         List.of(new ExtractedPage(1, "contenido suficientemente largo del primer material"));
     stubFullIngestion(job, false);
 
-    RagDocument result = indexer.ingestText(job, pages);
+    RagDocument result = indexer.ingestText(job, pages).document();
 
     assertThat(result.active()).isTrue();
     verify(documents).saveMaterial(any(), any(), any());
+  }
+
+  private RagIngestionJob fileJob(String mediaType, String fileName) {
+    return new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
+        new RagIngestionJob.Source(
+            "cnt-1", SourceType.FILE, "https://storage/obj?sig=1", null, 1, null,
+            "course-materials/cohorts/x/" + fileName, "a".repeat(64), mediaType, fileName, 10L,
+            null, null, null),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
+  }
+
+  @Test
+  void aNonPdfMaterialSkipsThePdfOnlyDiagramTableAndOcrSteps() {
+    // Un .docx (contrato v1.3.0): PDFBox no lo abre, así que no se le buscan
+    // diagramas, tablas ni páginas escaneadas.
+    RagIngestionJob job =
+        fileJob(
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "resumen.docx");
+    stubFullIngestion(job, false);
+    byte[] docx = "PK\u0003\u0004word".getBytes(StandardCharsets.ISO_8859_1);
+
+    indexer.ingestText(
+        job, List.of(new ExtractedPage(1, "contenido suficientemente largo del resumen")), docx);
+
+    verify(visualIndexer, never()).appendDiagramChunks(any(), any(), any(), any(), anyList());
+    verify(visualIndexer, never()).appendTableChunks(any(), any(), any(), any(), anyList());
+    verify(visualIndexer, never()).appendOcrChunks(any(), any(), anyList(), anyList());
+  }
+
+  @Test
+  void aPdfMaterialStillRunsTheDiagramAndTableSteps() {
+    RagIngestionJob job = fileJob("application/pdf", "apunte.pdf");
+    stubFullIngestion(job, false);
+    byte[] pdf = "%PDF-1.7 apunte".getBytes(StandardCharsets.ISO_8859_1);
+
+    indexer.ingestText(
+        job, List.of(new ExtractedPage(1, "contenido suficientemente largo del apunte")), pdf);
+
+    verify(visualIndexer).appendDiagramChunks(any(), any(), any(), eq(pdf), anyList());
+    verify(visualIndexer).appendTableChunks(any(), any(), any(), eq(pdf), anyList());
   }
 
   @Test
@@ -216,7 +323,8 @@ class RagMaterialIndexerTest {
     when(jobs.isRunning(job.id())).thenReturn(true);
     when(documents.saveMaterial(any(), any(), any())).thenThrow(ONE_ACTIVE_COLLISION).thenReturn(null);
 
-    RagDocument result = indexer.ingestText(job, List.of(new ExtractedPage(1, "material v2")));
+    RagDocument result = indexer.ingestText(job, List.of(new ExtractedPage(1, "material v2")))
+        .document();
 
     assertThat(result.active()).isFalse();
     assertThat(result.version()).isEqualTo(2);
@@ -236,7 +344,8 @@ class RagMaterialIndexerTest {
     when(jobs.isRunning(job.id())).thenReturn(true);
     when(documents.saveMaterial(any(), any(), any())).thenThrow(ONE_ACTIVE_COLLISION);
 
-    RagDocument result = indexer.ingestText(job, List.of(new ExtractedPage(1, "material v1")));
+    RagDocument result = indexer.ingestText(job, List.of(new ExtractedPage(1, "material v1")))
+        .document();
 
     assertThat(result).isSameAs(winner);
     verify(documents, times(1)).saveMaterial(any(), any(), any());

@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.RagIngestionJobWorker;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
@@ -26,24 +27,17 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 /**
  * Flujo completo de la US #4446 contra Postgres real: la cola de ingesta reintenta un fallo
  * transitorio hasta cuatro ejecuciones, agota los reintentos y deja el trabajo en DEAD_LETTER con
- * el evento de fallo en la outbox, particionado por {@code courseCohortId}.
+ * el evento de fallo en la outbox, con key {@code materialId} (#7609).
  *
  * <p>El extractor es un mock porque lo que se prueba es la máquina de estados de la cola y la
  * outbox, no el HTTP de salida. El broker ya lo cubre {@code EventOutboxKafkaFlowIT}.
  */
-@SpringBootTest(
-    properties = {
-      // El worker se dispara a mano: el scheduler no debe robarle el job al test.
-      "llm.rag.worker-delay-ms=3600000",
-      "llm.rag.worker-initial-delay-ms=3600000"
-    })
 class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
 
   /** Traceparent W3C del material que encoló el trabajo (versión-traceid-parentid-flags).
@@ -60,6 +54,10 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
   @Autowired private RagIngestionJobWorker worker;
 
   @MockitoBean private UrlExtractionPort urlExtraction;
+  /** Sin uso acá: iguala los beans simulados con {@link RagMaterialResultEventsIT}
+   *  para que compartan el contexto de Spring. Otro contexto abre otro pool y la
+   *  suite completa agota las conexiones de Postgres. */
+  @MockitoBean private ObjectDownloadPort objectDownload;
   /** Espía, no mock: el outbox real escribe en la transacción del reporter y lo que
    *  se quiere probar es que un fallo suyo la revierte entera. */
   @MockitoSpyBean private KafkaEventProducer eventProducer;
@@ -102,7 +100,7 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void theDeadLetterEnqueuesOneFailureEventKeyedByCourseCohortId() {
+  void theDeadLetterEnqueuesOneFailureEventKeyedByMaterialId() {
     RagIngestionJob job = enqueued();
 
     for (int attempt = 0; attempt < 4; attempt++) {
@@ -112,16 +110,15 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
 
     Map<String, Object> outbox = outboxRow();
     assertThat(outbox).containsEntry("topic", "llm.events");
-    // La clave de partición es la cohorte, no el material (AGENTS.md §2).
-    assertThat(outbox).containsEntry("message_key", cohortId.toString());
-    assertThat(outbox).containsEntry("event_type", "COURSE_MATERIAL_INGESTION_FAILED");
+    // #7609: la key es el material, como en MATERIAL_INDEXED (contrato con Tema 02).
+    assertThat(outbox).containsEntry("message_key", contentId);
+    assertThat(outbox).containsEntry("event_type", "MATERIAL_INDEXING_FAILED");
 
     String payload = String.valueOf(outbox.get("payload"));
     assertThat(payload)
         .contains(cohortId.toString())
         .contains(contentId)
-        .contains("PERMANENT_ERROR")
-        .contains("RETRIES_EXHAUSTED")
+        .contains("EMBEDDING_UNAVAILABLE")
         .doesNotContain("https://x");
     assertThat(outbox.get("event_id")).isNotNull();
     // El worker corre en el scheduler, sin MDC: el evento sale como hijo de la
@@ -186,7 +183,9 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
     RagIngestionJob finished = jobs.findById(job.id()).orElseThrow();
     assertThat(finished.state()).isEqualTo(RagJobState.DEAD_LETTER);
     assertThat(finished.attempts()).isEqualTo(1);
-    assertThat(String.valueOf(outboxRow().get("payload"))).contains("TRANSCRIPT_UNAVAILABLE");
+    // El evento lleva el código del contrato (#7609); el interno queda en last_error.
+    assertThat(String.valueOf(outboxRow().get("payload"))).contains("INVALID_FILE");
+    assertThat(finished.lastError()).contains("TRANSCRIPT_UNAVAILABLE");
     assertThat(outboxCount()).isEqualTo(1);
   }
 
@@ -205,9 +204,9 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
     assertThat(jobs.findById(job.id()).orElseThrow().state())
         .isEqualTo(RagJobState.DEAD_LETTER);
     assertThat(deadLetterRows()).hasSize(1);
-    // PROCESSING_ERROR y no RETRIES_EXHAUSTED: el material puede estar bien, lo
-    // que se agotó fue el worker que lo tenía tomado.
-    assertThat(String.valueOf(outboxRow().get("payload"))).contains("PROCESSING_ERROR");
+    // Un fallo de plataforma y no uno del archivo: el material puede estar bien,
+    // lo que se agotó fue el worker que lo tenía tomado.
+    assertThat(String.valueOf(outboxRow().get("payload"))).contains("EMBEDDING_UNAVAILABLE");
     assertThat(outboxCount()).isEqualTo(1);
   }
 
@@ -277,7 +276,7 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
         .extractMainText(any());
     doThrow(new IllegalStateException("outbox caído"))
         .when(eventProducer)
-        .enqueue(any(), any(), any(), any());
+        .enqueueResult(any(), any(), any(), any());
 
     assertThatThrownBy(this::tick).isInstanceOf(IllegalStateException.class);
 
@@ -345,8 +344,8 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
     return jdbc.queryForMap(
         "select event_id, topic, message_key, event_type, payload, traceparent, request_id"
             + " from llm.event_outbox where"
-            + " event_type = 'COURSE_MATERIAL_INGESTION_FAILED' and message_key = ?",
-        cohortId.toString());
+            + " event_type = 'MATERIAL_INDEXING_FAILED' and message_key = ?",
+        contentId);
   }
 
   /** `event_dead_letter` es append-only (V38): se filtra por la cohorte del test en vez de
@@ -367,9 +366,9 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
     Integer count =
         jdbc.queryForObject(
             "select count(*) from llm.event_outbox where event_type ="
-                + " 'COURSE_MATERIAL_INGESTION_FAILED' and message_key = ?",
+                + " 'MATERIAL_INDEXING_FAILED' and message_key = ?",
             Integer.class,
-            cohortId.toString());
+            contentId);
     return count == null ? 0 : count;
   }
 

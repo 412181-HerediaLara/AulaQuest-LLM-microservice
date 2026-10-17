@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetView;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -13,7 +14,9 @@ public record CourseGoldenSetViewResponse(
     int version,
     String state,
     @JsonProperty("based_on_version_id") UUID basedOnVersionId,
-    List<GoldenSetCaseSummaryResponse> cases) {
+    List<GoldenSetCaseSummaryResponse> cases,
+    @JsonProperty("created_at") OffsetDateTime createdAt,
+    @JsonProperty("created_by_user_id") UUID createdByUserId) {
 
   /** @param source vista de dominio
    * @return el DTO de frontera equivalente */
@@ -27,6 +30,8 @@ public record CourseGoldenSetViewResponse(
         source.basedOnVersionId(),
         source.cases() == null
             ? null
-            : source.cases().stream().map(GoldenSetCaseSummaryResponse::from).toList());
+            : source.cases().stream().map(GoldenSetCaseSummaryResponse::from).toList(),
+        source.createdAt(),
+        source.createdByUserId());
   }
 }

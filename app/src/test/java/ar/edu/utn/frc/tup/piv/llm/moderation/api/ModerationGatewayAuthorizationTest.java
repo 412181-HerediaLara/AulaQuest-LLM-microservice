@@ -20,7 +20,7 @@ class ModerationGatewayAuthorizationTest {
 
   @BeforeEach
   void setUp() {
-    authorization = new ModerationGatewayAuthorization("chat-service", "moderation:decide", false);
+    authorization = new ModerationGatewayAuthorization("chat-service", "llm.moderation.decide", false);
   }
 
   @AfterEach
@@ -33,7 +33,7 @@ class ModerationGatewayAuthorizationTest {
     SecurityContextHolder.getContext()
         .setAuthentication(
             UsernamePasswordAuthenticationToken.authenticated(
-                "chat-service", null, List.of(new SimpleGrantedAuthority("moderation:decide"))));
+                "chat-service", null, List.of(new SimpleGrantedAuthority("llm.moderation.decide"))));
 
     assertThatCode(authorization::requireScope).doesNotThrowAnyException();
   }
@@ -46,7 +46,7 @@ class ModerationGatewayAuthorizationTest {
             ex -> {
               ResponseStatusException rse = (ResponseStatusException) ex;
               assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
-              assertThat(rse.getReason()).contains("Missing scope: moderation:decide");
+              assertThat(rse.getReason()).contains("Missing scope: llm.moderation.decide");
             });
   }
 
@@ -69,7 +69,7 @@ class ModerationGatewayAuthorizationTest {
   @Test
   void allowsInWorkbenchMode() {
     ModerationGatewayAuthorization workbenchAuth =
-        new ModerationGatewayAuthorization("chat-service", "moderation:decide", true);
+        new ModerationGatewayAuthorization("chat-service", "llm.moderation.decide", true);
     assertThatCode(workbenchAuth::requireScope).doesNotThrowAnyException();
   }
 }

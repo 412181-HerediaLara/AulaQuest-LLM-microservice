@@ -2,10 +2,13 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseServiceTokenProvider;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -29,18 +32,34 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
   /** Cliente HTTP hacia courses-service, vía el API Gateway. */
   private final RestClient client;
 
-  /** Token de servicio M2M usado para autenticarse ante el Gateway. */
+  /** Token M2M estático; en blanco se pide uno por client_credentials. */
   private final String serviceToken;
+
+  /** Emisor de tokens M2M renovables, usado cuando no hay token estático. */
+  private final CourseServiceTokenProvider tokenProvider;
 
   /** @param builder builder de {@link RestClient} usado para construir
    * @param gatewayBaseUrl URL base del Gateway para llamadas a Courses.
-   * @param serviceTokenParam token de servicio M2M. */
+   * @param serviceTokenParam token de servicio M2M.
+   * @param tokenProviderParam emisor de tokens M2M si el estático está vacío. */
+  @Autowired
   public GatewayCoursesMembershipClient(
       RestClient.Builder builder,
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
-      @Value("${llm.courses.service-token}") String serviceTokenParam) {
+      @Value("${llm.courses.service-token:}") String serviceTokenParam,
+      CourseServiceTokenProvider tokenProviderParam) {
     this.client = builder.baseUrl(gatewayBaseUrl).build();
     this.serviceToken = serviceTokenParam;
+    this.tokenProvider = tokenProviderParam;
+  }
+
+  /** Constructor con token estático, sin emisor.
+   * @param builder builder de {@link RestClient} usado para construir
+   * @param gatewayBaseUrl URL base del Gateway para llamadas a Courses.
+   * @param serviceTokenParam token de servicio M2M. */
+  public GatewayCoursesMembershipClient(
+      RestClient.Builder builder, String gatewayBaseUrl, String serviceTokenParam) {
+    this(builder, gatewayBaseUrl, serviceTokenParam, null);
   }
 
   /** Consulta la membresía del usuario en la cohorte contra courses-service.
@@ -77,7 +96,7 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
     if (response == null || response.role() == null || response.role().isBlank()) {
       return new Membership(null, null);
     }
-    return new Membership(response.role(), "ACTIVE");
+    return new Membership(response.role(), response.status(), response.canRead(), response.canWrite());
   }
 
   private static ResponseStatusException mapFailure(RestClientResponseException exception) {
@@ -100,7 +119,11 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
   }
 
   private void propagateCorrelation(MultiValueMap<String, String> headers, CallerIdentity caller) {
-    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + serviceToken);
+    String token =
+        (serviceToken == null || serviceToken.isBlank()) && tokenProvider != null
+            ? tokenProvider.getAccessToken()
+            : serviceToken;
+    headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + token);
     headers.set(
         "X-Request-Id",
         caller != null && caller.requestId() != null
@@ -112,7 +135,17 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
   }
 
   /** Respuesta de Courses; el resto de los campos se ignora.
-   * @param role rol en la cohorte, ausente si el usuario no pertenece */
+   * @param role rol en la cohorte, ausente si el usuario no pertenece
+   * @param status estado de membresía de la cohorte
+   * @param canRead permiso de lectura informado por Courses
+   * @param canWrite permiso de escritura informado por Courses */
   @JsonIgnoreProperties(ignoreUnknown = true)
-  private record MembershipResponse(String role) { }
+  private record MembershipResponse(String role,
+      @JsonProperty("cohort_status") String status,
+      @JsonProperty("can_read") Boolean canRead,
+      @JsonProperty("can_write") Boolean canWrite) {
+    private MembershipResponse(String roleParam) {
+      this(roleParam, "ACTIVE", null, null);
+    }
+  }
 }

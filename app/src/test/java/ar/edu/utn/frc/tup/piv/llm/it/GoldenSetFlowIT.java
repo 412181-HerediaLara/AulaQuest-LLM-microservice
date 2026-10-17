@@ -19,12 +19,12 @@ class GoldenSetFlowIT extends AbstractIntegrationIT {
   private String draftWithCases(UUID course, int cases) throws Exception {
     String base = "/api/llm/courses/" + course + "/golden-sets";
     String id =
-        body(mvc.perform(asTeacher(post(base), course).content("{\"name\":\"Banco\"}"))
+        body(mvc.perform(asHumanTeacher(post(base), course).content("{\"name\":\"Banco\"}"))
                 .andExpect(status().isCreated()))
             .path("id")
             .asText();
     for (int i = 0; i < cases; i++) {
-      mvc.perform(asTeacher(post(base + "/" + id + "/cases"), course).content(CASE))
+      mvc.perform(asHumanTeacher(post(base + "/" + id + "/cases"), course).content(CASE))
           .andExpect(status().isCreated());
     }
     return id;
@@ -37,35 +37,70 @@ class GoldenSetFlowIT extends AbstractIntegrationIT {
     String id = draftWithCases(course, 1);
 
     var detail =
-        body(mvc.perform(asTeacher(get(base + "/" + id), course)).andExpect(status().isOk()));
+        body(mvc.perform(asHumanTeacher(get(base + "/" + id), course)).andExpect(status().isOk()));
     assertThat(detail.path("cases")).hasSize(1);
     String caseId = detail.path("cases").get(0).path("id").asText();
 
     // Con un solo caso no se puede publicar (exige entre 3 y 5).
-    mvc.perform(asTeacher(post(base + "/" + id + "/publish"), course))
+    mvc.perform(asHumanTeacher(post(base + "/" + id + "/publish"), course))
         .andExpect(status().isConflict());
 
-    mvc.perform(asTeacher(patch(base + "/" + id + "/cases/" + caseId), course).content(CASE))
+    mvc.perform(asHumanTeacher(patch(base + "/" + id + "/cases/" + caseId), course).content(CASE))
         .andExpect(status().isOk());
     for (int i = 0; i < 2; i++) {
-      mvc.perform(asTeacher(post(base + "/" + id + "/cases"), course).content(CASE))
+      mvc.perform(asHumanTeacher(post(base + "/" + id + "/cases"), course).content(CASE))
           .andExpect(status().isCreated());
     }
-    mvc.perform(asTeacher(post(base + "/" + id + "/publish"), course)).andExpect(status().isOk());
+    mvc.perform(asHumanTeacher(post(base + "/" + id + "/publish"), course)).andExpect(status().isOk());
 
-    var list = body(mvc.perform(asTeacher(get(base), course)).andExpect(status().isOk()));
+    var list = body(mvc.perform(asHumanTeacher(get(base), course)).andExpect(status().isOk()));
     assertThat(list.path("items")).hasSize(1);
 
     // Una versión publicada es inmutable: agregar casos falla y la única vía es una versión nueva.
-    mvc.perform(asTeacher(post(base + "/" + id + "/cases"), course).content(CASE))
+    mvc.perform(asHumanTeacher(post(base + "/" + id + "/cases"), course).content(CASE))
         .andExpect(status().is4xxClientError());
     var next =
         body(
-            mvc.perform(asTeacher(post(base + "/" + id + "/next-version"), course))
+            mvc.perform(asHumanTeacher(post(base + "/" + id + "/next-version"), course))
                 .andExpect(status().isCreated()));
     assertThat(next.path("version").asInt()).isEqualTo(2);
-    mvc.perform(asTeacher(delete(base + "/" + next.path("id").asText()), course))
+    mvc.perform(asHumanTeacher(delete(base + "/" + next.path("id").asText()), course))
         .andExpect(status().isNoContent());
+  }
+
+  @Test
+  void batchDetailsReturnsPublishedVersionsWithCasesAndRejectsInvalidVersions() throws Exception {
+    UUID course = UUID.randomUUID();
+    String base = "/api/llm/courses/" + course + "/golden-sets";
+    String version = draftWithCases(course, 3);
+    mvc.perform(asHumanTeacher(post(base + "/" + version + "/publish"), course))
+        .andExpect(status().isOk());
+
+    var response = body(mvc.perform(asHumanTeacher(post(base + "/details:batch"), course)
+            .contentType("application/json")
+            .content("{\"versionIds\":[\"" + version + "\"]}"))
+        .andExpect(status().isOk()));
+    assertThat(response.path("items")).hasSize(1);
+    assertThat(response.path("items").get(0).path("cases")).hasSize(3);
+
+    mvc.perform(asHumanTeacher(post(base + "/details:batch"), course)
+            .contentType("application/json")
+            .content("{\"versionIds\":[\"" + UUID.randomUUID() + "\"]}"))
+        .andExpect(status().isNotFound());
+    String nextDraft = body(mvc.perform(asHumanTeacher(post(base + "/" + version + "/next-version"), course)
+            .contentType("application/json"))
+        .andExpect(status().isCreated())).path("id").asText();
+    mvc.perform(asHumanTeacher(post(base + "/details:batch"), course)
+            .contentType("application/json")
+            .content("{\"versionIds\":[\"" + nextDraft + "\"]}"))
+        .andExpect(status().isUnprocessableEntity());
+    mvc.perform(asHumanTeacher(post(base + "/details:batch"), course)
+            .contentType("application/json")
+            .content("{\"versionIds\":[]}"))
+        .andExpect(status().isBadRequest());
+    mvc.perform(asHumanTeacher(post(base + "/details:batch"), UUID.randomUUID())
+            .content("{\"versionIds\":[\"" + version + "\"]}"))
+        .andExpect(status().isForbidden());
   }
 
   @Test
@@ -73,14 +108,14 @@ class GoldenSetFlowIT extends AbstractIntegrationIT {
     UUID source = UUID.randomUUID();
     String published = draftWithCases(source, 3);
     mvc.perform(
-            asTeacher(
+            asHumanTeacher(
                 post("/api/llm/courses/" + source + "/golden-sets/" + published + "/publish"),
                 source))
         .andExpect(status().isOk());
 
     UUID target = UUID.randomUUID();
     mvc.perform(
-            asTeacher(
+            asHumanTeacher(
                 post("/api/llm/courses/" + target + "/golden-sets/copy-from-base/" + published),
                 target))
         .andExpect(status().isConflict());
@@ -94,19 +129,17 @@ class GoldenSetFlowIT extends AbstractIntegrationIT {
             get(base)
                 .header("X-Principal-Type", "service")
                 .header("X-Service-Id", "backoffice-service")
-                .header("X-Service-Scopes", "otro.scope")
-                .header("X-Delegated-User", TEACHER.toString()))
+                .header("X-Service-Scopes", "otro.scope"))
         .andExpect(status().isUnauthorized());
     mvc.perform(get(base)).andExpect(status().isUnauthorized());
-    mvc.perform(asTeacher(get(base), UUID.randomUUID())).andExpect(status().isForbidden());
-    mvc.perform(asTeacher(get(base + "/" + UUID.randomUUID()), course))
+    mvc.perform(asHumanTeacher(get(base), UUID.randomUUID())).andExpect(status().isForbidden());
+    mvc.perform(asHumanTeacher(get(base + "/" + UUID.randomUUID()), course))
         .andExpect(status().isNotFound());
     mvc.perform(
             post(base)
-                .header("X-Principal-Type", "service")
-                .header("X-Service-Id", "backoffice-service")
-                .header("X-Service-Scopes", "llm.golden-set.manage")
-                .header("X-Delegated-User", "no-uuid")
+                .header("X-Principal-Type", "user")
+                .header("X-User-Id", "no-uuid")
+                .header("X-User-Roles", "TEACHER")
                 .contentType("application/json")
                 .content("{}"))
         .andExpect(status().isForbidden());

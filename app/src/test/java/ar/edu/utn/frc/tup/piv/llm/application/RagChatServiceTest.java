@@ -337,6 +337,43 @@ class RagChatServiceTest {
     verify(models, org.mockito.Mockito.times(1)).invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class));
   }
 
+  /** HU 10113: la respuesta del chat del material usa el tutor que eligió el curso, así que el
+   * Gateway tiene que saber de qué curso es la consulta (antes solo lo sabía el embedding). */
+  @Test
+  void theAnswerIsAskedWithTheCourseSoItsOwnTutorIsUsed() {
+    UUID docId = UUID.randomUUID();
+    var documents = activeDocumentRepository(docId);
+    var conversations = mock(ConversationRepository.class);
+    when(conversations.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+    var messages = mock(MessageRepository.class);
+    when(messages.findByConversationId(any())).thenReturn(List.of());
+    var vectorStore = mock(VectorStorePort.class);
+    when(vectorStore.searchTopK(any(), any(), any(), org.mockito.ArgumentMatchers.anyInt()))
+        .thenReturn(unFragmentoConRespaldo());
+    var embeddings = mock(EmbeddingInvocationService.class);
+    when(embeddings.embed(anyString(), any()))
+        .thenReturn(new EmbeddingResult(new float[768], "fake", "fake-embedding-768"));
+    var models = mock(ModelInvocationService.class);
+    var seen = new java.util.concurrent.atomic.AtomicReference<ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution>();
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+        .thenAnswer(invocation -> {
+          seen.set(ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.current());
+          return new ModelInvocationResult("respuesta", "fake", "fake-socratic-v1");
+        });
+    var service =
+        buildServiceWithEmbeddings(models, embeddings, vectorStore, documents, conversations, messages);
+    UUID cohort = UUID.randomUUID();
+
+    service.responder(
+        new RagChatService.Request(cohort, UUID.randomUUID(), List.of(docId), "¿qué es Docker?", null),
+        UUID.randomUUID(),
+        actor);
+
+    assertThat(seen.get()).isNotNull();
+    assertThat(seen.get().courseCohortId()).isEqualTo(cohort);
+    assertThat(seen.get().domain()).isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain.RAG);
+  }
+
   private void assertBlockedBeforeTheModel(String pregunta, String expectedStatus) {
     UUID docId = UUID.randomUUID();
     var models = mock(ModelInvocationService.class);

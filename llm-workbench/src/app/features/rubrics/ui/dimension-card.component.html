@@ -1,0 +1,38 @@
+<generic-card class="dimension-card">
+  <header class="dimension-header">
+    <div class="header-left">
+      <h4>{{ dimension().label }}</h4>
+      <generic-badge>{{ dimension().key }}</generic-badge>
+    </div>
+
+    <div class="weight-control">
+        <span>Peso: <strong>{{ dimension().weight }}%</strong></span>
+      @if (!readOnly()) {
+        <!-- TODO(ui-kit): agregar GenericRange con min, max y step para ajustar ponderaciones. -->
+        <generic-input [label]="'Peso para ' + dimension().label" type="number" [value]="dimension().weight + ''" (valueChange)="onWeightChange($event)" />
+      }
+    </div>
+  </header>
+
+  <p class="criterion-text">{{ dimension().criterion }}</p>
+
+  <div class="anchors-grid">
+    <div class="anchor-col anchor-low">
+      <generic-badge tone="danger">Bajo ({{ dimension().anchors.low.referenceScore }} pts)</generic-badge>
+      <p class="anchor-behavior">{{ dimension().anchors.low.behavior }}</p>
+      <span class="anchor-example">Ej: "{{ dimension().anchors.low.example }}"</span>
+    </div>
+
+    <div class="anchor-col anchor-medium">
+      <generic-badge tone="neutral">Medio ({{ dimension().anchors.medium.referenceScore }} pts)</generic-badge>
+      <p class="anchor-behavior">{{ dimension().anchors.medium.behavior }}</p>
+      <span class="anchor-example">Ej: "{{ dimension().anchors.medium.example }}"</span>
+    </div>
+
+    <div class="anchor-col anchor-high">
+      <generic-badge tone="success">Alto ({{ dimension().anchors.high.referenceScore }} pts)</generic-badge>
+      <p class="anchor-behavior">{{ dimension().anchors.high.behavior }}</p>
+      <span class="anchor-example">Ej: "{{ dimension().anchors.high.example }}"</span>
+    </div>
+  </div>
+</generic-card>

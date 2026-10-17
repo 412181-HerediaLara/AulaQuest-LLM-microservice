@@ -126,6 +126,12 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
     @BeforeEach
     void setUp() {
         jdbc.update("UPDATE llm.moderation_remoderation_queue SET status = 'DONE' WHERE status = 'PENDING'");
+        // El outbox es un recurso de todo el JVM: el PostgreSQL de Testcontainers se comparte entre los
+        // ITs, así que los anteriores dejan filas sin publicar. El relay publica de a lotes de 50
+        // (findUnpublished) y, con ese backlog por delante, una sola pasada no llega a la fila de este
+        // test y la espera vence. Se marcan publicadas las ajenas (la clave propia lleva el prefijo
+        // it-int05-) para que el poll solo vea el outbox de este test.
+        jdbc.update("UPDATE llm.event_outbox SET published_at = now() WHERE published_at IS NULL AND message_key NOT LIKE 'it-int05-%'");
         PROVIDERS_UP.set(true);
         PROVIDER_CALLS.set(0);
         // The relay's own scheduler runs once at startup, whatever its poll: from any thread but the test's, a send
@@ -414,7 +420,7 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
         return request
                 .header(IdentityHeaders.PRINCIPAL_TYPE, "service")
                 .header(IdentityHeaders.SERVICE_ID, "chat-service")
-                .header(IdentityHeaders.SERVICE_SCOPES, "moderation:decide")
+                .header(IdentityHeaders.SERVICE_SCOPES, "llm.moderation.decide")
                 .contentType(MediaType.APPLICATION_JSON);
     }
 
@@ -468,9 +474,9 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
             throw new IllegalStateException("The event is not JSON", e);
         }
         assertThat(header(record, "eventType")).isEqualTo(eventType);
-        assertThat(envelope.path("eventType").asText()).isEqualTo(eventType);
-        assertThat(envelope.path("eventId").asText()).isNotBlank().isEqualTo(header(record, "eventId"));
-        assertThat(envelope.path("eventVersion").asInt()).isEqualTo(1);
+        assertThat(envelope.path("event_type").asText()).isEqualTo(eventType);
+        assertThat(envelope.path("event_id").asText()).isNotBlank().isEqualTo(header(record, "eventId"));
+        assertThat(envelope.path("event_version").asInt()).isEqualTo(1);
         assertThat(envelope.path("producer").asText()).isNotBlank();
         assertThat(envelope.path("timestamp").asText()).isNotBlank();
         assertThat(header(record, IdentityHeaders.TRACEPARENT)).matches("00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]");

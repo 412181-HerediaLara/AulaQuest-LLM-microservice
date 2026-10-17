@@ -1,0 +1,54 @@
+# Pruebas de las reglas de alerta del RAG (HU #4008 · tarea 7618).
+#
+# Se ejecutan con `promtool test rules rag-alerts.tests.yml` (desde este directorio).
+# Cubren que las alertas se disparen ante un fallo con un código canónico nuevo y
+# ante un material terminal sin resultado.
+rule_files:
+  - rag-alerts.yml
+evaluation_interval: 1m
+tests:
+  # Un MATERIAL_INDEXING_FAILED con un código canónico nuevo dispara la alerta.
+  - interval: 1m
+    input_series:
+      - series: 'llm_rag_ingestion_material_results_total{outcome="failed",failure_reason="HASH_MISMATCH"}'
+        values: '0+1x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RagMaterialIndexingFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              failure_reason: HASH_MISMATCH
+            exp_annotations:
+              summary: "Material con falla terminal de indexación"
+              description: "Se publicó MATERIAL_INDEXING_FAILED con el código canónico HASH_MISMATCH. Usar materialId, versión y correlación del outbox y de los logs para identificar el material afectado.\n"
+
+  # Un material terminal sin ninguno de los dos resultados dispara la alerta.
+  - interval: 1m
+    input_series:
+      - series: 'llm_rag_ingestion_observation_missing_results'
+        values: '0+1x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: RagMaterialResultMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "Material terminal sin resultado de ingesta"
+              description: "Un material por referencia quedó terminal y no tiene MATERIAL_INDEXED ni MATERIAL_INDEXING_FAILED en el outbox después del período de gracia.\n"
+
+  # El detalle por material saturado dispara la alerta de capacidad.
+  - interval: 1m
+    input_series:
+      - series: 'llm_rag_ingestion_material_detail_omitted_total{reason="capacity"}'
+        values: '0+1x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: RagMaterialMetricDetailSaturated
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Detalle de métricas de ingesta saturado"
+              description: "Se alcanzó el límite de pares material/version de esta instancia. Los agregados permanecen disponibles; revisar capacidad y TTL antes de aumentar LLM_RAG_MATERIAL_METRICS_MAX_PAIRS.\n"

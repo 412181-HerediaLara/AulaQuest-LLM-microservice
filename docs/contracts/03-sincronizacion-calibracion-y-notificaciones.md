@@ -18,12 +18,12 @@ un registro outbox. Un relay publica el aviso por Kafka de manera asíncrona;
 notificación de cada destinatario. Kafka nunca es síncrono ni reemplaza la
 respuesta HTTP inmediata de la carga.
 
-**Reglas del contrato:** envelope de plataforma con `eventId`, `eventType`
-(`MAYÚSCULAS_CON_GUION_BAJO`, en inglés, sin sufijo de versión), `eventVersion`
+**Reglas del contrato:** envelope de plataforma con `event_id`, `event_type`
+(`MAYÚSCULAS_CON_GUION_BAJO`, en inglés, sin sufijo de versión), `event_version`
 (exactamente `1`), `timestamp`, `producer` y `payload`, por `llm.events`
 (`contratos-kafka`, resumido en `KAFKA_EVENT_STANDARD.md`, ADR-022); correlación sólo en
 los headers `traceparent` y `X-Request-Id`; publicación at-least-once mediante
-outbox y consumo idempotente con deduplicación por `eventId`.
+outbox y consumo idempotente con deduplicación por `event_id`.
 
 ### D-22 — Responsabilidades de alertas confirmadas
 
@@ -50,7 +50,7 @@ selector o permitir crear una subcalibración.
 ### D-24 — Sin proyección de catálogo ni ciclo de vida en `llm-service`
 
 **Decisión de Producto:** `llm-service` no mantiene una proyección del catálogo,
-estado ni vencimiento de desafíos. Sólo registra el `challengeId` y `courseId`
+estado ni vencimiento de desafíos. Sólo registra el `challenge_id` y `course_id`
 que se le asocian al crear, ejecutar o activar una subcalibración.
 
 ### D-25 — Elegibilidad de desafíos
@@ -77,6 +77,19 @@ la vista previa.
 
 **Decisión de Producto:** el docente recibe recordatorios sobre borradores de
 subcalibración pendientes antes del vencimiento del desafío asociado.
+
+> **Actualización vigente — 2026-10-10.** Esta actualización sustituye las decisiones D-79,
+> D-81 a D-85 y D-95 a D-99 en lo relativo al registro de recursos y al requisito de
+> calibración. LLM no recibe ni mantiene un catálogo de cursos/desafíos, no procesa
+> `requiresCalibration` y no determina si corresponde calibrar. El microservicio dueño del flujo
+> solicita explícitamente una corrida para el recurso que corresponda con el scope
+> `llm.calibration.manage`. Las rutas de listado/sincronización que representaban ese registro se
+> conservan sólo como compatibilidad deprecada en OpenAPI; no habilitan decisiones nuevas.
+>
+> La información de curso/cohorte que LLM necesite para autorizar una operación humana se consulta
+> puntualmente a `course-service` mediante su contrato de membresía. El cierre de cohorte continúa
+> siendo un evento independiente para tratar trabajos pendientes, no una señal de requisito de
+> calibración.
 
 ### D-79 — Alcance de conocimiento de `llm-service`
 
@@ -147,7 +160,7 @@ la ausencia de una calibración.
 mostrarlo en las listas de LLM.
 
 **Implicancia de diseño:** el snapshot se asocia al identificador externo y, en
-el caso de un desafío, a su `courseId`. Es sólo información de presentación; no
+el caso de un desafío, a su `course_id`. Es sólo información de presentación; no
 convierte a `llm-service` en dueño del catálogo, del ciclo de vida ni del
 vencimiento del recurso.
 
@@ -169,9 +182,9 @@ Kafka los cursos activos, sus cambios de nombre y los cambios de
 `requiresCalibration` de cursos o desafíos.
 
 **Implicancia de diseño:** los eventos entregan únicamente el tipo e
-identificador del recurso, `courseId` cuando corresponda, el estado activo o de
+identificador del recurso, `course_id` cuando corresponda, el estado activo o de
 requisito y la nueva versión del nombre visible. Se publican mediante outbox y
-se consumen idempotentemente por `eventId`, con `traceparent` y
+se consumen idempotentemente por `event_id`, con `traceparent` y
 `X-Request-Id` en headers. `llm-service` actualiza su registro acotado sin
 adquirir el catálogo, fechas de vencimiento ni la potestad de publicación.
 
@@ -192,7 +205,7 @@ calibraciones ya existentes mantienen su historial independiente.
 calibración debajo de su curso relacionado.
 
 **Implicancia de diseño:** el registro acotado conserva la relación externa
-`challengeId → courseId` y los snapshots vigentes de nombres para presentar la
+`challenge_id → course_id` y los snapshots vigentes de nombres para presentar la
 jerarquía. No replica el catálogo completo ni el estado de publicación de los
 desafíos.
 
@@ -341,7 +354,7 @@ lectura, agnóstico igual que los dos anteriores:
 GET /api/llm/courses/{courseId}/calibration-status/challenges
 ```
 
-Devuelve, sin filtro por `challengeId` en la query, **todo lo que LLM ya tiene
+Devuelve, sin filtro por `challenge_id` en la query, **todo lo que LLM ya tiene
 registrado** para ese curso (los desafíos que en algún momento se marcaron
 `requiresCalibration: true`), cada uno con la misma forma que el recurso
 individual:
@@ -349,7 +362,7 @@ individual:
 ```json
 [
   {
-    "challengeId": "uuid",
+    "challenge_id": "uuid",
     "registered": true,
     "calibrationValidity": "VALID",
     "evaluatorAvailability": "AVAILABLE",
@@ -381,17 +394,17 @@ Respuesta propuesta:
 
 ```json
 {
-  "pendingCount": 12,
-  "oldestPendingAt": "2026-09-21T18:20:00Z | null",
+  "pending_count": 12,
+  "oldest_pending_at": "2026-09-21T18:20:00Z | null",
   "retryExhaustedCount": 1,
   "hasRetryExhausted": true,
-  "updatedAt": "2026-09-21T18:25:00Z"
+  "updated_at": "2026-09-21T18:25:00Z"
 }
 ```
 
-El recurso no devuelve `attemptId`, alumno, transcripciones ni detalle de una
-entrega. `pendingCount` incluye `DEFERRED`, `QUEUED`, `RUNNING`, `RETRY_WAIT` y
-`RETRY_EXHAUSTED`; sólo `COMPLETED` queda fuera. `oldestPendingAt` es nulo con
+El recurso no devuelve `attempt_id`, alumno, transcripciones ni detalle de una
+entrega. `pending_count` incluye `DEFERRED`, `QUEUED`, `RUNNING`, `RETRY_WAIT` y
+`RETRY_EXHAUSTED`; sólo `COMPLETED` queda fuera. `oldest_pending_at` es nulo con
 contador cero. El dueño del cierre usa el contador, no una operación de
 excepción de LLM.
 
@@ -411,7 +424,7 @@ El `draftId` identifica de manera suficiente el objetivo (`COURSE` o un único
 `CHALLENGE`), recursos seleccionados y baseline esperado; por eso no se aceptan
 IDs redundantes ni identidad de curso/desafío en el body. Todas las escrituras
 requieren `Idempotency-Key`; el servidor rechaza `draftId` ajeno al actor,
-`runId` fuera de curso, preview vencido u obsoleto, baseline cambiado y una
+`run_id` fuera de curso, preview vencido u obsoleto, baseline cambiado y una
 lista de migración que contenga desafíos bloqueados.
 
 **Decisiones que deben congelarse antes de editar OpenAPI:** nombres definitivos
@@ -432,18 +445,18 @@ forma at-least-once. Cada mensaje usa el envelope de plataforma vigente
 (`contratos-kafka` de Notificaciones, resumido en `KAFKA_EVENT_STANDARD.md`):
 
 ```text
-eventId, eventType (MAYÚSCULAS_CON_GUION_BAJO, inglés), eventVersion=1, timestamp, producer="tema-07-llm-service", payload
+event_id, event_type (MAYÚSCULAS_CON_GUION_BAJO, inglés), event_version=1, timestamp, producer="tema-07-llm-service", payload
 ```
 
 `traceparent` y `X-Request-Id` viajan exclusivamente en headers Kafka. El
 relay no reconstruye ni altera la correlación original. Un consumidor deduplica
-por `eventId`; LLM aplica la misma regla al consumir eventos ajenos. No se
+por `event_id`; LLM aplica la misma regla al consumir eventos ajenos. No se
 asume orden entre topics: cada evento se particiona por el identificador de su
-agregado (`courseId`, `challengeId`, `attemptId` o `incidentId` según el caso).
+agregado (`course_id`, `challenge_id`, `attempt_id` o `incident_id` según el caso).
 No se crean tópicos nuevos: por la regla "un dominio = un tópico" de
 `contratos-kafka`, todos estos eventos van por `llm.events` (asignado a nuestro
 dominio, todavía no creado en el broker compartido) y se distinguen por
-`eventType`.
+`event_type`.
 
 **Un evento por hecho, no un evento por consumidor** (`KAFKA_EVENT_STANDARD.md`
 §7): la versión anterior de esta tabla proponía un evento de dominio y,
@@ -454,27 +467,38 @@ los eventos de dominio de abajo, igual que cualquier otro consumidor, y decide
 él mismo destinatarios y severidad — no le pre-calculamos un
 `recipientScope`, porque esa es una decisión de su dominio, no del nuestro.
 
-**Eventos de LLM propuestos para acuerdo:**
+**Eventos de LLM publicados; falta acordar el consumo de Notificaciones:**
 
-| Topic propuesto | `eventType` | Hecho | `payload` mínimo | Consumidor previsto |
+| Topic | `event_type` | Hecho | `payload` mínimo | Consumidor previsto |
 |---|---|---|---|---|
-| `llm.events` | `CALIBRATION_ACTIVATED` | Una activación fue creada o reemplazó la previa. | `activationId`, `scope`, `courseId`, `challengeId` opcional, `calibrationRunId`, `occurredAt`. | Servicios que consultan o proyectan disponibilidad; por confirmar. |
-| `llm.events` | `CALIBRATION_SUSPENDED` | Una activación deja de ser apta (recalibración requerida o suspensión de seguridad). | `activationId`, `scope`, `courseId`, `challengeId` opcional, `reasonCode` (`RECALIBRATION_REQUIRED` \| `SECURITY_SUSPENDED`), `occurredAt`. | Consumidores de estado y `notification-service` (suscripción directa); por confirmar. |
-| `llm.events` | `SCORE_CALCULATED` | Se completó el único score de un intento. | Ya definido en el AsyncAPI: `attemptId`, `courseCohortId`, `learnerId`, `rubricVersionId`, `rubricKind`, `score`, `dimensions` (mapa de enteros 0-100 para N dimensiones) y `evaluator` (US #368). | `practice-service`. |
-| `llm.events` | `SCORE_DEFERRED` | Un score pasa a diferido o cambia su causa. | Ya definido en el AsyncAPI actual: `attemptId`, `courseCohortId`, `learnerId`, `reason`, `retryFrom`. | `practice-service` y quien controla el cierre; por confirmar. |
-| `llm.events` | `SCORE_DEFERRED_RETRY_EXHAUSTED` | Un pendiente alcanza el límite de reintentos. | `evaluationId`, `courseId`, `challengeId`, `attemptId`, `attemptCount`, `occurredAt`. | `notification-service` (suscripción directa) y operación; por confirmar. |
-| `llm.events` | `EVALUATOR_UNAVAILABLE` / `EVALUATOR_RECOVERED` | Se abre o recupera una indisponibilidad total del evaluador. | `incidentId`, `deploymentId`, `reasonCode`, `affectedCourseIds` sólo si se acuerda, `occurredAt`. | `notification-service` (suscripción directa); por confirmar. |
+| `llm.events` | `CALIBRATION_ACTIVATED` | Una activación fue creada o reemplazó la previa. | `activation_id`, `scope`, `course_id`, `challenge_id` nullable, `calibration_run_id`, `occurred_at`. | Servicios que consultan o proyectan disponibilidad; `notification-service`. |
+| `llm.events` | `CALIBRATION_SUSPENDED` | Una activación dejó de ser apta por cambio de rúbrica, Golden Set, skills o vencimiento. | `activation_id`, `scope`, `course_id`, `challenge_id` nullable, `reason_code` (`NEW_RUBRIC_VERSION` \| `NEW_GOLDEN_SET_VERSION` \| `TIME_LIMIT_EXCEEDED` \| `SKILLS_CHANGED`), `occurred_at`. | Consumidores de estado y `notification-service` (suscripción directa). |
+| `llm.events` | `SCORE_CALCULATED` | Se completó el único score de un intento. | Ya definido en el AsyncAPI: `attempt_id`, `course_cohort_id`, `learner_id`, `rubric_version_id`, `rubric_kind`, `score`, `dimensions` (mapa de enteros 0-100 para N dimensiones) y `evaluator` (US #368). | `practice-service`. |
+| `llm.events` | `SCORE_DEFERRED` | Un score pasa a diferido o cambia su causa. | Ya definido en el AsyncAPI actual: `attempt_id`, `course_cohort_id`, `learner_id`, `reason`, `retry_from`. | `practice-service` y quien controla el cierre; por confirmar. |
+| `llm.events` | `SCORE_DEFERRED_RETRY_EXHAUSTED` | Un pendiente alcanza el límite de reintentos. | `evaluationId`, `course_id`, `challenge_id`, `attempt_id`, `attempt_count`, `occurred_at`. | `notification-service` (suscripción directa) y operación; por confirmar. |
+| `llm.events` | `EVALUATOR_UNAVAILABLE` / `EVALUATOR_RECOVERED` | Se abre o recupera una indisponibilidad total del evaluador. | `incident_id`, `deployment_id`, `reason_code`, `affectedCourseIds` sólo si se acuerda, `occurred_at`. | `notification-service` (suscripción directa); por confirmar. |
 
 `CALIBRATION_APPROVED` y `CALIBRATION_OUT_OF_TOLERANCE` (ya definidos en el
 AsyncAPI actual, topic `llm.events`) no equivalen a
 `CALIBRATION_ACTIVATED`: los primeros confirman PAR-14 de una corrida; el
 segundo cambia el puntero de activación efectiva. Tampoco una suspensión
 equivale a una falla técnica de corrida. Los cuatro se mantienen como
-`eventType` distintos dentro del mismo topic, ramificando por `eventType` al
+`event_type` distintos dentro del mismo topic, ramificando por `event_type` al
 consumir (igual que ya se hace en `llm.events` con `SCORE_CALCULATED` /
 `SCORE_DEFERRED`).
 
-Falta acordar con Notificaciones: la creación de `llm.events` en el broker, `reasonCode`
-enumerados, y su propio tratamiento de severidad/destinatarios/DLQ a partir de
-estos eventos de dominio.
+Cada `CALIBRATION_ACTIVATED` y `CALIBRATION_SUSPENDED` lleva un `event_id` UUID
+determinista por `(activation_id, event_type)`. `activation_id` es una identidad durable distinta: la suspensión
+reutiliza la identidad de la activación y una reactivación histórica crea una
+nueva. Los consumidores afectados son los servicios que proyectan disponibilidad
+y `notification-service` (suscripción directa); deben deduplicar por `event_id`,
+no por curso y corrida. Los eventos históricos ya entregados no se reemiten; las
+activaciones vigentes reciben un `activation_id` al aplicar V133 y los consumidores
+reconcilian ese estado consultando la API. Las filas pendientes del formato previo
+conservan topic, payload y `event_id` antiguos: deben agotarse antes de activar
+consumidores del contrato nuevo o estos deben tolerar explícitamente el formato legado.
+
+Con Notificaciones falta confirmar la suscripción a estos eventos y su tratamiento
+de severidad, destinatarios y DLQ. El topic `llm.events` y los `reason_code` están
+definidos en el AsyncAPI vigente.
 

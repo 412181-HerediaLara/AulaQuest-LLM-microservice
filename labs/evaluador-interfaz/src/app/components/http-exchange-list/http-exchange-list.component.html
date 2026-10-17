@@ -1,0 +1,12 @@
+@if (calls().length > 0) {
+  <details class="exchanges">
+    <summary>Ver pedidos y respuestas ({{ calls().length }})</summary>
+    @for (call of calls(); track $index; let i = $index) {
+      <div class="exchange">
+        <div class="line"><strong>{{ i + 1 }}. {{ call.method }} {{ call.url }}</strong> → {{ call.status || 'sin respuesta' }}</div>
+        <div class="line muted">Identidad: {{ identityOf(call) }}</div>
+        <pre class="json">{{ render(call) }}</pre>
+      </div>
+    }
+  </details>
+}

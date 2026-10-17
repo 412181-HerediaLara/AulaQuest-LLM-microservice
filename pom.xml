@@ -18,6 +18,7 @@
     <langchain4j.version>1.20.0</langchain4j.version>
     <!-- 1.21.4+ habla con Docker Engine 29 (API mínima 1.44); 1.21.0 recibe 400 y no arranca. -->
     <testcontainers.version>1.21.4</testcontainers.version>
+    <aws.sdk.version>2.55.1</aws.sdk.version>
     <argLine></argLine>
     <failsafeArgLine></failsafeArgLine>
     <checkstyle-maven-plugin.version>3.3.0</checkstyle-maven-plugin.version>
@@ -41,6 +42,13 @@
         <type>pom</type>
         <scope>import</scope>
       </dependency>
+      <dependency>
+        <groupId>software.amazon.awssdk</groupId>
+        <artifactId>bom</artifactId>
+        <version>${aws.sdk.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
     </dependencies>
   </dependencyManagement>
   <modules>
@@ -51,6 +59,8 @@
     <module>provider-gemini</module>
     <module>provider-onnx-local</module>
     <module>app</module>
+    <module>lab/platform-fixtures</module>
+    <module>lab/fake-gateway</module>
   </modules>
   <build>
     <pluginManagement>
@@ -104,6 +114,20 @@
           <execution>
             <goals>
               <goal>check</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.jacoco</groupId>
+        <artifactId>jacoco-maven-plugin</artifactId>
+        <version>${jacoco-maven-plugin.version}</version>
+        <executions>
+          <execution>
+            <id>jacoco-report</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>report</goal>
             </goals>
           </execution>
         </executions>

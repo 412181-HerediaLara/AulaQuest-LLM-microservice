@@ -21,6 +21,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundExceptio
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationRequestService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayIdentityFilter;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationFixtures;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationStatus;
@@ -130,6 +131,25 @@ class GenerationRequestControllerTest {
                         && command.difficultyPercent().size() == 1),
             eq(UUID.fromString(KEY)),
             org.mockito.ArgumentMatchers.argThat(actor -> teacher.equals(actor.delegatedUserId())));
+  }
+
+  @Test
+  void aNullDocumentReachesTheServiceAsAnEmptyRangeSoTheValidatorRejectsIt() throws Exception {
+    when(service.request(any(), any(), any(), any()))
+        .thenReturn(new GenerationRequestService.Accepted(pending(), true));
+    String withNull = BODY.replaceAll("\"documents\":\\[.*?],", "\"documents\":[null],");
+
+    mvc.perform(asTeacher(post(base)).header("Idempotency-Key", KEY).content(withNull))
+        .andExpect(status().isAccepted());
+
+    verify(service)
+        .request(
+            eq(course),
+            org.mockito.ArgumentMatchers.argThat(
+                command ->
+                    command.documents().equals(List.of(new DocumentRange(null, null, null)))),
+            eq(UUID.fromString(KEY)),
+            any());
   }
 
   @Test
