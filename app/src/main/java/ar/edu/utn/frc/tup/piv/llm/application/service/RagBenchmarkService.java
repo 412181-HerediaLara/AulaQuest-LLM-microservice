@@ -57,6 +57,9 @@ public class RagBenchmarkService {
   /** Timeout de generación del embedding de cada consulta. */
   private final Duration embeddingTimeout;
 
+  /** Idempotencia de las corridas por clave (auditoría EP-09, T03). */
+  private final RagBenchmarkIdempotency idempotency;
+
   /** Colaboradores de recuperación de la corrida (agrupados).
    * @param embeddings vectorización de las consultas
    * @param vectorStore almacén vectorial de búsqueda
@@ -85,6 +88,7 @@ public class RagBenchmarkService {
     this.embeddingTimeout = retrieval.embeddingTimeout();
     this.documents = documentsParam;
     this.repository = repositoryParam;
+    this.idempotency = new RagBenchmarkIdempotency(repositoryParam);
   }
 
   /** @param embeddingsParam vectorización de consultas
@@ -152,7 +156,7 @@ public class RagBenchmarkService {
    * @param policy política de respaldo a usar, o {@code null} para la vigente
    * @return la corrida evaluada y persistida */
   public RagBenchmarkRun execute(UUID courseCohortId, SupportPolicy policy) {
-    return execute(courseCohortId, policy, RagModality.CON_IA);
+    return execute(courseCohortId, policy, RagModality.CON_IA, null);
   }
 
   /** @param courseCohortId cohorte a evaluar
@@ -160,9 +164,25 @@ public class RagBenchmarkService {
    * @param modality modalidad de recuperación a usar (CON IA o SIN IA)
    * @return la corrida evaluada y persistida */
   public RagBenchmarkRun execute(UUID courseCohortId, SupportPolicy policy, RagModality modality) {
+    return execute(courseCohortId, policy, modality, null);
+  }
+
+  /** Corre el benchmark de forma idempotente por clave (auditoría EP-09, T03).
+   * @param courseCohortId cohorte a evaluar
+   * @param policy política de respaldo, o {@code null} para la vigente
+   * @param modality modalidad de recuperación a usar
+   * @param idempotencyKey clave de idempotencia, o {@code null}
+   * @return la corrida evaluada; la ya persistida si la clave estaba usada */
+  public RagBenchmarkRun execute(
+      UUID courseCohortId, SupportPolicy policy, RagModality modality, String idempotencyKey) {
     if (courseCohortId == null) {
       throw new IllegalArgumentException("courseCohortId es obligatorio");
     }
+    return idempotency.run(idempotencyKey, () -> evaluateRun(courseCohortId, policy, modality));
+  }
+
+  private RagBenchmarkRun evaluateRun(
+      UUID courseCohortId, SupportPolicy policy, RagModality modality) {
     List<RagBenchmarkCase> active = repository.findActiveCases(courseCohortId);
     if (active.isEmpty()) {
       throw new NoBenchmarkCasesException(
@@ -189,21 +209,18 @@ public class RagBenchmarkService {
     }
 
     RagQualityMetrics metrics = RagQualityMetrics.compute(active, results);
-    RagBenchmarkRun run =
-        new RagBenchmarkRun(
-            UUID.randomUUID(),
-            courseCohortId,
-            OffsetDateTime.now(),
-            metrics.totalCases(),
-            metrics.successfulCases(),
-            metrics.recallAt3(),
-            metrics.citationRate(),
-            metrics.abstentionRate(),
-            metrics.crossCohortViolations(),
-            metrics.kpiAchieved(),
-            results);
-    repository.saveRun(run);
-    return run;
+    return new RagBenchmarkRun(
+        UUID.randomUUID(),
+        courseCohortId,
+        OffsetDateTime.now(),
+        metrics.totalCases(),
+        metrics.successfulCases(),
+        metrics.recallAt3(),
+        metrics.citationRate(),
+        metrics.abstentionRate(),
+        metrics.crossCohortViolations(),
+        metrics.kpiAchieved(),
+        results);
   }
 
   /** @param runId corrida a consultar

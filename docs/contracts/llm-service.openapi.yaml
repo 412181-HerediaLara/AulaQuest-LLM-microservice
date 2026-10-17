@@ -2147,6 +2147,12 @@ paths:
       description: Ejecuta el set de consultas de prueba de la cohorte y mide recall@3, abstención y aislamiento entre cohortes. Requiere rol ADMIN.
       operationId: executeRagBenchmark
       security: [{gatewayService: []}]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema: {type: string, maxLength: 200}
+          description: 'Opcional. Dos envíos concurrentes con la misma clave producen una única corrida: el segundo devuelve la corrida que persistió el primero.'
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RagBenchmarkExecuteInput'}}}}
       responses:
         '200': {description: Corrida evaluada, content: {application/json: {schema: {$ref: '#/components/schemas/RagBenchmarkRun'}}}}

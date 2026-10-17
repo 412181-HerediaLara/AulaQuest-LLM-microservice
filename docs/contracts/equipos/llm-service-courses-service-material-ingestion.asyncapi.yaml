@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service and Courses Service — Material Ingestion
-  version: 1.3.0
+  version: 1.4.0
   description: >
     Contrato de ingesta de material del curso entre courses-service (Tema 02, dueño del material)
     y llm-service (Tema 07, dueño del índice RAG).
@@ -15,20 +15,41 @@ info:
     como headers Kafka, nunca dentro del payload. Message key: `course_cohort_id` al publicar material
     y `material_id` al devolver el resultado.
 
-    El archivo es de Tema 02 y se lee por URL prefirmada de solo lectura. llm-service lo descarga apenas
-    recibe el evento, mientras la URL sigue vigente, y guarda una copia temporal hasta indexarlo; al
-    terminar la borra y persiste solo referencia, hash SHA-256 declarado y chunks. La comparación del hash
-    declarado contra los bytes descargados está implementada (T7606): si difiere, el material queda
-    fallido con HASH_MISMATCH.
+    ESTADO POR TIPO DE ORIGEN (v1.4.0). `source_type` es opcional y vale FILE por defecto:
 
-    FORMATOS (v1.3.0). `media_type` admite PDF, Word, Excel y PowerPoint (formatos legacy y OOXML), CSV,
-    TXT, PNG, JPG y WEBP, todos con el mismo tope de 20 MB. Las imágenes se indexan por OCR; una imagen sin
-    texto reconocible termina en MATERIAL_INDEXING_FAILED con QUALITY_CHECK_FAILED. `source_type` es
-    opcional y vale FILE por defecto; LINK y VIDEO están PROPUESTOS (x-status: proposed): llm-service
-    todavía no los consume y los nombres de sus campos se confirman con Tema 02.
+    - FILE: IMPLEMENTADO de punta a punta. El archivo es de Tema 02 y se lee por URL prefirmada de
+      solo lectura. llm-service lo descarga apenas recibe el evento, mientras la URL sigue vigente, y
+      guarda una copia temporal hasta indexarlo; al terminar la borra y persiste solo referencia,
+      hash SHA-256 declarado y chunks. La comparación del hash declarado contra los bytes descargados
+      está implementada (T7606): si difiere, el material queda fallido con HASH_MISMATCH.
+    - LINK y VIDEO: PROPUESTOS. Están definidos en este contrato para que ambas partes acuerden su
+      forma, pero todavía no hay emisión ni consumo en producción. Tema 02 aún no los publica y
+      llm-service los rechaza con dead-letter mientras `llm.rag.sources.link-enabled` y
+      `llm.rag.sources.video-enabled` estén en `false` (default). Los campos, límites y semántica de
+      error de LINK/VIDEO quedan a confirmar con Tema 02 y pueden cambiar sin compatibilidad.
 
-    ESTADO: los cuatro eventos están implementados en llm-service. COURSE_MATERIAL_PUBLISHED y
-    COURSE_MATERIAL_RETIRED se consumen de `courses.events`; MATERIAL_INDEXED y MATERIAL_INDEXING_FAILED
+    FORMATOS FILE (v1.3.0). `media_type` admite PDF, Word, Excel y PowerPoint (formatos legacy y OOXML),
+    CSV, TXT, PNG, JPG y WEBP, todos con el mismo tope de 20 MB. Las imágenes se indexan por OCR; una
+    imagen sin texto reconocible termina en MATERIAL_INDEXING_FAILED con QUALITY_CHECK_FAILED.
+
+    LINK (propuesto). Representa una página web externa. llm-service descarga el HTML y extrae su texto;
+    no aplica `object` (no hay objeto en el storage de Cursos), ni `content_hash`, `size_bytes`,
+    `media_type` o `file_name`. `url` debe ser `http`/`https` y resolver a una dirección pública; un
+    destino interno, loopback o reservado se rechaza como origen no admitido (protección SSRF). No hay
+    hash de la página: la única identidad de la versión es `material_id` + `version`.
+
+    VIDEO (propuesto). Representa un video externo. llm-service no descarga el video: indexa su
+    transcripción. Si viene `transcript_url`, la lee; si falta, intenta obtener los subtítulos del
+    proveedor a partir de `url`. Tampoco aplica `object`, `content_hash`, `size_bytes`, `media_type` o
+    `file_name`. Una transcripción ilegible o ausente y el video deshabilitado por configuración se
+    reportan hoy como INVALID_FILE (ver MaterialIndexingFailedEvent).
+
+    SEGURIDAD. `object.uri`, `url` y `transcript_url` son secretos operativos: no se registran en logs
+    ni se devuelven al alumno. `object.uri` es una URL prefirmada de lectura de 30 minutos. Para LINK y
+    VIDEO, `url`/`transcript_url` deben ser absolutas, `http`/`https` y de destino público.
+
+    ESTADO DE LOS EVENTOS: los cuatro eventos están implementados en llm-service. COURSE_MATERIAL_PUBLISHED
+    y COURSE_MATERIAL_RETIRED se consumen de `courses.events`; MATERIAL_INDEXED y MATERIAL_INDEXING_FAILED
     se publican por el outbox en `llm.events`, con resultado terminal, clasificación de errores y key
     `material_id`.
 defaultContentType: application/json
@@ -135,8 +156,9 @@ components:
     MaterialObject:
       type: object
       description: >
-        Referencia al objeto en el almacenamiento compartido. `uri` es una URL prefirmada de solo
-        lectura, válida 30 minutos, y es un secreto: nunca se registra ni se devuelve al alumno.
+        Referencia al objeto en el almacenamiento compartido. Solo aplica a FILE: LINK y VIDEO no
+        tienen objeto en el storage de Cursos. `uri` es una URL prefirmada de solo lectura, válida
+        30 minutos, y es un secreto: nunca se registra ni se devuelve al alumno.
       required: [bucket, key, uri]
       properties:
         bucket: { type: string, default: course-materials, description: "Bucket de Tema 02." }
@@ -147,7 +169,10 @@ components:
         uri: { type: string, format: uri, description: "URL prefirmada de lectura, 30 minutos." }
     ContentHash:
       type: object
-      description: "Huella declarada del objeto; se compara contra los bytes descargados (HASH_MISMATCH si difiere)."
+      description: >
+        Huella declarada del objeto; se compara contra los bytes descargados (HASH_MISMATCH si difiere).
+        Solo aplica a FILE: un LINK o VIDEO no declara hash y su única identidad de versión es
+        `material_id` + `version`.
       required: [algorithm, value]
       properties:
         algorithm: { type: string, const: SHA-256 }
@@ -160,9 +185,15 @@ components:
         owner_service: { type: string, const: courses-service }
     CourseMaterialPublishedEvent:
       description: >
-        Un contenido pasó a READY. Key `course_cohort_id`. Tema 07 valida la forma del hash declarado
-        y lee el archivo por `object.uri`. Un FILE (o un evento sin `source_type`, como los de v1.2.0)
-        exige objeto, hash, tamaño, tipo y nombre; LINK y VIDEO (propuestos) exigen `url`.
+        Un contenido pasó a READY. Key `course_cohort_id`. `source_type` es opcional y ausente significa
+        FILE (eventos v1.2.0 incluidos). Un FILE exige `object`, `content_hash`, `size_bytes`,
+        `media_type` y `file_name`; Tema 07 valida la forma del hash declarado y lee el archivo por
+        `object.uri`. Un LINK o VIDEO (PROPUESTOS, todavía no consumidos) exige `url` y no lleva campos
+        de archivo.
+      x-source-types:
+        FILE: implemented
+        LINK: proposed
+        VIDEO: proposed
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -190,6 +221,24 @@ components:
                     properties: { source_type: { enum: [LINK, VIDEO] } }
                   then:
                     required: [url]
+                    not:
+                      anyOf:
+                        - required: [object]
+                        - required: [content_hash]
+                        - required: [size_bytes]
+                        - required: [media_type]
+                        - required: [file_name]
+                # IMP-09: un VIDEO solo puede ser un link de YouTube; llm-service
+                # rechaza temprano cualquier otro host antes de intentar extraer
+                # la transcripción de los captions.
+                - if:
+                    required: [source_type]
+                    properties: { source_type: { const: VIDEO } }
+                  then:
+                    properties:
+                      url:
+                        type: string
+                        pattern: '^https?://([A-Za-z0-9-]+\.)*(youtube\.com|youtu\.be)([:/?#].*)?$'
               properties:
                 material_id: { type: string, format: uuid, description: "Id estable del contenido en Cursos." }
                 version: { type: integer, minimum: 1, description: "En esta etapa siempre 1." }
@@ -198,18 +247,25 @@ components:
                   enum: [FILE, LINK, VIDEO]
                   default: FILE
                   description: >
-                    Tipo de fuente. Opcional; si falta, FILE. LINK (página web) y VIDEO están propuestos y
-                    todavía no se consumen.
+                    Tipo de fuente. Opcional; si falta, FILE. FILE está implementado. LINK (página web)
+                    y VIDEO (transcripción) están PROPUESTOS: Tema 02 todavía no los emite y llm-service
+                    los manda a dead-letter mientras `llm.rag.sources.link-enabled` y
+                    `llm.rag.sources.video-enabled` estén en `false` (default).
                   x-proposed-values: [LINK, VIDEO]
                 object: { $ref: '#/components/schemas/MaterialObject' }
                 content_hash: { $ref: '#/components/schemas/ContentHash' }
-                size_bytes: { type: integer, minimum: 1, maximum: 20971520, description: "Tope efectivo 20 MB." }
+                size_bytes:
+                  type: integer
+                  minimum: 1
+                  maximum: 20971520
+                  description: "Solo FILE. Tope efectivo 20 MB; no aplica a LINK ni VIDEO."
                 media_type:
                   type: string
                   description: >
-                    Tipo MIME declarado. Cursos lo envía en minúsculas, igual que en esta lista (un
-                    validador estricto rechaza otra capitalización); llm-service además tolera mayúsculas.
-                    CSV y TXT no tienen firma binaria: su integridad la da `content_hash`.
+                    Solo FILE. Tipo MIME declarado. Cursos lo envía en minúsculas, igual que en esta
+                    lista (un validador estricto rechaza otra capitalización); llm-service además tolera
+                    mayúsculas. CSV y TXT no tienen firma binaria: su integridad la da `content_hash`.
+                    LINK y VIDEO no declaran `media_type`: el tipo de extracción lo decide `source_type`.
                   enum:
                     - application/pdf
                     - application/msword
@@ -226,17 +282,29 @@ components:
                 url:
                   type: string
                   format: uri
-                  description: "PROPUESTO. Página (LINK) o video (VIDEO)."
+                  pattern: '^https?://'
+                  maxLength: 2048
+                  description: >
+                    PROPUESTO. LINK: página web a extraer. VIDEO: página del video en YouTube. Debe ser
+                    absoluta, `http`/`https` y resolver a una dirección pública; un destino interno,
+                    loopback o reservado se rechaza y termina en MATERIAL_INDEXING_FAILED. Para VIDEO el
+                    host debe ser `youtube.com` (o subdominio) o `youtu.be`: llm-service rechaza cualquier
+                    otro antes de extraer la transcripción. No se registra en logs.
                   x-status: proposed
                 transcript_url:
                   type: string
                   format: uri
-                  description: "PROPUESTO. Transcripción del VIDEO publicada por Cursos; opcional."
+                  pattern: '^https?://'
+                  maxLength: 2048
+                  description: >
+                    PROPUESTO. VIDEO: URL de la transcripción publicada por Cursos (opcional; si falta,
+                    llm-service intenta obtener los subtítulos del proveedor a partir de `url`). Debe
+                    cumplir las mismas reglas de destino público que `url`. No se registra en logs.
                   x-status: proposed
                 file_name:
                   type: string
                   pattern: '^[^/\\]+$'
-                  description: "Nombre para mostrar; sin separadores de ruta."
+                  description: "Solo FILE. Nombre para mostrar; sin separadores de ruta."
                 course_cohort_id: { type: string, format: uuid, description: "Clave de partición y de auditoría." }
                 unit: { type: string, description: "Título de la sección; se omite si cuelga directo de la cohorte." }
                 topic: { type: string, description: "Título del contenido." }
@@ -293,9 +361,17 @@ components:
                 failure_reason:
                   type: string
                   description: >
-                    UNSUPPORTED_MEDIA_TYPE también se emite para una imagen (PNG, JPEG o WEBP) cuando el
-                    entorno de llm-service no tiene OCR habilitado: el tipo está en el contrato, pero ese
-                    entorno no puede indexarlo. Se puede republicar cuando el OCR esté activo.
+                    Código cerrado y estable; nunca contiene la URL, el transcript ni el mensaje de la
+                    excepción. UNSUPPORTED_MEDIA_TYPE también se emite para una imagen (PNG, JPEG o WEBP)
+                    cuando el entorno de llm-service no tiene OCR habilitado: el tipo está en el contrato,
+                    pero ese entorno no puede indexarlo. Se puede republicar cuando el OCR esté activo.
+
+                    LINK/VIDEO (propuestos) se clasifican con el mismo enum y por eso el origen externo no
+                    se distingue del archivo: una URL inalcanzable o vencida termina en OBJECT_NOT_FOUND;
+                    un destino rechazado (no público, esquema inválido o respuesta no admitida) en
+                    OBJECT_ACCESS_DENIED; y una transcripción ausente o ilegible, o un VIDEO deshabilitado
+                    por configuración, en INVALID_FILE. Si Tema 02 necesita distinguirlos, hay que agregar
+                    códigos nuevos (p. ej. TRANSCRIPT_UNAVAILABLE) y es un cambio de contrato.
                   enum:
                     - OBJECT_NOT_FOUND
                     - OBJECT_ACCESS_DENIED
@@ -305,3 +381,20 @@ components:
                     - INVALID_FILE
                     - EMBEDDING_UNAVAILABLE
                     - QUALITY_CHECK_FAILED
+
+# Historial de versiones
+
+# - **v1.4.0 (2026-10-17):** se explicita el estado por tipo de origen. FILE queda declarado
+#   implementado de punta a punta; LINK y VIDEO quedan PROPUESTOS con `x-source-types`, `x-status`
+#   y la aclaración de que llm-service los manda a dead-letter mientras
+#   `llm.rag.sources.link-enabled` / `llm.rag.sources.video-enabled` estén en `false` (default).
+#   Se documenta la extracción de LINK (texto del HTML) y VIDEO (transcripción, sin descargar el
+#   video), la regla de destino público http/https, el no-logging de `url`/`transcript_url`, que
+#   `object`/`content_hash`/`size_bytes`/`media_type`/`file_name` son exclusivos de FILE (ahora
+#   exigido con `not` condicional) y el mapeo actual de fallos de origen externo a los ocho códigos
+#   existentes. Sin cambios en canales, keys, envelope ni en el enum de `failure_reason`:
+#   compatible hacia atrás para FILE.
+# - **v1.3.0 (2026-10-15):** multiformato. `source_type` opcional con `default: FILE`, `media_type`
+#   pasa a 12 tipos (PDF, Word, Excel, PowerPoint legacy/OOXML, CSV, TXT, PNG, JPG, WEBP) con tope
+#   de 20 MB y OCR para imágenes; se agregan los campos propuestos `url` y `transcript_url` con
+#   requisitos condicionales para LINK/VIDEO.

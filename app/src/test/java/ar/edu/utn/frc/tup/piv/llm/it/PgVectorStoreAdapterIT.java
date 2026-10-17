@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PgVectorStoreAdapter;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
@@ -14,6 +15,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
 
 /**
  * Integración real (Postgres + pgvector) del adaptador de búsqueda vectorial de EP-09: valida el
@@ -86,6 +88,39 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
     assertThat(chunks).hasSize(1);
     assertThat(chunks.get(0).pageType()).isEqualTo("DIAGRAM");
     assertThat(chunks.get(0).imageRef()).isEqualTo("figure/0");
+  }
+
+  @Test
+  void aBlankPageTypeIsStoredAsNull() {
+    UUID documentId = setupDocument();
+    DocumentChunk blank =
+        DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 4, 0, "sin clasificación")
+            .conClasificacion("   ", null);
+
+    vectorStore.addChunk(blank, embedding(axisVector(3)));
+
+    assertThat(
+            jdbc.queryForObject(
+                "select page_type from llm.rag_chunks where document_id = ?",
+                String.class,
+                documentId))
+        .isNull();
+  }
+
+  @Test
+  void theDatabaseRejectsABlankPageType() {
+    UUID documentId = setupDocument();
+    vectorStore.addChunk(
+        DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 1, 0, "contenido"), null);
+    UUID chunkId =
+        jdbc.queryForObject(
+            "select id from llm.rag_chunks where document_id = ?", UUID.class, documentId);
+
+    assertThatThrownBy(
+            () ->
+                jdbc.update(
+                    "update llm.rag_chunks set page_type = '' where id = ?", chunkId))
+        .isInstanceOf(DataAccessException.class);
   }
 
   @Test

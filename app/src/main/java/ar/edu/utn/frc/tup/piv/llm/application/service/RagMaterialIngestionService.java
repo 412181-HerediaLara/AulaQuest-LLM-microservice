@@ -51,4 +51,13 @@ public class RagMaterialIngestionService {
   public Optional<RagIngestionJob> find(UUID jobId) {
     return jobs.findById(jobId);
   }
+
+  /** Registra un evento de {@code courses.events} mandado a dead-letter, por
+   * motivo cerrado (EP-09, T01 e IMP-05). Cubre tanto la validación del envelope
+   * como el resto de los descartes del listener (payload inválido, origen
+   * deshabilitado, no procesable), para que ninguno quede en silencio.
+   * @param reason motivo cerrado del rechazo (p. ej. {@code traceparent}) */
+  public void recordEventRejection(String reason) {
+    metrics.recordEventRejected(reason);
+  }
 }

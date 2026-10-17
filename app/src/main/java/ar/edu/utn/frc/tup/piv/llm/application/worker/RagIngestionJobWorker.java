@@ -127,7 +127,7 @@ public class RagIngestionJobWorker {
   /** Detecta y decodifica diagramas del PDF (FILE, #3989). */
   private final DiagramSignalEnricher diagramEnricher;
 
-  /** OCR de una imagen publicada como material (FILE, contrato v1.3.0). */
+  /** OCR de una imagen publicada como material (FILE, contrato v1.4.0). */
   private final ImageTextExtractor imageText;
 
   /** Valida tamaño y firma de un documento descargado (FILE). */
