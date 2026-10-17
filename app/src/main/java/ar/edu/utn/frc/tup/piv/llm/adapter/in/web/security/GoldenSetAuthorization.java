@@ -98,6 +98,17 @@ public class GoldenSetAuthorization {
     return GatewayUserSupport.requireAdminUserOr(this::require);
   }
 
+  /** Consumo y dinero de IA: usuario ADMIN con su sesión del Gateway (la pantalla
+   * del Backoffice llama directo) o, como antes, servicio con scope y ADMIN.
+   * @return la identidad del usuario ADMIN o la delegada por el servicio.
+   * @throws org.springframework.web.server.ResponseStatusException 403/401 */
+  public CallerIdentity requireConsumptionAdmin() {
+    if (isHumanCaller()) {
+      return HumanPrincipalSupport.requireUserWithRole("ADMIN");
+    }
+    return GatewayIdentitySupport.requireAdminAndScope(trustedService, requiredScope);
+  }
+
   /** Exige el scope estándar (curso/golden set) e identidad delegada.
    * @return la identidad delegada resuelta.
    * @throws org.springframework.web.server.ResponseStatusException 401/403
