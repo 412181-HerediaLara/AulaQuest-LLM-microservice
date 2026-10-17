@@ -241,7 +241,7 @@ class TutorConversationAuditBddTest {
 
     var response = tutorService.respond(request, UUID.randomUUID(), actor);
 
-    assertThat(response.message()).isEqualTo(InputGuard.SAFE_REDIRECT);
+    assertThat(response.message()).isEqualTo(InputGuard.safeRedirect("es"));
 
     List<Message> turnos = messageRepo.findByConversationId(response.conversacionId());
     assertThat(turnos).hasSize(2);
@@ -345,7 +345,7 @@ class TutorConversationAuditBddTest {
     var response = tutorService.respond(request, UUID.randomUUID(), actor);
 
     assertThat(response.state()).isEqualTo("completed");
-    assertThat(response.message()).contains("[Código oculto: intentá escribirlo vos]");
+    assertThat(response.message()).contains(OutputAntiLeakGuard.HIDDEN_CODE);
     assertThat(response.message()).doesNotContain("while (i < n)");
 
     List<Message> turnos = messageRepo.findByConversationId(response.conversacionId());
@@ -353,7 +353,7 @@ class TutorConversationAuditBddTest {
     Message tutorMsg = turnos.get(1);
     assertThat(tutorMsg.origen()).isEqualTo(Message.ORIGEN_MODELO);
     assertThat(tutorMsg.motivoIncidente()).isEqualTo(Message.INCIDENTE_CODIGO_OCULTO);
-    assertThat(tutorMsg.contenido()).contains("[Código oculto: intentá escribirlo vos]");
+    assertThat(tutorMsg.contenido()).contains(OutputAntiLeakGuard.HIDDEN_CODE);
   }
 
   @Test

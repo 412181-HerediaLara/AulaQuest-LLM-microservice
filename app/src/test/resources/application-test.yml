@@ -28,6 +28,9 @@ llm:
     # Los contextos en caché de ITs con propiedades propias no deben despachar corridas de fondo:
     # los ITs de calibración las despachan a mano y compiten con ese worker.
     dispatch-delay-ms: 3600000
+    # Los ITs que simulan un 429 del proveedor no esperan de verdad entre reintentos.
+    rate-limit:
+      first-wait-ms: 10
   moderation:
     queue:
       # Igual que arriba: el worker de re-moderación de contextos ajenos reclamaría TODA la cola.
@@ -39,6 +42,10 @@ llm:
     # Los ITs hablan con proveedores de mentira en localhost. Producción no lo admite (HU 10087);
     # ProviderEndpointGuardIT apaga esto para probar el rechazo.
     allow-private-endpoints: true
+    # Los ITs comparten usuario y contexto: el tope por minuto los haría depender del orden.
+    # ConnectionTestRateLimitIT lo prende para probarlo.
+    connection-test:
+      max-per-minute: 0
   # El worker de reindexado (#3948) cambiaría vectores en segundo plano mientras otros ITs los leen;
   # sus tests lo invocan directo.
   rag:

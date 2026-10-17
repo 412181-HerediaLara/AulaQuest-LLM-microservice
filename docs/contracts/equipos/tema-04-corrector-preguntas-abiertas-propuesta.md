@@ -1,7 +1,8 @@
 # Contrato Tema 04 ↔ Tema 07: corrector de preguntas abiertas
 
 > **Estado: acordado (2026-10-16).** LLM-EP12-H01 · T2 (ref 7729). La operación ya está en el contrato
-> ejecutable, [`llm-service.openapi.yaml`](../llm-service.openapi.yaml) 3.14.0; este archivo es la vista
+> ejecutable, [`llm-service.openapi.yaml`](../llm-service.openapi.yaml): llegó en la 3.14.0 y el camino
+> con IA (LLM-EP12-H02 · ref 7730) se sumó en la 3.18.0; este archivo es la vista
 > narrativa del acuerdo y el YAML manda sobre la forma de los campos.
 > **Base:** `tpi-llm` `develop` en `74c719b5` y `tpi-theoristcal-challenge` `develop` en `f8a1b00`.
 > **Alcance de esta versión:** el camino **sin IA** (LLM-EP12-H01). El camino con IA (LLM-EP12-H02)
@@ -119,9 +120,9 @@ omitidos, errores `application/problem+json` con `error` y `request_id`.
 | Campo | Qué significa |
 |---|---|
 | `correct` | Sugerencia: la respuesta parece correcta. **No es una nota** |
-| `needs_review` | Siempre `true` en el camino sin IA. El docente tiene que confirmar |
-| `review_reason` | `FULL_COVERAGE`, `PARTIAL_COVERAGE`, `NO_COVERAGE` o `NO_SUPPORT` (tabla de abajo) |
-| `correction_path` | Qué camino resolvió: `NO_AI` en esta versión (`AI` llega con H02) |
+| `needs_review` | Siempre `true`, salvo con `JUDGED_CONFIDENT` en el camino con IA. El docente tiene que confirmar |
+| `review_reason` | `FULL_COVERAGE`, `PARTIAL_COVERAGE`, `NO_COVERAGE` o `NO_SUPPORT` sin IA; con IA, los de la segunda tabla |
+| `correction_path` | Qué camino resolvió: `NO_AI` o `AI` (solo en un curso con IA, H02) |
 | `reference_kind` | De dónde salió el material: `GENERATOR_SOURCE` (por `origin`), `STATEMENT_SEARCH` (búsqueda por enunciado) o `NONE` |
 | `coverage` | Proporción de términos clave presentes en la respuesta, de 0 a 1. Ausente si `NO_SUPPORT` |
 | `matched_terms` y `missing_terms` | Términos clave hallados y faltantes, normalizados. **Solo para el docente** (sección 7) |
@@ -134,6 +135,18 @@ omitidos, errores `application/problem+json` con `error` y `request_id`.
 | `PARTIAL_COVERAGE` | `coverage` entre los dos umbrales: posible paráfrasis que las reglas no reconocen | `false` |
 | `NO_COVERAGE` | `coverage` < `reject_coverage`, o la respuesta no llega al mínimo de longitud o de términos distintos | `false` |
 | `NO_SUPPORT` | No hay material de referencia que respalde la pregunta | `false` |
+
+Camino con IA (LLM-EP12-H02), solo para lo que el camino sin IA dejó en `PARTIAL_COVERAGE` o
+`NO_COVERAGE` en un curso con IA:
+
+| `review_reason` | Cuándo | `correct` | `needs_review` |
+|---|---|---|---|
+| `SEMANTIC_MATCH` | La similitud por embeddings con el material llega al umbral de aceptación | `true` | `true` |
+| `SEMANTIC_MISMATCH` | La similitud queda debajo del umbral de rechazo | `false` | `true` |
+| `JUDGED_CONFIDENT` | Zona gris: decidió el modelo juez con confianza suficiente | la del juez | `false` |
+| `JUDGED_LOW_CONFIDENCE` | Zona gris: el juez no estuvo seguro | `false` | `true` |
+
+`coverage`, `matched_terms` y `missing_terms` siguen siendo los del camino sin IA, para el docente.
 
 ### 4.4 Tiempo de respuesta
 
@@ -188,7 +201,14 @@ Contra qué se corrige, en este orden:
 2. **Sin `origin`:** búsqueda léxica con `question_statement` en el material activo de la cohorte.
    🟡 Depende de LLM-EP05-H06, que todavía no existe. Hasta entonces, una pregunta sin `origin` sale
    `NO_SUPPORT` (va directo al docente).
-3. Si hay `reference_answer`, sus términos se suman a los del fragmento.
+3. Si hay `reference_answer`, sus términos se suman a los del fragmento, con un tope de 15 (los
+   más repetidos): una rúbrica larga no puede diluir la cobertura hasta que ninguna respuesta la
+   alcance.
+
+> **Operación:** el material sale del generador. Con el corrector encendido hacen falta también
+> `LLM_GENERATOR_JOBS_ENABLED=true` (borradores) y `LLM_GENERATOR_MATERIAL_SOURCE=rag` (material
+> activo). Sin alguno de los dos, toda corrección sale `NO_SUPPORT` y el servicio lo avisa en el
+> log al arrancar.
 
 Reglas que no se negocian:
 
@@ -241,9 +261,12 @@ inventada** (HU91 · CA3).
   significado de `correct` o de `needs_review`, cambiar la ruta, los status o los códigos `error`.
 - **Lo que suma LLM-EP12-H02 (camino con IA), sin romper:**
   - `correction_path: AI` cuando el curso está en modo `AI_ENABLED`;
-  - `needs_review` puede ser `false` solo cuando el modelo tiene confianza alta;
-  - campos opcionales nuevos, por ejemplo la confianza y la justificación del modelo juez.
-  En un curso `NO_AI` o sin dato de modo, la respuesta es la de esta versión.
+  - `needs_review` puede ser `false` solo cuando el modelo juez tiene confianza alta
+    (`JUDGED_CONFIDENT`); la similitud sugiere, pero el docente confirma (sección 4.3);
+  - cuatro valores nuevos de `review_reason`. Por ahora no viaja la confianza ni una justificación
+    del juez.
+  En un curso `NO_AI` o sin dato de modo, la respuesta es la de esta versión. Si el proveedor falla,
+  también: queda el resultado sin IA, con `needs_review: true`.
 - **Respuesta sospechosa en el camino con IA:** una respuesta con `suspect_answer: true` **no se
   manda al modelo**. Se queda con el resultado sin IA y `needs_review: true`, sin gastar tokens ni
   exponer al juez.
@@ -256,6 +279,10 @@ inventada** (HU91 · CA3).
   Tema 07. Apagada, responde `404`.
 - Desarrollo local: con el perfil del laboratorio de Tema 07 y el material de demo del generador.
 - El camino sin IA no consume tokens ni embeddings, así que no gasta bolsa ni cupo.
+- El camino con IA tiene su propio interruptor (`llm.open-answer.ai.enabled`, apagado). Usa el
+  modelo asignado a la función `embedding` y, para el juez, el de la función `evaluator`, con el
+  presupuesto del AI Gateway. Sus umbrales son provisorios hasta calibrarlos con respuestas
+  corregidas a mano por la cátedra.
 
 ---
 
