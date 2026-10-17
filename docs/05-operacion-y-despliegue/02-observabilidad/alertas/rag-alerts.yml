@@ -42,6 +42,23 @@ groups:
             Context) y llm-service lo mandó a dead-letter. Coordinar con Tema 02 la
             emisión del header; la validación del contrato sigue siendo estricta.
 
+      # Cualquier otro motivo de dead-letter de courses.events (payload inválido,
+      # origen deshabilitado, evento no procesable, envelope fuera de contrato
+      # distinto de traceparent). Complementa la alerta anterior (IMP-05, defensa
+      # en profundidad): un rechazo previo al encolado no dispara las alertas de
+      # jobs ni de outbox, así que necesita su propia señal.
+      - alert: RagCoursesEventsDeadLettered
+        expr: increase(llm_rag_ingestion_events_rejected_total{reason!="traceparent"}[15m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "courses.events enviado a dead-letter"
+          description: >
+            Cursos publicó al menos un evento que llm-service no pudo procesar y
+            quedó en event_dead_letter. Revisar el motivo en la etiqueta reason y
+            coordinar con Tema 02 si el contrato no se está cumpliendo.
+
       # p95 de la búsqueda vectorial por encima de 1.5s durante 5 minutos.
       - alert: RagRetrievalHighLatency
         expr: |

@@ -39,8 +39,8 @@ class RagMaterialIngestionServiceTest {
   }
 
   @Test
-  void recordsAnEnvelopeRejectionOnTheMetrics() {
-    service.recordEnvelopeRejection("traceparent");
+  void recordsADeadLetterRejectionOnTheMetrics() {
+    service.recordEventRejection("traceparent");
 
     verify(metrics).recordEventRejected("traceparent");
   }

@@ -365,7 +365,7 @@ llm:
       enabled: ${LLM_RAG_REINDEX_ENABLED:true}
       batch-size: ${LLM_RAG_REINDEX_BATCH_SIZE:32}
       poll-delay-ms: ${LLM_RAG_REINDEX_POLL_DELAY_MS:30000}
-    # Contrato de material v1.3.0: copia del material bajada al recibir el evento, mientras la URL
+    # Contrato de material v1.4.0: copia del material bajada al recibir el evento, mientras la URL
     # prefirmada de Cursos sigue vigente (30 min). Se borra al cerrar el trabajo; las huérfanas, al vencer.
     staging:
       enabled: ${LLM_RAG_STAGING_ENABLED:true}
@@ -416,7 +416,7 @@ llm:
     video:
       # Interruptor de la extracción de subtítulos: apagarlo manda los jobs VIDEO a DLQ.
       enabled: ${LLM_RAG_VIDEO_ENABLED:true}
-    # Contrato de material v1.3.0: LINK y VIDEO están PROPUESTOS (x-proposed-values). Mientras
+    # Contrato de material v1.4.0: LINK y VIDEO están PROPUESTOS (x-proposed-values). Mientras
     # Cursos no confirme el contrato, el listener los manda a dead-letter con los flags en false
     # (comportamiento actual, idéntico a producción). Encenderlos habilita el camino ya
     # implementado en el worker; no cambia el contrato ni el comportamiento por defecto.

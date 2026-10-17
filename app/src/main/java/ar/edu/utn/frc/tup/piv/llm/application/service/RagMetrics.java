@@ -468,9 +468,9 @@ public final class RagMetrics {
     }
   }
 
-  /** Registra el rechazo de un evento de {@code courses.events} en la validación
-   * del envelope, por motivo cerrado (auditoría EP-09, T01). Da visibilidad a lo
-   * que antes se perdía en silencio en el dead-letter.
+  /** Registra el dead-letter de un evento de {@code courses.events} por motivo
+   * cerrado (EP-09 T01; ampliado en IMP-05): envelope y demás descartes del
+   * listener, para que ninguno quede sin alerta.
    * @param reason motivo cerrado del rechazo (p. ej. {@code traceparent}) */
   public void recordEventRejected(String reason) {
     if (meters != null && reason != null) {

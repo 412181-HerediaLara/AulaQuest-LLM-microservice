@@ -45,6 +45,7 @@ class RagAlertsRulesTest {
     assertThat(expressions)
         .containsKeys(
             "RagHighIngestionFailureRate", "RagCoursesEventsRejectedForTraceparent",
+            "RagCoursesEventsDeadLettered",
             "RagRetrievalHighLatency", "RagWorkerStalled",
             "RagMaterialMetricDetailSaturated", "RagMaterialIndexingFailed",
             "RagMaterialResultMissing", "RagMaterialResultOutboxDelayed",
@@ -58,6 +59,10 @@ class RagAlertsRulesTest {
         .contains(
             "increase(" + prometheusName(RagMetrics.EVENTS_REJECTED) + "_total",
             "reason=\"traceparent\"");
+    assertThat(expressions.get("RagCoursesEventsDeadLettered"))
+        .contains(
+            "increase(" + prometheusName(RagMetrics.EVENTS_REJECTED) + "_total",
+            "reason!=\"traceparent\"");
     assertThat(expressions.get("RagRetrievalHighLatency"))
         .contains(prometheusName(RagMetrics.RETRIEVAL_DURATION) + "_seconds_bucket");
     // El stall exige trabajo RUNNING Y ausencia de transiciones terminales: una cola
