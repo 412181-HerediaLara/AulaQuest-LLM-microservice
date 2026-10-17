@@ -4,7 +4,9 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseGoldenSetRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetDetailsPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetMaintenancePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.BaseGoldenSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetView;
@@ -51,6 +53,10 @@ public class CourseGoldenSetService {
   /** Dispara la expiración de calibraciones cuando se publica una nueva versión;
    * puede ser {@code null} en tests. */
   private final CalibrationExpirationService expirations;
+  /** Base copiable y borrado de casos, por el puerto de aplicación. */
+  private final CourseGoldenSetMaintenancePort maintenance;
+  /** Auditoría por el puerto de aplicación; puede ser {@code null} en tests. */
+  private final AuditRecordPort auditRecords;
 
   /** @param goldenSetsParam repositorio del golden set por curso
    * @param auditParam registro de auditoría
@@ -64,6 +70,8 @@ public class CourseGoldenSetService {
     this.details = goldenSetsParam;
     this.audit = auditParam;
     this.expirations = expirationsParam;
+    this.maintenance = goldenSetsParam;
+    this.auditRecords = auditParam;
   }
 
   /** Constructor de conveniencia sin auditoría ni expiración de calibraciones
@@ -83,7 +91,7 @@ public class CourseGoldenSetService {
   /** @return versiones publicadas del Golden Set base que un curso puede copiar */
   @Transactional(readOnly = true)
   public List<BaseGoldenSetVersion> listBaseVersions() {
-    return goldenSets.listPublishedPlatformVersions();
+    return maintenance.listPublishedPlatformVersions();
   }
 
   /** The copied family belongs exclusively to the course; subsequent edits.
@@ -307,12 +315,12 @@ public class CourseGoldenSetService {
    * @throws IllegalStateException si el caso no está en un borrador del curso */
   @Transactional
   public void deleteCase(UUID courseId, UUID versionId, UUID caseId, CallerIdentity actor) {
-    if (!goldenSets.deleteDraftCase(courseId, versionId, caseId)) {
+    if (!maintenance.deleteDraftCase(courseId, versionId, caseId)) {
       throw new IllegalStateException(
           "El caso sólo puede quitarse de un Golden Set borrador del curso");
     }
-    if (audit != null) {
-      audit.record(
+    if (auditRecords != null) {
+      auditRecords.record(
           "golden_set.case_deleted",
           "golden-set-case",
           caseId,

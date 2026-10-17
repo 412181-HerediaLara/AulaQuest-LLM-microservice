@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetDetailsPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetMaintenancePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetCasesPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetReferencePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.BaseGoldenSetVersion;
@@ -24,7 +25,8 @@ import org.springframework.stereotype.Repository;
 /** Creates independent course Golden Sets from immutable platform versions. */
 @Repository
 public class CourseGoldenSetRepository
-    implements CourseGoldenSetDetailsPort, GoldenSetCasesPort, GoldenSetReferencePort {
+    implements CourseGoldenSetDetailsPort, GoldenSetCasesPort, GoldenSetReferencePort,
+        CourseGoldenSetMaintenancePort {
   /** Mapper de respaldo para el constructor de compatibilidad sin {@link
    * ObjectMapper} inyectado. */
   private static final ObjectMapper DEFAULT_MAPPER = new ObjectMapper();
@@ -119,6 +121,7 @@ from llm.golden_set_cases where golden_set_version_id = ? order by case_order
 
   /** Versiones publicadas del Golden Set base de la plataforma, para elegir cuál copiar.
    * @return versiones base publicadas, por nombre y de la más nueva a la más vieja */
+  @Override
   public List<BaseGoldenSetVersion> listPublishedPlatformVersions() {
     return jdbc.query(
         """
@@ -548,6 +551,7 @@ where c.id = ? and c.golden_set_version_id = v.id and v.id = ? and v.state = 'DR
    * @param versionId versión en borrador a la que pertenece el caso.
    * @param caseId caso a quitar.
    * @return si se quitó: el caso existe, es del curso y la versión está en borrador */
+  @Override
   public boolean deleteDraftCase(UUID courseId, UUID versionId, UUID caseId) {
     return jdbc.update(
         """
