@@ -65,7 +65,8 @@
    - Sí puede usarse, más adelante, para mover a `secret/tpi/g03/env` los secretos fijos de
      arranque (`LLM_CREDENTIALS_MASTER_KEY`, claves de moderación, contraseña de la base).
 
-3. **Cada credencial tiene un alcance: `GLOBAL` o `COURSE`.**
+3. **Cada credencial tiene un alcance: `GLOBAL` o `COURSE`** (y `USER` desde la
+   [enmienda del 16/10](#enmienda-del-2026-10-16-informe-keys-de-proveedores-de-ia-por-curso)).
    - Las globales las administra ADMIN.
    - Las de un curso las administra el docente activo de ese curso o ADMIN.
    - Una credencial de curso y sus modelos solo se pueden usar en ese curso.
@@ -106,6 +107,33 @@
      (plan, F8).
    - `LLM_CREDENTIALS_MASTER_KEY` sigue siendo necesaria mientras exista la siembra del modo fake y
      haya filas por migrar. Retirarla es un paso aparte (plan, F8).
+
+## Enmienda del 2026-10-16 (informe "Keys de proveedores de IA por curso")
+
+Decidido con el responsable de credenciales y Vault (Picco), a partir de la prueba de punta a punta del
+16/10. Modifica los puntos 1, 3, 4 y 7; el resto sigue igual.
+
+- **Punto 3, "Mis keys" (HU 10110):** se suma el alcance `USER`. La key es **del docente que la
+  cargó** y la puede usar en cualquier curso donde sea docente activo; rotarla una vez la cambia en
+  todos. Ruta: `secret/tpi/g03/llm-providers/users/{docente}/{credentialId}`. Cada docente maneja
+  **solo las suyas**: no ve ni puede asignar la key de otro docente, aunque compartan el curso. Las
+  keys `COURSE` que ya existen siguen funcionando igual.
+  - El control de "docente activo" se hace al asignar. Si el docente deja el curso, la asignación
+    sigue hasta que otro docente la cambie o vuelva a lo global (consultar Cursos en cada llamada
+    agregaría una llamada de red por mensaje).
+- **Punto 4, paso único (HU 10109):** `POST /courses/{courseId}/ai-setup` guarda o elige la key,
+  registra el modelo y lo asigna a las funciones, todo o nada. Gana la última asignación y queda
+  registrado quién la hizo y cuándo.
+- **Modelos habilitados (HU 10112):** son los que habilita el admin (en sus keys globales) o el
+  docente (en sus keys). No hay una lista fija aparte.
+- **Una key por URL (HU 10111):** se quita; solo el nombre es único por alcance.
+- **Fondos (tarea 10131):** se declaran por key global, no por proveedor.
+- **Evaluador del curso (tarea 10137):** mientras uno nuevo espera su calibración rige el anterior
+  del curso. Volver al evaluador global encola una recalibración del curso (`MODEL_CHANGED`).
+- **Punto 5:** se refuerza: con un modelo elegido por el curso, ninguna función cae a los respaldos
+  globales; el fusible es por key (HU 10086).
+- **Punto 7:** la IA del curso acepta los roles reales de Cursos (`PROFESSOR`, `GESTOR`) y cambiarla
+  exige permiso de escritura (HU 10108).
 
 ## Alternativas descartadas
 

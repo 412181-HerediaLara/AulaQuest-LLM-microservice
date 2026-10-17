@@ -10,7 +10,8 @@ import org.springframework.vault.support.Versioned;
 import org.springframework.web.client.RestClientException;
 
 /** API keys de proveedores en el KV v2 del Vault de la plataforma (ADR-027).
- * Rutas: {@code <prefijo>/global/<id>} y {@code <prefijo>/courses/<curso>/<id>}. */
+ * Rutas: {@code <prefijo>/global/<id>}, {@code <prefijo>/courses/<curso>/<id>} y
+ * {@code <prefijo>/users/<docente>/<id>} ("Mis keys"). */
 public class VaultSecretStore implements ProviderSecretStorePort {
   /** Cliente del Vault, ya autenticado con el AppRole del equipo. */
   private final VaultOperations vault;
@@ -111,6 +112,9 @@ public class VaultSecretStore implements ProviderSecretStorePort {
   }
 
   private String pathOf(SecretSlot slot) {
+    if (slot.ownerUserId() != null) {
+      return prefix + "/users/" + slot.ownerUserId() + "/" + slot.credentialId();
+    }
     return slot.courseCohortId() == null
         ? prefix + "/global/" + slot.credentialId()
         : prefix + "/courses/" + slot.courseCohortId() + "/" + slot.credentialId();

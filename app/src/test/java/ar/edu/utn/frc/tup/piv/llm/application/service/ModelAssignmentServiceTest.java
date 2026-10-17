@@ -32,6 +32,8 @@ class ModelAssignmentServiceTest {
     var service = new ModelAssignmentService(configs, candidates, chains, providers);
     var deploymentId = UUID.randomUUID();
     var actor = new CallerIdentity("admin-service", null, "request-1", null);
+    when(candidates.lockDeployments(List.of(deploymentId)))
+        .thenReturn(List.of(deployment(deploymentId, "fake", "ENABLED", "ACTIVE")));
 
     service.replaceSingle(ModelFunction.EVALUATOR, deploymentId, actor);
 
@@ -40,6 +42,18 @@ class ModelAssignmentServiceTest {
     ordered.verify(configs).upsert(ModelFunction.EVALUATOR, deploymentId, actor);
     ordered.verify(candidates).deleteBackups(ModelFunction.EVALUATOR);
     verifyNoInteractions(providers);
+  }
+
+  @Test
+  void aModelThatDoesNotExistIsAValidationErrorNotAnOutage() {
+    // HU 10087: antes fallaba la clave foránea al guardar y respondía 503.
+    var fixture = fixture();
+    UUID missing = UUID.randomUUID();
+    when(fixture.candidates().lockDeployments(List.of(missing))).thenReturn(List.of());
+
+    assertThatThrownBy(() -> fixture.service().replaceSingle(ModelFunction.MODERATOR, missing, actor()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("El modelo no existe");
   }
 
   @Test

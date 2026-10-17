@@ -2,7 +2,7 @@
 
 ## Alineación de contratos de PR #174
 
-La referencia HTTP vigente es OpenAPI **3.13.0**. Las operaciones que heredaban seguridad global ahora declaran `gatewayUser`, `gatewayService` o ambas alternativas según los guards verificados. Las rutas existentes de moderation y generation conservan `serviceJwt` fuera de este cambio. La versión incorpora la ejecución de borradores de calibración, diagnostics autenticados, telemetría del Gateway y operaciones de documento RAG (muestra, retiro, chunks, imágenes y diagramas). `GET /public/ping` no forma parte del contrato privado. Los nombres JSON HTTP siguen el schema (snake_case salvo campos que el contrato conserva explícitamente en camelCase). Las respuestas administrativas y de calibración que antes apuntaban a `ApiObject` o `ApiPage` ahora usan schemas específicos, de modo que el workbench genera clientes tipados. Los nombres wire que siguen fuera de este contrato pertenecen a otra frontera (mentions del agente, consola de moderación local) y quedan enumerados con su motivo en `ContractCoherenceTest`.
+La referencia HTTP vigente es OpenAPI **3.15.0** ("Mis keys" y "Usar en este curso", ver la sección de IA del curso). La 3.13.1 permite repetir la URL de un proveedor (ver el 409 `credential_duplicated`); la 3.13.2 prueba la key al dar de alta un proveedor y rechaza URLs internas (ver la tabla de errores de Proveedores LLM). Las operaciones que heredaban seguridad global ahora declaran `gatewayUser`, `gatewayService` o ambas alternativas según los guards verificados. Las rutas existentes de moderation y generation conservan `serviceJwt` fuera de este cambio. La versión incorpora la ejecución de borradores de calibración, diagnostics autenticados, telemetría del Gateway y operaciones de documento RAG (muestra, retiro, chunks, imágenes y diagramas). `GET /public/ping` no forma parte del contrato privado. Los nombres JSON HTTP siguen el schema (snake_case salvo campos que el contrato conserva explícitamente en camelCase). Las respuestas administrativas y de calibración que antes apuntaban a `ApiObject` o `ApiPage` ahora usan schemas específicos, de modo que el workbench genera clientes tipados. Los nombres wire que siguen fuera de este contrato pertenecen a otra frontera (mentions del agente, consola de moderación local) y quedan enumerados con su motivo en `ContractCoherenceTest`.
 
 Las diferencias detectadas al cotejar el scanner con el contrato y el resultado de la validación están registradas en [`2026-10-13-pr174-h6-alineacion-contratos.md`](../../registro/2026-10-13-pr174-h6-alineacion-contratos.md).
 
@@ -81,10 +81,12 @@ Angular ──JWT──▶ API Gateway ──X-User-Id / X-User-Roles──▶ l
 | 401 | Gateway | JWT ausente o vencido | El interceptor de sesión (re-login) |
 | 403 | llm-service | El usuario no es ADMIN | La página de acceso denegado que ya existe |
 | 404 | llm-service | El proveedor o el modelo no existe o ya se quitó | Refrescar la lista y avisar con un toast |
-| 409 `credential_duplicated` | llm-service | Nombre o URL repetidos | Error en el campo indicado por `field` (`display_name` o `baseUrl`): "Ya hay un proveedor con ese nombre." / "…con esa URL." |
+| 409 `credential_duplicated` | llm-service | Nombre repetido en el alcance | Error en el campo `display_name` (`field`): "Ya hay un proveedor con ese nombre." La URL se puede repetir: dos cuentas del mismo proveedor ("Groq A" y "Groq B") conviven desde la HU 10111 |
 | 409 `credential_in_use` | llm-service | Quitar un proveedor o un modelo en uso | Modal con `usages` (por ejemplo `TUTOR · principal · llama-3.3-70b-versatile`) y el botón "Ir a Modelos LLM" |
 | 409 `model_limit` | llm-service | El proveedor ya tiene 3 modelos | Opción deshabilitada con "(límite de 3 del proveedor)" |
-| 422 | llm-service | El proveedor rechazó la key o la configuración (`provider_code`, por ejemplo `PROVIDER_AUTHENTICATION_FAILED`) | "La clave no es válida (422). No se guardó nada en el vault ni en la base." En una rotación: "El proveedor rechazó la clave nueva. La clave actual sigue activa." |
+| 422 | llm-service | El proveedor rechazó la key o la configuración (`provider_code`, por ejemplo `PROVIDER_HTTP_401` o `PROVIDER_AUTHENTICATION_FAILED`). Desde la 3.13.2 el alta también prueba la key, igual que la rotación | "La clave no es válida (422). No se guardó nada en el vault ni en la base." En una rotación: "El proveedor rechazó la clave nueva. La clave actual sigue activa." |
+| 422 `INVALID_CONFIGURATION` | llm-service | La URL del proveedor apunta a una dirección interna, local o de metadatos de la nube (3.13.2) | Error en el campo URL: "La URL tiene que ser la dirección pública del proveedor." El alta global no repite el motivo en `detail`; se reconoce por `provider_code` |
+| 503 `provider_unavailable` | llm-service | Al dar de alta, el proveedor no respondió la prueba de la key (3.13.2) | "El proveedor no responde (503). No se guardó nada." |
 | 429 | Gateway | Límite de tasa | Reintentar después de `Retry-After` |
 | 503 `secret_store_unavailable` | llm-service | El Vault no responde | "El vault no responde (503). No se guardó nada." y las acciones bloqueadas |
 | 503 / 504 | Gateway | llm-service caído o lento | Aviso genérico de servicio no disponible |
@@ -161,6 +163,9 @@ que el formulario no asume OpenAI:
 ### IA del curso (Curso → Configuración → IA del curso)
 
 Lo usa el **docente activo del curso** o un ADMIN; llm-service lo verifica con courses-service.
+Cualquier docente activo (incluido el de solo lectura) ve la configuración; para cambiarla
+(keys, pruebas de conexión, modelos y asignaciones) hace falta permiso de escritura en el curso.
+Sin ese permiso, llm-service responde 403 "El actor no tiene permisos de escritura en este curso".
 `{courseId}` es el `cohortId` de la ruta del front. Las formas son las mismas que las globales.
 
 **Claves del curso:** solo se ven y se usan en ese curso. Van al Vault en la ruta del curso.
@@ -183,7 +188,7 @@ Una clave de otro curso o una global responde 404 en estas rutas.
 |---|---|
 | Modelos elegibles | `GET /api/llm/courses/{courseId}/model-deployments`: todos los globales habilitados más los de las claves del curso |
 | Qué rige hoy | `GET /api/llm/courses/{courseId}/model-assignments` → las cuatro funciones con `source` (`COURSE` o `GLOBAL`) y `activation_state` |
-| Personalizar | `PUT /api/llm/courses/{courseId}/model-assignments/{tutor\|moderator\|evaluator\|embedding}` `{principal_model_deployment_id, backups?}` |
+| Personalizar | `PUT /api/llm/courses/{courseId}/model-assignments/{tutor\|moderator\|evaluator\|embedding}` `{principal_model_deployment_id, backups?}`. Una regla incumplida responde 422 con el motivo en `detail` (modelo de otro curso, tipo equivocado, proveedor repetido, modelo no habilitado o proveedor no instalado). Lo elegido se usa tal cual: si falla, no cae a lo global |
 | Volver a la global | `DELETE /api/llm/courses/{courseId}/model-assignments/{function}` |
 | Indicador en Modelos LLM (ADMIN) | `GET /api/llm/admin/course-model-overrides` |
 
@@ -210,6 +215,27 @@ plataforma; las corridas de `/courses/{id}/calibrations` ya calibran el evaluado
 **Consumo:** la decisión es que todo lo que use el curso cuente contra su presupuesto de IA, con su
 clave o con la de la plataforma, y que las claves propias no descuenten los fondos globales. Eso es
 la fase F7 del plan y todavía no está implementado.
+
+### "Mis keys" y "Usar en este curso" (OpenAPI 3.15.0, 2026-10-16)
+
+Cada docente tiene sus propias keys y las usa en cualquier curso donde sea docente activo. Maneja
+solo las suyas: no ve ni puede asignar las de otro docente, aunque compartan el curso.
+
+| Acción | Llamada |
+|---|---|
+| Listar mis keys (con modelos y en qué cursos se usan) | `GET /api/llm/me/provider-credentials` → `{items: ProviderCredentialCard[]}` |
+| Paso 1 del alta y línea del Vault | `GET /api/llm/me/providers`, `GET /api/llm/me/secret-store/status` |
+| Alta, probar, editar, rotar y quitar | `POST /api/llm/me/provider-credentials`, `POST …/connection-test`, `PATCH …/{id}`, `PUT …/{id}/secret`, `DELETE …/{id}` |
+| Modelos de una key mía | `POST /api/llm/me/provider-credentials/{id}/models`, `DELETE /api/llm/me/model-deployments/{id}` |
+| Usar en este curso (un paso, todo o nada) | `POST /api/llm/courses/{courseId}/ai-setup` `{credential_id \| new_credential, model_id, kind?, functions: [tutor, moderator, evaluator, embedding]}` → `{credential_id, model, functions: CourseModelAssignment[]}` |
+| Modelos que se pueden elegir en el curso | `GET /api/llm/courses/{courseId}/model-deployments`: cada item trae `kind` (para que Embeddings ofrezca solo `embedding`), `credential_id`, `credential_name`, `credential_scope` (`GLOBAL`, `COURSE` o `USER`) y `mine` |
+| Quién asignó cada función | `assigned_by_user_id` y `assigned_at` en `CourseModelAssignment`; gana la última asignación |
+
+- Solo usuarios con rol de docente (`PROFESSOR`, `GESTOR`, `TEACHER`, `DOCENTE`) usan `/me/**`; el
+  admin recibe 403 y sigue con las keys globales.
+- Asignar la key de otro docente responde 422 "El modelo usa la key de otro docente".
+- `ai-setup` con `credential_id` y `new_credential` a la vez, o sin ninguno, responde 422.
+- Con el Vault caído, invocar responde 503 `secret_store_unavailable`, igual que en el alta.
 
 ## Nota aparte, no es contrato
 

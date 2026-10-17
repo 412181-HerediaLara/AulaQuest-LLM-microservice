@@ -123,7 +123,7 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
             "select success from llm.flyway_schema_history where version = '83'", Boolean.class);
 
     assertThat(columns)
-        .containsExactly("amount_usd", "created_at", "created_by", "id", "provider_key", "reason");
+        .containsExactly("amount_usd", "created_at", "created_by", "credential_id", "id", "provider_key", "reason");
     assertThat(indexes).contains("ai_provider_funds_latest_idx", "ai_call_log_provider_time_idx");
     assertThat(version).isTrue();
   }
