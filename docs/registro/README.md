@@ -10,6 +10,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-10-17 | [correcciones-auditoria-ep09-rag](2026-10-17-correcciones-auditoria-ep09-rag.md) | Se cierran las brechas de dominio RAG de la auditoría del 16-10: evento de fallo alineado a `MATERIAL_INDEXING_FAILED` (AsyncAPI 9.6.0), contador de rechazos por `traceparent` con alerta, gauge real de la cola de ingesta, benchmark idempotente por `Idempotency-Key` (V147), tablas PDF sin encabezados repetidos, `page_type` normalizado (V146) y gauges de detalle depurados |
 | 2026-10-16 | [rag-integracion-multiformato-y-calibracion](2026-10-16-rag-integracion-multiformato-y-calibracion.md) | El server enciende embeddings ONNX por defecto (`compose.server.yaml`) y LINK/VIDEO quedan implementados tras flag apagado (sin tocar contrato); el default calibrado de la política vive en `feature/rag-support-policy-default` y debe renumerar su V142 a V145 |
 | 2026-10-15 | [documentacion-moderador-al-dia](2026-10-15-documentacion-moderador-al-dia.md) | La documentación de EP-08 se alinea con el código: vista general del moderador y diseño de la política versionada (nuevos), runbook con el scope `llm.moderation.decide`, cobertura de contratos en 4.0.1 y épica y verificación viejas marcadas como antecedente; sin cambios de código ni contratos |
 | 2026-10-15 | [g03-evaluador-en-el-servidor](2026-10-15-g03-evaluador-en-el-servidor.md) | `compose.server.yaml` pasa al contenedor las banderas del evaluador (todas apagadas) y su plazo, y fija el tag `v12`; sin cambios de código, contratos ni migraciones |
