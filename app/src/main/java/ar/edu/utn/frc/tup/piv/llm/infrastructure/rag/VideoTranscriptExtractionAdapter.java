@@ -1,8 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OutboundUrlGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptBlockedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VideoTranscriptPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.YouTubeVideoId;
+import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.http.HttpClient;
@@ -22,9 +25,10 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
-/** Adaptador de {@link VideoTranscriptPort}: descarga la página del video y su
- * pista de subtítulos; {@link VideoCaptionParser} la interpreta. Cada descarga
- * valida el destino con {@link OutboundUrlGuard} y sigue los redirects a mano. */
+/** Adaptador de {@link VideoTranscriptPort}: obtiene las pistas de captions del
+ * player innertube (cliente ANDROID) y descarga el track elegido como json3.
+ * Cada descarga valida el destino con {@link OutboundUrlGuard} y sigue los
+ * redirects a mano. */
 @Component
 public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
   /** Registro de las descargas y sus fallos. */
@@ -36,10 +40,19 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
   /** Header con la location del siguiente salto. */
   private static final String LOCATION_HEADER = "Location";
 
+  /** Parámetro de formato de la URL de la pista, que se reemplaza por json3. */
+  private static final String FORMAT_PARAM_PREFIX = "fmt=";
+
+  /** Status de límite de solicitudes (se reintenta). */
+  private static final int TOO_MANY_REQUESTS = 429;
+
   /** Cliente HTTP hacia el proveedor de video. */
   private final RestClient client;
 
-  /** Interpreta el JSON de la página y del track. */
+  /** Obtiene las pistas de captions del player innertube. */
+  private final YouTubeInnertubeClient innertube;
+
+  /** Interpreta el player response y el track. */
   private final VideoCaptionParser parser;
 
   /** Destinos admitidos al descargar. En producción siempre pública. */
@@ -50,16 +63,19 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
 
   /** @param timeoutMsParam timeout de red en milisegundos
    * @param maxBodyBytesParam tope de bytes del cuerpo descargado
-   * @param parserParam intérprete de subtítulos */
+   * @param parserParam intérprete de subtítulos
+   * @param innertubeParam cliente del player innertube */
   @Autowired
   public VideoTranscriptExtractionAdapter(
       @Value("${llm.rag.extraction-timeout-ms:10000}") int timeoutMsParam,
       @Value("${llm.rag.max-upload-bytes:26214400}") int maxBodyBytesParam,
-      VideoCaptionParser parserParam) {
+      VideoCaptionParser parserParam,
+      YouTubeInnertubeClient innertubeParam) {
     this(
         timeoutMsParam,
         maxBodyBytesParam,
         parserParam,
+        innertubeParam,
         OutboundUrlGuard.DestinationPolicy.PUBLIC_ONLY);
   }
 
@@ -67,25 +83,31 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
    * @param timeoutMsParam timeout de red en milisegundos
    * @param maxBodyBytesParam tope de bytes del cuerpo descargado
    * @param parserParam intérprete de subtítulos
+   * @param innertubeParam cliente del player innertube
    * @param destinationPolicyParam destinos admitidos */
   VideoTranscriptExtractionAdapter(
       int timeoutMsParam,
       int maxBodyBytesParam,
       VideoCaptionParser parserParam,
+      YouTubeInnertubeClient innertubeParam,
       OutboundUrlGuard.DestinationPolicy destinationPolicyParam) {
     this.client = RestClient.builder().requestFactory(withoutRedirects(timeoutMsParam)).build();
+    this.innertube = innertubeParam;
     this.parser = parserParam;
     this.destinationPolicy = destinationPolicyParam;
     this.maxBodyBytes = maxBodyBytesParam;
   }
 
   /** @param url URL del video
+   * @param preferredLanguage idioma ISO 639-1 preferido, o {@code null}
    * @return la transcripción concatenada y limpia
-   * @throws TranscriptNotFoundException si el video no expone subtítulos */
+   * @throws TranscriptNotFoundException si el video no expone subtítulos
+   * @throws TranscriptBlockedException si el proveedor limita la descarga */
   @Override
-  public String extractTranscript(String url) {
-    String page = fetch(url);
-    String trackUrl = parser.selectTrackUrl(page, url);
+  public String extractTranscript(String url, String preferredLanguage) {
+    String videoId = parseVideoId(url);
+    JsonNode captionTracks = innertube.fetchCaptionTracks(videoId, preferredLanguage);
+    String trackUrl = parser.selectTrackUrl(captionTracks, url, preferredLanguage);
     String transcript = parser.decodeCaptionTrack(fetch(withJson3(trackUrl)), url);
     if (transcript.isBlank()) {
       throw new TranscriptNotFoundException(url);
@@ -93,7 +115,18 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
     return transcript;
   }
 
-  /** Descarga una URL: un 4xx es permanente y un 5xx o fallo de red se
+  /** @param url URL del video
+   * @return el id de YouTube
+   * @throws TranscriptNotFoundException si la URL no expone un id válido (permanente) */
+  private String parseVideoId(String url) {
+    try {
+      return YouTubeVideoId.parse(url);
+    } catch (IllegalArgumentException invalidVideoUrl) {
+      throw new TranscriptNotFoundException(url, invalidVideoUrl);
+    }
+  }
+
+  /** Descarga una URL: un 4xx es permanente y un 429/5xx o fallo de red se
    * reintenta. Cada salto de redirect se revalida antes de emitirse.
    *
    * @param url URL a descargar
@@ -135,7 +168,8 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
    * @param url destino ya validado
    * @param response respuesta del origen
    * @return el cuerpo como texto UTF-8
-   * @throws TranscriptNotFoundException si no se lee o supera el tope */
+   * @throws TranscriptNotFoundException si no se lee o supera el tope
+   * @throws TranscriptBlockedException si el cuerpo viene vacío */
   private String readBounded(String url, RawResponse response) {
     try (InputStream stream = response.body()) {
       byte[] read = stream.readNBytes(maxBodyBytes + 1);
@@ -143,20 +177,25 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
         throw new TranscriptNotFoundException(
             url, new IllegalStateException("La transcripción supera el tamaño máximo permitido"));
       }
-      return new String(read, StandardCharsets.UTF_8);
+      String body = new String(read, StandardCharsets.UTF_8);
+      if (body.isBlank()) {
+        throw new TranscriptBlockedException("track vacío");
+      }
+      return body;
     } catch (IOException readFailure) {
       throw new TranscriptNotFoundException(url, readFailure);
     }
   }
 
   /** Traduce una respuesta de error al fallo que espera el worker: un 4xx es
-   * permanente y un 5xx se reintenta. El cuerpo del error no se lee.
+   * permanente y un 429/5xx se reintenta. El cuerpo del error no se lee.
    *
    * @param url destino ya validado
    * @param response respuesta 4xx/5xx
    * @return la excepción a propagar */
   private RuntimeException asHttpFailure(String url, RawResponse response) {
     closeUnreadBody(url, response);
+    int status = response.status().value();
     RestClientResponseException failure =
         new RestClientResponseException(
             url,
@@ -165,9 +204,10 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
             new HttpHeaders(response.headers()),
             null,
             StandardCharsets.UTF_8);
-    return response.status().is4xxClientError()
-        ? new TranscriptNotFoundException(url, failure)
-        : failure;
+    if (status == TOO_MANY_REQUESTS || response.status().is5xxServerError()) {
+      return new TranscriptBlockedException("track " + status, failure);
+    }
+    return new TranscriptNotFoundException(url, failure);
   }
 
   /** Emite una sola petición, sin seguir redirects y con el cuerpo abierto.
@@ -175,7 +215,7 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
    * @param url destino ya validado
    * @return la respuesta cruda del origen
    * @throws TranscriptNotFoundException si el origen responde 4xx
-   * @throws RestClientResponseException si responde 5xx, para que se reintente */
+   * @throws TranscriptBlockedException si responde 429/5xx, para que se reintente */
   private RawResponse requestOnce(String url) {
     RawResponse response =
         client
@@ -233,10 +273,31 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
     return factory;
   }
 
-  /** @param trackUrl URL base de la pista
+  /** Reemplaza cualquier {@code fmt=} previo por json3: la URL de la pista del
+   * player puede traer un formato por defecto (srv3) que devuelve XML.
+   *
+   * @param trackUrl URL base de la pista
    * @return la URL con el parámetro de formato json3 */
   private String withJson3(String trackUrl) {
-    return trackUrl + (trackUrl.contains("?") ? "&" : "?") + JSON3_FORMAT;
+    int queryStart = trackUrl.indexOf('?');
+    String base = queryStart < 0 ? trackUrl : trackUrl.substring(0, queryStart);
+    StringBuilder query = new StringBuilder();
+    if (queryStart >= 0) {
+      for (String part : trackUrl.substring(queryStart + 1).split("&")) {
+        if (part.isEmpty() || part.startsWith(FORMAT_PARAM_PREFIX)) {
+          continue;
+        }
+        if (query.length() > 0) {
+          query.append('&');
+        }
+        query.append(part);
+      }
+    }
+    if (query.length() > 0) {
+      query.append('&');
+    }
+    query.append(JSON3_FORMAT);
+    return base + "?" + query;
   }
 
   /** Respuesta cruda del origen, con el cuerpo abierto como stream.
