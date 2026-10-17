@@ -94,6 +94,11 @@ llm:
     # GET /admin/consumption/users muestra UUID de alumnos y profesores: queda apagado (404) hasta
     # firmar docs/registro/2026-10-10-decision-vista-por-usuario-consumo-ia.md.
     user-view-enabled: ${LLM_CONSUMPTION_USER_VIEW_ENABLED:false}
+    # US #7901: con la bolsa del curso gastada el evaluador deja el intento esperando en vez de
+    # invocar al modelo. Apagado por defecto: lo enciende la HU M, función por función. Un curso sin
+    # IA o sin total fijado nunca corta.
+    course-budget:
+      enabled: ${LLM_CONSUMPTION_COURSE_BUDGET_ENABLED:false}
   # EP-11·H02: límites del generador teórico. Sin estas claves rigen los defaults de GeneratorLimits.
   generator:
     # true: el docente que llega como usuario debe serlo de la cohorte (courses). Apagarlo es transitorio.

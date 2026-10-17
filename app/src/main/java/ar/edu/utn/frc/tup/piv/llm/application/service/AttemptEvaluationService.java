@@ -102,7 +102,9 @@ public class AttemptEvaluationService {
     /** No hay evidencia para evaluar: se publicó `SCORE_NOT_EVALUATED`. */
     NOT_EVALUATED,
     /** Su calibración dejó de ser válida: espera en la cola de calibración. */
-    CALIBRATION_PENDING
+    CALIBRATION_PENDING,
+    /** La bolsa del curso se gastó: espera estacionado, sin publicar nada. */
+    BUDGET_PENDING
   }
 
   /** Lo que necesitamos de `ATTEMPT_CLOSED`; la transcripción viaja sin truncar.
@@ -293,7 +295,8 @@ public class AttemptEvaluationService {
     var screened = EvaluatorTranscriptScreen.screen(attempt.transcript());
     outcomes.recordTranscriptScreen(attempt.attemptId(), screened);
     outcomes.recordReviewFlag(attempt, screened);
-    return score(attempt, admission.usable(), start);
+    // Con la bolsa del curso gastada no se invoca al modelo: no es una caída.
+    return outcomes.unlessBudgetSpent(attempt, () -> score(attempt, admission.usable(), start));
   }
 
   /** Reintenta un intento diferido: {@link #evaluate} sin repetir la constancia
@@ -316,7 +319,8 @@ public class AttemptEvaluationService {
     // La marca de revisión se vuelve a guardar: si la primera pasada se deshizo
     // por un error inesperado, se había perdido.
     outcomes.recordReviewFlag(attempt, EvaluatorTranscriptScreen.screen(attempt.transcript()));
-    return score(attempt, admission.usable(), start);
+    // Con la bolsa del curso gastada no se invoca al modelo: no es una caída.
+    return outcomes.unlessBudgetSpent(attempt, () -> score(attempt, admission.usable(), start));
   }
 
   private EvaluationOutcome score(ClosedAttempt attempt, JsonNode usable, Instant start) {
