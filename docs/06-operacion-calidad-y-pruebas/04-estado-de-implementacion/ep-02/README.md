@@ -7,11 +7,11 @@ SDK. La operación TUTOR además cuenta con routing A→B→C y failover control
 La obligación de centralizar proveedores es arquitectónica: la matriz de consumidores del
 documento de entrada declara las excepciones del baseline y la cobertura económica real.
 
-Base del cierre Sprint 3: develop `72c9ea3644d35b2086eca03c161514fb79f96c43`, con #190,
-#205 y #206 integradas. La conexión técnica principal de Tutor, el piso
-administrativo opt-in, el contexto de streaming y V155 están validados en esta rama según
-la matriz definitiva (verify completo aprobado). #210 debe integrarse y validarse antes
-del despliegue de la cadena con V155; no se acredita aún ese escenario conjunto.
+Base de la corrección de PR #211: develop `6ad82497a36ca5b6bf8f68b69d3ecf18988b3eb4`,
+con #190/#205/#206 y también #210/#209/#215 integradas. La ampliación de correlación usa V157.
+La conexión principal de Tutor, el piso administrativo y el streaming se revalidan sobre el
+HEAD corregido. La evidencia de V155/ce5d77b no acredita los cambios del merge 22be770.
+Consultar el resultado vigente en la matriz, separado de los gates históricos.
 No hay políticas productivas ni activación económica. Calibración conserva la cuota y los
 reintentos de #206, añadiendo solo observación física. La matriz distingue los gates previos
 al rebase de la validación posterior, así como la evidencia histórica de #190.

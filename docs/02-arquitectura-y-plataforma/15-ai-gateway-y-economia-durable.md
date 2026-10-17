@@ -1,7 +1,7 @@
 # 15 — AI Gateway interno y economía durable
 
-Estado: cierre técnico Sprint 3 sobre develop `72c9ea364` (#190, #205 y #206 integradas).
-La validación anterior al rebase no sustituye los gates posteriores de esta base.
+Estado: corrección de PR #211 sobre develop `6ad82497a` (#210, #209 y #215 integradas).
+La evidencia de ce5d77b/72c9ea3 es histórica: no acredita el merge 22be770 ni su corrección.
 La infraestructura económica existe y sus flags están apagados. Este documento no aprueba
 pagadores, tarifas, una activación general ni el reparto de fondos de ADR-027.
 
@@ -380,7 +380,7 @@ flowchart LR
 ```
 
 Las referencias de credencial se toman del destino resuelto; no de un header de cliente.
-La correlación económica admite request_id hasta 200 caracteres desde V155 y traceparent
+La correlación económica admite request_id hasta 200 caracteres desde V157 y traceparent
 hasta 255. Se conserva el identificador completo del contrato transversal sin modificarlo.
 La propagación a workers usa `AiCallScope.propagate` y restaura el contexto anterior incluso
 si falla el callback. Un worker creado antes de esa frontera necesita propagación explícita
@@ -424,11 +424,15 @@ SQL y conexiones reales. Una integración existente con IA no implica integraci�
 
 V141/V142/V145 ya están integradas en develop. Por coordinación explícita del usuario,
 #190 utiliza V146–V148 y #205 ya integró sus cambios en V149–V152.
-V155 amplía únicamente request_id de ai_call_log y gateway_economic_operations a 200 caracteres.
-Su SQL no cambia respecto de la V153 local nunca publicada. Por decisión del usuario,
-V153–V154 quedan para RAG #210: esa PR debe integrarse antes de desplegar la cadena con V155.
-El upgrade local aislado desde V152 no autoriza aplicar V155 antes de las migraciones de RAG.
+V157 amplía únicamente request_id de ai_call_log y gateway_economic_operations a 200 caracteres.
+La ampliación fue autorizada explícitamente en el plan aprobado por el usuario (§4.8),
+incluida la elección de la siguiente versión libre. La corrección solicitada de #211 renumera
+V155 a V157 con SQL idéntico porque develop ya contiene V156; no autoriza otro DDL.
+#210 ya integró V153–V154 y #209 integró V156. El upgrade que debe acreditarse es la cadena
+conjunta hasta V157, en particular desde una base que ya aplicó V156.
 No se usa outOfOrder, repair ni se modifica historial persistente para salvar el orden.
+Una base persistente que ya aplicó nuestra V155 requiere un análisis de compatibilidad propio;
+renombrar el archivo en Git no resuelve ese historial y no se certifica su despliegue.
 La base persistente del servidor de Picco ya recibió sus V146–V149: no se declara compatible
 ni se despliega #190 sobre ella. El plan de integración/despliegue de ese entorno queda pendiente.
 No se ha confirmado si versiones económicas anteriores se aplicaron en bases persistentes:

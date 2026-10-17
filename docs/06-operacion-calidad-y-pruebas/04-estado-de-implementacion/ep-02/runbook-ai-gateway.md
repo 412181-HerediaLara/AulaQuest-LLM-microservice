@@ -27,10 +27,10 @@
   los retries 429 de #206. Una corrida larga puede superar ese plazo y encontrar su hold
   EXPIRED al liquidar. Coordinar con Picco/F5; este cierre no modifica esa autoridad ni
   demuestra que el presupuesto operativo cubra todos los intentos físicos.
-- V155 amplía correlación, con el mismo SQL de la V153 local nunca publicada. V153–V154
-  quedan para RAG #210, que debe integrarse antes de desplegar esta cadena. No desplegar
-  V155 antes de esas migraciones ni resolver el orden con outOfOrder/repair. Las pruebas
-  locales de V152→V155 no certifican la cadena conjunta todavía no integrada.
+- V157 amplía correlación con el SQL idéntico al de V155. #210 ya integró V153–V154 y
+  #209 integró V156: se debe acreditar la cadena conjunta, incluido V156→V157.
+  No resolver el orden con outOfOrder/repair ni modificar una migración ya integrada.
+  Las bases persistentes que aplicaron la V155 económica requieren inventario y plan propio.
   Las bases persistentes con numeraciones divergentes siguen
   bloqueadas: no repair, out-of-order, edición del historial ni despliegues desde esta tarea.
 
@@ -342,7 +342,7 @@ buffer/métricas de diagnóstico. El registro físico no descuenta ai_provider_f
 
 Estos motivos son internos; no constituyen un contrato HTTP nuevo. La autorización pública
 continúa en los contratos y filtros existentes. Un request id económico admite hasta 200
-caracteres desde V155 y traceparent hasta 255; faltantes, blancos o controles se rechazan.
+caracteres desde V157 y traceparent hasta 255; faltantes, blancos o controles se rechazan.
 No hay truncamiento silencioso de la identidad.
 
 ### Métricas disponibles

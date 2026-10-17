@@ -1,6 +1,55 @@
 # Economía durable — matriz y evidencia de validación
 
-## Cierre Sprint 3 — validado sobre #206; despliegue condicionado a #210
+## Corrección de PR #211 — V157 y evidencia del HEAD final
+
+El merge remoto `22be77080aaa7743fc78c81209eb5562e7e1d2f7` incorpora develop
+`6ad82497a36ca5b6bf8f68b69d3ecf18988b3eb4`, incluidos RAG #210, Tutor #209 y M2M/consumo
+#215. No es un cambio solo documental. La validación anterior de ce5d77b/72c9ea3 no
+acredita este árbol: **no se presenta como gate vigente de #211**.
+
+El worktree se actualizó por fast-forward limpio desde a24129bcc, preservando los commits
+propios y el merge remoto. AGENTS.md y CLAUDE.md no cambiaron. #210 está mergeada; su
+dependencia de código no sigue abierta. Se conserva el riesgo no resuelto del servidor
+persistente de Picco: su historial divergente no se valida con Testcontainers.
+
+La ampliación de ambos request_id a 200 caracteres fue aprobada explícitamente por el
+usuario en el plan ejecutado (§4.8), incluida la siguiente versión libre. En esta corrección
+se renumera V155 a **V157**, conforme a la observación presentada por el usuario: develop
+ya aplicaría V156 antes de nuestro incremento. V157 estaba libre en develop y no aparece
+en las otras PR abiertas #194/#216. El hash del contenido SQL no cambia:
+`f9fb73a02dc51268e8cf0f5a3e5d10c4176777f3`. No se añade DDL distinto del ya autorizado.
+
+Las nuevas pruebas de upgrade cubren V152/V154/V156→V157, con outOfOrder apagado,
+historial/checksums conservados y orden 153,154,156,157. También comprueban la restricción
+page_type y el índice de idempotencia de RAG #210. La reproducibilidad limpia conserva
+fingerprint/checksums y el salto histórico V43→V50; el inventario se deriva de los archivos
+SQL y se compara exactamente con lo aplicado, sin fijar la última versión ni omitir pruebas.
+
+Compartidos con #194 aún abierta: RealCalibrationExecutor.java y su test. La simulación
+`git merge-tree --write-tree --name-only HEAD origin/feature/contrato-eventos-calibracion`
+(HEAD 22be770, #194 en 02de4fec18bdd4663c5634f85db598cbadaabedc) los auto-combinó, sin
+conflicto textual en esos dos archivos. La simulación completa sí terminó con conflictos
+en ClientCredentialsCourseServiceTokenProvider.java, su test y tpi-integration.yml, por
+divergencias de esa rama con develop. No es un merge aplicado ni acredita compatibilidad
+funcional: quien integre #194 debe actualizarla y revalidar los contratos/contexto de
+Calibración. No se modifica ni importa esa rama, ni se resuelven sus conflictos desde #211.
+
+Una base persistente que aplicó nuestra V155 tampoco se declara compatible por renombrar
+el archivo. Falta inventario y plan específico de ese entorno; no se consultan servidores,
+no se usa repair/outOfOrder ni se edita flyway_schema_history. Ambos flags siguen OFF.
+
+Validación focalizada: BUILD SUCCESS, 4 min 24 s, cuatro FlywaySchemaTest y cuatro
+GatewayEconomicUpgradeIT, sin fallos, errores u omisiones. Incluye bases efímeras limpias,
+upgrades desde V145/V152/V154/V156 y V156→V157 con una sola migración, manteniendo filas,
+checksums, ancho previo 128 y posterior 200, rechazo de 201 y la cadena RAG/Tutor integrada.
+El gate completo del HEAD corregido aún está pendiente: no usar los porcentajes/resultados
+históricos siguientes como evidencia vigente.
+
+## Evidencia histórica anterior al merge 22be770 — V155
+
+Este corte solo describe el árbol ce5d77b y su documentación a24129bcc, antes de incorporar
+develop 6ad82497a. Sus referencias a PR pendientes/numeraciones son históricas; no son el
+estado actual ni un body vigente para la PR #211.
 
 Develop actualizado: `72c9ea3644d35b2086eca03c161514fb79f96c43`, merge aprobado de #206
 con HEAD `ab672a0b34d28f4735fdab1830bbc3a43536b0c7`. Se verificó al finalizar el gate
