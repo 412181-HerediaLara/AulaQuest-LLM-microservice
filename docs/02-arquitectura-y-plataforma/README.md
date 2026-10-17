@@ -41,6 +41,15 @@ servicios o dependencias.
    Recorrido de un candidato, partes, código, configuración, reversiones de chat y dónde está el detalle.
 16. [Moderación: política versionada](16-moderacion-politica-versionada.md): diseño de MOD-H10a y MOD-H10b.
    Versiones, caché de respuestas, calibrar, vista previa con examen, activar sin reiniciar y volver atrás.
+17. [Moderación: moderador configurable en el backoffice](17-moderacion-backoffice-configurable.md):
+   qué configura el ADMIN, versiones, recalibración con elección y conexiones con llm-service y chat,
+   con su [maqueta](17-moderacion-backoffice-configurable-maqueta.html). Propuesta para revisión; no hay código.
+18. [Moderación: capacidad con mucho volumen](18-moderacion-capacidad-y-volumen.md): qué pasa cuando el
+   diccionario corregido manda mucho a la IA, qué protecciones hay y qué falta (cupo por proveedor, cola,
+   Gateway, reintentos de chat, prueba de carga). Propuesta.
+19. [Moderación: orden de los proveedores](19-moderacion-orden-de-proveedores.md): orden propuesto
+   (determinístico, triage opcional con JEV, IA principal paga, respaldo gratis, cola), costos y panel de
+   proveedores. Propuesta con decisiones abiertas.
 
 15. [AI Gateway interno y economía durable](15-ai-gateway-y-economia-durable.md): entrada para
     entender ejecución, perfiles, once diagramas, ledger, intentos físicos e integraciones/ownership.
