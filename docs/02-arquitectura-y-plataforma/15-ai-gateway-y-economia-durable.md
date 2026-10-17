@@ -1,6 +1,6 @@
 # 15 — AI Gateway interno y economía durable
 
-Estado: corrección de PR #211 sobre develop `6ad82497a` (#210, #209 y #215 integradas).
+Estado: corrección de PR #211 sobre develop `3ae40ec85` (#210, #209, #215 y #217 integradas).
 La evidencia de ce5d77b/72c9ea3 es histórica: no acredita el merge 22be770 ni su corrección.
 La infraestructura económica existe y sus flags están apagados. Este documento no aprueba
 pagadores, tarifas, una activación general ni el reparto de fondos de ADR-027.

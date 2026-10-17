@@ -42,8 +42,22 @@ Validación focalizada: BUILD SUCCESS, 4 min 24 s, cuatro FlywaySchemaTest y cua
 GatewayEconomicUpgradeIT, sin fallos, errores u omisiones. Incluye bases efímeras limpias,
 upgrades desde V145/V152/V154/V156 y V156→V157 con una sola migración, manteniendo filas,
 checksums, ancho previo 128 y posterior 200, rechazo de 201 y la cadena RAG/Tutor integrada.
-El gate completo del HEAD corregido aún está pendiente: no usar los porcentajes/resultados
-históricos siguientes como evidencia vigente.
+El primer gate sobre `6ae83de4ca13d843b611f09a696d637ba9a58fa7`, base 6ad82497a, aprobó:
+clean compile (1 min 08 s), clean verify con integración (34 min 44 s, diez módulos),
+Checkstyle/PMD, jacoco:report (17,806 s) y jacoco:check@check (6,942 s). Ejecutó 6.265
+unitarios y 1.162 IT, cero fallos/errores, once y dos omisiones respectivamente. Cobertura
+app: instrucciones 93,936237 % (172.218/183.335), líneas 94,048260 % (33.168/35.267),
+ramas 82,845124 % (10.832/13.075). Promtool directo con Git Bash aprobó (exit 0), separado
+del JUnit omitido. Logs `g03-pr211-v157-final-*` y `g03-pr211-v157-promtool.log`.
+
+Al comprobar el remoto al finalizar, develop había avanzado a
+`3ae40ec8581cdb05430bb0277a9b7df127b1e9d9` con #217 (Tutor/material RAG). Sus ocho archivos
+incluyen Java y tests reales, no migraciones ni AGENTS/CLAUDE. Para no repetir la atribución
+incorrecta de evidencia antigua, se integró sin conflictos mediante el merge local
+`036a97457f2654d4c989608a0a2a426a2452cb57`, sin editar la implementación ajena. Se preserva
+el gate verde anterior, pero no se usa para acreditar ese nuevo árbol. V157 sigue libre
+respecto de develop. La validación definitiva posterior a #217 queda registrada a continuación
+cuando termine; el body debe distinguir validación local de código todavía no publicado.
 
 ## Evidencia histórica anterior al merge 22be770 — V155
 
