@@ -58,6 +58,16 @@ el índice JDBC literal como número mágico; se reemplazó por una constante co
 La repetición de Checkstyle/PMD aprobó (38,868 s), sin alterar reglas. Corrección y
 regresión: commit `e4d471450`. El gate definitivo completo sigue siendo obligatorio.
 
+La compilación limpia de ese código aprobó los diez módulos (37,196 s). La siguiente
+ejecución completa se detuvo en Surefire (5 min 32 s): 5.868 casos de app, cero fallos,
+un error y nueve omisiones. El unitario de migrate seguía simulando JdbcTemplate.update,
+por lo que el callback nuevo devolvía NULL en el mock. No es evidencia de una fuga nueva
+ni permite omitir esa prueba. Se adapta el unitario para ejecutar ConnectionCallback y
+comprobar la consulta completa, los tres parámetros, el resultado y el cierre del
+statement/array; el caso vacío comprueba que tampoco se ejecute el callback.
+La repetición focalizada aprobó sus seis unitarios sin fallos, errores ni omisiones
+(52,717 s); se repite clean verify sobre el árbol corregido.
+
 ### Riesgo heredado de cuota operativa tras #206 (F5)
 
 Por lectura de CalibrationQuotaReservation.reserve, el lease permanece en `90 s × casos + 60 s`.
