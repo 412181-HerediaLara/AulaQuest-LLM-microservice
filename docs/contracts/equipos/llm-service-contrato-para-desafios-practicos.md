@@ -491,8 +491,8 @@ no una conducta del alumno, así que no se le muestra al modelo ni se penaliza. 
 como utilizable.
 El contrato exige los seis campos del envelope, `timestamp` como texto ISO-8601 UTC terminado en `Z`
 (se aceptan fracciones de segundo), `producer` con formato `tema-XX-service-name` y el payload indicado
-arriba. `llm-service` lo valida: un `ATTEMPT_CLOSED` que no cumple va a `event_dead_letter` (sección
-"Garantías").
+arriba. `llm-service` lo valida: un `ATTEMPT_CLOSED` que no cumple va a `event_dead_letter` y, desde el
+AsyncAPI 9.8.0, se les avisa con `ATTEMPT_CLOSED_REJECTED` en `llm.events` (sección "Garantías", **propuesto**).
 
 La Message Key es el id del agregado, como pide `contratos-kafka`: **`attempt_id`**. El `producer` sigue el
 formato `tema-XX-service-name` (para ustedes, algo como `tema-05-practice-service`; confírmennos el valor).
@@ -671,12 +671,21 @@ hechos**, no ejecuciones totales: al agotarse vale el límite del intento, 5 por
 |---|---|
 | Mismo `event_id` repetido | Se ignora; no se vuelve a publicar el score |
 | Otro `event_type` en `llm.events` (incluidos nuestros propios `SCORE_*` y `MESSAGE_UNBLOCKED`) | Se ignora sin registrarlo |
-| `event_version` ausente o distinto de `1` | Se rechaza y queda en la tabla `event_dead_letter`, no se evalúa |
-| Falta o es inválido `event_id`, `timestamp` (texto ISO-8601 UTC), `producer` (`tema-XX-service-name`), `traceparent` (W3C válido, en minúsculas) o `X-Request-Id` (1 a 200 caracteres) | Se rechaza y queda en `event_dead_letter` con el motivo, **antes** de reservar el `event_id`: corríjanlo y reenvíenlo con el mismo `event_id` |
-| Falta `attempt_id`, `course_cohort_id` o `learner_id`, no son UUID, o `transcript` no es un array | No se evalúa. El mensaje queda guardado en la tabla `event_dead_letter` de `llm-service`, con el motivo. Nosotros no publicamos en `llm.events.DLT` |
+| `event_version` ausente o distinto de `1` | Se rechaza y queda en la tabla `event_dead_letter`, no se evalúa. Se publica `ATTEMPT_CLOSED_REJECTED` con `INVALID_EVENT_VERSION` |
+| Falta o es inválido `event_id`, `timestamp` (texto ISO-8601 UTC), `producer` (`tema-XX-service-name`), `traceparent` (W3C válido, en minúsculas) o `X-Request-Id` (1 a 200 caracteres) | Se rechaza y queda en `event_dead_letter` con el motivo, **antes** de reservar el `event_id`: corríjanlo y reenvíenlo con el mismo `event_id`. Se publica `ATTEMPT_CLOSED_REJECTED` con el código del campo (`INVALID_EVENT_ID`, `INVALID_TIMESTAMP`, `INVALID_PRODUCER`, `INVALID_TRACEPARENT` o `INVALID_REQUEST_ID`); si el bus reentrega el mensaje, el aviso se repite |
+| El cuerpo no es JSON | Queda en `event_dead_letter` sin su contenido. Se publica `ATTEMPT_CLOSED_REJECTED` con `MALFORMED_JSON` y sin ids |
+| Falta `attempt_id`, `course_cohort_id` o `learner_id`, no son UUID, o `transcript` no es un array | No se evalúa. El mensaje queda guardado en la tabla `event_dead_letter` de `llm-service`, con el motivo. Nosotros no publicamos en `llm.events.DLT`. Se publica `ATTEMPT_CLOSED_REJECTED` con `INVALID_PAYLOAD`, una sola vez por `event_id`: reenvíenlo corregido con un `event_id` nuevo |
+| El desafío no tiene calibración asignada | No se evalúa; queda en `event_dead_letter`. Se publica `ATTEMPT_CLOSED_REJECTED` con `CALIBRATION_NOT_ASSIGNED`, una sola vez por `event_id` |
 | Evaluación fallida | `SCORE_DEFERRED` con el `reason` |
 | <a id="sin-evidencia"></a>Sin evidencia: `transcript` vacío o solo turnos `unavailable` | No se llama al modelo: `SCORE_NOT_EVALUATED` con `NO_CHAT` o `NO_USABLE_TUTOR_RESPONSE`, sin nota. Una sola vez por intento: reenviar el cierre con otro `event_id` no publica nada más, ni siquiera si el chat llega después |
 | Reevaluar un intento diferido | No hace falta: desde la US #369 lo reintentamos solos con backoff exponencial y llega otro score o, al agotar los reintentos, `SCORE_DEFERRED_RETRY_EXHAUSTED`. Reenviar `ATTEMPT_CLOSED` con un `event_id` nuevo sigue aceptado; si el intento ya tiene nota, no se publica un segundo `SCORE_CALCULATED` (una corrección del docente es otro evento, `SCORE_CORRECTED`) |
+
+**`ATTEMPT_CLOSED_REJECTED` (propuesto, AsyncAPI 9.8.0, falta su conformidad).** Key `attempt_id` (o el `event_id` del
+cierre si no se pudo leer). Payload en snake_case: `attempt_id`, `course_cohort_id` y `original_event_id`
+(UUID o `null`), `reason_code` estable y `reason`, un texto fijo. Nunca trae el transcript ni lo que
+mandaron. Lleva el `X-Request-Id` y el trace-id del cierre rechazado, salvo que el rechazo sea justamente por
+esos headers. Dedupliquen por `original_event_id`. El schema completo está en
+`docs/contracts/llm-service.asyncapi.yaml` (`AttemptClosedRejectedEvent`); el Anexo B todavía no lo incluye.
 
 Consuman los eventos de score de forma idempotente por `event_id`. Nuestros mensajes llevan además
 como headers obligatorios `eventId`, `eventType`, `traceparent` y `X-Request-Id`. **`event_version` va

@@ -1,0 +1,129 @@
+package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventOutboxRepository;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.AttemptClosedRejectionNotifier.RejectedMessage;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+class AttemptClosedRejectionNotifierTest {
+  private static final String SECRET = "texto-secreto-del-alumno";
+
+  private final DeadLetterPublisher deadLetter = mock(DeadLetterPublisher.class);
+  private final KafkaEventProducer events = mock(KafkaEventProducer.class);
+  private final AttemptClosedRejectionNotifier notifier =
+      new AttemptClosedRejectionNotifier(deadLetter, events);
+  private final ObjectMapper mapper = new ObjectMapper();
+  private final UUID attemptId = UUID.randomUUID();
+  private final UUID cohortId = UUID.randomUUID();
+  private final UUID eventId = UUID.randomUUID();
+
+  @Test
+  void theWirePayloadIsSnakeCaseWithExplicitNullsAndWithoutTheTranscript() throws Exception {
+    JsonNode envelope =
+        mapper.readTree(
+            "{\"event_id\":\"" + eventId + "\",\"payload\":{\"attempt_id\":\"" + attemptId
+                + "\",\"transcript\":[{\"content\":\"" + SECRET + "\"}]}}");
+
+    notifier.reject(
+        new RejectedMessage("k", envelope.toString(), envelope),
+        AttemptClosedRejection.INVALID_PAYLOAD,
+        "motivo");
+
+    ObjectMapper wire =
+        EventOutboxRepository.snakeCasePayloadMapper(
+            new ObjectMapper().setSerializationInclusion(JsonInclude.Include.NON_NULL));
+    JsonNode json = wire.valueToTree(captured(attemptId.toString()));
+    assertThat(json.path("attempt_id").asText()).isEqualTo(attemptId.toString());
+    assertThat(json.has("course_cohort_id")).isTrue();
+    assertThat(json.get("course_cohort_id").isNull()).isTrue();
+    assertThat(json.path("original_event_id").asText()).isEqualTo(eventId.toString());
+    assertThat(json.path("reason_code").asText()).isEqualTo("INVALID_PAYLOAD");
+    assertThat(json.path("reason").asText())
+        .isEqualTo(AttemptClosedRejection.INVALID_PAYLOAD.reason());
+    assertThat(json.toString()).doesNotContain(SECRET);
+    assertThat(json.has("transcript")).isFalse();
+    assertThat(json.size()).isEqualTo(5);
+    verify(deadLetter).sendRedacted(KafkaTopics.LLM_EVENTS, "k", envelope.toString(), "motivo");
+  }
+
+  @Test
+  void withoutAttemptTheKeyIsTheOriginalEventId() throws Exception {
+    JsonNode envelope =
+        mapper.readTree(
+            "{\"event_id\":\"" + eventId + "\",\"payload\":{\"course_cohort_id\":\"" + cohortId
+                + "\"}}");
+
+    notifier.reject(
+        new RejectedMessage(null, envelope.toString(), envelope),
+        AttemptClosedRejection.INVALID_PAYLOAD,
+        "motivo");
+
+    AttemptClosedRejected rejected = captured(eventId.toString());
+    assertThat(rejected.attemptId()).isNull();
+    assertThat(rejected.courseCohortId()).isEqualTo(cohortId);
+  }
+
+  @Test
+  void idsThatAreNotUuidTextAreLeftNullAndTheKeyIsANewUuid() throws Exception {
+    JsonNode envelope =
+        mapper.readTree(
+            "{\"event_id\":123,\"payload\":{\"attempt_id\":\"no-uuid\",\"course_cohort_id\":{}}}");
+
+    notifier.reject(
+        new RejectedMessage("k", envelope.toString(), envelope),
+        AttemptClosedRejection.INVALID_EVENT_ID,
+        "motivo");
+
+    AttemptClosedRejected rejected = capturedWithAnyKey();
+    assertThat(rejected.attemptId()).isNull();
+    assertThat(rejected.courseCohortId()).isNull();
+    assertThat(rejected.originalEventId()).isNull();
+  }
+
+  @Test
+  void aJsonThatIsNotAnObjectIsAnnouncedWithoutIds() throws Exception {
+    JsonNode envelope = mapper.readTree("[1,2]");
+
+    notifier.reject(
+        new RejectedMessage("k", "[1,2]", envelope),
+        AttemptClosedRejection.INVALID_EVENT_ID,
+        "Evento sin event_id");
+
+    assertThat(capturedWithAnyKey().attemptId()).isNull();
+  }
+
+  private AttemptClosedRejected captured(String expectedKey) {
+    var payload = ArgumentCaptor.forClass(Object.class);
+    verify(events)
+        .enqueue(
+            eq(KafkaTopics.LLM_EVENTS),
+            eq(expectedKey),
+            eq(AttemptClosedRejectionNotifier.ATTEMPT_CLOSED_REJECTED),
+            payload.capture());
+    return (AttemptClosedRejected) payload.getValue();
+  }
+
+  private AttemptClosedRejected capturedWithAnyKey() {
+    var key = ArgumentCaptor.forClass(String.class);
+    var payload = ArgumentCaptor.forClass(Object.class);
+    verify(events)
+        .enqueue(
+            eq(KafkaTopics.LLM_EVENTS),
+            key.capture(),
+            eq(AttemptClosedRejectionNotifier.ATTEMPT_CLOSED_REJECTED),
+            payload.capture());
+    assertThat(UUID.fromString(key.getValue())).isNotNull();
+    return (AttemptClosedRejected) payload.getValue();
+  }
+}

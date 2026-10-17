@@ -57,7 +57,7 @@ alumno: se valida la **forma**, no el contenido.
 | `state: unavailable` | El bot no lo produce: pedirle al equipo de `llm-service` que fuerce el fallo |
 | `ATTEMPT_CLOSED` válido | Llega un `SCORE_CALCULATED` en `llm.events`, con el `attempt_id` como key y `event_version: 1` |
 | El mismo `event_id` publicado dos veces | Un solo score |
-| `ATTEMPT_CLOSED` sin `attempt_id`, con `transcript` que no es un array o sin `event_version: 1` | No genera score; queda en la tabla `event_dead_letter` de `llm-service` (no publicamos en `llm.events.DLT`) |
+| `ATTEMPT_CLOSED` sin `attempt_id`, con `transcript` que no es un array o sin `event_version: 1` | No genera score; queda en la tabla `event_dead_letter` de `llm-service` (no publicamos en `llm.events.DLT`). Propuesto: llega `ATTEMPT_CLOSED_REJECTED` con `reason_code` y `original_event_id`, sin transcript |
 
 ## Al terminar, informá
 

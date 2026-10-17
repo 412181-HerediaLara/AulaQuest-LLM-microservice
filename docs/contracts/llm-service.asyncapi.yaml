@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.7.0
+  version: 9.8.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -55,17 +55,21 @@ channels:
       SCORE_DEFERRED_RETRY_EXHAUSTED), `incident_id` para EVALUATOR_UNAVAILABLE y EVALUATOR_RECOVERED,
       para MODERATION_DECISION_RESOLVED y MODERATION_DECISION_EXPIRED, el valor del
       campo `message_id` de su payload (la key es el valor, no el nombre del campo); `course_id` para
-      CALIBRATION_ACTIVATED/CALIBRATION_SUSPENDED y `rubric_version_id` para otros CALIBRATION_*.
+      CALIBRATION_ACTIVATED/CALIBRATION_SUSPENDED y `rubric_version_id` para otros CALIBRATION_*;
+      `attempt_id` para ATTEMPT_CLOSED_REJECTED o, si no se pudo leer, el `original_event_id` y, si tampoco, un
+      UUID nuevo (la key recibida no se reusa).
       ESTILOS: el envelope y los payloads de los eventos implementados en este tópico viajan en snake_case
       (v9.0.0). Los contratos propuestos de activación también declaran snake_case. Cada consumidor filtra por event_type.
       Dead Letter Topic oficial:
-      llm.events.DLT; llm-service no publica ahí, sus rechazos quedan en la tabla event_dead_letter. Los dos
+      llm.events.DLT; llm-service no publica ahí, sus rechazos quedan en la tabla event_dead_letter y además se
+      anuncian con ATTEMPT_CLOSED_REJECTED. Los dos
       tópicos existen en el broker compartido desde el 2026-09-28.
     messages:
       attemptClosed: { $ref: '#/components/messages/AttemptClosed' }
       scoreCalculated: { $ref: '#/components/messages/ScoreResult' }
       scoreCorrected: { $ref: '#/components/messages/ScoreCorrected' }
       scoreNotEvaluated: { $ref: '#/components/messages/ScoreNotEvaluated' }
+      attemptClosedRejected: { $ref: '#/components/messages/AttemptClosedRejected' }
       scoreDeferred: { $ref: '#/components/messages/DeferredScore' }
       scoreDeferredRetryExhausted: { $ref: '#/components/messages/ScoreDeferredRetryExhausted' }
       evaluatorUnavailable: { $ref: '#/components/messages/EvaluatorUnavailable' }
@@ -156,6 +160,14 @@ operations:
       Lo emite AttemptEvaluationService cuando el intento no tiene evidencia que evaluar: transcript vacío
       (NO_CHAT) o solo turnos `unavailable` (NO_USABLE_TUTOR_RESPONSE). Acordado con Tema 05, que lo consume
       (US #4463). Una sola vez por intento. Key `attempt_id`.
+  publishAttemptClosedRejected:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    description: >
+      Lo emite PracticeAttemptClosedListener (vía AttemptClosedRejectionNotifier) cada vez que rechaza un
+      ATTEMPT_CLOSED, además de guardarlo en event_dead_letter, en la misma transacción. PROPUESTO a Tema 05,
+      sin conformidad todavía. Key `attempt_id`, o `original_event_id`, o un UUID nuevo.
   publishScoreDeferred:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -243,6 +255,9 @@ components:
     ScoreNotEvaluated:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/ScoreNotEvaluatedEvent' }
+    AttemptClosedRejected:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/AttemptClosedRejectedEvent' }
     DeferredScore:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/ScoreDeferredEvent' }
@@ -559,6 +574,46 @@ components:
                 reason:
                   type: string
                   enum: [NO_CHAT, NO_USABLE_TUTOR_RESPONSE]
+    AttemptClosedRejectedEvent:
+      description: >
+        PROPUESTO a Tema 05 (sin conformidad todavía). llm-service rechazó un ATTEMPT_CLOSED y no lo va a
+        evaluar: el mensaje queda en event_dead_letter y este evento le avisa al productor. Nunca lleva el
+        transcript, learner_id, challenge_id, el valor recibido ni el texto de una excepción. Los campos que no
+        se pudieron leer como UUID viajan en null. Entrega at-least-once: un rechazo del envelope o de sus
+        headers ocurre antes de reservar el event_id y se repite si el bus reentrega el mensaje; deduplicar por
+        original_event_id. INVALID_PAYLOAD y CALIBRATION_NOT_ASSIGNED se anuncian una sola vez por event_id. La
+        correlación (traceparent, X-Request-Id) es la del mensaje rechazado; si el rechazo es INVALID_TRACEPARENT
+        o INVALID_REQUEST_ID, el evento sale con un traceparent raíz o un X-Request-Id nuevo. Para reintentar,
+        Tema 05 reenvía el ATTEMPT_CLOSED corregido: con el mismo event_id si el rechazo fue del envelope o de
+        los headers (no se reservó), y con un event_id nuevo si fue INVALID_PAYLOAD o CALIBRATION_NOT_ASSIGNED.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: ATTEMPT_CLOSED_REJECTED }
+            payload:
+              type: object
+              required: [reason_code, reason]
+              properties:
+                attempt_id: { type: [string, 'null'], format: uuid, description: "Intento rechazado, si se pudo leer." }
+                course_cohort_id: { type: [string, 'null'], format: uuid, description: "Cohorte del intento, si se pudo leer." }
+                original_event_id: { type: [string, 'null'], format: uuid, description: "event_id del ATTEMPT_CLOSED rechazado." }
+                reason_code:
+                  type: string
+                  description: Código estable del rechazo; nuevos valores solo de forma aditiva.
+                  enum:
+                    - MALFORMED_JSON
+                    - INVALID_EVENT_ID
+                    - INVALID_EVENT_VERSION
+                    - INVALID_TIMESTAMP
+                    - INVALID_PRODUCER
+                    - INVALID_TRACEPARENT
+                    - INVALID_REQUEST_ID
+                    - INVALID_PAYLOAD
+                    - CALIBRATION_NOT_ASSIGNED
+                reason:
+                  type: string
+                  description: Texto fijo en español por reason_code; nunca cita el mensaje recibido.
     ScoreDeferredRetryExhaustedEvent:
       description: >
         Un intento diferido agotó sus reintentos ("pendiente prolongada", US #369). Se publica una sola vez;
@@ -909,6 +964,11 @@ components:
 
 # Historial de versiones
 
+# - **v9.8.0 (2026-10-17):** se agrega `ATTEMPT_CLOSED_REJECTED` en `llm.events` (key `attempt_id`, o
+#   `original_event_id`, o un UUID nuevo). Cada `ATTEMPT_CLOSED` rechazado (JSON malformado, envelope o headers
+#   inválidos, payload sin los campos obligatorios o desafío sin calibración) sigue yendo a `event_dead_letter`
+#   y además se anuncia con `reason_code` estable y `reason` fijo, sin transcript. Aditivo: `ATTEMPT_CLOSED` no
+#   cambia y los consumidores que filtran por `event_type` no se ven afectados. Propuesto a Tema 05.
 # - **v9.7.0 (2026-10-17):** se alinea `CourseMaterialPublishedEvent` con el contrato bilateral v1.4.0.
 #   Se explicita que FILE está implementado y que LINK/VIDEO están propuestos y no consumidos con
 #   `llm.rag.sources.link-enabled` / `video-enabled` en `false` (`x-source-types`, `x-proposed-values`,
