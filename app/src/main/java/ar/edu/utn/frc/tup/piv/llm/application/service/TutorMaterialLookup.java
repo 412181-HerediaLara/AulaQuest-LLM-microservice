@@ -110,7 +110,16 @@ public class TutorMaterialLookup {
               .map(chunk -> clip(chunk.content().text()))
               .filter(text -> !text.isBlank())
               .toList();
-      return fragments.isEmpty() ? Result.EMPTY : new Result(Outcome.USED, fragments);
+      if (!fragments.isEmpty()) {
+        return new Result(Outcome.USED, fragments);
+      }
+      if (context.materialFound()) {
+        return Result.INSUFFICIENT;
+      }
+      // Sin el mensaje del alumno: el curso alcanza para revisar el id o el material.
+      LOG.info(
+          "Búsqueda de material del tutor sin fragmentos de la cohorte [curso={}]", courseCohortId);
+      return Result.NO_MATERIAL;
     } catch (RuntimeException failure) {
       // Solo el tipo: el mensaje de un proveedor puede citar la consulta.
       LOG.warn(
@@ -136,8 +145,11 @@ public class TutorMaterialLookup {
     SKIPPED,
     /** Hubo material con respaldo y entró al prompt. */
     USED,
-    /** No hay material del curso que respalde la pregunta. */
-    EMPTY,
+    /** La búsqueda no trajo ningún fragmento de la cohorte: no tiene material
+     * activo, el id de cohorte no es el del material, o falló el embedding. */
+    NO_MATERIAL,
+    /** Hay material de la cohorte, pero no alcanza el respaldo para la pregunta. */
+    INSUFFICIENT,
     /** La búsqueda no terminó dentro de su plazo. */
     TIMEOUT,
     /** La búsqueda falló. */
@@ -154,8 +166,10 @@ public class TutorMaterialLookup {
   public record Result(Outcome outcome, List<String> fragments) {
     /** La capa no buscó. */
     static final Result SKIPPED = new Result(Outcome.SKIPPED, List.of());
-    /** Sin material que respalde. */
-    static final Result EMPTY = new Result(Outcome.EMPTY, List.of());
+    /** Sin ningún fragmento de la cohorte. */
+    static final Result NO_MATERIAL = new Result(Outcome.NO_MATERIAL, List.of());
+    /** Con material, pero sin respaldo suficiente. */
+    static final Result INSUFFICIENT = new Result(Outcome.INSUFFICIENT, List.of());
     /** Fuera de plazo. */
     static final Result TIMED_OUT = new Result(Outcome.TIMEOUT, List.of());
     /** Con error. */
