@@ -43,7 +43,7 @@ public final class AiCallScope {
   public static <T> Supplier<T> propagate(Supplier<T> body) {
     AiCallAttribution attribution = current();
     var trace = MDC.getCopyOfContextMap();
-    Supplier<T> physical = GatewayPhysicalScope.propagate(body);
+    Supplier<T> physical = ProviderDispatchScope.propagate(GatewayPhysicalScope.propagate(body));
     return () -> {
       var previous = MDC.getCopyOfContextMap();
       if (trace == null) {

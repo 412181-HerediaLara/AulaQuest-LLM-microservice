@@ -183,6 +183,10 @@ final class TutorGatewayExecution {
             new Decision(Action.STOP, NextConstraint.ELIGIBLE,
                 ctx.finished().get() ? Availability.RESPONDED : Availability.FAILURE), attempt)
         : original;
+    if (ctx.endpoint().dispatch().preparing()) {
+      observation = new FailureObservation(observation.facts(),
+          new Decision(observation.decision().action(), observation.decision().nextConstraint(), Availability.IGNORE), attempt);
+    }
     if (!ctx.finished().get()) {
       finish(ctx, observation.decision().availability(), failure);
       executor.recordOutcome(ctx, spec.model(), executor.elapsed(ctx.started()),
