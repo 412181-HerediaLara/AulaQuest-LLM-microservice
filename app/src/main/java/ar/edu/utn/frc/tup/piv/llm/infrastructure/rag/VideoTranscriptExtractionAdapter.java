@@ -179,6 +179,8 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
       }
       String body = new String(read, StandardCharsets.UTF_8);
       if (body.isBlank()) {
+        // Un 204 o un cuerpo vacío es un bloqueo del proveedor (PO Token / rate
+        // limit), no un track legítimo sin texto: se reintenta con backoff.
         throw new TranscriptBlockedException("track vacío");
       }
       return body;
