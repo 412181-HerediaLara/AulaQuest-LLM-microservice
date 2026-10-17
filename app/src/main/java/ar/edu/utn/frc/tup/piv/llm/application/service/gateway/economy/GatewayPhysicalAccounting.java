@@ -84,6 +84,7 @@ public final class GatewayPhysicalAccounting {
     var outcome = signal == Signal.ATTEMPT_TIMEOUT || signal == Signal.DEADLINE_EXHAUSTED
         ? PhysicalEvidence.Outcome.TIMEOUT
         : signal == Signal.INVALID_RESPONSE ? PhysicalEvidence.Outcome.INVALID : PhysicalEvidence.Outcome.UNKNOWN;
+    session.notDispatched(signal);
     session.finish(outcome);
   }
 
@@ -108,7 +109,11 @@ public final class GatewayPhysicalAccounting {
     }
     var trace = trace();
     var root = new PhysicalAttemptPort.Operation(operation.id(), function, attribution, trace);
-    return new Session(root, operation.sequence().incrementAndGet(), timeout);
+    if (operation.logical() != null && (operation.logical().command().function() != function
+        || !operation.logical().command().attribution().equals(attribution))) {
+      throw new EconomicFailure(EconomicFailure.Reason.INVALID_EVIDENCE);
+    }
+    return new Session(root, operation.sequence().incrementAndGet(), timeout, operation.logical());
   }
 
   private static LogicalOperation.Trace trace() {
@@ -137,11 +142,15 @@ public final class GatewayPhysicalAccounting {
     private TokenUsage usage = TokenUsage.unknown();
     /** El llamador cerró su espera, aunque el proveedor pueda continuar. */
     private boolean callerFinished;
+    /** Capacidad lógica explícita o null en observación. */
+    private final GatewayLogicalSession logical;
 
-    private Session(PhysicalAttemptPort.Operation operationParam, int sequenceParam, Duration timeoutParam) {
+    private Session(PhysicalAttemptPort.Operation operationParam, int sequenceParam, Duration timeoutParam,
+        GatewayLogicalSession logicalParam) {
       operation = operationParam;
       sequence = sequenceParam;
       timeout = timeoutParam;
+      logical = logicalParam;
     }
 
     /** Autoriza una entrada al adapter tras resolver y validar la credencial.
@@ -158,7 +167,9 @@ public final class GatewayPhysicalAccounting {
         throw new EconomicFailure(EconomicFailure.Reason.ATTEMPT_IN_FLIGHT);
       }
       Duration pending = left.compareTo(MAX_PENDING) < 0 ? left : MAX_PENDING;
-      boolean fresh = durable(() -> physical.prepare(new PhysicalAttemptPort.Request(operation, attempt, now.plus(pending))));
+      boolean fresh = durable(() -> logical == null
+          ? physical.prepare(new PhysicalAttemptPort.Request(operation, attempt, now.plus(pending)))
+          : logical.authorize(attempt));
       telemetry.authorization(fresh);
       if (!fresh) {
         throw new EconomicFailure(EconomicFailure.Reason.ATTEMPT_IN_FLIGHT);
@@ -209,6 +220,9 @@ public final class GatewayPhysicalAccounting {
       callerFinished = true;
       if (prepared != null) {
         write(outcome);
+        if (logical != null && outcome == PhysicalEvidence.Outcome.VALID) {
+          logical.valid(id);
+        }
       }
     }
 
@@ -218,6 +232,13 @@ public final class GatewayPhysicalAccounting {
         physical.record(id, evidence);
         return null;
       });
+    }
+
+    private synchronized void notDispatched(Signal signal) {
+      if (prepared == null) {
+        org.slf4j.LoggerFactory.getLogger(GatewayPhysicalAccounting.class).info(
+            "AI_GATEWAY_NOT_DISPATCHED operation={} attempt={} reason={}", operation.id(), id, signal);
+      }
     }
 
     private Duration elapsed() {
