@@ -26,10 +26,21 @@ public class TutorInteractionConfig {
    * @param classifier clasificador de intención del mensaje
    * @param material búsqueda de material del curso
    * @return lo que se resuelve antes del modelo, agrupado */
-  @Bean
   public TutorInteractionService.Guards tutorGuards(
       TutorQuotaPolicy quota, TutorIntentClassifier classifier, TutorMaterialLookup material) {
     return new TutorInteractionService.Guards(quota, classifier, material);
+  }
+
+  /** @param quota política de cuotas
+   * @param classifier clasificador
+   * @param material búsqueda de material
+   * @param logical integración económica
+   * @return controles runtime agrupados */
+  @Bean
+  public TutorInteractionService.Guards tutorEconomicGuards(TutorQuotaPolicy quota, TutorIntentClassifier classifier,
+      TutorMaterialLookup material,
+      ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayLogicalInvocation logical) {
+    return new TutorInteractionService.Guards(quota, classifier, material, logical);
   }
 
   /** @param idempotency repositorio de idempotencia

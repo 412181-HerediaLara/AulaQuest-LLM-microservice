@@ -97,6 +97,8 @@ public class TutorInteractionService {
   private final TutorQuotaPolicy quotaPolicy;
   /** Capa 4: decide si el mensaje llega al modelo del tutor. */
   private final TutorIntentGate intentGate;
+  /** Integración opt-in; ausente solo en constructores de compatibilidad. */
+  private final ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayLogicalInvocation logicalInvocation;
 
   /** Persistencia de una conversación y sus turnos: siempre se leen/escriben
    * juntas.
@@ -116,9 +118,17 @@ public class TutorInteractionService {
   /** Lo que se resuelve antes del modelo: cuota, intención y material.
    * @param quota política de cuotas y tope por desafío
    * @param classifier clasificador de intención, o {@code null} si no hay
-   * @param material búsqueda de material del curso, o {@code null} si no hay */
+   * @param material búsqueda de material del curso, o {@code null} si no hay
+   * @param logical conexión económica opt-in */
   public record Guards(
-      TutorQuotaPolicy quota, TutorIntentClassifier classifier, TutorMaterialLookup material) {
+      TutorQuotaPolicy quota, TutorIntentClassifier classifier, TutorMaterialLookup material,
+      ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayLogicalInvocation logical) {
+    /** @param quotaParam cuota existente
+     * @param classifierParam clasificador
+     * @param materialParam búsqueda de material */
+    public Guards(TutorQuotaPolicy quotaParam, TutorIntentClassifier classifierParam, TutorMaterialLookup materialParam) {
+      this(quotaParam, classifierParam, materialParam, null);
+    }
     /** Sin búsqueda de material.
      * @param quotaParam política de cuotas y tope por desafío
      * @param classifierParam clasificador de intención, o {@code null} */
@@ -145,6 +155,7 @@ public class TutorInteractionService {
     this.models = modelsParam;
     this.metrics = metricsParam != null ? metricsParam : new TutorMetrics();
     this.intentGate = new TutorIntentGate(guards.classifier(), this.metrics);
+    this.logicalInvocation = guards.logical();
     this.idempotency = bookkeeping.idempotency();
     this.audit = bookkeeping.audit();
     this.conversations = store.conversations();
@@ -263,7 +274,7 @@ public class TutorInteractionService {
           AiCallScope.with(
               new AiCallAttribution(
                   AiCallDomain.TUTOR, request.courseCohortId(), request.learnerId()),
-              () -> classifiedTurn(request, conversation, traceId, actor));
+              () -> classifiedTurn(request, conversation, traceId, actor, idempotencyKey));
       response = turn.response();
       guard = turn.guard();
     }
@@ -282,7 +293,7 @@ public class TutorInteractionService {
   // Capa 4: solo un mensaje legítimo (o uno que no se pudo clasificar) llega
   // al modelo, con el tiempo que dejó libre el clasificador.
   private TurnResult classifiedTurn(
-      Request request, Conversation conversation, String traceId, CallerIdentity actor) {
+      Request request, Conversation conversation, String traceId, CallerIdentity actor, UUID idempotencyKey) {
     // Capa 3 en paralelo con la 4: las dos necesitan solo el mensaje, así que la
     // búsqueda no le suma tiempo al turno. Si la capa 4 corta, no se la espera.
     var lookup =
@@ -304,7 +315,7 @@ public class TutorInteractionService {
             conversation,
             new PromptInput(recentHistory, found.result().fragments()),
             found.budget(),
-            actor);
+            actor, idempotencyKey);
     return processTurn(outcome, request, conversation, traceId);
   }
 
@@ -478,7 +489,7 @@ public class TutorInteractionService {
       Conversation conversation,
       PromptInput input,
       Duration budget,
-      CallerIdentity actor) {
+      CallerIdentity actor, UUID idempotencyKey) {
     var prompt =
         prompts.render(
             request.challengeId(), request.message(), input.history(), input.fragments());
@@ -486,7 +497,12 @@ public class TutorInteractionService {
     String system = prompt.system();
     long start = System.currentTimeMillis();
     try {
-      var result = models.invokeWithActor(ModelFunction.TUTOR, system, userPrompt, budget, actor);
+      var result = logicalInvocation == null || !logicalInvocation.enabled(ModelFunction.TUTOR)
+          ? models.invokeWithActor(ModelFunction.TUTOR, system, userPrompt, budget, actor)
+          : logicalInvocation.invoke(
+              ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalInvocationRequest.tutor(
+                  actor, AiCallScope.current(), idempotencyKey, request.fingerprint()), budget,
+              () -> models.invokeWithActor(ModelFunction.TUTOR, system, userPrompt, budget, actor));
       long latenciaMs = Math.max(1L, System.currentTimeMillis() - start);
       return new InvocationOutcome(
           new Response(result.text(), STATE_COMPLETED, conversation.id()),
@@ -498,6 +514,7 @@ public class TutorInteractionService {
         | InvalidModelResponseException
         | ProviderUnavailableException
         | BudgetExceededException
+        | ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure
         | ProviderException
         | IllegalStateException exception) {
       long latenciaMs = Math.max(1L, System.currentTimeMillis() - start);
