@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.OpenEvaluatorIncident;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeferredEvaluationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorIncidentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreCalculated;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationReviewFlagPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreDeferred;
@@ -16,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -186,6 +188,15 @@ public class EvaluationOutcomeRecorder {
             null),
         COURSE_BUDGET_EXHAUSTED);
     return true;
+  }
+
+  /** Evalúa el intento salvo que su curso se haya quedado sin bolsa.
+   * @param attempt intento a evaluar
+   * @param evaluate evaluación que se corre si la bolsa tiene saldo
+   * @return {@code BUDGET_PENDING} si quedó esperando la bolsa, o lo que evalúe */
+  public EvaluationOutcome unlessBudgetSpent(
+      ClosedAttempt attempt, Supplier<EvaluationOutcome> evaluate) {
+    return deferToBudget(attempt) ? EvaluationOutcome.BUDGET_PENDING : evaluate.get();
   }
 
   /** Devuelve a la cola, en orden de llegada, los intentos estacionados de los

@@ -295,7 +295,8 @@ public class AttemptEvaluationService {
     var screened = EvaluatorTranscriptScreen.screen(attempt.transcript());
     outcomes.recordTranscriptScreen(attempt.attemptId(), screened);
     outcomes.recordReviewFlag(attempt, screened);
-    return score(attempt, admission.usable(), start);
+    // Con la bolsa del curso gastada no se invoca al modelo: no es una caída.
+    return outcomes.unlessBudgetSpent(attempt, () -> score(attempt, admission.usable(), start));
   }
 
   /** Reintenta un intento diferido: {@link #evaluate} sin repetir la constancia
@@ -318,14 +319,11 @@ public class AttemptEvaluationService {
     // La marca de revisión se vuelve a guardar: si la primera pasada se deshizo
     // por un error inesperado, se había perdido.
     outcomes.recordReviewFlag(attempt, EvaluatorTranscriptScreen.screen(attempt.transcript()));
-    return score(attempt, admission.usable(), start);
+    // Con la bolsa del curso gastada no se invoca al modelo: no es una caída.
+    return outcomes.unlessBudgetSpent(attempt, () -> score(attempt, admission.usable(), start));
   }
 
   private EvaluationOutcome score(ClosedAttempt attempt, JsonNode usable, Instant start) {
-    // Con la bolsa del curso gastada no se invoca al modelo: no es una caída.
-    if (outcomes.deferToBudget(attempt)) {
-      return EvaluationOutcome.BUDGET_PENDING;
-    }
     try {
       UUID versionId = rubricVersionFor(attempt);
       EffectiveRubric effectiveRubric;
