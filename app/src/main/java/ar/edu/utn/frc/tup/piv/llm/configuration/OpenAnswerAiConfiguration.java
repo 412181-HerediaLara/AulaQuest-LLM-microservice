@@ -23,6 +23,14 @@ import org.springframework.context.annotation.Configuration;
 @ConditionalOnProperty(prefix = "llm.open-answer.ai", name = "enabled", havingValue = "true")
 public class OpenAnswerAiConfiguration {
 
+  /** Lector JSON que administra Spring, para el veredicto del juez. */
+  private final ObjectMapper mapper;
+
+  /** @param mapperParam lector JSON que administra Spring */
+  public OpenAnswerAiConfiguration(ObjectMapper mapperParam) {
+    this.mapper = mapperParam;
+  }
+
   /** @param embeddings vectorización por el AI Gateway
    * @param properties espera máxima de cada llamada
    * @return similitud por embeddings */
@@ -47,6 +55,6 @@ public class OpenAnswerAiConfiguration {
       GatewayExecutor executor,
       OpenAnswerAiProperties properties) {
     return new GatewayOpenAnswerJudge(
-        configs, deployments, adapter, executor, new ObjectMapper(), properties.timeout());
+        configs, deployments, adapter, executor, mapper, properties.timeout());
   }
 }

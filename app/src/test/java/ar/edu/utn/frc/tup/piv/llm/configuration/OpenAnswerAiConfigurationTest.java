@@ -11,12 +11,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.OpenAnswerAiProperties;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
 class OpenAnswerAiConfigurationTest {
 
-  private final OpenAnswerAiConfiguration configuration = new OpenAnswerAiConfiguration();
+  private final OpenAnswerAiConfiguration configuration =
+      new OpenAnswerAiConfiguration(new ObjectMapper());
   private final OpenAnswerAiProperties properties =
       new OpenAnswerAiProperties(true, 0.85, 0.6, 0.8, Duration.ofSeconds(5));
 

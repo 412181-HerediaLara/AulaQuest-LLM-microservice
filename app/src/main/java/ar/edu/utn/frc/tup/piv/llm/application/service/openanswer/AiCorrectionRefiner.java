@@ -88,6 +88,12 @@ public class AiCorrectionRefiner {
       LOG.warn("Corrección con IA no disponible, queda la sugerencia sin IA: {}",
           unavailable.getMessage());
       return Optional.empty();
+    } catch (RuntimeException unexpected) {
+      // Una falla que un adaptador no envolvió tampoco llega como 500; de
+      // ella solo se registra el tipo.
+      LOG.warn("Falla inesperada en la corrección con IA, queda la sugerencia sin IA: {}",
+          unexpected.getClass().getSimpleName());
+      return Optional.empty();
     }
   }
 

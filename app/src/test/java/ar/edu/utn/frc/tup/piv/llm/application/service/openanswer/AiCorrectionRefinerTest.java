@@ -154,6 +154,16 @@ class AiCorrectionRefinerTest {
     assertThat(refiner.refine(question(false), PARTIAL)).isEmpty();
   }
 
+  // Una falla que el adaptador no envolvió tampoco llega como 500.
+  @Test
+  void anUnexpectedFailureAlsoKeepsTheResultWithoutAi() {
+    when(similarity.similarity(anyString(), anyList()))
+        .thenThrow(new IllegalStateException("bug"));
+
+    assertThat(refiner.refine(question(false), PARTIAL)).isEmpty();
+    verifyNoInteractions(judge);
+  }
+
   @Test
   void aDecidedOrUnsupportedAnswerDoesNotSpendAi() {
     var full = new CorrectionVerdict(true, true, ReviewReason.FULL_COVERAGE, 1.0, List.of(), List.of());
