@@ -416,7 +416,7 @@ public class RagChatService {
         systemPromptTemplate.replace("{totalFuentes}", String.valueOf(authorizedDocIds.size()));
     String userPrompt = userPrompts.build(contextChunks, historicoReciente, request.pregunta());
 
-    var modelResult = invokeTutor(systemPrompt, userPrompt, actor);
+    var modelResult = invokeTutor(systemPrompt, userPrompt, actor, answering.request().courseCohortId());
     String respuestaTexto;
     String estado;
     boolean degraded = false;
@@ -531,12 +531,16 @@ public class RagChatService {
   /** @param systemPrompt instrucciones de sistema para la consulta RAG
    * @param userPrompt consulta RAG con sus fuentes recuperadas
    * @param actor identidad y correlación de la consulta
+   * @param courseCohortId curso de la consulta
    * @return resultado del modelo, o vacío ante un fallo controlado */
   private Optional<ModelInvocationResult> invokeTutor(
-      String systemPrompt, String userPrompt, CallerIdentity actor) {
+      String systemPrompt, String userPrompt, CallerIdentity actor, UUID courseCohortId) {
     try {
-      return Optional.of(models.invokeWithActor(ModelFunction.TUTOR, systemPrompt, userPrompt,
-          modelTimeout, actor));
+      // HU 10113: con el curso en el scope se usa el tutor del curso,
+      // igual que al vectorizar la pregunta.
+      return Optional.of(AiCallScope.with(
+          new AiCallAttribution(AiCallDomain.RAG, courseCohortId, null),
+          () -> models.invokeWithActor(ModelFunction.TUTOR, systemPrompt, userPrompt, modelTimeout, actor)));
     } catch (ModelTimeoutException
         | InvalidModelResponseException
         | ProviderUnavailableException

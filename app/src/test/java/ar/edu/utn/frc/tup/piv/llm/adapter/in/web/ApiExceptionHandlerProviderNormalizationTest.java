@@ -22,4 +22,17 @@ class ApiExceptionHandlerProviderNormalizationTest {
     assertThat(problem.getProperties()).containsEntry("provider_code", "PROVIDER_INVOCATION_FAILED");
     assertThat(new ObjectMapper().writeValueAsString(problem)).doesNotContain("synthetic-body-prompt-key-private", "ACCESS_DENIED");
   }
+
+  /** HU 10088: con el Vault caído el problema dice que falló el almacén de claves, no el proveedor. */
+  @Test
+  void aVaultOutageIsAnUnavailableKeyStoreNotAnUnavailableProvider() {
+    var request = new MockHttpServletRequest();
+    var failure = new ProviderException("SECRET_STORE_UNAVAILABLE", "El almacén de claves no está disponible");
+
+    var problem = new ApiExceptionHandler().providerFailure(failure, request);
+
+    assertThat(problem.getStatus()).isEqualTo(503);
+    assertThat(problem.getProperties()).containsEntry("error", "secret_store_unavailable")
+        .containsEntry("provider_code", "SECRET_STORE_UNAVAILABLE");
+  }
 }

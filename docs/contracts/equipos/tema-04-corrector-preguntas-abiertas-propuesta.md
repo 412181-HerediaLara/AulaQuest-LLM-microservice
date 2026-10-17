@@ -1,7 +1,7 @@
 # Contrato Tema 04 ↔ Tema 07: corrector de preguntas abiertas
 
 > **Estado: acordado (2026-10-16).** LLM-EP12-H01 · T2 (ref 7729). La operación ya está en el contrato
-> ejecutable, [`llm-service.openapi.yaml`](../llm-service.openapi.yaml) 3.14.0 (3.15.0 con el camino
+> ejecutable, [`llm-service.openapi.yaml`](../llm-service.openapi.yaml) 3.14.0 (3.16.0 con el camino
 > con IA, LLM-EP12-H02 · ref 7730); este archivo es la vista
 > narrativa del acuerdo y el YAML manda sobre la forma de los campos.
 > **Base:** `tpi-llm` `develop` en `74c719b5` y `tpi-theoristcal-challenge` `develop` en `f8a1b00`.
