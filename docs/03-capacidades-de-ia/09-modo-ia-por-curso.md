@@ -60,8 +60,8 @@ en cambio, se graba `course_ai_enabled = true` para no ocultar consumo real (ver
 
 El cliente manda el token estático `LLM_COURSES_SERVICE_TOKEN` si está cargado. Si está vacío, pide
 uno renovable por `client_credentials` ante Users (`CourseServiceTokenProvider`, con
-`APP_CLIENT_ID` / `APP_CLIENT_SECRET`), con la misma regla que el cliente de membresías
-(`CourseServiceBearerToken`).
+`APP_CLIENT_ID` / `APP_CLIENT_SECRET`). La elección la hace `CourseServiceBearerToken`, con la misma
+regla que ya aplica por su cuenta `GatewayCoursesMembershipClient`.
 
 > **Incidente 2026-10-17:** en el server 2 `LLM_COURSES_SERVICE_TOKEN` tenía el marcador
 > `pendiente-token-m2m` y `APP_CLIENT_SECRET` estaba vacío. Toda consulta daba `401` y ninguna
