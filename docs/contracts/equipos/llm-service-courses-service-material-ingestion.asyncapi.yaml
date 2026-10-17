@@ -372,6 +372,11 @@ components:
                     OBJECT_ACCESS_DENIED; y una transcripción ausente o ilegible, o un VIDEO deshabilitado
                     por configuración, en INVALID_FILE. Si Tema 02 necesita distinguirlos, hay que agregar
                     códigos nuevos (p. ej. TRANSCRIPT_UNAVAILABLE) y es un cambio de contrato.
+
+                    Un bloqueo del proveedor de subtítulos al obtener los captions de un VIDEO (límite de
+                    tasa, PO Token, respuesta vacía) es transitorio: se reintenta con backoff y, si agota
+                    los intentos, se publica EMBEDDING_UNAVAILABLE (republicable), no INVALID_FILE.
+                    Distinguirlo requeriría un código nuevo.
                   enum:
                     - OBJECT_NOT_FOUND
                     - OBJECT_ACCESS_DENIED
