@@ -23,6 +23,10 @@
   El worker abre request_id=runId y una raíz W3C nueva por ejecución y restaura el MDC.
   Es correlación técnica, no la HTTP original (no persistida en la cola). No se inventa
   usuario; la cohorte viene de la ejecución y queda NULL cuando no existe.
+- Riesgo heredado F5: el lease de la cuota de corrida (`90 s × casos + 60 s`) no incorpora
+  los retries 429 de #206. Una corrida larga puede superar ese plazo y encontrar su hold
+  EXPIRED al liquidar. Coordinar con Picco/F5; este cierre no modifica esa autoridad ni
+  demuestra que el presupuesto operativo cubra todos los intentos físicos.
 - V153 amplía correlación. Las bases persistentes con numeraciones divergentes siguen
   bloqueadas: no repair, out-of-order, edición del historial ni despliegues desde esta tarea.
 

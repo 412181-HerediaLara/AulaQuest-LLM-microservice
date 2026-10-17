@@ -28,7 +28,51 @@ las correcciones de #206 y el contexto de Calibración; luego ocho casos de
 CalibrationProviderAdapterTest aprobados (incluido OFF sin acceso económico), dos de
 CalibrationPhysicalAccountingIT PostgreSQL aprobados y Checkstyle/PMD aprobados. Estas
 selecciones se solapan y no se suman como casos distintos. El gate completo posterior al
-rebase sigue pendiente hasta su resultado final; el corte anterior no lo sustituye.
+rebase no se acredita con el corte anterior.
+
+### Fuga JDBC heredada: reproducción y corrección autorizada
+
+El primer `clean compile` posterior a #206 aprobó los diez módulos (1 min 09 s).
+El `clean verify -Dintegration=true` terminó en fallo a los 32 min 06 s: app ejecutó
+5.868 unitarios sin fallos/errores y nueve omisiones; Failsafe ejecutó 1.094 IT con
+17 fallos, 18 errores y dos omisiones. Checkstyle y PMD aprobaron. Se conservaron los
+reportes y el log completo; no se acredita cobertura ni cierre con ese resultado.
+
+La investigación encontró que ChallengeCalibrationAssignmentRepository.jdbcArray abría
+una conexión cruda sin devolverla al pool. Las llamadas de CalibrationPersistenceIT y
+ChallengeSubcalibrationIT agotaban progresivamente la capacidad del contexto compartido.
+Un IT nuevo con PostgreSQL efímero y un pool aislado de una conexión reprodujo el defecto
+antes de cambiar producción: la primera llamada falló con active=1 e idle=0 al solicitar
+una segunda conexión. No se alteró el pool general ni se omitieron pruebas.
+
+El usuario autorizó expresamente esta corrección acotada: migrate utiliza ConnectionCallback
+de JdbcTemplate, crea el array en la misma conexión transaccional, cierra el statement y
+libera el array en finally. Se conserva exactamente el SQL, incluida la exclusión de
+subcalibraciones propias de #206. No cambia esquema, contrato ni política de Calibración.
+La regresión PostgreSQL cubre diez llamadas consecutivas con retorno al pool y un error
+SQL en transacción de solo lectura, comprobando liberación posterior. La selección aprobó
+27 IT sin fallos, errores ni omisiones: dos de no fuga, seis de CalibrationPersistenceIT,
+cuatro de ChallengeSubcalibrationIT, ocho de ModerationResponseCompletionIT, seis de
+PublishedEvaluationPersistenceIT y uno de SubcalibrationUniquenessIT. Checkstyle detectó
+el índice JDBC literal como número mágico; se reemplazó por una constante con nombre.
+La repetición de Checkstyle/PMD aprobó (38,868 s), sin alterar reglas. Corrección y
+regresión: commit `e4d471450`. El gate definitivo completo sigue siendo obligatorio.
+
+### Riesgo heredado de cuota operativa tras #206 (F5)
+
+Por lectura de CalibrationQuotaReservation.reserve, el lease permanece en `90 s × casos + 60 s`.
+CalibrationProviderAdapter ahora permite hasta cuatro despachos por caso y esperas
+de 15/30/60 s con su configuración por defecto. Ese horizonte puede superar el lease.
+GatewayBudgetRepository.expireHeldReservations cambia HELD a EXPIRED y consume solo actualiza
+HELD; por tanto una corrida larga puede finalizar después de vencer su reserva operativa.
+Es una inferencia respaldada por esos caminos, no un escenario reproducido en un servidor.
+
+Se preserva la autoridad/política de #177, como exige el alcance: no se ajustaron leases,
+importes, retries, cuotas ni su liquidación, ni se añadió otra reserva. Picco y F5 deben acordar
+si corresponde ampliar el lease, renovarlo o acotar la corrida y cubrir esa carrera. Es riesgo
+del baseline ya mergeado, no del ledger lógico de #190; el incremento de observación no lo
+resuelve y sus gates verdes no acreditan esa garantía. Debe ser visible en la revisión y antes
+de declarar completo el control presupuestario de Calibración o habilitar economía real.
 
 ## Corte previo al rebase de #206 — 16–17/10/2026
 
