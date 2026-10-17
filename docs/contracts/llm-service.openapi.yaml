@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.19.0
+  version: 3.20.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 3.20.0 (aditivo)
+
+    La respuesta del tutor (`TutorInteractionResponse`) suma el valor `rules` en `origin`: si el modelo no responde y el tutor sin IA está encendido, responde `state: completed` con una pregunta guía elegida por reglas de un catálogo, `origin: rules` e `incident_reason: provider_unavailable`. Apagado, que es el valor por defecto, la respuesta sigue siendo `unavailable`. Los mensajes del historial (`origen`) suman el mismo valor.
 
     ## Cambios de la 3.19.0 (aditivo)
 
@@ -4606,8 +4610,8 @@ components:
         message: {type: string}
         state: {type: string, enum: [completed, blocked, unavailable], description: "completed: respuesta normal, incluso cuando el guardarraíl anti-fuga reemplazó el texto (el state no cambia); blocked: reservado para la futura variante con streaming, hoy no se produce; unavailable: el modelo no pudo responder (degradación, no error del alumno)."}
         conversacion_id: {type: string, format: uuid}
-        origin: {type: string, enum: [model, guardrail_input, guardrail_output, unavailable], description: "Opcional. De dónde salió el texto de message: model (lo generó el modelo, aunque se le haya ocultado código); guardrail_input (aviso fijo: el mensaje del alumno se cortó antes de llegar al modelo); guardrail_output (texto de reemplazo: la respuesta del modelo se descartó); unavailable (aviso fijo: el modelo no pudo responder). Ausente en respuestas repetidas con una Idempotency-Key completada antes de la versión 3.9.0."}
-        incident_reason: {type: string, description: "Opcional. Motivo cuando hubo una intervención o una caída; ausente en una respuesta normal. Valores: jailbreak, intent_asks_solution, intent_manipulation, intent_off_topic, intent_offensive (con origin guardrail_input); codigo_reemplazado, fuga_solucion (con origin guardrail_output); codigo_oculto (con origin model); provider_unavailable (con origin unavailable). Puede sumar valores: un cliente debe tratar uno desconocido como una intervención sin clasificar."}
+        origin: {type: string, enum: [model, guardrail_input, guardrail_output, unavailable, rules], description: "Opcional. De dónde salió el texto de message: model (lo generó el modelo, aunque se le haya ocultado código); guardrail_input (aviso fijo: el mensaje del alumno se cortó antes de llegar al modelo); guardrail_output (texto de reemplazo: la respuesta del modelo se descartó); unavailable (aviso fijo: el modelo no pudo responder); rules (pregunta guía elegida por reglas de un catálogo porque el modelo no pudo responder; desde la 3.20.0). Ausente en respuestas repetidas con una Idempotency-Key completada antes de la versión 3.9.0."}
+        incident_reason: {type: string, description: "Opcional. Motivo cuando hubo una intervención o una caída; ausente en una respuesta normal. Valores: jailbreak, intent_asks_solution, intent_manipulation, intent_off_topic, intent_offensive (con origin guardrail_input); codigo_reemplazado, fuga_solucion (con origin guardrail_output); codigo_oculto (con origin model); provider_unavailable (con origin unavailable o rules). Puede sumar valores: un cliente debe tratar uno desconocido como una intervención sin clasificar."}
     CreateConversationRequest:
       type: object
       required: [course_cohort_id, challenge_id, titulo]
@@ -4667,7 +4671,7 @@ components:
         timestamp: {type: string, format: date-time}
         attempt_id: {type: string, format: uuid, description: Identificador del intento del alumno}
         trace_id: {type: string, maxLength: 100, description: Identificador de traza o correlación}
-        origen: {type: string, enum: [model, guardrail_input, guardrail_output, unavailable], description: Origen de la respuesta}
+        origen: {type: string, enum: [model, guardrail_input, guardrail_output, unavailable, rules], description: Origen de la respuesta}
         modelo: {type: string, description: Identificador del modelo que generó la respuesta}
         prompt_version: {type: string, description: Versión de la plantilla de prompt}
         latencia_ms: {type: integer, format: int64, description: Tiempo de respuesta del modelo en milisegundos}
