@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportedMediaTypes;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.YouTubeUrl;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -103,7 +104,7 @@ public class CourseMaterialListener {
   /** Usado para parsear el envelope del evento recibido. */
   private final ObjectMapper mapper;
 
-  /** Orígenes aceptados además de FILE (contrato v1.3.0, propuestos). */
+  /** Orígenes aceptados además de FILE (contrato v1.4.0, propuestos). */
   private final RagSourceProperties sources;
 
   /** @param materialIngestionParam servicio de encolado de ingesta
@@ -143,8 +144,7 @@ public class CourseMaterialListener {
     try {
       envelope = mapper.readTree(rawValue);
     } catch (Exception malformed) {
-      deadLetter(
-          key, rawValue, "JSON malformado: " + malformed.getMessage());
+      deadLetter(key, rawValue, "JSON malformado: " + malformed.getMessage(), "malformed_json");
       return;
     }
 
@@ -160,11 +160,15 @@ public class CourseMaterialListener {
         new Correlation(
             EnvelopeValidation.textHeader(headers.get(IdentityHeaders.TRACEPARENT)),
             EnvelopeValidation.textHeader(headers.get(IdentityHeaders.REQUEST_ID)));
-    String rejection =
-        EnvelopeValidation.rejection(
+    EnvelopeValidation.Rejection rejection =
+        EnvelopeValidation.rejectionReason(
             envelope, eventId, correlation.traceparent(), correlation.requestId());
     if (rejection != null) {
-      deadLetter(key, rawValue, rejection);
+      deadLetter(
+          key,
+          rawValue,
+          EnvelopeValidation.rejectionMessage(envelope, rejection),
+          rejection.tag());
       return;
     }
 
@@ -192,7 +196,11 @@ public class CourseMaterialListener {
   private void enqueue(JsonNode payload, Correlation correlation, String key, String rawValue) {
     SourceType sourceType = resolveSourceType(text(payload, "source_type"));
     if (sourceType == null) {
-      deadLetter(key, rawValue, "COURSE_MATERIAL_PUBLISHED con source_type no reconocido");
+      deadLetter(
+          key,
+          rawValue,
+          "COURSE_MATERIAL_PUBLISHED con source_type no reconocido",
+          "source_type");
       return;
     }
     if (sourceType == SourceType.FILE) {
@@ -200,12 +208,13 @@ public class CourseMaterialListener {
       return;
     }
     if (!externalEnabled(sourceType)) {
-      // LINK/VIDEO: propuestos en el contrato v1.3.0 (x-proposed-values). Con el
+      // LINK/VIDEO: propuestos en el contrato v1.4.0 (x-proposed-values). Con el
       // flag apagado el listener los manda a dead-letter, igual que hoy.
       deadLetter(
           key,
           rawValue,
-          "COURSE_MATERIAL_PUBLISHED con source_type " + sourceType + " todavía no habilitado");
+          "COURSE_MATERIAL_PUBLISHED con source_type " + sourceType + " todavía no habilitado",
+          "source_disabled");
       return;
     }
     enqueueExternal(payload, sourceType, correlation, key, rawValue);
@@ -243,7 +252,7 @@ public class CourseMaterialListener {
                 hashValue, sizeBytes, mediaType, fileName, uploadedBy, ownerService, publishedAt,
                 language));
     if (rejection != null) {
-      deadLetter(key, rawValue, rejection);
+      deadLetter(key, rawValue, rejection, "invalid_published");
       return;
     }
 
@@ -278,7 +287,7 @@ public class CourseMaterialListener {
                     version));
   }
 
-  /** Encola un material LINK o VIDEO (contrato v1.3.0); requiere `url`.
+  /** Encola un material LINK o VIDEO (contrato v1.4.0); requiere `url`.
    * @param payload nodo `payload` de un {@code COURSE_MATERIAL_PUBLISHED}
    * @param sourceType LINK o VIDEO
    * @param correlation headers de correlación del evento
@@ -298,6 +307,7 @@ public class CourseMaterialListener {
     JsonNode ownership = payload.path("ownership");
     String rejection =
         rejectExternal(
+            sourceType,
             new External(
                 courseCohortId,
                 materialId,
@@ -308,7 +318,7 @@ public class CourseMaterialListener {
                 text(payload, "published_at"),
                 text(payload, "language")));
     if (rejection != null) {
-      deadLetter(key, rawValue, rejection);
+      deadLetter(key, rawValue, rejection, "invalid_published");
       return;
     }
     RagIngestionJob.Source source =
@@ -344,9 +354,12 @@ public class CourseMaterialListener {
   }
 
   /** Valida los campos de un descriptor LINK/VIDEO (exige `url`, no objeto).
+   * Un VIDEO debe apuntar a YouTube: es el único proveedor de subtítulos que
+   * llm-service sabe leer (IMP-09, contrato v1.4.0).
+   * @param sourceType LINK o VIDEO
    * @param external campos ya parseados
    * @return el motivo de rechazo, o {@code null} si el descriptor es válido */
-  private static String rejectExternal(External external) {
+  private static String rejectExternal(SourceType sourceType, External external) {
     if (!isUuid(external.courseCohortId()) || !isUuid(external.materialId())) {
       return "COURSE_MATERIAL_PUBLISHED sin course_cohort_id o material_id válidos";
     }
@@ -355,6 +368,9 @@ public class CourseMaterialListener {
     }
     if (isBlank(external.url())) {
       return "COURSE_MATERIAL_PUBLISHED sin url para un origen LINK o VIDEO";
+    }
+    if (sourceType == SourceType.VIDEO && !YouTubeUrl.isSupported(external.url())) {
+      return "COURSE_MATERIAL_PUBLISHED con url de VIDEO fuera de YouTube";
     }
     if (!isUuid(external.uploadedBy()) || !OWNER_SERVICE.equals(external.ownerService())) {
       return "COURSE_MATERIAL_PUBLISHED sin ownership válido";
@@ -515,7 +531,8 @@ public class CourseMaterialListener {
           key,
           rawValue,
           "COURSE_MATERIAL_RETIRED sin course_cohort_id, material_id, retired_by, version"
-              + " o retired_at válidos");
+              + " o retired_at válidos",
+          "invalid_retired");
       return;
     }
     retirement.retireMaterial(
@@ -544,7 +561,8 @@ public class CourseMaterialListener {
       deadLetter(
           key,
           rawValue,
-          "COURSE_ARCHIVED sin course_cohort_id, archived_at o final_state válidos");
+          "COURSE_ARCHIVED sin course_cohort_id, archived_at o final_state válidos",
+          "invalid_archived");
       return;
     }
     RagVersionAuditPort.Actor actor =
@@ -555,11 +573,14 @@ public class CourseMaterialListener {
     retirement.retireCourse(UUID.fromString(courseCohortId), actor, ARCHIVED_REASON);
   }
 
-  /** Envía al dead-letter redactando la URL prefirmada (secreto) del payload.
+  /** Cuenta el rechazo por motivo cerrado (IMP-05) y lo envía al dead-letter,
+   * redactando la URL prefirmada del payload.
    * @param key clave del mensaje Kafka
    * @param rawValue cuerpo crudo del mensaje
-   * @param reason motivo del descarte */
-  private void deadLetter(String key, String rawValue, String reason) {
+   * @param reason motivo del descarte
+   * @param reasonTag código cerrado del motivo, apto como etiqueta Prometheus */
+  private void deadLetter(String key, String rawValue, String reason, String reasonTag) {
+    materialIngestion.recordEventRejection(reasonTag);
     deadLetterPublisher.send(KafkaTopics.COURSES_EVENTS, key, redactObjectUri(rawValue), reason);
   }
 
@@ -569,7 +590,7 @@ public class CourseMaterialListener {
    * @param rawValue cuerpo crudo del mensaje
    * @param reason motivo ciego del descarte */
   public void deadLetterUnprocessable(String key, String rawValue, String reason) {
-    deadLetter(key, rawValue, reason);
+    deadLetter(key, rawValue, reason, "unprocessable");
   }
 
   /** @param rawValue cuerpo crudo del mensaje

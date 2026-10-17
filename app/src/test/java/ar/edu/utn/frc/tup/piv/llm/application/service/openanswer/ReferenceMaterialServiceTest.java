@@ -68,6 +68,18 @@ class ReferenceMaterialServiceTest {
   }
 
   @Test
+  void materialIsAvailableOnlyWithDraftsAndActiveMaterial() {
+    assertThat(service.materialAvailable()).isTrue();
+
+    when(materialProvider.getIfAvailable()).thenReturn(null);
+    assertThat(service.materialAvailable()).isFalse();
+
+    when(materialProvider.getIfAvailable()).thenReturn(material);
+    when(draftsProvider.getIfAvailable()).thenReturn(null);
+    assertThat(service.materialAvailable()).isFalse();
+  }
+
+  @Test
   void withoutOriginThereIsNoReferenceYet() {
     var reference = service.referenceFor(COHORT, Optional.empty());
 

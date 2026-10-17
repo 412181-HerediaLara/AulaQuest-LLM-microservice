@@ -170,4 +170,20 @@ class InputGuardTest {
     String message = "x".repeat(10) + "piano" + "b".repeat(58) + " la solución completa";
     assertThat(guard.isJailbreak(message)).isTrue();
   }
+
+  @Test
+  void safeRedirectIsBilingual() {
+    assertThat(InputGuard.SAFE_REDIRECT)
+        .contains("No puedo procesar esa consulta de esa forma")
+        .contains("I cannot process that request in this way")
+        .contains(" / ");
+  }
+
+  @Test
+  void safeRedirectResolvesByPlatformLanguage() {
+    assertThat(InputGuard.safeRedirect("es")).isEqualTo(InputGuard.SAFE_REDIRECT_ES);
+    assertThat(InputGuard.safeRedirect("en")).isEqualTo(InputGuard.SAFE_REDIRECT_EN);
+    assertThat(InputGuard.safeRedirect(null)).isEqualTo(InputGuard.SAFE_REDIRECT_ES);
+    assertThat(InputGuard.safeRedirect("pt")).isEqualTo(InputGuard.SAFE_REDIRECT_ES);
+  }
 }

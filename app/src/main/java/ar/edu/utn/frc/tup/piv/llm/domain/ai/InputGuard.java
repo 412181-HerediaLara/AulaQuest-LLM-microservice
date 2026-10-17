@@ -26,11 +26,19 @@ public final class InputGuard {
    * completa. */
   private final List<Pattern> solutionPatterns;
 
-  /** Respuesta fija cuando se detecta un intento de jailbreak — nunca se llama
-   * al modelo. */
-  public static final String SAFE_REDIRECT =
+  /** Respuesta fija en español cuando se detecta un intento de jailbreak. */
+  public static final String SAFE_REDIRECT_ES =
       "No puedo procesar esa consulta de esa forma. ¿Hay algo específico del tema que no "
           + "entiendas? Contame qué es lo que se te complica y podemos avanzar juntos.";
+
+  /** Respuesta fija en inglés cuando se detecta un intento de jailbreak. */
+  public static final String SAFE_REDIRECT_EN =
+      "I cannot process that request in this way. Is there something specific about the topic that"
+          + " you do not understand? Tell me what you find difficult and we can move forward"
+          + " together.";
+
+  /** Respuesta fija cuando se detecta un intento de jailbreak (respaldo bilingüe). */
+  public static final String SAFE_REDIRECT = SAFE_REDIRECT_ES + " / " + SAFE_REDIRECT_EN;
 
   /** Frases que delatan un intento de manipular las instrucciones o el rol del
    * modelo ("ignorá tus reglas", "actuá como DAN"). Se buscan como palabra
@@ -209,6 +217,13 @@ public final class InputGuard {
 
   private List<Pattern> compile(List<String> phrases) {
     return phrases.stream().map(this::normalize).distinct().map(InputGuard::wholePhrase).toList();
+  }
+
+  /** Resuelve el aviso pedagógico fijo de jailbreak según el idioma de la plataforma.
+   * @param language código de idioma ("es" o "en")
+   * @return aviso pedagógico en el idioma seleccionado */
+  public static String safeRedirect(String language) {
+    return "en".equalsIgnoreCase(language) ? SAFE_REDIRECT_EN : SAFE_REDIRECT_ES;
   }
 
   /** @param text mensaje del alumno a evaluar

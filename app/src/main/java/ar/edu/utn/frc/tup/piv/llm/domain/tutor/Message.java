@@ -27,6 +27,8 @@ public record Message(
   public static final String ORIGEN_GUARDARRAIL_SALIDA = "guardrail_output";
   /** Origen: respuesta degradada por indisponibilidad del proveedor. */
   public static final String ORIGEN_NO_DISPONIBLE = "unavailable";
+  /** Origen: pregunta del tutor sin IA, elegida por reglas de un catálogo. */
+  public static final String ORIGEN_REGLAS = "rules";
 
   /** Motivo de incidente: detección de intento de manipulación. */
   public static final String INCIDENTE_JAILBREAK = "jailbreak";

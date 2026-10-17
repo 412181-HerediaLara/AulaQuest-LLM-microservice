@@ -116,7 +116,7 @@ Para corregirlo:
 | `DATABASE_ERROR` | Error de persistencia en pgvector o en la base | Reportar; puede requerir reindexado |
 | `RETRIES_EXHAUSTED` | Fallo transitorio que agotó los reintentos | Reintentar; si persiste, coordinar con Tema 02 |
 | Trabajo `DEAD_LETTER` | Error permanente o reintentos agotados | Coordinar con Tema 02 para re-publicar el material |
-| `UNSUPPORTED_MEDIA_TYPE` | El `media_type` declarado no está entre los 12 del contrato v1.3.0 | Pedir a Cursos un formato admitido (ver §6) |
+| `UNSUPPORTED_MEDIA_TYPE` | El `media_type` declarado no está entre los 12 del contrato (v1.4.0) | Pedir a Cursos un formato admitido (ver §6) |
 | `UNSUPPORTED_MEDIA_TYPE` con una imagen | El entorno tiene el OCR apagado (`LLM_RAG_OCR_ENABLED=false`) | Encender el OCR y pedir a Cursos que republique |
 | `QUALITY_CHECK_FAILED` con regla `IMAGE_OCR_TIMEOUT` | El OCR de la imagen venció en 2 intentos | Revisar `LLM_RAG_MAX_PROCESSING_MS` o pedir una imagen más chica |
 | `INVALID_FILE` | Los bytes no tienen la firma del tipo declarado (p. ej. un `.docx` que en realidad es PDF) | Re-publicar con el `media_type` correcto |
@@ -184,13 +184,18 @@ Todos requieren rol docente sobre la cohorte; un acceso a material de otra cohor
 
 ---
 
-## 6. Formatos, descarga al recibir y timeouts del server (contrato v1.3.0)
+## 6. Formatos, descarga al recibir y timeouts del server (contrato v1.4.0)
 
 **Formatos.** `COURSE_MATERIAL_PUBLISHED` admite PDF, Word, Excel y PowerPoint (legacy y OOXML), CSV,
 TXT, PNG, JPG y WEBP, con un tope de 20 MB. La lista única vive en `SupportedMediaTypes` y el test de
 conformidad la compara con el contrato. Cada tipo se valida por la firma de sus bytes; CSV y TXT no
 tienen firma y los protege el SHA-256. Las imágenes van por OCR; si no tienen texto, no se indexan.
-`source_type` LINK y VIDEO están propuestos: hoy un evento con esos valores va a `event_dead_letter`.
+`source_type` LINK y VIDEO están propuestos (contrato v1.4.0): Cursos todavía no los emite y llm-service
+los manda a `event_dead_letter` mientras `LLM_RAG_SOURCES_LINK_ENABLED` y `LLM_RAG_SOURCES_VIDEO_ENABLED`
+estén en `false` (default). Un **VIDEO** solo admite un link de YouTube (`youtube.com` o `youtu.be`); la
+transcripción se obtiene de los captions, así que el contenedor necesita egress a YouTube y cualquier
+otro host se rechaza temprano. Todo dead-letter de `courses.events` (no solo el de `traceparent`) se
+cuenta en `llm.rag.ingestion.events.rejected{reason}` y dispara `RagCoursesEventsDeadLettered`.
 
 **Descarga al recibir.** La URL de Cursos vence a los 30 min y el worker procesa de a un material.
 Por eso, apenas se confirma el encolado, el archivo se descarga y queda una copia en

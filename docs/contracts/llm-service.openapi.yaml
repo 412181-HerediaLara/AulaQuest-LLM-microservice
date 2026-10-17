@@ -1,10 +1,22 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.17.0
+  version: 3.20.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 3.20.0 (aditivo)
+
+    La respuesta del tutor (`TutorInteractionResponse`) suma el valor `rules` en `origin`: si el modelo no responde y el tutor sin IA está encendido, responde `state: completed` con una pregunta guía elegida por reglas de un catálogo, `origin: rules` e `incident_reason: provider_unavailable`. Apagado, que es el valor por defecto, la respuesta sigue siendo `unavailable`. Los mensajes del historial (`origen`) suman el mismo valor.
+
+    ## Cambios de la 3.19.0 (aditivo)
+
+    Tutor: `POST /tutor/interactions` documenta la cabecera opcional `Accept-Language` (`es` o `en`; por defecto `es`) para indicar el idioma de preferencia de la plataforma o del alumno como desempate ante consultas solo de código o ambiguas, y para localizar los avisos de contingencia (`jailbreak` en Capa 1 e indisponibilidad `state: unavailable`). Cambio aditivo y retrocompatible; no altera el esquema del cuerpo JSON ni de la respuesta.
+
+    ## Cambios de la 3.18.0 (aditivo)
+
+    `POST /v1/courses/{courseCohortId}/open-answer-corrections` suma el camino con IA (LLM-EP12-H02), sin campos nuevos en el pedido. En un curso con IA, solo lo que las reglas sin IA dejan en duda (`PARTIAL_COVERAGE` o `NO_COVERAGE`) se compara por embeddings con el material y, en la zona gris, lo decide un modelo juez, todo por el AI Gateway. `correction_path` suma `AI` y `review_reason` suma `SEMANTIC_MATCH`, `SEMANTIC_MISMATCH`, `JUDGED_CONFIDENT` y `JUDGED_LOW_CONFIDENCE`. Como en el camino sin IA, `needs_review` sigue en `true`, salvo con `JUDGED_CONFIDENT`: solo el juez con confianza alta saca la respuesta de la revisión. Si la IA falla, la respuesta es la del camino sin IA. Apagado salvo `llm.open-answer.ai.enabled=true`.
 
     ## Cambios de la 3.17.0 (aditivo)
 
@@ -1191,7 +1203,7 @@ paths:
         payload devuelve la respuesta original.
       operationId: createTutorInteraction
       security: [{gatewayService: []}]
-      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}, {$ref: '#/components/parameters/AcceptLanguage'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TutorInteractionInput'}}}}
       responses:
         '200': { description: Respuesta del tutor, content: { application/json: { schema: { $ref: '#/components/schemas/TutorInteractionResponse' } } } }
@@ -1413,7 +1425,7 @@ paths:
   /v1/courses/{courseCohortId}/open-answer-corrections:
     post:
       tags: [OpenAnswerCorrection]
-      summary: Sugiere la corrección de una pregunta abierta (LLM-EP12-H01)
+      summary: Sugiere la corrección de una pregunta abierta (LLM-EP12-H01 y H02)
       description: |
         Para Tema 04 (`theoretical-challenge-service`), desde su cola diferida: el alumno nunca espera esta
         llamada. Camino sin IA: mide qué parte de los términos clave del material de referencia aparece en la
@@ -1424,6 +1436,11 @@ paths:
 
         Idempotencia por `Idempotency-Key` y servicio que llama: la misma clave con el mismo cuerpo devuelve la
         respuesta guardada, aunque el material haya cambiado. Un pedido rechazado con `400` no reserva la clave.
+
+        Camino con IA (LLM-EP12-H02, apagado salvo `llm.open-answer.ai.enabled=true`): en un curso con IA, lo que
+        las reglas dejan en duda se compara por embeddings con el material; en la zona gris decide un modelo
+        juez. Una respuesta sospechosa de traer instrucciones no pasa a IA. Si la IA falla, queda el resultado
+        sin IA. La respuesta guardada por idempotencia evita volver a pagar el modelo ante un reintento.
 
         Apagado salvo `llm.open-answer.enabled=true`: sin la propiedad la ruta no existe y responde `404`. Ver
         `docs/contracts/equipos/tema-04-corrector-preguntas-abiertas-propuesta.md`.
@@ -2134,6 +2151,12 @@ paths:
       description: Ejecuta el set de consultas de prueba de la cohorte y mide recall@3, abstención y aislamiento entre cohortes. Requiere rol ADMIN.
       operationId: executeRagBenchmark
       security: [{gatewayService: []}]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema: {type: string, maxLength: 200}
+          description: 'Opcional. Dos envíos concurrentes con la misma clave producen una única corrida: el segundo devuelve la corrida que persistió el primero.'
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RagBenchmarkExecuteInput'}}}}
       responses:
         '200': {description: Corrida evaluada, content: {application/json: {schema: {$ref: '#/components/schemas/RagBenchmarkRun'}}}}
@@ -3677,6 +3700,12 @@ components:
     gatewayUser: {type: apiKey, in: header, name: X-User-Id, description: 'Docente autenticado por el API Gateway, que inyecta X-Principal-Type: user, X-User-Id y X-User-Roles (rol PROFESSOR). No lo envía el cliente.'}
     gatewayService: {type: apiKey, in: header, name: X-Service-Id, description: 'Principal M2M que el API Gateway valida e inyecta con X-Principal-Type: service y sus scopes autorizados en X-Service-Scopes. El cliente no envía estas cabeceras.'}
   parameters:
+    AcceptLanguage:
+      name: Accept-Language
+      in: header
+      required: false
+      description: Cabecera HTTP estándar de preferencia de idioma del alumno o plataforma ('es' o 'en'). Opcional; por defecto 'es'.
+      schema: {type: string, default: es}
     IdempotencyKey: {name: Idempotency-Key, in: header, required: true, schema: {type: string, format: uuid}}
     OptionalIdempotencyKey:
       name: Idempotency-Key
@@ -4581,8 +4610,8 @@ components:
         message: {type: string}
         state: {type: string, enum: [completed, blocked, unavailable], description: "completed: respuesta normal, incluso cuando el guardarraíl anti-fuga reemplazó el texto (el state no cambia); blocked: reservado para la futura variante con streaming, hoy no se produce; unavailable: el modelo no pudo responder (degradación, no error del alumno)."}
         conversacion_id: {type: string, format: uuid}
-        origin: {type: string, enum: [model, guardrail_input, guardrail_output, unavailable], description: "Opcional. De dónde salió el texto de message: model (lo generó el modelo, aunque se le haya ocultado código); guardrail_input (aviso fijo: el mensaje del alumno se cortó antes de llegar al modelo); guardrail_output (texto de reemplazo: la respuesta del modelo se descartó); unavailable (aviso fijo: el modelo no pudo responder). Ausente en respuestas repetidas con una Idempotency-Key completada antes de la versión 3.9.0."}
-        incident_reason: {type: string, description: "Opcional. Motivo cuando hubo una intervención o una caída; ausente en una respuesta normal. Valores: jailbreak, intent_asks_solution, intent_manipulation, intent_off_topic, intent_offensive (con origin guardrail_input); codigo_reemplazado, fuga_solucion (con origin guardrail_output); codigo_oculto (con origin model); provider_unavailable (con origin unavailable). Puede sumar valores: un cliente debe tratar uno desconocido como una intervención sin clasificar."}
+        origin: {type: string, enum: [model, guardrail_input, guardrail_output, unavailable, rules], description: "Opcional. De dónde salió el texto de message: model (lo generó el modelo, aunque se le haya ocultado código); guardrail_input (aviso fijo: el mensaje del alumno se cortó antes de llegar al modelo); guardrail_output (texto de reemplazo: la respuesta del modelo se descartó); unavailable (aviso fijo: el modelo no pudo responder); rules (pregunta guía elegida por reglas de un catálogo porque el modelo no pudo responder; desde la 3.20.0). Ausente en respuestas repetidas con una Idempotency-Key completada antes de la versión 3.9.0."}
+        incident_reason: {type: string, description: "Opcional. Motivo cuando hubo una intervención o una caída; ausente en una respuesta normal. Valores: jailbreak, intent_asks_solution, intent_manipulation, intent_off_topic, intent_offensive (con origin guardrail_input); codigo_reemplazado, fuga_solucion (con origin guardrail_output); codigo_oculto (con origin model); provider_unavailable (con origin unavailable o rules). Puede sumar valores: un cliente debe tratar uno desconocido como una intervención sin clasificar."}
     CreateConversationRequest:
       type: object
       required: [course_cohort_id, challenge_id, titulo]
@@ -4642,7 +4671,7 @@ components:
         timestamp: {type: string, format: date-time}
         attempt_id: {type: string, format: uuid, description: Identificador del intento del alumno}
         trace_id: {type: string, maxLength: 100, description: Identificador de traza o correlación}
-        origen: {type: string, enum: [model, guardrail_input, guardrail_output, unavailable], description: Origen de la respuesta}
+        origen: {type: string, enum: [model, guardrail_input, guardrail_output, unavailable, rules], description: Origen de la respuesta}
         modelo: {type: string, description: Identificador del modelo que generó la respuesta}
         prompt_version: {type: string, description: Versión de la plantilla de prompt}
         latencia_ms: {type: integer, format: int64, description: Tiempo de respuesta del modelo en milisegundos}
@@ -4668,11 +4697,11 @@ components:
               page_from: { type: integer, minimum: 1, description: Primera página; por defecto la primera. }
               page_to: { type: integer, minimum: 1, description: Última página; por defecto la última. Debe existir en el documento. }
         focus_topic: { type: string, maxLength: 200, description: "Tema de foco opcional; solo orienta la preferencia." }
-        instructions: { type: string, maxLength: 1000, description: "Indicaciones libres opcionales. Se guardan como dato y nunca cambian la cantidad, los tipos ni la regla de que toda pregunta sale del material. No se devuelven en el estado." }
+        instructions: { type: string, maxLength: 1000, description: "Indicaciones libres opcionales. Se guardan como dato y nunca cambian la cantidad, los tipos ni la regla de que toda pregunta sale del material. Solo las ve el docente que hizo el pedido: el estado las devuelve en `parameters`." }
     GenerationRequest:
       type: object
       required: [id, kind, status, total_questions, created_at, attempts]
-      description: Estado de un pedido. Los campos sin valor no se envían. No incluye las indicaciones libres ni datos de alumnos.
+      description: Estado de un pedido. Los campos sin valor no se envían. Incluye `parameters` (lo pedido, solo para quien hizo el pedido) y no incluye datos de alumnos.
       properties:
         id: { type: string, format: uuid }
         kind: { type: string, enum: [THEORY, PRACTICAL] }
@@ -4684,6 +4713,7 @@ components:
         attempts: { type: integer, minimum: 0, description: Intentos de procesamiento iniciados. }
         failure_code: { type: string, enum: [GENERATION_FAILED, INSUFFICIENT_MATERIAL, INVALID_REQUEST, ATTEMPTS_EXHAUSTED], description: Motivo del último fallo; un pedido que espera un reintento lo conserva. }
         failure_detail: { type: string, description: Explicación sin datos internos. }
+        parameters: { $ref: '#/components/schemas/GenerationRequestParameters' }
     OpenAnswerCorrectionRequest:
       type: object
       description: Pedido de corrección de una pregunta abierta. No trae datos del alumno, solo su respuesta.
@@ -4714,9 +4744,9 @@ components:
       required: [correct, needs_review, review_reason, correction_path, reference_kind, matched_terms, missing_terms, suspect_answer, corrector_version]
       properties:
         correct: { type: boolean, description: La respuesta parece correcta. }
-        needs_review: { type: boolean, description: El docente tiene que revisarla. Siempre true en el camino sin IA. }
-        review_reason: { type: string, enum: [FULL_COVERAGE, PARTIAL_COVERAGE, NO_COVERAGE, NO_SUPPORT], description: Motivo de la revisión. Un valor desconocido se trata como revisar. }
-        correction_path: { type: string, enum: [NO_AI], description: Camino que la resolvió. AI se suma con LLM-EP12-H02. }
+        needs_review: { type: boolean, description: El docente tiene que revisarla. Siempre true, salvo con JUDGED_CONFIDENT en el camino con IA. }
+        review_reason: { type: string, enum: [FULL_COVERAGE, PARTIAL_COVERAGE, NO_COVERAGE, NO_SUPPORT, SEMANTIC_MATCH, SEMANTIC_MISMATCH, JUDGED_CONFIDENT, JUDGED_LOW_CONFIDENCE], description: Motivo de la revisión. Los cuatro últimos solo en el camino con IA. Un valor desconocido se trata como revisar. }
+        correction_path: { type: string, enum: [NO_AI, AI], description: Camino que la resolvió. AI solo en un curso con IA y con el camino encendido (LLM-EP12-H02). }
         reference_kind: { type: string, enum: [GENERATOR_SOURCE, STATEMENT_SEARCH, NONE], description: De dónde salió el material. }
         coverage: { type: number, minimum: 0, maximum: 1, description: Proporción de términos clave presentes. Ausente con NO_SUPPORT. }
         matched_terms: { type: array, items: { type: string }, description: Términos clave hallados, normalizados. Solo para el docente. }
@@ -4734,6 +4764,28 @@ components:
         error: { type: string, description: "Código corto: validation_error, request_in_progress, idempotency_key_reused." }
         violations: { type: array, items: { type: string }, description: Solo en 400. }
         request_id: { type: string }
+    GenerationRequestParameters:
+      type: object
+      description: |
+        Lo que el docente pidió, para reintentar cualquier pedido con los mismos parámetros. Campo opcional y aditivo
+        (2026-10-15). Se reenvía tal cual como cuerpo de `POST` junto con `kind` y `total_questions`, que ya viajan en el
+        estado y no se repiten acá. Las claves de `type_percent` y `difficulty_percent` van en snake_case y minúscula; lo
+        opcional ausente no se envía. Solo lo ve el docente que hizo el pedido (el resto recibe 404): las indicaciones libres
+        nunca llegan a otro docente.
+      properties:
+        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta pedido.", propertyNames: { enum: [multiple_choice, true_false, single_word, essay] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
+        difficulty_percent: { type: object, description: "Porcentaje entero por dificultad pedido.", propertyNames: { enum: [easy, medium, hard] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
+        documents:
+          type: array
+          items:
+            type: object
+            required: [document_id]
+            properties:
+              document_id: { type: string, format: uuid }
+              page_from: { type: integer, minimum: 1 }
+              page_to: { type: integer, minimum: 1 }
+        focus_topic: { type: string, maxLength: 200 }
+        instructions: { type: string, maxLength: 1000 }
     GenerationProblem:
       type: object
       description: RFC 7807 con las propiedades que agrega llm-service.

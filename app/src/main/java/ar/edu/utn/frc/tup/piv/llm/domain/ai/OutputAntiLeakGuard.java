@@ -20,10 +20,13 @@ public final class OutputAntiLeakGuard {
    * solución esperada. */
   public static final String SAFE_REPLACEMENT =
       "¿Podrías intentar explicar cómo estructurarías el algoritmo con tus propias palabras "
-          + "antes de que revisemos más detalles?";
+          + "antes de que revisemos más detalles? / "
+          + "Could you try explaining how you would structure the algorithm in your own words "
+          + "before we review more details?";
 
   /** Lo que ve el alumno en lugar de un código largo, en `medium`. */
-  public static final String HIDDEN_CODE = "[Código oculto: intentá escribirlo vos]";
+  public static final String HIDDEN_CODE =
+      "[Código oculto: intentá escribirlo vos / Hidden code: try writing it yourself]";
 
   /** Bloques de código delimitados por triple backtick; el grupo 1 es el
    * contenido. */

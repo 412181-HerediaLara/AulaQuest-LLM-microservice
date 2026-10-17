@@ -44,7 +44,9 @@ class RagAlertsRulesTest {
 
     assertThat(expressions)
         .containsKeys(
-            "RagHighIngestionFailureRate", "RagRetrievalHighLatency", "RagWorkerStalled",
+            "RagHighIngestionFailureRate", "RagCoursesEventsRejectedForTraceparent",
+            "RagCoursesEventsDeadLettered",
+            "RagRetrievalHighLatency", "RagWorkerStalled",
             "RagMaterialMetricDetailSaturated", "RagMaterialIndexingFailed",
             "RagMaterialResultMissing", "RagMaterialResultOutboxDelayed",
             "RagIngestionObservationUnhealthy");
@@ -52,7 +54,15 @@ class RagAlertsRulesTest {
     assertThat(expressions.get("RagHighIngestionFailureRate"))
         .contains(
             prometheusName(RagMetrics.INGESTION_FAILURES) + "_total",
-            prometheusName(RagMetrics.INGESTION_JOBS) + "_total");
+            prometheusName(RagMetrics.INGESTION_JOB_TRANSITIONS) + "_total");
+    assertThat(expressions.get("RagCoursesEventsRejectedForTraceparent"))
+        .contains(
+            "increase(" + prometheusName(RagMetrics.EVENTS_REJECTED) + "_total",
+            "reason=\"traceparent\"");
+    assertThat(expressions.get("RagCoursesEventsDeadLettered"))
+        .contains(
+            "increase(" + prometheusName(RagMetrics.EVENTS_REJECTED) + "_total",
+            "reason!=\"traceparent\"");
     assertThat(expressions.get("RagRetrievalHighLatency"))
         .contains(prometheusName(RagMetrics.RETRIEVAL_DURATION) + "_seconds_bucket");
     // El stall exige trabajo RUNNING Y ausencia de transiciones terminales: una cola
@@ -60,7 +70,7 @@ class RagAlertsRulesTest {
     assertThat(expressions.get("RagWorkerStalled"))
         .contains(
             prometheusName(RagMetrics.INGESTION_RUNNING) + " > 0",
-            "increase(" + prometheusName(RagMetrics.INGESTION_JOBS) + "_total",
+            "increase(" + prometheusName(RagMetrics.INGESTION_JOB_TRANSITIONS) + "_total",
             "or vector(0)");
     assertThat(expressions.get("RagMaterialMetricDetailSaturated"))
         .contains(
