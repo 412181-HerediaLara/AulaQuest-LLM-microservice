@@ -4697,11 +4697,11 @@ components:
               page_from: { type: integer, minimum: 1, description: Primera página; por defecto la primera. }
               page_to: { type: integer, minimum: 1, description: Última página; por defecto la última. Debe existir en el documento. }
         focus_topic: { type: string, maxLength: 200, description: "Tema de foco opcional; solo orienta la preferencia." }
-        instructions: { type: string, maxLength: 1000, description: "Indicaciones libres opcionales. Se guardan como dato y nunca cambian la cantidad, los tipos ni la regla de que toda pregunta sale del material. No se devuelven en el estado." }
+        instructions: { type: string, maxLength: 1000, description: "Indicaciones libres opcionales. Se guardan como dato y nunca cambian la cantidad, los tipos ni la regla de que toda pregunta sale del material. Solo las ve el docente que hizo el pedido: el estado las devuelve en `parameters`." }
     GenerationRequest:
       type: object
       required: [id, kind, status, total_questions, created_at, attempts]
-      description: Estado de un pedido. Los campos sin valor no se envían. No incluye las indicaciones libres ni datos de alumnos.
+      description: Estado de un pedido. Los campos sin valor no se envían. Incluye `parameters` (lo pedido, solo para quien hizo el pedido) y no incluye datos de alumnos.
       properties:
         id: { type: string, format: uuid }
         kind: { type: string, enum: [THEORY, PRACTICAL] }
@@ -4713,6 +4713,7 @@ components:
         attempts: { type: integer, minimum: 0, description: Intentos de procesamiento iniciados. }
         failure_code: { type: string, enum: [GENERATION_FAILED, INSUFFICIENT_MATERIAL, INVALID_REQUEST, ATTEMPTS_EXHAUSTED], description: Motivo del último fallo; un pedido que espera un reintento lo conserva. }
         failure_detail: { type: string, description: Explicación sin datos internos. }
+        parameters: { $ref: '#/components/schemas/GenerationRequestParameters' }
     OpenAnswerCorrectionRequest:
       type: object
       description: Pedido de corrección de una pregunta abierta. No trae datos del alumno, solo su respuesta.
@@ -4763,6 +4764,28 @@ components:
         error: { type: string, description: "Código corto: validation_error, request_in_progress, idempotency_key_reused." }
         violations: { type: array, items: { type: string }, description: Solo en 400. }
         request_id: { type: string }
+    GenerationRequestParameters:
+      type: object
+      description: |
+        Lo que el docente pidió, para reintentar cualquier pedido con los mismos parámetros. Campo opcional y aditivo
+        (2026-10-15). Se reenvía tal cual como cuerpo de `POST` junto con `kind` y `total_questions`, que ya viajan en el
+        estado y no se repiten acá. Las claves de `type_percent` y `difficulty_percent` van en snake_case y minúscula; lo
+        opcional ausente no se envía. Solo lo ve el docente que hizo el pedido (el resto recibe 404): las indicaciones libres
+        nunca llegan a otro docente.
+      properties:
+        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta pedido.", propertyNames: { enum: [multiple_choice, true_false, single_word, essay] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
+        difficulty_percent: { type: object, description: "Porcentaje entero por dificultad pedido.", propertyNames: { enum: [easy, medium, hard] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
+        documents:
+          type: array
+          items:
+            type: object
+            required: [document_id]
+            properties:
+              document_id: { type: string, format: uuid }
+              page_from: { type: integer, minimum: 1 }
+              page_to: { type: integer, minimum: 1 }
+        focus_topic: { type: string, maxLength: 200 }
+        instructions: { type: string, maxLength: 1000 }
     GenerationProblem:
       type: object
       description: RFC 7807 con las propiedades que agrega llm-service.

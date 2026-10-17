@@ -8,8 +8,8 @@
 > **Base:** código de `2026-P4-BE/tpi-llm` en `4aa9a448`
 > (`GenerationRequestController`, `GenerationDraftController`, `ApiExceptionHandler`).
 > **Lo nuevo de Tema 07** (opción A, rol `PROFESSOR`, consulta a cursos y listado de material, E10)
-> llega con la rama `feature/generador-acceso-docente-y-material`; hasta que esté en `develop`, la
-> sección 5.6 y el rol de la sección 3 describen lo acordado, no lo desplegado.
+> ya está en `develop`: llegó con la rama `feature/generador-acceso-docente-y-material` (PR #128).
+> Desde el 2026-10-15 el estado del pedido también devuelve `parameters` (sección 5.2).
 > Las secciones marcadas con 🟡 dependen de algo que sigue abierto.
 
 ---
@@ -182,7 +182,7 @@ Las rutas son relativas a la base de la sección 4.
 | E9 | `POST /{generation_request_id}/draft/versions` | Abrir una versión nueva a partir de una aprobada | `201` + `Location` |
 | E10 | `GET /api/llm/v1/courses/{course_cohort_id}/generation-material/documents` | Listar el material que el profesor puede elegir | `200` |
 
-E10 es nuevo (respuesta de Tema 07 a la duda 4). Está en su rama, todavía no en `develop`.
+E10 es nuevo (respuesta de Tema 07 a la duda 4). Ya está en `develop` (PR #128).
 
 ### 5.1 E1: pedir una generación
 
@@ -232,9 +232,30 @@ validación final es la del servicio:
   "finished_at": "2026-10-10T10:01:30Z",
   "attempts": 3,
   "failure_code": "INSUFFICIENT_MATERIAL",
-  "failure_detail": "…"
+  "failure_detail": "…",
+  "parameters": {
+    "type_percent": { "multiple_choice": 50, "true_false": 20, "single_word": 10, "essay": 20 },
+    "difficulty_percent": { "easy": 30, "medium": 50, "hard": 20 },
+    "documents": [
+      { "document_id": "…", "page_from": 1, "page_to": 12 },
+      { "document_id": "…" }
+    ],
+    "focus_topic": "normalización",
+    "instructions": "Preguntas cortas, sin código."
+  }
 }
 ```
+
+- **`parameters` (nuevo, aditivo, 2026-10-15):** objeto opcional con lo que se pidió, para reintentar
+  cualquier pedido, fallido o no, con los mismos parámetros. Viene en E1, E2 y E3.
+  - Tiene el mismo formato que acepta E1 (sección 5.1), sin `kind` ni `total_questions`, que ya están
+    en el estado. Para reintentar, el front arma el cuerpo con `kind`, `total_questions` y los campos
+    de `parameters`, y lo manda con un `Idempotency-Key` nuevo. Pasa por la misma validación que
+    cualquier pedido y crea un pedido nuevo.
+  - Las claves de `type_percent` y `difficulty_percent` van en snake_case y minúscula. Lo opcional
+    que no se pidió (`page_from`, `page_to`, `focus_topic`, `instructions`) no se envía.
+  - Solo lo ve el docente que hizo el pedido. Otro docente de la cohorte recibe `404` en E3 y no lo
+    ve en E2, así que sus `instructions` no llegan a nadie más. El front tampoco debe registrarlas.
 
 - E2 devuelve `{ "items": [ <estado>, … ] }`, del más nuevo al más viejo. Trae solo los pedidos del
   docente que consulta, con un tope de 100 y sin paginar.
@@ -356,7 +377,7 @@ validación final es la del servicio:
 - Material real: el generador lee los PDF del RAG cuando Tema 07 enciende
   `LLM_GENERATOR_MATERIAL_SOURCE=rag` (historia ref 5362). Nunca usa documentos retirados ni fragmentos
   marcados como sospechosos de traer instrucciones.
-- Mientras E10 no esté en `develop`, se prueba con los ids de `lab/generador-demo/material.json`.
+- Sin el material real del RAG, se prueba con los ids de `lab/generador-demo/material.json`.
 
 ---
 
