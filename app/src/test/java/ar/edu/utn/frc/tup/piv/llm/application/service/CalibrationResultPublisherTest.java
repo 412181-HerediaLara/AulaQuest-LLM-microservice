@@ -7,6 +7,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationResultEventPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationResultEventPort.Failure;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationResultEventPort.Result;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics;
@@ -49,5 +50,32 @@ class CalibrationResultPublisherTest {
 
     verify(runs).finish(runId, false, new BigDecimal("9.0"), 12);
     verify(events, never()).publish(any(), any());
+  }
+
+  @Test
+  void failsTheRunAndPublishesTheTechnicalFailureForACourseRun() {
+    UUID runId = UUID.randomUUID();
+    UUID course = UUID.randomUUID();
+
+    publisher.failAndPublish(runId, course, "PROVIDER_RATE_LIMIT", "El proveedor limitó.");
+
+    verify(runs).fail(runId, "PROVIDER_RATE_LIMIT", "El proveedor limitó.");
+    ArgumentCaptor<Failure> captor = ArgumentCaptor.forClass(Failure.class);
+    verify(events).publishFailure(captor.capture(), any());
+    assertThat(captor.getValue().courseId()).isEqualTo(course);
+    assertThat(captor.getValue().runId()).isEqualTo(runId);
+    assertThat(captor.getValue().reason()).isEqualTo("PROVIDER_RATE_LIMIT");
+    assertThat(captor.getValue().eventId())
+        .isEqualTo(CalibrationResultEventPort.eventId(runId, CalibrationResultEventPort.RUN_FAILED));
+  }
+
+  @Test
+  void failsARunWithoutCourseWithoutPublishing() {
+    UUID runId = UUID.randomUUID();
+
+    publisher.failAndPublish(runId, null, "CALIBRATION_EXECUTION_FAILED", "Falló.");
+
+    verify(runs).fail(runId, "CALIBRATION_EXECUTION_FAILED", "Falló.");
+    verify(events, never()).publishFailure(any(), any());
   }
 }

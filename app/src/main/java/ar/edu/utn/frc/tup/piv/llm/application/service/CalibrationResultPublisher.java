@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationResultEventPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationResultEventPort.Correlation;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationResultEventPort.Failure;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationResultEventPort.Result;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics;
@@ -13,9 +14,9 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Cierra una corrida de calibración y publica su resultado PAR-14 en una sola
- * transacción, para que el cierre de la corrida y el evento del outbox sean
- * atómicos (patrón Transactional Outbox). */
+/** Cierra una corrida de calibración y publica su resultado (PAR-14 o falla
+ * técnica) en una sola transacción, para que el cierre de la corrida y el
+ * evento del outbox sean atómicos (patrón Transactional Outbox). */
 @Service
 public class CalibrationResultPublisher {
 
@@ -57,6 +58,26 @@ public class CalibrationResultPublisher {
     events.publish(
         new Result(eventId, courseId, runId, metrics.passed(), metrics.maeFinal(),
             dimensionDeviations, OffsetDateTime.now()),
+        new Correlation(resolved.requestId(), resolved.traceparent()));
+  }
+
+  /** Marca la corrida como fallida y publica la falla técnica en el outbox en una
+   * transacción; sin curso (plataforma, o una corrida que no llegó a cargarse) no
+   * emite el evento.
+   * @param runId corrida que falló
+   * @param courseId curso-cohorte dueño de la corrida; nulo si no se conoce
+   * @param code código estable de la falla
+   * @param detail detalle seguro para mostrar, guardado en la corrida */
+  @Transactional
+  public void failAndPublish(UUID runId, UUID courseId, String code, String detail) {
+    runs.fail(runId, code, detail);
+    if (courseId == null) {
+      return;
+    }
+    UUID eventId = CalibrationResultEventPort.eventId(runId, CalibrationResultEventPort.RUN_FAILED);
+    CorrelationFactory.Correlation resolved = correlationFactory.resolve(null, null, eventId);
+    events.publishFailure(
+        new Failure(eventId, courseId, runId, code, OffsetDateTime.now()),
         new Correlation(resolved.requestId(), resolved.traceparent()));
   }
 }

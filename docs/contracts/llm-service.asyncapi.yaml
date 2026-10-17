@@ -218,11 +218,13 @@ operations:
   publishCalibrationRunFailed:
     action: send
     channel: { $ref: '#/channels/llm.events' }
-    x-implementation-status: proposed
+    x-implementation-status: implemented
     x-message-key: course_id
     description: >
-      Propuesto: lo emitirá el cierre de una corrida que no pudo ejecutarse (falla técnica), separado
-      de CALIBRATION_OUT_OF_TOLERANCE (no cumple PAR-14). Sin publicador todavía.
+      Lo emite el cierre de una corrida que no pudo ejecutarse (falla técnica), separado de
+      CALIBRATION_OUT_OF_TOLERANCE (no cumple PAR-14). Sale por el outbox en la misma transacción que
+      marca la corrida FAILED; el event_id es determinista por corrida. Solo se emite para corridas con
+      curso: si la falla ocurre antes de cargar la corrida, el curso no se conoce y no se publica.
   publishLlmBudgetAlert:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -740,8 +742,11 @@ components:
                 occurred_at: { type: string, format: date-time }
     CalibrationRunFailedEvent:
       description: >
-        PROPUESTO: una corrida no pudo ejecutarse por una falla técnica (no es "fuera de tolerancia").
-        event_type distingue este hecho de CALIBRATION_OUT_OF_TOLERANCE.
+        Una corrida no pudo ejecutarse por una falla técnica (no es "fuera de tolerancia").
+        event_type distingue este hecho de CALIBRATION_OUT_OF_TOLERANCE. `reason` es el código estable
+        de la falla (PROVIDER_RATE_LIMIT, PROVIDER_UNAVAILABLE, PROVIDER_CONNECTION_FAILED,
+        MALFORMED_MODEL_RESPONSE, QUOTA_EXCEEDED o CALIBRATION_EXECUTION_FAILED), nunca el detalle del
+        proveedor.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -1070,9 +1075,10 @@ components:
 #   `tema-07-llm-service`), con payload snake_case `calibration_run_id`, `course_id`, `deviation_metric`
 #   (MAE absoluto del score final), `dimension_deviations` (mayor desvío absoluto entre casos, por
 #   dimensión) y `occurred_at`; cada corrida publica exactamente uno y el `event_id` es determinista
-#   por corrida y tipo. En la misma versión se agregan los shapes todavía `proposed`, sin publicador,
-#   acordados con el Backoffice (Tema 12): `CALIBRATION_RUN_FAILED` en `llm.events` (Key `course_id`;
-#   `run_id`, `course_id`, `reason`, `failed_at`), `LLM_BUDGET_ALERT` (Key `llm-budget`; `percentage`,
+#   por corrida y tipo. También queda implementado `CALIBRATION_RUN_FAILED` en `llm.events` (Key
+#   `course_id`; `run_id`, `course_id`, `reason` con el código estable de la falla, `failed_at`), que
+#   publica una corrida que no pudo ejecutarse. Se agregan los shapes todavía `proposed`, sin publicador,
+#   acordados con el Backoffice (Tema 12): `LLM_BUDGET_ALERT` (Key `llm-budget`; `percentage`,
 #   `threshold`, `remaining_usd`, `monthly_cap_usd`, `date`) y el payload entrante de `MODEL_CHANGED`
 #   desde `administration.events` (`deployment_id`, `provider_key`, `model_id`, `activated_at`).
 #   Cambio aditivo: no toca los payloads existentes ni el envelope.

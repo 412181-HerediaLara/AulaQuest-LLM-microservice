@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationResultEventPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationResultEventPort.Correlation;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationResultEventPort.Failure;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationResultEventPort.Result;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationResultPublisher;
@@ -119,6 +120,33 @@ class CalibrationResultOutboxIT extends AbstractIntegrationIT {
     Map<String, Object> outRow = outboxRow(outOfTolerance.eventId());
     assertThat(outRow.get("event_type")).isEqualTo(OUT_OF_TOLERANCE);
     assertPayloadMatchesAsyncApi(outRow, "CalibrationResultEvent");
+  }
+
+  @Test
+  void runFailedPersistsASnakeCasePayloadMatchingAsyncApiAndIsIdempotent() {
+    UUID course = newCourse();
+    UUID runId = UUID.randomUUID();
+    UUID eventId = CalibrationResultEventPort.eventId(runId, CalibrationResultEventPort.RUN_FAILED);
+    Failure failure = new Failure(eventId, course, runId, "PROVIDER_RATE_LIMIT",
+        OffsetDateTime.parse("2026-10-17T12:00:00Z"));
+
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(
+            status -> {
+              assertThat(eventPort.publishFailure(failure, new Correlation("req-fail", TRACEPARENT)))
+                  .isTrue();
+              assertThat(eventPort.publishFailure(failure, new Correlation("req-fail", TRACEPARENT)))
+                  .isFalse();
+            });
+
+    Map<String, Object> row = outboxRow(eventId);
+    assertThat(row.get("event_type")).isEqualTo(CalibrationResultEventPort.RUN_FAILED);
+    assertThat(row.get("message_key")).isEqualTo(course.toString());
+    assertThat(row.get("payload").toString())
+        .contains("run_id", "course_id", "reason", "failed_at", "PROVIDER_RATE_LIMIT")
+        .doesNotContain("runId", "failedAt");
+    assertPayloadMatchesAsyncApi(row, "CalibrationRunFailedEvent");
+    assertThat(countByEvent(eventId)).isEqualTo(1);
   }
 
   @Test

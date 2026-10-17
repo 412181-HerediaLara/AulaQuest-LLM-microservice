@@ -58,6 +58,25 @@ public class CalibrationResultOutboxAdapter implements CalibrationResultEventPor
         event.occurredAt().toString(), correlation.requestId(), correlation.traceparent()) == 1;
   }
 
+  /** {@inheritDoc} */
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public boolean publishFailure(Failure event, Correlation correlation) {
+    return jdbc.update("""
+        insert into llm.event_outbox
+          (event_id, topic, message_key, event_type, producer, occurred_at, payload, request_id, traceparent)
+        values (?, ?, ?, ?, 'tema-07-llm-service', ?,
+          jsonb_build_object('run_id', ?::text, 'course_id', ?::text, 'reason', ?::text,
+            'failed_at', ?::text),
+          ?, ?)
+        on conflict (event_id) do nothing
+        """,
+        event.eventId(), topic, event.courseId().toString(), RUN_FAILED,
+        Timestamp.from(event.failedAt().toInstant()),
+        event.runId().toString(), event.courseId().toString(), event.reason(),
+        event.failedAt().toString(), correlation.requestId(), correlation.traceparent()) == 1;
+  }
+
   private String dimensionsJson(Map<String, BigDecimal> deviations) {
     try {
       return mapper.writeValueAsString(deviations);

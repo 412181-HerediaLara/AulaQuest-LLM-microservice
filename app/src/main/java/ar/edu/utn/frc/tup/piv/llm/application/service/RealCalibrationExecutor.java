@@ -75,7 +75,8 @@ public class RealCalibrationExecutor {
     this.json = Objects.requireNonNull(dependencies.json(), "json es obligatorio");
     this.policy = Objects.requireNonNull(dependencies.policy(), "policy es obligatorio");
     this.quota = new CalibrationQuotaReservation(
-        Objects.requireNonNull(dependencies.budget(), "budget es obligatorio"), runsParam);
+        Objects.requireNonNull(dependencies.budget(), "budget es obligatorio"), runsParam,
+        this.publisher);
     this.skillsVersions = Optional.of(new CalibrationSkillsVersions(
         Objects.requireNonNull(dependencies.skills(), "skills es obligatorio")));
     this.prompts = new CalibrationEvaluationPrompts(json);
@@ -134,7 +135,8 @@ public class RealCalibrationExecutor {
     }
     CalibrationFailureReport.record(runId, failure);
     var diagnostic = CalibrationFailureReport.diagnose(failure, modelIdOf(execution));
-    runs.fail(runId, diagnostic.code(), diagnostic.detail());
+    publisher.failAndPublish(runId, execution == null ? null : execution.courseId(),
+        diagnostic.code(), diagnostic.detail());
     runs.refreshStability(runId);
     if (execution != null && STAGE_PLATFORM.equals(execution.run().identity().stage())) {
       usage.excludeFromCalibrationTarget(execution.run().deployment().id());
