@@ -1,0 +1,32 @@
+# G03 Evaluador: elegir el motor según el modo del curso (C2) — 2026-10-17
+
+Registro de la rama `feature/evaluador-motor-segun-modo-curso`. El evaluador consulta el modo de IA que informa Cursos y elige el motor:
+**modelo** si el curso es con IA o si no hay dato, **reglas** si es sin IA. No hay migración, flag nuevo ni cambio de contrato.
+
+## 1. Qué hay
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Política | `domain/evaluation/EvaluationEngine.forCourse` | `NO_AI` → `RULES`; `AI_ENABLED`, `UNKNOWN` o nulo → `MODEL` |
+| Selector | `application/service/EvaluationEngineSelector` | Lee el modo con `CourseAiModePort` (el lector existente de `ai_enabled`), registra la métrica y, si la consulta falla, deja un `WARN` y elige el modelo |
+| Espera | `EvaluationOutcomeRecorder.deferToRulesEngine` | Un intento de un curso sin IA queda estacionado en `deferred_evaluations` con el motivo interno `RULES_ENGINE_PENDING` |
+| Servicio | `AttemptEvaluationService.evaluate/retry` → `EvaluationOutcomeRecorder.unlessCourseWaits` | Consulta el motor después del filtro de evidencia y antes de la bolsa y del modelo; devuelve `RULES_PENDING` |
+| Métrica | `llm.evaluator.engine{mode, engine}` | Cuenta cada elección por modo (`ai_enabled`, `no_ai`, `unknown`) y motor (`model`, `rules`); las series existentes no cambian |
+
+## 2. Decisiones
+
+- **Sin dato de Cursos se evalúa con modelo** (decisión de Lucas). El port documenta que `UNKNOWN` se trata como sin IA para *gastar*; el evaluador lo resuelve al revés en su propia política, sin tocar `CourseAiMode` ni el port, que usan otros caminos.
+- **Sin respaldo entre motores.** Si el modelo falla en un curso con IA, el intento se difiere como hoy (`MODEL_UNAVAILABLE`, `INVALID_MODEL_RESPONSE`, `RUBRIC_UNAVAILABLE`) y se reintenta con el modelo. Un curso sin IA nunca llega al modelo, tampoco como respaldo.
+- **Hasta C6 un intento sin IA espera estacionado** (aprobado por Lucas el 2026-10-17), igual que con la bolsa agotada: no publica `SCORE_DEFERRED` (el contrato no tiene un motivo que lo describa y Desafíos ya sabe que el curso es sin IA), no abre incidente y no consume reintentos. `last_reason` es `VARCHAR(64)` libre: no hace falta migración.
+- **C6** tomará esos intentos de la cola de a uno, los evaluará con el motor de reglas y publicará la nota **por intento**, como el camino con modelo. El contrato es por `attempt_id` y no existe un evento de cierre del desafío, así que no se espera a que estén todos los intentos de un desafío.
+- La interfaz del motor (envolver el modelo detrás de un puerto) se crea en C6, cuando tenga una segunda implementación real.
+
+## 3. Qué no hace todavía
+
+- Nada despierta los intentos `RULES_ENGINE_PENDING`. Si un curso pasa de sin IA a con IA, sus intentos estacionados siguen esperando hasta C6 (o hasta que se agregue cómo despertarlos).
+- Mientras Cursos no responda `ai_enabled`, todo curso resuelve `UNKNOWN` y se evalúa con modelo: en la práctica, nada cambia hasta que Cursos informe el dato.
+
+## 4. Pruebas
+
+`EvaluationEngineTest` (política), `EvaluationEngineSelectorTest` (los tres modos, modo nulo, falla de Cursos, métrica) y `AttemptEvaluationCourseEngineTest` (sin IA: estaciona sin modelo ni eventos, también en el reintento; con IA y sin dato: nota del modelo como antes; modelo caído: se difiere sin pasar a reglas).
+Los resultados del gate completo se informan en la entrega, no en este documento.

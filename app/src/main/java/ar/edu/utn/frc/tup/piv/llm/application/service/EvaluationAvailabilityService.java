@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationEngine;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,17 +20,23 @@ public class EvaluationAvailabilityService {
   /** Compuerta de la bolsa del curso (US #7901), apagada por defecto. */
   private final CourseBudgetGate budget;
 
+  /** Motor de evaluación según el modo de IA del curso. */
+  private final EvaluationEngineSelector engines;
+
   /** @param s persistencia del estado de calibración y de la cola
    * @param gateEnabledParam activa la compuerta; {@code false} por defecto
-   * @param budgetParam compuerta de la bolsa del curso */
+   * @param budgetParam compuerta de la bolsa del curso
+   * @param enginesParam motor de evaluación según el modo del curso */
   @Autowired
   public EvaluationAvailabilityService(
       CalibrationWorkflowService.CalibrationWorkflowStore s,
       @Value("${llm.evaluations.calibration-gate-enabled:false}") boolean gateEnabledParam,
-      CourseBudgetGate budgetParam) {
+      CourseBudgetGate budgetParam,
+      EvaluationEngineSelector enginesParam) {
     store = s;
     gateEnabled = gateEnabledParam;
     budget = budgetParam;
+    engines = enginesParam;
   }
 
   /** Sin compuerta de bolsa: solo la de calibración.
@@ -37,7 +44,13 @@ public class EvaluationAvailabilityService {
    * @param gateEnabledParam activa la compuerta; {@code false} por defecto */
   public EvaluationAvailabilityService(
       CalibrationWorkflowService.CalibrationWorkflowStore s, boolean gateEnabledParam) {
-    this(s, gateEnabledParam, CourseBudgetGate.disabled());
+    this(s, gateEnabledParam, CourseBudgetGate.disabled(), EvaluationEngineSelector.modelOnly());
+  }
+
+  /** @param courseCohortId curso/cohorte del intento
+   * @return motor con el que se evalúa, según el modo de IA del curso */
+  public EvaluationEngine engineFor(UUID courseCohortId) {
+    return engines.engineFor(courseCohortId);
   }
 
   /** @param courseCohortId curso/cohorte del intento
