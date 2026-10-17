@@ -24,7 +24,8 @@ Registro de la rama `feature/evaluador-motor-segun-modo-curso`. El evaluador con
 ## 3. Qué no hace todavía
 
 - Nada despierta los intentos `RULES_ENGINE_PENDING`. Si un curso pasa de sin IA a con IA, sus intentos estacionados siguen esperando hasta C6 (o hasta que se agregue cómo despertarlos).
-- Mientras Cursos no responda `ai_enabled`, todo curso resuelve `UNKNOWN` y se evalúa con modelo: en la práctica, nada cambia hasta que Cursos informe el dato.
+- **Cambio visible:** Courses ya responde `ai_enabled` (PR #215, ver [09 — Modo IA por curso](../03-capacidades-de-ia/09-modo-ia-por-curso.md)). Desde este cambio, los intentos de una cohorte con `ai_enabled = false` dejan de evaluarse con modelo y **esperan sin nota hasta C6**. Se decidió salir sin flag (Lucas, 2026-10-17): antes esas cohortes consumían modelo, en contra de la regla acordada el 2026-10-09.
+- Un `404` de Courses o una falla sin valor en caché resuelven `UNKNOWN` y se evalúan con modelo.
 
 ## 4. Pruebas
 
