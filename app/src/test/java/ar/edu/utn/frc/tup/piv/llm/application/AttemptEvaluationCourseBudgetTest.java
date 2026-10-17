@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredAttempt;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationReviewFlagPort;
@@ -19,9 +20,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ClosedAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationConfig;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.EvaluationOutcome;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.PromptSources;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAvailabilityService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluatorSkillDirectives;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -35,6 +38,9 @@ import org.mockito.ArgumentCaptor;
  * modelo, sin publicar `SCORE_DEFERRED` y sin abrir un incidente de evaluador caído. */
 class AttemptEvaluationCourseBudgetTest {
   private static final String REASON = "COURSE_BUDGET_EXHAUSTED";
+  /** Sin skills: el prompt queda igual que antes de la US #7638. */
+  private static final EvaluatorSkillDirectives NO_SKILLS =
+      new EvaluatorSkillDirectives(mock(EvaluatorSkillRepository.class), false, 500, 2000);
 
   private final ObjectMapper mapper = new ObjectMapper();
   private final ClosedAttempt attempt =
@@ -63,7 +69,7 @@ class AttemptEvaluationCourseBudgetTest {
           availability);
   private final AttemptEvaluationService service =
       new AttemptEvaluationService(
-          mock(RubricVersionRepository.class),
+          new PromptSources(mock(RubricVersionRepository.class), NO_SKILLS),
           models,
           mock(PublishedEvaluationRepository.class),
           mapper,
