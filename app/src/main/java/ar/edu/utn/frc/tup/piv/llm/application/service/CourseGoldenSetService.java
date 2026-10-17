@@ -5,12 +5,13 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseGoldenSetReposit
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetDetailsPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.BaseGoldenSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetView;
+import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetBatchLimits;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetDetail;
-import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetBatchLimits;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
 import java.util.UUID;
@@ -77,6 +78,12 @@ public class CourseGoldenSetService {
   @Transactional(readOnly = true)
   public List<CourseGoldenSetView> list(UUID courseId) {
     return goldenSets.list(courseId);
+  }
+
+  /** @return versiones publicadas del Golden Set base que un curso puede copiar */
+  @Transactional(readOnly = true)
+  public List<BaseGoldenSetVersion> listBaseVersions() {
+    return goldenSets.listPublishedPlatformVersions();
   }
 
   /** The copied family belongs exclusively to the course; subsequent edits.
@@ -290,6 +297,28 @@ public class CourseGoldenSetService {
           AUDIT_DETAILS_TEMPLATE.formatted(courseId, versionId));
     }
     return updated;
+  }
+
+  /** Quita un caso de un borrador; una versión publicada no se toca (D-UI: se crea la siguiente).
+   * @param courseId curso propietario
+   * @param versionId versión de golden set en borrador
+   * @param caseId caso a quitar
+   * @param actor docente solicitante
+   * @throws IllegalStateException si el caso no está en un borrador del curso */
+  @Transactional
+  public void deleteCase(UUID courseId, UUID versionId, UUID caseId, CallerIdentity actor) {
+    if (!goldenSets.deleteDraftCase(courseId, versionId, caseId)) {
+      throw new IllegalStateException(
+          "El caso sólo puede quitarse de un Golden Set borrador del curso");
+    }
+    if (audit != null) {
+      audit.record(
+          "golden_set.case_deleted",
+          "golden-set-case",
+          caseId,
+          actor,
+          AUDIT_DETAILS_TEMPLATE.formatted(courseId, versionId));
+    }
   }
 
   /** @param courseId id del curso/cohorte

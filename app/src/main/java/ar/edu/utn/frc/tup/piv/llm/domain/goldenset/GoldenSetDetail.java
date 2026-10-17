@@ -24,5 +24,29 @@ public record GoldenSetDetail(
         null, List.of());
   }
 
-  public record CaseItem(UUID id, int order, JsonNode transcript, JsonNode referenceScores) { }
+  /** Caso de una versión, con todo lo que se edita en él.
+   * @param id caso
+   * @param order posición en la versión
+   * @param transcript conversación anonimizada
+   * @param referenceScores puntaje humano por dimensión
+   * @param challengeContext contexto del desafío del caso; nulo si no se leyó
+   * @param metadata metadatos seguros del caso; nulo si no se leyó
+   * @param author usuario que lo cargó; nulo si no se leyó
+   * @param reviewState estado de revisión; nulo si no se leyó
+   * @param scoreJustifications justificación por dimensión; nulo si no se leyó */
+  public record CaseItem(UUID id, int order, JsonNode transcript, JsonNode referenceScores,
+      JsonNode challengeContext, JsonNode metadata, String author, String reviewState,
+      JsonNode scoreJustifications) {
+
+    /** Compatibilidad: lecturas que solo necesitan la conversación y los puntajes.
+     * @param idParam caso
+     * @param orderParam posición en la versión
+     * @param transcriptParam conversación anonimizada
+     * @param referenceScoresParam puntaje humano por dimensión */
+    public CaseItem(UUID idParam, int orderParam, JsonNode transcriptParam,
+        JsonNode referenceScoresParam) {
+      this(idParam, orderParam, transcriptParam, referenceScoresParam, null, null, null, null,
+          null);
+    }
+  }
 }

@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.GoldenSetDetailsB
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService;
+import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.BaseGoldenSetVersion;
 import java.net.URI;
 import java.util.List;
 import java.util.UUID;
@@ -70,6 +71,18 @@ public class CourseGoldenSetController {
     return ResponseEntity.created(
             URI.create(COURSES_PATH + courseId + GOLDEN_SETS_SEGMENT + copy.id()))
         .body(CourseGoldenSetVersionResponse.from(copy));
+  }
+
+  /** Lista las versiones publicadas del Golden Set base que el curso puede copiar con
+   * {@code copy-from-base}.
+   * @param courseId curso desde el que se consulta.
+   * @return página con las versiones base publicadas. */
+  @GetMapping("/base-versions")
+  public BaseVersionPage baseVersions(@PathVariable UUID courseId) {
+    var actor = authorization.requireHumanTeacherOrService();
+    courseAuthorization.requireCourseTeacher(courseId, actor);
+    return new BaseVersionPage(
+        service.listBaseVersions().stream().map(BaseVersionResponse::from).toList());
   }
 
   /** Lista las versiones del golden set del curso.
@@ -167,6 +180,22 @@ public class CourseGoldenSetController {
         service.updateCase(courseId, versionId, caseId, input.toInput(), actor));
   }
 
+  /** Quita un caso de un borrador del golden set del curso.
+   * @param courseId curso propietario del golden set.
+   * @param versionId versión en borrador a la que pertenece el caso.
+   * @param caseId caso a quitar.
+   * @return 204 No Content. */
+  @DeleteMapping("/{versionId}/cases/{caseId}")
+  public ResponseEntity<Void> deleteCase(
+      @PathVariable UUID courseId,
+      @PathVariable UUID versionId,
+      @PathVariable UUID caseId) {
+    var actor = authorization.requireHumanTeacherOrService();
+    courseAuthorization.requireCourseMutation(courseId, actor);
+    service.deleteCase(courseId, versionId, caseId, actor);
+    return ResponseEntity.noContent().build();
+  }
+
   /** Publica una versión del golden set del curso como la vigente.
    * @param courseId curso propietario del golden set.
    * @param versionId versión a publicar.
@@ -214,6 +243,30 @@ public class CourseGoldenSetController {
 
   /** @param items versiones del golden set del curso. */
   public record GoldenSetPage(List<CourseGoldenSetViewResponse> items) { }
+
+  /** @param items versiones publicadas del Golden Set base. */
+  public record BaseVersionPage(List<BaseVersionResponse> items) { }
+
+  /** Versión base publicada, en snake_case.
+   * @param id versión base
+   * @param familyId familia base
+   * @param name nombre
+   * @param version número de versión
+   * @param caseCount casos de la versión */
+  public record BaseVersionResponse(
+      UUID id,
+      @com.fasterxml.jackson.annotation.JsonProperty("family_id") UUID familyId,
+      String name,
+      int version,
+      @com.fasterxml.jackson.annotation.JsonProperty("case_count") int caseCount) {
+
+    /** @param source versión base de dominio
+     * @return su respuesta HTTP */
+    static BaseVersionResponse from(BaseGoldenSetVersion source) {
+      return new BaseVersionResponse(
+          source.id(), source.familyId(), source.name(), source.version(), source.caseCount());
+    }
+  }
 
   /** @param name nombre del golden set a crear. */
   public record CreateGoldenSetDraft(String name) { }
