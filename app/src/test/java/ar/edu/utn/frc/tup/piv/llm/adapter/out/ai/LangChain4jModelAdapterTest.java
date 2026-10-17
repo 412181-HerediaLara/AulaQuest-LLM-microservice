@@ -72,6 +72,8 @@ class LangChain4jModelAdapterTest {
     assertThat(result.text()).isEqualTo("respuesta");
     assertThat(result.provider()).isEqualTo("openai");
     assertThat(result.model()).isEqualTo("gpt-4o-mini");
+    assertThat(result.inputTokens()).isEqualTo(5);
+    assertThat(result.outputTokens()).isEqualTo(7);
     org.mockito.Mockito.verify(gateway)
         .invoke(
             eq(deploymentId), any(Credential.class),
@@ -186,6 +188,39 @@ class LangChain4jModelAdapterTest {
 
     verify(deployments).forId(deploymentId);
     verify(deployments, org.mockito.Mockito.never()).runtimeDeployment(deploymentId);
+  }
+
+
+  @Test
+  void noContextInvocationHonorsDisabledSdkRetriesAndKeepsPartialUsage() {
+    var deployments = mock(ProviderCredentialRepository.class);
+    var gateway = mock(ProviderInvocationGateway.class);
+    UUID deploymentId = UUID.randomUUID();
+    activeDeployment(deployments, deploymentId);
+    when(gateway.invoke(eq(deploymentId), any(Credential.class), any(ProviderInvocation.class))).thenReturn(
+        new ProviderReply("respuesta", 5, 0, null, new ProviderReply.ReportedUsage(5, null)));
+    var request = new ModelInvocationRequest(ModelFunction.TUTOR, "system", "user", TIMEOUT, "gpt-4o-mini", false);
+    var invocation = new ResolvedModelInvocation(request,
+        new ModelDeploymentSummary(deploymentId, "openai", "gpt-4o-mini", "1", "ENABLED"));
+    var result = new LangChain4jModelAdapter(deployments, gateway).invoke(invocation);
+    assertThat(result.inputTokens()).isEqualTo(5);
+    assertThat(result.outputTokens()).isNull();
+    var captured = ArgumentCaptor.forClass(ProviderInvocation.class);
+    verify(gateway).invoke(eq(deploymentId), any(Credential.class), captured.capture());
+    assertThat(captured.getValue().providerRetriesAllowed()).isFalse();
+  }
+
+  @Test
+  void absentProviderUsageStaysUnknownInRuntimeResult() {
+    var deployments = mock(ProviderCredentialRepository.class);
+    var gateway = mock(ProviderInvocationGateway.class);
+    UUID deploymentId = UUID.randomUUID();
+    activeDeployment(deployments, deploymentId);
+    when(gateway.invoke(eq(deploymentId), any(Credential.class), any(ProviderInvocation.class)))
+        .thenReturn(new ProviderReply("respuesta", 0, 0, null, new ProviderReply.ReportedUsage(null, null)));
+    var result = new LangChain4jModelAdapter(deployments, gateway).invoke(invocation(deploymentId));
+    assertThat(result.inputTokens()).isNull();
+    assertThat(result.outputTokens()).isNull();
   }
 
   private static void activeDeployment(ProviderCredentialRepository deployments, UUID deploymentId) {

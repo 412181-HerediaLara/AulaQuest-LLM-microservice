@@ -41,6 +41,23 @@ public final class GatewayUserSupport {
         || GatewayIdentitySupport.hasAuthority(auth, "ROLE_" + ADMIN_ROLE);
   }
 
+  /** "Mis keys" (HU 10110): solo un usuario con rol de docente en la plataforma
+   * (PROFESSOR, GESTOR, TEACHER o DOCENTE) tiene keys propias. Un servicio no
+   * puede tenerlas.
+   * @return el docente que llama
+   * @throws ResponseStatusException 401 sin usuario, 403 si no es docente */
+  public static CallerIdentity requireHumanTeacherAccount() {
+    CallerIdentity user = gatewayUser().orElseThrow(
+        () -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Requiere un usuario"));
+    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+    boolean teacher = GatewayIdentitySupport.detailsOf(auth).userRoles().stream()
+        .anyMatch(role -> GatewayIdentitySupport.isTeacherRole(role) || "GESTOR".equalsIgnoreCase(role.trim()));
+    if (!teacher) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Requiere rol de docente");
+    }
+    return user;
+  }
+
   /** Usuario: exige ADMIN. Servicio: aplica la regla que ya tenía.
    * @param serviceRule autorización vigente para servicios
    * @return el usuario ADMIN o la identidad que resuelva la regla

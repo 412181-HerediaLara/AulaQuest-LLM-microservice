@@ -1,0 +1,716 @@
+package ar.edu.utn.frc.tup.piv.llm.it;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.JdbcEconomicLedgerAdapter;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AiModelPriceRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.AccountOpening;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Attempt;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Reservation;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Target;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicClaim;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PriceSnapshot;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.ReservationState;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.TokenUsage;
+import java.math.BigDecimal;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.AfterAll;
+import org.flywaydb.core.Flyway;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
+import org.springframework.transaction.TransactionStatus;
+import org.springframework.transaction.TransactionSystemException;
+import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.doAnswer;
+
+/** PostgreSQL/Flyway reales. Dos adapters con conexiones independientes, sin proveedores. */
+class EconomicLedgerIT {
+  private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(
+      DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"));
+  private static final UUID TEACHER = UUID.fromString("10000000-0000-4000-8000-000000000001");
+  private JdbcTemplate jdbc;
+
+  @BeforeAll
+  static void migrateIsolatedDatabase() {
+    POSTGRES.start();
+    Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+        .schemas("llm").defaultSchema("llm").createSchemas(true).load().migrate();
+  }
+
+  @AfterAll
+  static void stopIsolatedDatabase() {
+    POSTGRES.stop();
+  }
+  private UUID course;
+  private UUID student;
+  private EconomicAccount account;
+  private JdbcEconomicLedgerAdapter first;
+  private JdbcEconomicLedgerAdapter second;
+
+  @BeforeEach
+  void economicFixture() {
+    jdbc = new JdbcTemplate(new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
+    course = UUID.randomUUID();
+    student = UUID.randomUUID();
+    account = new EconomicAccount(EconomicAccount.Kind.STUDENT, course, student);
+    var otherSource = new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+    first = adapter(jdbc);
+    second = adapter(new JdbcTemplate(otherSource));
+    jdbc.update("insert into llm.course_ai_budget(course_cohort_id,version,total_usd,created_by) values (?,1,10,?)", course, TEACHER);
+    jdbc.update("insert into llm.student_ai_allocation"
+        + "(course_cohort_id,student_id,allocated_usd,source,idempotency_key,created_by,created_at)"
+        + " values (?,?,1,'ADMIN_POOL',?,?,clock_timestamp())", course, student, UUID.randomUUID(), TEACHER);
+    first.open(new AccountOpening(account, Instant.EPOCH, BigDecimal.ZERO, "synthetic-opening"));
+  }
+
+  @Test
+  void lastUnitIsAtomicAcrossTwoInstances() throws Exception {
+    var outcomes = race(() -> reserveOrReason(first, operation(UUID.randomUUID(), BigDecimal.ONE)),
+        () -> reserveOrReason(second, operation(UUID.randomUUID(), BigDecimal.ONE)));
+    assertEquals(1, outcomes.stream().filter("RESERVED"::equals).count());
+    assertEquals(1, outcomes.stream().filter("INSUFFICIENT_BALANCE"::equals).count());
+    assertEquals(1, countOperations());
+  }
+
+  @Test
+  void duplicateReservationReturnsOnlyOneCapabilityAndRejectsChangedCommand() throws Exception {
+    var command = operation(UUID.randomUUID(), BigDecimal.ONE);
+    var results = race(() -> first.reserve(command, Duration.ofMinutes(1)), () -> second.reserve(command, Duration.ofMinutes(1)));
+    assertEquals(results.getFirst().operationId(), results.getLast().operationId());
+    assertEquals(1, results.stream().filter(value -> value.claim() != null).count());
+    assertReason(EconomicFailure.Reason.IDEMPOTENCY_CONFLICT,
+        () -> first.reserve(operation(command.key().idempotencyKey(), new BigDecimal("0.5")), Duration.ofMinutes(1)));
+    assertEquals(1, countOperations());
+  }
+
+  @Test
+  void expiredUnexposedClaimIsReplacedAndOldOwnerIsFenced() {
+    var command = operation(UUID.randomUUID(), BigDecimal.ONE);
+    var old = first.reserve(command, Duration.ofMinutes(1));
+    expire(old.operationId());
+    var renewed = second.reserve(command, Duration.ofMinutes(1));
+    assertEquals(old.claim().generation() + 1, renewed.claim().generation());
+    assertNotEquals(old.claim().token(), renewed.claim().token());
+    assertReason(EconomicFailure.Reason.STALE_CLAIM, () -> first.authorize(old.claim(), attempt(1, "A", null)));
+    assertReason(EconomicFailure.Reason.STALE_CLAIM, () -> first.release(old.claim()));
+    second.release(renewed.claim());
+    second.release(renewed.claim());
+    assertEquals("RELEASED", state(old.operationId()));
+  }
+
+  @Test
+  void authorizationIsCommittedOnceAndRejectsAnOverlappingAttempt() throws Exception {
+    var reservation = reserve();
+    var attempt = attempt(1, "A", price());
+    var results = race(() -> first.authorize(reservation.claim(), attempt), () -> second.authorize(reservation.claim(), attempt));
+    assertEquals(1, results.stream().filter(Boolean::booleanValue).count());
+    assertEquals("EXPOSED", state(reservation.operationId()));
+    assertEquals(1, countAttempts(reservation.operationId()));
+    assertReason(EconomicFailure.Reason.ATTEMPT_IN_FLIGHT,
+        () -> second.authorize(reservation.claim(), attempt(2, "B", price())));
+    assertReason(EconomicFailure.Reason.UNCERTAIN_RESULT, () -> first.release(reservation.claim()));
+  }
+
+  @Test
+  void failoverRecordsThreePhysicalFactsAndChargesOneLogicalOperation() {
+    var reservation = reserve();
+    var a = attempt(1, "A", price());
+    var b = attempt(2, "B", null);
+    var c = attempt(3, "C", price());
+    assertTrue(first.authorize(reservation.claim(), a));
+    first.record(a.id(), evidence(PhysicalEvidence.Outcome.FAILED, TokenUsage.unknown()));
+    assertTrue(second.authorize(reservation.claim(), b));
+    second.record(b.id(), evidence(PhysicalEvidence.Outcome.TIMEOUT, TokenUsage.unknown()));
+    assertTrue(first.authorize(reservation.claim(), c));
+    var valid = evidence(PhysicalEvidence.Outcome.VALID, new TokenUsage(100, 20, TokenUsage.Quality.REPORTED));
+    first.record(c.id(), valid);
+    first.record(c.id(), valid);
+    first.confirm(reservation.claim(), c.id());
+    second.confirm(reservation.claim(), c.id());
+    assertFalse(first.authorize(reservation.claim(), c));
+    assertEquals(3, countAttempts(reservation.operationId()));
+    assertEquals("CONFIRMED", state(reservation.operationId()));
+    assertEquals(1, jdbc.queryForObject("select count(*) from llm.gateway_economic_events"
+        + " where operation_id = ? and event_type = 'CONFIRMED'", Integer.class, reservation.operationId()));
+    assertNull(jdbc.queryForObject("select cost_usd from llm.ai_call_log where id = ?", BigDecimal.class, b.id()));
+    assertEquals(new BigDecimal("0.14000000"),
+        jdbc.queryForObject("select cost_usd from llm.ai_call_log where id = ?", BigDecimal.class, c.id()));
+    assertReason(EconomicFailure.Reason.OPERATION_CLOSED,
+        () -> first.authorize(reservation.claim(), attempt(4, "D", price())));
+  }
+
+  @Test
+  void crashAfterAuthorizationRetainsFundsAndAcceptsLatePhysicalEvidenceOnly() {
+    var reservation = reserve();
+    var attempt = attempt(1, "A", price());
+    first.authorize(reservation.claim(), attempt);
+    expire(reservation.operationId());
+    second.recover(100);
+    second.recover(100);
+    assertEquals("EXPOSED", state(reservation.operationId()));
+    assertEquals("UNKNOWN", jdbc.queryForObject("select attempt_state from llm.ai_call_log where id = ?", String.class, attempt.id()));
+    assertReason(EconomicFailure.Reason.INSUFFICIENT_BALANCE, () -> second.reserve(operation(UUID.randomUUID(), BigDecimal.ONE),
+        Duration.ofMinutes(1)));
+    second.record(attempt.id(), evidence(PhysicalEvidence.Outcome.VALID, new TokenUsage(1, 2, TokenUsage.Quality.REPORTED)));
+    assertReason(EconomicFailure.Reason.STALE_CLAIM, () -> first.confirm(reservation.claim(), attempt.id()));
+    var replay = first.reserve(operationFor(reservation), Duration.ofMinutes(1));
+    assertNull(replay.claim());
+    second.reconcile(reservation.operationId(), reservation.claim().generation(), ReservationState.CONFIRMED, "synthetic-evidence-1");
+    second.reconcile(reservation.operationId(), reservation.claim().generation(), ReservationState.CONFIRMED, "synthetic-evidence-1");
+    assertEquals("CONFIRMED", state(reservation.operationId()));
+  }
+
+  @Test
+  void crashBeforeDispatchCanReleaseButNeverSilentlyRedispatchAClosedKey() {
+    var command = operation(UUID.randomUUID(), BigDecimal.ONE);
+    var held = first.reserve(command, Duration.ofMinutes(1));
+    expire(held.operationId());
+    second.recover(100);
+    assertEquals("RELEASED", state(held.operationId()));
+    assertNull(first.reserve(command, Duration.ofMinutes(1)).claim());
+    assertNotNull(second.reserve(operation(UUID.randomUUID(), BigDecimal.ONE), Duration.ofMinutes(1)).claim());
+  }
+
+  @Test
+  void invalidResponseAndUnknownPriceRemainPhysicalFactsWithoutAutomaticCharge() {
+    var held = reserve();
+    var attempt = attempt(1, "A", null);
+    first.authorize(held.claim(), attempt);
+    first.record(attempt.id(), evidence(PhysicalEvidence.Outcome.INVALID, new TokenUsage(7, 9, TokenUsage.Quality.ESTIMATED)));
+    assertReason(EconomicFailure.Reason.INVALID_EVIDENCE, () -> first.confirm(held.claim(), attempt.id()));
+    assertEquals("EXPOSED", state(held.operationId()));
+    assertNull(jdbc.queryForObject("select cost_usd from llm.ai_call_log where id = ?", BigDecimal.class, attempt.id()));
+    assertEquals("ESTIMATED", jdbc.queryForObject("select usage_quality from llm.ai_call_log where id = ?", String.class, attempt.id()));
+  }
+
+  @Test
+  void rollbackAfterAttemptInsertDoesNotAuthorizeDispatch() {
+    var held = reserve();
+    var spied = spy(jdbc);
+    doThrow(new DataAccessResourceFailureException("synthetic-event-failure")).when(spied)
+        .update(startsWith("insert into llm.gateway_economic_events"), any(), any(), any(), any());
+    var broken = adapter(spied);
+    var failure = assertThrows(EconomicFailure.class, () -> broken.authorize(held.claim(), attempt(1, "A", price())));
+    assertEquals(EconomicFailure.Reason.PERSISTENCE_UNAVAILABLE, failure.reason());
+    assertInstanceOf(DataAccessResourceFailureException.class, failure.getCause());
+    assertEquals("HELD", state(held.operationId()));
+    assertEquals(0, countAttempts(held.operationId()));
+  }
+
+  @Test
+  void rejectsAmbientTransactionsAndUnapprovedHistoryChanges() {
+    var transaction = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+    transaction.executeWithoutResult(status -> assertThrows(IllegalStateException.class, this::reserve));
+    assertReason(EconomicFailure.Reason.IDEMPOTENCY_CONFLICT,
+        () -> first.open(new AccountOpening(account, Instant.EPOCH, BigDecimal.ONE, "changed-opening")));
+    assertThrows(DataAccessException.class,
+        () -> jdbc.update("update llm.gateway_economic_accounts set historical_debit_usd = 0 where id = ?", account.id()));
+    assertReason(EconomicFailure.Reason.MISSING_CONFIGURATION,
+        () -> first.reserve(operationFor(new EconomicAccount(EconomicAccount.Kind.STUDENT, course, UUID.randomUUID()),
+            UUID.randomUUID(), BigDecimal.ONE), Duration.ofMinutes(1)));
+  }
+
+  @Test
+  void courseAccountProtectsStudentAssignmentsAndSubtractsHistoricalCutoff() {
+    var courseAccount = new EconomicAccount(EconomicAccount.Kind.COURSE, course, null);
+    first.open(new AccountOpening(courseAccount, Instant.EPOCH, BigDecimal.ONE, "synthetic-course-opening"));
+    assertReason(EconomicFailure.Reason.INSUFFICIENT_BALANCE,
+        () -> first.reserve(operationFor(courseAccount, UUID.randomUUID(), new BigDecimal("9")), Duration.ofMinutes(1)));
+    assertNotNull(first.reserve(operationFor(courseAccount, UUID.randomUUID(), new BigDecimal("8")), Duration.ofMinutes(1)).claim());
+    assertNotNull(reserve().claim());
+  }
+
+  @Test
+  void migrationIsAppliedAndLateTimeoutCannotEraseKnownUsage() {
+    assertEquals(Boolean.TRUE, jdbc.queryForObject("select success from llm.flyway_schema_history where version = '140'", Boolean.class));
+    var reservation = reserve();
+    var attempt = attempt(1, "A", price());
+    first.authorize(reservation.claim(), attempt);
+    var valid = evidence(PhysicalEvidence.Outcome.VALID, new TokenUsage(1, 2, TokenUsage.Quality.REPORTED));
+    first.record(attempt.id(), evidence(PhysicalEvidence.Outcome.TIMEOUT, new TokenUsage(1, 2, TokenUsage.Quality.REPORTED)));
+    second.record(attempt.id(), evidence(PhysicalEvidence.Outcome.TIMEOUT, TokenUsage.unknown()));
+    assertEquals(1, jdbc.queryForObject("select input_tokens from llm.ai_call_log where id = ?", Integer.class, attempt.id()));
+    first.record(attempt.id(), valid);
+    second.record(attempt.id(), evidence(PhysicalEvidence.Outcome.TIMEOUT, TokenUsage.unknown()));
+    assertEquals("VALID", jdbc.queryForObject("select outcome from llm.ai_call_log where id = ?", String.class, attempt.id()));
+    assertEquals(1, jdbc.queryForObject("select input_tokens from llm.ai_call_log where id = ?", Integer.class, attempt.id()));
+  }
+
+
+  @Test
+  void independentPhysicalAttemptHasNoLogicalPayerAndOneRowAcrossInstances() throws Exception {
+    var operation = new PhysicalAttemptPort.Operation(UUID.randomUUID(), ModelFunction.EVALUATOR,
+        AiCallAttribution.NONE, new LogicalOperation.Trace("synthetic-request", "synthetic-trace"));
+    var attempt = attempt(1, "physical-only", price());
+    var request = new PhysicalAttemptPort.Request(operation, attempt, Instant.now().plusSeconds(30));
+    var outcomes = race(() -> first.prepare(request), () -> second.prepare(request));
+    assertEquals(1, outcomes.stream().filter(Boolean::booleanValue).count());
+    first.record(attempt.id(), evidence(PhysicalEvidence.Outcome.VALID, new TokenUsage(9, null, TokenUsage.Quality.REPORTED)));
+    assertEquals(0, countOperations());
+    assertNull(jdbc.queryForObject("select economic_operation_id from llm.ai_call_log where id = ?", UUID.class, attempt.id()));
+    assertEquals(9, jdbc.queryForObject("select input_tokens from llm.ai_call_log where id = ?", Integer.class, attempt.id()));
+    assertNull(jdbc.queryForObject("select output_tokens from llm.ai_call_log where id = ?", Integer.class, attempt.id()));
+    assertNull(jdbc.queryForObject("select cost_usd from llm.ai_call_log where id = ?", BigDecimal.class, attempt.id()));
+    assertFalse(second.prepare(request));
+    second.record(attempt.id(), evidence(PhysicalEvidence.Outcome.VALID, new TokenUsage(null, 3, TokenUsage.Quality.REPORTED)));
+    assertEquals(new BigDecimal("0.01500000"),
+        jdbc.queryForObject("select cost_usd from llm.ai_call_log where id = ?", BigDecimal.class, attempt.id()));
+  }
+
+  @Test
+  void independentPhysicalRecoveryDoesNotPermitImplicitRedispatch() {
+    var operation = new PhysicalAttemptPort.Operation(UUID.randomUUID(), ModelFunction.EMBEDDING,
+        AiCallAttribution.NONE, new LogicalOperation.Trace("synthetic-request", "synthetic-trace"));
+    var attempt = attempt(1, "physical-only", null);
+    var request = new PhysicalAttemptPort.Request(operation, attempt, Instant.now().plusSeconds(30));
+    assertTrue(first.prepare(request));
+    jdbc.update("update llm.ai_call_log set dispatch_deadline = clock_timestamp() - interval '1 second' where id = ?", attempt.id());
+    assertEquals(1, second.recoverPhysical(10));
+    assertEquals(0, second.recoverPhysical(10));
+    assertReason(EconomicFailure.Reason.ATTEMPT_IN_FLIGHT, () -> first.prepare(new PhysicalAttemptPort.Request(operation,
+        attempt(2, "B", null), Instant.now().plusSeconds(30))));
+    first.record(attempt.id(), evidence(PhysicalEvidence.Outcome.VALID, new TokenUsage(10, 0, TokenUsage.Quality.REPORTED)));
+    assertEquals("VALID", jdbc.queryForObject("select outcome from llm.ai_call_log where id = ?", String.class, attempt.id()));
+  }
+
+  @Test
+  void physicalPortCannotBypassLogicalClaimOrConfirmUnrelatedAttempt() {
+    var held = reserve();
+    var operation = new PhysicalAttemptPort.Operation(held.operationId(), ModelFunction.TUTOR,
+        AiCallAttribution.NONE, new LogicalOperation.Trace("synthetic-request", "synthetic-trace"));
+    assertReason(EconomicFailure.Reason.INVALID_EVIDENCE,
+        () -> first.prepare(new PhysicalAttemptPort.Request(operation, attempt(1, "A", price()), Instant.now().plusSeconds(30))));
+    var physicalOperation = new PhysicalAttemptPort.Operation(UUID.randomUUID(), ModelFunction.TUTOR,
+        AiCallAttribution.NONE, new LogicalOperation.Trace("synthetic-request", "synthetic-trace"));
+    var unrelated = attempt(1, "unrelated", price());
+    first.prepare(new PhysicalAttemptPort.Request(physicalOperation, unrelated, Instant.now().plusSeconds(30)));
+    first.record(unrelated.id(), evidence(PhysicalEvidence.Outcome.VALID, new TokenUsage(1, 1, TokenUsage.Quality.REPORTED)));
+    first.authorize(held.claim(), attempt(1, "A", price()));
+    assertReason(EconomicFailure.Reason.INVALID_EVIDENCE, () -> first.confirm(held.claim(), unrelated.id()));
+    assertReason(EconomicFailure.Reason.IDEMPOTENCY_CONFLICT, () -> first.authorize(held.claim(), unrelated));
+  }
+
+  @Test
+  void retainedExposureCannotStarveRecoveryOfNeverDispatchedReservations() {
+    var a = first.reserve(operation(UUID.randomUUID(), new BigDecimal("0.5")), Duration.ofMinutes(1));
+    var b = first.reserve(operation(UUID.randomUUID(), new BigDecimal("0.5")), Duration.ofMinutes(1));
+    UUID firstId = jdbc.queryForObject("select o.id from llm.gateway_economic_operations o"
+        + " join llm.gateway_economic_accounts a on a.id = o.account_id where a.course_cohort_id = ? order by o.id limit 1",
+        UUID.class, course);
+    var exposed = firstId.equals(a.operationId()) ? a : b;
+    var held = firstId.equals(a.operationId()) ? b : a;
+    first.authorize(exposed.claim(), attempt(1, "A", null));
+    expire(exposed.operationId());
+    expire(held.operationId());
+    second.recover(1);
+    second.recover(1);
+    assertEquals("EXPOSED", state(exposed.operationId()));
+    assertEquals("RELEASED", state(held.operationId()));
+  }
+
+  @Test
+  void dispatchRechecksCurrentAssignmentWithoutDoubleReserving() {
+    var held = reserve();
+    jdbc.update("insert into llm.student_ai_allocation"
+        + "(course_cohort_id,student_id,allocated_usd,source,idempotency_key,created_by,created_at)"
+        + " values (?,?,0,'ADMIN_POOL',?,?,clock_timestamp())", course, student, UUID.randomUUID(), TEACHER);
+    assertReason(EconomicFailure.Reason.INSUFFICIENT_BALANCE, () -> first.authorize(held.claim(), attempt(1, "A", price())));
+    assertEquals("HELD", state(held.operationId()));
+    assertEquals(0, countAttempts(held.operationId()));
+  }
+
+  @Test
+  void priceSnapshotIncludesImmutableCatalogOriginAndEffectiveDate() {
+    var prices = new AiModelPriceRepository(jdbc);
+    String model = "synthetic-" + UUID.randomUUID();
+    UUID id = UUID.randomUUID();
+    jdbc.update("insert into llm.ai_model_price(id,provider,model,usd_per_1k_input,usd_per_1k_output,effective_from)"
+        + " values (?,'synthetic',?,1,2,?)", id, model, java.sql.Timestamp.from(Instant.EPOCH));
+    var snapshot = prices.findSnapshot("synthetic", model, Instant.now()).orElseThrow();
+    assertEquals("ai_model_price:" + id, snapshot.source());
+    assertEquals(Instant.EPOCH, snapshot.effectiveFrom());
+    assertTrue(prices.findSnapshot("synthetic", "missing-" + UUID.randomUUID(), Instant.now()).isEmpty());
+  }
+
+
+  @Test
+  void databaseRejectsRewritingEconomicIdentityTermsAndPrice() {
+    var held = reserve();
+    var attempt = attempt(1, "A", price());
+    first.authorize(held.claim(), attempt);
+    assertThrows(DataAccessException.class,
+        () -> jdbc.update("update llm.gateway_economic_operations set amount_usd = 0.5 where id = ?", held.operationId()));
+    assertThrows(DataAccessException.class,
+        () -> jdbc.update("update llm.ai_call_log set price_source = 'changed' where id = ?", attempt.id()));
+    assertThrows(DataAccessException.class,
+        () -> jdbc.update("update llm.gateway_economic_operations set claim_token = ?, generation = generation + 1 where id = ?",
+            UUID.randomUUID(), held.operationId()));
+    assertEquals("EXPOSED", state(held.operationId()));
+  }
+
+
+  @Test
+  void unknownPhysicalPriceCanBeReconciledOnceWithoutAnotherLogicalCharge() throws Exception {
+    var held = reserve();
+    var attempt = attempt(1, "A", null);
+    first.authorize(held.claim(), attempt);
+    first.record(attempt.id(), evidence(PhysicalEvidence.Outcome.VALID, new TokenUsage(100, 20, TokenUsage.Quality.REPORTED)));
+    first.confirm(held.claim(), attempt.id());
+    var resolution = new PhysicalAttemptPort.PriceResolution(attempt.id(), price(), "synthetic-invoice-1");
+    var outcomes = race(() -> {
+      first.reconcilePrice(resolution);
+      return "ok";
+    }, () -> {
+      second.reconcilePrice(resolution);
+      return "ok";
+    });
+    assertEquals(List.of("ok", "ok"), outcomes);
+    assertEquals(new BigDecimal("0.14000000"),
+        jdbc.queryForObject("select cost_usd from llm.ai_call_log where id = ?", BigDecimal.class, attempt.id()));
+    assertEquals("CONFIRMED", state(held.operationId()));
+    assertEquals(1, countOperations());
+    assertEquals(1, countAttempts(held.operationId()));
+    assertEquals(1, jdbc.queryForObject("select count(*) from llm.gateway_economic_events"
+        + " where attempt_id = ? and event_type = 'PRICE_RESOLVED'", Integer.class, attempt.id()));
+    assertReason(EconomicFailure.Reason.IDEMPOTENCY_CONFLICT,
+        () -> first.reconcilePrice(new PhysicalAttemptPort.PriceResolution(attempt.id(), price(), "different-reference")));
+  }
+
+  @Test
+  void priceReconciliationRejectsFutureSnapshotsAndCannotOverwriteKnownPrices() {
+    var held = reserve();
+    var attempt = attempt(1, "A", null);
+    first.authorize(held.claim(), attempt);
+    var futurePrice = new PriceSnapshot(BigDecimal.ONE, BigDecimal.ONE, "future-synthetic", Instant.now().plusSeconds(3600));
+    assertReason(EconomicFailure.Reason.INVALID_EVIDENCE,
+        () -> first.reconcilePrice(new PhysicalAttemptPort.PriceResolution(attempt.id(), futurePrice, "future-reference")));
+    first.reconcilePrice(new PhysicalAttemptPort.PriceResolution(attempt.id(), price(), "synthetic-invoice"));
+    assertThrows(DataAccessException.class,
+        () -> jdbc.update("update llm.ai_call_log set price_source = 'changed' where id = ?", attempt.id()));
+    assertNull(jdbc.queryForObject("select cost_usd from llm.ai_call_log where id = ?", BigDecimal.class, attempt.id()));
+    assertEquals(Boolean.TRUE, jdbc.queryForObject("select success from llm.flyway_schema_history where version = '147'", Boolean.class));
+  }
+
+
+  @Test
+  void lockContentionTimesOutWithoutCreatingReservation() throws Exception {
+    try (var blocker = jdbc.getDataSource().getConnection(); var executor = Executors.newSingleThreadExecutor()) {
+      blocker.setAutoCommit(false);
+      try (var statement = blocker.prepareStatement("select pg_advisory_xact_lock(hashtextextended(?, 0))")) {
+        statement.setString(1, course.toString());
+        statement.execute();
+      }
+      try {
+        var waiting = executor.submit(() -> assertThrows(EconomicFailure.class,
+            () -> second.reserve(operation(UUID.randomUUID(), BigDecimal.ONE), Duration.ofMinutes(1))));
+        var timeout = waiting.get(10, TimeUnit.SECONDS);
+        assertEquals(EconomicFailure.Reason.PERSISTENCE_UNAVAILABLE, timeout.reason());
+        var dataFailure = assertInstanceOf(DataAccessException.class, timeout.getCause());
+        var sqlFailure = assertInstanceOf(SQLException.class, dataFailure.getMostSpecificCause());
+        assertEquals("57014", sqlFailure.getSQLState());
+        assertEquals(0, countOperations());
+      } finally {
+        blocker.rollback();
+      }
+    }
+    assertNotNull(reserve().claim());
+  }
+
+  @Test
+  void fingerprintConflictCannotRenewOrChangeTheOriginalReservation() {
+    var command = operation(UUID.randomUUID(), BigDecimal.ONE);
+    var held = first.reserve(command, Duration.ofMinutes(1));
+    var different = new LogicalOperation(new LogicalOperation.Key(command.key().caller(), command.key().operation(),
+        command.key().idempotencyKey(), "b".repeat(64)), command.account(), command.terms(), command.trace(), command.attribution());
+    assertReason(EconomicFailure.Reason.IDEMPOTENCY_CONFLICT, () -> second.reserve(different, Duration.ofMinutes(1)));
+    expire(held.operationId());
+    assertReason(EconomicFailure.Reason.IDEMPOTENCY_CONFLICT, () -> second.reserve(different, Duration.ofMinutes(1)));
+    var renewed = second.reserve(command, Duration.ofMinutes(1));
+    assertEquals(held.operationId(), renewed.operationId());
+    assertEquals(2, renewed.claim().generation());
+    assertEquals(1, countOperations());
+    assertEquals(1, events(held.operationId(), "CLAIM_RENEWED"));
+  }
+
+  @Test
+  void accountingIdentityCannotBeReusedAgainstAnotherAccount() {
+    var command = operation(UUID.randomUUID(), BigDecimal.ONE);
+    first.reserve(command, Duration.ofMinutes(1));
+    var otherAccount = new EconomicAccount(EconomicAccount.Kind.STUDENT, UUID.randomUUID(), UUID.randomUUID());
+    var different = new LogicalOperation(command.key(), otherAccount, command.terms(), command.trace(),
+        new AiCallAttribution(AiCallDomain.TUTOR, otherAccount.courseCohortId(), otherAccount.studentId()));
+    assertReason(EconomicFailure.Reason.IDEMPOTENCY_CONFLICT, () -> second.reserve(different, Duration.ofMinutes(1)));
+    assertEquals(1, jdbc.queryForObject("select count(*) from llm.gateway_economic_operations"
+        + " where caller=? and operation=? and idempotency_key=?", Integer.class,
+        command.key().caller(), command.key().operation(), command.key().idempotencyKey()));
+  }
+
+  @Test
+  void concurrentConfirmationHasOneChargeAndFencesTheWrongTerminalOwner() throws Exception {
+    var held = reserve();
+    var attempt = attempt(1, "A", price());
+    first.authorize(held.claim(), attempt);
+    first.record(attempt.id(), evidence(PhysicalEvidence.Outcome.VALID, new TokenUsage(1, 2, TokenUsage.Quality.REPORTED)));
+    assertEquals(List.of("ok", "ok"), race(() -> {
+      first.confirm(held.claim(), attempt.id());
+      return "ok";
+    }, () -> {
+      second.confirm(held.claim(), attempt.id());
+      return "ok";
+    }));
+    assertEquals(1, events(held.operationId(), "CONFIRMED"));
+    assertEquals(1, countOperations());
+    assertReason(EconomicFailure.Reason.STALE_CLAIM, () -> second.confirm(
+        new EconomicClaim(held.operationId(), UUID.randomUUID(), held.claim().generation()), attempt.id()));
+    assertReason(EconomicFailure.Reason.INSUFFICIENT_BALANCE,
+        () -> second.reserve(operation(UUID.randomUUID(), BigDecimal.ONE), Duration.ofMinutes(1)));
+  }
+
+  @Test
+  void concurrentReleaseReturnsOnlyOneUnitAndPreservesItsOwner() throws Exception {
+    var held = reserve();
+    assertEquals(List.of("ok", "ok"), race(() -> {
+      first.release(held.claim());
+      return "ok";
+    }, () -> {
+      second.release(held.claim());
+      return "ok";
+    }));
+    assertEquals("RELEASED", state(held.operationId()));
+    assertEquals(1, events(held.operationId(), "RELEASED"));
+    assertReason(EconomicFailure.Reason.STALE_CLAIM, () -> second.release(
+        new EconomicClaim(held.operationId(), UUID.randomUUID(), held.claim().generation())));
+    assertNotNull(reserve().claim());
+    assertReason(EconomicFailure.Reason.INSUFFICIENT_BALANCE,
+        () -> second.reserve(operation(UUID.randomUUID(), BigDecimal.ONE), Duration.ofMinutes(1)));
+  }
+
+  @Test
+  void recoveryRacingAnExpiredExposedConfirmationRetainsFunds() throws Exception {
+    var held = reserve();
+    var attempt = attempt(1, "A", price());
+    first.authorize(held.claim(), attempt);
+    expire(held.operationId());
+    var results = race(() -> {
+      first.recover(100);
+      return "recovered";
+    }, () -> {
+      assertReason(EconomicFailure.Reason.STALE_CLAIM, () -> second.confirm(held.claim(), attempt.id()));
+      return "fenced";
+    });
+    assertEquals(List.of("recovered", "fenced"), results);
+    assertEquals("EXPOSED", state(held.operationId()));
+    assertEquals("UNKNOWN", jdbc.queryForObject("select attempt_state from llm.ai_call_log where id=?", String.class, attempt.id()));
+    assertEquals(0, events(held.operationId(), "CONFIRMED"));
+    assertEquals(1, events(held.operationId(), "RECOVERY_UNCERTAIN"));
+    assertReason(EconomicFailure.Reason.INSUFFICIENT_BALANCE,
+        () -> second.reserve(operation(UUID.randomUUID(), BigDecimal.ONE), Duration.ofMinutes(1)));
+  }
+
+  @Test
+  void recoveryRacingAnExpiredHeldConfirmationReleasesOnlyTheUnexposedReservation() throws Exception {
+    var held = reserve();
+    expire(held.operationId());
+    assertEquals(List.of("recovered", "fenced"), race(() -> {
+      first.recover(100);
+      return "recovered";
+    }, () -> {
+      assertReason(EconomicFailure.Reason.STALE_CLAIM, () -> second.confirm(held.claim(), UUID.randomUUID()));
+      return "fenced";
+    }));
+    assertEquals("RELEASED", state(held.operationId()));
+    assertEquals(0, countAttempts(held.operationId()));
+    assertEquals(1, events(held.operationId(), "RELEASED"));
+    assertEquals(0, events(held.operationId(), "CONFIRMED"));
+    assertNotNull(reserve().claim());
+  }
+
+  @Test
+  void retryingTheSameProviderUsesAnotherPhysicalIdentityButOneLogicalCharge() {
+    var held = reserve();
+    var failed = attempt(1, "same-provider", price());
+    first.authorize(held.claim(), failed);
+    first.record(failed.id(), evidence(PhysicalEvidence.Outcome.FAILED, TokenUsage.unknown()));
+    assertFalse(second.authorize(held.claim(), failed));
+    var retried = attempt(2, "same-provider", price());
+    assertTrue(second.authorize(held.claim(), retried));
+    second.record(retried.id(), evidence(PhysicalEvidence.Outcome.VALID, new TokenUsage(5, 6, TokenUsage.Quality.REPORTED)));
+    second.confirm(held.claim(), retried.id());
+    assertEquals(2, countAttempts(held.operationId()));
+    assertEquals(1, countOperations());
+    assertEquals(1, events(held.operationId(), "CONFIRMED"));
+  }
+
+  @Test
+  void latePhysicalEvidenceDuringFailoverDoesNotAutomaticallyChooseOrChargeTheWinner() {
+    var held = reserve();
+    var a = attempt(1, "A", price());
+    var b = attempt(2, "B", price());
+    first.authorize(held.claim(), a);
+    first.record(a.id(), evidence(PhysicalEvidence.Outcome.TIMEOUT, TokenUsage.unknown()));
+    second.authorize(held.claim(), b);
+    var late = evidence(PhysicalEvidence.Outcome.VALID, new TokenUsage(3, 4, TokenUsage.Quality.REPORTED));
+    first.record(a.id(), late);
+    assertEquals("EXPOSED", state(held.operationId()));
+    assertEquals(0, events(held.operationId(), "CONFIRMED"));
+    second.record(b.id(), evidence(PhysicalEvidence.Outcome.VALID, new TokenUsage(5, 6, TokenUsage.Quality.REPORTED)));
+    second.confirm(held.claim(), b.id());
+    first.record(a.id(), late);
+    assertEquals(b.id(), jdbc.queryForObject("select winning_attempt_id from llm.gateway_economic_operations where id=?",
+        UUID.class, held.operationId()));
+    assertEquals(2, countAttempts(held.operationId()));
+    assertEquals(1, events(held.operationId(), "CONFIRMED"));
+    assertEquals(new BigDecimal("0.01100000"),
+        jdbc.queryForObject("select cost_usd from llm.ai_call_log where id=?", BigDecimal.class, a.id()));
+  }
+
+  @Test
+  void lostCommitAcknowledgementCannotAuthorizeAnotherDispatch() {
+    var held = reserve();
+    var attempt = attempt(1, "A", price());
+    var manager = spy(new DataSourceTransactionManager(jdbc.getDataSource()));
+    doAnswer(call -> {
+      call.callRealMethod();
+      throw new TransactionSystemException("synthetic-lost-ack", new SQLException("synthetic-connection-loss", "08006"));
+    }).when(manager).commit(any(TransactionStatus.class));
+    var uncertain = new JdbcEconomicLedgerAdapter(jdbc, manager);
+    assertReason(EconomicFailure.Reason.PERSISTENCE_UNAVAILABLE, () -> uncertain.authorize(held.claim(), attempt));
+    assertEquals("EXPOSED", state(held.operationId()));
+    assertEquals(1, countAttempts(held.operationId()));
+    assertFalse(second.authorize(held.claim(), attempt));
+    assertEquals(1, events(held.operationId(), "DISPATCH_AUTHORIZED"));
+    expire(held.operationId());
+    second.recover(100);
+    assertEquals("EXPOSED", state(held.operationId()));
+    assertEquals("UNKNOWN", jdbc.queryForObject("select attempt_state from llm.ai_call_log where id=?", String.class, attempt.id()));
+  }
+
+  private int events(UUID operationId, String type) {
+    return jdbc.queryForObject("select count(*) from llm.gateway_economic_events where operation_id=? and event_type=?",
+        Integer.class, operationId, type);
+  }
+
+  private JdbcEconomicLedgerAdapter adapter(JdbcTemplate template) {
+    return new JdbcEconomicLedgerAdapter(template, new DataSourceTransactionManager(template.getDataSource()));
+  }
+
+  private Reservation reserve() {
+    return first.reserve(operation(UUID.randomUUID(), BigDecimal.ONE), Duration.ofMinutes(1));
+  }
+
+  private LogicalOperation operation(UUID key, BigDecimal amount) {
+    return operationFor(account, key, amount);
+  }
+
+  private LogicalOperation operationFor(EconomicAccount payer, UUID key, BigDecimal amount) {
+    return new LogicalOperation(new LogicalOperation.Key("synthetic-service", "synthetic-op", key, "a".repeat(64)),
+        payer, new LogicalOperation.Terms(ModelFunction.TUTOR, "synthetic-v1", amount), new LogicalOperation.Trace("request", "synthetic-trace"),
+        new AiCallAttribution(AiCallDomain.TUTOR, course, student));
+  }
+
+  private LogicalOperation operationFor(Reservation reservation) {
+    UUID key = jdbc.queryForObject("select idempotency_key from llm.gateway_economic_operations where id = ?",
+        UUID.class, reservation.operationId());
+    return operation(key, BigDecimal.ONE);
+  }
+
+  private Attempt attempt(int ordinal, String provider, PriceSnapshot price) {
+    return new Attempt(UUID.randomUUID(), ordinal, new Target(provider, "synthetic-model", UUID.randomUUID()), price);
+  }
+
+  private PriceSnapshot price() {
+    return new PriceSnapshot(BigDecimal.ONE, new BigDecimal("2"), "synthetic-v1", Instant.EPOCH);
+  }
+
+  private PhysicalEvidence evidence(PhysicalEvidence.Outcome outcome, TokenUsage usage) {
+    return new PhysicalEvidence(outcome, usage, 10);
+  }
+
+  private void expire(UUID id) {
+    jdbc.update("update llm.gateway_economic_operations set lease_expires_at = clock_timestamp() - interval '1 second' where id = ?", id);
+  }
+
+  private String state(UUID id) {
+    return jdbc.queryForObject("select state from llm.gateway_economic_operations where id = ?", String.class, id);
+  }
+
+  private int countAttempts(UUID id) {
+    return jdbc.queryForObject("select count(*) from llm.ai_call_log where economic_operation_id = ?", Integer.class, id);
+  }
+
+  private int countOperations() {
+    return jdbc.queryForObject("select count(*) from llm.gateway_economic_operations o"
+        + " join llm.gateway_economic_accounts a on a.id = o.account_id where a.course_cohort_id = ?", Integer.class, course);
+  }
+
+  private String reserveOrReason(EconomicLedgerPort ledger, LogicalOperation command) {
+    try {
+      ledger.reserve(command, Duration.ofMinutes(1));
+      return "RESERVED";
+    } catch (EconomicFailure failure) {
+      return failure.reason().name();
+    }
+  }
+
+  private static void assertReason(EconomicFailure.Reason reason, org.junit.jupiter.api.function.Executable action) {
+    assertEquals(reason, assertThrows(EconomicFailure.class, action).reason());
+  }
+
+  private static <T> List<T> race(Callable<T> firstAction, Callable<T> secondAction) throws Exception {
+    var ready = new CountDownLatch(2);
+    var go = new CountDownLatch(1);
+    try (var executor = Executors.newFixedThreadPool(2)) {
+      Callable<T> first = () -> {
+        ready.countDown();
+        assertTrue(go.await(10, TimeUnit.SECONDS));
+        return firstAction.call();
+      };
+      Callable<T> second = () -> {
+        ready.countDown();
+        assertTrue(go.await(10, TimeUnit.SECONDS));
+        return secondAction.call();
+      };
+      var a = executor.submit(first);
+      var b = executor.submit(second);
+      assertTrue(ready.await(10, TimeUnit.SECONDS));
+      go.countDown();
+      return List.of(a.get(20, TimeUnit.SECONDS), b.get(20, TimeUnit.SECONDS));
+    }
+  }
+}

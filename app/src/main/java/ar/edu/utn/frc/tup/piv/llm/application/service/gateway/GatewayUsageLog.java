@@ -49,6 +49,8 @@ public class GatewayUsageLog {
   private final AiCallCostCalculator calculator;
   /** Escritor del registro persistente, o {@code null} sin base. */
   private final AiCallLogWriter writer;
+  /** El modo durable reemplaza la escritura legacy, sin cambiar métricas. */
+  private boolean durableObservation;
   /** Dato "el curso usa IA", o {@code null} si no hay fuente. */
   private final CourseAiEnabledPort courseAi;
 
@@ -66,7 +68,9 @@ public class GatewayUsageLog {
     /** El circuit breaker del proveedor estaba abierto: no se llegó. */
     BREAKER_OPEN,
     /** La función ya había agotado su presupuesto diario: no se llegó a invocar. */
-    BUDGET_EXCEEDED
+    BUDGET_EXCEEDED,
+    /** El almacén de claves (Vault) no respondió: no se llegó al proveedor (HU 10088). */
+    SECRET_STORE_UNAVAILABLE
   }
 
   /** Identidad de una llamada terminada.
@@ -206,7 +210,6 @@ public class GatewayUsageLog {
    * @param calculatorParam calculadora del costo exacto
    * @param writerParam escritor del registro, o {@code null} si no hay base
    * @param courseAiParam dato "el curso usa IA", o {@code null} */
-  @Autowired
   public GatewayUsageLog(
       @Autowired(required = false) MeterRegistry metersParam,
       AiCallCostCalculator calculatorParam,
@@ -216,6 +219,20 @@ public class GatewayUsageLog {
     this.calculator = calculatorParam;
     this.writer = writerParam;
     this.courseAi = courseAiParam;
+  }
+
+  /** @param metersParam métricas
+   * @param calculatorParam cálculo legacy
+   * @param writerParam escritor legacy
+   * @param courseAiParam dato de curso
+   * @param observationParam habilitación del único escritor durable */
+  @Autowired
+  public GatewayUsageLog(@Autowired(required = false) MeterRegistry metersParam,
+      AiCallCostCalculator calculatorParam, @Autowired(required = false) AiCallLogWriter writerParam,
+      @Autowired(required = false) CourseAiEnabledPort courseAiParam,
+      @org.springframework.beans.factory.annotation.Value("${llm.gateway.economy.observation-enabled:false}") boolean observationParam) {
+    this(metersParam, calculatorParam, writerParam, courseAiParam);
+    durableObservation = observationParam;
   }
 
   /** @param text texto a estimar (prompt o respuesta)
@@ -247,8 +264,17 @@ public class GatewayUsageLog {
   /** Identidad de una llamada para registrar su uso.
    * @param function función invocada
    * @param provider proveedor usado
-   * @param model modelo usado */
-  public record CallIdentity(ModelFunction function, String provider, String model) { }
+   * @param model modelo usado
+   * @param credentialId key usada, o {@code null} si no se conoce */
+  public record CallIdentity(ModelFunction function, String provider, String model, UUID credentialId) {
+    /** Sin key conocida.
+     * @param functionParam función invocada
+     * @param providerParam proveedor usado
+     * @param modelParam modelo usado */
+    public CallIdentity(ModelFunction functionParam, String providerParam, String modelParam) {
+      this(functionParam, providerParam, modelParam, null);
+    }
+  }
 
   // Métricas de una llamada para registrar su uso.
   /** @param latencyMs latencia observada
@@ -360,7 +386,7 @@ public class GatewayUsageLog {
   }
 
   private void persist(CallOutcome call, AiCallAttribution attribution, BigDecimal exactCost) {
-    if (writer == null) {
+    if (writer == null || durableObservation) {
       return;
     }
     try {
@@ -368,7 +394,8 @@ public class GatewayUsageLog {
           new AiCallEntry(
               Instant.now(),
               new AiCallEntry.Call(
-                  call.identity().function(), providerOrUnknown(call), modelOrUnknown(call)),
+                  call.identity().function(), providerOrUnknown(call), modelOrUnknown(call),
+                  call.identity().credentialId()),
               attribution,
               courseAiEnabled(attribution.courseCohortId()),
               new AiCallEntry.Measure(

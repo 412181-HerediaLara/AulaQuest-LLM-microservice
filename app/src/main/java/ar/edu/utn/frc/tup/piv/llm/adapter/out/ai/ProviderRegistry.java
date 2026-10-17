@@ -18,11 +18,24 @@ public class ProviderRegistry implements ProviderAvailabilityPort, ProviderCatal
   /** Adaptadores de proveedor instalados, indexados por clave normalizada. */
   private final Map<String, AiProviderAdapter> adapters;
 
-  /** @param candidates adaptadores de proveedor descubiertos por Spring.
+  /** Con el control de direcciones de producción: no admite direcciones internas.
+   * @param candidates adaptadores de proveedor descubiertos por Spring.
    * @throws IllegalStateException si dos adaptadores declaran la misma */
   public ProviderRegistry(List<AiProviderAdapter> candidates) {
+    this(candidates, ProviderEndpointGuard.strict());
+  }
+
+  /** Cada adapter queda envuelto con el control de direcciones (HU 10087).
+   * @param candidates adaptadores de proveedor descubiertos por Spring.
+   * @param guard control de URLs de proveedor que apuntan a la red interna.
+   * @throws IllegalStateException si dos adaptadores declaran la misma */
+  @org.springframework.beans.factory.annotation.Autowired
+  public ProviderRegistry(List<AiProviderAdapter> candidates, ProviderEndpointGuard guard) {
     var resolved = new LinkedHashMap<String, AiProviderAdapter>();
-    for (var candidate : candidates) {
+    List<AiProviderAdapter> guarded = candidates.stream()
+        .<AiProviderAdapter>map(candidate -> new EndpointGuardedProviderAdapter(candidate, guard))
+        .toList();
+    for (var candidate : guarded) {
       String key = normalize(candidate.descriptor().key());
       if (resolved.putIfAbsent(key, candidate) != null) {
         throw new IllegalStateException("Hay más de un adaptador registrado para " + key);

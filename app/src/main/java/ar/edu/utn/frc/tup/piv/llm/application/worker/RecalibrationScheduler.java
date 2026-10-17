@@ -38,5 +38,14 @@ public class RecalibrationScheduler {
 
     /** @param deploymentId deployment cuyo cambio dispara la recalibración */
     void enqueueForModelChange(UUID deploymentId);
+
+    /** Un curso cambió de evaluador (por ejemplo, volvió al global): su
+     * calibración se hizo con otro modelo, así que hay que recalibrar con el
+     * nuevo (decisión del 16/10).
+     * @param courseId curso
+     * @param deploymentId evaluador que pasa a usar el curso */
+    default void enqueueForCourseModelChange(UUID courseId, UUID deploymentId) {
+      enqueueForModelChange(deploymentId);
+    }
   }
 }

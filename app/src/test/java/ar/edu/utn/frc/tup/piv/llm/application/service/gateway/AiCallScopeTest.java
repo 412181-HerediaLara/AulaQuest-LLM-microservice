@@ -60,6 +60,46 @@ class AiCallScopeTest {
     assertThat(AiCallScope.current()).isEqualTo(AiCallAttribution.NONE);
   }
 
+
+  @Test
+  void workerPropagationRestoresAttributionTraceAndPhysicalCorrelationEvenOnFailure() throws Exception {
+    var outer = new AiCallAttribution(AiCallDomain.TUTOR, COURSE, USER);
+    var worker = new AiCallAttribution(AiCallDomain.PLATFORM, null, null);
+    try (var pool = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+      org.slf4j.MDC.put("requestId", "caller");
+      AiCallScope.with(outer, () ->
+          ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope.operation(() -> {
+            var operation = ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope.currentOperation();
+            var propagated = AiCallScope.propagate(() -> {
+              assertThat(AiCallScope.current()).isEqualTo(outer);
+              assertThat(org.slf4j.MDC.get("requestId")).isEqualTo("caller");
+              assertThat(ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope.currentOperation())
+                  .isSameAs(operation);
+              throw new IllegalStateException("synthetic");
+            });
+            try {
+              pool.submit(() -> AiCallScope.with(worker, () -> {
+                org.slf4j.MDC.put("requestId", "worker");
+                assertThatThrownBy(propagated::get).isInstanceOf(IllegalStateException.class);
+                assertThat(AiCallScope.current()).isEqualTo(worker);
+                assertThat(org.slf4j.MDC.get("requestId")).isEqualTo("worker");
+                assertThat(ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope.currentOperation())
+                    .isNull();
+                org.slf4j.MDC.clear();
+                return null;
+              })).get(5, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (Exception failure) {
+              throw new IllegalStateException(failure);
+            }
+            return null;
+          }));
+      assertThat(AiCallScope.current()).isEqualTo(AiCallAttribution.NONE);
+      assertThat(org.slf4j.MDC.get("requestId")).isEqualTo("caller");
+    } finally {
+      org.slf4j.MDC.clear();
+    }
+  }
+
   @Test
   void lenientAttributionKeepsValidIdsAndDropsTheRest() {
     var valid = AiCallAttribution.lenient(AiCallDomain.AGENT, COURSE.toString(), " " + USER + " ");

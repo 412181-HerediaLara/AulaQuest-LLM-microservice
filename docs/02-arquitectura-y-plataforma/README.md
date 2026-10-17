@@ -51,6 +51,9 @@ servicios o dependencias.
    (determinístico, triage opcional con JEV, IA principal paga, respaldo gratis, cola), costos y panel de
    proveedores. Propuesta con decisiones abiertas.
 
+15. [AI Gateway interno y economía durable](15-ai-gateway-y-economia-durable.md): entrada para
+    entender ejecución, perfiles, once diagramas, ledger, intentos físicos e integraciones/ownership.
+
 ## Cómo leerla
 
 Para entender el servicio, empezá por `01`, seguí por `04` y después `06`. Consultá `02`, `03` y

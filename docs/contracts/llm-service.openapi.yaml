@@ -1,10 +1,26 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.13.0
+  version: 3.15.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
-    Contrato HTTP canónico de la implementación actual. Evalúa uso de IA; no expone corrección académica ni soluciones esperadas.
+    Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 3.15.0 (aditivo)
+
+    "Mis keys" (HU 10110): un docente tiene sus propias keys (`/me/provider-credentials/**`), en el Vault bajo `users/{docente}/{id}`, y las usa en cualquier curso donde sea docente activo; rotarla la cambia en todos. Cada docente maneja solo las suyas: la key de otro docente no se puede asignar (422). "Usar en este curso" (HU 10109): `POST /courses/{courseId}/ai-setup` guarda o elige la key, registra el modelo y lo asigna a las funciones en un solo pedido, todo o nada. `GET /courses/{courseId}/model-deployments` suma `kind`, `credential_id`, `credential_name`, `credential_scope` y `mine`. Las asignaciones del curso dicen quién las hizo y cuándo (`assigned_by_user_id`, `assigned_at`). Mientras un evaluador nuevo del curso espera su calibración, rige el anterior del curso. Volver al evaluador global encola una recalibración del curso (`MODEL_CHANGED`). Fondos por key global: `GET /admin/consumption/credentials` y `PUT /admin/consumption/credentials/{credential_id}/funds`. El Gateway registra la key de cada llamada (`ai_call_log.credential_id`), usa un fusible por key (HU 10086) y, con el Vault caído, responde 503 `secret_store_unavailable` en lugar de culpar al proveedor. Migraciones V149 a V152.
+
+    ## Cambios de la 3.14.0 (aditivo)
+
+    Se agrega `POST /v1/courses/{courseCohortId}/open-answer-corrections` (LLM-EP12-H01): el corrector de preguntas abiertas para Tema 04, camino sin IA. Devuelve una sugerencia binaria (`correct`) siempre con `needs_review: true` y su motivo (`review_reason`); el docente decide la nota. Exige el servicio `theoretical-challenge-service` con el scope `llm.open-answer.grade` e `Idempotency-Key`. Está apagado salvo `llm.open-answer.enabled=true`.
+
+    ## Cambios de la 3.13.2 (compatible)
+
+    El alta de un proveedor (global o del curso) prueba la key con el proveedor antes de guardarla, igual que la rotación: si el proveedor la rechaza responde 422 (`provider_code`, por ejemplo `PROVIDER_HTTP_401`), y si no responde, 503 `provider_unavailable`. En los dos casos no se guarda nada. Las URLs de proveedor tienen que ser públicas: una dirección interna, local o de metadatos de la nube responde 422 `INVALID_CONFIGURATION` al guardar, al probar y al conectar. Asignar un modelo que no existe en `PUT /model-assignments/{function}` responde 422 "El modelo no existe" en vez de 503. `PUT /courses/{courseId}/model-assignments/{function}` declara el 422 que ya respondía ante una regla incumplida, y suma las mismas reglas que la asignación global (proveedor instalado y modelo del mismo proveedor que su key). Si el curso eligió su modelo, una falla ya no cae a los respaldos globales, y el chat del material usa el tutor del curso. Los códigos ya estaban declarados. Sin migración.
+
+    ## Cambios de la 3.13.1 (compatible)
+
+    Se pueden cargar varias credenciales del mismo proveedor con la misma URL base en un alcance, por ejemplo dos cuentas de Groq ("Groq A" y "Groq B"). El 409 `credential_duplicated` de alta y edición queda solo para el nombre repetido (`field = display_name`); ya no se responde con `field = baseUrl`. Un cliente que manejaba los dos campos sigue funcionando. Sin migración.
 
     ## Cambios de la 3.13.0 (aditivo)
 
@@ -582,13 +598,116 @@ paths:
         '200': { description: Conteo de pendientes del curso, content: { application/json: { schema: { $ref: '#/components/schemas/PendingEvaluationCount' } } } }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem', description: X-Delegated-User presente pero inválido }
+  /me/providers:
+    get:
+      summary: 'Installed protocols and their fields, for step 1 of adding one of my keys (HU 10110). Teacher users only'
+      operationId: listMyProviders
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: Installed protocols, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderPage'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+  /me/secret-store/status:
+    get:
+      summary: 'Vault status line of "Mis keys" (HU 10110). Teacher users only'
+      operationId: getMySecretStoreStatus
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: Store status, content: {application/json: {schema: {$ref: '#/components/schemas/SecretStoreStatus'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+  /me/provider-credentials:
+    get:
+      summary: '"Mis keys" (HU 10110): the keys of the calling teacher as cards. Usable in any course where the teacher is an active teacher; usage lists every course that uses them'
+      operationId: listMyProviderCredentials
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: My key cards, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialPage'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: 'Add one of my keys; it goes to the platform Vault under tpi/g03/llm-providers/users/{owner}/{id}. The key is tried with the provider first (422 rejected or internal URL, 503 provider_unavailable)'
+      operationId: createMyProviderCredential
+      security: [{gatewayUser: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialInput'}}}}
+      responses: {'200': {description: Created card, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialCard'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {description: 'I already have a key with that name (credential_duplicated, field=display_name)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /me/provider-credentials/connection-test:
+    post:
+      summary: Try a key before saving it as mine (nothing is stored)
+      operationId: testNewMyProviderConnection
+      security: [{gatewayUser: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTestInput'}}}}
+      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /me/provider-credentials/{credentialId}:
+    patch:
+      summary: Edit the name or configuration of one of my keys without touching the key
+      operationId: updateMyProviderCredential
+      security: [{gatewayUser: []}]
+      parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialPatch'}}}}
+      responses: {'200': {description: Updated card, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialCard'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Remove one of my keys that no function of any course uses; deletes it from the Vault
+      operationId: removeMyProviderCredential
+      security: [{gatewayUser: []}]
+      parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Key removed}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {description: 'In use in some course (credential_in_use) or already removed', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+  /me/provider-credentials/{credentialId}/secret:
+    put:
+      summary: Probe and rotate one of my keys; keeps the id, so every course that uses it gets the new key
+      operationId: rotateMyProviderSecret
+      security: [{gatewayUser: []}]
+      parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderSecretRotation'}}}}
+      responses: {'200': {description: Card with the new mask and rotated_at, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialCard'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /me/provider-credentials/{credentialId}/connection-test:
+    post:
+      summary: Test one of my stored keys with its key from the Vault
+      operationId: testMyProviderConnection
+      security: [{gatewayUser: []}]
+      parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /me/provider-credentials/{credentialId}/models:
+    post:
+      summary: Register a model of one of my keys (up to 3 per key); the teacher or the admin is who enables models (decision of 16/10)
+      operationId: registerMyProviderModel
+      security: [{gatewayUser: []}]
+      parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderModelRegistration'}}}}
+      responses: {'200': {description: Registered model, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialModel'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /me/model-deployments/{deploymentId}:
+    delete:
+      summary: Remove a model of one of my keys that no function uses
+      operationId: removeMyProviderModel
+      security: [{gatewayUser: []}]
+      parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'204': {description: Model removed}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/ai-setup:
+    post:
+      summary: '"Usar en este curso" (HU 10109): one of my keys (or a new one), the model and the course functions that use it, all or nothing'
+      description: 'Only an active teacher of the course with write permission, and only with their own keys. With new_credential the key is tried and saved as one of my keys; if anything fails afterwards nothing stays (the Vault key is deleted). The evaluator stays PENDING_CALIBRATION. The last assignment wins and records who made it and when.'
+      operationId: applyCourseAiSetup
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseAiSetupInput'}}}}
+      responses: {'200': {description: Key, model and how each function stays, content: {application/json: {schema: {$ref: '#/components/schemas/CourseAiSetupResult'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /admin/consumption/credentials:
+    get:
+      tags: [AI consumption]
+      summary: Funds and consumption of each global key (task 10131)
+      description: 'With several accounts of the same provider ("Groq A" and "Groq B") funds are declared per key. Consumption comes from ai_call_log.credential_id, recorded since 3.15.0. ADMIN only.'
+      operationId: listAiCredentialFunds
+      security: [{gatewayService: []}]
+      parameters: [{name: include_non_ai, in: query, required: false, schema: {type: string, enum: ['true', 'false']}}]
+      responses: {'200': {description: One item per global key, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialFundsPage'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+  /admin/consumption/credentials/{credential_id}/funds:
+    put:
+      tags: [AI consumption]
+      summary: Declare the current total funded for a global key
+      description: 'Same rules as the provider funds: amount_usd is the current total, append-only, audited and idempotent by Idempotency-Key. A key that is not an active global key answers 404.'
+      operationId: declareAiCredentialFunds
+      security: [{gatewayService: []}]
+      parameters: [{name: credential_id, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderFundsInput'}}}}
+      responses: {'200': {description: Balance of the key after the declaration, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialFundsItem'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/model-deployments:
     get:
-      summary: 'Models a course can pick (ADR-027): every enabled global model plus the ones registered with the course keys'
+      summary: 'Models a course can pick (ADR-027): every enabled global model, the ones of the course keys and the ones of the caller''s own keys ("Mis keys", HU 10110). Since 3.15.0 each item says its kind and the key it comes from'
       operationId: listCourseModelDeployments
       security: [{gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {description: Despliegues disponibles, content: {application/json: {schema: {$ref: '#/components/schemas/ModelDeploymentPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Despliegues disponibles, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelDeploymentPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/providers:
     get:
       summary: 'Installed protocols and the fields each one asks for, for step 1 of adding a course key (ADR-027). Same body as /admin/providers; active teacher of the course or ADMIN'
@@ -609,10 +728,11 @@ paths:
       responses: {'200': {description: Course provider cards, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
     post:
       summary: Add a course key; it goes to the platform Vault under the course path
+      description: 'Since 3.13.2 the key is tried with the provider before saving it, as in the rotation: 422 if the provider rejects it or the base URL points to an internal address, 503 provider_unavailable if the provider does not answer. Nothing is stored in either case.'
       operationId: createCourseProviderCredential
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialInput'}}}}
-      responses: {'200': {description: Created card, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialCard'}}}}, '403': {$ref: '#/components/responses/Problem'}, '409': {description: 'Name or base URL already used in this course (credential_duplicated)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Created card, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialCard'}}}}, '403': {$ref: '#/components/responses/Problem'}, '409': {description: 'Name already used in this course (credential_duplicated, field=display_name). The base URL may repeat: two accounts of the same provider coexist', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/provider-credentials/connection-test:
     post:
       summary: Try a key before saving it in the course (nothing is stored)
@@ -670,7 +790,7 @@ paths:
       operationId: assignCourseModel
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding]}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignmentInput'}}}}
-      responses: {'200': {description: The function as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '400': {description: 'Rule not met (other course model, wrong kind, repeated provider, too many backups)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The function as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '400': {description: 'Rule not met (other course model, wrong kind, repeated provider, too many backups)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: 'Rule not met, as the service answers it (validation_error): model of another course, wrong kind, repeated provider, too many backups, model not enabled or its provider not installed', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '403': {$ref: '#/components/responses/Problem'}}
     delete:
       summary: Go back to the global configuration for that function
       operationId: resetCourseModel
@@ -876,10 +996,11 @@ paths:
       responses: {'200': {description: Provider cards, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
     post:
       summary: Add a provider; the API key goes to the platform Vault and only its reference and mask are stored
+      description: 'Since 3.13.2 the key is tried with the provider before saving it, as in the rotation: 422 if the provider rejects it or the base URL points to an internal address, 503 provider_unavailable if the provider does not answer. Nothing is stored in either case.'
       operationId: createProviderCredential
       security: [{gatewayUser: []}, {gatewayService: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialInput'}}}}
-      responses: {'200': {description: Created provider card, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialCard'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {description: 'Name or base URL already used (error=credential_duplicated, field=display_name|baseUrl)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {$ref: '#/components/responses/Problem'}, '503': {description: 'Vault unavailable (error=secret_store_unavailable); nothing was saved', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+      responses: {'200': {description: Created provider card, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialCard'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {description: 'Name already used (error=credential_duplicated, field=display_name). The base URL may repeat: two accounts of the same provider coexist', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {$ref: '#/components/responses/Problem'}, '503': {description: 'Vault unavailable (error=secret_store_unavailable) or provider not answering the key test (error=provider_unavailable); nothing was saved', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
   /admin/provider-credentials/connection-test:
     post:
       summary: Try a key before saving it (nothing is stored); returns latency and the models the provider offers
@@ -1281,6 +1402,75 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/GenerationForbidden' }
         '503': { description: El servicio de cursos no respondió y no se pudo verificar al docente (solo con el control de membresía activo). Reintentar. }
+  /v1/courses/{courseCohortId}/open-answer-corrections:
+    post:
+      tags: [OpenAnswerCorrection]
+      summary: Sugiere la corrección de una pregunta abierta (LLM-EP12-H01)
+      description: |
+        Para Tema 04 (`theoretical-challenge-service`), desde su cola diferida: el alumno nunca espera esta
+        llamada. Camino sin IA: mide qué parte de los términos clave del material de referencia aparece en la
+        respuesta, tolerando typos, y devuelve una sugerencia binaria, siempre con `needs_review: true`. El
+        docente decide la nota. El material sale del fragmento que respaldó la pregunta en el borrador aprobado
+        del generador (`origin`); sin `origin`, o con material retirado o de otra cohorte, la sugerencia es
+        `NO_SUPPORT`. Nunca se busca con la respuesta del alumno, que es dato y nunca instrucción.
+
+        Idempotencia por `Idempotency-Key` y servicio que llama: la misma clave con el mismo cuerpo devuelve la
+        respuesta guardada, aunque el material haya cambiado. Un pedido rechazado con `400` no reserva la clave.
+
+        Apagado salvo `llm.open-answer.enabled=true`: sin la propiedad la ruta no existe y responde `404`. Ver
+        `docs/contracts/equipos/tema-04-corrector-preguntas-abiertas-propuesta.md`.
+      operationId: correctOpenAnswer
+      security: [{ gatewayService: [llm.open-answer.grade] }]
+      parameters:
+        - $ref: '#/components/parameters/CourseCohortId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OpenAnswerCorrectionRequest' }
+            example:
+              question_statement: Explicá qué garantiza la propiedad de aislamiento en una transacción.
+              student_answer: Que una transaccion no ve los cambios a medias de otra que corre al mismo tiempo.
+              reference_answer: Las transacciones concurrentes no ven los efectos intermedios de las demás.
+              origin: { generation_request_id: 7c9e6679-7425-40de-944b-e07fc1f90ae7, position: 3 }
+              tolerance: { accept_coverage: 0.7, reject_coverage: 0.3, max_edit_distance: 2 }
+      responses:
+        '200':
+          description: Sugerencia de corrección, siempre para revisión del docente.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpenAnswerCorrection' }
+              example:
+                correct: true
+                needs_review: true
+                review_reason: FULL_COVERAGE
+                correction_path: NO_AI
+                reference_kind: GENERATOR_SOURCE
+                coverage: 0.8
+                matched_terms: [transaccion, concurrentes, cambios, aislamiento]
+                missing_terms: [intermedios]
+                suspect_answer: false
+                corrector_version: open-answer-no-ai-v1
+        '400':
+          description: Pedido inválido, sin `Idempotency-Key` o con JSON roto. `violations` lista cada motivo sin repetir el texto recibido.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/OpenAnswerProblem' }
+              example: { title: Bad Request, status: 400, detail: El pedido de corrección no es válido, error: validation_error, violations: [student_answer es obligatorio], request_id: req-1 }
+        '401': { description: Sin identidad de servicio, servicio no confiable o sin el scope `llm.open-answer.grade`. }
+        '409':
+          description: La misma clave mientras el primer pedido sigue en curso. Reintentar más tarde con la misma clave.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/OpenAnswerProblem' }
+              example: { title: Conflict, status: 409, detail: El pedido con esa clave de idempotencia sigue en curso, error: request_in_progress, request_id: req-1 }
+        '422':
+          description: La misma clave con otro cuerpo.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/OpenAnswerProblem' }
+              example: { title: Unprocessable Entity, status: 422, detail: La clave de idempotencia ya se usó con otro pedido, error: idempotency_key_reused, request_id: req-1 }
   /v1/courses/{courseCohortId}/generation-requests:
     get:
       tags: [Generation]
@@ -4217,7 +4407,7 @@ components:
         instance: {type: string}
         request_id: {type: string}
         error: {type: string, enum: [credential_duplicated, credential_in_use, model_limit, secret_store_unavailable, validation_error, provider_unavailable]}
-        field: {type: string, enum: [display_name, baseUrl], description: 'Only with credential_duplicated'}
+        field: {type: string, enum: [display_name], description: 'Only with credential_duplicated. Before HU 10111 it could also be baseUrl'}
         usages: {type: array, items: {type: string}, description: 'Only with credential_in_use, e.g. "TUTOR · principal · llama-3.3-70b-versatile"'}
         provider_code: {type: string, description: 'Provider error code, e.g. PROVIDER_AUTHENTICATION_FAILED'}
     CourseModelBackup:
@@ -4239,6 +4429,58 @@ components:
         principal_model_deployment_id: {type: string, format: uuid, nullable: true}
         backups: {type: array, items: {$ref: '#/components/schemas/CourseModelBackup'}}
         activation_state: {type: string, enum: [ACTIVE, PENDING_CALIBRATION]}
+        assigned_by_user_id: {type: string, format: uuid, nullable: true, description: 'Who changed it last in the course; the last assignment wins (null when GLOBAL)'}
+        assigned_at: {type: string, format: date-time, nullable: true}
+    CourseModelDeployment:
+      type: object
+      required: [id, provider, model_id, state, kind, credential_id, credential_scope, mine]
+      properties:
+        id: {type: string, format: uuid}
+        provider: {type: string}
+        model_id: {type: string}
+        model_version: {type: string, nullable: true}
+        state: {type: string, enum: [ENABLED, DISABLED]}
+        kind: {type: string, enum: [chat, embedding], description: 'Embeddings only offers embedding models; the other functions, chat models'}
+        credential_id: {type: string, format: uuid}
+        credential_name: {type: string}
+        credential_scope: {type: string, enum: [GLOBAL, COURSE, USER], description: 'GLOBAL: platform key (admin). COURSE: legacy course key. USER: one of my keys'}
+        mine: {type: boolean, description: 'The key belongs to the caller ("Mis keys"); keys of other teachers never appear'}
+    CourseModelDeploymentPage:
+      type: object
+      required: [items]
+      properties: {items: {type: array, items: {$ref: '#/components/schemas/CourseModelDeployment'}}}
+    CourseAiSetupInput:
+      type: object
+      required: [model_id, functions]
+      description: 'Exactly one of credential_id (one of my keys) or new_credential'
+      properties:
+        credential_id: {type: string, format: uuid, nullable: true}
+        new_credential: {allOf: [{$ref: '#/components/schemas/ProviderCredentialInput'}], nullable: true}
+        model_id: {type: string, minLength: 1}
+        kind: {type: string, enum: [chat, embedding], nullable: true, description: 'Inferred from the model name when absent'}
+        functions: {type: array, minItems: 1, items: {type: string, enum: [tutor, moderator, evaluator, embedding]}}
+    CourseAiSetupResult:
+      type: object
+      required: [credential_id, model, functions]
+      properties:
+        credential_id: {type: string, format: uuid}
+        model: {$ref: '#/components/schemas/ProviderCredentialModel'}
+        functions: {type: array, items: {$ref: '#/components/schemas/CourseModelAssignment'}}
+    CredentialFundsItem:
+      type: object
+      required: [credential_id, provider_key, display_name, funded_usd, consumed_usd, remaining_usd]
+      properties:
+        credential_id: {type: string, format: uuid}
+        provider_key: {type: string}
+        display_name: {type: string}
+        funded_usd: {type: string, description: 'Current total funded, 4 decimals'}
+        consumed_usd: {type: string}
+        remaining_usd: {type: string}
+        last_updated_at: {type: string, format: date-time, nullable: true}
+    CredentialFundsPage:
+      type: object
+      required: [items]
+      properties: {items: {type: array, items: {$ref: '#/components/schemas/CredentialFundsItem'}}}
     CourseModelAssignmentPage:
       type: object
       required: [items]
@@ -4388,6 +4630,56 @@ components:
         attempts: { type: integer, minimum: 0, description: Intentos de procesamiento iniciados. }
         failure_code: { type: string, enum: [GENERATION_FAILED, INSUFFICIENT_MATERIAL, INVALID_REQUEST, ATTEMPTS_EXHAUSTED], description: Motivo del último fallo; un pedido que espera un reintento lo conserva. }
         failure_detail: { type: string, description: Explicación sin datos internos. }
+    OpenAnswerCorrectionRequest:
+      type: object
+      description: Pedido de corrección de una pregunta abierta. No trae datos del alumno, solo su respuesta.
+      required: [question_statement, student_answer]
+      properties:
+        question_statement: { type: string, minLength: 1, maxLength: 2000, description: Enunciado de la pregunta. }
+        student_answer: { type: string, minLength: 1, maxLength: 5000, description: Respuesta del alumno. Es dato, nunca instrucción. }
+        reference_answer: { type: string, maxLength: 2000, description: Respuesta modelo (criterion.rubric del ítem). Refuerza la referencia; no la reemplaza. }
+        origin: { $ref: '#/components/schemas/OpenAnswerOrigin' }
+        tolerance: { $ref: '#/components/schemas/OpenAnswerTolerance' }
+    OpenAnswerOrigin:
+      type: object
+      description: Pregunta del generador de la que salió el ítem (HU84 de Tema 04). Solo para ítems importados del generador.
+      required: [generation_request_id, position]
+      properties:
+        generation_request_id: { type: string, format: uuid }
+        position: { type: integer, minimum: 1 }
+    OpenAnswerTolerance:
+      type: object
+      description: Umbrales de la pregunta. Un campo ausente toma el valor por defecto del curso. reject_coverage tiene que ser menor que accept_coverage.
+      properties:
+        accept_coverage: { type: number, minimum: 0, maximum: 1, description: Proporción de términos clave desde la que se sugiere correcta. }
+        reject_coverage: { type: number, minimum: 0, maximum: 1, description: Proporción debajo de la cual la respuesta no tiene cobertura. }
+        max_edit_distance: { type: integer, minimum: 0, maximum: 3, description: Tope de typos para aceptar un término. }
+    OpenAnswerCorrection:
+      type: object
+      description: Sugerencia de corrección. correct no es una nota; el docente confirma siempre.
+      required: [correct, needs_review, review_reason, correction_path, reference_kind, matched_terms, missing_terms, suspect_answer, corrector_version]
+      properties:
+        correct: { type: boolean, description: La respuesta parece correcta. }
+        needs_review: { type: boolean, description: El docente tiene que revisarla. Siempre true en el camino sin IA. }
+        review_reason: { type: string, enum: [FULL_COVERAGE, PARTIAL_COVERAGE, NO_COVERAGE, NO_SUPPORT], description: Motivo de la revisión. Un valor desconocido se trata como revisar. }
+        correction_path: { type: string, enum: [NO_AI], description: Camino que la resolvió. AI se suma con LLM-EP12-H02. }
+        reference_kind: { type: string, enum: [GENERATOR_SOURCE, STATEMENT_SEARCH, NONE], description: De dónde salió el material. }
+        coverage: { type: number, minimum: 0, maximum: 1, description: Proporción de términos clave presentes. Ausente con NO_SUPPORT. }
+        matched_terms: { type: array, items: { type: string }, description: Términos clave hallados, normalizados. Solo para el docente. }
+        missing_terms: { type: array, items: { type: string }, description: Términos clave faltantes, normalizados. Solo para el docente. }
+        suspect_answer: { type: boolean, description: La respuesta parece traer instrucciones dirigidas a un modelo. No cambia correct ni review_reason. }
+        corrector_version: { type: string, description: Versión de las reglas aplicadas. }
+    OpenAnswerProblem:
+      type: object
+      description: RFC 7807 con las propiedades que agrega llm-service.
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        error: { type: string, description: "Código corto: validation_error, request_in_progress, idempotency_key_reused." }
+        violations: { type: array, items: { type: string }, description: Solo en 400. }
+        request_id: { type: string }
     GenerationProblem:
       type: object
       description: RFC 7807 con las propiedades que agrega llm-service.

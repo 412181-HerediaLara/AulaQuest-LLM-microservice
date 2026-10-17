@@ -53,6 +53,16 @@ class VaultSecretStoreTest {
   }
 
   @Test
+  void aTeacherKeyGoesUnderItsOwner() {
+    UUID owner = UUID.fromString("33333333-3333-3333-3333-333333333333");
+    when(kv.put(eq(PREFIX + "/users/" + owner + "/" + CREDENTIAL), any())).thenReturn(metadata(1));
+
+    var handle = store.store(new SecretSlot(CREDENTIAL, null, owner), Map.of("apiKey", "k"));
+
+    assertThat(handle).isEqualTo(new VaultSecret(PREFIX + "/users/" + owner + "/" + CREDENTIAL, 1));
+  }
+
+  @Test
   void aCourseCredentialGoesUnderItsCourse() {
     when(kv.put(eq(PREFIX + "/courses/" + COURSE + "/" + CREDENTIAL), any())).thenReturn(metadata(1));
 

@@ -55,6 +55,10 @@ tiene que inferir la intención. Hoy ese producto no existe.
 
 > ⚠️ **Alcance actualizado por P-01 (2026-09-06):** la mención al corrector se conserva como texto
 > histórico del ADR, pero esa función quedó fuera del alcance vigente.
+>
+> 🔄 **Actualización del 2026-10-15:** P-01 quedó superada y el corrector de preguntas abiertas volvió
+> al alcance. El camino sin IA es sincrónico porque Tema 04 lo llama desde su propia cola diferida, sin
+> que el alumno espere; ver el [registro](../registro/2026-10-16-corrector-preguntas-abiertas-en-alcance.md).
 
 **Por qué:** tres beneficios de un mismo corte — Batch API (−50%), RF-IA-27 (score diferido) queda
 implementado por construcción, y el pico de carga se absorbe sin escalar nada.
@@ -170,6 +174,8 @@ prompt caching.
 > ⚠️ **Alcance actualizado por P-01 y ADR-018:** el corrector quedó fuera del producto y el docente
 > puede seleccionar por curso un modelo habilitado que supere la doble calibración. Los nombres de
 > esta decisión se conservan como punto de partida histórico, no como asignación obligatoria.
+> Desde el 2026-10-15 el corrector volvió al alcance (P-01 superada): el modelo de su camino con IA se
+> define con LLM-EP12-H02, no por esta asignación histórica.
 
 > ⚠️ **La cláusula del moderador quedó superada por ADR-012**, que lo dejó sin LLM: esa línea del
 > presupuesto pasó de USD 0,31 a **USD 0**. El resto del escenario sigue vigente, y el total apenas se
@@ -686,6 +692,12 @@ Van con recomendación, no solo con la pregunta.
 
 ### ✅ P-01 — Corrector de respuestas abiertas fuera de alcance
 
+> ⚠️ **Superada el 2026-10-15.** Los equipos de LLM y Desafíos Teóricos incorporaron el corrector de
+> preguntas abiertas teóricas, con sus caminos sin IA y con IA, y el docente decide siempre la nota.
+> Ver el [registro](../registro/2026-10-16-corrector-preguntas-abiertas-en-alcance.md) y el
+> [contrato con Tema 04](../contracts/equipos/tema-04-corrector-preguntas-abiertas-propuesta.md). El
+> texto de abajo se conserva como antecedente.
+
 **Resuelta el 2026-09-06:** el PRD calibra al evaluador del uso de IA. No especifica un corrector
 académico basado en LLM y no se lo incorporará por analogía. La validación de una entrega corresponde
 a reglas determinísticas del dominio o revisión docente. Incorporar un corrector en el futuro exige
@@ -720,6 +732,11 @@ resiliencia sin sacrificar seguridad: el chat social no se cae por una dependenc
 **Resuelta el 2026-09-06:** no existe una nota académica producida por este evaluador, definitiva ni
 sugerida. El resultado es un score sobre el uso de IA y sigue el flujo de transparencia, apelación y
 override del PRD.
+
+> **Aclaración del 2026-10-16:** sigue vigente y aplica al **evaluador del uso de IA** (EP-06). El
+> corrector de preguntas abiertas que reemplazó a [P-01](#-p-01--corrector-de-respuestas-abiertas-fuera-de-alcance)
+> es otra función, con su propio endpoint, y solo sugiere bien o mal para que el docente decida. Ver
+> el [registro](../registro/2026-10-16-corrector-preguntas-abiertas-en-alcance.md).
 
 📄 [00](01-fuentes-de-verdad-y-convenciones.md)md)
 

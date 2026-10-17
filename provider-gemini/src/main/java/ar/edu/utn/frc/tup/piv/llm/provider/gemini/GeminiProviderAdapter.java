@@ -189,12 +189,7 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
           .header(API_KEY_HEADER, credential.secret(API_KEY_FIELD))
           .header("Content-Type", "application/json")
           .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload))).build();
-      JsonNode response = json.readTree(responseTransport.apply(request));
-      String text = response.path("candidates").path(0).path("content").path("parts")
-          .findValuesAsText("text").stream().collect(java.util.stream.Collectors.joining());
-      JsonNode usage = response.path("usageMetadata");
-      return new ProviderReply(text, usage.path("promptTokenCount").asInt(0),
-          usage.path("candidatesTokenCount").asInt(0), normalized(response.path("modelVersion").asText(null)));
+      return ChatReplyMapper.map(json.readTree(responseTransport.apply(request)));
     } catch (Exception exception) {
       throw translateFailure(exception);
     }
@@ -210,10 +205,6 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
     }
     return ProviderFailureNormalizer.normalize(
         "Gemini no pudo responder", exception, GeminiProviderAdapter::sdkSignal);
-  }
-
-  private static String normalized(String value) {
-    return value == null || value.isBlank() ? null : value.trim();
   }
 
   @Override

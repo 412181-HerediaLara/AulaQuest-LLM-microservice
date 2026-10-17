@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialInUseException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelLimitException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CredentialScope;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCatalogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialAdminPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
@@ -16,7 +17,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
@@ -67,7 +67,11 @@ public class ProviderCredentialAdminService {
    * @param actor usuario que edita
    * @return el proveedor actualizado */
   public CredentialView update(UUID course, UUID id, CredentialEdit edit, UUID actor) {
-    Credential current = active(course, id);
+    return update(CredentialScope.course(course), id, edit, actor);
+  }
+
+  private CredentialView update(CredentialScope scope, UUID id, CredentialEdit edit, UUID actor) {
+    Credential current = active(scope, id);
     String displayName = edit.displayName();
     Map<String, String> configuration = edit.configuration();
     String name = displayName == null || displayName.isBlank() ? current.displayName() : displayName.trim();
@@ -75,9 +79,9 @@ public class ProviderCredentialAdminService {
     var adapter = registry.required(current.providerKey());
     adapter.validate(new ProviderCredentialMaterial(
         current.providerKey(), config, secrets.resolve(current.secretHandle())));
-    credentials.ensureUnique(current.courseCohortId(), current.providerKey(), name, config, id);
+    credentials.ensureUnique(scope, name, id);
     admin.updateDetails(id, name, config, actor);
-    return view(active(course, id));
+    return view(active(scope, id));
   }
 
   /** "Probar y rotar": si el proveedor rechaza la key nueva, sigue la actual.
@@ -87,14 +91,18 @@ public class ProviderCredentialAdminService {
    * @param actor usuario que rota
    * @return el proveedor con la máscara y la fecha de rotación nuevas */
   public CredentialView rotate(UUID course, UUID id, Map<String, String> newSecrets, UUID actor) {
-    Credential current = active(course, id);
+    return rotate(CredentialScope.course(course), id, newSecrets, actor);
+  }
+
+  private CredentialView rotate(CredentialScope scope, UUID id, Map<String, String> newSecrets, UUID actor) {
+    Credential current = active(scope, id);
     var adapter = registry.required(current.providerKey());
     var material = new ProviderCredentialMaterial(current.providerKey(), current.configuration(), newSecrets);
     adapter.validate(material);
     adapter.discoverModels(material);
-    var stored = secrets.store(new SecretSlot(id, current.courseCohortId()), newSecrets);
+    var stored = secrets.store(new SecretSlot(id, current.courseCohortId(), current.ownerUserId()), newSecrets);
     admin.rotate(id, stored, ProviderCredentialService.mask(adapter.descriptor(), newSecrets), actor);
-    return view(active(course, id));
+    return view(active(scope, id));
   }
 
   /** Quita un proveedor que ninguna función usa: borra su key del Vault,
@@ -103,7 +111,11 @@ public class ProviderCredentialAdminService {
    * @param id proveedor activo del alcance
    * @throws CredentialInUseException si alguna función usa sus modelos */
   public void remove(UUID course, UUID id) {
-    Credential current = owned(course, id);
+    remove(CredentialScope.course(course), id);
+  }
+
+  private void remove(CredentialScope scope, UUID id) {
+    Credential current = owned(scope, id);
     if (!"ACTIVE".equals(current.state())) {
       // Compatibilidad con el contrato previo: quitar una ya quitada es 409, no 404.
       throw new IllegalStateException("La credencial no está activa");
@@ -138,7 +150,11 @@ public class ProviderCredentialAdminService {
    * @param id proveedor activo del alcance
    * @return latencia y modelos que ofrece el proveedor */
   public ConnectionResult testConnection(UUID course, UUID id) {
-    Credential current = active(course, id);
+    return testConnection(CredentialScope.course(course), id);
+  }
+
+  private ConnectionResult testConnection(CredentialScope scope, UUID id) {
+    Credential current = active(scope, id);
     return probe(new ProviderCredentialMaterial(
         current.providerKey(), current.configuration(), secrets.resolve(current.secretHandle())));
   }
@@ -150,7 +166,11 @@ public class ProviderCredentialAdminService {
    * @param kind {@code chat} o {@code embedding}; nulo lo infiere del nombre
    * @return el modelo registrado (o el que ya estaba) */
   public RegisteredModel registerModel(UUID course, UUID id, String modelId, String kind) {
-    Credential current = active(course, id);
+    return registerModel(CredentialScope.course(course), id, modelId, kind);
+  }
+
+  private RegisteredModel registerModel(CredentialScope scope, UUID id, String modelId, String kind) {
+    Credential current = active(scope, id);
     String model = modelId.trim();
     var existing = admin.models(id);
     var same = existing.stream().filter(m -> m.modelId().equals(model)).findFirst();
@@ -169,16 +189,73 @@ public class ProviderCredentialAdminService {
    * @param deploymentId modelo registrado
    * @throws CredentialInUseException si una función lo usa */
   public void removeModel(UUID course, UUID deploymentId) {
+    removeModel(CredentialScope.course(course), deploymentId);
+  }
+
+  private void removeModel(CredentialScope scope, UUID deploymentId) {
     UUID credential = admin.credentialOf(deploymentId);
     if (credential == null) {
       throw new ResourceNotFoundException("El modelo no existe");
     }
-    owned(course, credential);
+    owned(scope, credential);
     var usages = admin.deploymentUsages(deploymentId);
     if (!usages.isEmpty()) {
       throw new CredentialInUseException("No se puede quitar un modelo que una función usa.", usages);
     }
     repository.archiveCandidate(deploymentId);
+  }
+
+  /** "Mis keys" (HU 10110): las keys del docente, que usa en cualquier curso
+   * donde sea docente activo. Cada docente maneja solo las suyas.
+   * @param owner docente dueño
+   * @return sus keys como tarjetas, con modelos y usos en todos sus cursos */
+  public List<CredentialCard> myCards(UUID owner) {
+    return cards(admin.ownedCredentialIds(owner));
+  }
+
+  /** @param owner docente dueño
+   * @param id una de sus keys
+   * @param edit nombre y configuración nuevos; nulos conservan los actuales
+   * @return la key actualizada */
+  public CredentialView updateMine(UUID owner, UUID id, CredentialEdit edit) {
+    return update(CredentialScope.owner(owner), id, edit, owner);
+  }
+
+  /** "Probar y rotar" una key propia: cambia en todos los cursos que la usan.
+   * @param owner docente dueño
+   * @param id una de sus keys
+   * @param newSecrets secretos nuevos
+   * @return la key con la máscara nueva */
+  public CredentialView rotateMine(UUID owner, UUID id, Map<String, String> newSecrets) {
+    return rotate(CredentialScope.owner(owner), id, newSecrets, owner);
+  }
+
+  /** @param owner docente dueño
+   * @param id una de sus keys, que ninguna función use */
+  public void removeMine(UUID owner, UUID id) {
+    remove(CredentialScope.owner(owner), id);
+  }
+
+  /** @param owner docente dueño
+   * @param id una de sus keys
+   * @return latencia y modelos que ofrece el proveedor */
+  public ConnectionResult testMine(UUID owner, UUID id) {
+    return testConnection(CredentialScope.owner(owner), id);
+  }
+
+  /** @param owner docente dueño
+   * @param id una de sus keys
+   * @param modelId modelo del proveedor
+   * @param kind {@code chat} o {@code embedding}; nulo lo infiere del nombre
+   * @return el modelo registrado (o el que ya estaba) */
+  public RegisteredModel registerMine(UUID owner, UUID id, String modelId, String kind) {
+    return registerModel(CredentialScope.owner(owner), id, modelId, kind);
+  }
+
+  /** @param owner docente dueño
+   * @param deploymentId modelo de una de sus keys, que ninguna función use */
+  public void removeMyModel(UUID owner, UUID deploymentId) {
+    removeModel(CredentialScope.owner(owner), deploymentId);
   }
 
   /** @param id proveedor
@@ -230,24 +307,28 @@ public class ProviderCredentialAdminService {
    * @param course curso
    * @return las tarjetas de los proveedores activos del curso */
   public List<CredentialCard> cards(UUID course) {
-    return admin.activeCredentialIds(course).stream()
+    return cards(admin.activeCredentialIds(course));
+  }
+
+  private List<CredentialCard> cards(List<UUID> ids) {
+    return ids.stream()
         .map(id -> repository.get(id).orElseThrow())
         .map(c -> new CredentialCard(view(c), models(c.id()), usages(c.id())))
         .toList();
   }
 
-  private Credential active(UUID course, UUID id) {
-    Credential found = owned(course, id);
+  private Credential active(CredentialScope scope, UUID id) {
+    Credential found = owned(scope, id);
     if (!"ACTIVE".equals(found.state())) {
       throw new ResourceNotFoundException("El proveedor no existe");
     }
     return found;
   }
 
-  // ADR-027: global (curso nulo) y cada curso son alcances separados.
-  private Credential owned(UUID course, UUID id) {
+  // ADR-027: global, cada curso y cada docente ("Mis keys") son alcances separados.
+  private Credential owned(CredentialScope scope, UUID id) {
     return repository.get(id)
-        .filter(c -> Objects.equals(c.courseCohortId(), course))
+        .filter(c -> scope.owns(c.courseCohortId(), c.ownerUserId()))
         .orElseThrow(() -> new ResourceNotFoundException("El proveedor no existe"));
   }
 
