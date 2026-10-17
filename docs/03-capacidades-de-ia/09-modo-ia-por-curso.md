@@ -54,7 +54,9 @@ cada dominio decide su camino (§4)
 
 «Sin dato» llega a los dominios como `UNKNOWN`, que no habilita gasto. En el registro de consumo,
 en cambio, se graba `course_ai_enabled = true` para no ocultar consumo real (ver
-[08 §ai_enabled](08-registro-de-consumo-de-ia.md)).
+[08 §ai_enabled](08-registro-de-consumo-de-ia.md)). Cuando el dato llega, una cohorte con
+`ai_enabled = false` queda fuera del resumen de consumo por defecto (`include_non_ai=false`); con
+`include_non_ai=true` vuelve a contarse.
 
 ### Token de servicio
 
@@ -65,8 +67,40 @@ regla que ya aplica por su cuenta `GatewayCoursesMembershipClient`.
 
 > **Incidente 2026-10-17:** en el server 2 `LLM_COURSES_SERVICE_TOKEN` tenía el marcador
 > `pendiente-token-m2m` y `APP_CLIENT_SECRET` estaba vacío. Toda consulta daba `401` y ninguna
-> cohorte recibía su `ai_enabled` real. Para que funcione hay que vaciar el token estático, cargar
-> `APP_CLIENT_SECRET` y apuntar `LLM_USERS_BASE_URL` al Gateway de la plataforma.
+> cohorte recibía su `ai_enabled` real. Además el pedido de token salía en camelCase y Users lo
+> rechazaba con `400` aunque hubiera secreto. Se corrigió el formato (snake_case), el compose del
+> server dejó de exigir el token estático y `LLM_USERS_BASE_URL` apunta al Gateway de la plataforma.
+
+### De dónde sale `APP_CLIENT_SECRET`
+
+El cliente M2M `llm-service` está dado de alta en Users desde el onboarding
+([tpi-system-compose#191](https://github.com/2026-P4-BE/tpi-system-compose/issues/191), registro
+`llm-service g03 course.enrollment.read,course.activities.read`). Identity guarda el secreto en el
+Vault de la plataforma, en `secret/tpi/g03/env`, clave `APP_CLIENT_SECRET`. Nadie lo copia a mano:
+la plataforma prevé que el Vault Agent lo escriba en `/run/secrets/app.env` y que el micro lo importe
+(`SPRING_CONFIG_IMPORT`), según la guía `docs/vault-teams.md` de tpi-system-compose.
+
+`compose.server.yaml` no usa ese agente: llm-service habla con Vault directo (ADR-027, AppRole `g03`
+en `~/llm-service/.vault/`) y solo para las credenciales de proveedores. Por eso el secreto nunca
+llegaba al proceso.
+
+**Solución vigente (provisoria, 2026-10-17).** En el server 2 el secreto se copió de Vault al `.env`
+(`APP_CLIENT_SECRET`, archivo con permisos `600`) con un script que no lo imprime, y
+`LLM_COURSES_SERVICE_TOKEN` quedó vacío. Verificado: Users emite el token (vigencia 300 s), Courses
+responde `200` y `ai_call_log.course_ai_enabled` coincide con el valor de Courses. Si Identity rota el
+secreto, hay que volver a copiarlo y recrear el contenedor; mientras tanto vuelve el `401`.
+
+Para leerlo sin mostrarlo (desde el server 2, red de la mesh):
+
+```sh
+# login AppRole con ~/llm-service/.vault/{role_id,secret_id,ca.pem} contra
+# https://tpi-vault.tail767776.ts.net:8200 y luego:
+GET /v1/secret/data/tpi/g03/env   →   .data.data.APP_CLIENT_SECRET
+```
+
+**Solución definitiva (pendiente, P8).** Que el proceso tome el secreto de Vault al arrancar, sin
+copia en el `.env`: o bien el Vault Agent de la plataforma (`app.env` + `SPRING_CONFIG_IMPORT`), o
+bien el cliente de Vault que llm-service ya tiene para las credenciales de proveedores. Ver §5.
 
 ## 4. Qué hace cada dominio
 
@@ -102,9 +136,14 @@ Ninguno se implementa en este documento. Cada uno se carga y prioriza por separa
   no muestra el modo. Proponer: aviso «Este curso no usa IA» arriba de la pestaña IA del curso, con
   Proveedores, Golden set y Presupuesto deshabilitados; y en Consumo, marcar el gasto de cohortes
   sin IA, porque es una fuga.
-- **P7 · Membresías y contenido del RAG.** `GatewayCoursesMembershipClient` y
-  `GatewayCourseContentClient` también usan el token estático; revisar si en el server mandan el
-  marcador.
+- **P7 · Membresías y contenido del RAG.** `GatewayCoursesMembershipClient` ya cae al token
+  renovable. `GatewayCourseContentClient` usa solo el token estático, pero hoy solo atiende jobs FILE
+  previos al contrato (sin `media_type`) y transcripciones de VIDEO (flag apagado): la ingesta actual
+  baja el material por URL prefirmada. Con el token vacío, esos dos casos fallarían con `401`;
+  conviene pasarlo a `CourseServiceBearerToken`.
+- **P8 · `APP_CLIENT_SECRET` desde Vault.** Reemplazar la copia en el `.env` del server (§3, «De dónde
+  sale `APP_CLIENT_SECRET`») por una lectura de `secret/tpi/g03/env` al arrancar, para que una
+  rotación de Identity no corte la consulta a Courses.
 
 ## 6. Cómo verificarlo
 
