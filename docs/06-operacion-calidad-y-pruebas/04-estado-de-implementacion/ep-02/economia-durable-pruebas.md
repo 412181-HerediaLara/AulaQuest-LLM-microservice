@@ -1,6 +1,6 @@
 # Economía durable — matriz y evidencia de validación
 
-## Cierre Sprint 3 — base posterior a #206, en validación
+## Cierre Sprint 3 — validado sobre #206; despliegue condicionado a #210
 
 Develop actualizado: `72c9ea3644d35b2086eca03c161514fb79f96c43`, merge aprobado de #206
 con HEAD `ab672a0b34d28f4735fdab1830bbc3a43536b0c7`. Se verificó al finalizar el gate
@@ -21,15 +21,85 @@ el MDC incluso ante excepción. request_id es runId; no se presenta como el requ
 original, que no está persistido en la cola. La cohorte conocida viene de la ejecución;
 el usuario desconocido sigue NULL, nunca se deduce desde el dueño de la key.
 
-El gate sobre la base anterior terminó verde, pero no acredita el árbol rebasado. Los
-resultados posteriores se registran aquí antes de recomendar publicación o revisión.
+El gate sobre la base anterior no sustituye el resultado definitivo siguiente.
 
 Validación focalizada posterior al rebase: 49 unitarios aprobados sin omisiones, incluyendo
 las correcciones de #206 y el contexto de Calibración; luego siete casos de
 CalibrationProviderAdapterTest aprobados (incluido OFF sin acceso económico), dos de
 CalibrationPhysicalAccountingIT PostgreSQL aprobados y Checkstyle/PMD aprobados. Estas
-selecciones se solapan y no se suman como casos distintos. El gate completo posterior al
-rebase no se acredita con el corte anterior.
+selecciones se solapan y no se suman como casos distintos.
+
+### Resultado definitivo — 17/10/2026, 02:19 ART
+
+HEAD técnico validado: `ce5d77b51de11dfa2593514d345866e0796df58b`, rama única
+`feature/s03/llm-s03-h9843-cierre-ai-gateway`. Los cambios posteriores a ese HEAD son
+solo documentación de resultados. Base remota verificada nuevamente al finalizar:
+`72c9ea3644d35b2086eca03c161514fb79f96c43`, ancestro de esta rama; sin conflictos de rebase.
+#190, #205 y #206 están mergeadas; #210 y #209 siguen abiertas. No se creó una PR ni se
+publicó la rama. Los contratos, las reglas de calidad y la configuración productiva
+permanecen intactos; no se encontraron patrones de credenciales en las líneas agregadas.
+
+| Control sobre V155 | Resultado real |
+|---|---|
+| `git diff --check` e inspección contra origin/develop | Aprobados; sin migraciones aplicadas editadas ni cambios OpenAPI/AsyncAPI |
+| `.\mvnw.cmd -B clean compile` | BUILD SUCCESS; diez módulos, 37,048 s |
+| `.\mvnw.cmd -B clean verify '-Dintegration=true'` | BUILD SUCCESS; diez módulos, 18 min 53 s; terminó 02:18:58 ART |
+| Checkstyle / PMD en el ciclo oficial | Aprobados; reglas, exclusiones y umbrales sin cambios |
+| `.\mvnw.cmd -B jacoco:report` | BUILD SUCCESS, 8,851 s |
+| `.\mvnw.cmd -B -pl app jacoco:check@check` | BUILD SUCCESS; todos los checks cumplidos, 3,146 s |
+| Unitarios del reactor | 5.973 casos; cero fallos/errores; once omitidos. App: 5.868, nueve omitidos |
+| Failsafe del reactor | 1.122 IT; cero fallos/errores; dos omitidas. App: 1.096; fixtures: 26 aprobadas |
+| Cobertura app, instrucciones | 93,7463 %: 166.829/177.958; mínimo 90 % intacto |
+| Cobertura app, líneas / ramas | 93,8495 %: 32.135/34.241; 82,3384 %: 10.345/12.564 |
+
+En total son 7.095 casos contabilizados, trece omitidos y 7.082 aprobados. Los subconjuntos
+siguientes están incluidos en esos totales, no se suman nuevamente:
+
+| Subconjunto final | Casos aprobados, sin omisiones |
+|---|---|
+| FlywaySchemaTest | 4; esquema limpio reproducible, inventario exacto y checksums |
+| EconomicLedgerIT / GatewayPhysicalAccountingIT | 34 / 23; concurrencia, fencing, replay, failover y una autorización por intento |
+| GatewayEconomicUpgradeIT | 2; V145→V155 y V152→V155 aislados, conservación de filas/historial, límite 200/201 |
+| CalibrationPhysicalAccountingIT | 2; retries 429 físicos separados sin otra reserva lógica/operativa; Vault sin envío |
+| CalibrationAssignmentConnectionIT | 2; pool aislado de una conexión, repetición y error transaccional |
+| AiConsumptionRepositoryIT | 9; consumo físico, subtotales conocidos y tokens parciales |
+| Compatibilidad #182/curso/Vault | 17: VaultSecretStoreIT 3, CourseProviderModelsIT 4, CredentialFlowIT 2, ProviderCredentialAdminIT 4, ProviderCredentialVaultSchemaIT 4 |
+| MyKeysAndCourseSetupIT / GatewayKeyAttributionTest | 6 IT / 3 unitarios; compatibilidad con el incremento de Picco |
+
+Las suites que fallaban por agotamiento del pool aprobaron sin ampliar pools ni alterar sus
+condiciones: persistencia de Calibración/subcalibración, Moderación, Golden Sets, evaluación,
+recuperación, RAG y la competencia de subcalibraciones. La reproducción roja independiente
+y la corrección JDBC autorizada se preservan más abajo; no se descartaron los gates fallidos.
+
+Omisiones del gate: RagAlertsPromtoolTest (1, Bash del entorno Windows), corpus gate de
+Moderación (2), corpus report (1), grabadores de proveedores (2), generador replay (1),
+calibración de severidad (2), OnnxTextEmbedderRealModelTest (2) y RagQualityCalibrationIT
+(2). Los casos de corpus/recorder requieren respuestas grabadas, claves reales o activación
+explícita; ONNX requiere el archivo de modelo. No se agregaron omisiones ni se aportaron
+credenciales reales para forzarlos. El dumpstream de Surefire solo contiene el aviso nativo
+SKIP de Promtool; no hubo dumps Failsafe ni cierre forzado de su fork.
+
+Para distinguir la omisión JUnit de la regla RAG realmente probada, se ejecutó sobre este
+árbol el script canónico con Git Bash:
+`& 'C:/Program Files/Git/bin/bash.exe' scripts/validate-rag-alerts.sh --skip-exit-code=77`.
+Resultado: **SUCCESS, exit 0**. No equivale a convertir en aprobado el JUnit omitido.
+
+La selección focalizada previa de V155 omitió los cuatro FlywaySchemaTest por faltar
+`-Dintegration=true`; solo acreditó dos IT de upgrade. No se presenta esa selección como
+gate Flyway completo: los cuatro casos sí corrieron y aprobaron en el verify definitivo.
+
+Evidencia local no versionada en `git rev-parse --absolute-git-dir`: logs
+`g03-v155-final-compile.log`, `g03-v155-focused-flyway.log`, `g03-v155-final-verify.log`,
+`g03-v155-final-jacoco-report.log`, `g03-v155-final-jacoco-check.log` y
+`g03-v155-promtool.log`. Los intentos anteriores y los reportes preservados permanecen allí.
+No eliminar ese worktree/metadata sin conservar la evidencia necesaria; revisar/redactar
+logs antes de compartirlos. La evidencia portable es esta matriz y los comandos reproducibles.
+
+**Recomendación:** núcleo listo para revisión técnica de una única PR contra develop,
+con observación/cobros OFF y funciones vacías. No es habilitación comercial ni autorización
+de despliegue. #210 debe integrarse antes de desplegar V155 y falta probar esa cadena
+conjunta; el servidor divergente de Picco sigue sin compatibilidad acreditada. F5, pagador,
+tarifa, unidad, agotamiento y aperturas históricas continúan pendientes de sus responsables.
 
 ### Coordinación Flyway con RAG #210: V155
 
@@ -88,17 +158,18 @@ cuatro de ChallengeSubcalibrationIT, ocho de ModerationResponseCompletionIT, sei
 PublishedEvaluationPersistenceIT y uno de SubcalibrationUniquenessIT. Checkstyle detectó
 el índice JDBC literal como número mágico; se reemplazó por una constante con nombre.
 La repetición de Checkstyle/PMD aprobó (38,868 s), sin alterar reglas. Corrección y
-regresión: commit `e4d471450`. El gate definitivo completo sigue siendo obligatorio.
+regresión: commit `e4d471450`. El gate definitivo de V155 registrado arriba es posterior
+a esta corrección y conserva todos los controles.
 
 La compilación limpia de ese código aprobó los diez módulos (37,196 s). La siguiente
 ejecución completa se detuvo en Surefire (5 min 32 s): 5.868 casos de app, cero fallos,
 un error y nueve omisiones. El unitario de migrate seguía simulando JdbcTemplate.update,
 por lo que el callback nuevo devolvía NULL en el mock. No es evidencia de una fuga nueva
-ni permite omitir esa prueba. Se adapta el unitario para ejecutar ConnectionCallback y
+ni permitía omitir esa prueba. Se adaptó el unitario para ejecutar ConnectionCallback y
 comprobar la consulta completa, los tres parámetros, el resultado y el cierre del
 statement/array; el caso vacío comprueba que tampoco se ejecute el callback.
 La repetición focalizada aprobó sus seis unitarios sin fallos, errores ni omisiones
-(52,717 s); se repite clean verify sobre el árbol corregido.
+(52,717 s); el verify definitivo de V155 es posterior a esa adaptación.
 
 ### Riesgo heredado de cuota operativa tras #206 (F5)
 
@@ -182,7 +253,7 @@ el comportamiento anterior; la selección de 95 pruebas es posterior a esa corre
 No se habilitaron observación ni cobros, no se consultaron bases persistentes y no se publicó la rama.
 El servidor divergente de Picco sigue sin compatibilidad de despliegue acreditada.
 
-### Trazabilidad del alcance actual
+## Trazabilidad del alcance actual
 
 | Referencia | Aporte técnico de este cierre | Límite para cierre funcional |
 |---|---|---|
@@ -193,11 +264,11 @@ El servidor divergente de Picco sigue sin compatibilidad de despliegue acreditad
 | #9843/#9884/#9885/#9886 | Contexto e identidad principal de Tutor, puerto de política y ejecución protegida | No habilita una política de pagador, tarifa, unidad o agotamiento |
 | #9844/#9889/#9892 | Atribución y diagnóstico pre-despacho; streaming | #9890/#9891 requieren acuerdo F5/#177 |
 | #7903 | Piso administrativo bajo lock común y pruebas de concurrencia | #7914–#7919 no se consideran íntegramente terminadas |
-| #10114 | Integración local PostgreSQL y compatibilidad de Picco | Sin pruebas de servidor real; validar también sobre la base posterior a #206 |
+| #10114 | Integración local PostgreSQL y compatibilidad de Picco, con #206 | Sin pruebas de servidor real; cadena conjunta de #210 pendiente |
 
 No se actualizaron estados ni asignaciones de Taiga. #9842 es antecedente de #190, ya mergeada.
 
-### Material para la futura PR (no publicado)
+## Material para la futura PR (no publicado)
 
 Título: `feat(gateway): conexión económica explícita y cierre técnico Sprint 3`.
 
@@ -208,16 +279,37 @@ tokens parciales. Reutiliza GLOBAL/COURSE/USER, selección y multikey de #205. �
 nueva: V155 para dos request_id de 200 caracteres. Sin cambios OpenAPI/AsyncAPI, políticas
 comerciales, nuevas dependencias, despliegues ni operaciones sobre bases persistentes.
 
-Dependencias de integración: #206 corregida y mergeada y rebase posterior ya realizados;
-la instrumentación de Calibración y su validación posterior forman parte del cierre actual.
-No solicitar Ready sin el gate definitivo de esa base.
-Pruebas y cobertura: adjuntar únicamente los resultados del cierre actual de esta sección,
-no los números históricos de #190. El checklist de Javadoc no se presume ejecutado.
+Incluye observación de los retries de Calibración y la corrección JDBC expresamente autorizada,
+sin cambiar su consulta, cuota, retry ni política académica. #206 corregida y mergeada está
+incorporada; #210 sigue como coordinación obligatoria antes del despliegue de V155.
+Pruebas para el body: verify de 18 min 53 s, 5.973 unitarios y 1.122 IT, cero fallos/errores,
+trece omisiones explícitas; instrucciones 93,7463 %. Ver la tabla definitiva, no #190.
+
+Checklist para trasladar a la plantilla oficial: estilo, autorrevisión, comentarios,
+documentación, pruebas y cobertura verificados. Las dependencias de despliegue no se
+marcan completas mientras falte #210 y su upgrade conjunto. `mvn javadoc:javadoc` no se
+ejecutó ni se marca aprobado. No se creó/publicó la PR ni se solicitó review automáticamente.
 
 Comentario técnico preparado: «El núcleo independiente conecta una reserva por operación a
 sus intentos físicos canónicos; flags y funciones permanecen apagados. La evidencia distingue
 costos físicos de cargos lógicos y no certifica despliegue en la base divergente de Picco.
-La preparación para merge queda condicionada a la validación final sobre develop con #206.»
+El verify completo sobre develop con #206 y V155 aprobó, con instrucciones 93,7463 %.
+La integración de RAG #210 y el upgrade conjunto son previos al despliegue, sin repair ni
+outOfOrder. El riesgo F5 de lease de Calibración queda explícito para su responsable.»
+
+Publicación exclusivamente humana, después de revisar evidencia y coordinaciones:
+
+```powershell
+Set-Location 'C:\Users\frant\.codex\worktrees\s03-g03-cierre\tpi-llm'
+git status --short
+git push -u origin feature/s03/llm-s03-h9843-cierre-ai-gateway
+```
+
+Después abrir una sola PR contra develop con este material y solicitar revisión humana
+del Gateway/Calibración. Puede presentarse para Ready for review técnico; no marcar como
+resuelta la dependencia de despliegue de #210 ni habilitar flags. Si develop cambia antes
+de publicar/integrar, revisar y validar el nuevo estado; no usar force-push ni asumir que
+esta evidencia acredita otra base. El agente no ejecutó ninguno de los pasos remotos.
 
 ## Evidencia histórica de #190 — 16/10/2026
 

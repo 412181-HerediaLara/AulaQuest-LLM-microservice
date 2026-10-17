@@ -165,9 +165,11 @@ este incremento no cambia su funcionalidad.
 | Pendiente externo | G177/F5, F7, pagadores, aperturas históricas y causalidad HTTP no persistida de Calibración |
 | Cierre de calidad | El resultado final y cualquier gate fallido se registran en la matriz |
 
-Estos pendientes no autorizan activar cargos. La PR debe permanecer sin recomendación de
-integración hasta completar los gates finales sobre develop con #206. Los antecedentes
-con otra numeración y baseline permanecen en Git, sin reemplazar la evidencia actual.
+Estos pendientes no autorizan activar cargos. El gate definitivo sobre develop con #206
+y V155 aprobó y permite revisión técnica; la matriz registra resultados y omisiones.
+El despliegue exige integrar #210 y probar el upgrade conjunto; no se certifica el servidor
+divergente ni la resolución del riesgo F5 de cuota. Los antecedentes con otra numeración y
+baseline permanecen identificados como históricos, sin reemplazar la evidencia actual.
 
 ## Contratos internos e invariantes de persistencia
 

@@ -9,7 +9,9 @@ documento de entrada declara las excepciones del baseline y la cobertura económ
 
 Base del cierre Sprint 3: develop `72c9ea3644d35b2086eca03c161514fb79f96c43`, con #190,
 #205 y #206 integradas. La conexión técnica principal de Tutor, el piso
-administrativo opt-in, el contexto de streaming y V155 están en validación en esta rama.
+administrativo opt-in, el contexto de streaming y V155 están validados en esta rama según
+la matriz definitiva (verify completo aprobado). #210 debe integrarse y validarse antes
+del despliegue de la cadena con V155; no se acredita aún ese escenario conjunto.
 No hay políticas productivas ni activación económica. Calibración conserva la cuota y los
 reintentos de #206, añadiendo solo observación física. La matriz distingue los gates previos
 al rebase de la validación posterior, así como la evidencia histórica de #190.
