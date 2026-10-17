@@ -207,11 +207,13 @@ public class RealCalibrationExecutor {
       CalibrationCredential credential,
       String prompt,
       CalibrationInferencePolicy.EffectiveSettings settings) {
-    return provider.invoke(
+    return ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.with(
+        new ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution(
+            ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain.PLATFORM, execution.courseId(), null), () -> provider.invoke(
         execution.run().deployment().id(),
         credential,
         new CalibrationProviderInvocation(execution.run().deployment().modelId(), prompt,
-            settings.settings(), Duration.ofSeconds(EVALUATION_TIMEOUT_SECONDS)));
+            settings.settings(), Duration.ofSeconds(EVALUATION_TIMEOUT_SECONDS))));
   }
 
   /** Ejecuta y registra la evaluación de una rúbrica modular.
