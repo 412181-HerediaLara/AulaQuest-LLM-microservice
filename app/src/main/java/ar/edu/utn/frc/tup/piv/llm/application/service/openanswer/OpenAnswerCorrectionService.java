@@ -28,10 +28,10 @@ import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.stereotype.Service;
 
 /**
- * Corrección sin IA de una pregunta abierta para Tema 04 (LLM-EP12-H01 · T5).
- * Valida, reserva la clave de idempotencia, obtiene el material, mide la
- * cobertura y guarda la respuesta. Nunca escribe en logs la respuesta del
- * alumno, el enunciado ni el material.
+ * Corrige una pregunta abierta para Tema 04 (LLM-EP12-H01 y H02): valida,
+ * reserva la clave, mide la cobertura, deja lo dudoso de un curso con IA
+ * al camino con IA y guarda la respuesta: un reintento no paga dos veces.
+ * Nunca escribe en logs la respuesta, el enunciado ni el material.
  */
 @Service
 @OpenAnswerCorrectionEnabled
@@ -42,6 +42,9 @@ public class OpenAnswerCorrectionService {
 
   /** Versión de las reglas del camino sin IA. */
   static final String CORRECTOR_VERSION = "open-answer-no-ai-v1";
+
+  /** Versión del camino con IA: reglas, embeddings y juez. */
+  static final String AI_CORRECTOR_VERSION = "open-answer-ai-v1";
 
   /** Métrica de correcciones por camino, motivo y origen del material. */
   static final String CORRECTIONS = "llm.open_answer.corrections";
@@ -70,22 +73,28 @@ public class OpenAnswerCorrectionService {
   /** Métricas de observabilidad. */
   private final MeterRegistry meters;
 
+  /** Camino con IA para lo que las reglas dejan en duda. */
+  private final AiCorrectionRefiner refiner;
+
   /** @param referencesParam material de referencia
    * @param idempotencyParam registro de idempotencia
    * @param mapperParam mapper Jackson
    * @param propertiesParam configuración del corrector
-   * @param metersParam registro de métricas */
+   * @param metersParam registro de métricas
+   * @param refinerParam camino con IA */
   public OpenAnswerCorrectionService(
       ReferenceMaterialService referencesParam,
       VerificationIdempotencyPort idempotencyParam,
       ObjectMapper mapperParam,
       OpenAnswerProperties propertiesParam,
-      MeterRegistry metersParam) {
+      MeterRegistry metersParam,
+      AiCorrectionRefiner refinerParam) {
     this.references = referencesParam;
     this.idempotency = idempotencyParam;
     this.mapper = mapperParam;
     this.properties = propertiesParam;
     this.meters = metersParam;
+    this.refiner = refinerParam;
   }
 
   /** Sugiere la corrección de una respuesta abierta.
@@ -125,6 +134,14 @@ public class OpenAnswerCorrectionService {
     CorrectionVerdict verdict =
         CoverageCorrector.correct(valid.studentAnswer(), keyTerms, valid.tolerance());
     boolean suspect = TEXT_SCREEN.rejectionReason(valid.studentAnswer()).isPresent();
+    Optional<CorrectionVerdict> withAi = refiner.refine(
+        new AiCorrectionRefiner.AiQuestion(courseCohortId, valid.questionStatement(),
+            reference.fragments(), valid.studentAnswer(), suspect),
+        verdict);
+    if (withAi.isPresent()) {
+      return new OpenAnswerCorrectionResult(
+          withAi.get(), CorrectionPath.AI, reference.kind(), suspect, AI_CORRECTOR_VERSION);
+    }
     return new OpenAnswerCorrectionResult(
         verdict, CorrectionPath.NO_AI, reference.kind(), suspect, CORRECTOR_VERSION);
   }
