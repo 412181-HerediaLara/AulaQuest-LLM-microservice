@@ -79,6 +79,8 @@ public class TutorInteractionService {
       4; // últimos 2 turnos, mismo criterio que RagChatService
   /** Factor de sobremuestreo para filtrar mensajes no socráticos del historial. */
   private static final int HISTORY_OVERSAMPLE_FACTOR = 3;
+  /** Mensajes recientes que mira el tutor sin IA para elegir el nivel. */
+  private static final int RULES_HISTORY = 40;
   /** Tope de mensajes por defecto en compatibilidad. */
   private static final int DEFAULT_MAX_MESSAGES_PER_CHALLENGE = 15;
 
@@ -111,6 +113,8 @@ public class TutorInteractionService {
   private final TutorQuotaPolicy quotaPolicy;
   /** Capa 4: decide si el mensaje llega al modelo del tutor. */
   private final TutorIntentGate intentGate;
+  /** Tutor sin IA: responde por reglas cuando el modelo no responde. */
+  private final TutorRulesFallback rulesFallback;
 
   /** Persistencia de una conversación y sus turnos: siempre se leen/escriben
    * juntas.
@@ -127,17 +131,32 @@ public class TutorInteractionService {
   public record Bookkeeping(
       VerificationIdempotencyPort idempotency, TutorInteractionAuditPort audit, ObjectMapper mapper) { }
 
-  /** Lo que se resuelve antes del modelo: cuota, intención y material.
+  /** Cuota, intención y material antes del modelo; reglas si falla.
    * @param quota política de cuotas y tope por desafío
    * @param classifier clasificador de intención, o {@code null} si no hay
-   * @param material búsqueda de material del curso, o {@code null} si no hay */
+   * @param material búsqueda de material del curso, o {@code null} si no hay
+   * @param rules tutor sin IA para cuando el modelo falla, o {@code null} */
   public record Guards(
-      TutorQuotaPolicy quota, TutorIntentClassifier classifier, TutorMaterialLookup material) {
-    /** Sin búsqueda de material.
+      TutorQuotaPolicy quota,
+      TutorIntentClassifier classifier,
+      TutorMaterialLookup material,
+      TutorRulesFallback rules) {
+    /** Sin tutor sin IA.
+     * @param quotaParam política de cuotas y tope por desafío
+     * @param classifierParam clasificador de intención, o {@code null}
+     * @param materialParam búsqueda de material, o {@code null} */
+    public Guards(
+        TutorQuotaPolicy quotaParam,
+        TutorIntentClassifier classifierParam,
+        TutorMaterialLookup materialParam) {
+      this(quotaParam, classifierParam, materialParam, null);
+    }
+
+    /** Sin búsqueda de material ni tutor sin IA.
      * @param quotaParam política de cuotas y tope por desafío
      * @param classifierParam clasificador de intención, o {@code null} */
     public Guards(TutorQuotaPolicy quotaParam, TutorIntentClassifier classifierParam) {
-      this(quotaParam, classifierParam, null);
+      this(quotaParam, classifierParam, null, null);
     }
   }
 
@@ -166,6 +185,7 @@ public class TutorInteractionService {
     this.mapper = bookkeeping.mapper();
     this.timeout = Duration.ofMillis(timeoutMs);
     this.material = TutorMaterialLookup.orDisabled(guards.material());
+    this.rulesFallback = TutorRulesFallback.orDisabled(guards.rules());
     this.quotaPolicy =
         quotaPolicyParam != null
             ? quotaPolicyParam
@@ -427,11 +447,12 @@ public class TutorInteractionService {
   private TurnResult processTurn(
       InvocationOutcome outcome, Request request, Conversation conversation, String traceId) {
     if (outcome.unavailableCause() != null) {
+      Response response = unavailableResponse(outcome, request, conversation);
       Message tutorMsg =
           Message.deTutor(
               conversation.id(),
-              outcome.response().message(),
-              Message.ORIGEN_NO_DISPONIBLE,
+              response.message(),
+              response.source().origin(),
               new Message.AuditMetadata(
                   request.attemptId(),
                   traceId,
@@ -440,11 +461,7 @@ public class TutorInteractionService {
                   outcome.latenciaMs(),
                   Message.INCIDENTE_PROVEEDOR_NO_DISPONIBLE));
       messages.save(tutorMsg);
-      return new TurnResult(
-          outcome
-              .response()
-              .from(Message.ORIGEN_NO_DISPONIBLE, Message.INCIDENTE_PROVEEDOR_NO_DISPONIBLE),
-          null);
+      return new TurnResult(response, null);
     }
     var verdict =
         STATE_COMPLETED.equals(outcome.response().state())
@@ -492,6 +509,30 @@ public class TutorInteractionService {
                 null));
     messages.save(tutorMsg);
     return new TurnResult(response, null);
+  }
+
+  // Con el modelo caído: la pregunta del tutor sin IA si el modo está
+  // encendido; si no, el aviso de no disponible de siempre.
+  private Response unavailableResponse(
+      InvocationOutcome outcome, Request request, Conversation conversation) {
+    return rulesFallback
+        .reply(
+            request.message(),
+            request.riskLevel(),
+            request.expectedSolution(),
+            () -> messages.findRecentByConversationId(conversation.id(), RULES_HISTORY))
+        .map(
+            question ->
+                new Response(
+                    question,
+                    STATE_COMPLETED,
+                    conversation.id(),
+                    new Source(Message.ORIGEN_REGLAS, Message.INCIDENTE_PROVEEDOR_NO_DISPONIBLE)))
+        .orElseGet(
+            () ->
+                outcome
+                    .response()
+                    .from(Message.ORIGEN_NO_DISPONIBLE, Message.INCIDENTE_PROVEEDOR_NO_DISPONIBLE));
   }
 
   private InvocationOutcome invokeModel(

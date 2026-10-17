@@ -340,6 +340,11 @@ llm:
     retrieval:
       enabled: ${LLM_TUTOR_RETRIEVAL_ENABLED:false}
       timeout-ms: ${LLM_TUTOR_RETRIEVAL_TIMEOUT_MS:800}
+    # Tutor sin IA (US #9097): si el modelo no responde, una pregunta guía elegida por reglas de un
+    # catálogo, con origin "rules", en lugar del aviso de no disponible. Apagado, todo sigue igual.
+    # No encender en el servidor hasta que Tema 05 acepte "rules": hoy su cliente lo rechaza.
+    rules-fallback:
+      enabled: ${LLM_TUTOR_RULES_FALLBACK_ENABLED:false}
     # Capa 4: clasifica la intención del mensaje antes de llamar al modelo del tutor. Usa la
     # función "moderator" del AI Gateway; mientras esa función no tenga modelo asignado, o si
     # falla o tarda más que timeout-ms, el mensaje pasa al tutor como si la capa no existiera.
