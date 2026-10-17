@@ -458,7 +458,8 @@ OpenAPI 3.15.0.
 |---|---|
 | "Mis keys" (HU 10110) | Alcance `USER` con `owner_user_id` (V149, V150). `/api/llm/me/provider-credentials/**`, mismas formas que las del curso; solo usuarios con rol de docente. Vault: `users/{docente}/{id}`. |
 | Quién puede asignar una key propia | Solo su dueño (422 "El modelo usa la key de otro docente"). `GET /courses/{id}/model-deployments` muestra los modelos globales, los del curso y los de las keys propias de quien mira, con `kind`, `credential_scope` y `mine`. |
-| Paso único (HU 10109) | `CourseAiSetupService`: key nueva o propia, modelo y funciones en una transacción; si algo falla se borra del Vault la key nueva. |
+| Paso único (HU 10109) | `CourseAiSetupService`: key nueva o propia, modelo y funciones en una transacción; si algo falla se borra del Vault la key nueva. Con `Idempotency-Key` (opcional) un reintento devuelve la primera respuesta; la huella del pedido no incluye la key. |
+| Tope de "Probar conexión" (HU 10087) | `ConnectionTestRateLimiter`: ventana de un minuto por usuario, en memoria (`llm.providers.connection-test.max-per-minute`, 10). 429 `rate_limited` con `Retry-After`. Con varias réplicas el tope es por réplica. |
 | Quién asignó | `assigned_by_user_id` y `assigned_at` en las asignaciones del curso (columnas que ya existían). |
 | Evaluador anterior (tarea 10137) | `previous_model_deployment_id` (V151). Rige mientras el nuevo está `PENDING_CALIBRATION`; se limpia al activarse. |
 | Recalibrar al volver a lo global | `RecalibrationTrigger.enqueueForCourseModelChange`: misma rúbrica y golden set de la calibración activa, motivo `MODEL_CHANGED`. |

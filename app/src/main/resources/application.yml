@@ -71,8 +71,17 @@ llm:
     path-prefix: ${LLM_VAULT_PATH_PREFIX:tpi/g03/llm-providers}
   # HU 10087: las URLs de proveedor tienen que ser públicas, al guardar y al conectar (SSRF). Solo
   # se prende para desarrollo con un servidor de modelos local (Ollama, LM Studio); nunca en el server.
+  # Calibración: si el proveedor responde 429 (por ejemplo, el cupo por minuto de una cuenta gratuita),
+  # cada caso espera y reintenta: 15 s, 30 s y 60 s como máximo. 0 reintentos lo apaga.
+  calibrations:
+    rate-limit:
+      max-retries: ${LLM_CALIBRATIONS_RATE_LIMIT_MAX_RETRIES:3}
+      first-wait-ms: ${LLM_CALIBRATIONS_RATE_LIMIT_FIRST_WAIT_MS:15000}
   providers:
     allow-private-endpoints: ${LLM_PROVIDERS_ALLOW_PRIVATE_ENDPOINTS:false}
+    # "Probar conexión" por usuario y por minuto (HU 10087); 0 lo apaga.
+    connection-test:
+      max-per-minute: ${LLM_PROVIDERS_CONNECTION_TEST_MAX_PER_MINUTE:10}
   # Consumo y costo de IA: cada llamada del Gateway queda en llm.ai_call_log.
   consumption:
     # Techo mensual global en USD, contra el que el resumen del administrador mide el gasto.
