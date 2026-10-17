@@ -267,6 +267,37 @@ solicitar una nueva corrida — `llm-service` no ejecuta controles de calendario
 borrador y el historial cuando recibe la cancelación por el mecanismo de integración que se acuerde
 con `challenges-service`.
 
+## 12. Estado de implementación (2026-10-17)
+
+**Implementado** (OpenAPI 3.17.0):
+
+- **Herencia por defecto:** un desafío sin calibración propia usa la activa del curso. Al habilitarse
+  toma la asignación del curso (`assignActive`), y el evaluador cae a la del curso si no hay asignación
+  (`CalibratedRubricAdapter`).
+- **Calibración propia, opcional:** sobre el borrador del desafío (`ChallengeOverlay`),
+  `POST .../challenge-calibrations/{challengeId}/runs` corre la calibración. Usa la rúbrica de la base
+  del curso, el Golden Set del borrador y el modelo que calibra el curso. La corrida queda con
+  `effective_scope = CHALLENGE` y en `challenge_subcalibration_runs`.
+- **Precondiciones:**
+  - el curso tiene una calibración activa y aprobada (D-07);
+  - el borrador parte de esa base; si no, hay que hacer rebase.
+- **Activación explícita y auditada** (`POST .../activation`): la corrida aprobada rige solo para ese
+  desafío y ocupa su único lugar activo (D-09).
+- **Volver a heredar:** `DELETE .../activation` devuelve el desafío a la calibración del curso.
+- **Lectura:** `GET .../governing` dice si la calibración que rige es propia o heredada.
+- **Congelamiento (D-11):** si el desafío ya tiene intentos calificados, ni la activación ni la vuelta
+  a heredar cambian su asignación (409).
+- **Recalibrar el curso** no migra a los desafíos con calibración propia activa.
+- **La compuerta de calibración** acepta tanto la del curso como la propia del desafío.
+
+**Pendiente:**
+
+- El perfil efectivo con skills y pesos propios del desafío (D-49, D-51, D-57, D-160). Mientras no
+  exista, un borrador con esos cambios no se puede correr (422): calibrar ignorándolos mostraría algo
+  distinto de lo que rige.
+- La cascada con tareas de revisión al recalibrar el curso (D-47, D-50).
+- Las pantallas del front.
+
 ## Trazabilidad de esta sección
 
 | Decisión | Tema |
