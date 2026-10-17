@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.SecretStoreUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
@@ -101,7 +102,7 @@ public class ProviderInvocationGateway {
    * @return provider response */
   public ProviderReply invoke(UUID deploymentId,
       ProviderCredentialPort.Credential credential, ProviderInvocation invocation) {
-    ProviderReply reply = invoke(credential, invocation);
+    ProviderReply reply = invokeResolved(deploymentId, credential, invocation);
     if (deploymentObservations != null && deploymentId != null) {
       deploymentObservations.recordObservation(deploymentId, reply.providerFingerprint());
     }
@@ -114,13 +115,19 @@ public class ProviderInvocationGateway {
   public ProviderReply invoke(
       ProviderCredentialPort.Credential credential,
       ProviderInvocation invocation) {
+    return invokeResolved(null, credential, invocation);
+  }
+
+  private ProviderReply invokeResolved(UUID deploymentId, ProviderCredentialPort.Credential credential,
+      ProviderInvocation invocation) {
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     try {
       adapter.validate(material);
-      return adapter.invoke(material, invocation);
+      return PhysicalProviderCall.chat(deploymentId, credential, invocation.modelId(), invocation.prompt(),
+          () -> adapter.invoke(material, invocation));
     } catch (RuntimeException failure) {
-      throw redacted(failure, material);
+      throw safeFailure(failure, material);
     }
   }
 
@@ -132,17 +139,22 @@ public class ProviderInvocationGateway {
       ProviderCredentialPort.Credential credential,
       StreamInvocation invocation,
       Consumer<String> onDelta) {
+    return streamResolved(null, credential, invocation, onDelta);
+  }
+
+  private ProviderReply streamResolved(UUID deploymentId, ProviderCredentialPort.Credential credential,
+      StreamInvocation invocation, Consumer<String> onDelta) {
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     try {
       adapter.validate(material);
-      return adapter.stream(
+      return PhysicalProviderCall.chat(deploymentId, credential, invocation.modelId(), invocation.prompt(), () -> adapter.stream(
           material,
           new ProviderInvocation(
               invocation.modelId(), invocation.prompt(), invocation.settings(), invocation.timeout()),
-          onDelta);
+          onDelta));
     } catch (RuntimeException failure) {
-      throw redacted(failure, material);
+      throw safeFailure(failure, material);
     }
   }
 
@@ -155,7 +167,7 @@ public class ProviderInvocationGateway {
   public ProviderReply stream(UUID deploymentId,
       ProviderCredentialPort.Credential credential, StreamInvocation invocation,
       Consumer<String> onDelta) {
-    ProviderReply reply = stream(credential, invocation, onDelta);
+    ProviderReply reply = streamResolved(deploymentId, credential, invocation, onDelta);
     if (deploymentObservations != null && deploymentId != null) {
       deploymentObservations.recordObservation(deploymentId, reply.providerFingerprint());
     }
@@ -167,18 +179,31 @@ public class ProviderInvocationGateway {
    * @return un vector por texto, en el mismo orden. */
   public ProviderEmbeddings embed(
       ProviderCredentialPort.Credential credential, ProviderEmbeddingRequest request) {
+    return embed(null, credential, request);
+  }
+
+  /** Conserva la identidad del deployment ya seleccionado.
+   * @param deploymentId deployment real
+   * @param credential credencial resuelta
+   * @param request lote a vectorizar
+   * @return vectores del proveedor */
+  public ProviderEmbeddings embed(UUID deploymentId,
+      ProviderCredentialPort.Credential credential, ProviderEmbeddingRequest request) {
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     try {
       adapter.validate(material);
-      return adapter.embed(material, request);
+      int estimatedInput = request.texts().stream().mapToInt(
+          ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog::estimateTokens).sum();
+      return PhysicalProviderCall.embed(deploymentId, credential, request.modelId(), estimatedInput,
+          () -> adapter.embed(material, request));
     } catch (ProviderException failure) {
       if (UNSUPPORTED_OPERATION.equals(failure.code())) {
         throw failure;
       }
-      throw redacted(failure, material);
+      throw safeFailure(failure, material);
     } catch (RuntimeException failure) {
-      throw redacted(failure, material);
+      throw safeFailure(failure, material);
     }
   }
 
@@ -200,6 +225,11 @@ public class ProviderInvocationGateway {
             ? "PROVIDER_CONNECTION_FAILED" : "PROVIDER_INVOCATION_FAILED")
         : "PROVIDER_HTTP_" + metadata.httpStatus();
     return new ProviderException(code, "El proveedor no pudo completar la operación", null, metadata);
+  }
+
+  private static RuntimeException safeFailure(RuntimeException failure, ProviderCredentialMaterial material) {
+    return failure instanceof ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure
+        ? failure : redacted(failure, material);
   }
 
   private static ProviderException providerCause(Throwable failure) {
@@ -244,6 +274,11 @@ public class ProviderInvocationGateway {
           secretStore.resolve(
               credential.secretHandle());
       return new ProviderCredentialMaterial(credential.providerKey(), credential.configuration(), secrets);
+    } catch (SecretStoreUnavailableException unavailable) {
+      // HU 10088: no es una falla del proveedor; el registro y la respuesta lo
+      // dicen así.
+      throw new ProviderException("SECRET_STORE_UNAVAILABLE", "El almacén de claves no está disponible",
+          unavailable, ProviderFailure.of(ProviderFailureCategory.TRANSPORT_FAILURE));
     } catch (Exception exception) {
       throw new ProviderException(
           "INVALID_CREDENTIAL", "No se pudo preparar la credencial del proveedor", exception);

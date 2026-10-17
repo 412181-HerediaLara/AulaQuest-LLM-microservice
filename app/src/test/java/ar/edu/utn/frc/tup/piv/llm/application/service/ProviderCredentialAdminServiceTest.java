@@ -79,7 +79,7 @@ class ProviderCredentialAdminServiceTest {
   }
 
   @Test
-  void editingKeepsTheKeyAndRejectsARepeatedNameOrUrl() {
+  void editingKeepsTheKeyAndRejectsOnlyARepeatedName() {
     when(registry.required("openai-compatible")).thenReturn(adapter);
     stored("openai-compatible", Map.of("baseUrl", "https://api.groq.com/openai/v1"), "ACTIVE", null);
 
@@ -92,9 +92,12 @@ class ProviderCredentialAdminServiceTest {
     assertThatThrownBy(() -> service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit("OpenAI", null), ACTOR))
         .isInstanceOfSatisfying(CredentialConflictException.class, e -> assertThat(e.field()).isEqualTo("display_name"));
 
-    when(admin.endpointTaken(null, "openai-compatible", "https://api.openai.com/v1", ID)).thenReturn(true);
-    assertThatThrownBy(() -> service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit(null, Map.of("baseUrl", "https://api.openai.com/v1")), ACTOR))
-        .isInstanceOfSatisfying(CredentialConflictException.class, e -> assertThat(e.field()).isEqualTo("baseUrl"));
+    // HU 10111: otra cuenta del mismo proveedor puede tener la misma URL; solo el nombre es único.
+    service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit(null, Map.of("baseUrl", "https://api.openai.com/v1")), ACTOR);
+    verify(admin).updateDetails(
+        eq(ID), any(),
+        eq(Map.of("baseUrl", "https://api.openai.com/v1")),
+        eq(ACTOR));
   }
 
   @Test

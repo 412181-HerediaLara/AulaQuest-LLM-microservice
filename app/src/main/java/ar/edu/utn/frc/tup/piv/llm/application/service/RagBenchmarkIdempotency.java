@@ -12,7 +12,7 @@ import org.springframework.dao.DuplicateKeyException;
  * {@link RagBenchmarkService} para mantener la cohesión de ese runner. */
 final class RagBenchmarkIdempotency {
 
-  /** Longitud máxima admitida de la clave (columna de V147). */
+  /** Longitud máxima admitida de la clave (columna de V154). */
   static final int MAX_KEY_LENGTH = 200;
 
   /** Persistencia de corridas, con su clave de idempotencia. */
@@ -39,7 +39,7 @@ final class RagBenchmarkIdempotency {
     try {
       repository.saveRun(run, key);
     } catch (DuplicateKeyException concurrent) {
-      // Otra corrida con la misma clave ganó la carrera (índice único de V147).
+      // Otra corrida con la misma clave ganó la carrera (índice único de V154).
       return repository.findRunByIdempotencyKey(key).orElseThrow(() -> concurrent);
     }
     return run;

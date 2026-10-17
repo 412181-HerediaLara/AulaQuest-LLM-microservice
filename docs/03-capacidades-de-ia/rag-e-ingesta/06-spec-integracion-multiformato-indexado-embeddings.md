@@ -12,8 +12,8 @@
   `LLM-EP09-H04` (#3955, política de respaldo) · `LLM-EP09-H08` (#3999, abstención/calibración).
 - **Rama:** `fix/rag-integracion-multiformato-y-calibracion` (base `origin/develop`).
 - **Migración:** **ninguna en esta rama.** El default calibrado de la política de respaldo
-  (`V142__rag_support_policy_calibrated_defaults.sql`) vive en `feature/rag-support-policy-default`
-  (ver §6).
+  (`V145__rag_support_policy_calibrated_defaults.sql`) vive en `feature/rag-support-policy-default`
+  (PR #200, ver §6).
 - **Contratos:** `material-ingestion.asyncapi.yaml` v1.3.0 y `llm-service.openapi.yaml` —
   **no se modifican**.
 - **Estado:** propuesta aprobada para implementación.
@@ -50,7 +50,7 @@ esas brechas sin tocar contratos y deja el soporte LINK/VIDEO **preparado tras f
 
 | # | Decisión |
 |---|---|
-| D1 | El default calibrado de la política **no se reimplementa acá**: ya existe en `feature/rag-support-policy-default` (`V142`), con guarda `updated_by_user_id IS NULL`. |
+| D1 | El default calibrado de la política **no se reimplementa acá**: ya existe en `feature/rag-support-policy-default` (`V145`, PR #200), con guarda `updated_by_user_id IS NULL`. |
 | D2 | `min_chunks=2` no fue el de la corrida previa (usó 1) → **re-calibrar** midiendo el eje `min_chunks`. |
 | D3 | `0.818` no está en la grilla (0.81→9/10, 0.82→10/10) → **medirlo**, no interpolar. |
 | D4 | El embedding es texto puro: sin rama por formato. |
@@ -58,7 +58,7 @@ esas brechas sin tocar contratos y deja el soporte LINK/VIDEO **preparado tras f
 | D6 | El lab (dev/test con `FakeEmbeddingAdapter`) mantiene `-1 / 8 / 1`. |
 | D7 | No se editan `AGENTS.md`/`CLAUDE.md` ni reglas/umbrales de calidad. |
 | D8 | Prueba del tutor = `scripts/smoke-tutor-desplegado.sh`. |
-| D9 | El número Flyway siguiente, si alguna vez hace falta una migración, es **V145** (V142 en uso por `ep09-rag-sin-ia` y por la rama de soporte; V143/V144 por la rama gateway). |
+| D9 | Si alguna vez hace falta una migración, el número se toma con el preflight al momento de migrar: `V142` ya está en `develop` (`rag_lexical_index`) y `V145` la usa la rama de soporte (PR #200). |
 
 ## 5. Diseño por área
 
@@ -147,10 +147,8 @@ primero imágenes (`page_type=FIGURE`, sin extracción de binarios), después Of
 ## 6. Persistencia y migraciones
 
 - **Esta rama no agrega migraciones.** El default calibrado de la política de respaldo lo aporta
-  `feature/rag-support-policy-default` (`V142__rag_support_policy_calibrated_defaults.sql`), que
-  **debe renumerarse** cuando `feature/ep09-rag-sin-ia` (que también usa `V142`,
-  `V142__rag_lexical_index.sql`) mergee primero: el próximo libre es **V145** (V143/V144 los usa la
-  rama gateway).
+  `feature/rag-support-policy-default` (PR #200) con `V145__rag_support_policy_calibrated_defaults.sql`,
+  ya renumerada después de que `feature/ep09-rag-sin-ia` mergeara `V142__rag_lexical_index.sql`.
 - Enriquecimiento (D) y LINK/VIDEO (C) usan columnas existentes (`image_ref`, `page_type`,
   `source_type`, `url`, `transcript_url`): no hay DDL.
 - Referencias: V56 (settings), V58 (embedding_model), V59 (source_type/url/transcript_url),
@@ -212,7 +210,7 @@ Baseline: `test -f .code_quality/checkstyle_rules.xml`, `test -f .code_quality/p
 
 | Riesgo | Mitigación / rollback |
 |---|---|
-| Colisión de número Flyway | Esta rama no agrega migración; si hiciera falta, V145 |
+| Colisión de número Flyway | Esta rama no agrega migración; si hiciera falta, el siguiente libre según el preflight (V145 la usa el PR #200) |
 | ONNX `true` con modelo ausente → crash-loop | Fail-fast accionable; modelo montado; rollback `LLM_ONNX_LOCAL_ENABLED=false` |
 | Habilitar ONNX cambia el modelo | `RagReindexWorker` + observabilidad; rollback = apagar ONNX |
 | LINK/VIDEO sin confirmación de Cursos | Flag apagado por defecto; contrato intacto; nada activado |

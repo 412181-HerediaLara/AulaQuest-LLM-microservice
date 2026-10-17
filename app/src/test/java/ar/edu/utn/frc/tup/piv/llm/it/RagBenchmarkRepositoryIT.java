@@ -181,7 +181,7 @@ class RagBenchmarkRepositoryIT extends AbstractIntegrationIT {
     assertThat(repository.findRunByIdempotencyKey(null)).isEmpty();
     assertThat(repository.findRunByIdempotencyKey("   ")).isEmpty();
 
-    // El índice único parcial de V147 impide dos corridas con la misma clave.
+    // El índice único parcial de V154 impide dos corridas con la misma clave.
     RagBenchmarkRun duplicate = emptyRun(cohort);
     assertThatThrownBy(() -> repository.saveRun(duplicate, "key-abc"))
         .isInstanceOf(DataIntegrityViolationException.class);

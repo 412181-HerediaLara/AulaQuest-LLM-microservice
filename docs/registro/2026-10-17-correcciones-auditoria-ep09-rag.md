@@ -35,13 +35,13 @@ T08, T11, T12) quedan fuera por no ser del dominio RAG.
   (`llm.rag.ingestion.job.transitions`) porque las alertas de tasa y de worker estancado
   necesitan una señal monótona.
 - **T03 · benchmark idempotente.** `POST /admin/rag/benchmark/runs` acepta `Idempotency-Key`
-  opcional; con índice único parcial (V147) dos envíos concurrentes con la misma clave
+  opcional; con índice único parcial (V154) dos envíos concurrentes con la misma clave
   producen una única corrida. Sin clave, el comportamiento no cambia.
 - **T06 · tablas PDF.** La extracción agrupa la continuación de una tabla en la página
   siguiente (mismo encabezado y columnas) y descarta el encabezado repetido, para que un
   cuadro que cruza páginas genere fragmentos proporcionales a su contenido.
 - **T09 · `page_type` y gauges.** Una cadena vacía se normaliza a `NULL` al escribir
-  (más migración de datos y CHECK en V146); al retirar o reemplazar una versión se
+  (más migración de datos y CHECK en V153); al retirar o reemplazar una versión se
   eliminan sus gauges de detalle.
 
 ## Fuentes
@@ -72,6 +72,6 @@ Implementación: equipo `llm-service` (Tema 07).
   `RagVersionActivationServiceTest`, `RagIngestionObservationWorkerTest`, `RagBenchmarkServiceTest`,
   `RagBenchmarkControllerTest`, `PdfBoxTableExtractionAdapterTest`, `CourseMaterialIngestionAsyncApiContractTest`.
 - ITs (Testcontainers) verdes: `RagIngestionJobStatesIT`, `PgVectorStoreAdapterIT`, `RagBenchmarkRepositoryIT`
-  (aplican las migraciones V146/V147 y sus garantías).
+  (aplican las migraciones V153/V154 y sus garantías).
 - Checkstyle verde en `app` (sin tocar reglas ni umbrales).
 - **Pendiente (lo corre una persona):** `./mvnw verify` completo del bundle.

@@ -28,7 +28,9 @@
 - Tema 04 **no usa componentes ni código de front de Tema 07** (`labs/generador-interfaz`). Solo consume
   endpoints HTTP.
 - **Fuera de este contrato:**
-  - corrección con IA (decisión P-01 del PO);
+  - la corrección de respuestas abiertas, que tiene su propio contrato:
+    [`tema-04-corrector-preguntas-abiertas-propuesta.md`](tema-04-corrector-preguntas-abiertas-propuesta.md)
+    (P-01 quedó superada el 2026-10-15);
   - la entrega de servicio a servicio del conjunto aprobado (historia ref 4620), que con este diseño
     Tema 04 no necesita;
   - tipos de pregunta que no sean los cuatro del generador.

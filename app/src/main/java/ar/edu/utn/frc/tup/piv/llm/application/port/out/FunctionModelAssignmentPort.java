@@ -25,6 +25,14 @@ public interface FunctionModelAssignmentPort {
     return findConfiguration(function);
   }
 
+  /** HU 10113: si el curso eligió su propio modelo para la función (y está activo).
+   * @param function función consultada
+   * @param courseCohortId curso de la llamada
+   * @return {@code true} si rige la elección del curso y no la global */
+  default boolean courseOverrides(ModelFunction function, UUID courseCohortId) {
+    return false;
+  }
+
   /** @param function función a consultar.
    * @return si la función está habilitada.
    * @throws IllegalStateException si no tiene una configuración persistida. */

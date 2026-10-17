@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.FallbackInvocationExecutor;
@@ -64,6 +65,8 @@ public class ModelInvocationService {
   private final Optional<TutorRoutingDependencies> tutorRouting;
   /** Fallbacks for non-TUTOR functions. */
   private final Optional<FallbackInvocationExecutor> fallbackExecutor;
+  /** Key de cada llamada, elección del curso y precarga (HU 10086, 10088, 10113). */
+  private final CourseKeyRouting keys;
 
   /** @param configsParam configuración de qué modelo atiende cada función
    * @param deploymentsParam repositorio de deployments de modelo
@@ -89,6 +92,9 @@ public class ModelInvocationService {
     this.fallbackExecutor = Objects.requireNonNull(fallbacksParam, "fallbacksParam")
         .map(fallbacks -> new FallbackInvocationExecutor(
             this.deployments, this.adapter, this.executor, fallbacks));
+    this.keys = new CourseKeyRouting(this.configs, this.deployments,
+        this.tutorRouting.map(TutorRoutingDependencies::chains),
+        this.tutorRouting.map(TutorRoutingDependencies::prefetch));
   }
 
   /** @param function función de IA
@@ -126,6 +132,11 @@ public class ModelInvocationService {
   public ModelInvocationResult invokeEvaluator(
       ModelFunction function, String systemPrompt, String userPrompt, Duration timeout,
       EvaluatorInvocationOptions options) {
+    return GatewayPhysicalScope.operation(() -> invokeEvaluatorScoped(function, systemPrompt, userPrompt, timeout, options));
+  }
+
+  private ModelInvocationResult invokeEvaluatorScoped(ModelFunction function, String systemPrompt, String userPrompt,
+      Duration timeout, EvaluatorInvocationOptions options) {
     if (function != ModelFunction.EVALUATOR) {
       return invoke(function, systemPrompt, userPrompt, timeout, options.expectedScoreKeys());
     }
@@ -178,7 +189,7 @@ public class ModelInvocationService {
       ModelFunction function, ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary deployment,
       String systemPrompt, String userPrompt, Duration timeout, List<String> expectedScoreKeys,
       InvocationOptions options) {
-    if (fallbackExecutor.isPresent() && function != ModelFunction.TUTOR) {
+    if (globalFallbacks(function)) {
       ModelInvocationResult result = fallbackExecutor.orElseThrow().invokeWithFallback(
           new FallbackInvocationExecutor.InvocationInput(
               function, deployment, systemPrompt, timeout, userPrompt, expectedScoreKeys),
@@ -198,7 +209,7 @@ public class ModelInvocationService {
         : ModelResponseSchema.structuredScores(expectedScoreKeys, options.profileHash(),
             options.requireExplanation());
     var spec = new GatewayExecutor.Spec<>(
-        new GatewayExecutor.Target(function, providerKey, deployment.modelId()),
+        new GatewayExecutor.Target(function, providerKey, deployment.modelId(), keys.credentialOf(deployment)),
         new GatewayExecutor.Execution<>(estimatedIn, timeout,
             new GatewayExecutor.Callbacks<>(
                 () -> normalized(function, adapter.invoke(invocation), schema),
@@ -212,6 +223,12 @@ public class ModelInvocationService {
             "Fallo al invocar el modelo de " + name(function), ModelTimeoutException::new,
             function != ModelFunction.TUTOR));
     return withDeployment(function, executor.run(spec), deployment.id(), options.profileHash());
+  }
+
+  // HU 10113 (ADR-027): si el curso eligió el modelo, una falla no cae a
+  // los respaldos globales; el TUTOR tiene su propia cadena del curso.
+  private boolean globalFallbacks(ModelFunction function) {
+    return fallbackExecutor.isPresent() && function != ModelFunction.TUTOR && !keys.courseChose(function);
   }
 
   private record InvocationOptions(String profileHash, TutorOperation operation,
@@ -235,6 +252,12 @@ public class ModelInvocationService {
   private ModelInvocationResult invokeInternal(
       ModelFunction function, String systemPrompt, String userPrompt, Duration timeout,
       List<String> expectedScoreKeys, CallerIdentity actor) {
+    return GatewayPhysicalScope.operation(() ->
+        invokeInternalScoped(function, systemPrompt, userPrompt, timeout, expectedScoreKeys, actor));
+  }
+
+  private ModelInvocationResult invokeInternalScoped(ModelFunction function, String systemPrompt, String userPrompt,
+      Duration timeout, List<String> expectedScoreKeys, CallerIdentity actor) {
     if (function == ModelFunction.TUTOR && tutorRouting.isPresent()) {
       return invokeTutor(systemPrompt, userPrompt, timeout, expectedScoreKeys, actor);
     }
@@ -270,7 +293,7 @@ public class ModelInvocationService {
         expectedScoreKeys != null
             ? new ModelResponseSchema(expectedScoreKeys)
             : new ModelResponseSchema();
-    if (function != ModelFunction.TUTOR && fallbackExecutor.isPresent()) {
+    if (globalFallbacks(function)) {
       return fallbackExecutor.orElseThrow().invokeWithFallback(
           new FallbackInvocationExecutor.InvocationInput(
               function, deployment, systemPrompt, timeout, userPrompt, expectedScoreKeys));
@@ -280,7 +303,7 @@ public class ModelInvocationService {
             new ModelInvocationRequest(function, systemPrompt, userPrompt,
                 effectiveTimeout, deployment.modelId(), false), deployment, operation)), callSchema);
     var spec = new GatewayExecutor.Spec<>(
-            new GatewayExecutor.Target(function, providerKey, deployment.modelId()),
+            new GatewayExecutor.Target(function, providerKey, deployment.modelId(), keys.credentialOf(deployment)),
             new GatewayExecutor.Execution<>(
                 estimatedIn,
                 timeout,
@@ -317,6 +340,7 @@ public class ModelInvocationService {
   private ModelInvocationResult invokeTutor(
       String systemPrompt, String userPrompt, Duration timeout, List<String> expectedScoreKeys,
       CallerIdentity actor) {
+    keys.prefetchTutorKey();
     TutorOperation operation = executor.startTutorOperation(timeout);
     var trail = new RoutingAuditTrail();
     try {
@@ -493,7 +517,8 @@ public class ModelInvocationService {
         adapter.invoke(new ResolvedModelInvocation(new ModelInvocationRequest(ModelFunction.TUTOR, systemPrompt,
             userPrompt, effectiveTimeout, deployment.modelId(), false), deployment, operation)), schema);
     var spec = new GatewayExecutor.Spec<>(
-        new GatewayExecutor.Target(ModelFunction.TUTOR, deployment.provider(), deployment.modelId()),
+        new GatewayExecutor.Target(ModelFunction.TUTOR, deployment.provider(), deployment.modelId(),
+            keys.credentialOf(deployment)),
         new GatewayExecutor.Execution<>(estimatedIn, timeout,
             new GatewayExecutor.Callbacks<>(
                 () -> normalized(ModelFunction.TUTOR, adapter.invoke(new ResolvedModelInvocation(
