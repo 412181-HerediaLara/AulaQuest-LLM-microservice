@@ -1065,11 +1065,40 @@ components:
 
 # Historial de versiones
 
-      CALIBRATION_ACTIVATED/CALIBRATION_SUSPENDED y los eventos de calibración
-      (CALIBRATION_APPROVED/CALIBRATION_OUT_OF_TOLERANCE/CALIBRATION_RUN_FAILED); `rubric_version_id`
-      para otros CALIBRATION_*; `llm-budget` para LLM_BUDGET_ALERT; `attempt_id` para
-      ATTEMPT_CLOSED_REJECTED o, si no se pudo leer, el `original_event_id` y, si tampoco, un UUID nuevo
-      (la key recibida no se reusa).
+# - **v9.9.0 (2026-10-17):** se declara implementado el resultado PAR-14 de una corrida de calibración:
+#   `CALIBRATION_APPROVED` y `CALIBRATION_OUT_OF_TOLERANCE` en `llm.events` (Key `course_id`, producer
+#   `tema-07-llm-service`), con payload snake_case `calibration_run_id`, `course_id`, `deviation_metric`
+#   (MAE absoluto del score final), `dimension_deviations` (mayor desvío absoluto entre casos, por
+#   dimensión) y `occurred_at`; cada corrida publica exactamente uno y el `event_id` es determinista
+#   por corrida y tipo. En la misma versión se agregan los shapes todavía `proposed`, sin publicador,
+#   acordados con el Backoffice (Tema 12): `CALIBRATION_RUN_FAILED` en `llm.events` (Key `course_id`;
+#   `run_id`, `course_id`, `reason`, `failed_at`), `LLM_BUDGET_ALERT` (Key `llm-budget`; `percentage`,
+#   `threshold`, `remaining_usd`, `monthly_cap_usd`, `date`) y el payload entrante de `MODEL_CHANGED`
+#   desde `administration.events` (`deployment_id`, `provider_key`, `model_id`, `activated_at`).
+#   Cambio aditivo: no toca los payloads existentes ni el envelope.
+# - **v9.8.0 (2026-10-17):** se agrega `ATTEMPT_CLOSED_REJECTED` en `llm.events` (key `attempt_id`, o
+#   `original_event_id`, o un UUID nuevo). Cada `ATTEMPT_CLOSED` rechazado (JSON malformado, envelope o headers
+#   inválidos, payload sin los campos obligatorios o desafío sin calibración) sigue yendo a `event_dead_letter`
+#   y además se anuncia con `reason_code` estable y `reason` fijo, sin transcript. Aditivo: `ATTEMPT_CLOSED` no
+#   cambia y los consumidores que filtran por `event_type` no se ven afectados. Propuesto a Tema 05.
+# - **v9.7.0 (2026-10-17):** se alinea `CourseMaterialPublishedEvent` con el contrato bilateral v1.4.0.
+#   Se explicita que FILE está implementado y que LINK/VIDEO están propuestos y no consumidos con
+#   `llm.rag.sources.link-enabled` / `video-enabled` en `false` (`x-source-types`, `x-proposed-values`,
+#   `x-status`). Se agrega `not` condicional para excluir `object`, `content_hash`, `size_bytes`,
+#   `media_type` y `file_name` en LINK/VIDEO, y las reglas `http`/`https` público, `maxLength` y
+#   no-logging de `url`/`transcript_url`. Se documenta el mapeo de fallos de origen externo a los
+#   ocho códigos existentes. Se restringe `url` de VIDEO a YouTube (`youtube.com` o `youtu.be`;
+#   IMP-09), rechazado temprano en el consumidor. Sin cambios de canales, keys, envelope ni del enum
+#   de `failure_reason`: compatible hacia atrás.
+# - **v9.6.0 (2026-10-16):** se alinea el evento de fallo de ingesta con el contrato bilateral
+#   Courses–LLM v1.3.0 y con el outbox: pasa de `COURSE_MATERIAL_INGESTION_FAILED` (key
+#   `course_cohort_id`, payload `{content_id, reason, details}`) a `MATERIAL_INDEXING_FAILED` (key
+#   `material_id`, payload snake_case `{material_id, version, course_cohort_id, failure_reason}` con
+#   los ocho códigos `OBJECT_NOT_FOUND`/`OBJECT_ACCESS_DENIED`/`HASH_MISMATCH`/`SIZE_LIMIT_EXCEEDED`/
+#   `UNSUPPORTED_MEDIA_TYPE`/`INVALID_FILE`/`EMBEDDING_UNAVAILABLE`/`QUALITY_CHECK_FAILED`). El
+#   código ya emitía el nombre nuevo; este cambio corrige la documentación y el mensaje/schema
+#   (`MaterialIndexingFailed`/`MaterialIndexingFailedEvent`). Breaking para quien lea el nombre viejo:
+#   **coordinar con Cursos (Tema 02)**, dueño del contrato bilateral.
 # - **v9.5.0 (2026-10-15):** `COURSE_MATERIAL_PUBLISHED` acepta los formatos del contrato bilateral de
 #   ingesta v1.3.0: `media_type` pasa de `const: application/pdf` a un enum de 12 tipos (PDF, Word, Excel,
 #   PowerPoint, CSV, TXT, PNG, JPG, WEBP). Se agrega `source_type` opcional (FILE por defecto) y los campos
