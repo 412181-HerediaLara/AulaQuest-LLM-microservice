@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunReposito
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.Profile;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.Run;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -112,14 +113,14 @@ public class InstitutionalCalibrationController {
    * error por dimensión.
    * @param runId corrida institucional a consultar.
    * @return la corrida y sus errores por dimensión.
-   * @throws IllegalStateException si no existe o no es institucional */
+   * @throws ResourceNotFoundException si no existe o no es institucional */
   @GetMapping("/runs/{runId}")
   public RunDetail get(@PathVariable UUID runId) {
     authorization.requireHumanAdminOrInstitutionalManager();
     var run =
         runs.byId(runId)
             .filter(r -> "PLATFORM".equals(r.stage()))
-            .orElseThrow(() -> new IllegalStateException("La corrida institucional no existe"));
+            .orElseThrow(() -> new ResourceNotFoundException("La corrida institucional no existe"));
     return new RunDetail(toRunResponse(run), runs.dimensionErrors(runId));
   }
 

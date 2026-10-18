@@ -195,34 +195,41 @@ public class RagDocumentRepository
 
   /** @param courseCohortId cohorte propietaria.
    * @param contentId identidad del material en Tema 02.
-   * @return la versión del documento activo de ese material, si lo hay. */
+   * @return la versión del documento servido por ese material, si lo hay. */
   @Override
   public Optional<Integer> activeVersion(UUID courseCohortId, String contentId) {
     return jdbc
         .query(
-            "select version from llm.rag_documents where course_cohort_id = ? and content_id = ?"
-                + " and active = true order by version desc limit 1",
+            "select d.version from llm.rag_documents d where d.course_cohort_id = ?"
+                + " and d.active = true and (d.content_id = ? or exists (select 1 from"
+                + " llm.rag_material_documents l where l.document_id = d.id and l.active and"
+                + " l.course_cohort_id = d.course_cohort_id and l.content_id = ?))"
+                + " order by d.version desc limit 1",
             (rs, rowNum) -> rs.getInt("version"),
             courseCohortId,
+            contentId,
             contentId)
         .stream()
         .findFirst();
   }
 
-  /** Busca los documentos activos de una cohorte con un `content_id` dado, para
-   * decidir si el nuevo material reemplaza a uno existente (CA3).
+  /** Busca los documentos activos servidos por un material: los de su
+   * `content_id` o los que sirve por un enlace activo (dedup de contenido).
    * @param courseCohortId cohorte propietaria.
    * @param contentId identidad del material en Tema 02.
-   * @return los documentos activos con ese content_id. */
+   * @return los documentos activos servidos por ese material. */
   @Override
   public List<RagDocument> findActiveByContent(UUID courseCohortId, String contentId) {
     return jdbc.query(
         SELECT
             + COLUMNS
-            + " from llm.rag_documents where course_cohort_id = ? and content_id = ? and active ="
-            + " true",
+            + " from llm.rag_documents d where d.course_cohort_id = ? and d.active = true"
+            + " and (d.content_id = ? or exists (select 1 from llm.rag_material_documents l"
+            + " where l.document_id = d.id and l.active and l.course_cohort_id = d.course_cohort_id"
+            + " and l.content_id = ?))",
         (rs, rowNum) -> mapRow(rs),
         courseCohortId,
+        contentId,
         contentId);
   }
 
@@ -279,11 +286,175 @@ public class RagDocumentRepository
         .findFirst();
   }
 
+  /** @param courseCohortId cohorte propietaria
+   * @param contentHash SHA-256 del contenido
+   * @return el documento canónico no retirado de esa huella, o vacío */
+  @Override
+  public Optional<RagDocument> findNotRetiredByCourseAndHash(UUID courseCohortId, String contentHash) {
+    if (courseCohortId == null || contentHash == null) {
+      return Optional.empty();
+    }
+    return jdbc
+        .query(
+            SELECT
+                + COLUMNS
+                + " from llm.rag_documents where course_cohort_id = ? and content_hash = ?"
+                + " and retired_at is null order by uploaded_at asc, id asc limit 1",
+            (rs, rowNum) -> mapRow(rs),
+            courseCohortId,
+            contentHash)
+        .stream()
+        .findFirst();
+  }
+
+  /** @param courseCohortId cohorte propietaria
+   * @param contentId identidad del material en Tema 02
+   * @param documentId documento canónico del contenido
+   * @param active si el material pasa a servir ese documento */
+  @Override
+  public void linkMaterial(UUID courseCohortId, String contentId, UUID documentId, boolean active) {
+    if (courseCohortId == null || contentId == null || documentId == null) {
+      return;
+    }
+    if (active) {
+      // Un solo enlace activo por material: la versión que sirve.
+      jdbc.update(
+          "update llm.rag_material_documents set active = false where course_cohort_id = ?"
+              + " and content_id = ? and document_id <> ?",
+          courseCohortId,
+          contentId,
+          documentId);
+    }
+    jdbc.update(
+        "insert into llm.rag_material_documents (course_cohort_id, content_id, document_id, active)"
+            + " values (?, ?, ?, ?) on conflict (course_cohort_id, content_id, document_id)"
+            + " do update set active = excluded.active",
+        courseCohortId,
+        contentId,
+        documentId,
+        active);
+  }
+
+  /** @param courseCohortId cohorte propietaria
+   * @param contentId identidad del material
+   * @return documentos no retirados enlazados al material */
+  @Override
+  public List<RagDocument> findLinkedToContent(UUID courseCohortId, String contentId) {
+    return jdbc.query(
+        SELECT
+            + COLUMNS
+            + " from llm.rag_documents d where d.course_cohort_id = ? and d.retired_at is null"
+            + " and exists (select 1 from llm.rag_material_documents l"
+            + " where l.course_cohort_id = d.course_cohort_id and l.content_id = ?"
+            + " and l.document_id = d.id)",
+        (rs, rowNum) -> mapRow(rs),
+        courseCohortId,
+        contentId);
+  }
+
+  /** @param documentId documento canónico
+   * @return cuántos materiales siguen sirviendo el documento (enlaces activos) */
+  @Override
+  public long activeLinks(UUID documentId) {
+    Long count =
+        jdbc.queryForObject(
+            "select count(*) from llm.rag_material_documents where document_id = ? and active",
+            Long.class,
+            documentId);
+    return count == null ? 0L : count;
+  }
+
+  /** @param courseCohortId cohorte propietaria
+   * @param contentId identidad del material */
+  @Override
+  public void removeLinksForContent(UUID courseCohortId, String contentId) {
+    // Un documento compartido con otro material activo sigue sirviéndose: se libera
+    // del material que se retira para que éste no lo siga viendo como propio.
+    jdbc.update(
+        "update llm.rag_documents d set content_id = null where d.course_cohort_id = ?"
+            + " and d.content_id = ? and d.retired_at is null and exists (select 1 from"
+            + " llm.rag_material_documents l where l.document_id = d.id and l.active"
+            + " and l.content_id <> ?)",
+        courseCohortId,
+        contentId,
+        contentId);
+    jdbc.update(
+        "delete from llm.rag_material_documents where course_cohort_id = ? and content_id = ?",
+        courseCohortId,
+        contentId);
+  }
+
+  /** @param courseCohortId cohorte cuyos enlaces se quitan */
+  @Override
+  public void removeLinksForCourse(UUID courseCohortId) {
+    jdbc.update(
+        "delete from llm.rag_material_documents where course_cohort_id = ?", courseCohortId);
+  }
+
+  /** @param courseCohortId cohorte propietaria
+   * @param contentHash huella del contenido */
+  @Override
+  public void lockContent(UUID courseCohortId, String contentHash) {
+    lockContentHash(courseCohortId, contentHash);
+  }
+
+  /** @param courseCohortId cohorte propietaria
+   * @param contentHash huella del contenido */
+  @Override
+  public void lockContentHash(UUID courseCohortId, String contentHash) {
+    if (courseCohortId == null || contentHash == null || contentHash.isBlank()) {
+      return;
+    }
+    jdbc.query(
+        "select pg_advisory_xact_lock(hashtextextended(?, 0))",
+        (RowCallbackHandler) rs -> { },
+        "llm:rag-content:" + courseCohortId + ":" + contentHash);
+  }
+
+  /** @param courseCohortId cohorte propietaria
+   * @param contentId identidad del material
+   * @return huellas distintas de los documentos no retirados del material */
+  @Override
+  public List<String> contentHashesForContent(UUID courseCohortId, String contentId) {
+    return jdbc.queryForList(
+        "select distinct d.content_hash from llm.rag_documents d where d.course_cohort_id = ?"
+            + " and d.content_hash is not null and d.retired_at is null and (d.content_id = ?"
+            + " or exists (select 1 from llm.rag_material_documents l where l.document_id = d.id"
+            + " and l.course_cohort_id = d.course_cohort_id and l.content_id = ?))"
+            // Orden estable: dos retiros concurrentes toman los candados en el mismo orden.
+            + " order by d.content_hash",
+        String.class,
+        courseCohortId,
+        contentId,
+        contentId);
+  }
+
+  /** @param courseCohortId cohorte propietaria
+   * @param contentId identidad del material
+   * @return documentos del material retirables (sin otro material activo) */
+  @Override
+  public List<RagDocument> findRetireableByContent(UUID courseCohortId, String contentId) {
+    return jdbc.query(
+        SELECT
+            + COLUMNS
+            + " from llm.rag_documents d where d.course_cohort_id = ? and d.retired_at is null"
+            + " and (d.content_id = ? or exists (select 1 from llm.rag_material_documents l"
+            + " where l.document_id = d.id and l.course_cohort_id = d.course_cohort_id"
+            + " and l.content_id = ? and l.active))"
+            + " and not exists (select 1 from llm.rag_material_documents other"
+            + " where other.document_id = d.id and other.content_id <> ? and other.active)",
+        (rs, rowNum) -> mapRow(rs),
+        courseCohortId,
+        contentId,
+        contentId,
+        contentId);
+  }
+
   // La búsqueda por hash del indexador corre antes de vectorizar y sin lock:
   // dos procesos del mismo material la pasan a la vez y, sin este candado, los
   // dos guardarían sus fragmentos.
-  /** Toma el candado del material hasta el fin de la transacción y repite la
-   * búsqueda por hash (#7608).
+  /** Toma el candado del contenido hasta el fin de la transacción y repite la
+   * búsqueda por huella (#7608, dedup Fase 2).
    * @param courseCohortId cohorte propietaria
    * @param contentId identidad del material
    * @param contentHash SHA-256 del contenido, o {@code null}
@@ -291,24 +462,50 @@ public class RagDocumentRepository
   @Override
   public void lockAndRequireNotIndexed(
       UUID courseCohortId, String contentId, String contentHash) {
+    String lockKey =
+        contentHash == null || contentHash.isBlank()
+            ? "llm:rag-material:" + courseCohortId + ":" + contentId
+            : "llm:rag-content:" + courseCohortId + ":" + contentHash;
     jdbc.query(
         "select pg_advisory_xact_lock(hashtextextended(?, 0))",
         (RowCallbackHandler) rs -> { },
-        "llm:rag-material:" + courseCohortId + ":" + contentId);
-    findByContentAndHash(courseCohortId, contentId, contentHash)
-        .ifPresent(
-            existing -> {
-              throw new MaterialAlreadyIndexedException(existing);
-            });
+        lockKey);
+    Optional<RagDocument> existing =
+        contentHash == null || contentHash.isBlank()
+            ? findByContentAndHash(courseCohortId, contentId, contentHash)
+            : findNotRetiredByCourseAndHash(courseCohortId, contentHash);
+    existing.ifPresent(
+        document -> {
+          throw new MaterialAlreadyIndexedException(document);
+        });
   }
 
-  /** Shadow Indexing (CA3): desactiva el material anterior y activa el nuevo en
-   * una sola transacción; el nuevo ya tiene sus chunks insertados.
+  /** @param courseCohortId cohorte propietaria
+   * @param contentId identidad del material
+   * @param documentId documento que pasa a servir el material */
+  @Override
+  @Transactional
+  public void switchActiveDocument(UUID courseCohortId, String contentId, UUID documentId) {
+    replaceActiveMaterial(courseCohortId, contentId, documentId);
+    linkMaterial(courseCohortId, contentId, documentId, true);
+  }
+
+  /** Shadow Indexing (CA3): desactiva la versión anterior del material y activa
+   * la nueva. Un documento compartido con otro material activo no se desactiva:
+   * se libera (`content_id` null) y sigue sirviéndolo.
    * @param courseCohortId cohorte propietaria.
    * @param contentId identidad del material que se reemplaza.
    * @param newDocumentId documento nuevo que pasa a estar activo. */
   @Transactional
   public void replaceActiveMaterial(UUID courseCohortId, String contentId, UUID newDocumentId) {
+    jdbc.update(
+        "update llm.rag_documents d set content_id = null where d.course_cohort_id = ?"
+            + " and d.content_id = ? and d.active = true and exists (select 1 from"
+            + " llm.rag_material_documents l where l.document_id = d.id and l.active"
+            + " and l.content_id <> ?)",
+        courseCohortId,
+        contentId,
+        contentId);
     jdbc.update(
         "update llm.rag_documents set active = false where course_cohort_id = ? and content_id = ?"
             + " and active = true",
@@ -360,6 +557,7 @@ public class RagDocumentRepository
             "Ya existe una versión más nueva activa del material");
       }
       replaceActiveMaterial(courseCohortId, contentId, documentId);
+      linkMaterial(courseCohortId, contentId, documentId, true);
     } else {
       jdbc.update(
           "update llm.rag_documents set active = true where id = ? and course_cohort_id = ?",

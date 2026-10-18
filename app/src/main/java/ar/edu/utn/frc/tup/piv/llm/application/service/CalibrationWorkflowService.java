@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationStateMachine;
 import java.util.UUID;
@@ -63,7 +64,8 @@ public class CalibrationWorkflowService {
   @Transactional
   public void activate(UUID courseId, UUID runId, CallerIdentity actor) {
     if (!store.isPassed(courseId, runId)) {
-      throw new IllegalStateException("Only a passed calibration can be activated");
+      throw new CalibrationConflictException(
+          "CALIBRATION_RUN_NOT_PASSED", "Only a passed calibration can be activated");
     }
     store.activate(courseId, runId, actor);
     if (courseEvaluators != null) {

@@ -3,29 +3,23 @@ package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptNotFoundException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 
-/** Interpreta el JSON de subtítulos cerrados de un video: extrae las pistas
- * embebidas en la página, elige una y decodifica el track a texto plano
- * (HU 4477, T4485). */
+/** Interpreta el player response de YouTube: elige una pista de subtítulos
+ * cerrados y decodifica el track json3 a texto plano (HU 4477, T4485). */
 @Component
 public class VideoCaptionParser {
-  /** Arreglo de pistas embebido en la página. Las pistas son objetos planos sin
-   * corchetes anidados y las URLs van percent-encoded, así que el primer `]`
-   * cierra el arreglo. */
-  private static final Pattern CAPTION_TRACKS_PATTERN =
-      Pattern.compile("\"captionTracks\":(\\[[^\\]]*\\])");
 
   /** Campo con la URL de descarga de una pista. */
   private static final String BASE_URL_FIELD = "baseUrl";
   /** Campo que distingue subtítulos automáticos de manuales. */
   private static final String KIND_FIELD = "kind";
+  /** Campo con el idioma ISO 639-1 de la pista. */
+  private static final String LANGUAGE_CODE_FIELD = "languageCode";
   /** Valor de {@link #KIND_FIELD} para subtítulos automáticos. */
   private static final String AUTOMATIC_KIND = "asr";
 
-  /** Decoder del JSON de la página y del track. */
+  /** Decoder del player response y del track. */
   private final ObjectMapper mapper;
 
   /** @param mapperParam mapper Jackson para parsear el JSON */
@@ -33,15 +27,21 @@ public class VideoCaptionParser {
     this.mapper = mapperParam;
   }
 
-  /** @param page HTML de la página del video
+  /** @param captionTracks arreglo {@code captionTracks} del player response
    * @param url URL del video, para el mensaje de error
+   * @param preferredLanguage idioma ISO 639-1 preferido, o {@code null}
    * @return la URL de descarga de la pista elegida */
-  public String selectTrackUrl(String page, String url) {
-    JsonNode tracks = parseCaptionTracks(page, url);
-    if (!tracks.isArray() || tracks.isEmpty()) {
+  public String selectTrackUrl(JsonNode captionTracks, String url, String preferredLanguage) {
+    if (captionTracks == null || !captionTracks.isArray() || captionTracks.isEmpty()) {
       throw new TranscriptNotFoundException(url);
     }
-    JsonNode chosen = firstManualTrack(tracks, url);
+    JsonNode chosen = byLanguage(captionTracks, preferredLanguage);
+    if (chosen == null) {
+      chosen = firstManualTrack(captionTracks);
+    }
+    if (chosen == null) {
+      chosen = captionTracks.get(0);
+    }
     String baseUrl = chosen.path(BASE_URL_FIELD).asText();
     if (baseUrl.isBlank()) {
       throw new TranscriptNotFoundException(url);
@@ -67,31 +67,45 @@ public class VideoCaptionParser {
     }
   }
 
-  private JsonNode parseCaptionTracks(String page, String url) {
-    Matcher matcher = CAPTION_TRACKS_PATTERN.matcher(page);
-    if (!matcher.find()) {
-      throw new TranscriptNotFoundException(url);
+  /** @param tracks pistas del player
+   * @param language idioma preferido, o {@code null}
+   * @return la pista manual del idioma, o cualquier pista del idioma, o
+   *     {@code null} */
+  private JsonNode byLanguage(JsonNode tracks, String language) {
+    if (language == null || language.isBlank()) {
+      return null;
     }
-    try {
-      return mapper.readTree(matcher.group(1));
-    } catch (Exception parseFailure) {
-      throw new TranscriptNotFoundException(url, parseFailure);
-    }
+    JsonNode manual = matchingLanguage(tracks, language, true);
+    return manual != null ? manual : matchingLanguage(tracks, language, false);
   }
 
-  private JsonNode firstManualTrack(JsonNode tracks, String url) {
-    JsonNode fallback = tracks.get(0);
+  /** @param tracks pistas del player
+   * @param language idioma buscado
+   * @param manualOnly si solo se admiten pistas no automáticas
+   * @return la primera pista que cumple, o {@code null} */
+  private JsonNode matchingLanguage(JsonNode tracks, String language, boolean manualOnly) {
+    for (JsonNode track : tracks) {
+      if (language.equalsIgnoreCase(track.path(LANGUAGE_CODE_FIELD).asText())
+          && (!manualOnly || !AUTOMATIC_KIND.equals(track.path(KIND_FIELD).asText()))) {
+        return track;
+      }
+    }
+    return null;
+  }
+
+  /** @param tracks pistas del player
+   * @return la primera pista manual, o {@code null} si todas son automáticas */
+  private JsonNode firstManualTrack(JsonNode tracks) {
     for (JsonNode track : tracks) {
       if (!AUTOMATIC_KIND.equals(track.path(KIND_FIELD).asText())) {
         return track;
       }
     }
-    if (fallback == null) {
-      throw new TranscriptNotFoundException(url);
-    }
-    return fallback;
+    return null;
   }
 
+  /** @param text transcripción cruda
+   * @return la transcripción con espacios normalizados */
   private String cleanTranscript(String text) {
     return text.replace("\r\n", "\n")
         .replace('\n', ' ')

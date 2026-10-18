@@ -88,6 +88,10 @@ public final class RagMetrics {
   /** Páginas escaneadas omitidas por agotar el presupuesto de OCR (HU #3989, B1). */
   static final String INGESTION_OCR_TRUNCATED = "llm.rag.ingestion.ocr.truncated";
 
+  /** Bloqueos del proveedor de captions al extraer la transcripción de un
+   * VIDEO (HU 4477): cuenta los fallos transitorios que se reintentan. */
+  static final String VIDEO_TRANSCRIPT_BLOCKED = "llm.rag.video.transcript.blocked";
+
   /** Artefactos de recuperación escritos por la indexación (LLM-EP09-H10, T6). */
   static final String INDEX_ARTIFACTS = "llm.rag.index.artifacts";
 
@@ -387,6 +391,14 @@ public final class RagMetrics {
   public void recordOcrTruncated() {
     if (meters != null) {
       meters.counter(INGESTION_OCR_TRUNCATED).increment();
+    }
+  }
+
+  /** Registra un bloqueo del proveedor al extraer la transcripción de un VIDEO
+   * (HU 4477). El fallo es transitorio: se reintenta con backoff. */
+  public void recordVideoTranscriptBlocked() {
+    if (meters != null) {
+      meters.counter(VIDEO_TRANSCRIPT_BLOCKED).increment();
     }
   }
 

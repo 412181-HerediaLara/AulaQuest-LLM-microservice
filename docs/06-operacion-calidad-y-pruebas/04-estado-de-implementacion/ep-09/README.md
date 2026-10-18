@@ -19,6 +19,10 @@
 | [Calidad del RAG: reporte de la última corrida](reporte-benchmark.md) · [calibración del umbral](calibracion-umbral.md) | `RagBenchmarkService`, `RagBenchmarkReport`, `RagQualityCalibrationIT` (HU #3999) | 🟡 | Corpus sintético a validar con la cátedra; el default de fábrica pasó a `0.818` (V145, [registro](../../../registro/2026-10-16-politica-respaldo-rag-default.md)); el `0,82` del doc sintético es su punto más cercano de grilla |
 | [Monitoreo y operación de ingesta](../../../03-capacidades-de-ia/rag-e-ingesta/03-operacion-y-contrato-de-ingesta.md) | `RagController` (`/jobs`, `/documents/{id}/quality-report`, `/documents/{id}/activate`), `RagIngestionJobService`, `RagMetrics` | 🟡 | Interfaz docente en `labs/angular/RAG-interfaz`; dashboards en `docs/05-operacion-y-despliegue/02-observabilidad` |
 
+> 📄 **Auditoría operativa del flujo RAG en el servidor 2 (`mk-luisao-01`):**
+> [`informe-flujo-rag-servidor.md`](informe-flujo-rag-servidor.md) (2026-10-16) — flujo end-to-end,
+> eventos, rendimiento y consumo, bugs y tareas propuestas en formato Taiga.
+
 ## Actualización de la ingesta por referencia (2026-10-11)
 
 La fila histórica de ingesta anterior describe el camino legacy que recibe un PDF y conserva sus bytes

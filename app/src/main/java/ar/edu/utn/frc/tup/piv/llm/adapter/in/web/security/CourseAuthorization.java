@@ -100,6 +100,7 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
 
   /**
    * Exige docente activo con los roles reales (PROFESSOR, GESTOR, lectura).
+   * El ADMIN del Gateway con su sesión opera cualquier curso.
    *
    * @param courseId curso sobre el que se exige el rol.
    * @param actor identidad del llamador.
@@ -107,6 +108,9 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    */
   @Override
   public void requireCourseTeacher(UUID courseId, CallerIdentity actor) {
+    if (courseId != null && isGatewayAdmin(actor)) {
+      return;
+    }
     if (courseId == null
         || actor == null
         || actor.delegatedUserId() == null
@@ -143,6 +147,7 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
 
   /**
    * Exige que el actor sea docente activo y tenga permiso de escritura.
+   * El ADMIN del Gateway con su sesión también escribe en cualquier curso.
    *
    * @param courseId curso sobre el que se exige el permiso.
    * @param actor identidad del llamador.
@@ -150,6 +155,9 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    */
   @Override
   public void requireCourseMutation(UUID courseId, CallerIdentity actor) {
+    if (courseId != null && isGatewayAdmin(actor)) {
+      return;
+    }
     if (courseId == null
         || actor == null
         || actor.delegatedUserId() == null
@@ -157,5 +165,22 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
       throw new ResponseStatusException(
           HttpStatus.FORBIDDEN, "El actor no tiene permisos de escritura en este curso");
     }
+  }
+
+  /**
+   * Solo cuenta el ADMIN del request en curso: el actor tiene que ser ese
+   * mismo usuario del Gateway, así un worker o un servicio no hereda el rol.
+   *
+   * @param actor identidad del llamador.
+   * @return si el actor es el usuario ADMIN que hace el request.
+   */
+  private static boolean isGatewayAdmin(CallerIdentity actor) {
+    if (actor == null || !actor.user() || actor.delegatedUserId() == null) {
+      return false;
+    }
+    return GatewayUserSupport.callerIsAdmin()
+        && GatewayUserSupport.gatewayUser()
+            .map(user -> actor.delegatedUserId().equals(user.delegatedUserId()))
+            .orElse(false);
   }
 }

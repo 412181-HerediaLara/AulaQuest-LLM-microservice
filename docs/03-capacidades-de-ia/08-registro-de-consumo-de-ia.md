@@ -8,8 +8,9 @@
 Para la arquitectura y los recorridos actuales, leer
 [AI Gateway interno](../02-arquitectura-y-plataforma/15-ai-gateway-y-economia-durable.md).
 La [matriz EP-02](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-02/economia-durable-pruebas.md)
-separa evidencia y límites. Las pantallas de Tema 12 siguen en su
-[contrato propuesto](../contracts/equipos/tema-12-consumo-ia-pantallas.md).
+separa evidencia y límites. El contrato HTTP de consumo está publicado; las pantallas
+son de Back Office. La [matriz por endpoint y guía E2E](../contracts/equipos/tema-12-consumo-ia-pantallas.md#9-matriz-operativa-verificada--base-e66a29a57-2026-10-18)
+distingue autorización humana vigente, restricciones M2M y comprobaciones pendientes del Gateway real.
 
 ## Qué se guarda
 

@@ -265,3 +265,23 @@ Errores a contemplar:
   vieja del curso (hacer rebase); el desafío ya tiene intentos calificados (conserva la calibración
   con la que empezaron).
 - **422:** el borrador cambia skills o pesos; por ahora solo se puede reemplazar el Golden Set.
+
+### Códigos estables de calibración (OpenAPI 3.21.0)
+
+Los errores que la UI tiene que distinguir traen `code`, además del `detail` en castellano que ya
+venía. La pantalla decide por `code`, nunca por el texto.
+
+| Status | `code` | Cuándo | Qué mostrar |
+|---|---|---|---|
+| 409 | `CALIBRATION_VERSIONS_NOT_PUBLISHED` | La rúbrica o el Golden Set no son versiones publicadas del curso | Volver a elegir versiones publicadas |
+| 409 | `CALIBRATION_MODEL_NOT_SELECTED` | No hay modelo candidato (ni del curso ni global) | Explicar que falta elegir el modelo del Evaluador |
+| 409 | `CALIBRATION_PREVIEW_INVALID` | El token de la vista previa venció, ya se usó o los desafíos no coinciden | Pedir una vista previa nueva y reconfirmar |
+| 409 | `CALIBRATION_RUN_NOT_PASSED` | Se intenta activar una corrida que no aprobó (o su grupo no es estable) | No ofrecer activar; esperar o calibrar de nuevo |
+| 409 | `CALIBRATION_RECALIBRATION_REQUIRED` | Cambiaron las skills del curso desde la corrida | Iniciar una calibración nueva |
+| 409 | `CALIBRATION_ACTIVATION_CONFLICT` | Otra activación llegó primero | Recargar el estado |
+| 409 | `CALIBRATION_PRECONDITION_REQUIRED` | El curso no tiene calibración activa (desafío) | Estado vacío con "Ir a la calibración del curso" |
+| 409 | `CALIBRATION_CHALLENGE_DRAFT_REQUIRED` | Se corre un desafío sin borrador | Crear el borrador primero |
+| 409 | `CALIBRATION_REBASE_REQUIRED` | El borrador parte de una calibración vieja del curso | Ofrecer el rebase |
+| 409 | `CALIBRATION_CHALLENGE_LOCKED` | El desafío ya tiene intentos calificados | Explicar que conserva la calibración con la que empezaron |
+| 422 | `CALIBRATION_OVERLAY_CHANGE_UNSUPPORTED` | El borrador cambia skills o pesos | Solo se puede reemplazar el Golden Set |
+| 409 | `CALIBRATION_CANCELLATION_UNSUPPORTED` | Cancelar una corrida | No hay botón de cancelar |

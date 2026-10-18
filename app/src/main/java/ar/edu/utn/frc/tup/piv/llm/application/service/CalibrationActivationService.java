@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ChallengeCalibrationAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -77,7 +78,8 @@ public class CalibrationActivationService {
     skillsVersions.lockCourse(courseId);
     if (skillsVersions.isOutdated(runId, courseId)) {
       expiration.expireRunBySkills(runId);
-      throw new IllegalStateException(
+      throw new CalibrationConflictException("CALIBRATION_RECALIBRATION_REQUIRED",
+
           "La calibración se corrió con otro conjunto de skills: hay que recalibrar");
     }
     Set<UUID> approvedChallenges =

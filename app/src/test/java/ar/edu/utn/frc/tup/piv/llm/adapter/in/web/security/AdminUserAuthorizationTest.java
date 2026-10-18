@@ -169,6 +169,72 @@ class AdminUserAuthorizationTest {
   }
 
   @Test
+  void anAdminUserCalibratesAnyCourseWithoutAskingCourses() {
+    CourseMembershipPort memberships = mock(CourseMembershipPort.class);
+    var courses = new CourseAuthorization(memberships, true);
+    user("ADMIN");
+    CallerIdentity admin = GatewayUserSupport.gatewayUser().orElseThrow();
+
+    courses.requireCourseTeacher(COURSE, admin);
+    courses.requireCourseMutation(COURSE, admin);
+
+    verify(memberships, never()).membership(any(), any(), any());
+  }
+
+  @Test
+  void anAdminUserStillNeedsACourse() {
+    var courses = new CourseAuthorization(mock(CourseMembershipPort.class), true);
+    user("ADMIN");
+    CallerIdentity admin = GatewayUserSupport.gatewayUser().orElseThrow();
+
+    assertStatus(() -> courses.requireCourseTeacher(null, admin), HttpStatus.FORBIDDEN);
+    assertStatus(() -> courses.requireCourseMutation(null, admin), HttpStatus.FORBIDDEN);
+  }
+
+  @Test
+  void onlyTheAdminOfTheRequestSkipsTheCourseMembership() {
+    CourseMembershipPort memberships = mock(CourseMembershipPort.class);
+    var courses = new CourseAuthorization(memberships, true);
+    user("ADMIN");
+    var otherUser = CallerIdentity.ofUser(UUID.randomUUID(), "req-o", "tp-o");
+    var delegatingService = new CallerIdentity(SERVICE, UUID.randomUUID(), "req-s", "tp-s");
+    when(memberships.membership(eq(COURSE), any(), any())).thenReturn(new Membership("STUDENT", "ACTIVE"));
+
+    assertStatus(() -> courses.requireCourseTeacher(COURSE, otherUser), HttpStatus.FORBIDDEN);
+    assertStatus(() -> courses.requireCourseMutation(COURSE, delegatingService), HttpStatus.FORBIDDEN);
+    assertStatus(() -> courses.requireCourseTeacher(COURSE, null), HttpStatus.FORBIDDEN);
+  }
+
+  @Test
+  void aTeacherUserWithoutAdminIsStillCheckedAgainstCourses() {
+    CourseMembershipPort memberships = mock(CourseMembershipPort.class);
+    var courses = new CourseAuthorization(memberships, true);
+    UUID teacher = user("PROFESSOR");
+    CallerIdentity actor = GatewayUserSupport.gatewayUser().orElseThrow();
+    when(memberships.membership(eq(COURSE), eq(teacher), any()))
+        .thenReturn(new Membership("PROFESSOR", "ACTIVE", true, true));
+
+    courses.requireCourseTeacher(COURSE, actor);
+    courses.requireCourseMutation(COURSE, actor);
+
+    when(memberships.membership(eq(COURSE), eq(teacher), any())).thenReturn(new Membership(null, null));
+    assertStatus(() -> courses.requireCourseTeacher(COURSE, actor), HttpStatus.FORBIDDEN);
+  }
+
+  @Test
+  void withoutASessionAUserIdentityIsCheckedAgainstCourses() {
+    CourseMembershipPort memberships = mock(CourseMembershipPort.class);
+    var courses = new CourseAuthorization(memberships, true);
+    var actor = CallerIdentity.ofUser(UUID.randomUUID(), "req-w", "tp-w");
+    when(memberships.membership(eq(COURSE), any(), any())).thenReturn(new Membership(null, null));
+
+    assertStatus(() -> courses.requireCourseTeacher(COURSE, actor), HttpStatus.FORBIDDEN);
+    assertStatus(
+        () -> courses.requireCourseTeacher(COURSE, new CallerIdentity("x", null, "req-n", "tp-n", true)),
+        HttpStatus.FORBIDDEN);
+  }
+
+  @Test
   void anActiveTeacherOfTheCourseManagesIt() {
     CourseMembershipPort memberships = mock(CourseMembershipPort.class);
     var courses = new CourseAuthorization(memberships, true);

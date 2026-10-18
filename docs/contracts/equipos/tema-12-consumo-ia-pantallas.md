@@ -1,7 +1,7 @@
 # Contrato de integración — `llm-service` (Tema 07) ↔ Backoffice (Tema 12): pantallas de consumo y costo de IA
 
-> **Estado: PUBLICADO en el OpenAPI 3.7.0** (consumo, proveedores, dominios y evolución en 3.6.0; usuarios,
-> bolsa y reparto en 3.7.0). Los endpoints de este documento están en el
+> **Estado: PUBLICADO; contrato vigente versión 3.20.0** (consumo, proveedores, dominios y evolución
+> incorporados en 3.6.0; usuarios, bolsa y reparto en 3.7.0). Los endpoints están en el
 > [OpenAPI vigente](../llm-service.openapi.yaml), que prevalece sobre este texto. Los ejemplos de
 > [`../examples/consumo-ia/`](../examples/consumo-ia/README.md) siguen sirviendo para armar y probar las
 > pantallas sin backend. Los puntos 🔴/🟡 que siguen abiertos los confirma Tema 12 (sección 8).
@@ -48,15 +48,15 @@ no acreditan el estado del repositorio frontend ni tareas nuevas asignadas a Fra
 | Elemento | Regla |
 |---|---|
 | Transporte HTTP | Todo bajo `/api/llm/**`, exclusivamente por el API Gateway. **Opción recomendada: el front llama directo al Gateway, sin pasar por `backoffice-service`.** |
-| Autenticación | Sesión del usuario por el Gateway. El Gateway inyecta `X-User-Id` y `X-User-Roles`; el navegador **nunca** los aporta ni se confían. Endpoints `/admin/**`: rol **ADMIN**. Endpoints `/courses/{id}/ai-budget/**`: docente activo del curso (validado contra Courses). `/me/**`: el propio alumno. 401 sin sesión, 403 sin el rol. |
+| Autenticación | Consumo administrativo: ADMIN humano autenticado por Gateway o M2M histórico. El navegador no aporta identidad `X-*`. No generalizar a `/admin/gateway/usage` ni `/calls`: siguen M2M. Las rutas de reparto requieren servicio/delegado y membresía de Courses; no habilitan al ADMIN por herencia. Matriz exacta en §9. |
 | Trazabilidad | `traceparent` y `X-Request-Id` en cada request. El servicio devuelve `X-Request-Id`; `traceparent` se acepta y se registra (logs y auditoría) pero **no** se devuelve en la respuesta (comprobado contra el servicio local). |
 | Idempotencia | `Idempotency-Key` (UUID) obligatorio en los `PUT`/`POST` marcados abajo: misma clave + mismo payload → mismo resultado, sin duplicar; misma clave + payload distinto → `409`. |
 | Errores | RFC 7807 (`application/problem+json`): `type` con la forma `urn:tpi:llm:problem:<slug>`, más `title`, `status`, `detail`, `instance` y la extensión `error` (slug en snake_case). `400` cuerpo inválido, `401`, `403`, `404`, `409`, `422`, `503`. |
 | Nombres de cable | `snake_case` en cuerpos, query y extensiones; enums en MAYÚSCULAS; path params como en el resto del contrato. |
 | **Dinero** | **Siempre cadena decimal exacta, nunca número JSON:** `"0.10"`, `"16.7500"`. Moneda implícita USD (campos `*_usd`). Hasta 4 decimales; en el servidor `NUMERIC(12,4)` / `BigDecimal`. El cliente **no** hace aritmética con `number`: para mostrar usa la cadena; para graficar convierte solo en el momento de dibujar. |
-| Filtros comunes | Toda lectura de consumo acepta `include_non_ai` (booleano, **por defecto `false`**), `from` y `to` (fecha ISO-8601 UTC, ambos inclusivos). Un valor inválido → `422`. |
-| Cursos sin IA | Quedan fuera de totales, proveedores, dominios, evolución, usuarios y reparto salvo `include_non_ai=true`. El consumo sin curso (calibración, plataforma) no se filtra y se ve como `"PLATFORM"`. |
-| Estimado | Los costos se calculan con los tokens de la respuesta del proveedor y la tabla de precios; pueden diferir de la factura. Toda respuesta de consumo trae `"estimated": true`. |
+| Filtros | `include_non_ai=false` por defecto. `from`/`to` solo en summary/domains/detalle/timeseries; días UTC inclusivos. Providers/credentials/users no tienen filtro temporal. En summary, el mes se elige por min(to, hoy UTC), no por from; si ya terminó se mide entero. Un valor inválido → `422`. |
+| Cursos sin IA | Se excluye el snapshot explícito `course_ai_enabled=false`, salvo `include_non_ai=true`. SQL NULL no significa FALSE: permanece incluido, igual que el consumo sin curso. La atribución de dominio depende del dato persistido. |
+| Estimado | `estimated=true` es una advertencia histórica del DTO, no un desglose de calidad. Los subtotales suman costos conocidos/calculables, incluidos estimados; NULL no se convierte en costo cero conocido. La calidad está en SQL, no publicada como campos C1. |
 | Privacidad | Ningún endpoint devuelve prompts, respuestas, soluciones ni historial. La vista por usuario es solo ADMIN, auditada y separada del panel agregado. |
 
 ## 2. Qué hace Tema 12 (lista cerrada)
@@ -65,24 +65,14 @@ no acreditan el estado del repositorio frontend ni tareas nuevas asignadas a Fra
 implementados. Capability/tarjeta del menú y entorno integrado por confirmar por Back Office.
 La lista siguiente conserva el montaje original; no significa que falten las pantallas.
 
-Cinco cambios, todos en el repo `2026-P4-FE/2026-PIV-TPI-FE`; ninguno toca `tpi-backoffice`.
+No hay una entrega Angular pendiente de Tema 07 ni un port de páginas a cargo de Francisco.
+Back Office mantiene su slice, rutas, proxy y permisos visuales. LLM mantiene las APIs y sus tests.
+No se verificó el repositorio frontend en esta sesión: su estado se toma de la coordinación
+informada por Lucho y debe acreditarse con el checklist integrado de §10.
 
-| # | Dónde | Cambio | Esfuerzo |
-|---|---|---|---|
-| 1 | `src/app/features/admin/admin.routes.ts` | Agregar 5 rutas **dentro de los `children` del shell** (para que muestre las notificaciones ErrorApi), cada una con `canMatch: [permissionGuard('editGlobalConfig')]`. **Etapa 1:** `loadComponent: loadPlaceholder` con `data.sectionTitle`, porque nuestras páginas todavía no están en su repo. **Etapa 2** (cuando Tema 07 las porte, tarea G6): cambiar solo esa línea al componente real | ~30 min + 10 min |
-| 2 | `src/app/features/admin/slices/07-admin-dashboard-shell/admin-dashboard-home.component.ts` | Una `NavigationCard` "Consumo de IA" → `/admin/ai-consumption`, capability `editGlobalConfig` | ~15 min |
-| 3 | `src/app/features/admin/admin.routes.spec.ts` | **Etapa 1:** agregar los 5 paths a `PLACEHOLDER_ROUTES` (con su título) y a `ADMIN_ONLY_PATHS`. **Etapa 2:** moverlos de `PLACEHOLDER_ROUTES` a `REAL_ROUTE_PATHS` | ~15 min + 5 min |
-| 4 | `proxy.conf.backoffice-gateway.cjs` (solo desarrollo) | Enrutar `/api/llm` al Gateway **antes** del fallback `/api` (ver brief) | ~10 min |
-| 5 | Opcional, solo si se aprueba el evento | Consumir el aviso de techo en `14-alerts` | a definir |
-
-**Opción II (no recomendada):** envolver nuestros endpoints en `tpi-backoffice` (un controller, un
-cliente, DTO, tests y auditoría por endpoint). Es lo que la regla de Vertical Slice evita; solo si
-Tema 12 lo exige por una razón que hoy no vemos.
-
-**Dependencia de plataforma (no de Tema 12):** el Gateway solo enruta servicios de su *allowlist*
-(`GATEWAY_ALLOWLIST`, con prefijo `/api/{servicio sin -service}`; el valor por defecto del repo es
-`users-service` y se sobreescribe por entorno). `llm-service` debe figurar para que `/api/llm/**`
-responda con el rol ADMIN en `X-User-Roles`. 🔴 Lo verificamos nosotros (tarea G4) antes de entregar.
+Infra debe confirmar la ruta `/api/llm/**`, la inclusión de llm-service en el allowlist,
+la validación del token y la sanitización de headers en el Gateway del entorno elegido.
+No basta con una demo nginx ni con los headers de los fixtures locales.
 
 ### 2.1 Backend y decisiones S1/C1 (sin cambio de contrato)
 
@@ -141,7 +131,8 @@ institucional/por curso y cliente HTTP de #194 corresponden a Calibración, no a
 
 ## 3. Rutas del front y pantallas
 
-Subnavegación bajo `/admin/ai-consumption/`:
+Subnavegación informada bajo `/admin/ai-consumption/`. Los nombres de componentes de esta
+tabla son el diseño histórico de referencia, no una inspección del slice actual de Back Office:
 
 | Ruta (hijo del shell) | Página | Endpoint |
 |---|---|---|
@@ -160,8 +151,7 @@ Componentes del UI Kit `@2026-p4-fe/ui` por pantalla: Resumen → `generic-stat`
 
 ## 4. Endpoints
 
-Todos con `traceparent` y `X-Request-Id`. `from`, `to`, `include_non_ai` aplican a las lecturas
-de consumo. Ejemplos completos en [`../examples/consumo-ia/`](../examples/consumo-ia/README.md).
+Todos con `traceparent` y `X-Request-Id`. Los filtros aplicables a cada lectura se enumeran en §9. Ejemplos completos en [`../examples/consumo-ia/`](../examples/consumo-ia/README.md).
 
 ### 4.1 Resumen — `GET /api/llm/admin/consumption/summary` (ADMIN)
 
@@ -183,8 +173,8 @@ de consumo. Ejemplos completos en [`../examples/consumo-ia/`](../examples/consum
 ### 4.2 Proveedores
 
 - `GET /api/llm/admin/consumption/providers` (ADMIN) → lista; **omite proveedores sin uso**.
-  `live_status`: `LIVE` (crédito consultado en vivo) o `DECLARED_ONLY` (proveedor sin consulta o
-  caído: se devuelve el saldo declarado, **nunca un 5xx por eso**).
+  El backend actual devuelve `live_status: DECLARED_ONLY` y `live_credit: null`.
+  El DTO admite LIVE, pero no acredita una consulta de saldo al proveedor.
 - `PUT /api/llm/admin/consumption/providers/{provider_key}/funds` (ADMIN, `Idempotency-Key`):
   cuerpo `{ "amount_usd": "20.0000", "reason": "Recarga octubre" }` → `200` con el ítem actualizado.
   `amount_usd` es el **total aportado vigente**; cada llamada agrega una fila append-only con autor y
@@ -196,8 +186,8 @@ de consumo. Ejemplos completos en [`../examples/consumo-ia/`](../examples/consum
 {
   "provider_key": "openrouter", "display_name": "OpenRouter",
   "funded_usd": "20.0000", "consumed_usd": "3.2500", "remaining_usd": "16.7500",
-  "live_status": "LIVE",
-  "live_credit": { "remaining_usd": "16.4000", "checked_at": "2026-10-10T14:03:11Z" },
+  "live_status": "DECLARED_ONLY",
+  "live_credit": null,
   "last_funds_update": { "by": "3f1c0a52-7a4e-4f7e-9b6d-5d0c2a1b9e11", "at": "2026-10-01T09:00:00Z" }
 }
 ```
@@ -312,7 +302,7 @@ mes**; no corta nada. Propuesto como `llm.budget_threshold_reached` en `llm.even
 de plataforma. Cambiar el AsyncAPI requiere aprobación explícita de Tema 07; no se implementa hasta
 entonces. El payload no lleva usuarios ni contenido.
 
-## 7. Pantalla del profesor (fuera de `/admin`)
+## 7. Antecedente de pantalla del profesor (fuera de este incremento)
 
 Ruta `ai-tutor/budget/:courseCohortId` en nuestro módulo `features/ai-tutor`, con una capability de
 PROFESSOR **ya existente**; no se agrega ninguna a `core/services/permissions.service.ts` y no se
@@ -329,249 +319,309 @@ llega por URL o desde el tutor.
 |---|---|---|
 | 1 | Que `llm-service` esté en el `GATEWAY_ALLOWLIST` del entorno y que el rol ADMIN llegue en `X-User-Roles` por `/api/llm/**` (lo verifica Tema 07, tarea G4; procedimiento y riesgo en la sección 13). | 🟢 Verificado 2026-10-17: el front desplegado llega a `llm-service` por el Gateway como `X-Principal-Type: user` con ADMIN |
 | 2 | Ir directo al Gateway (recomendado) en vez de `backoffice-service`, que es como pasan hoy las otras pantallas LLM. Antes el servicio solo aceptaba un servicio con id `backoffice-service` y la sesión ADMIN recibía 401 (sección 13). | 🟢 Directo al Gateway: desde el PR 215 el servicio acepta también al usuario ADMIN |
-| 3 | Ubicación exacta de nuestros archivos dentro de `features/admin/` y nombre de la tarjeta/ícono (sección 12). | 🟡 A acordar en G5 |
+| 3 | Slice informado `features/admin/slices/17-ai-consumption`; capability, tarjeta y evidencia de navegación. | Back Office confirma en §10; no hay port de páginas de Tema 07 |
 | 4 | Semántica de `PUT .../funds`: total vigente o incremento. | Implementado como total vigente en el OpenAPI 3.6.0; falta la firma de producto |
 | 5 | Lista cerrada de dominios y la etiqueta `unattributed` para llamadas anteriores al registro. | 🟡 A confirmar con PO |
 | 6 | Evento de techo mensual: si Tema 12 lo quiere y qué haría al recibirlo. | 🟡 Opcional |
 | 7 | Publicación de los endpoints en el OpenAPI (aprobación de Tema 07). | ✅ Publicados en el OpenAPI 3.6.0 y 3.7.0 |
 
-## 9. Brief para el agente de código de Backoffice (copiable)
+## 9. Matriz operativa verificada — base e66a29a57 (2026-10-18)
 
-> Pegá esta sección completa como prompt. Es autocontenida. Se aplica en **dos etapas**: la 1 se puede
-> hacer hoy; la 2 espera a que Tema 07 entregue sus páginas.
+Referencia: develop `e66a29a57a185b0319732ec8290093985cac312f`.
+#190, #205, #206, #210, #211, #215, #217, #218 y #220 están MERGED.
+#220 incorporó el cierre económico; #218 incorporó la selección del motor de evaluación por curso.
+No se reimplementan esos incrementos. #194 (Calibración), #216 (RAG), #221
+(idempotencia de versiones) y #222 (embeddings remotos) estaban abiertas al consultar GitHub.
+#194 también toca este contrato general de Back Office: revisar su delta cuando se integre,
+sin copiar su rama ni desarrollar sus eventos o resultados académicos.
 
-**Objetivo.** En el repo `2026-P4-FE/2026-PIV-TPI-FE`, montar la navegación de "Consumo de IA" de Tema 07
-dentro de la zona de administración, haciendo **solo** los cambios de abajo. Las páginas, el servicio HTTP y
-los modelos los entrega Tema 07 en `src/app/features/admin/pages/ai-consumption/` (carpeta suya: no la
-edites ni la crees).
+Las rutas de OpenAPI son relativas al server `/api/llm`; las siguientes son completas.
 
-**Por qué dos etapas.** Esas páginas **todavía no existen en tu repo**. Si importás componentes que no están,
-el build y `admin.routes.spec.ts` fallan. Por eso la etapa 1 usa el placeholder compartido
-(`loadPlaceholder`) que ya usa el equipo para rutas pendientes, y la etapa 2 cambia solo esa línea.
+Identidades:
 
-**Contexto.**
-- Los endpoints son `/api/llm/admin/consumption/**` y están publicados en el OpenAPI 3.7.0 del repo
-  `2026-P4-BE/tpi-llm`; mientras no tengas el backend, trabajá contra los ejemplos de
-  `docs/contracts/examples/consumo-ia/`. Como referencia visual de las pantallas sirve la demo
-  `labs/html/consumo-ia-demo` de ese repo (`scripts/up.sh local consumo-ia-demo`).
-- Dinero siempre como cadena decimal; nunca `number`.
-- Angular: standalone, signals, `OnPush`, `inject()`, control flow nativo, `@2026-p4-fe/ui`.
-- Convención ya existente en `admin.routes.ts`: cada dueño solo cambia el `loadComponent` de su línea.
+- **A:** humano ADMIN recibido del Gateway: principal user + UUID/rol confiables.
+- **M:** servicio backoffice-service + scope llm.golden-set.manage + delegado UUID.
+- **MA:** M más rol ADMIN; se conserva la guarda histórica, no se le elimina ese requisito.
+- **D:** M más membresía/permiso de mutación vigente en Courses.
+- **H:** solo ADMIN humano (políticas operativas).
+- Falta de identidad/servicio/scope: 401; rol insuficiente: 403. Delegado ausente/inválido: 403.
+  No construir M/MA desde el navegador ni pedir a Back Office que falsifique esos headers.
 
-### Etapa 1 — hoy (no depende de Tema 07)
+| Método y ruta completa | Identidad | Parámetros/cuerpo | DTO real | Fuente / semántica | Flags | Error y escenario | Dependencia |
+|---|---|---|---|---|---|---|---|
+| GET /api/llm/admin/consumption/summary | A o MA | from, to, include_non_ai | SummaryResponse | ai_call_log: mes de min(to, hoy UTC), desde día 1; mes pasado entero; techo y saldo informativo por proveedor de todo el histórico | Sin flag de acceso agregado | 200; fechas invertidas 422; from no recorta month; balance sin rango | JWT/ruta Gateway |
+| GET /api/llm/admin/consumption/providers | A o MA | include_non_ai | ProvidersResponse / ProviderItemResponse | ai_call_log acumulado + último total declarado por proveedor SIN credential_id; sin llamada de crédito en vivo | Sin flag de acceso | 200, importe string; boolean inválido 422 | Datos persistidos |
+| PUT /api/llm/admin/consumption/providers/{provider_key}/funds | A o MA | amount_usd, reason; Idempotency-Key UUID | ProviderItemResponse | ai_provider_funds append-only: total vigente, NO incremento ni autorización monetaria | Ninguno | 200/replay; 409 payload diferente; 422 monto/motivo/clave; 404 proveedor | Entorno de prueba con escritura autorizada |
+| GET /api/llm/admin/consumption/domains | A o MA | from, to, include_non_ai | DomainsResponse | SQL por dominio, orden costo desc; calls = intentos físicos (también fallidos) | Ninguno | 200; 422 fecha/filtro | Datos/rango UTC |
+| GET /api/llm/admin/consumption/domains/{domain} | A o MA | from, to, include_non_ai | DomainDetailResponse | SQL por modelo/proveedor, percentiles, errores y subtotales | Ninguno | 200 vacío válido; dominio inexistente 404 | Dominio del contrato |
+| GET /api/llm/admin/consumption/timeseries | A o MA | granularity=day/week/month obligatorio; domain, from, to, include_non_ai | TimeseriesResponse | SQL persistido; huecos temporales se completan sin inventar hechos | Ninguno | 200; 422 granularidad/rango >12 meses; 404 dominio | Fechas UTC |
+| GET /api/llm/admin/consumption/users | A o MA | role=PROFESSOR/STUDENT obligatorio; course_cohort_id; page=0, size=20 (1..100); include_non_ai | UsersResponse | SQL: UUID, asignaciones vigentes y consumo físico; rol inferido, no padrón de Identidad | user-view-enabled=false → 404 | 404 esperado OFF; 200 paginado/auditado ON; 422 filtro; 403 no ADMIN | Aprobación privacidad + resolución nombres en FE |
+| GET /api/llm/admin/consumption/credentials | A o MA | include_non_ai | CredentialsResponse / CredentialItem | GLOBAL ACTIVE; costo por credential_id, fondos declarados por key; no lista COURSE/USER | Ninguno | 200, dos keys mismo proveedor separadas; 422 filtro | Configuración Picco, sin secretos |
+| PUT /api/llm/admin/consumption/credentials/{credential_id}/funds | A o MA | amount_usd, reason; Idempotency-Key UUID | CredentialItem | Mismo libro de fondos con credential_id: no sumar esta bolsa a la del proveedor | Ninguno | 200/replay; 409 cambio; 404 key no GLOBAL/activa; 422 monto/clave | Key GLOBAL de prueba |
+| PUT /api/llm/admin/courses/{course_cohort_id}/ai-budget | A o MA | total_usd, reason; sin Idempotency-Key | CourseBudgetResponse | course_ai_budget versionado; repetir total no crea versión; mínimo asignado/comprometido, no cargo | Protección compromisos opt-in OFF; no cambia permiso | 200; 422 UUID/total inválido/inferior al mínimo | Usar cohorte dedicada real: este PUT no consulta su existencia en Courses |
+| GET /api/llm/courses/{course_cohort_id}/ai-budget | D (lectura docente) | include_non_ai | CourseBudgetResponse | Bolsa/asignaciones y consumo SQL de esa cohorte | Ninguno | 200; 403 membresía; 503 Courses | No existe GET /admin/courses/.../ai-budget |
+| GET /api/llm/courses/{course_cohort_id}/ai-budget/students | D (lectura docente) | include_non_ai | StudentBudgetListResponse | Asignaciones vigentes/consumo, UUID, sin paginación pública | Ninguno | 200; 403/503 Courses | Fuera del panel ADMIN directo |
+| PUT /api/llm/courses/{course_cohort_id}/ai-budget/students/{student_id} | D | allocated_usd, reason; Idempotency-Key UUID | AssignmentResponse | Reemplaza total; lock cohorte + fingerprint incluye cohorte; no cargo | Protección opt-in | 200/replay; 409 capacidad/conflicto; 422 monto; 403 miembro | Docente/alumno del curso |
+| POST /api/llm/courses/{course_cohort_id}/ai-budget/students/bulk | D | student_ids, allocated_usd, reason; Idempotency-Key UUID | BulkAssignmentResponse | Todo o nada, orden determinista; sin replay entre cohortes | Protección opt-in | 200/replay; 409/422/403; no operación parcial | Datos Courses |
+| GET /api/llm/me/ai-budget | M con alumno delegado (TutorGatewayAuthorization.require) | course_cohort_id obligatorio | MyBudgetResponse | Solo presupuesto propio del alumno resuelto | Ninguno | 200; 401/403/422 | No endpoint administrativo ni permiso humano ADMIN heredado |
+| GET /api/llm/admin/gateway/usage | M | Sin filtros | GatewayUsageSummaryResponse | Contadores/budgets en memoria JVM; NO consulta ai_call_log | Sin S1 | M 200; humano ADMIN 401 actualmente | S1 no autorizada; FE humano no compatible |
+| GET /api/llm/admin/gateway/calls | M | limit=50; clamp 1..200 | lista GatewayCallRecordResponse | Buffer local de esa instancia; sin historial/página/fechas | Sin S1 | M 200; humano ADMIN 401; limit no entero 400 | Reinicio/balanceador cambian contenido |
+| GET /api/llm/admin/gateway/budget-policies | H | Ninguno | lista BudgetPolicyResponse | gateway_budget_policy persistente, autoridad operativa #177 | Ninguno | ADMIN 200; no ADMIN 403 | No sustituye bolsa/ledger |
+| PUT /api/llm/admin/gateway/budget-policies/{functionKey} | H | max_calls, max_tokens, max_cost_usd, reason; X-Request-Id y traceparent requeridos | BudgetPolicyResponse | Nueva versión/auditoría de cuota operativa | Ninguno | 200; validación 400/422 según contrato | F5 decide autoridad, no modificar para probar consumo |
 
-**Cambio 1 — `src/app/features/admin/admin.routes.ts`.** Dentro de `children` del shell
-(`path: ''` con `BackofficeShellComponent`), antes de los redirects legacy, agregá:
+Listas agregadas de dominios/proveedores/keys no tienen paginación pública: son catálogos/agregados,
+no descarga de cada intento. No prometer paginación inexistente. Usuarios tiene tope 100;
+calls es buffer acotado (máximo 200). Nunca solicitar un historial completo a ese buffer.
+Los filtros desconocidos que Spring no utiliza no constituyen filtros efectivos.
 
-```ts
-// ai-consumption (Tema 07, consumo y costo de IA; ADMIN-only). Placeholder hasta que Tema 07 entregue sus páginas.
-{
-  path: 'ai-consumption',
-  canMatch: [permissionGuard('editGlobalConfig')],
-  loadComponent: loadPlaceholder,
-  data: { sectionTitle: 'Consumo de IA' },
-},
-{
-  path: 'ai-consumption/providers',
-  canMatch: [permissionGuard('editGlobalConfig')],
-  loadComponent: loadPlaceholder,
-  data: { sectionTitle: 'Consumo de IA: proveedores' },
-},
-{
-  path: 'ai-consumption/domains',
-  canMatch: [permissionGuard('editGlobalConfig')],
-  loadComponent: loadPlaceholder,
-  data: { sectionTitle: 'Consumo de IA: dominios' },
-},
-{
-  path: 'ai-consumption/timeseries',
-  canMatch: [permissionGuard('editGlobalConfig')],
-  loadComponent: loadPlaceholder,
-  data: { sectionTitle: 'Consumo de IA: evolución' },
-},
-{
-  path: 'ai-consumption/users',
-  canMatch: [permissionGuard('editGlobalConfig')],
-  loadComponent: loadPlaceholder,
-  data: { sectionTitle: 'Consumo de IA: usuarios' },
-},
+### 9.1 Frontera de confianza: qué prueban nuestros tests
+
+DEC-08 y GatewayIdentityFilter: LLM **no verifica firma, emisor, audiencia ni expiración del JWT**.
+Confía en headers de identidad sanitizados/injectados por el Gateway y en que el puerto privado
+no es accesible desde clientes. Un ADMIN X-* fabricado que alcance directamente ese puerto
+sería confiado por diseño: nuestras pruebas no lo presentan como un rechazo ni como seguridad E2E.
+trust-unsigned-bearer y workbench permanecen OFF. Bearer malformado o sin firma, sin identidad
+del Gateway, no obtiene acceso local. La prueba real del Gateway debe rechazar el token inválido
+aunque el cliente intente aportar X-User-Roles: ADMIN, X-Service-Id o X-Delegated-User.
+
+S1 continúa sin aprobación: FE humano no puede integrar usage/calls hoy. No se debe convertir
+su identidad a servicio desde el navegador. C1 tampoco está publicada: no añadir campos a DTO.
+No afectan a summary/providers/domains/timeseries/credentials ni al PUT de bolsa ya autorizado.
+
+## 10. Guía E2E con Franco y Lucho
+
+### 10.1 Precondiciones y responsabilidades
+
+1. **LLM/Franco:** SHA desplegado que contenga #215/#220, acceso al diagnóstico sin secretos,
+   flags observación/cobro/protección/recuperación registrados. Cobro comercial permanece OFF.
+   Observación OFF no impide consultar hechos existentes; ON requiere coordinación de entorno.
+2. **Lucho/Back Office:** sesión ADMIN y otra STUDENT/PROFESSOR, slice
+   features/admin/slices/17-ai-consumption, proxy /api/llm, menú/capability confirmados.
+   El FE llama al Gateway, no a backoffice-service.
+3. **Infra:** URL HTTPS del Gateway y URL del proxy aprobadas; token válido para ese entorno,
+   allowlist/ruta LLM, headers sanitizados, puerto LLM privado, CORS/cookies según cliente.
+   Registrar versiones del Gateway y FE: no inventar host, claim ni scope humano.
+4. **Datos:** cohorte dedicada reconocida por Courses, UUID de sus miembros, dos keys ficticias
+   o de prueba del mismo proveedor autorizadas por Picco; no solicitar sus secretos.
+   Para consultas pueden utilizarse hechos existentes identificados por request_id.
+5. **Persistencia:** confirmar cadena de Flyway del entorno en solo lectura. El servidor de Picco
+   que aplicó históricamente V146–V149 diferentes **no tiene compatibilidad acreditada**.
+   No desplegar allí por inferencia; no repair, outOfOrder, edición de historial ni renumeración.
+6. Ninguna prueba local/Testcontainers acredita pago real o factura del proveedor.
+   No invocar proveedores pagos en esta preparación. No sembrar SQL en bases persistentes.
+   Escrituras administrativas mañana solo en entorno/datos de prueba y con acuerdo del operador;
+   no bajar bolsas existentes para “limpiar”.
+
+### 10.2 Comandos seguros de consulta (PowerShell 7)
+
+Ingresar la URL real del Gateway o del proxy, sin /api/llm al final. Nunca usar un puerto privado
+de llm-service para representar esta prueba. No activar transcript, verbose, trace ni exportar HAR
+con credenciales. El token se ingresa oculto, no queda como literal en el historial.
+
+```powershell
+$gatewayBase = Read-Host 'URL base aprobada del Gateway (o proxy)'
+$gatewayUri = [Uri]$gatewayBase
+if ($gatewayUri.Scheme -ne 'https' -and -not $gatewayUri.IsLoopback) {
+    throw 'Usar HTTPS salvo proxy local aprobado'
+}
+$secureToken = Read-Host 'Token temporal ADMIN del entorno de prueba' -AsSecureString
+$tokenPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureToken)
+try {
+    $accessToken = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($tokenPointer)
+    $requestId = [Guid]::NewGuid().ToString()
+    $traceId = [Guid]::NewGuid().ToString('N')
+    $spanId = [Guid]::NewGuid().ToString('N').Substring(0,16)
+    $headers = @{
+        Authorization = "Bearer $accessToken"
+        'X-Request-Id' = $requestId
+        traceparent = "00-$traceId-$spanId-01"
+    }
+    $response = Invoke-WebRequest -Method Get -SkipHttpErrorCheck -Headers $headers -Uri (
+        $gatewayBase.TrimEnd('/') + '/api/llm/admin/consumption/summary'
+    )
+    # Registrar status/request-id, no headers completos ni token.
+    [pscustomobject]@{
+        Status = [int]$response.StatusCode
+        RequestId = $response.Headers['X-Request-Id']
+        Body = $response.Content
+    }
+} finally {
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($tokenPointer)
+    Remove-Variable accessToken, headers, secureToken -ErrorAction SilentlyContinue
+}
 ```
 
-**Cambio 2 — `src/app/features/admin/slices/07-admin-dashboard-shell/admin-dashboard-home.component.ts`.**
-Agregá un ítem al arreglo `navCards` (no cambies los existentes):
+Repetir con cada ruta GET de la matriz y con el proxy local real. Para timeseries usar
+`?granularity=day&from=AAAA-MM-DD&to=AAAA-MM-DD`; usuarios debe responder 404 si privacidad sigue OFF.
+No habilitarla para “hacer verde” la prueba. Si fue aprobada su activación, usar cohorte acotada,
+size=1/page=0 y luego page=1; no guardar datos personales en evidencia pública.
 
-```ts
-{
-  title: 'Consumo de IA',
-  description: 'Dólares por proveedor, dominio y usuario, con evolución y proyección del mes.',
-  route: '/admin/ai-consumption',
-  icon: 'folder', // cualquier GenericIconName vigente; ajustalo si preferís otro
-  tone: 'gold',
-  badgeText: 'Consumo IA',
-  capability: 'editGlobalConfig',
-},
+El script no envía headers de rol/servicio. Para la prueba negativa de spoofing, Infra ejecuta
+la misma consulta por el Gateway con token ausente/inválido y headers fabricados, registra solo
+el resultado (401/403 según su política) y verifica que no se convierta en ADMIN/servicio.
+Las firmas/claims y la limpieza de headers no pueden certificarse con MockMvc/TestRestTemplate.
+
+### 10.3 Secuencia y resultados esperados
+
+| Paso | Datos/acción | Esperado | Ejecuta | Local / integrado |
+|---|---|---|---|---|
+| 1 | ADMIN → summary/providers/domains/timeseries/credentials | 200, snake_case, dinero string, sin secretos | Franco + Lucho | HTTP local automatizado; JWT real pendiente |
+| 2 | STUDENT y PROFESSOR mismos GET | 403, sin resultado administrativo | Lucho + Infra | Autorización local cubierta; transporte pendiente |
+| 3 | Token ausente, expirado, firma inválida; intento X-* falso | Gateway rechaza, nunca privilegios | Infra | Solo integrado para validación JWT/header |
+| 4 | ADMIN por proxy /api/llm y navegación de las pantallas | Mismo contrato; errores visibles, sin CORS/redirect inesperado | Lucho | Integrado pendiente |
+| 5 | Dominio/fecha con conocido + parcial + desconocido + estimado | Subtotal conocido/calculable, tokens parciales, NULL preservado en SQL | Franco | Fixture PostgreSQL local; datos integrados a identificar |
+| 6 | Failover con dos intentos identificados | Dos calls físicas, no dos operaciones/cargos; mismo gateway_operation_id | LLM/Picco | Fake provider local, sin facturación real |
+| 7 | Dos GLOBAL mismo proveedor; COURSE y USER de prueba | GLOBAL separadas en credentials; COURSE/USER no listadas como fondos GLOBAL; provider independiente | Picco + Franco | SQL/HTTP local; configuración desplegada pendiente |
+| 8 | PUT bolsa dedicada con total/reason aprobados; repetir mismo total | 200, versión no duplicada; no hay GET administrativo equivalente | Franco | Local cubierto; escritura integrada requiere permiso |
+| 9 | Monto inválido y total inferior a asignaciones, cohorte ajena | 422/403 según ruta; sin escritura parcial | Franco | Local cubierto, no provocar cambios sobre datos reales |
+| 10 | Reparto idempotente/mismo UUID en otra cohorte y carrera por bolsa | Replay legítimo sin duplicado; conflicto cruzado; nunca sobreasignación | LLM + Courses | PostgreSQL local; no necesario forzar carrera en servidor |
+| 11 | users con flag OFF; luego ON solo si aprobado | 404 OFF; 200 auditado/paginado ON; alumno nunca obtiene vista | Franco + responsable privacidad | Ambos escenarios locales cubiertos |
+| 12 | usage/calls con ADMIN humano | 401 actual; dependencia S1 registrada, no bug nuevo del panel agregado | Lucho | Local cubierto; no habilitar S1 |
+| 13 | usage/calls M2M legítimo, limit 0/201 | 200; clamp 1/200; buffer de una JVM, no reporte persistido | Infra + Franco | Local cubierto; token M2M real externo |
+| 14 | Fechas invertidas, granularity ausente, size>100 | 422 ProblemDetail; no usar 500 como validación | Lucho | Tests existentes + UI integrada pendiente |
+
+### 10.4 Comprobación SQL de solo lectura
+
+Solo sobre la BD propia LLM, por un operador autorizado. Parámetros `:request_id` y
+`:course_id` se vinculan en su cliente; no interpolar entradas del navegador en SQL.
+No copiar filas con datos de usuario a tickets públicos. No ejecutar en bases de otros temas.
+
+```sql
+SELECT request_id, gateway_operation_id, attempt_sequence, provider, model,
+       credential_id, credential_scope, course_cohort_id, course_ai_enabled,
+       outcome, attempt_state, usage_quality, input_tokens, output_tokens,
+       cost_quality, cost_usd
+FROM llm.ai_call_log
+WHERE request_id = :request_id
+ORDER BY occurred_at, attempt_sequence, id;
+
+SELECT gateway_operation_id, count(*) AS physical_attempts,
+       sum(cost_usd) AS known_subtotal,
+       count(*) FILTER (WHERE cost_usd IS NULL) AS unknown_costs
+FROM llm.ai_call_log
+WHERE request_id = :request_id
+GROUP BY gateway_operation_id;
+
+SELECT provider_key, credential_id, amount_usd, created_at
+FROM llm.ai_provider_funds
+ORDER BY created_at DESC LIMIT 20;
+
+SELECT course_cohort_id, total_usd, version
+FROM llm.course_ai_budget WHERE course_cohort_id = :course_id
+ORDER BY version DESC LIMIT 1;
+
+SELECT action, actor_service, actor_user_id, resource_type, resource_id, request_id
+FROM llm.audit_events WHERE request_id = :request_id;
+
+SELECT state, count(*)
+FROM llm.gateway_economic_operations
+WHERE request_id = :request_id GROUP BY state;
+
+SELECT version, description, success
+FROM llm.flyway_schema_history ORDER BY installed_rank DESC LIMIT 15;
 ```
 
-**Cambio 3 — `src/app/features/admin/admin.routes.spec.ts`.**
-- Agregá a `PLACEHOLDER_ROUTES` (path y título, **iguales** a los de `data.sectionTitle`):
-  `['ai-consumption', 'Consumo de IA']`, `['ai-consumption/providers', 'Consumo de IA: proveedores']`,
-  `['ai-consumption/domains', 'Consumo de IA: dominios']`,
-  `['ai-consumption/timeseries', 'Consumo de IA: evolución']`,
-  `['ai-consumption/users', 'Consumo de IA: usuarios']`.
-- Agregá los mismos 5 paths a `ADMIN_ONLY_PATHS` (el spec comprueba que un ADMIN entra y un GESTOR va a
-  `/dashboard`).
+Sin policy/cobro habilitado, los hechos observados no crean una operación lógica nueva.
+EXPOSED no significa devolución ni confirmación. No reconciliar manualmente para cerrar esta prueba.
+El historial Flyway sirve para comparar evidencia con responsables, no para “corregirlo”.
 
-**Cambio 4 — `proxy.conf.backoffice-gateway.cjs` (solo desarrollo).** El archivo base
-`proxy.conf.json` **no** tiene clave `/api/llm` y su fallback `"/api"` es la última entrada: si solo
-agregás `'/api/llm'` con el spread, quedará **después** del fallback y nunca matcheará. Reemplazá el
-`module.exports` final por:
+### 10.5 Diagnóstico por frontera
 
-```js
-const { '/api': apiFallback, ...rest } = base;
-
-module.exports = {
-  ...rest,
-  '/api/users': toGateway(),
-  '/api/backoffice': toGateway(),
-  '/api/llm': toGateway(),
-  // The /api fallback stays last so it does not shadow the routes above.
-  '/api': apiFallback,
-};
-```
-
-**Definición de terminado de la etapa 1.**
-- `npm run lint`, `npm test -- --watch=false --browsers=ChromeHeadless` y
-  `npm run build -- --configuration=production` pasan.
-- `/admin` muestra la tarjeta "Consumo de IA" solo con `editGlobalConfig`; cada una de las 5 rutas abre el
-  placeholder con su título; con un rol sin esa capability la tarjeta no aparece y la ruta redirige.
-- Una llamada a `/api/llm/...` por el perfil del Gateway llega al Gateway (no al `/api` genérico).
-
-### Etapa 2 — cuando Tema 07 avise que sus páginas están en `pages/ai-consumption/`
-
-**Cambio 5 — `admin.routes.ts`.** En cada una de las 5 rutas, reemplazá **solo** el `loadComponent`
-(conservá `canMatch` y `data`):
-
-| Ruta | `loadComponent` |
+| Síntoma | Comprobación / dueño |
 |---|---|
-| `ai-consumption` | `import('./pages/ai-consumption/pages/summary-page/summary-page.component').then(m => m.AiConsumptionSummaryPageComponent)` |
-| `ai-consumption/providers` | `import('./pages/ai-consumption/pages/providers-page/providers-page.component').then(m => m.AiConsumptionProvidersPageComponent)` |
-| `ai-consumption/domains` | `import('./pages/ai-consumption/pages/domains-page/domains-page.component').then(m => m.AiConsumptionDomainsPageComponent)` |
-| `ai-consumption/timeseries` | `import('./pages/ai-consumption/pages/timeseries-page/timeseries-page.component').then(m => m.AiConsumptionTimeseriesPageComponent)` |
-| `ai-consumption/users` | `import('./pages/ai-consumption/pages/users-page/users-page.component').then(m => m.AiConsumptionUsersPageComponent)` |
+| 401 antes de LLM / sin correlación visible en LLM | Sesión, expiración, audience, ruta/allowlist del Gateway: Infra |
+| 401 en usage/calls con humano ADMIN | Restricción S1 vigente; no falta la corrección #215 |
+| 401/403 con M2M | Servicio, scope, delegado y rol donde corresponda; Infra/seguridad, no falsificar headers |
+| 403 humano en consumo | Rol inyectado y principal; comparar con #215 desplegada, no permisos del menú solamente |
+| 404 users | Revisar privacy flag antes de diagnosticar ruta faltante |
+| 404 ruta general | Proxy/base /api/llm duplicada, ruta Gateway, versión desplegada |
+| 422 / 409 en bolsa/fondos | Leer ProblemDetail, minimum/available e idempotencia; no reintentar con claves nuevas para eludir conflicto |
+| 503 | Courses/DB/Vault según logs correlacionados; no cambiar roles para resolverlo |
+| 200 vacío/costo cero agregado | Fechas UTC, observación, snapshot NO_AI, filas NULL, instancia/rango; no inferir consumo gratuito |
+| usage/calls difiere de domains | Buffer JVM vs SQL, reinicio/réplicas/filtros; no sumar ambas fuentes |
+| API directa funciona, UI falla | Proxy, cliente HTTP, DTO strings, guard/capability y errores de FE: Back Office |
+| Eventos de score/calibración o alertas | #194/equipo correspondiente; fuera del cierre de consumo HTTP |
 
-**Cambio 6 — `admin.routes.spec.ts`.** Mové los 5 paths de `PLACEHOLDER_ROUTES` a `REAL_ROUTE_PATHS`
-(siguen en `ADMIN_ONLY_PATHS`). Opcional: agregarlos a `SLICE_SCREENS` con su componente.
+### 10.6 Registro de evidencia (sin secretos)
 
-**Definición de terminado de la etapa 2.** Lint, tests y build en verde, y cada ruta carga su página real
-con datos del endpoint (o de los ejemplos de `docs/contracts/examples/consumo-ia/`).
+```text
+Fecha/hora UTC:
+Entorno / base aprobada:
+SHA LLM / Gateway / FE:
+Ejecutan (LLM / Back Office / Infra):
+Flags económicos y privacidad:
+Escenario / ruta / rol (sin token):
+Request-id:
+HTTP esperado / real:
+Subtotal / calls esperadas / reales (sin datos personales):
+SQL de control (agregado) / evidencia sanitizada:
+Resultado: PASS | FAIL | BLOQUEADO | NO EJECUTADO
+Incidencia, frontera y dueño:
+```
 
-### Restricciones (valen para las dos etapas)
-- No edites `app.routes.ts`, `core/services/permissions.service.ts` ni ningún slice existente.
-- No toques `tpi-backoffice`, `tpi-api-gateway` ni `proxy.conf.json`.
-- No agregues dependencias ni capabilities.
-- No crees ni edites la carpeta `pages/ai-consumption/`: es de Tema 07 y se porta desde `labs/`.
-- Cada cambio va en su propio commit con formato Conventional Commits y asunto en inglés.
+Al finalizar la sesión actual **todos los pasos con Gateway/FE real permanecen NO EJECUTADOS**.
+Completar mañana con Franco/Lucho/Infra; ningún verde local sustituye esa evidencia.
 
-## 10. Ficha para el Taiga de Backoffice (para pegar; no la creamos en su grupo)
+## 11. Fixtures y cobertura reproducible local
 
-### Historia
+No existe un endpoint de seed ni se crea uno. Se amplían suites existentes, con PostgreSQL/Kafka
+efímeros y red/proveedores ficticios. Las credenciales del fixture no sirven en servicios reales.
 
-**Asunto:** `GXX — Montar las pantallas de consumo y costo de IA de Tema 07 en la zona de administración` (reemplazar `GXX` por el número de grupo de Backoffice)
+| Fixture/suite existente | Qué acredita |
+|---|---|
+| GatewayIdentityRealHttpIT | Tomcat HTTP real: ADMIN consumo, STUDENT/PROFESSOR 403, Bearer solo no autentica, servicio no confiable 401, privacidad OFF 404, M2M usage/calls intacto y humano 401; cinco hechos sintéticos de una operación, fallo/ganador, parcial/estimado/desconocido, replay, GLOBAL/COURSE/USER, subtotal 0.0650 |
+| AiConsumptionControllerIT | Suite existente de agregados/dominios y forma de respuesta frente a ejemplos del contrato |
+| AiCredentialFundsControllerIT | Dos GLOBAL del mismo proveedor, COURSE/USER fuera del listado, total proveedor 100 separado de 10/20 por key; replay sin fila extra |
+| AiConsumptionErrorsIT / UserConsumptionControllerIT | Roles/401/403/404/422/503, privacidad ON, paginación/filtros, auditoría sin resultado personal |
+| CourseBudgetControllerIT / AllocationReplayIsolationIT / EconomicLedgerIT | Versiones, límites, atomicidad, concurrencia, protección opt-in y cohorte en idempotencia |
+| GatewayPhysicalAccountingIT / EconomicLedgerIT | Flags OFF/ON, failover, Vault antes de envío, UNKNOWN, multikey/USER, fencing/recovery y no duplicado |
+| AiConsumptionRepositoryIT | NULL/uso parcial, desempate determinista y filtro de snapshot IA |
 
-- **Como:** administrador de la plataforma
-- **Quiero:** una tarjeta "Consumo de IA" en el panel de administración que abra las pantallas de consumo por proveedor, dominio, evolución y usuario
-- **Para:** controlar cuánto cuesta la IA y quién la consume desde un solo lugar
+Comando focal de los dos archivos ampliados, desde la raíz del worktree, con Docker y Java 21:
 
-**Notas:** las pantallas, el servicio HTTP y los modelos son de Tema 07; Backoffice solo monta rutas,
-tarjeta, spec y proxy de desarrollo. Los endpoints están publicados en el OpenAPI 3.7.0. Se hace en dos
-etapas: primero con el placeholder compartido y, cuando Tema 07 porta sus páginas, se cambia el
-`loadComponent`; se prueba con los ejemplos y, cuando esté verificado el Gateway (sección 13), con sesión
-real. Solo ADMIN (`editGlobalConfig`).
+```powershell
+.\mvnw.cmd -B -pl app -am test-compile failsafe:integration-test failsafe:verify '-Dit.test=GatewayIdentityRealHttpIT,AiCredentialFundsControllerIT' '-Dfailsafe.failIfNoSpecifiedTests=false'
+```
 
-**Criterios de aceptación**
-- [ ] **CA1:** `/admin` muestra la tarjeta "Consumo de IA" solo con `editGlobalConfig`.
-- [ ] **CA2:** las cinco rutas de `ai-consumption` cargan dentro del shell (con el placeholder en la etapa 1 y con la página real en la etapa 2) y muestran las notificaciones de error.
-- [ ] **CA3:** el spec de rutas incluye los cinco paths (en `PLACEHOLDER_ROUTES` y `ADMIN_ONLY_PATHS` en la etapa 1; en `REAL_ROUTE_PATHS` en la etapa 2) y pasa.
-- [ ] **CA4:** en desarrollo, `/api/llm/**` llega al API Gateway con sesión real.
-- [ ] **CA5 (negativo):** un rol sin `editGlobalConfig` no ve la tarjeta y la ruta redirige.
-- [ ] **CA6 (negativo):** no se modifica ningún slice, capability ni backend existente.
+La ejecución focal no es el gate de cobertura global. El gate oficial se registra al final
+en la evidencia de EP-02; no se cambian SQL históricos, contratos, permisos ni flags productivos.
 
-**Prioridad / puntos sugeridos:** Should / 2.
+## 12. Estado de Taiga y límites de cierre
 
-### Tareas (≤ 1 jornada)
+Lectura MCP 2026-10-18, proyecto 1804026, épica #170. Francisco: usuario 855555.
+No se modifica el tablero; los estados administrativos pueden estar desactualizados respecto de merges.
 
-| # | Etapa | Asunto | Tipo | Horas | Trazabilidad |
-|---|---|---|---|---|---|
-| 1 | 1 | Montar las cinco rutas de consumo de IA en `admin.routes.ts` con el placeholder y `permissionGuard('editGlobalConfig')` | frontend | 1 | CA2, CA5 |
-| 2 | 1 | Agregar la tarjeta "Consumo de IA" al `AdminDashboardHomeComponent` | frontend | 1 | CA1, CA5 |
-| 3 | 1 | Agregar los cinco paths a `PLACEHOLDER_ROUTES` y `ADMIN_ONLY_PATHS` en `admin.routes.spec.ts` | testing | 1 | CA3 |
-| 4 | 1 | Enrutar `/api/llm` al Gateway antes del fallback en `proxy.conf.backoffice-gateway.cjs` | configuración | 1 | CA4 |
-| 5 | 2 | Cambiar el `loadComponent` de las cinco rutas a las páginas de Tema 07 y mover los paths a `REAL_ROUTE_PATHS` | frontend | 1 | CA2, CA3 |
-
-## 11. Criterios de aceptación del paquete
-
-- [ ] El contrato lista dueños, lista cerrada de cambios, endpoints con DTO snake_case, autenticación y errores.
-- [ ] Hay un ejemplo por endpoint, de éxito y de error (403, 409, 422, 503).
-- [ ] El brief es copiable y no pide tocar `tpi-backoffice` ni slices ajenos.
-- [ ] Ningún endpoint figura como vigente mientras no esté en el OpenAPI.
-- [ ] Dinero siempre como cadena decimal en todos los ejemplos.
-
-## 12. Qué se acuerda con Backoffice (tarea G5) y conformidad
-
-Tema 07 propone; Backoffice responde. La tarea queda cerrada cuando esta tabla no tiene filas sin
-respuesta y la conformidad de abajo tiene fecha y persona. Depende de G4 (sección 13).
-
-| # | A acordar | Propuesta de Tema 07 | Respuesta de Backoffice |
+| US / tareas | Estado real | Evidencia y resultado propio | Pendiente / dueño externo |
 |---|---|---|---|
-| 1 | Ruta base y subrutas (hijas del shell de `/admin`) | `/admin/ai-consumption`, `/providers`, `/domains`, `/timeseries` y `/users` | |
-| 2 | Tarjeta del panel: título, descripción, ícono y tono | «Consumo de IA»; «Dólares por proveedor, dominio y usuario, con evolución y proyección del mes.»; ícono `folder` (provisional); tono `gold`; badge «Consumo IA» | |
-| 3 | Capability de las cinco rutas | `editGlobalConfig`, ya existente; no se agrega ninguna | |
-| 4 | Transporte | Directo al API Gateway (opción recomendada) **o** por `backoffice-service` (opción II, sección 2); depende del riesgo de la sección 13 | |
-| 5 | Ubicación de nuestros archivos | `src/app/features/admin/pages/ai-consumption/` (carpeta de Tema 07) | |
-| 6 | Proxy de desarrollo | `/api/llm` antes del fallback `/api` en `proxy.conf.backoffice-gateway.cjs` (cambio 4 del brief) | |
-| 7 | Entrada del profesor | Ruta `ai-tutor/budget/:courseCohortId` en nuestro módulo; una línea opcional de Tema 02 en su navegación | |
-| 8 | Evento de techo mensual | No vigente; solo si Backoffice lo quiere y se aprueba el AsyncAPI | |
-| 9 | Cuándo llega la carpeta de páginas | Cuando Tema 07 cierre el slice Angular (hoy solo existe la demo HTML `labs/html/consumo-ia-demo`) | |
+| #7903; #7914–#7919 | US In progress; 7914/7916/7919 New; 7915/7917/7918 In progress | Ledger/balance/tests mergeados; se consolida evidencia de integración | Pagador/tarifa/agotamiento/429 no aprobados: Producto/Facu; no cerrar integral |
+| #9837; #9846/9847/9849/9853/9856 | Done; tareas Closed | Registro físico durable mergeado, regresión de APIs agregadas | E2E real no se deduce de Done |
+| #9838; #9857/9858/9860/9861/9866 | Done; tareas Closed | Tokens/costos/calidad y subtotales existentes, fixtures ampliados | C1 pendiente con Franco/Lucho |
+| #9839; #9862–#9865 | Done; tareas Closed | Ledger canónico mergeado, no segundo ledger | Cobro comercial no habilitable sin política |
+| #9840; #9867–#9871 | Done; tareas Closed | Resiliencia/failover conservados | No atribuirnos funcionalidades Picco |
+| #9841; #9872/9873/9877 | In progress (US y esas tareas); 9874/9875/9876/9885 Closed | Pruebas/evidencia/documentación listas para revisión local | Descripciones viejas V142–V144 no son esquema actual; operador confirma persistente |
+| #9842; #9880/9882 | US In progress; 9880 In progress; 9882 New; 9878/9879/9881 Closed | #190/#211/#220 MERGED: cierre técnico comprobable | Revisar coordinación migraciones; no reabrir PR histórica |
+| #9843; #9883/9884/9887 | US In progress; 9883/9884 New; 9887 In progress; 9886 Closed | Puente Tutor OFF, guía de integración y límites precisos | Negocio/contexto aprobado y rollout: Producto/Facu |
+| #9844; #9888/9890/9891 | US In progress; esas tareas New; 9889/9892 Closed | Atribución y reportes probados; guía para testing conjunto | Picco F7, autoridad F5/#177 y controles externos; no cerrar US completa |
+| #8172; #8179–#8185 | US/tareas New, sin asignar | Delegación Back Office de calibración/modelos es otro alcance; se documenta frontera | Validación de su allowlist/contrato corresponde a sus dueños; no cerrar por pruebas de consumo |
+| #10086/#10088/#10111/#10113/#10114 | New, sin asignar | Código Picco ya mergeado en varios recorridos; se reutiliza | Ownership Picco; 10114 requiere evidencia integrada, no solo tests locales |
 
-**Conformidad de Backoffice (a completar por Backoffice):**
+No interpretar textos antiguos “UNCERTAIN”, V142 económica o #190 Draft como fuente de código:
+los estados vigentes son HELD/EXPOSED/CONFIRMED/RELEASED y la correlación ampliada está en V157.
 
-- Fecha: ____________________
-- Persona que conforma: ____________________
-- Preguntas abiertas: ninguna / ____________________
+## 13. Preguntas para la sesión integrada
 
-## 13. Verificación del Gateway (tarea G4) y riesgo de identidad
-
-**Qué exige hoy `llm-service`** (leído del código; se probó solo con una identidad simulada por nginx en la demo
-local, no contra el Gateway real): para los endpoints de `/api/llm/admin/consumption/**` y de bolsa/reparto, la
-identidad autenticada debe ser un **servicio** con id `backoffice-service` (`llm.gateway.trusted-service`) y el
-scope `llm.golden-set.manage`, más el rol `ADMIN` en `X-User-Roles` para los endpoints de administración. Los
-headers que la demo inyecta son `X-Principal-Type: service`, `X-Service-Id: backoffice-service`,
-`X-Service-Scopes: llm.golden-set.manage`, `X-Delegated-User: <uuid>` y `X-User-Roles: ADMIN`.
-
-**Riesgo:** contra el servicio local se comprobó que un principal de tipo usuario con `X-User-Roles: ADMIN`
-responde **401**, y que el servicio `backoffice-service` con ADMIN responde 200. Si una sesión de navegador llega
-por el Gateway como principal de tipo usuario, la opción «directo al Gateway» no funciona sin un cambio de
-autorización en `llm-service` (requiere aprobación de Tema 07 y revisión de seguridad) y el camino vigente sería la
-opción II, por `backoffice-service`. Lo que **no** está verificado es qué identidad inyecta el Gateway real para una
-sesión de navegador: podría traducirla a esa identidad de servicio.
-
-**Resuelto (2026-10-17, PR 215).** El 2026-10-17 las cinco pantallas del front desplegado llegaron a `llm-service`
-por el Gateway como `X-Principal-Type: user` con `X-User-Roles: ADMIN` y recibieron `401`. Los endpoints de
-administración de consumo y `PUT /admin/courses/{id}/ai-budget` aceptan ahora un usuario ADMIN con su sesión del
-Gateway (`GoldenSetAuthorization.requireConsumptionAdmin`), además del servicio `backoffice-service` con scope y
-ADMIN. Un usuario sin ADMIN recibe `403`; la carga de fondos queda auditada con el UUID del usuario.
-
-**Procedimiento para quien tenga acceso al Gateway** (la tarea mide dos llamadas):
-
-1. Comprobar que `llm-service` figura en `GATEWAY_ALLOWLIST` del entorno (prefijo `/api/llm`).
-2. Con sesión ADMIN: `GET /api/llm/admin/consumption/summary` → debe responder 200.
-3. Con sesión de alumno: la misma llamada → debe responder 403 (`error: forbidden`).
-4. Repetir por el proxy de desarrollo de Backoffice (`proxy.conf.backoffice-gateway.cjs`).
-5. Anotar abajo los resultados reales, incluido un 401 si ocurre.
-
-| Llamada | Esperado | Resultado real | Fecha y persona |
-|---|---|---|---|
-| ADMIN por el Gateway | 200 | | |
-| Alumno por el Gateway | 403 | | |
-| ADMIN por el proxy de desarrollo | 200 | | |
-| `llm-service` en el allowlist | sí | | |
+- **Franco/Lucho:** confirmar versión del cliente/slice, capability y tarjeta; qué GET concretos
+  fallan y con qué request-id; usar strings monetarios y distinguir período de summary.
+  ¿Se aprobó privacidad por usuario? Si no, 404 es esperado.
+- **Seguridad/Infra:** ¿se garantiza puerto privado, JWT validado y X-* sanitizados también en proxy?
+  ¿Qué versiones/ruta/base del Gateway están desplegadas? S1 necesita aprobación explícita;
+  no bloquea el panel agregado ya autorizado.
+- **Picco:** identificar keys GLOBAL de prueba sin compartir secretos y evidencia de cadena Flyway
+  del entorno. Sus fondos declarados no son créditos verificados en vivo.
+- **Producto/Facu/F5:** pagador, tarifa, unidad, agotamiento, aperturas y autoridad siguen pendientes;
+  no son requisitos para probar reportes físicos.
+- **Franco/Lucho (C1 futuro):** acordar propuesta aditiva de calidad/NULL y resumen lógico separado.
+  No cambia el DTO de esta entrega.
+- **Otros módulos:** LLM_BUDGET_ALERT no tiene consumidor confirmado; score events y calibración
+  institucional/por curso, cliente #194 y consumer Kafka OFF deben coordinarse en sus incrementos.
+  No desarrollar pantallas, alertas ni contratos académicos desde este bloque.

@@ -1,5 +1,106 @@
 # Economía durable — matriz y evidencia de validación
 
+## Preparación de integración Back Office — 2026-10-18
+
+Rama `feature/s03/llm-s03-h9844-backoffice-consumption-readiness`, worktree aislado.
+Base origin/develop `e66a29a57a185b0319732ec8290093985cac312f`, comprobada con fetch al inicio
+y al cierre, sin avances. Contiene #220 (merge `7f4cde72d`) y #218, además de #190/#205/#206/
+#210/#211/#215/#217. PR #194/#216/#221/#222 abiertas al consultar; no se copian sus ramas.
+Se usa feature/ y no el test/ sugerido porque el control de nombres de CI no admite test/.
+
+Se amplían **dos suites existentes**, no se agrega una infraestructura paralela:
+
+- GatewayIdentityRealHttpIT: de 3 a 18 casos sobre Tomcat HTTP real, con PostgreSQL/Kafka
+  efímeros. ADMIN humano en seis lecturas; STUDENT/PROFESSOR rechazados; Bearer solo no
+  autentica; servicio ajeno rechazado; privacidad OFF; usage/calls siguen solo M2M.
+  El fixture físico usa los puertos reales, snapshot sintético de precio y cinco intentos:
+  fallo, éxito, uso parcial, estimado y desconocido. Conserva NULL, subtotal 0.0650,
+  GLOBAL/COURSE/USER y replay sin duplicar ni crear una operación lógica.
+- AiCredentialFundsControllerIT: de 7 a 8 casos. Dos GLOBAL del mismo proveedor mantienen
+  fondos 10/20 separados del total proveedor 100; COURSE/USER no aparecen como fondos GLOBAL;
+  replay no agrega otra fila. El helper respeta el course_cohort_id exigido por el esquema.
+
+Primer ensayo focal falló por aislamiento del fixture: se habían colocado hechos durables en
+una suite legacy que usa DELETE entre tests, operación rechazada correctamente por el trigger.
+Se movió el escenario a la suite HTTP compartida, con identificadores propios y sin DELETE
+de hechos durables. No se relajó ninguna protección. Repetición focal **26/26 PASS**, cero
+fallos/errores/omisiones, 2 min 59 s. Comando reproducible en el contrato de consumo §11.
+
+### Gate integral único de este incremento
+
+Código validado: HEAD `8c2eefb75c9cd77af3bdcc5b0b287a7221f3b4e0` (tests en `8ed2cc113`).
+No hubo cambios Java posteriores. Durante/al terminar el gate se corrigió únicamente un enlace
+relativo del índice y se añadió esta evidencia documental. No se atribuyen al gate resultados
+de un HEAD con cambios productivos no verificados.
+
+| Comando desde la raíz | Resultado |
+|---|---|
+| git diff --check | PASS, también repetido al cierre |
+| .\mvnw.cmd -B clean compile | BUILD SUCCESS, 10 módulos, 47.308 s |
+| .\mvnw.cmd -B clean verify '-Dintegration=true' | BUILD SUCCESS, 10 módulos, 27 min 25 s; fin 08:26:43 ART |
+| .\mvnw.cmd -B jacoco:report | BUILD SUCCESS, 15.952 s |
+| .\mvnw.cmd -B -pl app jacoco:check@check | BUILD SUCCESS, 5.932 s; umbral vigente satisfecho |
+| Checkstyle / PMD del ciclo | PASS, cero violaciones Checkstyle; sin cambios de reglas/exclusiones |
+| Cobertura instrucciones app | 173150 / 184268 = **93.966397 %** |
+| Cobertura líneas app | 33368 / 35468 = **94.079170 %** |
+| Cobertura ramas app | 10939 / 13177 = **83.015861 %**; el gate 90 % es de instrucciones |
+
+Reportes XML del reactor: **6314 unitarias + 1202 IT**, cero fallos/errores.
+Incluyen **13 omisiones**, por lo que se ejecutaron 7503 de 7516 casos reportados.
+App: 6209 unitarias (9 omitidas) y 1176 IT (2 omitidos). Las suites ampliadas pasan
+en el gate: 18/18 y 8/8, sin omisiones.
+
+Omisiones individuales, todas por condiciones existentes, no añadidas en esta rama:
+
+| Suite / casos omitidos | Cantidad | Motivo |
+|---|---|---|
+| RagAlertsPromtoolTest.alertRulesFireForANewFailureCodeAndForAMissingResult | 1 | El bash utilizado no tiene promtool ni Docker (exit 77); no se declara Promtool realmente aprobado |
+| ModerationCorpusGateTest.providerMeetsTheGoldenSetTargets [1]/[2] | 2 | Sin respuestas grabadas de ambos proveedores |
+| ModerationCorpusReportTest.writesThePerProviderReportFromTheRecordedAnswers | 1 | Sin respuestas grabadas |
+| ModerationProviderRecorderTest.recordSafeguard / recordOmni | 2 | Sin LLM_MODERATION_LLAMA_GUARD_API_KEY / LLM_MODERATION_OMNI_API_KEY; no se solicitan secretos |
+| ModerationReplayGeneratorTest.generate | 1 | Sin MODERATION_REPLAY_GENERATE |
+| ModerationSeverityCalibrationGateTest.configuredSeverityIsTheCalibratedOne [1]/[2] | 2 | Sin respuestas grabadas de ambos proveedores |
+| RagQualityCalibrationIT.calibratesTheAbstentionThreshold / writesTheReportOfTheLastRun | 2 IT | Sin LLM_ONNX_LOCAL_MODEL_PATH |
+| OnnxTextEmbedderRealModelTest.aThreadCapDoesNotChangeTheVectors / producesSemanticallyUsefulVectorsOf768Dimensions | 2 | Sin LLM_ONNX_LOCAL_MODEL_PATH |
+
+Flyway/PostgreSQL: esquema limpio con 127 migraciones hasta V157; FlywaySchemaTest 4/4,
+GatewayEconomicUpgradeIT 4/4, EconomicLedgerIT 38/38 y GatewayBudgetConcurrencyIT 11/11 PASS.
+Se preservan los upgrades históricos del ciclo. Ninguna migración nueva o histórica cambia;
+no se consulta ni modifica la BD persistente de Picco.
+
+Java 21.0.9, Windows PowerShell 7, Docker 29.7.2, PostgreSQL pgvector:pg16 y Kafka efímeros.
+Logs fuera del árbol versionado, directorio local padre del worktree:
+`focal-readiness.log`, `focal-readiness-final.log`, `final-compile.log`, `final-verify.log`,
+`final-jacoco-report.log`, `final-jacoco-check.log`. No son enlaces públicos de CI.
+Javadoc no se ejecutó; no se presenta ese generador como aprobado.
+
+### Preparado localmente, no E2E real aprobado
+
+La [guía canónica de Back Office](../../../contracts/equipos/tema-12-consumo-ia-pantallas.md#9-matriz-operativa-verificada--base-e66a29a57-2026-10-18)
+contiene matriz por ruta/DTO/permiso/fuente/flag, precondiciones, comandos PowerShell seguros,
+SQL solo lectura, checklist con Franco/Lucho, triage, evidencia y estado real de Taiga.
+Se retira el brief obsoleto que encargaba portar pantallas a LLM y el diagnóstico anterior a #215.
+Los enlaces nuevos se verifican contra archivos locales; OpenAPI permanece intacto.
+
+No se demostró un defecto productivo independiente que exigiera cambiar el servicio: el delta
+es pruebas/documentación. No hay cambios de seguridad, roles, DTO públicos, políticas, flags,
+dependencias, esquema ni reglas de calidad. No se generaliza ADMIN a usage/calls (S1 pendiente),
+ni se publican campos de calidad (C1 pendiente). Se conservan privacidad y cobros OFF por defecto.
+La firma/expiración del JWT y la sanitización de X-* solo las puede acreditar el Gateway real:
+los headers inyectados por fixtures locales no son esa prueba.
+
+Pendiente externo: E2E FE→Gateway→LLM; autorización de privacidad; S1 para los GET del buffer;
+entorno/ruta/versiones; historia Flyway divergente del servidor de Picco; políticas comerciales
+y autoridad F5. No se necesitan esas decisiones para revisar/publicar este incremento de tests.
+Taiga queda sin modificaciones: #9837–#9840 ya Done; #9841/#9842 tienen evidencia técnica para
+revisión, pero no se cierran coordinaciones migratorias ni #9843/#9844/7903 comercialmente.
+#8172 y #10114 no quedan completos por aprobar pruebas locales de consumo.
+
+Título propuesto: `test(g03): preparar integración de consumos LLM con Back Office`.
+PR única a develop: tests HTTP/SQL y guía reproducible; sin cambios productivos ni activaciones.
+Aceptación: gate local aprobado y límites S1/C1/privacidad/E2E explícitos. Publicación manual,
+sin push, creación de PR, merge, cambios en Taiga ni operación de servidores por el agente.
+
 ## Cierre de consumos y economía — incremento posterior a #211
 
 Rama única: `feature/s03/llm-s03-h9844-cierre-consumos-economia`, worktree aislado.

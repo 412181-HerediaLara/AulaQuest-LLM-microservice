@@ -292,7 +292,7 @@ class CourseMaterialListenerTest {
     UUID docId = UUID.randomUUID();
     UUID retiredBy = UUID.randomUUID();
     when(ingestionJobs.cancelOpenFor(cohort, materialId.toString())).thenReturn(2);
-    when(documents.findNotRetiredByContent(cohort, materialId.toString()))
+    when(documents.findRetireableByContent(cohort, materialId.toString()))
         .thenReturn(List.of(new RagDocument(
             new RagDocument.Identity(docId, cohort, OffsetDateTime.now()),
             new RagDocument.Metadata("f", 1, 1, 1, "p"),

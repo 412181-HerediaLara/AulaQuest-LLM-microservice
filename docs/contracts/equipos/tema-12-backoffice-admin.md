@@ -22,7 +22,10 @@ sesión humana ADMIN; consumo, fondos por key y PUT de bolsa usan requireConsump
 No se exigen simultáneamente principal humano y servicio. El camino M2M histórico conserva
 sus requisitos. GET /admin/gateway/usage y calls aún son M2M mediante require(): el acceso
 humano S1 está pendiente de aprobación y no se publica. Esto no cambia otras rutas de esta
-tabla. Ver [matriz y prueba de consumo](tema-12-consumo-ia-pantallas.md#21-backend-y-decisiones-s1c1-sin-cambio-de-contrato).
+tabla. Ver [matriz operativa por endpoint](tema-12-consumo-ia-pantallas.md#9-matriz-operativa-verificada--base-e66a29a57-2026-10-18)
+y [guía E2E segura con Franco y Lucho](tema-12-consumo-ia-pantallas.md#10-guía-e2e-con-franco-y-lucho).
+El slice de consumo es de Back Office, no una entrega frontend pendiente de LLM. La validación
+local de permisos no acredita validación JWT ni sanitización de headers del Gateway real.
 
 | Elemento | Regla |
 |---|---|
@@ -207,16 +210,16 @@ endpoints/eventos, Tema 12 no tiene forma de demostrar una calibración de punta
 
 | # | Punto | Estado |
 |---|---|---|
-| 1 | Payload de `MODEL_CHANGED` (alcance plataforma vs. curso). | 🔴 Sin acordar |
-| 2 | Payload de `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE`. | 🔴 Sin acordar |
-| 3 | Evento distinto para "corrida no pudo ejecutarse" vs. "corrida no pasó PAR-14". | 🟡 A confirmar |
+| 1 | Payload de `MODEL_CHANGED` (alcance plataforma vs. curso). | 🟡 Payload entrante definido (AsyncAPI 9.9.0); sin consumidor ni emisor |
+| 2 | Payload de `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE`. | 🟢 Acordado e implementado (AsyncAPI 9.9.0) |
+| 3 | Evento distinto para "corrida no pudo ejecutarse" vs. "corrida no pasó PAR-14". | 🟢 Implementado: `CALIBRATION_RUN_FAILED` (AsyncAPI 9.9.0); `reason` lleva el código estable de la falla |
 | 4 | Endpoints de Skills y calibración jerárquica. | 🟡 Propuestos, no en OpenAPI |
 | 5 | Quién es dueño de la pantalla de límites de uso de IA por alumno (tensión con la privacidad del panel agregado de costos). | 🟡 Propuesto, sin resolver |
 | 6 | Tópicos: `administration.events` (entrada, ya existe) y `llm.events` (salida, asignado en `contratos-kafka`, falta que Notificaciones lo cree). | 🔴 Pendiente de Notificaciones, no de Tema 12 |
 
 ## 7. Alineación de auditoría Kafka (2026-09-26)
 
-`MODEL_CHANGED`, `CALIBRATION_APPROVED`, `CALIBRATION_OUT_OF_TOLERANCE` y `JAILBREAK_INCIDENT_DETECTED` son operaciones **proposed** en AsyncAPI: no existe listener o publicador que las implemente. Los seis campos del envelope (con `event_version: 1`) y los headers `traceparent` / `X-Request-Id` siguen siendo obligatorios por contrato; las brechas de validación y propagación identificadas por la auditoría requieren una corrección de código y pruebas posterior.
+`MODEL_CHANGED`, `LLM_BUDGET_ALERT` y `JAILBREAK_INCIDENT_DETECTED` son operaciones **proposed** en AsyncAPI (v9.9.0): no existe listener o publicador que las implemente. `CALIBRATION_APPROVED`, `CALIBRATION_OUT_OF_TOLERANCE` y `CALIBRATION_RUN_FAILED` ya están implementados (v9.9.0). Los seis campos del envelope (con `event_version: 1`) y los headers `traceparent` / `X-Request-Id` siguen siendo obligatorios por contrato; las brechas de validación y propagación identificadas por la auditoría requieren una corrección de código y pruebas posterior.
 
 ## 8. Cómo seguir
 
