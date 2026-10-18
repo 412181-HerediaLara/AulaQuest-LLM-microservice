@@ -1,9 +1,9 @@
 # Sprint 3 — infraestructura económica interna del Gateway
 
-## Cierre técnico posterior a #190/#205
+## Cierre de consumos posterior a #190/#205/#211 integradas
 
 La conexión técnica ahora existe en GatewayLogicalInvocation/GatewayLogicalSession, limitada
-a la llamada principal de Tutor y detrás de ambos flags false más enabled-functions vacío.
+a la llamada principal de Tutor y detrás de flags false más enabled-functions vacío.
 No hay implementación productiva de GatewayEconomicPolicyPort ni aperturas automáticas.
 El contrato de presupuestos permanece INFORMATIVE y no se publica un nuevo 429.
 La política comercial de pagador, unidad, tarifa y agotamiento sigue pendiente.
@@ -16,7 +16,8 @@ V157 amplía solo los dos request_id a 200; V146–V156 integradas permanecen in
 Es la misma ampliación autorizada expresamente en el plan aprobado, renumerada desde V155
 para respetar el V156 ya integrado; no se amplía el DDL. #210 y #209 ya forman parte de
 develop y el upgrade conjunto se valida desde V152, V154 y V156 sin outOfOrder.
-La matriz separa la nueva validación de #211 de los resultados históricos anteriores al merge 22be770.
+La matriz separa este nuevo incremento de la validación histórica de #211 y de los resultados
+anteriores al merge 22be770. Protección y recuperación técnicas son opt-in y no autorizan cobros.
 
 La [arquitectura canónica del Gateway](../../../02-arquitectura-y-plataforma/15-ai-gateway-y-economia-durable.md)
 explica componentes, once diagramas e integraciones. Este archivo conserva invariantes de

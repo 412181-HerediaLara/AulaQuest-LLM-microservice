@@ -1,7 +1,7 @@
 # 15 — AI Gateway interno y economía durable
 
-Estado: corrección de PR #211 sobre develop `3ae40ec85` (#210, #209, #215 y #217 integradas).
-La evidencia de ce5d77b/72c9ea3 es histórica: no acredita el merge 22be770 ni su corrección.
+Estado: cierre de consumos sobre develop `0dcddce82`, con #190/#205/#206/#210/#211/#215/#217 integradas.
+Las evidencias previas de #211 son históricas y no acreditan este incremento; ver la matriz vigente.
 La infraestructura económica existe y sus flags están apagados. Este documento no aprueba
 pagadores, tarifas, una activación general ni el reparto de fondos de ADR-027.
 
@@ -426,10 +426,10 @@ V141/V142/V145 ya están integradas en develop. Por coordinación explícita del
 #190 utiliza V146–V148 y #205 ya integró sus cambios en V149–V152.
 V157 amplía únicamente request_id de ai_call_log y gateway_economic_operations a 200 caracteres.
 La ampliación fue autorizada explícitamente en el plan aprobado por el usuario (§4.8),
-incluida la elección de la siguiente versión libre. La corrección solicitada de #211 renumera
+incluida la elección de la siguiente versión libre. La corrección integrada de #211 renumeró
 V155 a V157 con SQL idéntico porque develop ya contiene V156; no autoriza otro DDL.
 #210 ya integró V153–V154 y #209 integró V156. El upgrade que debe acreditarse es la cadena
-conjunta hasta V157, en particular desde una base que ya aplicó V156.
+conjunta hasta V157, en particular desde una base que ya aplicó V156; la matriz registra ese upgrade.
 No se usa outOfOrder, repair ni se modifica historial persistente para salvar el orden.
 Una base persistente que ya aplicó nuestra V155 requiere un análisis de compatibilidad propio;
 renombrar el archivo en Git no resuelve ese historial y no se certifica su despliegue.

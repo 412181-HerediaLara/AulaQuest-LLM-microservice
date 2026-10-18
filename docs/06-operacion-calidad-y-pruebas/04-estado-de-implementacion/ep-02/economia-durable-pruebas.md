@@ -39,6 +39,18 @@ Logs locales `g03-consumos-allocation-*`, `g03-consumos-physical-unit.log`,
 
 ### Gate definitivo del incremento
 
+Primer intento sobre `4013072cd8e866682235cdb5f071ce023046af07`: clean compile aprobado
+(38,261 s); clean verify detenido tras 23 min 25 s por ocho HiddenField en los constructores
+de compatibilidad nuevos. El módulo app terminó 6.182 unitarias y 1.151 IT sin fallos/errores,
+con nueve y dos omisiones respectivamente. Esto NO constituye un verify aprobado.
+Se renombraron parámetros, sin cambiar firmas/tipos ni comportamiento. La comprobación
+focalizada posterior detectó cinco observaciones de PMD (comentarios, literal, nombre de campo
+y complejidad de Groq); se ajustaron localmente, conservando el parser y las reglas funcionales.
+Checkstyle y PMD focalizados aprobaron en 39,187 s, con sus reglas originales, antes de repetir
+el gate integral. La regresión focal de Groq y la frontera física aprobó 48 unitarias sin
+fallos/errores/omisiones (1 min 21 s). Logs `g03-consumos-quality-repair*.log` y
+`g03-consumos-groq-repair.log`.
+
 Pendiente de ejecución hasta completar código, pruebas, revisión y documentación. No se
 declara cobertura ni preparación de publicación usando los porcentajes anteriores de #211.
 Comandos oficiales, secuenciales desde raíz, sin Maven simultáneos sobre el mismo target:
@@ -75,6 +87,59 @@ S1 no autorizada, C1 no publicada y privacidad OFF se conservan. #194 requiere r
 integración con la frontera del parser; no se copian sus cambios de eventos. Picco mantiene
 ownership de Vault/keys/modelos y regularización del servidor. Franco/Lucho coordinan E2E,
 capability/menú, consumidor LLM_BUDGET_ALERT y semántica futura de calidad económica.
+
+### Propuesta de una única PR — publicación humana
+
+Título: **fix(gateway): cerrar consumos y economía durable sin habilitar cobros (G03/S03)**.
+Base: develop. Rama: feature/s03/llm-s03-h9844-cierre-consumos-economia.
+Adaptar los resultados a la tabla definitiva antes de publicarla; no usar números históricos.
+
+#### Description
+
+- Aísla la idempotencia de repartos por cohorte, preservando replays históricos comprobables
+  y rechazando los ambiguos sin reaplicar operaciones ni reescribir historial.
+- Completa observación física de Moderación LIVE/QUEUE/BATCH, snapshot de modo IA, uso parcial
+  y correlación de 200 caracteres; mantiene una sola escritura por intento.
+- Refina evidencia de Calibración mediante su parser existente; VALID técnico no implica precio
+  conocido y ningún cargo se confirma sin un ganador validado.
+- Valida activación al arranque, hace explícita la cota timeout/lease y separa protección de
+  compromisos de nuevas admisiones. Recuperación técnica opt-in sin reenvíos ni devoluciones.
+- Consolida pruebas, runbook, arquitectura y matriz de integración con Back Office.
+
+#### Related Issue
+
+Épica Taiga 170; referencias propias 7903, 9837–9844 y tareas identificadas en esta matriz.
+No son números de issues GitHub ni instrucciones de cierre automático. Taiga no se modifica.
+
+#### Motivation and Context
+
+Evitar replay entre cohortes, pérdida de registro al activar observación, confirmaciones con
+evidencia insuficiente y pérdida de protección al apagar admisión. Reutiliza #190/#205/#206/#211,
+sin otra autoridad económica ni duplicar el trabajo de Picco. No modifica eventos/contratos
+de Calibración; coordinar archivos compartidos con #194 antes de integrarla.
+
+#### How Has This Been Tested?
+
+Pruebas focalizadas de reparto PostgreSQL, adaptadores HTTP, configuración, evidencia, ledger,
+recuperación y seguridad existente; gate completo y cobertura en el apartado definitivo de esta
+matriz. Testcontainers efímeros para SQL/Flyway/concurrencia; omisiones identificadas por entorno.
+No se prueban proveedores con secretos reales ni servidores de producción.
+
+#### Scope and Deployment
+
+Sin migraciones nuevas/históricas modificadas, dependencias, OpenAPI/AsyncAPI ni flags activos
+por defecto. No se publican S1 (ADMIN humano en usage/calls) ni C1 (calidad en DTO públicos).
+Sin políticas comerciales, pagadores, tarifas, aperturas o cargos productivos inventados.
+Servidor de Picco con historial divergente: despliegue NO acreditado; requiere coordinación.
+E2E Gateway/Back Office pendiente de entorno y responsables; código y tests locales independientes.
+
+#### Checklist
+
+- Comprobar revisión propia, documentación, pruebas y cobertura en la tabla final.
+- No marcar dependencias externas/E2E como resueltas sin evidencia.
+- La generación javadoc:javadoc no forma parte del gate ejecutado: no marcar esa casilla del
+  template como aprobada si no se ejecutó. Los Javadoc fuente se verifican por Checkstyle.
+- Push, apertura de PR y merge exclusivamente humanos; sin cambios en Taiga ni producción.
 
 ## Corrección de PR #211 — V157 y evidencia del HEAD final
 
