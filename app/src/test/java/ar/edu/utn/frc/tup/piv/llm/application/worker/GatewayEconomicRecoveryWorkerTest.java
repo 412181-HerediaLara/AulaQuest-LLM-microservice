@@ -5,18 +5,73 @@ import static org.mockito.Mockito.*;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor;
 
 class GatewayEconomicRecoveryWorkerTest {
   @Test
+  void enabledRecoveryWithoutSchedulingFailsAtStartupWithoutAccessingTheLedger() {
+    var physical = mock(PhysicalAttemptPort.class);
+    var ledger = mock(EconomicLedgerPort.class);
+    var meters = new SimpleMeterRegistry();
+    try {
+      recoveryContext(physical, ledger, meters)
+          .withPropertyValues("llm.gateway.economy.recovery-enabled=true")
+          .run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(context.getStartupFailure()).hasMessageContaining("requiere infraestructura @EnableScheduling");
+          });
+      verifyNoInteractions(physical, ledger);
+    } finally {
+      meters.close();
+    }
+  }
+
+  @Test
+  void schedulingRegistersTheEnabledWorkerWithoutRunningRecoveryDuringStartup() {
+    var physical = mock(PhysicalAttemptPort.class);
+    var ledger = mock(EconomicLedgerPort.class);
+    var meters = new SimpleMeterRegistry();
+    try {
+      recoveryContext(physical, ledger, meters).withUserConfiguration(ExistingScheduling.class)
+          .withPropertyValues("llm.gateway.economy.recovery-enabled=true",
+              "llm.gateway.economy.recovery-delay-ms=3600000", "llm.scheduling.enabled=false")
+          .run(context -> {
+            assertThat(context).hasNotFailed().hasSingleBean(GatewayEconomicRecoveryWorker.class);
+            assertThat(context.getBean(ScheduledAnnotationBeanPostProcessor.class).getScheduledTasks()).hasSize(1);
+          });
+      verifyNoInteractions(physical, ledger);
+    } finally {
+      meters.close();
+    }
+  }
+
+  private ApplicationContextRunner recoveryContext(PhysicalAttemptPort physical, EconomicLedgerPort ledger,
+      SimpleMeterRegistry meters) {
+    return new ApplicationContextRunner()
+        .withUserConfiguration(GatewayEconomicRecoveryWorker.class, GatewayEconomicRecoveryReadiness.class)
+        .withBean(PhysicalAttemptPort.class, () -> physical).withBean(EconomicLedgerPort.class, () -> ledger)
+        .withBean(MeterRegistry.class, () -> meters);
+  }
+
+  @TestConfiguration(proxyBeanMethods = false)
+  @EnableScheduling
+  static class ExistingScheduling { }
+
+  @Test
   void disabledByDefaultAndInvalidBatchFailsBeforeScheduling() {
-    new ApplicationContextRunner().withUserConfiguration(GatewayEconomicRecoveryWorker.class)
-        .run(context -> assertThat(context).doesNotHaveBean(GatewayEconomicRecoveryWorker.class));
+    new ApplicationContextRunner()
+        .withUserConfiguration(GatewayEconomicRecoveryWorker.class, GatewayEconomicRecoveryReadiness.class)
+        .run(context -> assertThat(context).doesNotHaveBean(GatewayEconomicRecoveryWorker.class)
+            .doesNotHaveBean(GatewayEconomicRecoveryReadiness.class));
     for (int batch : new int[] {0, 501}) {
       assertThatThrownBy(() -> new GatewayEconomicRecoveryWorker(null, null, null, batch, 30000))
           .isInstanceOf(IllegalArgumentException.class);
