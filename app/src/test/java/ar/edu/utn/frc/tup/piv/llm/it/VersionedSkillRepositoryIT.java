@@ -21,9 +21,12 @@ import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillVersion;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -41,6 +44,9 @@ class VersionedSkillRepositoryIT extends AbstractIntegrationIT {
 
   @Autowired VersionedSkillRepository repository;
   @Autowired TransactionTemplate tx;
+
+  // Corrida de calibración creada por cada test, para borrarla en @AfterEach.
+  private final List<UUID> createdRuns = new ArrayList<>();
 
   @Test
   void savesArtifactAndVersionsAndReadsThemBackByEveryAddress() {
@@ -137,7 +143,7 @@ class VersionedSkillRepositoryIT extends AbstractIntegrationIT {
         new SkillCatalogTag(null, tagName, "Tag IT", SkillCatalogTag.TagType.CUSTOM), TEACHER);
     SkillCatalogTag retyped = repository.upsertTag(
         new SkillCatalogTag(null, tagName, "Tag IT v2", SkillCatalogTag.TagType.CENTRAL), TEACHER);
-    repository.attachTag(first.version(), "  " + tagName.toUpperCase(java.util.Locale.ROOT), TEACHER);
+    repository.attachTag(first.version(), "  " + tagName.toUpperCase(Locale.ROOT), TEACHER);
     repository.attachTag(first.version(), tagName, TEACHER);
 
     assertThat(retyped.id()).isEqualTo(tag.id());
@@ -203,12 +209,30 @@ class VersionedSkillRepositoryIT extends AbstractIntegrationIT {
     assertThat(favoriteHistory(student)).containsExactlyInAnyOrder(
         "FAVORITE_CREATED", "ORIGIN_TURNED_PRIVATE");
 
+    // removeFavorite todavía no puede borrar un favorito con historial: la FK
+    // evaluator_skill_favorite_visibility_history.favorite_id es ON DELETE RESTRICT (V104).
+    // Por eso este caso usa la sobrecarga legacy, que no escribe historial. El camino de la
+    // API queda documentado en el test @Disabled de abajo (seguimiento: issue del repo).
     UUID withoutHistory = UUID.randomUUID();
     repository.addFavorite(withoutHistory, skill.version(), false);
     assertThat(countWhere("llm.evaluator_skill_version_favorites", skill.version())).isEqualTo(3);
     repository.removeFavorite(withoutHistory, skill.version());
     repository.addFavorite(UUID.randomUUID(), UUID.randomUUID(), false, "req", "trace");
     assertThat(countWhere("llm.evaluator_skill_version_favorites", skill.version())).isEqualTo(2);
+  }
+
+  @Test
+  @Disabled("Bug: removeFavorite falla con DataIntegrityViolationException para favoritos creados"
+      + " por la API porque el alta escribe historial y la FK favorite_id es ON DELETE RESTRICT"
+      + " (V104). Se habilita cuando se corrija; seguimiento: issue del repo.")
+  void removeFavoriteDeletesApiCreatedFavoriteWithHistory() {
+    Fixture skill = newSkill();
+    UUID user = UUID.randomUUID();
+
+    repository.addFavorite(user, skill.version(), false, "req-r", "trace-r");
+    repository.removeFavorite(user, skill.version());
+
+    assertThat(countWhere("llm.evaluator_skill_version_favorites", skill.version())).isZero();
   }
 
   @Test
@@ -324,6 +348,13 @@ class VersionedSkillRepositoryIT extends AbstractIntegrationIT {
     }
     jdbc.update("delete from llm.evaluator_skill_replacements where old_skill_version_id in ("
         + versions + ") or new_skill_version_id in (" + versions + ")");
+    // La corrida de calibración se borra después de snapshots y reemplazos (que la referencian).
+    // Sus rubric/golden set quedan: el trigger prevent_published_version_mutation (V2:204) hace
+    // inmutables las versiones publicadas, así que no se pueden limpiar ni sus familias.
+    for (UUID run : createdRuns) {
+      jdbc.update("delete from llm.calibration_runs where id=?", run);
+    }
+    createdRuns.clear();
     jdbc.update("delete from llm.evaluator_skill_clone_audits where origin_skill_version_id in ("
         + versions + ") or clone_skill_version_id in (" + versions + ")");
     jdbc.update("update llm.evaluator_skill_versions set source_skill_version_id=null"
@@ -383,6 +414,7 @@ class VersionedSkillRepositoryIT extends AbstractIntegrationIT {
         + " created_by_user_id, published_at) values (?,?,1,'PUBLISHED',?, now())",
         golden, goldenFamily, TEACHER);
     UUID run = UUID.randomUUID();
+    createdRuns.add(run);
     jdbc.update("insert into llm.calibration_runs (id, course_id, rubric_version_id,"
         + " golden_set_version_id, model_deployment_id, state, reason, created_by_user_id,"
         + " finished_at) values (?,?,?,?,?,cast('FAILED' as llm.calibration_state), 'MANUAL', ?,"

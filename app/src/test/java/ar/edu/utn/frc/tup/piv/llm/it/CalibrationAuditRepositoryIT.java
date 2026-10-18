@@ -24,6 +24,10 @@ import org.springframework.beans.factory.annotation.Autowired;
  * IT del registro de auditoría de calibración de {@link AuditRepository} (V112): el recurso
  * auditado es la corrida, el desafío o el curso según el alcance, y la lectura pagina por
  * curso/cohorte con filtros de rango temporal y acción.
+ *
+ * <p>No hay {@code @AfterEach}: {@code audit_events} es append-only por trigger
+ * ({@code prevent_mutation}, {@code V1__schema_and_rubric.sql}), así que borrar no es posible sin
+ * desactivar la protección. Cada test usa course/challenge/run aleatorios para aislarse.
  */
 class CalibrationAuditRepositoryIT extends AbstractIntegrationIT {
 

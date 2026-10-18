@@ -138,6 +138,10 @@ class VerificationRepositoryDetailsIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.calibration_verification_windows where course_cohort_id=?", course);
     jdbc.update("delete from llm.active_calibrations where course_id=?", course);
     jdbc.update("delete from llm.verification_policies where course_cohort_id=?", course);
+    // `calibrationRun` inserta la corrida; se borra para no dejar filas huérfanas en el Postgres
+    // compartido entre clases de IT. Sus rubric/golden set quedan: el trigger
+    // prevent_published_version_mutation (V2:204) hace inmutables las versiones publicadas.
+    jdbc.update("delete from llm.calibration_runs where course_id=?", course);
   }
 
   private CalibrationVerification window(UUID activation, String key, RequestOrigin origin,
