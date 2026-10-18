@@ -1,7 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy;
 
-import java.util.Objects;
-
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Attempt;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.CredentialAttribution;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Target;
@@ -51,9 +49,10 @@ record StoredPhysicalAttempt(UUID operationId, PhysicalAttemptPort.Request reque
   }
 
   boolean sameAttempt(Attempt other) {
+    // El modo IA es metadata del primer despacho, no identidad del intento.
+    // Un replay conserva el snapshot persistido aunque Courses cambie después.
     return attempt().id().equals(other.id()) && attempt().ordinal() == other.ordinal() && attempt().target().equals(other.target())
-        && samePrice(attempt().price(), other.price())
-        && Objects.equals(attempt().courseAiEnabled(), other.courseAiEnabled());
+        && samePrice(attempt().price(), other.price());
   }
 
   boolean sameRequest(PhysicalAttemptPort.Request other) {

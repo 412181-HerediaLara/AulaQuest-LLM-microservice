@@ -135,6 +135,57 @@ class EconomicLedgerIT {
   }
 
   @Test
+  void logicalAuthorizationReplayPreservesOriginalModeButRejectsAChangedAttempt() {
+    var held = reserve();
+    var target = attempt(1, "A", price());
+    var original = new Attempt(target.id(), target.ordinal(), target.target(), target.price(), Boolean.TRUE);
+    assertTrue(first.authorize(held.claim(), original));
+
+    // La cohorte pasa de AI_ENABLED a NO_AI y después a UNKNOWN; no es otro despacho.
+    assertFalse(second.authorize(held.claim(),
+        new Attempt(original.id(), 1, original.target(), original.price(), Boolean.FALSE)));
+    assertFalse(second.authorize(held.claim(),
+        new Attempt(original.id(), 1, original.target(), original.price(), null)));
+    assertEquals(Boolean.TRUE,
+        jdbc.queryForObject("select course_ai_enabled from llm.ai_call_log where id = ?", Boolean.class, original.id()));
+    for (var changed : List.of(
+        new Attempt(original.id(), 2, original.target(), original.price(), Boolean.FALSE),
+        new Attempt(original.id(), 1, new Target("B", "other-model", UUID.randomUUID()), original.price(), Boolean.FALSE),
+        new Attempt(original.id(), 1, new Target(original.target().provider(), original.target().model(),
+            original.target().deploymentId(), new EconomicLedgerPort.CredentialAttribution(UUID.randomUUID(), "GLOBAL")),
+            original.price(), Boolean.FALSE),
+        new Attempt(original.id(), 1, original.target(), null, Boolean.FALSE))) {
+      assertReason(EconomicFailure.Reason.IDEMPOTENCY_CONFLICT, () -> second.authorize(held.claim(), changed));
+    }
+    assertEquals(1, countAttempts(held.operationId()));
+    assertEquals(1, jdbc.queryForObject("select count(*) from llm.gateway_economic_events"
+        + " where operation_id = ? and event_type = 'DISPATCH_AUTHORIZED'", Integer.class, held.operationId()));
+    assertEquals("EXPOSED", state(held.operationId()));
+  }
+
+  @Test
+  void standaloneReplayPreservesDisabledSnapshotAndStillChecksRequestIdentity() {
+    var operation = new PhysicalAttemptPort.Operation(UUID.randomUUID(), ModelFunction.EVALUATOR,
+        new AiCallAttribution(AiCallDomain.EVALUATOR, course, student),
+        new LogicalOperation.Trace("synthetic-request", "synthetic-trace"));
+    var target = attempt(1, "A", price());
+    var original = new Attempt(target.id(), 1, target.target(), target.price(), Boolean.FALSE);
+    var request = new PhysicalAttemptPort.Request(operation, original, Instant.now().plusSeconds(30));
+    assertTrue(first.prepare(request));
+    var changedMode = new Attempt(original.id(), 1, original.target(), original.price(), Boolean.TRUE);
+    assertFalse(second.prepare(new PhysicalAttemptPort.Request(operation, changedMode, request.deadline())));
+    assertEquals(Boolean.FALSE,
+        jdbc.queryForObject("select course_ai_enabled from llm.ai_call_log where id = ?", Boolean.class, original.id()));
+    assertReason(EconomicFailure.Reason.IDEMPOTENCY_CONFLICT,
+        () -> second.prepare(new PhysicalAttemptPort.Request(operation, changedMode, request.deadline().plusSeconds(1))));
+    var otherOperation = new PhysicalAttemptPort.Operation(operation.id(), ModelFunction.TUTOR,
+        operation.attribution(), operation.trace());
+    assertReason(EconomicFailure.Reason.IDEMPOTENCY_CONFLICT,
+        () -> second.prepare(new PhysicalAttemptPort.Request(otherOperation, changedMode, request.deadline())));
+    assertEquals(1, jdbc.queryForObject("select count(*) from llm.ai_call_log where id = ?", Integer.class, original.id()));
+  }
+
+  @Test
   void authorizationIsCommittedOnceAndRejectsAnOverlappingAttempt() throws Exception {
     var reservation = reserve();
     var attempt = attempt(1, "A", price());
