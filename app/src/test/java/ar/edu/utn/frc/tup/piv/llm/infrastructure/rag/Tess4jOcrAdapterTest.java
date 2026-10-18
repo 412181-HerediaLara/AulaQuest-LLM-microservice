@@ -11,6 +11,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.zip.CRC32;
@@ -23,6 +25,7 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.font.PDType1Font;
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class Tess4jOcrAdapterTest {
 
@@ -165,6 +168,48 @@ class Tess4jOcrAdapterTest {
   void theAdapterReportsWhetherOcrIsEnabled() {
     assertThat(new Tess4jOcrAdapter(true, "spa", "", 25_000_000L).isEnabled()).isTrue();
     assertThat(new Tess4jOcrAdapter(false, "spa", "", 25_000_000L).isEnabled()).isFalse();
+  }
+
+  @Test
+  void anEmptyOrMissingDataPathMeansTheOcrIsUnavailable() {
+    Tess4jOcrAdapter withoutPath = new Tess4jOcrAdapter(true, "spa", "", 25_000_000L);
+    Tess4jOcrAdapter wrongPath =
+        new Tess4jOcrAdapter(true, "spa", "/no/existe/tessdata", 25_000_000L);
+
+    assertThat(withoutPath.available()).isFalse();
+    assertThat(withoutPath.unavailableReason()).isEqualTo("data_path_missing");
+    assertThat(wrongPath.available()).isFalse();
+    assertThat(wrongPath.unavailableReason()).isEqualTo("data_path_missing");
+  }
+
+  @Test
+  void aDataPathWithEveryConfiguredLanguageIsAvailable(@TempDir Path tessdata) throws IOException {
+    Files.createFile(tessdata.resolve("spa.traineddata"));
+    Files.createFile(tessdata.resolve("eng.traineddata"));
+
+    Tess4jOcrAdapter adapter =
+        new Tess4jOcrAdapter(true, "spa+eng", tessdata.toString(), 25_000_000L);
+
+    assertThat(adapter.available()).isTrue();
+    assertThat(adapter.unavailableReason()).isNull();
+  }
+
+  @Test
+  void aMissingLanguageFileMakesTheOcrUnavailable(@TempDir Path tessdata) throws IOException {
+    Files.createFile(tessdata.resolve("spa.traineddata"));
+
+    Tess4jOcrAdapter adapter = new Tess4jOcrAdapter(true, "spa+eng", tessdata.toString(), 25_000_000L);
+
+    assertThat(adapter.available()).isFalse();
+    assertThat(adapter.unavailableReason()).isEqualTo("language_missing");
+  }
+
+  @Test
+  void anUnavailableOcrDoesNotInvokeTheNative() throws Exception {
+    // Sin tessdata válido no debe tocarse Tesseract: el nativo haría SIGSEGV.
+    Tess4jOcrAdapter adapter = new Tess4jOcrAdapter(true, "spa", "", 25_000_000L);
+
+    assertThat(adapter.recognizeImage(image("png", 8, 8))).isEmpty();
   }
 
   @Test
