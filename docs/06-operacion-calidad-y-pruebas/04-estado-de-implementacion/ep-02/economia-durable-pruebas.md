@@ -12,7 +12,8 @@ Los resultados históricos debajo no acreditan este incremento.
 ### Revisión de las cuatro dudas de PR #220 — 2026-10-18
 
 Esta revisión es posterior al gate del HEAD 5cfa6f1b2: esos resultados no acreditan sus cambios.
-Se conserva la evidencia previa y se ejecutará un solo ciclo integral al finalizar los ajustes.
+Se conserva la evidencia previa; el único ciclo integral de esta revisión aprobó sobre
+`1a8f935e0d857dc227303785d31d98b7fca9da9d`. El commit posterior solo registra esta evidencia.
 
 | Observación | Diagnóstico y decisión | Evidencia focalizada |
 |---|---|---|
@@ -24,7 +25,39 @@ Se conserva la evidencia previa y se ejecutará un solo ciclo integral al finali
 Selección focalizada: **BUILD SUCCESS, 24 unitarias + 71 IT, cero fallos/errores/omisiones**.
 Log local `g03-consumos-review-four-focused.log`, en el directorio administrativo Git.
 PostgreSQL/Flyway efímeros; sin consultas a servidores. No se modifican migraciones, contratos,
-políticas comerciales, flags por defecto ni permisos. Gate integral de esta revisión: pendiente.
+políticas comerciales, flags por defecto ni permisos.
+
+Gate integral definitivo de las cuatro observaciones (2026-10-18, fin 02:47 ART):
+
+| Control | Resultado |
+|---|---|
+| git diff --check | Aprobado; árbol limpio al ejecutar |
+| clean compile | BUILD SUCCESS, 10 módulos, 38,301 s |
+| clean verify -Dintegration=true | BUILD SUCCESS, 10 módulos, 25 min 17 s |
+| Checkstyle / PMD | Aprobados por el ciclo oficial; cero violaciones Checkstyle, reglas intactas |
+| jacoco:report | BUILD SUCCESS, 9,976 s |
+| app jacoco:check@check | BUILD SUCCESS, 4,716 s; umbral vigente satisfecho |
+| Instrucciones app | 172.861 / 183.980 = 93,956408 % |
+| Líneas app | 33.310 / 35.410 = 94,069472 % |
+| Ramas app | 10.920 / 13.159 = 82,985029 % |
+
+XML finales: **6.289 unitarias + 1.183 IT**, cero fallos/errores. Las 13 omisiones de entorno
+son las mismas familias declaradas en el gate inicial (11 unitarias, 2 IT), no nuevas exclusiones.
+Desglose: app 6.184 unitarias / 1.157 IT; provider-fake 26 unitarias; provider-onnx-local 16
+unitarias; lab/fake-gateway 40 unitarias; lab/platform-fixtures 23 unitarias / 26 IT.
+Los totales incluyen omitidos: 7.472 casos reportados, 7.459 ejecutados.
+
+Los tests nuevos quedaron acreditados también en el gate integral: EconomicLedgerIT 38,
+GatewayPhysicalAccountingIT 33, GatewayEconomicRecoveryWorkerTest 5, además de los 19 de
+wiring/wrapper de Moderación. FlywaySchemaTest 4 y GatewayEconomicUpgradeIT 4 aprobados.
+El Promtool JUnit continúa omitido; su script directo aprobado pertenece a la evidencia inicial,
+no se vuelve a atribuir a esta ejecución ni se afirma una prueba integrada de producción.
+
+Logs locales `g03-consumos-review-four-{compile,verify,jacoco-report,jacoco-check}.log` en el
+directorio administrativo Git del worktree. Base remota develop comprobada sin avances al
+terminar: `0dcddce82db90748ee9999c12ff0e1fff53c51d8`. Revisión de diff sin cambios de SQL,
+contratos, dependencias, AGENTS/CLAUDE, reglas de calidad o configuración productiva. Sin push,
+merge, cambios de Taiga ni servidores. Los bloqueos comerciales, S1/C1 y E2E externos permanecen.
 
 Respuestas breves sugeridas para GitHub (no publicadas automáticamente):
 
@@ -68,7 +101,7 @@ Moderación y protección administrativa se acreditarán en el gate definitivo, 
 Logs locales `g03-consumos-allocation-*`, `g03-consumos-physical-unit.log`,
 `g03-consumos-economy-focused*.log` en el directorio administrativo Git del worktree.
 
-### Gate definitivo del incremento
+### Gate inicial del incremento — anterior a las cuatro observaciones de #220
 
 Primer intento sobre `4013072cd8e866682235cdb5f071ce023046af07`: clean compile aprobado
 (38,261 s); clean verify detenido tras 23 min 25 s por ocho HiddenField en los constructores
@@ -215,6 +248,8 @@ Resultados del incremento en la tabla definitiva anterior; no usar números hist
   conocido y ningún cargo se confirma sin un ganador validado.
 - Valida activación al arranque, hace explícita la cota timeout/lease y separa protección de
   compromisos de nuevas admisiones. Recuperación técnica opt-in sin reenvíos ni devoluciones.
+- Conserva el snapshot de modo IA en replays legítimos, cubre UNKNOWN/SQL NULL y rechaza
+  recovery ON sin infraestructura de scheduling. No modifica el routing de Moderación.
 - Consolida pruebas, runbook, arquitectura y matriz de integración con Back Office.
 
 #### Related Issue
@@ -235,9 +270,10 @@ Pruebas focalizadas de reparto PostgreSQL, adaptadores HTTP, configuración, evi
 recuperación y seguridad existente; gate completo y cobertura en el apartado definitivo de esta
 matriz. Testcontainers efímeros para SQL/Flyway/concurrencia; omisiones identificadas por entorno.
 No se prueban proveedores con secretos reales ni servidores de producción.
-Gate sobre `5cfa6f1b2`: clean compile, clean verify -Dintegration=true, Checkstyle, PMD y
-JaCoCo report/check aprobados. 6.287 unitarias + 1.177 IT, cero fallos/errores y 13 omisiones
-de entorno declaradas. App: instrucciones 93,953362 %, líneas 94,065810 %, ramas 82,916635 %.
+Gate vigente sobre `1a8f935e0`: clean compile, clean verify -Dintegration=true, Checkstyle, PMD y
+JaCoCo report/check aprobados. 6.289 unitarias + 1.183 IT, cero fallos/errores y 13 omisiones
+de entorno declaradas. App: instrucciones 93,956408 %, líneas 94,069472 %, ramas 82,985029 %.
+El commit posterior contiene únicamente esta evidencia documental.
 La corrección autorizada del fixture aísla el scheduler de verificación de sus workers manuales;
 no modifica aserciones ni código productivo.
 
