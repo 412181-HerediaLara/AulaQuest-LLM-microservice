@@ -53,6 +53,12 @@ public class EvaluationAvailabilityService {
     return engines.engineFor(courseCohortId);
   }
 
+  /** @param courseCohortId curso/cohorte con intentos esperando al motor de reglas
+   * @return {@code true} solo si Cursos ya lo informa con IA */
+  public boolean aiEnabledAgain(UUID courseCohortId) {
+    return engines.aiEnabled(courseCohortId);
+  }
+
   /** @param courseCohortId curso/cohorte del intento
    * @return {@code true} si su bolsa se gastó y el intento tiene que esperar */
   public boolean budgetExhausted(UUID courseCohortId) {

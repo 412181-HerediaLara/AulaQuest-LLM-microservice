@@ -88,6 +88,9 @@ class AttemptEvaluationCourseEngineTest {
           false,
           CourseBudgetGate.disabled(),
           new EvaluationEngineSelector(modes, metrics));
+  private final EvaluationOutcomeRecorder recorder =
+      new EvaluationOutcomeRecorder(
+          events, queue, incidents, metrics, mock(EvaluationReviewFlagPort.class), availability);
   private final AttemptEvaluationService service =
       new AttemptEvaluationService(
           new PromptSources(rubrics, NO_SKILLS),
@@ -96,8 +99,7 @@ class AttemptEvaluationCourseEngineTest {
           mapper,
           new EvaluationConfig(
               rubricVersion, Duration.ofSeconds(1), Duration.ofMinutes(30), false, 40),
-          new EvaluationOutcomeRecorder(
-              events, queue, incidents, metrics, mock(EvaluationReviewFlagPort.class), availability));
+          recorder);
 
   @BeforeEach
   void aRubricWithTwoDimensions() {
@@ -190,6 +192,35 @@ class AttemptEvaluationCourseEngineTest {
     assertThat(service.evaluate(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
     verify(queue, never()).park(any(), any());
     assertThat(engineCount("unknown", "model")).isEqualTo(1);
+  }
+
+  @Test
+  void aCourseThatTurnsAiEnabledWakesItsParkedAttempts() {
+    UUID course = attempt.courseCohortId();
+    when(modes.modeOf(course)).thenReturn(CourseAiMode.NO_AI);
+    service.evaluate(attempt);
+    verify(queue).park(any(), eq(RULES_PENDING));
+
+    when(modes.modeOf(course)).thenReturn(CourseAiMode.AI_ENABLED);
+    when(queue.parkedCohorts(RULES_PENDING, 10)).thenReturn(List.of(course));
+    when(queue.wakeParked(course, RULES_PENDING)).thenReturn(40);
+
+    assertThat(recorder.resumeRulesParked(10)).isEqualTo(40);
+    verify(queue).wakeParked(course, RULES_PENDING);
+    // Revisar lo estacionado no es una pasada de evaluación: no suma en la métrica.
+    assertThat(engineCount("ai_enabled", "model")).isZero();
+  }
+
+  @Test
+  void aCourseStillWithoutAiOrWithoutDataKeepsItsAttemptsParked() {
+    UUID stillNoAi = UUID.randomUUID();
+    UUID unknown = UUID.randomUUID();
+    when(modes.modeOf(stillNoAi)).thenReturn(CourseAiMode.NO_AI);
+    when(modes.modeOf(unknown)).thenReturn(CourseAiMode.UNKNOWN);
+    when(queue.parkedCohorts(RULES_PENDING, 10)).thenReturn(List.of(stillNoAi, unknown));
+
+    assertThat(recorder.resumeRulesParked(10)).isZero();
+    verify(queue, never()).wakeParked(any(), any());
   }
 
   @Test

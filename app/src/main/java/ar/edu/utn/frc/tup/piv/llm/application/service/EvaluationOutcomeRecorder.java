@@ -240,6 +240,22 @@ public class EvaluationOutcomeRecorder {
     return resumed;
   }
 
+  /** Devuelve a la cola los intentos que esperaban al motor de reglas en los
+   * cursos que Cursos ya informa con IA (estaba mal informado o el docente lo
+   * cambió): el reintento los evalúa con el modelo. Sin IA o sin dato siguen
+   * esperando, para no gastar modelo por una falla de Cursos.
+   * @param limit máximo de cursos a revisar en esta pasada
+   * @return intentos que volvieron a la cola de reintentos */
+  public int resumeRulesParked(int limit) {
+    int resumed = 0;
+    for (UUID course : deferred.parkedCohorts(RULES_ENGINE_PENDING, limit)) {
+      if (availability.aiEnabledAgain(course)) {
+        resumed += deferred.wakeParked(course, RULES_ENGINE_PENDING);
+      }
+    }
+    return resumed;
+  }
+
   /** Cierra la fila diferida de un intento que ya cerró sin nota. No anuncia
    * recuperación: el evaluador nunca llegó a responder.
    * @param attemptId intento que ya publicó `SCORE_NOT_EVALUATED` */

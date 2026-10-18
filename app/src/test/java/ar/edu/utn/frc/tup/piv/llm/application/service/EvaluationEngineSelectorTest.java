@@ -72,7 +72,26 @@ class EvaluationEngineSelectorTest {
 
   @Test
   void theModelOnlySelectorNeverAsksCourses() {
-    assertThat(EvaluationEngineSelector.modelOnly().engineFor(course))
-        .isEqualTo(EvaluationEngine.MODEL);
+    var modelOnly = EvaluationEngineSelector.modelOnly();
+
+    assertThat(modelOnly.engineFor(course)).isEqualTo(EvaluationEngine.MODEL);
+    assertThat(modelOnly.aiEnabled(course)).isTrue();
+  }
+
+  @Test
+  void onlyAnExplicitAiCourseCountsAsAiEnabledAndTheCheckIsNotCounted() {
+    UUID noAi = UUID.randomUUID();
+    UUID unknown = UUID.randomUUID();
+    UUID failing = UUID.randomUUID();
+    when(modes.modeOf(course)).thenReturn(CourseAiMode.AI_ENABLED);
+    when(modes.modeOf(noAi)).thenReturn(CourseAiMode.NO_AI);
+    when(modes.modeOf(unknown)).thenReturn(CourseAiMode.UNKNOWN);
+    when(modes.modeOf(failing)).thenThrow(new IllegalStateException("cursos caído"));
+
+    assertThat(selector.aiEnabled(course)).isTrue();
+    assertThat(selector.aiEnabled(noAi)).isFalse();
+    assertThat(selector.aiEnabled(unknown)).isFalse();
+    assertThat(selector.aiEnabled(failing)).isFalse();
+    assertThat(registry.find(EvaluationMetrics.ENGINE_COUNTER).counters()).isEmpty();
   }
 }
