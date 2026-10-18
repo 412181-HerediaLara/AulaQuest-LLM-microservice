@@ -1,5 +1,10 @@
 # EP-02 · AI Gateway, modelos y resiliencia — estado
 
+Preparación de integración Back Office sobre develop `e66a29a57` (#220 y #218 mergeadas):
+[matriz de endpoints, fixtures y guía E2E](../../../contracts/equipos/tema-12-consumo-ia-pantallas.md#9-matriz-operativa-verificada--base-e66a29a57-2026-10-18).
+No cambia permisos S1, DTO C1, políticas comerciales ni esquema. El E2E con Gateway/FE real
+sigue pendiente de ejecución con Franco/Lucho/Infra; no se deduce de las pruebas locales.
+
 Esta carpeta distingue el baseline del AI Gateway en `develop` del incremento económico de esta rama. El Gateway es el único
 camino de ejecución de los proveedores: resuelve un deployment administrado, aplica presupuesto,
 timeout, breaker y validación, y devuelve un resultado o error normalizado sin exponer detalles del
