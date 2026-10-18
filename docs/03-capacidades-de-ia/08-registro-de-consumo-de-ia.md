@@ -25,11 +25,11 @@ pedido, de la respuesta, soluciones ni material secreto de credenciales.
 | `provider`, `model` | Sí | `unknown` si no se conocen |
 | `domain` | Sí | Lista cerrada; por defecto `unattributed` |
 | `course_cohort_id`, `user_id` | No | Sin curso la llamada se muestra como `PLATFORM` en las consultas |
-| `course_ai_enabled` | No | Solo con curso; lo resuelve `CourseAiEnabledPort` (hoy una propiedad global, ver abajo) |
+| `course_ai_enabled` | No | Legacy: CourseAiEnabledPort; durable: snapshot CourseAiModePort, true/false/NULL (UNKNOWN), sin deducir modo del dominio |
 | `input_tokens`, `output_tokens` | No en esquema económico | Reportados, parciales, estimados o NULL; consultar usage_quality |
 | `cost_usd` | No en esquema económico | NUMERIC(24,8); NULL desconocido. Un error físico no significa costo cero |
 | `latency_ms`, `outcome`, `attempts` | Sí | Legacy usa GatewayUsageLog.Outcome; económico usa VALID/INVALID/FAILED/TIMEOUT/UNKNOWN |
-| `request_id`, `traceparent` | Requeridos por núcleo económico | Del MDC propagado; legacy puede truncar, el camino económico rechaza metadatos inválidos |
+| `request_id`, `traceparent` | Requeridos por núcleo económico | MDC propagado; ambos recorridos conservan hasta 200 caracteres de request_id; el económico rechaza metadatos inválidos |
 | `gateway_operation_id`, `attempt_sequence`, `deployment_id` | Camino económico | Identidad/correlación y destino del intento |
 | `economic_operation_id` | Solo con ledger lógico | NULL en observación física sin cargo |
 | `attempt_state`, `usage_quality`, `cost_quality` | Sí, default LEGACY | Separan estado técnico, procedencia del uso y calidad del costo |
@@ -317,7 +317,8 @@ Decisión y riesgos de privacidad:
   sobre esta tabla (ver "Consultas de consumo").
 - Todo saldo de proveedor es el declarado: no hay consulta en vivo (`live_status` siempre
   `DECLARED_ONLY`).
-- No existe una pantalla para cargar fondos ni para repartir el dinero: llegan en la etapa 5.
+- Las pantallas de consumo/fondos son responsabilidad de Back Office; su implementación y prueba
+  integrada no se acreditan desde este repositorio. Los endpoints existentes sí están implementados.
 - Los precios de la tabla no tienen API de administración: se cargan por SQL.
 - No hay un proceso que borre las filas vencidas por la retención.
 
@@ -349,9 +350,12 @@ los topes diarios son provisorios, la latencia y las aperturas del breaker no se
   **Pendiente:** medir latencia y aperturas del breaker en staging. El breaker siempre está activo con la
   configuración del servicio; solo queda deshabilitado con `GatewayExecutor.disabled()` (pruebas), y ahí ningún
   proveedor figura caído.
-- **Precios**: `llm.gateway.pricing.usd-per-1k-tokens` necesita una entrada por cada clave de la tabla; sin precio el
+- **Precios legacy**: `llm.gateway.pricing.usd-per-1k-tokens` necesita una entrada por cada clave de la tabla; sin precio el
   costo se registra en 0. `openai-moderation*` es `0.0` a propósito: se asume gratuita la API de moderaciones de
   OpenAI. **Pendiente:** confirmarlo contra la facturación de la cuenta.
+  Con observación durable se usa exclusivamente el snapshot de AiModelPricePort para el proveedor/modelo
+  real del adapter. Ausencia de precio deja cost_usd NULL, incluso para omni: la presunción legacy de
+  gratuidad no se convierte en precio físico probado. Tokens ausentes/parciales no se inventan.
 - **Panel y métrica**: `llm.moderation.breaker.state` y el panel del Round Robin leen el breaker del chat del gateway
   sin consumir permisos; un breaker abierto cuya espera venció figura `HALF_OPEN`. Los breakers de la cola y del lote
   no aparecen en el panel.

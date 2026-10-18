@@ -29,7 +29,8 @@ record StoredPhysicalAttempt(UUID operationId, PhysicalAttemptPort.Request reque
     var credentialId = rs.getObject("credential_id", UUID.class);
     var credential = credentialId == null ? null : new CredentialAttribution(credentialId, rs.getString("credential_scope"));
     var target = new Target(rs.getString("provider"), rs.getString("model"), rs.getObject("deployment_id", UUID.class), credential);
-    var attempt = new Attempt(rs.getObject("id", UUID.class), rs.getInt("attempt_sequence"), target, price);
+    var attempt = new Attempt(rs.getObject("id", UUID.class), rs.getInt("attempt_sequence"), target, price,
+        rs.getObject("course_ai_enabled", Boolean.class));
     var attribution = new AiCallAttribution(AiCallDomain.parse(rs.getString("domain")),
         rs.getObject("course_cohort_id", UUID.class), rs.getObject("user_id", UUID.class));
     var operation = new PhysicalAttemptPort.Operation(rs.getObject("gateway_operation_id", UUID.class),
@@ -48,6 +49,8 @@ record StoredPhysicalAttempt(UUID operationId, PhysicalAttemptPort.Request reque
   }
 
   boolean sameAttempt(Attempt other) {
+    // El modo IA es metadata del primer despacho, no identidad del intento.
+    // Un replay conserva el snapshot persistido aunque Courses cambie después.
     return attempt().id().equals(other.id()) && attempt().ordinal() == other.ordinal() && attempt().target().equals(other.target())
         && samePrice(attempt().price(), other.price());
   }

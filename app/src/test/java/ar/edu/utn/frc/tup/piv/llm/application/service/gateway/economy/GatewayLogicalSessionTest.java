@@ -90,6 +90,41 @@ class GatewayLogicalSessionTest {
     return new GatewayLogicalSession(ledger, core(timeout).begin(command(), Duration.ofSeconds(1)), telemetry, timeout);
   }
 
+  @Test
+  void logicalTimeoutCannotBeSilentlyTruncatedToTheLeaseAndIncludesAClosingMargin() {
+    var core = core(Duration.ofSeconds(1));
+    assertThrows(EconomicFailure.class, () -> core.executeOperation(command(), Duration.ofMinutes(6), () -> fail()));
+    verify(ledger, never()).reserve(any(), any());
+    assertThrows(EconomicFailure.class, () -> core.executeOperation(command(), Duration.ZERO, () -> fail()));
+    assertThrows(EconomicFailure.class, () -> core.executeOperation(command(), Duration.ofMillis(-1), () -> fail()));
+    assertThrows(EconomicFailure.class, () -> core.executeOperation(command(), null, () -> fail()));
+    assertThrows(EconomicFailure.class, () -> core.executeOperation(command(), Duration.ofSeconds(10), () -> "no evidence"));
+    verify(ledger).reserve(any(), eq(Duration.ofSeconds(15)));
+  }
+
+  @Test
+  void actualExpiredLeaseFencesTheSessionEvenWhenItsMonotonicTimeoutHasNotElapsed() {
+    var core = core(Duration.ofSeconds(10));
+    when(ledger.reserve(any(), any())).thenReturn(
+        new EconomicLedgerPort.Reservation(id, ReservationState.HELD, claim, Instant.EPOCH));
+    var session = new GatewayLogicalSession(ledger, core.begin(command(), Duration.ofSeconds(10)), telemetry,
+        Duration.ofSeconds(10));
+    assertThrows(EconomicFailure.class, () -> session.authorize(attempt()));
+    verify(ledger, never()).authorize(any(), any());
+  }
+
+  @Test
+  void successfulBodyWithoutValidatedWinnerRetainsExposureAndNeverConfirms() {
+    var core = core(Duration.ofSeconds(1));
+    when(ledger.authorize(any(), any())).thenReturn(true);
+    assertThrows(EconomicFailure.class, () -> core.executeOperation(command(), Duration.ofSeconds(1), () -> {
+      GatewayPhysicalScope.currentOperation().logical().authorize(attempt());
+      return "successful body but UNKNOWN evidence";
+    }));
+    verify(ledger, never()).confirm(any(), any());
+    verify(ledger, never()).release(any());
+  }
+
   private GatewayEconomicExecutor core(Duration timeout) {
     when(ledger.reserve(any(), any())).thenReturn(
         new EconomicLedgerPort.Reservation(id, ReservationState.HELD, claim, Instant.now().plusSeconds(10)));
