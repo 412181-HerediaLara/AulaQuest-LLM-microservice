@@ -326,6 +326,11 @@ llm:
     # calibrarlos con respuestas corregidas a mano por la cátedra.
     ai:
       enabled: ${LLM_OPEN_ANSWER_AI_ENABLED:false}
+      # L7: con la bolsa del curso gastada el corrector no llama a ningún modelo y cae al camino sin
+      # IA con needs_review. Interruptor propio, independiente del corte del evaluador
+      # (llm.consumption.course-budget.enabled). Apagado por defecto.
+      course-budget:
+        enabled: ${LLM_OPEN_ANSWER_AI_COURSE_BUDGET_ENABLED:false}
       accept-similarity: ${LLM_OPEN_ANSWER_AI_ACCEPT_SIMILARITY:0.85}
       reject-similarity: ${LLM_OPEN_ANSWER_AI_REJECT_SIMILARITY:0.6}
       judge-min-confidence: ${LLM_OPEN_ANSWER_AI_JUDGE_MIN_CONFIDENCE:0.8}

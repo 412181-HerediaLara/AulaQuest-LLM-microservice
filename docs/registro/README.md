@@ -10,6 +10,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-10-17 | [g03-corrector-caida-bolsa-agotada](2026-10-17-g03-corrector-caida-bolsa-agotada.md) | L7: con la bolsa del curso agotada el corrector de abiertas no llama a ningún modelo y cae al camino sin IA con `needs_review: true` (interruptor propio `llm.open-answer.ai.course-budget.enabled`, apagado); los embeddings del corrector pasan a registrarse con su dominio y curso, así cuentan para la bolsa. Sin contrato ni migración |
 | 2026-10-17 | [tutor-material-sin-cohorte](2026-10-17-tutor-material-sin-cohorte.md) | La métrica de material del tutor separa `no_material` (la búsqueda no trajo ningún fragmento de la cohorte) de `insufficient` (hay material sin respaldo), con log del id de cohorte; el contexto RAG suma `materialFound` |
 | 2026-10-17 | [g03-evaluador-motor-reglas-sin-ia](2026-10-17-g03-evaluador-motor-reglas-sin-ia.md) | Motor de reglas del evaluador sin ningún modelo (16 dimensiones, nota reproducible con checklist de evidencia); código de dominio sin cablear: no cambia ningún flujo, contrato ni migración |
 | 2026-10-17 | [ep09-video-youtube-observabilidad-e2e](2026-10-17-ep09-video-youtube-observabilidad-e2e.md) | VIDEO se restringe a links de YouTube (contrato + validación temprana en el listener), todo dead-letter de `courses.events` se cuenta por motivo cerrado con la alerta `RagCoursesEventsDeadLettered`, `LLM_RAG_SOURCES_VIDEO_ENABLED` viaja en `compose.server.yaml`, se agrega el E2E `scripts/e2e-ingesta-kafka.sh` y la adenda LINK/VIDEO a Tema 02 |
