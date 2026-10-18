@@ -254,7 +254,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
         + " group by user_id, course_cohort_id),"
         + " allocation as (select distinct on (course_cohort_id, student_id) course_cohort_id,"
         + " student_id as user_id, allocated_usd from llm.student_ai_allocation" + allocationCourse
-        + " order by course_cohort_id, student_id, created_at desc),"
+        + " order by course_cohort_id, student_id, created_at desc, id desc),"
         + " merged as (select coalesce(u.user_id, a.user_id) as user_id,"
         + " coalesce(u.course_cohort_id, a.course_cohort_id) as course_cohort_id,"
         + " coalesce(a.allocated_usd, 0) as allocated_usd, (a.user_id is not null) as allocated,"
