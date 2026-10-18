@@ -249,7 +249,7 @@ public class CourseGoldenSetService {
    * @return la versión en su estado actual, si existe en el curso y no fue borrada */
   @Transactional(readOnly = true)
   public Optional<CourseGoldenSetVersion> findVersion(UUID courseId, UUID versionId) {
-    return goldenSets.findVersion(courseId, versionId);
+    return details.findVersion(courseId, versionId);
   }
 
   /** Obtiene varios detalles publicados del curso mediante una lectura agregada.

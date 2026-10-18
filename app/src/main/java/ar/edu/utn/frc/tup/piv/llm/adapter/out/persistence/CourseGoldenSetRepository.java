@@ -294,6 +294,7 @@ where v.id = ? and f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is nu
    * @param courseId curso propietario del golden set.
    * @param versionId versión a buscar.
    * @return la versión si existe y no fue borrada. */
+  @Override
   public Optional<CourseGoldenSetVersion> findVersion(UUID courseId, UUID versionId) {
     return jdbc
         .query(
