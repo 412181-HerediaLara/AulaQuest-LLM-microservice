@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredAttempt;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,14 +22,22 @@ class RulesEngineParkingIT extends AbstractIntegrationIT {
   @Autowired private DeferredEvaluationRepository deferred;
   @Autowired private ObjectMapper mapper;
 
+  /** Cursos que creó cada prueba: se borra solo lo propio, no la cola entera. */
+  private final List<UUID> created = new ArrayList<>();
+
   @BeforeEach
-  void cleanTheQueue() {
-    jdbc.update("DELETE FROM llm.deferred_evaluation_resumptions");
-    jdbc.update("DELETE FROM llm.deferred_evaluation_failures");
-    jdbc.update("DELETE FROM llm.deferred_evaluations");
+  void startWithoutCoursesWaitingForTheRules() {
+    jdbc.update("DELETE FROM llm.deferred_evaluations WHERE last_reason = ?", REASON);
+  }
+
+  @AfterEach
+  void removeWhatThisTestParked() {
+    created.forEach(
+        course -> jdbc.update("DELETE FROM llm.deferred_evaluations WHERE course_cohort_id = ?", course));
   }
 
   private void parkAttemptOf(UUID course, String reason) {
+    created.add(course);
     deferred.park(
         new DeferredAttempt(
             UUID.randomUUID(),

@@ -63,7 +63,8 @@ public class EvaluationOutcomeRecorder {
   /** Avisa a una cohorte nueva que se suma a un incidente ya abierto; es opcional. */
   private DeferredEvaluationScopeNotifier scopeNotifier;
   /** Último curso revisado entre los que esperan al motor de reglas; null
-   * vuelve a empezar. Cada pasada sigue desde acá para revisarlos a todos. */
+   * vuelve a empezar. Vive en memoria: con varias réplicas cada una recorre
+   * por su cuenta (repite trabajo, no se equivoca: despertar es idempotente). */
   private final AtomicReference<UUID> rulesCursor = new AtomicReference<>();
 
   /** @param eventsParam outbox transaccional de eventos
@@ -190,12 +191,11 @@ public class EvaluationOutcomeRecorder {
     return true;
   }
 
-  /** Estaciona el intento si su curso es sin IA: no se llama a ningún modelo
-   * y espera al motor de reglas. Como la bolsa, no publica `SCORE_DEFERRED`,
-   * no abre incidente ni consume reintentos.
-   * @param attempt intento a evaluar
-   * @return {@code true} si quedó esperando al motor de reglas */
-  public boolean deferToRulesEngine(ClosedAttempt attempt) {
+  // Estaciona el intento si su curso es sin IA: no se llama a ningún modelo y
+  // espera al motor de reglas. Como la bolsa, no publica SCORE_DEFERRED, no
+  // abre incidente ni consume reintentos. Privado: exige availability, que
+  // unlessCourseWaits ya comprobó.
+  private boolean deferToRulesEngine(ClosedAttempt attempt) {
     if (availability.engineFor(attempt.courseCohortId()) != EvaluationEngine.RULES) {
       return false;
     }
