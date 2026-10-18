@@ -1,7 +1,7 @@
 # ADR-028 — Extracción de la transcripción de un VIDEO por el player innertube de YouTube
 
-- **Estado:** Aceptado (2026-10-17) como **medida transitoria**. **Pendiente: aprobación explícita del
-  equipo** (suplantación del cliente ANDROID / términos de uso) antes de mergear.
+- **Estado:** Aceptado (2026-10-17) como **medida transitoria**. **Aprobado por el equipo el
+  2026-10-18** (suplantación del cliente ANDROID / términos de uso).
 - **Fecha:** 2026-10-17.
 - **Origen:** rama `fix/rag-fixes` (EP-09, HU 4477). Contrato bilateral de material v1.5.0.
 - **Relación con otros ADR:** no afecta ADR-006 (embeddings locales, en `02-decisiones-y-pendientes.md`) ni
