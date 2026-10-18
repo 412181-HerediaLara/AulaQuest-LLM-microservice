@@ -257,6 +257,37 @@ class OpenAnswerCorrectionServiceTest {
     assertThat(result.path()).isEqualTo(CorrectionPath.NO_AI);
   }
 
+  // L7 · CA1, CA3: si el camino con IA no decide (bolsa agotada, curso sin IA o falla), toda
+  // salida sin IA va al docente, sin importar lo que sugieran las reglas.
+  @Test
+  void everyAnswerWithoutAiGoesToTheTeacher() {
+    var strict = new OpenAnswerCorrectionCommand.Tolerance(0.95, null, null);
+    when(refiner.refine(any(), any())).thenReturn(Optional.empty());
+
+    var covered = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
+    var partial = service.correct(command(GOOD_ANSWER, null, strict), UUID.randomUUID(), CALLER);
+
+    assertThat(List.of(covered, partial)).allSatisfy(result -> {
+      assertThat(result.path()).isEqualTo(CorrectionPath.NO_AI);
+      assertThat(result.verdict().needsReview()).isTrue();
+    });
+    assertThat(covered.verdict().correct()).isTrue();
+  }
+
+  // L7 · CA3: el resultado no admite una salida sin IA que no pase por el docente.
+  @Test
+  void aResultWithoutAiCannotSkipTheTeacher() {
+    var unreviewed = new CorrectionVerdict(
+        true, false, ReviewReason.FULL_COVERAGE, 1.0, List.of(), List.of());
+
+    assertThatExceptionOfType(IllegalArgumentException.class).isThrownBy(
+        () -> new OpenAnswerCorrectionResult(unreviewed, CorrectionPath.NO_AI,
+            ReferenceKind.GENERATOR_SOURCE, false, OpenAnswerCorrectionService.CORRECTOR_VERSION));
+    assertThat(new OpenAnswerCorrectionResult(unreviewed, CorrectionPath.AI,
+            ReferenceKind.GENERATOR_SOURCE, false, OpenAnswerCorrectionService.AI_CORRECTOR_VERSION)
+        .verdict().needsReview()).isFalse();
+  }
+
   private static OpenAnswerCorrectionCommand command(
       String answer,
       OpenAnswerCorrectionCommand.Origin origin,

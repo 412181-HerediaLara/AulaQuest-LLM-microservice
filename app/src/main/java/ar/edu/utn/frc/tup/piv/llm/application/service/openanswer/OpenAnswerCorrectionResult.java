@@ -16,4 +16,13 @@ public record OpenAnswerCorrectionResult(
     CorrectionPath path,
     ReferenceKind referenceKind,
     boolean suspectAnswer,
-    String correctorVersion) { }
+    String correctorVersion) {
+
+  /** Una respuesta dudosa nunca se da por buena sin el docente (L7, CA3).
+   * @throws IllegalArgumentException si el camino sin IA sale sin revisión */
+  public OpenAnswerCorrectionResult {
+    if (path == CorrectionPath.NO_AI && !verdict.needsReview()) {
+      throw new IllegalArgumentException("El camino sin IA siempre sale con needs_review");
+    }
+  }
+}
