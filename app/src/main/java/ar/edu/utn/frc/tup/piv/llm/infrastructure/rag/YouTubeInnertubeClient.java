@@ -12,6 +12,8 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
@@ -25,9 +27,12 @@ import org.springframework.web.util.UriComponentsBuilder;
 /** Obtiene las pistas de captions del player innertube de YouTube con el
  * cliente ANDROID, evitando el PO Token que bloquea el scraping de la página
  * {@code watch} (su {@code timedtext} responde vacío). HU 4477, contrato
- * v1.4.0 ({@code source_type=VIDEO}). */
+ * v1.5.0 ({@code source_type=VIDEO}). */
 @Component
 public class YouTubeInnertubeClient {
+
+  /** Registro de la relectura de la API key. */
+  private static final Logger LOG = LoggerFactory.getLogger(YouTubeInnertubeClient.class);
 
   /** Ruta del endpoint innertube que devuelve el player response. */
   private static final String PLAYER_PATH = "/youtubei/v1/player";
@@ -47,6 +52,15 @@ public class YouTubeInnertubeClient {
 
   /** Estado del player para un video reproducible con normalidad. */
   private static final String PLAYABLE_STATUS = "OK";
+
+  /** Estado que pide confirmar que no es un bot: es transitorio, se reintenta. */
+  private static final String LOGIN_REQUIRED_STATUS = "LOGIN_REQUIRED";
+
+  /** Horas de vida de la key cacheada antes de volver a leerla del watch. */
+  private static final int API_KEY_CACHE_TTL_HOURS = 6;
+
+  /** Vida de la key cacheada antes de volver a leerla del watch. */
+  private static final long API_KEY_CACHE_TTL_MILLIS = Duration.ofHours(API_KEY_CACHE_TTL_HOURS).toMillis();
 
   /** Status de límite de solicitudes (se reintenta). */
   private static final int TOO_MANY_REQUESTS = 429;
@@ -72,11 +86,27 @@ public class YouTubeInnertubeClient {
   /** Destinos admitidos para las peticiones salientes. */
   private final OutboundUrlGuard.DestinationPolicy destinationPolicy;
 
+  /** Key leída del watch, cacheada para no repetir la petición por cada job. */
+  private volatile String cachedApiKey;
+
+  /** Vencimiento de {@link #cachedApiKey} en milisegundos epoch. */
+  private volatile long cachedApiKeyExpiresAt;
+
+  /** Reproducibilidad del video según el player. */
+  private enum Playability {
+    /** Reproducible: el player trae (posiblemente vacío) {@code captionTracks}. */
+    OK,
+    /** El proveedor pide confirmación ("no sos un bot"): transitorio. */
+    BLOCKED,
+    /** Video no disponible, eliminado o respuesta ilegible: permanente. */
+    UNAVAILABLE
+  }
+
   /** Resultado de una llamada al player.
    * @param tracks pistas de captions; vacío si el player no las expone
-   * @param playable si {@code playabilityStatus} es {@code OK}
+   * @param playability reproducibilidad del video
    * @param keyRejected si la clave fue rechazada (reintentar con la del watch) */
-  private record PlayerResponse(JsonNode tracks, boolean playable, boolean keyRejected) { }
+  private record PlayerResponse(JsonNode tracks, Playability playability, boolean keyRejected) { }
 
   /** @param mapperParam decoder del player response
    * @param baseUrlParam base del proveedor (por defecto YouTube)
@@ -123,8 +153,8 @@ public class YouTubeInnertubeClient {
   /** @param videoId id de 11 caracteres
    * @param language idioma preferido ISO 639-1, o {@code null}
    * @return el arreglo {@code captionTracks} del player
-   * @throws TranscriptNotFoundException si el video no expone captions
-   * @throws TranscriptBlockedException si el proveedor limita o no responde */
+   * @throws TranscriptNotFoundException si el video no está disponible
+   * @throws TranscriptBlockedException si el proveedor limita */
   public JsonNode fetchCaptionTracks(String videoId, String language) {
     PlayerResponse response = player(videoId, language, firstKey(videoId));
     if (response.keyRejected()) {
@@ -133,16 +163,21 @@ public class YouTubeInnertubeClient {
         response = player(videoId, language, watchKey);
       }
     }
-    if (response.keyRejected() || !response.playable()) {
-      // 200 sin playabilityStatus=OK (p. ej. LOGIN_REQUIRED "confirma que no sos
-      // un bot"), cuerpo no-JSON o 4xx persistente: bloqueo del proveedor, no un
-      // video sin captions. Es transitorio: se reintenta con backoff.
-      throw new TranscriptBlockedException("player status no disponible");
-    }
-    if (response.tracks().isEmpty()) {
+    if (response.keyRejected()) {
+      // Un 4xx que persiste no se arregla reintentando: el request está mal o el
+      // video no admite este cliente.
       throw new TranscriptNotFoundException("video " + videoId);
     }
-    return response.tracks();
+    return switch (response.playability()) {
+      case OK -> {
+        if (response.tracks().isEmpty()) {
+          throw new TranscriptNotFoundException("video " + videoId);
+        }
+        yield response.tracks();
+      }
+      case BLOCKED -> throw new TranscriptBlockedException("video bloqueado por el proveedor");
+      case UNAVAILABLE -> throw new TranscriptNotFoundException("video " + videoId);
+    };
   }
 
   /** @param videoId id del video
@@ -195,30 +230,35 @@ public class YouTubeInnertubeClient {
         throw new TranscriptBlockedException(
             "player " + httpFailure.getStatusCode().value(), httpFailure);
       }
-      return new PlayerResponse(null, false, true);
+      return new PlayerResponse(null, Playability.UNAVAILABLE, true);
     } catch (ResourceAccessException networkFailure) {
       throw new TranscriptBlockedException("player inaccesible", networkFailure);
     }
   }
 
   /** @param body player response
-   * @return pistas y reproducibilidad; un cuerpo ilegible es un bloqueo */
+   * @return reproducibilidad y pistas; un cuerpo ilegible es un video no disponible */
   private PlayerResponse parsePlayer(String body) {
     if (body == null || body.isBlank()) {
-      return new PlayerResponse(null, false, false);
+      return new PlayerResponse(null, Playability.UNAVAILABLE, false);
     }
     JsonNode root;
     try {
       root = mapper.readTree(body);
     } catch (JsonProcessingException nonJson) {
-      return new PlayerResponse(null, false, false);
+      return new PlayerResponse(null, Playability.UNAVAILABLE, false);
     }
-    if (root == null || !PLAYABLE_STATUS.equals(root.path("playabilityStatus").path("status").asText())) {
-      return new PlayerResponse(null, false, false);
+    String status = root == null ? "" : root.path("playabilityStatus").path("status").asText();
+    if (LOGIN_REQUIRED_STATUS.equals(status)) {
+      return new PlayerResponse(null, Playability.BLOCKED, false);
+    }
+    if (!PLAYABLE_STATUS.equals(status)) {
+      // ERROR, UNPLAYABLE, etc.: el video no está disponible; reintentar no lo arregla.
+      return new PlayerResponse(null, Playability.UNAVAILABLE, false);
     }
     JsonNode tracks =
         root.path("captions").path("playerCaptionsTracklistRenderer").path("captionTracks");
-    return new PlayerResponse(tracks.isArray() ? tracks : mapper.createArrayNode(), true, false);
+    return new PlayerResponse(tracks.isArray() ? tracks : mapper.createArrayNode(), Playability.OK, false);
   }
 
   /** @param videoId id del video
@@ -235,8 +275,12 @@ public class YouTubeInnertubeClient {
   }
 
   /** @param videoId id del video
-   * @return la API key de la página watch, o {@code null} si no se pudo leer */
+   * @return la API key de la página watch (cacheada), o {@code null} */
   private String apiKeyFromWatch(String videoId) {
+    String cached = cachedApiKey;
+    if (cached != null && System.currentTimeMillis() < cachedApiKeyExpiresAt) {
+      return cached;
+    }
     try {
       String uri = UriComponentsBuilder.fromUriString(baseUrl).path(WATCH_PATH + videoId).build().toUriString();
       OutboundUrlGuard.requirePublicHttpUrl(uri, destinationPolicy);
@@ -249,8 +293,14 @@ public class YouTubeInnertubeClient {
               .retrieve()
               .body(String.class);
       Matcher matcher = WATCH_API_KEY.matcher(page == null ? "" : page);
-      return matcher.find() ? matcher.group(1) : null;
+      if (matcher.find()) {
+        cachedApiKey = matcher.group(1);
+        cachedApiKeyExpiresAt = System.currentTimeMillis() + API_KEY_CACHE_TTL_MILLIS;
+        return cachedApiKey;
+      }
+      return null;
     } catch (Exception watchFailure) {
+      LOG.debug("No se pudo releer la API key de innertube del watch", watchFailure);
       return null;
     }
   }

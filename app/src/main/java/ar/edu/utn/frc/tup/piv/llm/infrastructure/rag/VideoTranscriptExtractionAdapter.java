@@ -168,8 +168,7 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
    * @param url destino ya validado
    * @param response respuesta del origen
    * @return el cuerpo como texto UTF-8
-   * @throws TranscriptNotFoundException si no se lee o supera el tope
-   * @throws TranscriptBlockedException si el cuerpo viene vacío */
+   * @throws TranscriptNotFoundException si no se lee, supera el tope o viene vacío */
   private String readBounded(String url, RawResponse response) {
     try (InputStream stream = response.body()) {
       byte[] read = stream.readNBytes(maxBodyBytes + 1);
@@ -179,9 +178,8 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
       }
       String body = new String(read, StandardCharsets.UTF_8);
       if (body.isBlank()) {
-        // Un 204 o un cuerpo vacío es un bloqueo del proveedor (PO Token / rate
-        // limit), no un track legítimo sin texto: se reintenta con backoff.
-        throw new TranscriptBlockedException("track vacío");
+        // Un cuerpo vacío para la pista elegida no aporta texto: es permanente.
+        throw new TranscriptNotFoundException(url);
       }
       return body;
     } catch (IOException readFailure) {

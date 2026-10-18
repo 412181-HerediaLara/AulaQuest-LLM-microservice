@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
@@ -129,19 +130,37 @@ class YouTubeInnertubeClientTest {
   }
 
   @Test
-  void anUnplayableStatusIsTransient() {
+  void anUnplayableStatusIsPermanent() {
+    // Un video no disponible no se arregla reintentando.
     stubPlayer(200, UNPLAYABLE);
 
     assertThatThrownBy(() -> client.fetchCaptionTracks(VIDEO_ID, "es"))
-        .isInstanceOf(TranscriptBlockedException.class);
+        .isInstanceOf(TranscriptNotFoundException.class);
   }
 
   @Test
-  void aNonJsonPlayerBodyIsTransient() {
+  void anErrorStatusIsPermanent() {
+    stubPlayer(200, "{\"playabilityStatus\":{\"status\":\"ERROR\"}}");
+
+    assertThatThrownBy(() -> client.fetchCaptionTracks(VIDEO_ID, "es"))
+        .isInstanceOf(TranscriptNotFoundException.class);
+  }
+
+  @Test
+  void aNonJsonPlayerBodyIsPermanent() {
     stubPlayer(200, "no es json");
 
     assertThatThrownBy(() -> client.fetchCaptionTracks(VIDEO_ID, "es"))
-        .isInstanceOf(TranscriptBlockedException.class);
+        .isInstanceOf(TranscriptNotFoundException.class);
+  }
+
+  @Test
+  void aPersistentClientErrorIsPermanent() {
+    // Un 4xx que persiste (p. ej. 400 mal armado) no se arregla con la key del watch.
+    stubPlayer(403, "");
+
+    assertThatThrownBy(() -> client.fetchCaptionTracks(VIDEO_ID, "es"))
+        .isInstanceOf(TranscriptNotFoundException.class);
   }
 
   @Test
@@ -169,6 +188,20 @@ class YouTubeInnertubeClientTest {
 
     assertThat(withoutKey.fetchCaptionTracks(VIDEO_ID, "es").isArray()).isTrue();
     wireMock.verify(postRequestedFor(urlPathEqualTo(PLAYER_PATH)));
+  }
+
+  @Test
+  void cachesTheWatchApiKeyAcrossCalls() {
+    YouTubeInnertubeClient withoutKey =
+        clientWith(wireMock.baseUrl(), "", OutboundUrlGuard.DestinationPolicy.ANY);
+    wireMock.stubFor(get(urlPathEqualTo(WATCH_PATH)).willReturn(aResponse().withStatus(200).withBody(WATCH_WITH_KEY)));
+    stubPlayer(200, TRACKS);
+
+    withoutKey.fetchCaptionTracks(VIDEO_ID, "es");
+    withoutKey.fetchCaptionTracks(VIDEO_ID, "es");
+
+    // La key se lee una sola vez del watch y se reusa.
+    wireMock.verify(1, getRequestedFor(urlPathEqualTo(WATCH_PATH)));
   }
 
   @Test
