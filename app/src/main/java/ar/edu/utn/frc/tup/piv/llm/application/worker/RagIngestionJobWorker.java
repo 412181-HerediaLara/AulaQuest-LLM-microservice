@@ -57,6 +57,11 @@ public class RagIngestionJobWorker {
   /** details del evento cuando el video no expone subtítulos. */
   static final String TRANSCRIPT_UNAVAILABLE = "TRANSCRIPT_UNAVAILABLE";
 
+  /** details del evento cuando el proveedor de captions bloqueó o limitó la
+   * extracción y se agotaron los reintentos (no implica que el video carezca de
+   * subtítulos: es un fallo de plataforma republicable). */
+  static final String TRANSCRIPT_BLOCKED = "TRANSCRIPT_BLOCKED";
+
   /** details del evento cuando el origen falló o no respondió. */
   static final String SOURCE_UNREACHABLE = "SOURCE_UNREACHABLE";
 
@@ -427,7 +432,7 @@ public class RagIngestionJobWorker {
       return TranscriptTextNormalizer.normalize(
           courseContent.downloadTranscript(job.transcriptUrl(), job.traceparent(), job.requestId()));
     }
-    return videoTranscript.extractTranscript(job.url());
+    return videoTranscript.extractTranscript(job.url(), job.source().language());
   }
 
   /** @param job trabajo fallido
@@ -443,6 +448,9 @@ public class RagIngestionJobWorker {
     }
     int attempts = job.attempts() + 1;
     String errorCode = failureClassifier.lastErrorCode(failure);
+    if (RagJobFailureClassifier.isTranscriptBlocked(failure)) {
+      metrics.recordVideoTranscriptBlocked();
+    }
     if (RagJobFailureClassifier.isQualityFailure(failure)) {
       // Material bajo el umbral de calidad (#3989/3995): queda FAILED. Si es
       // por referencia es terminal y el reporter publica QUALITY_CHECK_FAILED

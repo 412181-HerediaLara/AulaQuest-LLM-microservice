@@ -19,7 +19,7 @@ import org.testcontainers.utility.DockerImageName;
 /** Upgrade real desde el esquema integrado de Picco; sin repair ni out-of-order. */
 class GatewayEconomicUpgradeIT {
   @ParameterizedTest
-  @CsvSource({"152,4", "154,2", "156,1"})
+  @CsvSource({"152,7", "154,5", "156,4"})
   void upgradeFromIntegratedBaselinesPreservesHistoryAndWidensOnlyCorrelation(String baselineVersion, int migrations) {
     try (var database = new PostgreSQLContainer<>(DockerImageName.parse("pgvector/pgvector:pg16")
         .asCompatibleSubstituteFor("postgres"))) {
@@ -45,8 +45,8 @@ class GatewayEconomicUpgradeIT {
       combined.validate();
       assertEquals(history, jdbc.queryForList("select version,checksum from llm.flyway_schema_history"
           + " where installed_rank <= ? order by installed_rank", lastRank));
-      assertEquals(java.util.List.of("153", "154", "156", "157"), jdbc.queryForList(
-          "select version from llm.flyway_schema_history where version in ('153','154','156','157')"
+      assertEquals(java.util.List.of("153", "154", "156", "157", "158", "159", "160"), jdbc.queryForList(
+          "select version from llm.flyway_schema_history where version in ('153','154','156','157','158','159','160')"
               + " order by installed_rank", String.class));
       assertTrue(jdbc.queryForObject("select exists(select 1 from pg_constraint"
           + " where conrelid = 'llm.rag_chunks'::regclass and conname = 'rag_chunks_page_type_not_blank')", Boolean.class));
@@ -99,8 +99,8 @@ class GatewayEconomicUpgradeIT {
       var combined = Flyway.configure().dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
           .schemas("llm").defaultSchema("llm").load();
       // V146-V148 (economía durable), V149-V152 (keys por curso, #205), V153-V154 (auditoría RAG EP-09),
-      // V156 (origen rules del tutor sin IA, #209) y V157 (capacidad de request_id).
-      assertEquals(11, combined.migrate().migrationsExecuted);
+      // V156 (origen rules del tutor sin IA, #209), V157 (capacidad de request_id) y V158-V160 (dedup RAG).
+      assertEquals(14, combined.migrate().migrationsExecuted);
       combined.validate();
 
       assertEquals(history, jdbc.queryForList("select version,checksum from llm.flyway_schema_history where version in ('138','139','140','141','142','145') order by version"));

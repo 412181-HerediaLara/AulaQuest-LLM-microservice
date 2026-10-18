@@ -3,12 +3,15 @@ package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OutboundUrlGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptBlockedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptNotFoundException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
@@ -20,6 +23,8 @@ import org.junit.jupiter.api.Test;
 class VideoTranscriptExtractionAdapterTest {
   private static final String TRACK_JSON =
       "{\"events\":[{\"segs\":[{\"utf8\":\"Hola \"},{\"utf8\":\"mundo\"}]}]}";
+  private static final String VIDEO_ID = "0IxXZPJA3mU";
+  private static final String PLAYER_PATH = "/youtubei/v1/player";
   private static final int TIMEOUT_MS = 5000;
   private static final int MAX_BODY_BYTES = 26214400;
   private static final int TINY_BODY_BYTES = 32;
@@ -42,173 +47,186 @@ class VideoTranscriptExtractionAdapterTest {
   @BeforeEach
   void setUp() {
     wireMock.resetAll();
-    VideoCaptionParser parser = new VideoCaptionParser(new ObjectMapper());
+    ObjectMapper mapper = new ObjectMapper();
+    VideoCaptionParser parser = new VideoCaptionParser(mapper);
+    YouTubeInnertubeClient innertube = innertubeClient(OutboundUrlGuard.DestinationPolicy.ANY);
     adapter =
         new VideoTranscriptExtractionAdapter(
-            TIMEOUT_MS, MAX_BODY_BYTES, parser, OutboundUrlGuard.DestinationPolicy.ANY);
-    strictAdapter = new VideoTranscriptExtractionAdapter(TIMEOUT_MS, MAX_BODY_BYTES, parser);
+            TIMEOUT_MS, MAX_BODY_BYTES, parser, innertube, OutboundUrlGuard.DestinationPolicy.ANY);
+    strictAdapter =
+        new VideoTranscriptExtractionAdapter(
+            TIMEOUT_MS,
+            MAX_BODY_BYTES,
+            parser,
+            innertube,
+            OutboundUrlGuard.DestinationPolicy.PUBLIC_ONLY);
     smallBodyAdapter =
         new VideoTranscriptExtractionAdapter(
-            TIMEOUT_MS, TINY_BODY_BYTES, parser, OutboundUrlGuard.DestinationPolicy.ANY);
+            TIMEOUT_MS, TINY_BODY_BYTES, parser, innertube, OutboundUrlGuard.DestinationPolicy.ANY);
   }
 
-  private String pageWithTrack(String trackUrl) {
-    return "{\"captionTracks\":[{\"kind\":\"asr\",\"baseUrl\":\"" + trackUrl + "\"}]}";
+  private YouTubeInnertubeClient innertubeClient(OutboundUrlGuard.DestinationPolicy policy) {
+    return new YouTubeInnertubeClient(
+        new ObjectMapper(), wireMock.baseUrl(), "test-key", "20.10.38", TIMEOUT_MS, policy);
   }
 
-  @Test
-  void downloadsThePageAndTheTrackAndDecodesTheTranscript() {
+  private String videoUrl() {
+    return wireMock.baseUrl() + "/watch?v=" + VIDEO_ID;
+  }
+
+  private void stubPlayer(String body) {
     wireMock.stubFor(
-        get(urlEqualTo("/watch"))
+        post(urlPathEqualTo(PLAYER_PATH))
             .willReturn(
                 aResponse()
                     .withStatus(200)
-                    .withBody(pageWithTrack(wireMock.baseUrl() + "/api/timedtext"))));
-    wireMock.stubFor(
-        get(urlEqualTo("/api/timedtext?fmt=json3")).willReturn(aResponse().withStatus(200).withBody(TRACK_JSON)));
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(body)));
+  }
 
-    assertThat(adapter.extractTranscript(wireMock.baseUrl() + "/watch")).isEqualTo("Hola mundo");
+  private String playerWithTracks(String trackUrl) {
+    return "{\"playabilityStatus\":{\"status\":\"OK\"},"
+        + "\"captions\":{\"playerCaptionsTracklistRenderer\":{\"captionTracks\":["
+        + "{\"kind\":\"asr\",\"baseUrl\":\""
+        + trackUrl
+        + "\"}]}}}";
   }
 
   @Test
-  void rejectsAVideoUrlPointingToTheCloudMetadataService() {
+  void downloadsThePlayerAndTheTrackAndDecodesTheTranscript() {
+    stubPlayer(playerWithTracks(wireMock.baseUrl() + "/api/timedtext"));
+    wireMock.stubFor(
+        get(urlEqualTo("/api/timedtext?fmt=json3"))
+            .willReturn(aResponse().withStatus(200).withBody(TRACK_JSON)));
+
+    assertThat(adapter.extractTranscript(videoUrl())).isEqualTo("Hola mundo");
+  }
+
+  @Test
+  void replacesAPreviousFormatParameterWithJson3() {
+    stubPlayer(playerWithTracks(wireMock.baseUrl() + "/api/timedtext?fmt=srv3"));
+    wireMock.stubFor(
+        get(urlEqualTo("/api/timedtext?fmt=json3"))
+            .willReturn(aResponse().withStatus(200).withBody(TRACK_JSON)));
+
+    assertThat(adapter.extractTranscript(videoUrl())).isEqualTo("Hola mundo");
+    wireMock.verify(getRequestedFor(urlEqualTo("/api/timedtext?fmt=json3")));
+  }
+
+  @Test
+  void rejectsAVideoUrlThatDoesNotExposeAYouTubeId() {
     assertThatThrownBy(() -> strictAdapter.extractTranscript("http://169.254.169.254/latest/"))
         .isInstanceOf(TranscriptNotFoundException.class);
   }
 
   @Test
   void rejectsAPageLargerThanTheConfiguredBodyLimit() {
-    // El tope se aplica sobre los bytes realmente leídos del stream, no sobre el
-    // Content-Length que declara el origen: un cuerpo gigante no puede agotar la
-    // memoria del worker aun cuando el servidor lo mande completo.
+    stubPlayer(playerWithTracks(wireMock.baseUrl() + "/api/enorme"));
     wireMock.stubFor(
-        get(urlEqualTo("/watch-enorme"))
-            .willReturn(
-                aResponse()
-                    .withStatus(200)
-                    .withBody("x".repeat(TINY_BODY_BYTES + 1))));
+        get(urlEqualTo("/api/enorme?fmt=json3"))
+            .willReturn(aResponse().withStatus(200).withBody("x".repeat(TINY_BODY_BYTES + 1))));
 
-    assertThatThrownBy(() -> smallBodyAdapter.extractTranscript(wireMock.baseUrl() + "/watch-enorme"))
+    assertThatThrownBy(() -> smallBodyAdapter.extractTranscript(videoUrl()))
         .isInstanceOf(TranscriptNotFoundException.class)
         .hasRootCauseMessage("La transcripción supera el tamaño máximo permitido");
   }
 
   @Test
-  void rejectsASecondOrderAttackThroughTheTrackUrlInTheHtml() {
-    wireMock.stubFor(
-        get(urlEqualTo("/watch-malicioso"))
-            .willReturn(
-                aResponse()
-                    .withStatus(200)
-                    .withBody(pageWithTrack("http://169.254.169.254/latest/meta-data/"))));
+  void rejectsATrackUrlPointingToTheCloudMetadataService() {
+    stubPlayer(playerWithTracks("http://169.254.169.254/latest/meta-data/"));
 
-    assertThatThrownBy(() -> strictAdapter.extractTranscript(wireMock.baseUrl() + "/watch-malicioso"))
+    assertThatThrownBy(() -> strictAdapter.extractTranscript(videoUrl()))
         .isInstanceOf(TranscriptNotFoundException.class);
 
-    wireMock.verify(0, getRequestedFor(urlEqualTo("/latest/meta-data/")));
+    wireMock.verify(0, getRequestedFor(urlEqualTo("/latest/meta-data/?fmt=json3")));
   }
 
   @Test
   void rejectsARedirectOfTheTrackToThePrivateNetwork() {
-    wireMock.stubFor(
-        get(urlEqualTo("/watch-redirect"))
-            .willReturn(
-                aResponse()
-                    .withStatus(200)
-                    .withBody(pageWithTrack(wireMock.baseUrl() + "/api/redirect"))));
+    stubPlayer(playerWithTracks(wireMock.baseUrl() + "/api/redirect"));
     wireMock.stubFor(
         get(urlEqualTo("/api/redirect?fmt=json3"))
             .willReturn(aResponse().withStatus(302).withHeader("Location", "http://10.0.0.5/internal")));
 
-    assertThatThrownBy(() -> strictAdapter.extractTranscript(wireMock.baseUrl() + "/watch-redirect"))
+    assertThatThrownBy(() -> strictAdapter.extractTranscript(videoUrl()))
         .isInstanceOf(TranscriptNotFoundException.class);
   }
 
   @Test
   void aMissingTrackIsPermanent() {
-    wireMock.stubFor(
-        get(urlEqualTo("/watch-sin-pista"))
-            .willReturn(aResponse().withStatus(200).withBody("{\"captionTracks\":[]}")));
+    stubPlayer("{\"playabilityStatus\":{\"status\":\"OK\"},\"captions\":{\"playerCaptionsTracklistRenderer\":{}}}");
 
-    assertThatThrownBy(() -> adapter.extractTranscript(wireMock.baseUrl() + "/watch-sin-pista"))
+    assertThatThrownBy(() -> adapter.extractTranscript(videoUrl()))
         .isInstanceOf(TranscriptNotFoundException.class);
   }
 
   @Test
   void a404OnTheTrackIsPermanent() {
-    wireMock.stubFor(
-        get(urlEqualTo("/watch-sin-subtitulos"))
-            .willReturn(
-                aResponse()
-                    .withStatus(200)
-                    .withBody(pageWithTrack(wireMock.baseUrl() + "/api/ausente"))));
-    wireMock.stubFor(
-        get(urlEqualTo("/api/ausente?fmt=json3")).willReturn(aResponse().withStatus(404)));
+    stubPlayer(playerWithTracks(wireMock.baseUrl() + "/api/ausente"));
+    wireMock.stubFor(get(urlEqualTo("/api/ausente?fmt=json3")).willReturn(aResponse().withStatus(404)));
 
-    assertThatThrownBy(() -> adapter.extractTranscript(wireMock.baseUrl() + "/watch-sin-subtitulos"))
+    assertThatThrownBy(() -> adapter.extractTranscript(videoUrl()))
         .isInstanceOf(TranscriptNotFoundException.class);
   }
 
   @Test
-  void a500OnTheTrackPropagatesSoTheJobIsRetried() {
-    wireMock.stubFor(
-        get(urlEqualTo("/watch-caido"))
-            .willReturn(
-                aResponse()
-                    .withStatus(200)
-                    .withBody(pageWithTrack(wireMock.baseUrl() + "/api/inestable"))));
-    wireMock.stubFor(
-        get(urlEqualTo("/api/inestable?fmt=json3")).willReturn(aResponse().withStatus(500)));
+  void a429OnTheTrackIsTransient() {
+    stubPlayer(playerWithTracks(wireMock.baseUrl() + "/api/limitado"));
+    wireMock.stubFor(get(urlEqualTo("/api/limitado?fmt=json3")).willReturn(aResponse().withStatus(429)));
 
-    assertThatThrownBy(() -> adapter.extractTranscript(wireMock.baseUrl() + "/watch-caido"))
-        .isInstanceOf(org.springframework.web.client.RestClientResponseException.class);
+    assertThatThrownBy(() -> adapter.extractTranscript(videoUrl()))
+        .isInstanceOf(TranscriptBlockedException.class);
+  }
+
+  @Test
+  void a500OnTheTrackIsTransient() {
+    stubPlayer(playerWithTracks(wireMock.baseUrl() + "/api/inestable"));
+    wireMock.stubFor(get(urlEqualTo("/api/inestable?fmt=json3")).willReturn(aResponse().withStatus(500)));
+
+    assertThatThrownBy(() -> adapter.extractTranscript(videoUrl()))
+        .isInstanceOf(TranscriptBlockedException.class);
+  }
+
+  @Test
+  void anEmptyTrackBodyIsTransient() {
+    stubPlayer(playerWithTracks(wireMock.baseUrl() + "/api/vacia"));
+    wireMock.stubFor(
+        get(urlEqualTo("/api/vacia?fmt=json3")).willReturn(aResponse().withStatus(200).withBody("")));
+
+    assertThatThrownBy(() -> adapter.extractTranscript(videoUrl()))
+        .isInstanceOf(TranscriptBlockedException.class);
   }
 
   @Test
   void followsARedirectThatStaysPublic() {
-    wireMock.stubFor(
-        get(urlEqualTo("/watch-ok"))
-            .willReturn(
-                aResponse()
-                    .withStatus(200)
-                    .withBody(pageWithTrack(wireMock.baseUrl() + "/api/redirigido"))));
+    stubPlayer(playerWithTracks(wireMock.baseUrl() + "/api/redirigido"));
     wireMock.stubFor(
         get(urlEqualTo("/api/redirigido?fmt=json3"))
             .willReturn(aResponse().withStatus(302).withHeader("Location", "/api/final?fmt=json3")));
     wireMock.stubFor(
-        get(urlEqualTo("/api/final?fmt=json3")).willReturn(aResponse().withStatus(200).withBody(TRACK_JSON)));
+        get(urlEqualTo("/api/final?fmt=json3"))
+            .willReturn(aResponse().withStatus(200).withBody(TRACK_JSON)));
 
-    assertThat(adapter.extractTranscript(wireMock.baseUrl() + "/watch-ok")).isEqualTo("Hola mundo");
+    assertThat(adapter.extractTranscript(videoUrl())).isEqualTo("Hola mundo");
   }
 
   @Test
   void rejectsARedirectWithoutLocation() {
-    wireMock.stubFor(
-        get(urlEqualTo("/watch-sin-location"))
-            .willReturn(
-                aResponse()
-                    .withStatus(200)
-                    .withBody(pageWithTrack(wireMock.baseUrl() + "/api/sin-location"))));
-    wireMock.stubFor(
-        get(urlEqualTo("/api/sin-location?fmt=json3")).willReturn(aResponse().withStatus(302)));
+    stubPlayer(playerWithTracks(wireMock.baseUrl() + "/api/sin-location"));
+    wireMock.stubFor(get(urlEqualTo("/api/sin-location?fmt=json3")).willReturn(aResponse().withStatus(302)));
 
-    assertThatThrownBy(() -> adapter.extractTranscript(wireMock.baseUrl() + "/watch-sin-location"))
+    assertThatThrownBy(() -> adapter.extractTranscript(videoUrl()))
         .isInstanceOf(TranscriptNotFoundException.class);
   }
 
   @Test
   void anEmptyTranscriptIsPermanent() {
+    stubPlayer(playerWithTracks(wireMock.baseUrl() + "/api/sin-eventos"));
     wireMock.stubFor(
-        get(urlEqualTo("/watch-vacio"))
-            .willReturn(
-                aResponse()
-                    .withStatus(200)
-                    .withBody(pageWithTrack(wireMock.baseUrl() + "/api/vacia"))));
-    wireMock.stubFor(
-        get(urlEqualTo("/api/vacia?fmt=json3"))
+        get(urlEqualTo("/api/sin-eventos?fmt=json3"))
             .willReturn(aResponse().withStatus(200).withBody("{\"events\":[]}")));
 
-    assertThatThrownBy(() -> adapter.extractTranscript(wireMock.baseUrl() + "/watch-vacio"))
+    assertThatThrownBy(() -> adapter.extractTranscript(videoUrl()))
         .isInstanceOf(TranscriptNotFoundException.class);
   }
 }

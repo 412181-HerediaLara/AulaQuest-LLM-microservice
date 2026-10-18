@@ -42,6 +42,20 @@ class RagMetricsTest {
   }
 
   @Test
+  void recordsVideoTranscriptBlocked() {
+    metrics.recordVideoTranscriptBlocked();
+
+    assertThat(registry.find("llm.rag.video.transcript.blocked").counter().count())
+        .isEqualTo(1.0);
+  }
+
+  @Test
+  void skipsVideoTranscriptBlockedWithoutARegistry() {
+    new RagMetrics().recordVideoTranscriptBlocked();
+    new RagMetrics().recordVideoTranscriptBlocked();
+  }
+
+  @Test
   void recordsModalityAndFallback() {
     metrics.recordModality(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagModality.SIN_IA);
     metrics.recordModality(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagModality.CON_IA);
