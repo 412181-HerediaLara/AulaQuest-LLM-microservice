@@ -49,8 +49,8 @@ class GatewayEconomicUpgradeIT {
       var combined = Flyway.configure().dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
           .schemas("llm").defaultSchema("llm").load();
       // V146-V148 (economía durable), V149-V152 (keys por curso, #205), V153-V154 (auditoría RAG EP-09)
-      // y V156 (origen rules del tutor sin IA, #209).
-      assertEquals(10, combined.migrate().migrationsExecuted);
+      // y V156 (origen rules del tutor sin IA, #209); V157-V158 (dedup de contenido RAG).
+      assertEquals(12, combined.migrate().migrationsExecuted);
       combined.validate();
 
       assertEquals(history, jdbc.queryForList("select version,checksum from llm.flyway_schema_history where version in ('138','139','140','141','142','145') order by version"));
