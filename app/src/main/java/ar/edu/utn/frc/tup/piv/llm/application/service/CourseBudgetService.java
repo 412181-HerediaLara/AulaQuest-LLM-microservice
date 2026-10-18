@@ -14,7 +14,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.AllocationRules;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.FundsAmount;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ReasonText;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalBalanceGuard;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
@@ -29,9 +31,11 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.server.ResponseStatusException;
 
 /** Bolsa de dinero de IA de un curso y su reparto entre los alumnos.
@@ -63,7 +67,7 @@ public class CourseBudgetService {
   /** Idempotencia, auditoria y transaccion. */
   private final AllocationBookkeeping bookkeeping;
   /** Protección del ledger, ausente solo en constructores de compatibilidad. */
-  private ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalBalanceGuard logicalBalances;
+  private final LogicalBalanceGuard logicalBalances;
 
   /** @param budgetsParam bolsa y asignaciones
    * @param queriesParam lecturas agregadas del registro de llamadas
@@ -74,10 +78,7 @@ public class CourseBudgetService {
       AiConsumptionQueryPort queriesParam,
       CourseMembershipPort membershipsParam,
       AllocationBookkeeping bookkeepingParam) {
-    this.budgets = budgetsParam;
-    this.queries = queriesParam;
-    this.activeStudents = new ActiveStudentCheck(membershipsParam);
-    this.bookkeeping = bookkeepingParam;
+    this(budgetsParam, queriesParam, membershipsParam, bookkeepingParam, null);
   }
 
   /** Constructor runtime con protección lógica opt-in.
@@ -86,11 +87,14 @@ public class CourseBudgetService {
    * @param membershipsParam membresía
    * @param bookkeepingParam transacción
    * @param logicalParam mínimos del ledger */
-  @org.springframework.beans.factory.annotation.Autowired
+  @Autowired
   public CourseBudgetService(CourseBudgetPort budgetsParam, AiConsumptionQueryPort queriesParam,
       CourseMembershipPort membershipsParam, AllocationBookkeeping bookkeepingParam,
-      ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalBalanceGuard logicalParam) {
-    this(budgetsParam, queriesParam, membershipsParam, bookkeepingParam);
+      LogicalBalanceGuard logicalParam) {
+    this.budgets = budgetsParam;
+    this.queries = queriesParam;
+    this.activeStudents = new ActiveStudentCheck(membershipsParam);
+    this.bookkeeping = bookkeepingParam;
     logicalBalances = logicalParam;
   }
 
@@ -178,7 +182,7 @@ public class CourseBudgetService {
     CallerIdentity actor = command.actor();
     UUID author = requireAuthor(actor);
     Optional<JsonNode> replayed =
-        bookkeeping.replay(actor, command.idempotencyKey(), hash(ids, amount, note));
+        replay(command, hash(ids, amount, note));
     if (replayed.isPresent()) {
       return fromStored(replayed.get());
     }
@@ -238,6 +242,21 @@ public class CourseBudgetService {
     return result;
   }
 
+  private Optional<JsonNode> replay(AssignAllocation command, String legacyHash) {
+    String scoped = digest("allocation-v2|" + command.courseCohortId() + "|" + legacyHash);
+    try {
+      return bookkeeping.replay(command.actor(), command.idempotencyKey(), scoped);
+    } catch (IdempotencyConflictException conflict) {
+      // Preserve namespace and history. Legacy hashes require
+      // immutable destination evidence before accepting a replay.
+      if (!budgets.allocationCourses(command.actor().delegatedUserId(), command.idempotencyKey())
+          .equals(Set.of(command.courseCohortId()))) {
+        throw conflict;
+      }
+      return bookkeeping.replay(command.actor(), command.idempotencyKey(), legacyHash);
+    }
+  }
+
   private CourseBudgetView view(
       UUID course, Optional<CourseBudgetEntry> current, BigDecimal allocated, boolean includeNonAi) {
     return new CourseBudgetView(
@@ -281,6 +300,10 @@ public class CourseBudgetService {
     String text =
         ids.stream().map(UUID::toString).sorted().reduce("", (a, b) -> a + b + ",")
             + "|" + amount.toPlainString() + "|" + (note == null ? "" : note);
+    return digest(text);
+  }
+
+  private static String digest(String text) {
     try {
       return HexFormat.of()
           .formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));

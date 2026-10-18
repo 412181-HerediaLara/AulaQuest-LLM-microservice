@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiModelPricePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation;
@@ -22,6 +24,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayFailureSign
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Signal;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /** Conecta la frontera física real sin cargos
@@ -38,18 +41,32 @@ public final class GatewayPhysicalAccounting {
   private final EconomicTelemetry telemetry;
   /** Opt-in técnico; no activa liquidación de saldo. */
   private final boolean observationActive;
+  /** Consulta contextual, fuera de las transacciones de autorización. */
+  private final CourseAiModePort courseModes;
 
   /** @param physicalParam registro canónico
    * @param pricesParam snapshots vigentes
    * @param telemetryParam diagnóstico económico
    * @param enabledParam observación opt-in */
   public GatewayPhysicalAccounting(PhysicalAttemptPort physicalParam, AiModelPricePort pricesParam,
+      EconomicTelemetry telemetryParam, boolean enabledParam) {
+    this(physicalParam, pricesParam, telemetryParam, enabledParam, null);
+  }
+
+  /** @param physicalParam registro canónico
+   * @param pricesParam precios
+   * @param telemetryParam diagnóstico
+   * @param enabledParam observación opt-in
+   * @param modesParam modo de la cohorte */
+  @Autowired
+  public GatewayPhysicalAccounting(PhysicalAttemptPort physicalParam, AiModelPricePort pricesParam,
       EconomicTelemetry telemetryParam,
-      @Value("${llm.gateway.economy.observation-enabled:false}") boolean enabledParam) {
+      @Value("${llm.gateway.economy.observation-enabled:false}") boolean enabledParam, CourseAiModePort modesParam) {
     physical = physicalParam;
     prices = pricesParam;
     telemetry = telemetryParam;
     observationActive = enabledParam;
+    courseModes = modesParam;
   }
 
   /** @return habilitación técnica, independiente de charging-enabled */
@@ -142,6 +159,8 @@ public final class GatewayPhysicalAccounting {
     private TokenUsage usage = TokenUsage.unknown();
     /** El llamador cerró su espera, aunque el proveedor pueda continuar. */
     private boolean callerFinished;
+    /** Una observación métrica por despacho; refinamientos viven en SQL. */
+    private boolean metricRecorded;
     /** Capacidad lógica explícita o null en observación. */
     private final GatewayLogicalSession logical;
 
@@ -161,7 +180,7 @@ public final class GatewayPhysicalAccounting {
       }
       Instant now = Instant.now();
       var price = durable(() -> prices.findSnapshot(target.provider(), target.model(), now)).orElse(null);
-      var attempt = new EconomicLedgerPort.Attempt(id, sequence, target, price);
+      var attempt = new EconomicLedgerPort.Attempt(id, sequence, target, price, courseMode());
       Duration left = timeout.minus(elapsed());
       if (left.isNegative() || left.isZero()) {
         throw new EconomicFailure(EconomicFailure.Reason.ATTEMPT_IN_FLIGHT);
@@ -191,7 +210,7 @@ public final class GatewayPhysicalAccounting {
           : new TokenUsage(reported.inputTokens(), reported.outputTokens(), TokenUsage.Quality.REPORTED);
       var outcome = callerFinished ? PhysicalEvidence.Outcome.TIMEOUT : PhysicalEvidence.Outcome.UNKNOWN;
       write(outcome);
-      telemetry.physical(new PhysicalEvidence(outcome, usage, elapsed().toMillis()), prepared.price());
+      observe(outcome);
     }
 
     /** Uso de embeddings: cero legado significa ausente y nunca cero reportado.
@@ -202,7 +221,18 @@ public final class GatewayPhysicalAccounting {
           : new TokenUsage(estimatedInput, 0, TokenUsage.Quality.ESTIMATED);
       var outcome = callerFinished ? PhysicalEvidence.Outcome.TIMEOUT : PhysicalEvidence.Outcome.UNKNOWN;
       write(outcome);
-      telemetry.physical(new PhysicalEvidence(outcome, usage, elapsed().toMillis()), prepared.price());
+      observe(outcome);
+    }
+
+    /** Uso explícito de adapters sin ProviderReply; null no significa cero.
+     * @param input tokens de entrada conocidos
+     * @param output tokens de salida conocidos */
+    public synchronized void reported(Integer input, Integer output) {
+      usage = usage.refine(input == null && output == null ? TokenUsage.unknown()
+          : new TokenUsage(input, output, TokenUsage.Quality.REPORTED));
+      var outcome = callerFinished ? PhysicalEvidence.Outcome.TIMEOUT : PhysicalEvidence.Outcome.UNKNOWN;
+      write(outcome);
+      observe(outcome);
     }
 
     /** Conserva incertidumbre ante fallos posteriores al despacho.
@@ -210,6 +240,23 @@ public final class GatewayPhysicalAccounting {
     public synchronized void failure(PhysicalEvidence.Outcome outcome) {
       if (prepared != null) {
         write(outcome);
+        observe(outcome);
+      }
+    }
+
+    private Boolean courseMode() {
+      // Snapshot por intento: no congelar toda la cadena si el modo cambia en failover.
+      UUID course = operation.attribution().courseCohortId();
+      if (course == null || courseModes == null) {
+        return null;
+      }
+      CourseAiMode mode = courseModes.modeOf(course);
+      return mode == CourseAiMode.AI_ENABLED ? Boolean.TRUE : mode == CourseAiMode.NO_AI ? Boolean.FALSE : null;
+    }
+
+    private void observe(PhysicalEvidence.Outcome outcome) {
+      if (!metricRecorded && prepared != null) {
+        metricRecorded = true;
         telemetry.physical(new PhysicalEvidence(outcome, usage, elapsed().toMillis()), prepared.price());
       }
     }
@@ -220,6 +267,7 @@ public final class GatewayPhysicalAccounting {
       callerFinished = true;
       if (prepared != null) {
         write(outcome);
+        observe(outcome);
         if (logical != null && outcome == PhysicalEvidence.Outcome.VALID) {
           logical.valid(id);
         }

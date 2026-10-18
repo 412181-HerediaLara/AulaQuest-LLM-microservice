@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationModelCapabilities;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationCredential;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderReply;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationProviderPort;
@@ -113,7 +114,7 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
 
   @Override
   public CalibrationProviderReply invoke(UUID deploymentId,
-      ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationCredential credential,
+      CalibrationCredential credential,
       CalibrationProviderInvocation invocation) {
     // The stored credential knows where its secret lives. Rebuilding it from
     // the calibration copy lost the Vault reference, and since every key moved
@@ -123,17 +124,15 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
         .orElseGet(() -> rebuilt(credential));
     var request = new ProviderInvocation(invocation.modelId(), invocation.prompt(), invocation.settings(),
         invocation.timeout());
-    var reply = physical == null || !physical.enabled()
+    return physical == null || !physical.enabled()
         ? invokeWithRetries(deploymentId, persistenceCredential, request)
         : GatewayPhysicalScope.operation(() -> invokeWithRetries(deploymentId, persistenceCredential, request));
-    return new CalibrationProviderReply(
-        reply.text(), reply.inputTokens(), reply.outputTokens(), reply.providerFingerprint());
   }
 
   // With a free account (Groq) a few cases in a row exceed the per minute
   // quota and the provider answers 429: waiting lets the run finish instead of
   // failing on the last case. Any other failure goes up as before.
-  private ProviderReply invokeWithRetries(UUID deploymentId, ProviderCredentialPort.Credential credential,
+  private CalibrationProviderReply invokeWithRetries(UUID deploymentId, ProviderCredentialPort.Credential credential,
       ProviderInvocation request) {
     for (int attempt = 0; ; attempt++) {
       try {
@@ -146,17 +145,22 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
     }
   }
 
-  private ProviderReply invokeAttempt(UUID deploymentId, ProviderCredentialPort.Credential credential,
+  private CalibrationProviderReply invokeAttempt(UUID deploymentId, ProviderCredentialPort.Credential credential,
       ProviderInvocation request) {
     if (physical == null || !physical.enabled()) {
-      return gateway.invoke(deploymentId, credential, request);
+      return reply(gateway.invoke(deploymentId, credential, request), null);
     }
     return physical.execute(ModelFunction.EVALUATOR, AiCallScope.current(), request.timeout(), session -> {
       var reply = gateway.invoke(deploymentId, credential, request);
       // Rubric parsing happens later in RealCalibrationExecutor, not at this boundary.
       GatewayPhysicalAccounting.finish(session, PhysicalEvidence.Outcome.UNKNOWN);
-      return reply;
+      return reply(reply, session);
     });
+  }
+
+  private static CalibrationProviderReply reply(ProviderReply reply, GatewayPhysicalAccounting.Session session) {
+    return new CalibrationProviderReply(reply.text(), reply.inputTokens(), reply.outputTokens(), reply.providerFingerprint(),
+        session == null ? null : valid -> session.finish(valid ? PhysicalEvidence.Outcome.VALID : PhysicalEvidence.Outcome.INVALID));
   }
 
   // False when the run was stopped while waiting: the case fails with the 429.
@@ -185,7 +189,7 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
   }
 
   private static ProviderCredentialPort.Credential rebuilt(
-      ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationCredential credential) {
+      CalibrationCredential credential) {
     return new ProviderCredentialPort.Credential(
         new ProviderCredentialPort.CredentialIdentity(
             credential.identity().id(), credential.identity().providerKey(), credential.identity().displayName()),

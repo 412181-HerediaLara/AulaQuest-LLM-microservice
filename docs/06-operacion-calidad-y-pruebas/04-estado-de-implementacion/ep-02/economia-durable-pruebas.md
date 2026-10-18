@@ -1,5 +1,357 @@
 # Economía durable — matriz y evidencia de validación
 
+## Cierre de consumos y economía — incremento posterior a #211
+
+Rama única: `feature/s03/llm-s03-h9844-cierre-consumos-economia`, worktree aislado.
+Base `0dcddce82db90748ee9999c12ff0e1fff53c51d8` (origin/develop comprobado al iniciar).
+Contiene #190/#205/#206/#210/#211/#215/#217; #219 solo actualiza documentación.
+#194/#216/#218 seguían abiertas al iniciar y no se incorporan desde sus ramas.
+No hay SQL nuevo ni modificación de migraciones históricas: V157 ya estaba integrada.
+Los resultados históricos debajo no acreditan este incremento.
+
+### Re-revisión menor de PR #220 — 2026-10-18
+
+Cambios quirúrgicos posteriores a a2f2f97ab; el gate anterior no acredita este delta.
+
+| Observación menor | Tratamiento |
+|---|---|
+| Callback en CalibrationProviderReply | Follow-up de diseño conservado: documentado como envelope interno y efímero, no DTO serializable/cacheable/logueable. No se altera el record ni el flujo académico para ocultar la deuda. |
+| Constructor de tres argumentos | Deprecado con Javadoc que pide protección explícita mediante cuatro argumentos; se conserva compatibilidad. |
+| Lectura de modo por prepare | Se mantiene deliberadamente el snapshot por intento: congelarlo por operación podría atribuir un modo viejo tras failover. El puerto existente es cacheado/no-throwing; optimización diferida sin introducir otra caché. |
+| Reloj JVM frente a expiresAt de DB | Riesgo de skew documentado en código/runbook. Rechazo local conservador y autoridad DB/fencing intactos; no se añade tolerancia ni renovación. |
+| Límite público de executeOperation | Javadoc explicita plazo positivo <=295 s, margen de cierre de 5 s y rechazo MISSING_CONFIGURATION; comportamiento no modificado. |
+| usage(null,null) de omni | reported refina con TokenUsage.refine: vacío/parcial no borra uso conocido en memoria, alineado con el refinamiento SQL. Se conserva la observación de ausencia de tokens de omni. |
+| Desempate de asignaciones en reporte users | Nuevo IT consulta el CTE real con timestamps iguales e ids distintos, insertando primero el id mayor. |
+| Imports de ProviderCredentialController | Reintegrados al bloque correspondiente, sin comportamiento nuevo. |
+| finish sin callback de uso | Emite la primera métrica después de persistir, solo si hubo prepare; el guard existente impide duplicados. Sesión no preparada no emite. |
+| Readiness de recovery acotada | Se conserva el check de infraestructura existente. No se amplía a salud continua del executor ni se altera @EnableScheduling global; limitación ya documentada. |
+
+Focalizadas: BUILD SUCCESS, 47 unitarias + 11 IT PostgreSQL, sin fallos/errores/omisiones
+(2 min 07 s), log `g03-consumos-minor-focused.log`.
+Primer gate sobre `f9ea0bd06a86a52252886334d9089ab1c8f7cf2d`: clean compile aprobado
+(34,419 s); clean verify FALLÓ tras 25 min 44 s por ocho CommentSize de PMD en Javadoc nuevos.
+App terminó 6.186 unitarias y 1.158 IT sin fallos/errores (9 y 2 omisiones). Checkstyle aprobó;
+los laboratorios no llegaron a ejecutarse. Se compactaron solo comentarios, conservando la
+información completa en arquitectura/runbook, sin cambiar comportamiento ni reglas.
+Logs `g03-consumos-minor-{compile,verify}.log`. Checkstyle/PMD focalizados después de compactar
+aprobaron en 1 min 16 s (`g03-consumos-minor-comment-quality.log`), sin cambiar reglas.
+
+**Gate definitivo APROBADO** sobre `36577a066989cb8745d73ef695ad720cd44d8dcd`, árbol limpio,
+el 2026-10-18 (fin 04:57 ART). El commit posterior registra solo esta evidencia documental.
+
+| Control | Resultado definitivo |
+|---|---|
+| git diff --check | Aprobado |
+| clean compile | BUILD SUCCESS, 10 módulos, 1 min 17 s |
+| clean verify -Dintegration=true | BUILD SUCCESS, 10 módulos, 35 min 53 s |
+| Checkstyle / PMD | Aprobados en ciclo oficial, cero violaciones Checkstyle; reglas intactas |
+| jacoco:report | BUILD SUCCESS, 19,753 s |
+| app jacoco:check@check | BUILD SUCCESS, 7,788 s; umbral vigente satisfecho |
+| Instrucciones app | 172.867 / 183.986 = 93,956605 % |
+| Líneas app | 33.311 / 35.411 = 94,069639 % |
+| Ramas app | 10.920 / 13.159 = 82,985029 % |
+
+Reportes finales: **6.291 unitarias + 1.184 IT**, cero fallos/errores, 13 omisiones de entorno
+(11 unitarias, 2 IT; mismas familias ya declaradas, sin exclusiones nuevas). Desglose: app
+6.186 unitarias / 1.158 IT; provider-fake 26 unitarias; provider-onnx-local 16 unitarias;
+lab/fake-gateway 40 unitarias; lab/platform-fixtures 23 unitarias / 26 IT. Los totales incluyen
+omisiones: 7.475 casos reportados, 7.462 ejecutados. La generación de Javadoc no se ejecutó;
+se validaron los comentarios fuente con Checkstyle/PMD, no se marca el generador como aprobado.
+
+Logs `g03-consumos-minor-final-{compile,verify,jacoco-report,jacoco-check}.log` en el directorio
+administrativo Git del worktree. Base origin/develop comprobada sin avances al cerrar:
+`0dcddce82db90748ee9999c12ff0e1fff53c51d8`. Diff revisado sin SQL, contratos, dependencias,
+configuración productiva, reglas de calidad ni AGENTS/CLAUDE modificados. Flags OFF conservados.
+No se modifican contratos,
+migraciones, flags por defecto ni reglas de calidad. El push continúa siendo exclusivamente humano
+por AGENTS §3.6; no se publica automáticamente aunque la PR abierta sea la misma.
+
+### Revisión de las cuatro dudas de PR #220 — 2026-10-18 (evidencia anterior)
+
+Esta revisión es posterior al gate del HEAD 5cfa6f1b2: esos resultados no acreditan sus cambios.
+Se conserva la evidencia previa; el único ciclo integral de esta revisión aprobó sobre
+`1a8f935e0d857dc227303785d31d98b7fca9da9d`. El commit posterior solo registra esta evidencia.
+
+| Observación | Diagnóstico y decisión | Evidencia focalizada |
+|---|---|---|
+| Moderación/M1 | El default via-gateway=true usa GatewayModerationClassifier/GatewayExecutor desde #181, aprobada por Facu y mergeada. Este incremento solo instrumenta el transporte existente. No usa ProviderInvocationGateway ni se afirma una excepción formal a AGENTS. El rollback false omite M1 y queda como deuda de coordinación; no se cambia routing ni contratos especializados. | ModerationGatewayWiringTest 9 y GatewayModerationClassifierTest 10, incluidas funciones, budgets, breaker y fallback |
+| Snapshot e idempotencia | Comparar courseAiEnabled provocaba conflicto espurio. Se excluye exclusivamente esa metadata de sameAttempt; la primera escritura conserva el snapshot, sin UPDATE ni nueva autorización. Identidad, secuencia, destino/credencial, precio y los campos de sameRequest siguen protegidos. | EconomicLedgerIT 38: replay lógico true->false/null, standalone false->true, una fila y una autorización auditada; mutaciones reales siguen en conflicto |
+| UNKNOWN | El mapping productivo ya devolvía NULL. Se añade cobertura de los tres modos y filtro de reportes, sin normalizar desconocidos a false ni autorizar IA por ello. | GatewayPhysicalAccountingIT 33: AI_ENABLED/NO_AI/UNKNOWN y observación OFF; SQL IS NULL y consultas includeNonAi true/false |
+| Recovery/scheduling | Sin procesador @Scheduled el worker ON podía quedar inactivo sin aviso. Nueva readiness condicional rechaza ese ensamblado. OFF sigue sin beans/ticks. No agrega scheduler ni cambia otros módulos. La anotación global de la aplicación significa que llm.scheduling.enabled=false no apaga toda la infraestructura. | GatewayEconomicRecoveryWorkerTest 5: OFF, sin infraestructura, job registrado con delay largo, error parcial y solapamiento |
+
+Selección focalizada: **BUILD SUCCESS, 24 unitarias + 71 IT, cero fallos/errores/omisiones**.
+Log local `g03-consumos-review-four-focused.log`, en el directorio administrativo Git.
+PostgreSQL/Flyway efímeros; sin consultas a servidores. No se modifican migraciones, contratos,
+políticas comerciales, flags por defecto ni permisos.
+
+Gate integral definitivo de las cuatro observaciones (2026-10-18, fin 02:47 ART):
+
+| Control | Resultado |
+|---|---|
+| git diff --check | Aprobado; árbol limpio al ejecutar |
+| clean compile | BUILD SUCCESS, 10 módulos, 38,301 s |
+| clean verify -Dintegration=true | BUILD SUCCESS, 10 módulos, 25 min 17 s |
+| Checkstyle / PMD | Aprobados por el ciclo oficial; cero violaciones Checkstyle, reglas intactas |
+| jacoco:report | BUILD SUCCESS, 9,976 s |
+| app jacoco:check@check | BUILD SUCCESS, 4,716 s; umbral vigente satisfecho |
+| Instrucciones app | 172.861 / 183.980 = 93,956408 % |
+| Líneas app | 33.310 / 35.410 = 94,069472 % |
+| Ramas app | 10.920 / 13.159 = 82,985029 % |
+
+XML finales: **6.289 unitarias + 1.183 IT**, cero fallos/errores. Las 13 omisiones de entorno
+son las mismas familias declaradas en el gate inicial (11 unitarias, 2 IT), no nuevas exclusiones.
+Desglose: app 6.184 unitarias / 1.157 IT; provider-fake 26 unitarias; provider-onnx-local 16
+unitarias; lab/fake-gateway 40 unitarias; lab/platform-fixtures 23 unitarias / 26 IT.
+Los totales incluyen omitidos: 7.472 casos reportados, 7.459 ejecutados.
+
+Los tests nuevos quedaron acreditados también en el gate integral: EconomicLedgerIT 38,
+GatewayPhysicalAccountingIT 33, GatewayEconomicRecoveryWorkerTest 5, además de los 19 de
+wiring/wrapper de Moderación. FlywaySchemaTest 4 y GatewayEconomicUpgradeIT 4 aprobados.
+El Promtool JUnit continúa omitido; su script directo aprobado pertenece a la evidencia inicial,
+no se vuelve a atribuir a esta ejecución ni se afirma una prueba integrada de producción.
+
+Logs locales `g03-consumos-review-four-{compile,verify,jacoco-report,jacoco-check}.log` en el
+directorio administrativo Git del worktree. Base remota develop comprobada sin avances al
+terminar: `0dcddce82db90748ee9999c12ff0e1fff53c51d8`. Revisión de diff sin cambios de SQL,
+contratos, dependencias, AGENTS/CLAUDE, reglas de calidad o configuración productiva. Sin push,
+merge, cambios de Taiga ni servidores. Los bloqueos comerciales, S1/C1 y E2E externos permanecen.
+
+Respuestas breves sugeridas para GitHub (no publicadas automáticamente):
+
+1. No confirmo una excepción deliberada a M1. El default ya ejecuta los adapters especializados
+   dentro de GatewayExecutor desde #181; este incremento añade únicamente evidencia física.
+   ProviderInvocationGateway no es ese wrapper ni representa la API de moderaciones. El rollback
+   false continúa como deuda, sin declarar que tenga una excepción formal ni cambiar su routing.
+2. Correcto: era un conflicto espurio. Se conserva el snapshot original y se ignora solo ese
+   dato contextual en el replay; identidades y términos distintos siguen rechazados. PostgreSQL
+   verifica una fila, una autorización y ningún despacho nuevo.
+3. Añadidos los tres modos: UNKNOWN se persiste como SQL NULL y permanece en reportes cuyo filtro
+   excluye únicamente false explícito. No cambia autorización ni habilita gasto para UNKNOWN.
+4. Añadido fail-fast acotado: recovery ON sin procesador @Scheduled impide arrancar. OFF continúa
+   igual; no habilita infraestructura nueva. Tests verifican ausencia/presencia y registro del job.
+
+### Pruebas focalizadas y alcance
+
+| Bloque / invariante | Evidencia de prueba |
+|---|---|
+| Reparto entre cohortes, replay histórico y evidencia ambigua | AllocationReplayIsolationIT; reproducción inicial 3/3 fallos antes del fix, luego cinco PostgreSQL verdes; se añade protección administrativa con admisión OFF |
+| Dos instancias compiten por la misma clave y desempate de asignaciones | AllocationReplayIsolationIT, conexiones independientes y timestamps iguales |
+| Moderación LIVE/QUEUE/BATCH durable sin identidad/costo inventados | ClassifierPhysicalAccountingTest; GatewayPhysicalAccountingIT amplía HTTP real simulado + PostgreSQL en ON/OFF, una sola escritura |
+| Compatibilidad de parsers de Moderación | GroqSafeguardAdapterTest/ContractTest y OpenAiModerationAdapterTest/ContractTest |
+| Uso/precio desconocido y ganador técnico | EconomicLedgerIT, GatewayLogicalSessionTest, CalibrationReplyEvidenceTest; sin ganador no confirma ni libera EXPOSED |
+| Parser académico refina el mismo intento | CalibrationProviderAdapterTest y RealCalibrationExecutorTest; score, cuota y fallos conservados |
+| Configuración inválida, política ausente, protección independiente | GatewayEconomicConfigurationTest; contextos de arranque válidos/inválidos y cero lecturas OFF |
+| Deadline/lease y fencing | GatewayLogicalSessionTest y EconomicLedgerIT; rechazo >295 s, margen 5 s, expiresAt real, sin renovación EXPOSED |
+| Recuperación concurrente, reinicio y fallo parcial | GatewayEconomicRecoveryWorkerTest + EconomicLedgerIT; lotes acotados, HELD libera, EXPOSED persiste, auditoría sin duplicar |
+| Fondos, privacidad y reportes persistidos | Suites existentes AiConsumption*, AiProviderFunds*, AiCredentialFunds*, UserConsumption* y CourseBudget*; nuevo subtotal con tokens parciales/costo NULL |
+| S1 preservada, no implementada | GatewayUsageControllerTest: M2M sin rol humano continúa; ADMIN humano de consumo no abre usage/calls; límite 200 |
+| Correlación legacy de 200 y ausencia de secretos | GatewayUsageLogPersistenceTest y regresiones SPI, atribución y Vault existentes |
+| Esquema limpio/upgrade | FlywaySchemaTest y GatewayEconomicUpgradeIT existentes, sin SQL nuevo ni número final hardcodeado |
+
+Selección inicial de reparto: 8 unitarias + 5 IT, cero fallos/errores/omisiones.
+Selección física: 79 unitarias, cero fallos/errores/omisiones. El primer intento de la selección
+económica encontró dos errores de compilación en tests nuevos (MeterRegistry no AutoCloseable);
+se corrigieron los tests cerrando explícitamente el registro, sin modificar librerías ni gates.
+Repetición económica: BUILD SUCCESS, 2 min 30 s; 78 unitarias y 64 IT (5 reparto, 36 ledger,
+23 frontera física), sin fallos/errores/omisiones. Las ampliaciones posteriores de HTTP de
+Moderación y protección administrativa se acreditarán en el gate definitivo, no con esos 64 IT.
+Logs locales `g03-consumos-allocation-*`, `g03-consumos-physical-unit.log`,
+`g03-consumos-economy-focused*.log` en el directorio administrativo Git del worktree.
+
+### Gate inicial del incremento — anterior a las cuatro observaciones de #220
+
+Primer intento sobre `4013072cd8e866682235cdb5f071ce023046af07`: clean compile aprobado
+(38,261 s); clean verify detenido tras 23 min 25 s por ocho HiddenField en los constructores
+de compatibilidad nuevos. El módulo app terminó 6.182 unitarias y 1.151 IT sin fallos/errores,
+con nueve y dos omisiones respectivamente. Esto NO constituye un verify aprobado.
+Se renombraron parámetros, sin cambiar firmas/tipos ni comportamiento. La comprobación
+focalizada posterior detectó cinco observaciones de PMD (comentarios, literal, nombre de campo
+y complejidad de Groq); se ajustaron localmente, conservando el parser y las reglas funcionales.
+Checkstyle y PMD focalizados aprobaron en 39,187 s, con sus reglas originales, antes de repetir
+el gate integral. La regresión focal de Groq y la frontera física aprobó 48 unitarias sin
+fallos/errores/omisiones (1 min 21 s). Logs `g03-consumos-quality-repair*.log` y
+`g03-consumos-groq-repair.log`.
+
+Segundo intento sobre `588057ca6e4f1f0d1b6794a67a6c047cbd4f5ad7`: clean compile aprobado
+(50,336 s); clean verify FALLÓ tras 24 min 01 s. Checkstyle (cero violaciones) y PMD aprobaron.
+App: 6.182 unitarias sin fallos/errores y nueve omisiones; 1.151 IT con un fallo, sin errores
+y dos omisiones. CalibrationVerificationFlowIT.successfulFlowLifecycle esperaba
+FAILED_TOLERANCE y observó RUNNING. Los módulos de laboratorio no llegaron a ejecutarse.
+El mismo caso había aprobado en el primer intento; worker, test y fixture eran idénticos
+a develop. El scheduler de verificación (5 s) competía con el worker manual del IT.
+
+Con autorización explícita del usuario se añadió únicamente
+`llm.calibrations.verification-poll-ms=3600000` a AbstractIntegrationIT, siguiendo el
+aislamiento existente de otros workers. Sin cambios de aserciones ni código productivo.
+CalibrationVerificationFlowIT y PeriodicVerificationWindowConcurrencyIT aprobaron sus
+ocho IT PostgreSQL, sin fallos/errores/omisiones (3 min 10 s).
+Logs `g03-consumos-final-2-*.log` y `g03-consumos-calibration-isolation.log`.
+
+JaCoCo diagnóstico posterior al segundo intento aprobó report/check (93,941403 % de
+instrucciones, 94,057337 % de líneas y 82,916635 % de ramas de app); no convierte el verify
+fallido en verde ni acredita el estado posterior al aislamiento. El script de Promtool
+ejecutado directamente mediante Git Bash aprobó; el JUnit omitido en Windows sigue
+identificado como omisión, no como aprobado por esa ejecución alternativa.
+
+Repetición definitiva **APROBADA** el 2026-10-18 sobre
+`5cfa6f1b298e87f3c7988033242ace4d86964538`, con árbol limpio, incluido el aislamiento
+autorizado. Base develop `0dcddce82db90748ee9999c12ff0e1fff53c51d8`, comprobada de nuevo
+al finalizar. Los commits posteriores a ese HEAD solo registran esta evidencia documental.
+
+| Control | Resultado definitivo |
+|---|---|
+| git diff --check | Aprobado |
+| clean compile | BUILD SUCCESS, 10 módulos, 1 min 18 s |
+| clean verify -Dintegration=true | BUILD SUCCESS, 10 módulos, 29 min 30 s |
+| Checkstyle y PMD | Aprobados por el ciclo oficial; cero violaciones Checkstyle; reglas intactas |
+| jacoco:report | BUILD SUCCESS, 15,589 s |
+| app jacoco:check@check | BUILD SUCCESS, 5,845 s; umbral vigente satisfecho |
+| Instrucciones app | 172.846 / 183.970 = 93,953362 % |
+| Líneas app | 33.304 / 35.405 = 94,065810 % |
+| Ramas app | 10.911 / 13.159 = 82,916635 %; no confundir con el umbral de instrucciones |
+
+Totales extraídos de los XML nuevos, no de evidencia anterior:
+
+| Módulo | Unitarias | IT | Omisiones unitarias / IT | Fallos / errores |
+|---|---:|---:|---:|---:|
+| provider-fake | 26 | 0 | 0 / 0 | 0 / 0 |
+| provider-onnx-local | 16 | 0 | 2 / 0 | 0 / 0 |
+| app | 6.182 | 1.151 | 9 / 2 | 0 / 0 |
+| lab/fake-gateway | 40 | 0 | 0 / 0 | 0 / 0 |
+| lab/platform-fixtures | 23 | 26 | 0 / 0 | 0 / 0 |
+| **Total** | **6.287** | **1.177** | **11 / 2** | **0 / 0** |
+
+Los totales incluyen las omisiones: 7.464 casos reportados, 7.451 ejecutados. Los demás
+módulos del reactor no declaran tests propios. Entre los casos aprobados: FlywaySchemaTest
+(4), GatewayEconomicUpgradeIT (4), AllocationReplayIsolationIT (6), EconomicLedgerIT (36),
+GatewayPhysicalAccountingIT (29), GatewayBudgetConcurrencyIT (11),
+CalibrationVerificationFlowIT (7) y MyKeysAndCourseSetupIT (6).
+
+Omisiones individuales por entorno, sin exclusiones nuevas:
+
+- RagAlertsPromtoolTest (1): el bash resuelto por JVM no dispone de Docker; script directo
+  con Git Bash aprobado por separado, sin afirmar que ese JUnit pasó.
+- ModerationCorpusGateTest (2), ModerationCorpusReportTest (1) y
+  ModerationSeverityCalibrationGateTest (2): no hay respuestas grabadas de los proveedores.
+- ModerationProviderRecorderTest (2): faltan las variables de API keys de grabación.
+- ModerationReplayGeneratorTest (1): MODERATION_REPLAY_GENERATE no habilitada.
+- OnnxTextEmbedderRealModelTest (2 unitarias) y RagQualityCalibrationIT (2 IT): falta
+  LLM_ONNX_LOCAL_MODEL_PATH. No se inventó modelo ni se solicitó un secreto.
+
+Logs reproducibles locales `g03-consumos-final-3-{compile,verify,jacoco-report,jacoco-check}.log`
+en el directorio administrativo Git del worktree. Reportes app en target/surefire-reports,
+target/failsafe-reports y target/site/jacoco. No se versionan binarios ni logs con datos de tests.
+El script separado conserva `g03-consumos-promtool.log`.
+
+Revisión final: sin cambios en SQL/Flyway, pom/dependencias, contratos OpenAPI/AsyncAPI,
+configuración productiva, reglas de calidad ni AGENTS/CLAUDE. Cobros, observación, protección
+y recuperación continúan OFF por defecto. Sin push, PR publicada, merge, Taiga ni servidor.
+La rama queda preparada para publicación y revisión humana del alcance técnico; no certifica
+cobro comercial, E2E integrado ni despliegue sobre el historial divergente de Picco.
+
+Al cierre #194 y #216 seguían abiertas con los HEAD registrados al iniciar; #218 seguía
+abierta y avanzó a `3e2f83fadd2fdaa15c502848c518d562a813b9bc` sin ingresar en develop.
+No se importan sus ramas. Si se integran antes que este incremento, reevaluar la base,
+especialmente el parser compartido con #194, y validar el estado resultante.
+
+Comandos oficiales, secuenciales desde raíz, sin Maven simultáneos sobre el mismo target:
+
+```powershell
+git diff --check
+.\mvnw.cmd -B clean compile
+.\mvnw.cmd -B clean verify '-Dintegration=true'
+.\mvnw.cmd -B jacoco:report
+.\mvnw.cmd -B -pl app jacoco:check@check
+```
+
+Checkstyle/PMD deben ejecutar con el baseline versionado y sin cambios de reglas/exclusiones.
+Toda omisión se declara; Promtool directo, si procede, se distingue del JUnit omitido en Windows.
+PostgreSQL/Flyway se ejecutan solo en Testcontainers efímeros. No tocar bases compartidas ni
+extrapolar compatibilidad con el historial divergente informado del servidor de Picco.
+
+### Trazabilidad del alcance, sin cambio de Taiga
+
+| US / tareas de referencia | Aporte técnico / pendiente que no se cierra artificialmente |
+|---|---|
+| #7903, #7915/#7917/#7918 | Repartos/atomicidad, mínimos y concurrencia; #7914 política y #7916/#7919 contrato de agotamiento siguen externos |
+| #9837, #9846–#9856 | Registro físico canónico, Moderación y refinamiento académico; no atribuir llamadas fuera de la frontera instrumentada |
+| #9838, #9857–#9861 | Tokens parciales/desconocidos, subtotal físico y snapshots; no inventar precios ni campos públicos C1 |
+| #9839, #9862–#9866 | Ledger conservado, evidencia válida independiente de precio, fencing/replay; activación comercial pendiente |
+| #9840, #9867–#9871 | Recuperación opt-in y regresión resiliencia/credenciales; no duplicar el breaker de Picco |
+| #9841, #9872–#9877 y #9885 | Pruebas/docs y conexión técnica previa preservada; ninguna migración nueva |
+| #9842, #9878–#9882 | #190 y #211 ya mergeadas; cierre de este incremento necesita su propia evidencia |
+| #9843, #9883/#9884/#9886/#9887 | Fail-fast y contexto técnico; pagador/tarifa/unidad/agotamiento sin aprobación |
+| #9844, #9888–#9892 | Atribución, reportes/observabilidad y protección; F5/G177 y contrato público C1 sin decisión |
+| #8172, #8179–#8185 | Matriz de integración y regresiones; E2E/FE/seguridad compartidos, no asignación automática a Francisco |
+
+S1 no autorizada, C1 no publicada y privacidad OFF se conservan. #194 requiere revalidar su
+integración con la frontera del parser; no se copian sus cambios de eventos. Picco mantiene
+ownership de Vault/keys/modelos y regularización del servidor. Franco/Lucho coordinan E2E,
+capability/menú, consumidor LLM_BUDGET_ALERT y semántica futura de calidad económica.
+
+### Propuesta de una única PR — publicación humana
+
+Título: **fix(gateway): cerrar consumos y economía durable sin habilitar cobros (G03/S03)**.
+Base: develop. Rama: feature/s03/llm-s03-h9844-cierre-consumos-economia.
+Resultados del incremento en la tabla definitiva anterior; no usar números históricos de #211.
+
+#### Description
+
+- Aísla la idempotencia de repartos por cohorte, preservando replays históricos comprobables
+  y rechazando los ambiguos sin reaplicar operaciones ni reescribir historial.
+- Completa observación física de Moderación LIVE/QUEUE/BATCH, snapshot de modo IA, uso parcial
+  y correlación de 200 caracteres; mantiene una sola escritura por intento.
+- Refina evidencia de Calibración mediante su parser existente; VALID técnico no implica precio
+  conocido y ningún cargo se confirma sin un ganador validado.
+- Valida activación al arranque, hace explícita la cota timeout/lease y separa protección de
+  compromisos de nuevas admisiones. Recuperación técnica opt-in sin reenvíos ni devoluciones.
+- Conserva el snapshot de modo IA en replays legítimos, cubre UNKNOWN/SQL NULL y rechaza
+  recovery ON sin infraestructura de scheduling. No modifica el routing de Moderación.
+- Preserva tokens conocidos ante reportes vacíos/parciales, completa la métrica en finish
+  sin duplicarla y cubre el empate de asignaciones en el reporte de usuarios.
+- Consolida pruebas, runbook, arquitectura y matriz de integración con Back Office.
+
+#### Related Issue
+
+Épica Taiga 170; referencias propias 7903, 9837–9844 y tareas identificadas en esta matriz.
+No son números de issues GitHub ni instrucciones de cierre automático. Taiga no se modifica.
+
+#### Motivation and Context
+
+Evitar replay entre cohortes, pérdida de registro al activar observación, confirmaciones con
+evidencia insuficiente y pérdida de protección al apagar admisión. Reutiliza #190/#205/#206/#211,
+sin otra autoridad económica ni duplicar el trabajo de Picco. No modifica eventos/contratos
+de Calibración; coordinar archivos compartidos con #194 antes de integrarla.
+
+#### How Has This Been Tested?
+
+Pruebas focalizadas de reparto PostgreSQL, adaptadores HTTP, configuración, evidencia, ledger,
+recuperación y seguridad existente; gate completo y cobertura en el apartado definitivo de esta
+matriz. Testcontainers efímeros para SQL/Flyway/concurrencia; omisiones identificadas por entorno.
+No se prueban proveedores con secretos reales ni servidores de producción.
+Gate vigente sobre `36577a066`: clean compile, clean verify -Dintegration=true, Checkstyle, PMD y
+JaCoCo report/check aprobados. 6.291 unitarias + 1.184 IT, cero fallos/errores y 13 omisiones
+de entorno declaradas. App: instrucciones 93,956605 %, líneas 94,069639 %, ramas 82,985029 %.
+El commit posterior contiene únicamente esta evidencia documental.
+La corrección autorizada del fixture aísla el scheduler de verificación de sus workers manuales;
+no modifica aserciones ni código productivo.
+
+#### Scope and Deployment
+
+Sin migraciones nuevas/históricas modificadas, dependencias, OpenAPI/AsyncAPI ni flags activos
+por defecto. No se publican S1 (ADMIN humano en usage/calls) ni C1 (calidad en DTO públicos).
+Sin políticas comerciales, pagadores, tarifas, aperturas o cargos productivos inventados.
+Servidor de Picco con historial divergente: despliegue NO acreditado; requiere coordinación.
+E2E Gateway/Back Office pendiente de entorno y responsables; código y tests locales independientes.
+
+#### Checklist
+
+- Revisión propia, documentación, pruebas y cobertura comprobadas en la tabla final.
+- No marcar dependencias externas/E2E como resueltas sin evidencia.
+- La generación javadoc:javadoc no forma parte del gate ejecutado: no marcar esa casilla del
+  template como aprobada si no se ejecutó. Los Javadoc fuente se verifican por Checkstyle.
+- Push, apertura de PR y merge exclusivamente humanos; sin cambios en Taiga ni producción.
+
 ## Corrección de PR #211 — V157 y evidencia del HEAD final
 
 El merge remoto `22be77080aaa7743fc78c81209eb5562e7e1d2f7` incorpora develop

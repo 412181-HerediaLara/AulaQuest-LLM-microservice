@@ -142,8 +142,18 @@ public interface EconomicLedgerPort {
    * @param id identidad física
    * @param ordinal secuencia única dentro de la operación
    * @param target destino
-   * @param price precio aplicado, nulo si es desconocido */
-  record Attempt(UUID id, int ordinal, Target target, PriceSnapshot price) {
+   * @param price precio aplicado, nulo si es desconocido
+   * @param courseAiEnabled snapshot conocido de la cohorte, null si falta */
+  record Attempt(UUID id, int ordinal, Target target, PriceSnapshot price, Boolean courseAiEnabled) {
+    /** Compatibilidad de callers sin snapshot de modo.
+     * @param idParam identidad
+     * @param ordinalParam secuencia
+     * @param targetParam destino
+     * @param priceParam precio */
+    public Attempt(UUID idParam, int ordinalParam, Target targetParam, PriceSnapshot priceParam) {
+      this(idParam, ordinalParam, targetParam, priceParam, null);
+    }
+
     /** Valida el intento antes de escribir o llamar al SDK. */
     public Attempt {
       Objects.requireNonNull(id, "id");

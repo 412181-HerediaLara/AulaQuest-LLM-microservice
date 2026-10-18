@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
@@ -81,12 +82,19 @@ public class CourseBudgetRepository implements CourseBudgetPort {
     jdbc.query(
         "select distinct on (student_id) student_id, allocated_usd"
             + " from llm.student_ai_allocation where course_cohort_id = ?"
-            + " order by student_id, created_at desc",
+            + " order by student_id, created_at desc, id desc",
         rs -> {
           latest.put(rs.getObject("student_id", UUID.class), rs.getBigDecimal("allocated_usd"));
         },
         courseCohortId);
     return latest;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Set<UUID> allocationCourses(UUID author, UUID key) {
+    return Set.copyOf(jdbc.queryForList("select distinct course_cohort_id from llm.student_ai_allocation"
+        + " where created_by = ? and idempotency_key = ? and source = 'PROFESSOR_ASSIGNMENT'", UUID.class, author, key));
   }
 
   /** {@inheritDoc} */
@@ -121,7 +129,7 @@ public class CourseBudgetRepository implements CourseBudgetPort {
                       + " coalesce((select sum(t.allocated_usd) from (select distinct on"
                       + " (s.student_id) s.allocated_usd from llm.student_ai_allocation s"
                       + " where s.course_cohort_id = c.id order by s.student_id,"
-                      + " s.created_at desc) t), 0) as allocated_usd from unnest(?) as c(id)");
+                      + " s.created_at desc, s.id desc) t), 0) as allocated_usd from unnest(?) as c(id)");
           statement.setArray(1, connection.createArrayOf("uuid", courseCohortIds.toArray()));
           return statement;
         },
