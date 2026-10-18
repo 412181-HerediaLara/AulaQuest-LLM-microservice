@@ -62,6 +62,8 @@ public class CourseBudgetService {
   private final ActiveStudentCheck activeStudents;
   /** Idempotencia, auditoria y transaccion. */
   private final AllocationBookkeeping bookkeeping;
+  /** Protección del ledger, ausente solo en constructores de compatibilidad. */
+  private ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalBalanceGuard logicalBalances;
 
   /** @param budgetsParam bolsa y asignaciones
    * @param queriesParam lecturas agregadas del registro de llamadas
@@ -76,6 +78,20 @@ public class CourseBudgetService {
     this.queries = queriesParam;
     this.activeStudents = new ActiveStudentCheck(membershipsParam);
     this.bookkeeping = bookkeepingParam;
+  }
+
+  /** Constructor runtime con protección lógica opt-in.
+   * @param budgetsParam asignaciones
+   * @param queriesParam consumo físico
+   * @param membershipsParam membresía
+   * @param bookkeepingParam transacción
+   * @param logicalParam mínimos del ledger */
+  @org.springframework.beans.factory.annotation.Autowired
+  public CourseBudgetService(CourseBudgetPort budgetsParam, AiConsumptionQueryPort queriesParam,
+      CourseMembershipPort membershipsParam, AllocationBookkeeping bookkeepingParam,
+      ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalBalanceGuard logicalParam) {
+    this(budgetsParam, queriesParam, membershipsParam, bookkeepingParam);
+    logicalBalances = logicalParam;
   }
 
   /** Fija el total del curso como una version nueva.
@@ -94,7 +110,7 @@ public class CourseBudgetService {
           budgets.lockCourse(courseCohortId);
           Optional<CourseBudgetEntry> current = budgets.latestBudget(courseCohortId);
           BigDecimal allocated = sum(budgets.latestAllocations(courseCohortId).values());
-          AllocationRules.requireTotalCoversAllocated(total, allocated);
+          AllocationRules.requireTotalCoversAllocated(total, allocated.add(courseFloor(courseCohortId)));
           if (current.isPresent() && current.get().totalUsd().compareTo(total) == 0) {
             return view(courseCohortId, current, allocated, false);
           }
@@ -184,12 +200,14 @@ public class CourseBudgetService {
     Map<UUID, BigDecimal> current = budgets.latestAllocations(course);
     BigDecimal allocated = sum(current.values());
     Map<UUID, BigDecimal> consumed = queries.consumedByUser(course, true);
+    var floors = logicalBalances == null ? Map.<UUID, BigDecimal>of() : logicalBalances.students(course);
     BigDecimal increase = BigDecimal.ZERO;
     for (UUID id : ids) {
-      AllocationRules.requireNotBelowConsumed(amount, consumed.getOrDefault(id, BigDecimal.ZERO));
+      AllocationRules.requireNotBelowConsumed(amount,
+          consumed.getOrDefault(id, BigDecimal.ZERO).max(floors.getOrDefault(id, BigDecimal.ZERO)));
       increase = increase.add(amount.subtract(current.getOrDefault(id, BigDecimal.ZERO)));
     }
-    AllocationRules.requireRoom(total, allocated, increase);
+    AllocationRules.requireRoom(total, allocated.add(courseFloor(course)), increase);
     budgets.appendAllocations(
         PROFESSOR_ASSIGNMENT,
         ids.stream()
@@ -233,6 +251,10 @@ public class CourseBudgetService {
 
   private static BigDecimal sum(Collection<BigDecimal> amounts) {
     return amounts.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+  }
+
+  private BigDecimal courseFloor(UUID course) {
+    return logicalBalances == null ? BigDecimal.ZERO : logicalBalances.course(course);
   }
 
   private static List<UUID> distinct(List<UUID> studentIds) {

@@ -18,8 +18,10 @@ public record LogicalOperation(Key key, EconomicAccount account, Terms terms,
   private static final int MONEY_SCALE = 4;
   /** Dígitos enteros compatibles con NUMERIC(12,4). */
   private static final int MONEY_INTEGER_DIGITS = 8;
-  /** Longitud de referencias y request ids. */
+  /** Longitud de referencias económicas. */
   private static final int REFERENCE_LENGTH = 128;
+  /** Límite de correlación HTTP conservado íntegramente. */
+  private static final int REQUEST_LENGTH = 200;
   /** Longitud de llamador y operación. */
   private static final int KEY_LENGTH = 64;
   /** Longitud de correlación persistida. */
@@ -91,7 +93,7 @@ public record LogicalOperation(Key key, EconomicAccount account, Terms terms,
   public record Trace(String requestId, String traceparent) {
     /** Exige correlación completa para el camino protegido. */
     public Trace {
-      text(requestId, REFERENCE_LENGTH);
+      text(requestId, REQUEST_LENGTH);
       text(traceparent, TRACE_LENGTH);
     }
   }

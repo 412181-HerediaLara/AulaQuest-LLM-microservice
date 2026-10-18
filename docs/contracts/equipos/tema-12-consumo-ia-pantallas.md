@@ -8,6 +8,25 @@
 
 ## 0. Quién es dueño de qué
 
+### Aclaración económica posterior a #190/#205
+
+El wire vigente no cambia en el cierre Sprint 3. consumed_usd agrega costos físicos conocidos,
+no cargos lógicos; calls cuenta filas/intentos físicos. Un failover puede tener varios costos.
+NULL significa costo desconocido: un subtotal numérico no garantiza que no haya otros costos.
+Los tokens parciales aportan sus conteos conocidos sin inventar el contador ausente.
+
+Franco puede integrar los endpoints existentes de resumen, dominios, evolución, usuarios
+(sujeto a su flag de privacidad), bolsa/reparto y GET /admin/consumption/credentials de #205.
+Fondos por credencial GLOBAL no incluyen las keys COURSE/USER ni sustituyen el presupuesto del curso.
+Los endpoints históricos por proveedor y los nuevos por key no deben sumarse como dos bolsas.
+La autorización actual de consumo exige el servicio delegado y scope vigentes más ADMIN;
+no hereda automáticamente la autorización humana nueva de administración de modelos.
+Las pruebas locales de identidad no acreditan transporte ni membresía reales del servidor.
+
+Propuesta NO PUBLICADA para una coordinación posterior: calidad de costo, cantidad de intentos
+desconocidos y resumen lógico separado de retenciones/cargos. No se agregan esos campos al
+OpenAPI ni se cambian pantallas o permisos en este incremento.
+
 | Pieza | Dueño | Nota |
 |---|---|---|
 | Medición persistente, consultas `/api/llm/admin/consumption/**`, bolsa y reparto de dinero, OpenAPI | **Tema 07** | Credenciales y adaptadores de proveedores son nuestros |

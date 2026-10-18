@@ -6,10 +6,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.UUID;
+import java.util.ArrayList;
+import java.util.stream.Collectors;
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.testcontainers.containers.PostgreSQLContainer;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
 @EnabledIfSystemProperty(named = "integration", matches = "true")
 class FlywaySchemaTest {
@@ -364,9 +368,21 @@ class FlywaySchemaTest {
         .contains(
             "versions=1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,26,27,28,29,30,31,32,33,34,35,36,37,38");
     assertThat(first).contains("39,40,41,42,43,50,51,52,53");
-    assertThat(first).contains("113,114,115,116,117,120,121,127,130,133,136,137,138,139,140,141,142,145,146,147,148,149,150,151,152,153,154|");
+    assertThat(first).startsWith("versions=" + expectedMigrationVersions() + "|checksums=");
     assertThat(first)
         .contains("rubric1.0=autonomy:30,clarity:25,compliance:15,efficiency:10,progression:20");
+  }
+
+  private static String expectedMigrationVersions() throws java.io.IOException {
+    var versions = new ArrayList<MigrationVersion>();
+    for (var resource : new PathMatchingResourcePatternResolver().getResources("classpath*:db/migration/V*__*.sql")) {
+      String filename = resource.getFilename();
+      assertThat(filename).isNotNull();
+      versions.add(MigrationVersion.fromVersion(filename.substring(1, filename.indexOf("__")).replace('_', '.')));
+    }
+    assertThat(versions).isNotEmpty().doesNotHaveDuplicates();
+    versions.sort(MigrationVersion::compareTo);
+    return versions.stream().map(MigrationVersion::toString).collect(Collectors.joining(","));
   }
 
   private static String migrateFromScratchAndFingerprint() throws Exception {

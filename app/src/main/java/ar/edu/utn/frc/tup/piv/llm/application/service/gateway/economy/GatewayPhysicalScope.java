@@ -34,6 +34,15 @@ public final class GatewayPhysicalScope {
     return ROOT_SCOPE.get();
   }
 
+  /** Abre una raíz económica explícita sin heredar otro intento.
+   * @param <T> resultado
+   * @param session capacidad vigente
+   * @param body cadena completa
+   * @return resultado con restauración del contexto anterior */
+  public static <T> T protectedOperation(GatewayLogicalSession session, Supplier<T> body) {
+    return with(new Operation(session.id(), new AtomicInteger(), session), null, body);
+  }
+
   /** @return intento físico vigente, nulo en el recorrido legado */
   public static GatewayPhysicalAccounting.Session currentAttempt() {
     return ATTEMPT_SCOPE.get();
@@ -80,6 +89,14 @@ public final class GatewayPhysicalScope {
   }
 
   /** @param id correlación estable
-   * @param sequence ordinal compartido entre candidatos */
-  public record Operation(UUID id, AtomicInteger sequence) { }
+   * @param sequence ordinal compartido entre candidatos
+   * @param logical capacidad opcional, nunca una política implícita */
+  public record Operation(UUID id, AtomicInteger sequence, GatewayLogicalSession logical) {
+    /** Raíz física sin cargo.
+     * @param idParam correlación
+     * @param sequenceParam secuencia compartida */
+    public Operation(UUID idParam, AtomicInteger sequenceParam) {
+      this(idParam, sequenceParam, null);
+    }
+  }
 }

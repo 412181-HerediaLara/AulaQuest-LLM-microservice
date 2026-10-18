@@ -78,7 +78,8 @@ class EconomicModelsTest {
     assertThrows(IllegalArgumentException.class, () -> new LogicalOperation.Key("service", "op", UUID.randomUUID(), "raw-prompt"));
     assertThrows(IllegalArgumentException.class, () -> new LogicalOperation.Key(" ", "op", UUID.randomUUID(), "a".repeat(64)));
     assertThrows(IllegalArgumentException.class, () -> new LogicalOperation.Trace("bad\nrequest", "trace"));
-    assertThrows(IllegalArgumentException.class, () -> new LogicalOperation.Trace("a".repeat(129), "trace"));
+    assertEquals("a".repeat(200), new LogicalOperation.Trace("a".repeat(200), "trace").requestId());
+    assertThrows(IllegalArgumentException.class, () -> new LogicalOperation.Trace("a".repeat(201), "trace"));
   }
 
   @Test

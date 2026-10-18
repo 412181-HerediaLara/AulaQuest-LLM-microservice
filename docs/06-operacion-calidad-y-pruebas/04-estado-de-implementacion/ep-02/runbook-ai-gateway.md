@@ -1,5 +1,39 @@
 # Runbook — AI Gateway (llm-service)
 
+## Cierre económico Sprint 3: operación desactivada
+
+- Defaults: observation-enabled=false, charging-enabled=false, enabled-functions vacío
+  bajo llm.gateway.economy. No hay políticas comerciales ni tarifas productivas.
+- No habilitar flags como procedimiento de prueba en un servidor compartido. Las pruebas
+  de cobro usan políticas sintéticas y PostgreSQL efímero.
+- El caller principal de Tutor transmite su idempotencia original; no se cobra al clasificador
+  ni al retrieval por compartir el turno. Replay no habilita otro despacho.
+- HELD sin intento de autorización puede liberarse; EXPOSED exige evidencia y reconciliación.
+  Una respuesta de commit perdida no demuestra rollback.
+- AI_GATEWAY_NOT_DISPATCHED registra operación, intento técnico y señal segura, sin crear
+  consumo físico. ProviderDispatchScope separa preparación de entrada al adapter; un fallo
+  de Vault o timeout comprobado durante preparación no penaliza el breaker.
+- El worker externo del streaming captura y restaura AiCallScope/MDC explícitamente.
+- La protección administrativa del ledger usa el lock de cohorte existente y no cambia
+  los DTO informativos. Fondos por key no son una reserva ni crédito autorizado.
+- #206 está integrada desde develop 72c9ea364. Cada intento de Calibración, incluidos los
+  retries 429 existentes, abre su sesión física; no otra cuota, presupuesto ni cargo lógico.
+  La respuesta cruda conserva outcome UNKNOWN: no acredita validación académica. Los 429
+  conservan FAILED cuando existe esa evidencia. Se respetan los tiempos y retries de Picco.
+  El worker abre request_id=runId y una raíz W3C nueva por ejecución y restaura el MDC.
+  Es correlación técnica, no la HTTP original (no persistida en la cola). No se inventa
+  usuario; la cohorte viene de la ejecución y queda NULL cuando no existe.
+- Riesgo heredado F5: el lease de la cuota de corrida (`90 s × casos + 60 s`) no incorpora
+  los retries 429 de #206. Una corrida larga puede superar ese plazo y encontrar su hold
+  EXPIRED al liquidar. Coordinar con Picco/F5; este cierre no modifica esa autoridad ni
+  demuestra que el presupuesto operativo cubra todos los intentos físicos.
+- V157 amplía correlación con el SQL idéntico al de V155. #210 ya integró V153–V154 y
+  #209 integró V156: se debe acreditar la cadena conjunta, incluido V156→V157.
+  No resolver el orden con outOfOrder/repair ni modificar una migración ya integrada.
+  Las bases persistentes que aplicaron la V155 económica requieren inventario y plan propio.
+  Las bases persistentes con numeraciones divergentes siguen
+  bloqueadas: no repair, out-of-order, edición del historial ni despliegues desde esta tarea.
+
 ## Propósito, frontera y consumidores
 
 El AI Gateway concentra la ejecución contra proveedores LLM: evita que cada flujo implemente por
@@ -273,7 +307,8 @@ Este runbook no autoriza cambios en producción ni activación de flags.
 | Propiedad / control | Estado y límite |
 |---|---|
 | llm.gateway.economy.observation-enabled | false por defecto; conecta escritura física síncrona en los recorridos cubiertos de GatewayExecutor |
-| llm.gateway.economy.charging-enabled | false por defecto; exige además observación; no existe un caller funcional que cobre |
+| llm.gateway.economy.charging-enabled | false por defecto; exige además observación; conecta solamente consumidores explícitos con política completa |
+| llm.gateway.economy.enabled-functions | Vacío por defecto; lista de ModelFunction explícita, no habilita otros consumidores por compartir función. TUTOR conecta solo su invocación principal |
 | llm.gateway.resilience.* | Política legacy de intentos, backoff y breaker existente; no se cambia para habilitar economía |
 | llm.gateway.tutor.max-candidates / max-attempts | Límites agregados TUTOR; deadline compartido por operación |
 | Precio del intento observado | Solo snapshot explícito de AiModelPricePort; ausente conserva costo desconocido, sin precio monetario por defecto |
@@ -306,10 +341,9 @@ buffer/métricas de diagnóstico. El registro físico no descuenta ai_provider_f
 | PERSISTENCE_UNAVAILABLE | Falló una frontera JDBC/commit; la incertidumbre depende de si hubo autorización/proveedor |
 
 Estos motivos son internos; no constituyen un contrato HTTP nuevo. La autorización pública
-continúa en los contratos y filtros existentes. Un request id económico admite hasta 128
-caracteres y traceparent hasta 255; faltantes, blancos o controles se rechazan. El contrato
-transversal permite request ids más largos: resolver esa compatibilidad con el dueño del
-contrato antes de activar observación general, sin truncamiento silencioso de la identidad.
+continúa en los contratos y filtros existentes. Un request id económico admite hasta 200
+caracteres desde V157 y traceparent hasta 255; faltantes, blancos o controles se rechazan.
+No hay truncamiento silencioso de la identidad.
 
 ### Métricas disponibles
 
@@ -421,9 +455,11 @@ reconcilePrice(PriceResolution). No exponerlos por HTTP como atajo de operación
 Una referencia debe describir evidencia verificable sin contener secretos ni contenido del alumno.
 Repetir una reconciliación idéntica es idempotente; cambiar su significado debe rechazarse.
 
-Antes de activar cobros falta acordar pagadores/tarifas, apertura por cohorte y piso de
-asignaciones. Antes de activar observación general faltan los contratos de contexto de
-Calibración y streaming administrativo, y revisión de calidad/presentación de reportes F7.
+Antes de activar cobros falta acordar pagadores/tarifas y apertura por cohorte. El piso
+administrativo lógico está protegido opt-in bajo el lock existente; no representa otra tarifa.
+Antes de activar observación general falta acordar calidad/presentación de reportes F7 y
+las limitaciones de causalidad HTTP de la cola de Calibración. La observación por intento de
+Calibración no duplica su cuota; el streaming administrativo ya propaga contexto.
 No modificar otros módulos para completar esos acuerdos desde esta PR.
 
 ### Gates y cierre de revisión

@@ -626,6 +626,67 @@ class EconomicLedgerIT {
         Integer.class, operationId, type);
   }
 
+  @Test
+  void fullHttpRequestIdentitySurvivesLogicalAndPhysicalPersistence() {
+    var base = operation(UUID.randomUUID(), BigDecimal.ONE);
+    var command = new LogicalOperation(base.key(), base.account(), base.terms(),
+        new LogicalOperation.Trace("r".repeat(200), "synthetic-trace"), base.attribution());
+    var reservation = first.reserve(command, Duration.ofMinutes(1));
+    var physical = attempt(1, "synthetic", null);
+    assertTrue(first.authorize(reservation.claim(), physical));
+    assertEquals("r".repeat(200), jdbc.queryForObject(
+        "select request_id from llm.gateway_economic_operations where id = ?", String.class, reservation.operationId()));
+    assertEquals("r".repeat(200), jdbc.queryForObject(
+        "select request_id from llm.ai_call_log where id = ?", String.class, physical.id()));
+  }
+
+  @Test
+  void logicalFloorsUseTheCanonicalLedgerAndNeverMultiplyHistoricalDebits() {
+    var floors = new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.JdbcLogicalBalanceFloorAdapter(jdbc);
+    assertThrows(IllegalStateException.class, () -> floors.students(course));
+    assertThrows(IllegalStateException.class, () -> floors.course(course));
+    var one = first.reserve(operation(UUID.randomUUID(), new BigDecimal("0.25")), Duration.ofMinutes(1));
+    var two = first.reserve(operation(UUID.randomUUID(), new BigDecimal("0.25")), Duration.ofMinutes(1));
+    first.release(two.claim());
+    var payer = new EconomicAccount(EconomicAccount.Kind.COURSE, course, null);
+    first.open(new AccountOpening(payer, Instant.EPOCH, new BigDecimal("0.20"), "synthetic-course-opening"));
+    first.reserve(operationFor(payer, UUID.randomUUID(), new BigDecimal("0.30")), Duration.ofMinutes(1));
+    first.reserve(operationFor(payer, UUID.randomUUID(), new BigDecimal("0.40")), Duration.ofMinutes(1));
+    var transactions = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+    transactions.executeWithoutResult(status -> {
+      new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseBudgetRepository(jdbc).lockCourse(course);
+      assertEquals(0, floors.students(course).get(student).compareTo(new BigDecimal("0.25")));
+      assertEquals(0, floors.course(course).compareTo(new BigDecimal("0.90")));
+    });
+    first.authorize(one.claim(), attempt(1, "synthetic", null));
+    expire(one.operationId());
+    first.recover(100);
+    transactions.executeWithoutResult(status ->
+        assertEquals(0, floors.students(course).get(student).compareTo(new BigDecimal("0.25"))));
+  }
+
+  @Test
+  void administrativeReductionAndReservationSerializeOnTheSameCourseLock() throws Exception {
+    var command = operation(UUID.randomUUID(), BigDecimal.ONE);
+    var results = race(() -> reserveOrReason(first, command), () -> {
+      var transactions = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+      return transactions.execute(status -> {
+        var budgets = new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseBudgetRepository(jdbc);
+        budgets.lockCourse(course);
+        var floors = new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.JdbcLogicalBalanceFloorAdapter(jdbc);
+        if (floors.students(course).getOrDefault(student, BigDecimal.ZERO).signum() > 0) {
+          return "PROTECTED";
+        }
+        jdbc.update("insert into llm.student_ai_allocation"
+            + "(course_cohort_id,student_id,allocated_usd,source,idempotency_key,created_by,created_at)"
+            + " values (?,?,0,'ADMIN_POOL',?,?,clock_timestamp())", course, student, UUID.randomUUID(), TEACHER);
+        return "REDUCED";
+      });
+    });
+    assertTrue(results.equals(List.of("RESERVED", "PROTECTED"))
+        || results.equals(List.of("INSUFFICIENT_BALANCE", "REDUCED")));
+  }
+
   private JdbcEconomicLedgerAdapter adapter(JdbcTemplate template) {
     return new JdbcEconomicLedgerAdapter(template, new DataSourceTransactionManager(template.getDataSource()));
   }
