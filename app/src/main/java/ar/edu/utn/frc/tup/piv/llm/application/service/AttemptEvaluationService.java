@@ -104,7 +104,9 @@ public class AttemptEvaluationService {
     /** Su calibración dejó de ser válida: espera en la cola de calibración. */
     CALIBRATION_PENDING,
     /** La bolsa del curso se gastó: espera estacionado, sin publicar nada. */
-    BUDGET_PENDING
+    BUDGET_PENDING,
+    /** El curso es sin IA: espera estacionado al motor de reglas, sin modelo. */
+    RULES_PENDING
   }
 
   /** Lo que necesitamos de `ATTEMPT_CLOSED`; la transcripción viaja sin truncar.
@@ -295,8 +297,8 @@ public class AttemptEvaluationService {
     var screened = EvaluatorTranscriptScreen.screen(attempt.transcript());
     outcomes.recordTranscriptScreen(attempt.attemptId(), screened);
     outcomes.recordReviewFlag(attempt, screened);
-    // Con la bolsa del curso gastada no se invoca al modelo: no es una caída.
-    return outcomes.unlessBudgetSpent(attempt, () -> score(attempt, admission.usable(), start));
+    // Curso sin IA o bolsa gastada: no se invoca al modelo y no es una caída.
+    return outcomes.unlessCourseWaits(attempt, () -> score(attempt, admission.usable(), start));
   }
 
   /** Reintenta un intento diferido: {@link #evaluate} sin repetir la constancia
@@ -319,8 +321,8 @@ public class AttemptEvaluationService {
     // La marca de revisión se vuelve a guardar: si la primera pasada se deshizo
     // por un error inesperado, se había perdido.
     outcomes.recordReviewFlag(attempt, EvaluatorTranscriptScreen.screen(attempt.transcript()));
-    // Con la bolsa del curso gastada no se invoca al modelo: no es una caída.
-    return outcomes.unlessBudgetSpent(attempt, () -> score(attempt, admission.usable(), start));
+    // Curso sin IA o bolsa gastada: no se invoca al modelo y no es una caída.
+    return outcomes.unlessCourseWaits(attempt, () -> score(attempt, admission.usable(), start));
   }
 
   private EvaluationOutcome score(ClosedAttempt attempt, JsonNode usable, Instant start) {

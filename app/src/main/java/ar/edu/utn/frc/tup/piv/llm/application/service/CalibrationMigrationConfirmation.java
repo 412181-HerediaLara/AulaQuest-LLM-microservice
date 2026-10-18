@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Set;
@@ -58,7 +59,8 @@ public class CalibrationMigrationConfirmation {
         || !p.run().equals(run)
         || selected == null
         || !p.migrable().containsAll(selected)) {
-      throw new IllegalStateException("Confirmación de migración inválida");
+      throw new CalibrationConflictException(
+          "CALIBRATION_PREVIEW_INVALID", "Confirmación de migración inválida");
     }
     return selected;
   }

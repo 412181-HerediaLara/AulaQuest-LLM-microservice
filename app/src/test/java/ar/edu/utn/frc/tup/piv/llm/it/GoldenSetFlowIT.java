@@ -203,6 +203,79 @@ class GoldenSetFlowIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void aTeacherListsThePublishedBaseVersionsAndCopiesOne() throws Exception {
+    UUID family = UUID.randomUUID();
+    UUID published = UUID.randomUUID();
+    UUID draft = UUID.randomUUID();
+    String name = "Base IT " + family;
+    jdbc.update(
+        "insert into llm.golden_set_families (id, scope, name, next_version, created_by_user_id)"
+            + " values (?, 'PLATFORM', ?, 3, ?)",
+        family, name, TEACHER);
+    jdbc.update(
+        "insert into llm.golden_set_versions (id, family_id, version_no, state, created_by_user_id,"
+            + " published_at) values (?, ?, 1, 'PUBLISHED', ?, now())",
+        published, family, TEACHER);
+    jdbc.update(
+        "insert into llm.golden_set_versions (id, family_id, version_no, state, created_by_user_id)"
+            + " values (?, ?, 2, 'DRAFT', ?)",
+        draft, family, TEACHER);
+    UUID course = UUID.randomUUID();
+    String base = "/api/llm/courses/" + course + "/golden-sets";
+
+    var items = body(mvc.perform(asHumanTeacher(get(base + "/base-versions"), course))
+        .andExpect(status().isOk())).path("items");
+
+    var ours = new java.util.ArrayList<com.fasterxml.jackson.databind.JsonNode>();
+    items.forEach(item -> {
+      if (name.equals(item.path("name").asText())) {
+        ours.add(item);
+      }
+    });
+    assertThat(ours).hasSize(1);
+    assertThat(ours.getFirst().path("id").asText()).isEqualTo(published.toString());
+    assertThat(ours.getFirst().path("family_id").asText()).isEqualTo(family.toString());
+    assertThat(ours.getFirst().path("version").asInt()).isEqualTo(1);
+    assertThat(ours.getFirst().path("case_count").asInt()).isZero();
+    mvc.perform(asHumanTeacher(post(base + "/copy-from-base/" + published), course))
+        .andExpect(status().isCreated());
+    mvc.perform(asHumanTeacher(get(base + "/base-versions"), UUID.randomUUID()))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void aCaseIsRemovedOnlyFromADraftAndTheDetailCarriesWhatThePatchNeeds() throws Exception {
+    UUID course = UUID.randomUUID();
+    String base = "/api/llm/courses/" + course + "/golden-sets";
+    String id = draftWithCases(course, 4);
+    var detail =
+        body(mvc.perform(asHumanTeacher(get(base + "/" + id), course)).andExpect(status().isOk()));
+    var first = detail.path("cases").get(0);
+    assertThat(first.path("challengeContext").path("statement").asText())
+        .isEqualTo("Explicar complejidad logarítmica");
+    assertThat(first.path("score_justifications").path("AUTONOMY").asText())
+        .isEqualTo("resolvió solo");
+    assertThat(first.path("author").asText()).isEqualTo(TEACHER.toString());
+    assertThat(first.has("review_state")).isTrue();
+
+    mvc.perform(asHumanTeacher(delete(base + "/" + id + "/cases/" + first.path("id").asText()),
+            course))
+        .andExpect(status().isNoContent());
+    var after =
+        body(mvc.perform(asHumanTeacher(get(base + "/" + id), course)).andExpect(status().isOk()));
+    assertThat(after.path("cases")).hasSize(3);
+    mvc.perform(asHumanTeacher(delete(base + "/" + id + "/cases/" + first.path("id").asText()),
+            course))
+        .andExpect(status().isConflict());
+
+    mvc.perform(asHumanTeacher(post(base + "/" + id + "/publish"), course))
+        .andExpect(status().isOk());
+    String published = after.path("cases").get(0).path("id").asText();
+    mvc.perform(asHumanTeacher(delete(base + "/" + id + "/cases/" + published), course))
+        .andExpect(status().isConflict());
+  }
+
+  @Test
   void rejectsMissingScopeOtherCourseAndUnknownVersion() throws Exception {
     UUID course = UUID.randomUUID();
     String base = "/api/llm/courses/" + course + "/golden-sets";

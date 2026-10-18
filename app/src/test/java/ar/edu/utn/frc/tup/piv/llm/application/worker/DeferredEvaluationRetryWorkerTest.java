@@ -133,6 +133,17 @@ class DeferredEvaluationRetryWorkerTest {
   }
 
   @Test
+  void theAttemptsOfCoursesThatTurnedAiEnabledAreResumedBeforeTheDueRetriesAreClaimed() {
+    when(evaluation.retry(any())).thenReturn(EvaluationOutcome.COMPLETED);
+
+    worker.retryDue();
+
+    var order = org.mockito.Mockito.inOrder(recorder, deferred);
+    order.verify(recorder).resumeRulesParked(policy.batchSize());
+    order.verify(deferred).claimDueRetries(policy.batchSize(), policy.lease());
+  }
+
+  @Test
   void aRetryWhoseChallengeHasNoCalibrationCountsAsAFailedRetryAndKeepsTheRow() {
     when(evaluation.retry(any())).thenThrow(new CalibrationNotAssignedException(challengeId));
 

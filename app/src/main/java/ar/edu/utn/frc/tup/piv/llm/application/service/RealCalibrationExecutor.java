@@ -8,11 +8,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.GatewayBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationProviderPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationEvaluatorSkillsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationEvaluatorSkill;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationCredential;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.CalibrationCase;
+import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationDeviations;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ProfileHash;
@@ -60,25 +60,29 @@ public class RealCalibrationExecutor {
   private final CalibrationEvaluationPrompts prompts;
   /** Cuota agregada del evaluador. */
   private final CalibrationQuotaReservation quota;
+  /** Cierra la corrida y publica su resultado PAR-14 en el outbox. */
+  private final CalibrationResultPublisher publisher;
 
   RealCalibrationExecutor(
       CalibrationRunExecutionPort runsParam,
       CalibrationCredentialPort usageParam,
       CalibrationProviderPort providerParam,
-      ObjectMapper jsonParam,
-      CalibrationInferencePolicy policyParam,
-      CalibrationEvaluatorSkillsPort skillsParam,
-      GatewayBudgetPort budgetParam) {
+      CalibrationExecutorDependencies dependenciesParam,
+      CalibrationResultPublisher publisherParam) {
     this.runs = Objects.requireNonNull(runsParam, "runs es obligatorio");
     this.usage = Objects.requireNonNull(usageParam, "usage es obligatorio");
     this.provider = Objects.requireNonNull(providerParam, "provider es obligatorio");
-    this.json = Objects.requireNonNull(jsonParam, "json es obligatorio");
-    this.policy = Objects.requireNonNull(policyParam, "policy es obligatorio");
-    Objects.requireNonNull(skillsParam, "skills es obligatorio");
+    this.publisher = Objects.requireNonNull(publisherParam, "publisher es obligatorio");
+    CalibrationExecutorDependencies dependencies =
+        Objects.requireNonNull(dependenciesParam, "dependencies es obligatorio");
+    this.json = Objects.requireNonNull(dependencies.json(), "json es obligatorio");
+    this.policy = Objects.requireNonNull(dependencies.policy(), "policy es obligatorio");
     this.quota = new CalibrationQuotaReservation(
-        Objects.requireNonNull(budgetParam, "budget es obligatorio"), runsParam);
-    this.skillsVersions = Optional.of(new CalibrationSkillsVersions(skillsParam));
-    this.prompts = new CalibrationEvaluationPrompts(jsonParam);
+        Objects.requireNonNull(dependencies.budget(), "budget es obligatorio"), runsParam,
+        this.publisher);
+    this.skillsVersions = Optional.of(new CalibrationSkillsVersions(
+        Objects.requireNonNull(dependencies.skills(), "skills es obligatorio")));
+    this.prompts = new CalibrationEvaluationPrompts(json);
   }
 
   /** Ejecuta una corrida ya reclamada contra el proveedor asignado.
@@ -134,7 +138,8 @@ public class RealCalibrationExecutor {
     }
     CalibrationFailureReport.record(runId, failure);
     var diagnostic = CalibrationFailureReport.diagnose(failure, modelIdOf(execution));
-    runs.fail(runId, diagnostic.code(), diagnostic.detail());
+    publisher.failAndPublish(runId, execution == null ? null : execution.courseId(),
+        diagnostic.code(), diagnostic.detail());
     runs.refreshStability(runId);
     if (execution != null && STAGE_PLATFORM.equals(execution.run().identity().stage())) {
       usage.excludeFromCalibrationTarget(execution.run().deployment().id());
@@ -193,7 +198,8 @@ public class RealCalibrationExecutor {
     }
     var metrics = CalibrationMetrics.assess(all, execution.scoring().weights());
     runs.recordInference(runId, json.writeValueAsString(settings.auditView()), fingerprint);
-    runs.finish(runId, metrics.passed(), metrics.maeFinal(), metrics.maxIndividualError());
+    publisher.completeAndPublish(runId, execution.courseId(), metrics,
+        CalibrationDeviations.maxPerDimension(all));
     recordVerdict(
         runId,
         execution.run().deployment().modelId(),
@@ -268,10 +274,15 @@ public class RealCalibrationExecutor {
     }
     var metrics = CalibrationMetrics.assessDynamic(allHuman, allModel, execution.scoring().dynamicWeights());
     runs.recordInference(runId, json.writeValueAsString(settings.auditView()), fingerprint);
-    runs.finish(runId, metrics.passed(), metrics.maeFinal(), metrics.maxIndividualError());
     boolean outdated = skillsChanged(runId, execution);
     if (outdated) {
+      // Se cierra y expira sin evento: anunciar su resultado haría que Cursos
+      // habilite IA con una corrida que ya no se puede activar.
+      runs.finish(runId, metrics.passed(), metrics.maeFinal(), metrics.maxIndividualError());
       runs.expire(runId, "SKILLS_CHANGED");
+    } else {
+      publisher.completeAndPublish(runId, execution.courseId(), metrics,
+          CalibrationDeviations.maxPerDimension(allHuman, allModel));
     }
     recordVerdict(runId, execution.run().deployment().modelId(), metrics, allHuman, allModel);
     runs.refreshStability(runId);

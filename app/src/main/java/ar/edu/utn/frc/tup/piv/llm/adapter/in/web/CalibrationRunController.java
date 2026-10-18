@@ -2,9 +2,11 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.StabilityGroupResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CalibrationStatusAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationStabilityGroup;
@@ -45,6 +47,8 @@ public class CalibrationRunController {
   private final ProviderCredentialRepository deployments;
   /** Evaluador propio del curso, que se calibra antes que el global. */
   private final CourseEvaluatorCalibrationService courseEvaluators;
+  /** Lectura de servicio de Cursos (#158); nula la deshabilita. */
+  private final CalibrationStatusAuthorization statusReaders;
 
   /** @param serviceParam servicio de corridas de calibración.
    * @param authorizationParam resolución de identidad del llamador.
@@ -81,7 +85,6 @@ public class CalibrationRunController {
    * @param deploymentsParam candidate deployment repository
    * @param resourceAuthorizationParam centralized policy
    * @param courseEvaluatorsParam course evaluator (ADR-027, diseño §9.3) */
-  @org.springframework.beans.factory.annotation.Autowired
   public CalibrationRunController(
       CalibrationRunService serviceParam,
       GoldenSetAuthorization authorizationParam,
@@ -89,6 +92,21 @@ public class CalibrationRunController {
       ProviderCredentialRepository deploymentsParam,
       CalibrationResourceAuthorization resourceAuthorizationParam,
       CourseEvaluatorCalibrationService courseEvaluatorsParam) {
+    this(serviceParam, authorizationParam, courseAuthorizationParam, deploymentsParam,
+        resourceAuthorizationParam, courseEvaluatorsParam, null);
+  }
+
+  // Constructor de Spring: suma la lectura de servicio de Cursos (#158).
+  @org.springframework.beans.factory.annotation.Autowired
+  CalibrationRunController(
+      CalibrationRunService serviceParam,
+      GoldenSetAuthorization authorizationParam,
+      CourseAuthorization courseAuthorizationParam,
+      ProviderCredentialRepository deploymentsParam,
+      CalibrationResourceAuthorization resourceAuthorizationParam,
+      CourseEvaluatorCalibrationService courseEvaluatorsParam,
+      CalibrationStatusAuthorization statusReadersParam) {
+    this.statusReaders = statusReadersParam;
     this.service = serviceParam;
     this.authorization = authorizationParam;
     this.courseAuthorization = courseAuthorizationParam;
@@ -131,7 +149,7 @@ public class CalibrationRunController {
             .or(() -> deployments.calibrationTarget().map(ProviderCredentialRepository.Deployment::id))
             .orElseThrow(
                 () ->
-                    new IllegalStateException(
+                    new CalibrationConflictException("CALIBRATION_MODEL_NOT_SELECTED",
                         "El administrador debe seleccionar un modelo candidato para calibrar"));
     return ResponseEntity.accepted()
         .body(
@@ -183,6 +201,10 @@ public class CalibrationRunController {
   }
 
   private CallerIdentity authorize(UUID courseId) {
+    // Cursos lee corridas como servicio, sin docente delegado ni membresía (#158).
+    if (statusReaders != null && statusReaders.isCaller()) {
+      return statusReaders.require();
+    }
     var actor = authorization.requireHumanTeacherOrService();
     if (resourceAuthorization != null) {
       resourceAuthorization.requireCourseTeacher(courseId, actor);

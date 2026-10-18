@@ -45,8 +45,8 @@ El schema (v5.0.1) usa el envelope de plataforma vigente de `contratos-kafka` (`
 Publicados por `llm-service`:
 
 - `SCORE_CALCULATED` / `SCORE_DEFERRED` (topic `llm.events`, key `attempt_id`) para `practice-service`;
-- `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE` (topic `llm.events`, propuestos) para
-  `courses-service` y `admin-service`;
+- `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE` (topic `llm.events`, key `course_id`,
+  implementados) para `courses-service` y `admin-service`;
 - `MESSAGE_UNBLOCKED` (topic `llm.events`, key `message_id`) para chat, y `JAILBREAK_INCIDENT_DETECTED`
   (propuesto) para `admin-service` y seguridad.
 

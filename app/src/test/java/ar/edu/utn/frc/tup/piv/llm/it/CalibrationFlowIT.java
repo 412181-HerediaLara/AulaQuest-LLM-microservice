@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService;
@@ -484,7 +485,24 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
                     post("/api/llm/courses/" + s.course() + "/calibrations/" + runId + "/activate"),
                     s.course())
                 .content("{\"preview_token\":\"token-inventado\",\"challenge_ids\":[]}"))
-        .andExpect(status().is4xxClientError());
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("CALIBRATION_PREVIEW_INVALID"))
+        .andExpect(jsonPath("$.detail").value("Confirmación de migración inválida"));
+  }
+
+  @Test
+  void calibratingWithVersionsThatAreNotPublishedInTheCourseSaysSoWithACode() throws Exception {
+    provider(200, PERFECT);
+    var s = publishedGoldenSetAndRubric();
+    // Versiones publicadas, pero de otro curso.
+    UUID other = UUID.randomUUID();
+    mvc.perform(
+            asHumanTeacher(post("/api/llm/courses/" + other + "/calibrations"), other)
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .content("{\"rubric_version_id\":\"" + s.rubricId()
+                    + "\",\"golden_set_version_id\":\"" + s.goldenSetId() + "\"}"))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("CALIBRATION_VERSIONS_NOT_PUBLISHED"));
   }
 
   @Test
