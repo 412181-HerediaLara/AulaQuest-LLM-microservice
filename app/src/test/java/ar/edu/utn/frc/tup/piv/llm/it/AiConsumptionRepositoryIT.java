@@ -96,6 +96,26 @@ class AiConsumptionRepositoryIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void userReportBreaksAllocationTimestampTiesByIdRatherThanInsertionOrder() {
+    var course = UUID.randomUUID();
+    var student = UUID.randomUUID();
+    var at = Timestamp.from(Instant.parse("2026-10-06T12:00:00Z"));
+    // Insertar primero el id mayor: el orden de inserción no decide el último reparto.
+    for (String[] allocation : new String[][] {
+        {"ffffffff-ffff-4fff-8fff-ffffffffffff", "9"}, {"00000000-0000-4000-8000-000000000001", "2"}}) {
+      jdbc.update("insert into llm.student_ai_allocation"
+          + "(id,course_cohort_id,student_id,allocated_usd,source,idempotency_key,created_by,created_at)"
+          + " values (?,?,?,?,'ADMIN_POOL',?,?,?)", UUID.fromString(allocation[0]), course, student,
+          new BigDecimal(allocation[1]), UUID.randomUUID(), student, at);
+    }
+    var report = consumption.users(new ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery(
+        ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionRole.STUDENT, course, true, 0, 100));
+    assertThat(report.items()).hasSize(1);
+    assertThat(report.items().getFirst().allocatedUsd()).isEqualByComparingTo("9");
+    assertThat(report.items().getFirst().calls()).isZero();
+  }
+
+  @Test
   void userTotalsKeepPartialTokensAndCountPhysicalAttemptsNotLogicalOperations() {
     var student = UUID.randomUUID();
     for (int i = 0; i < 2; i++) {
