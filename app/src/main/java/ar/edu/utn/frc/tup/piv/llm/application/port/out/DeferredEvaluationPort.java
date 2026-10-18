@@ -28,6 +28,14 @@ public interface DeferredEvaluationPort {
    */
   List<UUID> parkedCohorts(String reason, int limit);
 
+  /** Pages the parked courses in id order, so a sweep reaches all of them.
+   * @param reason reason the attempts are parked with
+   * @param after last course of the previous page, or null to start over
+   * @param limit maximum courses to return
+   * @return courses after {@code after}, in id order
+   */
+  List<UUID> parkedCohortsAfter(String reason, UUID after, int limit);
+
   /** Returns a course's parked attempts to the retry queue, due now.
    * @param courseCohortId course whose wait ended
    * @param reason reason the attempts were parked with

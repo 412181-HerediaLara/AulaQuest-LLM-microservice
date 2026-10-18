@@ -10,6 +10,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-10-17 | [g03-evaluador-motor-segun-modo-curso](2026-10-17-g03-evaluador-motor-segun-modo-curso.md) | El evaluador elige el motor por el modo de IA que informa Cursos: con IA o sin dato, modelo; sin IA, el intento espera estacionado al motor de reglas sin llamar a ningún modelo. Sin respaldo entre motores, métrica `llm.evaluator.engine`; sin migración ni contrato |
 | 2026-10-17 | [tutor-prueba-en-servidor](2026-10-17-tutor-prueba-en-servidor.md) | La prueba registra un plazo agotado y cuatro HTTP 429 del proveedor; fundamenta la contingencia por reglas y distingue esa ayuda de la corrección de plazos y capacidad |
 | 2026-10-17 | [tutor-material-sin-cohorte](2026-10-17-tutor-material-sin-cohorte.md) | La métrica de material del tutor separa `no_material` (la búsqueda no trajo ningún fragmento de la cohorte) de `insufficient` (hay material sin respaldo), con log del id de cohorte; el contexto RAG suma `materialFound` |
 | 2026-10-17 | [g03-evaluador-motor-reglas-sin-ia](2026-10-17-g03-evaluador-motor-reglas-sin-ia.md) | Motor de reglas del evaluador sin ningún modelo (16 dimensiones, nota reproducible con checklist de evidencia); código de dominio sin cablear: no cambia ningún flujo, contrato ni migración |
