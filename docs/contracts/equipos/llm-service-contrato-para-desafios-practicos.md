@@ -1,6 +1,9 @@
 # llm-service — contrato para Desafíos Prácticos (Tema 05) · guía y contrato v7
 
 > **Novedad de la v7 (2026-10-16), contrato 3.20.0 (aditivo), acordado con ustedes el 2026-10-15.**
+>
+> **Corrección: el valor rules quedó publicado en la versión 3.20.0 del contrato, no en la 3.16.0 que se anunció antes.**
+>
 > `origin` suma el valor **`rules`**: si el modelo no responde y el tutor sin IA está encendido, la
 > respuesta es `state: completed`, una pregunta guía elegida por reglas de un catálogo, `origin: rules` e
 > `incident_reason: provider_unavailable`. El tutor sin IA arranca **apagado**: no lo encendemos en el

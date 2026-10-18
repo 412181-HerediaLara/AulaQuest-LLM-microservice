@@ -7,9 +7,8 @@ Estado: **integrado en `develop` por el PR #209**. El interruptor
 
 ## Decisión
 
-Cuando el modelo del tutor no puede responder y el interruptor está encendido, el tutor responde
-con una **pregunta guía elegida por reglas, sin IA**, en lugar del aviso «el tutor no está
-disponible». Esas respuestas
+Cuando el modelo del tutor no puede responder, el tutor va a responder con una **pregunta guía
+elegida por reglas, sin IA**, en lugar del aviso «el tutor no está disponible». Esas respuestas
 llevan un valor nuevo en `origin`: **`rules`**.
 
 Regla anterior: ante una falla del modelo (timeout, proveedor caído, respuesta inválida, error
@@ -42,10 +41,8 @@ lista para poder guardar `rules`, conservando los valores anteriores. Al agotar 
 pasa al guion.
 
 La respuesta pasa por los mismos pasos que hoy: guardarraíl de entrada antes, guardado, auditoría
-e idempotencia. **El turno `rules` no pasa por el guardarraíl de salida**:
-`TutorInteractionService.processTurn` resuelve la contingencia, guarda el mensaje y retorna antes
-de llamar a `outputGuard.review`. Las preguntas del catálogo son fijas, y las pruebas del catálogo
-comprueban que no tienen forma de código.
+e idempotencia. No pasa por el guardarraíl de salida, que revisa texto generado por un modelo:
+las preguntas del catálogo son fijas, y una prueba comprueba que ninguna tiene forma de código.
 
 Ejemplos:
 
@@ -97,23 +94,24 @@ dependencias nuevas.
 |---|---|
 | Guion socrático por etapas | **Elegida**, como red final de la cascada |
 | Banco de preguntas por concepto | **Elegida** |
-| Pistas según la última ejecución, en `llm-service` | Pendiente para una etapa siguiente. Necesita un campo nuevo que mande Tema 05 |
+| Pistas según la última ejecución, en `llm-service` | Aceptada para una etapa siguiente. Necesita un campo nuevo que mande Tema 05 |
 | Lo mismo, implementado en Tema 05 sobre su feedback de corrección | Descartada como camino principal: la ayuda quedaría fuera del chat y de la conversación que lee el evaluador. Se mantiene como alternativa si Tema 05 no puede mandar el campo |
 | Remitir al material del curso | Postergada: necesita una migración y que la ingesta del RAG esté estable |
 | Pistas aprendidas de otros alumnos | Descartada para este proyecto: necesita un volumen de intentos que no existe |
 | Escalera de pistas escrita por el docente | Descartada: el requisito es que el docente no escriba pistas |
 
-## Integración con Tema 05
+## Acuerdo con Tema 05
 
-La integración distingue el texto que ve el alumno de los metadatos que registra el cliente.
+Propuesta enviada y respuesta recibida el 2026-10-15. Estado de su respuesta: aceptada con
+precisiones operativas.
 
-| Punto | Comportamiento previsto |
+| Punto | Respuesta de Tema 05 |
 |---|---|
 | Aceptar `origin: rules` | Sí. Lo suman a la lista cerrada de su cliente cuando se publique el OpenAPI con el valor nuevo. Sin migración de su lado: su columna admite 32 caracteres |
-| Mostrarle al alumno que la ayuda es automática | No en esta etapa. `origin` e `incident_reason` se muestran solo al docente |
-| `state: completed` en lugar de `unavailable` | El cliente lo registra como `COMPLETED`, con el texto y los metadatos |
-| Resultado de la última ejecución, a futuro | Pendiente: definir la privacidad; tipo de error y línea, nunca código del alumno ni datos de los casos |
-| Orden de activación | El de la sección «Activación» |
+| Mostrarle al alumno que la ayuda es automática | No en esta etapa. `origin` e `incident_reason` se muestran solo al docente, como se acordó en su tarea #6408 |
+| `state: completed` en lugar de `unavailable` | Sin objeciones. Lo registran como `COMPLETED`, con el texto y los metadatos |
+| Resultado de la última ejecución, a futuro | Les interesa. Piden definir con cuidado la privacidad: tipo de error y línea, nunca código del alumno ni datos de los casos |
+| Orden de activación | De acuerdo con el de la sección «Activación» |
 
 ## Activación
 
@@ -129,12 +127,13 @@ orígenes es cerrada y hoy rechaza un valor desconocido.
 
 ## Pendientes
 
-| Punto | Estado y alcance |
-|---|---|
-| **Cuota agotada.** La cuota diaria y el tope por desafío responden `429`; solo la diaria lleva `Retry-After` | **Fuera de esta etapa:** el motor actúa ante una falla del modelo, no reemplaza el rechazo de cuota. El CA1 de la US #9097 menciona la cuota y queda pendiente de ajuste |
-| **Turnos `rules` en el evaluador.** Con `state: completed`, esos turnos llegan como evidencia en el aviso de cierre | Definir cómo cuentan antes de **encender** el interruptor. Opciones: tratarlos aparte, lo que requeriría enviar `origin` en la transcripción y revisar el contrato Kafka, o contarlos como turnos normales. La integración del PR #209 no resuelve esta decisión |
-| Aceptación de `rules` en el cliente de Tema 05 | **Pendiente de verificar antes de activar:** su lista de orígenes debe admitirlo y estar desplegada |
-| Valor `rules` en OpenAPI 3.20.0 y guía v7 | **Integrado** por el PR #209; no demuestra activación en el servidor |
+| Pendiente | Posición de Tema 07 | Quién decide |
+|---|---|---|
+| **Cuota agotada.** La propuesta lo dejó «a confirmar». Hoy la cuota agotada responde `429` con `Retry-After`, y Tema 05 no aceptó explícitamente cambiarlo | **Fuera de esta etapa:** el motor actúa solo ante una falla del modelo; la cuota agotada sigue respondiendo `429`. Si se quiere después, se acuerda aparte. El CA1 de la US #9097 menciona la cuota y hay que ajustarlo | Tema 07 |
+| **Turnos `rules` en el evaluador.** Con `state: completed`, esos turnos llegan como evidencia en el aviso de cierre. Un intento con solo respuestas sin IA dejaría de quedar «sin evaluar» | Definirlo antes de **encender** el interruptor, no antes de implementar. Opciones: que el evaluador trate esos turnos aparte (requiere que Tema 05 mande `origin` en la transcripción, otro cambio de contrato en Kafka) o que cuenten como turnos normales | Responsable del evaluador |
+| Cambio del OpenAPI (valor `rules` en 3.20.0) | **Integrado** en `develop` por el PR #209; interruptor apagado por defecto | Tema 07 |
+| Guía del contrato para Tema 05 | **Hecho**: v7, con el valor `rules`, su fila en «Origen y motivo» y un ejemplo | Tema 07 |
+| Activación en el servidor | **Pendiente:** verificar que el cliente de Tema 05 acepte `rules` y esté desplegado, y definir cómo cuentan esos turnos en el evaluador antes de encender el interruptor | Tema 07 y Tema 05 |
 
 ## Riesgos
 
@@ -156,9 +155,10 @@ orígenes es cerrada y hoy rechaza un valor desconocido.
   2026-10-15, sin modificarlo: `origin` como lista cerrada, `incident_reason` tolerante.
 - Contrato vigente: [OpenAPI 3.20.0](../contracts/llm-service.openapi.yaml) y
   [la guía para Tema 05](../contracts/equipos/llm-service-contrato-para-desafios-practicos.md).
-- Bibliografía usada para comparar opciones: secuencias de pistas, tutores por restricciones,
-  mensajes de error mejorados y pistas a partir de datos. Son resultados de otros contextos:
-  orientan, no garantizan.
+- Bibliografía usada para comparar opciones: secuencias de pistas (LearnLab), tutores por
+  restricciones (Mitrovic 2010; Mitrovic, Koedinger y Martin 2003), mensajes de error mejorados
+  (Becker; Zhou, Wang y Qian 2021) y pistas a partir de datos (Barnes y Stamper; Continuous Hint
+  Factory). Son resultados de otros contextos: orientan, no garantizan.
 
 ## Evidencia
 
@@ -171,30 +171,5 @@ orígenes es cerrada y hoy rechaza un valor desconocido.
   cubren el catálogo. La evidencia de ejecución del gate corresponde al PR de implementación;
   esta actualización documental no reemplaza esas verificaciones.
 
-### Prueba del servidor del 17/10/2026
-
-La imagen observada tenía el tag `fix-ai-enabled-1bb6e6a`. Ese commit ya contiene el PR #209 y
-V156 en el historial de git. No se verificó el contenido de la imagen ni el estado de Flyway en
-el servidor: **no se puede afirmar que faltara el código del tutor sin IA**. El interruptor no
-apareció en las variables consultadas y no hubo respuestas `origin: rules`; la contingencia no
-quedó verificada como activa.
-
-La separación `no_material`/`insufficient`, integrada después por el PR #217, todavía no estaba
-desplegada en la instancia probada: sus métricas seguían usando `result="empty"`.
-
-Se registraron cinco respuestas `200`, `state: unavailable`, `origin: unavailable` y
-`incident_reason: provider_unavailable`:
-
-- **Una por plazo agotado (F1).** El clasificador registró 1616 ms y dos intentos; la invocación
-  del tutor registró un timeout de 94 ms y el Gateway informó `DEADLINE_EXHAUSTED`. El pedido
-  completo tardó 2597 ms. Los 94 ms son la latencia registrada, no el presupuesto restante medido;
-  estos datos no separan exactamente el tiempo de clasificación, espera de material y preparación.
-- **Cuatro por capacidad del proveedor.** El Gateway registró `CAPACITY_LIMITED`, HTTP `429` y
-  `NEXT_CANDIDATE`; las invocaciones del tutor fallaron en 64 a 68 ms. No se identificó qué cuota
-  concreta se agotó ni se observó una señal de breaker abierto en las líneas consultadas.
-
-Estos casos explican para qué sirve el modo degradado: ante fallas del modelo puede ofrecer una
-pregunta del catálogo sin otra llamada al proveedor. **No corrige el reparto de plazos ni amplía
-la capacidad del proveedor**, y no sustituye el `429` de cuota propia del tutor. Su activación
-sigue condicionada a la aceptación de `rules` en Tema 05 y al criterio sobre esos turnos en el
-evaluador. La prueba no verificó respuestas del motor de reglas en el servidor.
+La evidencia operativa posterior está en
+[Prueba del tutor en el servidor del 17/10/2026](2026-10-17-tutor-prueba-en-servidor.md).
