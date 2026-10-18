@@ -967,6 +967,7 @@ components:
 #   LINK y VIDEO pasan de propuestos a **implementados** (`x-source-types`), se quitan `x-status: proposed`
 #   de `url` y `x-proposed-values`, y los flags `llm.rag.sources.link-enabled`/`video-enabled` quedan en
 #   `true` por defecto. Sin cambios de esquema, canales, keys ni del enum de `failure_reason`.
+#   **Tema 02 confirmó** LINK/VIDEO implementados el 2026-10-18.
 # - **v9.8.0 (2026-10-17):** se agrega `ATTEMPT_CLOSED_REJECTED` en `llm.events` (key `attempt_id`, o
 #   `original_event_id`, o un UUID nuevo). Cada `ATTEMPT_CLOSED` rechazado (JSON malformado, envelope o headers
 #   inválidos, payload sin los campos obligatorios o desafío sin calibración) sigue yendo a `event_dead_letter`

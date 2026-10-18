@@ -6,7 +6,7 @@
 
 A partir de las revisiones "Pedir cambios" del PR de ingesta de VIDEO por captions, se ajustó la
 extracción (cliente innertube ANDROID) y la clasificación de fallos. El contrato sube a **v1.5.0**
-(marca LINK/VIDEO implementados; requiere la conformidad de Tema 02) y los flags
+(marca LINK/VIDEO implementados; conformidad de Tema 02 obtenida el 2026-10-18) y los flags
 `LLM_RAG_SOURCES_VIDEO_ENABLED` / `_LINK_ENABLED` quedan en **`true` por defecto**.
 
 ## Cambios

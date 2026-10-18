@@ -26,7 +26,7 @@ info:
       resultado terminal (`MATERIAL_INDEXED`/`MATERIAL_INDEXING_FAILED`) como cualquier material del
       contrato. Los flags `llm.rag.sources.link-enabled` y `llm.rag.sources.video-enabled` están en
       `true` por defecto; ponerlos en `false` manda LINK/VIDEO a dead-letter. Cambio de versión de
-      contrato: Tema 02 debe confirmar esta forma antes del despliegue.
+      contrato confirmado por Tema 02 el 2026-10-18.
 
     FORMATOS FILE (v1.3.0). `media_type` admite PDF, Word, Excel y PowerPoint (formatos legacy y OOXML),
     CSV, TXT, PNG, JPG y WEBP, todos con el mismo tope de 20 MB. Las imágenes se indexan por OCR; una
@@ -393,7 +393,7 @@ components:
 #   defecto (en `false` mandan LINK/VIDEO a dead-letter). Se quitan `x-status: proposed` de `url` y
 #   `x-proposed-values`; `x-source-types` marca los tres tipos como `implemented`. Sin cambios de
 #   esquema (mismos campos, eventos y enum de `failure_reason`) ni en canales/keys/envelope; es un
-#   cambio de estado del contrato que **Tema 02 debe confirmar** antes de desplegar.
+#   cambio de estado del contrato que **Tema 02 confirmó** el 2026-10-18.
 # - **v1.4.0 (2026-10-17):** se explicita el estado por tipo de origen. FILE queda declarado
 #   implementado de punta a punta; LINK y VIDEO quedan PROPUESTOS con `x-source-types`, `x-status`
 #   y la aclaración de que llm-service los manda a dead-letter mientras
