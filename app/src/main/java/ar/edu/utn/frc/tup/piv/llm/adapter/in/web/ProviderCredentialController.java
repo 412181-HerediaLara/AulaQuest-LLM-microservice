@@ -1,5 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import java.io.IOException;
+
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.CredentialSummaryResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.DeploymentResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.ModelDescriptorResponse;
@@ -165,7 +171,7 @@ public class ProviderCredentialController {
 
   /** Admin humano con su regla; los servicios conservan la de develop.
    * @return la identidad resuelta del llamador. */
-  private ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity authorize() {
+  private CallerIdentity authorize() {
     return authorization.isHumanCaller()
         ? authorization.requireHumanAdmin()
         : authorization.require();
@@ -202,11 +208,11 @@ public class ProviderCredentialController {
         request.configuration() == null ? Map.of() : Map.copyOf(request.configuration());
     Map<String, String> secrets =
         request.secrets() == null ? Map.of() : Map.copyOf(request.secrets());
-    var material = new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial(
+    var material = new ProviderCredentialMaterial(
         adapter.descriptor().key(), configuration, secrets);
     try {
       adapter.validate(material);
-    } catch (ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException failure) {
+    } catch (ProviderException failure) {
       throw ProviderInvocationGateway.redacted(failure, material);
     }
     var saved =
@@ -398,7 +404,7 @@ public class ProviderCredentialController {
             .deployment(id)
             .orElseThrow(() -> new ResourceNotFoundException("El modelo no existe"));
     var emitter = new SseEmitter(STREAM_CHAT_EMITTER_TIMEOUT_MS);
-    var contextual = ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.propagate(
+    var contextual = AiCallScope.propagate(
         () -> {
           streamChat(id, deployment, request, emitter);
           return null;
@@ -522,7 +528,7 @@ public class ProviderCredentialController {
   private void send(SseEmitter emitter, String event, String data) {
     try {
       emitter.send(SseEmitter.event().name(event).data(data));
-    } catch (java.io.IOException exception) {
+    } catch (IOException exception) {
       throw new IllegalStateException("El cliente cerró el chat", exception);
     }
   }

@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy;
 
+import java.util.Objects;
+
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Attempt;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.CredentialAttribution;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Target;
@@ -51,7 +53,7 @@ record StoredPhysicalAttempt(UUID operationId, PhysicalAttemptPort.Request reque
   boolean sameAttempt(Attempt other) {
     return attempt().id().equals(other.id()) && attempt().ordinal() == other.ordinal() && attempt().target().equals(other.target())
         && samePrice(attempt().price(), other.price())
-        && java.util.Objects.equals(attempt().courseAiEnabled(), other.courseAiEnabled());
+        && Objects.equals(attempt().courseAiEnabled(), other.courseAiEnabled());
   }
 
   boolean sameRequest(PhysicalAttemptPort.Request other) {

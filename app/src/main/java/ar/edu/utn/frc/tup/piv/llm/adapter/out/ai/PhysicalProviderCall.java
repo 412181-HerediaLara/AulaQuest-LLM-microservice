@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.ProviderDispatchScope;
+
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Credential;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
@@ -54,8 +56,8 @@ final class PhysicalProviderCall {
 
   private static <T> T invoke(GatewayPhysicalAccounting.Session session, Supplier<T> call) {
     try {
-      ar.edu.utn.frc.tup.piv.llm.application.service.gateway.ProviderDispatchScope.mark(
-          ar.edu.utn.frc.tup.piv.llm.application.service.gateway.ProviderDispatchScope.Stage.ENTERED);
+      ProviderDispatchScope.mark(
+          ProviderDispatchScope.Stage.ENTERED);
       return call.get();
     } catch (RuntimeException failure) {
       if (session != null) {
