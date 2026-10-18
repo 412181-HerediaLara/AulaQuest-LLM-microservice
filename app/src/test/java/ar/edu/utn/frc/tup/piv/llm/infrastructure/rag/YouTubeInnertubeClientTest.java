@@ -63,6 +63,17 @@ class YouTubeInnertubeClientTest {
         new ObjectMapper(), baseUrl, key, "20.10.38", TIMEOUT_MS, policy);
   }
 
+  private YouTubeInnertubeClient clientWithRedirects(String baseUrl, String key, int maxRedirects) {
+    return new YouTubeInnertubeClient(
+        new ObjectMapper(),
+        baseUrl,
+        key,
+        "20.10.38",
+        TIMEOUT_MS,
+        maxRedirects,
+        OutboundUrlGuard.DestinationPolicy.ANY);
+  }
+
   private void stubPlayer(int status, String body) {
     wireMock.stubFor(
         post(urlPathEqualTo(PLAYER_PATH))
@@ -286,13 +297,88 @@ class YouTubeInnertubeClientTest {
   }
 
   @Test
-  void aMissingWatchKeyIsTransient() {
+  void withoutAWatchKeyThePlayerRunsWithoutAKey() {
     YouTubeInnertubeClient withoutKey =
         clientWith(wireMock.baseUrl(), "", OutboundUrlGuard.DestinationPolicy.ANY);
-    wireMock.stubFor(get(urlPathEqualTo(WATCH_PATH)).willReturn(aResponse().withStatus(200).withBody("sin key")));
+    wireMock.stubFor(
+        get(urlPathEqualTo(WATCH_PATH)).willReturn(aResponse().withStatus(200).withBody("sin key")));
+    stubPlayer(200, TRACKS);
+
+    assertThat(withoutKey.fetchCaptionTracks(VIDEO_ID, "es").isArray()).isTrue();
+    wireMock.verify(postRequestedFor(urlPathEqualTo(PLAYER_PATH)).withoutQueryParam("key"));
+  }
+
+  @Test
+  void followsTheWatchRedirectAndReadsTheKeyFromTheMobilePage() {
+    YouTubeInnertubeClient withoutKey =
+        clientWith(wireMock.baseUrl(), "", OutboundUrlGuard.DestinationPolicy.ANY);
+    wireMock.stubFor(
+        get(urlPathEqualTo(WATCH_PATH))
+            .willReturn(
+                aResponse()
+                    .withStatus(302)
+                    .withHeader("Location", "/m" + WATCH_PATH + "?v=" + VIDEO_ID)));
+    wireMock.stubFor(
+        get(urlPathEqualTo("/m" + WATCH_PATH))
+            .willReturn(aResponse().withStatus(200).withBody(WATCH_WITH_KEY)));
+    stubPlayer(200, TRACKS);
+
+    assertThat(withoutKey.fetchCaptionTracks(VIDEO_ID, "es").isArray()).isTrue();
+    wireMock.verify(getRequestedFor(urlPathEqualTo("/m" + WATCH_PATH)));
+    wireMock.verify(
+        postRequestedFor(urlPathEqualTo(PLAYER_PATH)).withQueryParam("key", equalTo("fresh-key")));
+  }
+
+  @Test
+  void stopsAtTheConfiguredNumberOfWatchRedirects() {
+    YouTubeInnertubeClient withoutKey = clientWithRedirects(wireMock.baseUrl(), "", 1);
+    wireMock.stubFor(
+        get(urlPathEqualTo(WATCH_PATH))
+            .willReturn(
+                aResponse()
+                    .withStatus(302)
+                    .withHeader("Location", WATCH_PATH + "?v=" + VIDEO_ID)));
+    stubPlayer(200, TRACKS);
+
+    assertThat(withoutKey.fetchCaptionTracks(VIDEO_ID, "es").isArray()).isTrue();
+    // Con max-redirects=1 se emiten 2 GET (hop 0 y 1) y luego se corta sin key.
+    wireMock.verify(2, getRequestedFor(urlPathEqualTo(WATCH_PATH)));
+    wireMock.verify(postRequestedFor(urlPathEqualTo(PLAYER_PATH)).withoutQueryParam("key"));
+  }
+
+  @Test
+  void aRedirectWithoutLocationIsIgnoredAndThePlayerRunsWithoutAKey() {
+    YouTubeInnertubeClient withoutKey =
+        clientWith(wireMock.baseUrl(), "", OutboundUrlGuard.DestinationPolicy.ANY);
+    wireMock.stubFor(get(urlPathEqualTo(WATCH_PATH)).willReturn(aResponse().withStatus(302)));
+    stubPlayer(200, TRACKS);
+
+    assertThat(withoutKey.fetchCaptionTracks(VIDEO_ID, "es").isArray()).isTrue();
+    wireMock.verify(postRequestedFor(urlPathEqualTo(PLAYER_PATH)).withoutQueryParam("key"));
+  }
+
+  @Test
+  void withoutAWatchKeyATooManyRequestsFromThePlayerIsTransient() {
+    YouTubeInnertubeClient withoutKey =
+        clientWith(wireMock.baseUrl(), "", OutboundUrlGuard.DestinationPolicy.ANY);
+    wireMock.stubFor(
+        get(urlPathEqualTo(WATCH_PATH)).willReturn(aResponse().withStatus(200).withBody("sin key")));
+    stubPlayer(429, "");
 
     assertThatThrownBy(() -> withoutKey.fetchCaptionTracks(VIDEO_ID, "es"))
         .isInstanceOf(TranscriptBlockedException.class);
+  }
+
+  @Test
+  void withoutAWatchKeyAPlayerNotFoundIsPermanent() {
+    YouTubeInnertubeClient withoutKey =
+        clientWith(wireMock.baseUrl(), "", OutboundUrlGuard.DestinationPolicy.ANY);
+    wireMock.stubFor(
+        get(urlPathEqualTo(WATCH_PATH)).willReturn(aResponse().withStatus(200).withBody("sin key")));
+    stubPlayer(404, "");
+
+    assertThatThrownBy(() -> withoutKey.fetchCaptionTracks(VIDEO_ID, "es"))
+        .isInstanceOf(TranscriptNotFoundException.class);
   }
 
   @Test
