@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service and Courses Service — Material Ingestion
-  version: 1.4.0
+  version: 1.5.0
   description: >
     Contrato de ingesta de material del curso entre courses-service (Tema 02, dueño del material)
     y llm-service (Tema 07, dueño del índice RAG).
@@ -15,30 +15,30 @@ info:
     como headers Kafka, nunca dentro del payload. Message key: `course_cohort_id` al publicar material
     y `material_id` al devolver el resultado.
 
-    ESTADO POR TIPO DE ORIGEN (v1.4.0). `source_type` es opcional y vale FILE por defecto:
+    ESTADO POR TIPO DE ORIGEN (v1.5.0). `source_type` es opcional y vale FILE por defecto:
 
     - FILE: IMPLEMENTADO de punta a punta. El archivo es de Tema 02 y se lee por URL prefirmada de
       solo lectura. llm-service lo descarga apenas recibe el evento, mientras la URL sigue vigente, y
       guarda una copia temporal hasta indexarlo; al terminar la borra y persiste solo referencia,
       hash SHA-256 declarado y chunks. La comparación del hash declarado contra los bytes descargados
       está implementada (T7606): si difiere, el material queda fallido con HASH_MISMATCH.
-    - LINK y VIDEO: PROPUESTOS. Están definidos en este contrato para que ambas partes acuerden su
-      forma, pero todavía no hay emisión ni consumo en producción. Tema 02 aún no los publica y
-      llm-service los rechaza con dead-letter mientras `llm.rag.sources.link-enabled` y
-      `llm.rag.sources.video-enabled` estén en `false` (hoy habilitados por defecto). Los campos, límites y semántica de
-      error de LINK/VIDEO quedan a confirmar con Tema 02 y pueden cambiar sin compatibilidad.
+    - LINK y VIDEO: IMPLEMENTADOS (v1.5.0). llm-service los ingesta de punta a punta y publica su
+      resultado terminal (`MATERIAL_INDEXED`/`MATERIAL_INDEXING_FAILED`) como cualquier material del
+      contrato. Los flags `llm.rag.sources.link-enabled` y `llm.rag.sources.video-enabled` están en
+      `true` por defecto; ponerlos en `false` manda LINK/VIDEO a dead-letter. Cambio de versión de
+      contrato: Tema 02 debe confirmar esta forma antes del despliegue.
 
     FORMATOS FILE (v1.3.0). `media_type` admite PDF, Word, Excel y PowerPoint (formatos legacy y OOXML),
     CSV, TXT, PNG, JPG y WEBP, todos con el mismo tope de 20 MB. Las imágenes se indexan por OCR; una
     imagen sin texto reconocible termina en MATERIAL_INDEXING_FAILED con QUALITY_CHECK_FAILED.
 
-    LINK (propuesto). Representa una página web externa. llm-service descarga el HTML y extrae su texto;
+    LINK. Representa una página web externa. llm-service descarga el HTML y extrae su texto;
     no aplica `object` (no hay objeto en el storage de Cursos), ni `content_hash`, `size_bytes`,
     `media_type` o `file_name`. `url` debe ser `http`/`https` y resolver a una dirección pública; un
     destino interno, loopback o reservado se rechaza como origen no admitido (protección SSRF). No hay
     hash de la página: la única identidad de la versión es `material_id` + `version`.
 
-    VIDEO (propuesto). Representa un video externo. llm-service no descarga el video: indexa su
+    VIDEO. Representa un video externo. llm-service no descarga el video: indexa su
     transcripción. Si viene `transcript_url`, la lee; si falta, intenta obtener los subtítulos del
     proveedor a partir de `url`. Tampoco aplica `object`, `content_hash`, `size_bytes`, `media_type` o
     `file_name`. Una transcripción ilegible o ausente y el video deshabilitado por configuración se
@@ -188,12 +188,12 @@ components:
         Un contenido pasó a READY. Key `course_cohort_id`. `source_type` es opcional y ausente significa
         FILE (eventos v1.2.0 incluidos). Un FILE exige `object`, `content_hash`, `size_bytes`,
         `media_type` y `file_name`; Tema 07 valida la forma del hash declarado y lee el archivo por
-        `object.uri`. Un LINK o VIDEO (PROPUESTOS, todavía no consumidos) exige `url` y no lleva campos
+        `object.uri`. Un LINK o VIDEO exige `url` y no lleva campos
         de archivo.
       x-source-types:
         FILE: implemented
-        LINK: proposed
-        VIDEO: proposed
+        LINK: implemented
+        VIDEO: implemented
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -247,11 +247,10 @@ components:
                   enum: [FILE, LINK, VIDEO]
                   default: FILE
                   description: >
-                    Tipo de fuente. Opcional; si falta, FILE. FILE está implementado. LINK (página web)
-                    y VIDEO (transcripción) están PROPUESTOS: Tema 02 todavía no los emite y llm-service
-                    los manda a dead-letter mientras `llm.rag.sources.link-enabled` y
-                    `llm.rag.sources.video-enabled` estén en `false` (hoy habilitados por defecto).
-                  x-proposed-values: [LINK, VIDEO]
+                    Tipo de fuente. Opcional; si falta, FILE. FILE, LINK (página web) y VIDEO
+                    (transcripción de un link de YouTube) están implementados. Los flags
+                    `llm.rag.sources.link-enabled` y `llm.rag.sources.video-enabled` están en `true`
+                    por defecto; ponerlos en `false` manda LINK/VIDEO a dead-letter.
                 object: { $ref: '#/components/schemas/MaterialObject' }
                 content_hash: { $ref: '#/components/schemas/ContentHash' }
                 size_bytes:
@@ -285,12 +284,11 @@ components:
                   pattern: '^https?://'
                   maxLength: 2048
                   description: >
-                    PROPUESTO. LINK: página web a extraer. VIDEO: página del video en YouTube. Debe ser
+                    LINK: página web a extraer. VIDEO: página del video en YouTube. Debe ser
                     absoluta, `http`/`https` y resolver a una dirección pública; un destino interno,
                     loopback o reservado se rechaza y termina en MATERIAL_INDEXING_FAILED. Para VIDEO el
                     host debe ser `youtube.com` (o subdominio) o `youtu.be`: llm-service rechaza cualquier
                     otro antes de extraer la transcripción. No se registra en logs.
-                  x-status: proposed
                 transcript_url:
                   type: string
                   format: uri
@@ -389,6 +387,13 @@ components:
 
 # Historial de versiones
 
+# - **v1.5.0 (2026-10-18):** LINK y VIDEO pasan de PROPUESTOS a **IMPLEMENTADOS**. llm-service los
+#   ingesta de punta a punta y publica su resultado terminal (`MATERIAL_INDEXED`/`MATERIAL_INDEXING_FAILED`)
+#   igual que FILE. Los flags `llm.rag.sources.link-enabled`/`video-enabled` quedan en `true` por
+#   defecto (en `false` mandan LINK/VIDEO a dead-letter). Se quitan `x-status: proposed` de `url` y
+#   `x-proposed-values`; `x-source-types` marca los tres tipos como `implemented`. Sin cambios de
+#   esquema (mismos campos, eventos y enum de `failure_reason`) ni en canales/keys/envelope; es un
+#   cambio de estado del contrato que **Tema 02 debe confirmar** antes de desplegar.
 # - **v1.4.0 (2026-10-17):** se explicita el estado por tipo de origen. FILE queda declarado
 #   implementado de punta a punta; LINK y VIDEO quedan PROPUESTOS con `x-source-types`, `x-status`
 #   y la aclaración de que llm-service los manda a dead-letter mientras
