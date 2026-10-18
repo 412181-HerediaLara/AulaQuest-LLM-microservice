@@ -4,6 +4,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagDocumentRetirementPort
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialRetirementQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseRetirement;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,10 +51,20 @@ public class RagMaterialRetirementService {
   public int retireMaterial(
       UUID courseCohortId, String contentId, RagVersionAuditPort.Actor actor, String reason) {
     int cancelled = jobs.cancelOpenFor(courseCohortId, contentId);
-    int retired =
-        versions.retireAll(
-            documents.findNotRetiredByContent(courseCohortId, contentId), courseCohortId, actor,
-            reason);
+    // Dedup de contenido (Fase 2): el material puede estar servido por un
+    // documento que comparte con otro material_id. Se quitan sus enlaces y se
+    // retira el documento solo si no le quedan enlaces activos.
+    List<RagDocument> candidates =
+        new ArrayList<>(documents.findNotRetiredByContent(courseCohortId, contentId));
+    for (RagDocument linked : documents.findLinkedToContent(courseCohortId, contentId)) {
+      if (candidates.stream().noneMatch(candidate -> candidate.id().equals(linked.id()))) {
+        candidates.add(linked);
+      }
+    }
+    documents.removeLinksForContent(courseCohortId, contentId);
+    List<RagDocument> own =
+        candidates.stream().filter(document -> documents.activeLinks(document.id()) == 0).toList();
+    int retired = versions.retireAll(own, courseCohortId, actor, reason);
     LOG.info(
         "Material retirado [contentId={}, versiones={}, jobsDescartados={}]",
         contentId,
@@ -76,6 +89,7 @@ public class RagMaterialRetirementService {
     int retired =
         versions.retireAll(
             documents.findNotRetiredByCourse(courseCohortId), courseCohortId, actor, reason);
+    documents.removeLinksForCourse(courseCohortId);
     LOG.info(
         "Material del curso retirado [cohorte={}, versiones={}, jobsDescartados={}]",
         courseCohortId,

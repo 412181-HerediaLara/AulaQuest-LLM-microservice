@@ -16,4 +16,23 @@ public interface RagDocumentRetirementPort {
    * @return all non-retired versions in the cohort
    */
   List<RagDocument> findNotRetiredByCourse(UUID courseCohortId);
+
+  /** Documentos no retirados enlazados al material (dedup de contenido).
+   * @param courseCohortId owning cohort
+   * @param contentId material identifier
+   * @return documentos enlazados al material */
+  List<RagDocument> findLinkedToContent(UUID courseCohortId, String contentId);
+
+  /** @param documentId documento canónico
+   * @return cuántos materiales siguen enlazados al documento */
+  long activeLinks(UUID documentId);
+
+  /** Quita los enlaces de un material (antes de decidir si su documento se retira).
+   * @param courseCohortId owning cohort
+   * @param contentId material identifier */
+  void removeLinksForContent(UUID courseCohortId, String contentId);
+
+  /** Quita todos los enlaces de la cohorte.
+   * @param courseCohortId owning cohort */
+  void removeLinksForCourse(UUID courseCohortId);
 }

@@ -154,6 +154,58 @@ class RagDocumentRepositoryIT extends AbstractIntegrationIT {
     assertThat(repository.findByContentAndHash(cohort, "cnt-r", "hash-retirado")).isEmpty();
   }
 
+  /** Dedup de contenido (Fase 2): la huella se busca por cohorte, sin content_id. */
+  @Test
+  void findNotRetiredByCourseAndHashIgnoresTheContentId() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument doc = document(cohort, "dedup.pdf", true);
+    repository.saveMaterial(doc, source("cnt-1"), "hash-dedup");
+
+    assertThat(repository.findNotRetiredByCourseAndHash(cohort, "hash-dedup"))
+        .map(RagDocument::id)
+        .contains(doc.id());
+    assertThat(repository.findNotRetiredByCourseAndHash(cohort, "otro-hash")).isEmpty();
+    assertThat(repository.findNotRetiredByCourseAndHash(UUID.randomUUID(), "hash-dedup")).isEmpty();
+  }
+
+  /** El índice de V157 impide dos documentos activos con la misma huella en la cohorte. */
+  @Test
+  void aSecondActiveDocumentWithTheSameHashIsRejected() {
+    UUID cohort = UUID.randomUUID();
+    repository.saveMaterial(document(cohort, "a.pdf", true), source("cnt-a"), "hash-dup");
+
+    assertThatThrownBy(
+            () ->
+                repository.saveMaterial(
+                    document(cohort, "b.pdf", true), source("cnt-b"), "hash-dup"))
+        .isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
+  }
+
+  /** Enlaces material→documento para el retiro correcto (Fase 2). */
+  @Test
+  void linksMaterialsToTheSameDocumentAndCountsThem() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument doc = document(cohort, "shared.pdf", true);
+    repository.saveMaterial(doc, source("cnt-1"), "hash-shared");
+    repository.linkMaterial(cohort, "cnt-1", doc.id());
+    repository.linkMaterial(cohort, "cnt-2", doc.id());
+
+    assertThat(repository.findLinkedToContent(cohort, "cnt-2"))
+        .extracting(RagDocument::id)
+        .containsExactly(doc.id());
+    assertThat(repository.activeLinks(doc.id())).isEqualTo(2L);
+
+    repository.removeLinksForContent(cohort, "cnt-2");
+    assertThat(repository.activeLinks(doc.id())).isEqualTo(1L);
+    repository.removeLinksForCourse(cohort);
+    assertThat(repository.activeLinks(doc.id())).isZero();
+  }
+
+  private static RagIngestionJob.Source source(String contentId) {
+    return new RagIngestionJob.Source(
+        contentId, SourceType.FILE, "http://example.com/f.pdf", null, 1, null);
+  }
+
   /** #3964/T16: el material por referencia no guarda la URL prefirmada (secreto) como origen. */
   @Test
   void saveMaterialStoresTheObjectReferenceInsteadOfThePresignedUrl() {

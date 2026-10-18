@@ -24,6 +24,19 @@ public interface RagMaterialDocumentPort {
    * @return matching indexed document when present */
   Optional<RagDocument> findByContentAndHash(UUID courseCohortId, String contentId, String hash);
 
+  /** Documento no retirado de la cohorte con esa huella, sin importar el
+   * {@code content_id} (dedup de contenido, spec Fase 2).
+   * @param courseCohortId owning cohort
+   * @param hash content hash
+   * @return el documento canónico de esa huella, si ya fue indexado */
+  Optional<RagDocument> findNotRetiredByCourseAndHash(UUID courseCohortId, String hash);
+
+  /** Enlaza un material con el documento que lo sirve (dedup de contenido).
+   * @param courseCohortId owning cohort
+   * @param contentId material identifier
+   * @param documentId documento canónico */
+  void linkMaterial(UUID courseCohortId, String contentId, UUID documentId);
+
   /** Locks the material and rejects an existing matching version.
    * @param courseCohortId owning cohort
    * @param contentId material identifier

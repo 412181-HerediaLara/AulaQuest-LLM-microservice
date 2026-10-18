@@ -77,7 +77,7 @@ class RagMaterialIndexerTest {
     RagDocument alreadyIndexed = existing(job, 2);
     when(documents.activeVersion(job.courseCohortId(), job.contentId()))
         .thenReturn(Optional.empty());
-    when(documents.findByContentAndHash(job.courseCohortId(), job.contentId(), hash))
+    when(documents.findNotRetiredByCourseAndHash(job.courseCohortId(), hash))
         .thenReturn(Optional.of(alreadyIndexed));
 
     RagDocument result = indexer.ingestText(job, List.of(new ExtractedPage(1, "texto")), bytes)
@@ -97,7 +97,7 @@ class RagMaterialIndexerTest {
     RagDocument alreadyIndexed = existing(job, 1);
     when(documents.activeVersion(job.courseCohortId(), job.contentId()))
         .thenReturn(Optional.empty());
-    when(documents.findByContentAndHash(job.courseCohortId(), job.contentId(), hash))
+    when(documents.findNotRetiredByCourseAndHash(job.courseCohortId(), hash))
         .thenReturn(Optional.of(alreadyIndexed));
 
     RagDocument result = indexer.ingestText(job, pages).document();
@@ -117,7 +117,7 @@ class RagMaterialIndexerTest {
     RagDocument storedV1 = existing(job, 5);
     when(documents.activeVersion(job.courseCohortId(), job.contentId()))
         .thenReturn(Optional.empty());
-    when(documents.findByContentAndHash(job.courseCohortId(), job.contentId(), hash))
+    when(documents.findNotRetiredByCourseAndHash(job.courseCohortId(), hash))
         .thenReturn(Optional.of(storedV1));
 
     RagMaterialIndexer.Indexed result = indexer.ingestText(job, pages, null);
@@ -162,7 +162,7 @@ class RagMaterialIndexerTest {
                         new RagDocument.Metadata("m.pdf", 10, 1, 1, "preview"),
                         new RagDocument.Lifecycle(true)))
                 : List.of());
-    when(documents.findByContentAndHash(any(), any(), any())).thenReturn(Optional.empty());
+    when(documents.findNotRetiredByCourseAndHash(any(), any())).thenReturn(Optional.empty());
     when(pageClassification.classify(anyList())).thenReturn(List.of());
     when(embeddings.embedBatch(anyList(), any()))
         .thenReturn(List.of(new EmbeddingResult(new float[768], "m", "d")));
@@ -273,7 +273,7 @@ class RagMaterialIndexerTest {
 
     indexer.ingestText(job, pages);
 
-    verify(documents, never()).findByContentAndHash(any(), any(), any());
+    verify(documents, never()).findNotRetiredByCourseAndHash(any(), any());
   }
 
   /** Descriptor de referencia (FILE) con fileName visible y URL prefirmada. */

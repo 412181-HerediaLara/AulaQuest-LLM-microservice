@@ -279,11 +279,94 @@ public class RagDocumentRepository
         .findFirst();
   }
 
+  /** @param courseCohortId cohorte propietaria
+   * @param contentHash SHA-256 del contenido
+   * @return el documento canónico no retirado de esa huella, o vacío */
+  @Override
+  public Optional<RagDocument> findNotRetiredByCourseAndHash(UUID courseCohortId, String contentHash) {
+    if (courseCohortId == null || contentHash == null) {
+      return Optional.empty();
+    }
+    return jdbc
+        .query(
+            SELECT
+                + COLUMNS
+                + " from llm.rag_documents where course_cohort_id = ? and content_hash = ?"
+                + " and retired_at is null order by uploaded_at asc, id asc limit 1",
+            (rs, rowNum) -> mapRow(rs),
+            courseCohortId,
+            contentHash)
+        .stream()
+        .findFirst();
+  }
+
+  /** @param courseCohortId cohorte propietaria
+   * @param contentId identidad del material en Tema 02
+   * @param documentId documento canónico del contenido */
+  @Override
+  public void linkMaterial(UUID courseCohortId, String contentId, UUID documentId) {
+    if (courseCohortId == null || contentId == null || documentId == null) {
+      return;
+    }
+    jdbc.update(
+        "insert into llm.rag_material_documents (course_cohort_id, content_id, document_id)"
+            + " values (?, ?, ?) on conflict do nothing",
+        courseCohortId,
+        contentId,
+        documentId);
+  }
+
+  /** @param courseCohortId cohorte propietaria
+   * @param contentId identidad del material
+   * @return documentos no retirados enlazados al material */
+  @Override
+  public List<RagDocument> findLinkedToContent(UUID courseCohortId, String contentId) {
+    return jdbc.query(
+        SELECT
+            + COLUMNS
+            + " from llm.rag_documents d where d.course_cohort_id = ? and d.retired_at is null"
+            + " and exists (select 1 from llm.rag_material_documents l"
+            + " where l.course_cohort_id = d.course_cohort_id and l.content_id = ?"
+            + " and l.document_id = d.id)",
+        (rs, rowNum) -> mapRow(rs),
+        courseCohortId,
+        contentId);
+  }
+
+  /** @param documentId documento canónico
+   * @return cuántos materiales siguen enlazados al documento */
+  @Override
+  public long activeLinks(UUID documentId) {
+    Long count =
+        jdbc.queryForObject(
+            "select count(*) from llm.rag_material_documents where document_id = ?",
+            Long.class,
+            documentId);
+    return count == null ? 0L : count;
+  }
+
+  /** @param courseCohortId cohorte propietaria
+   * @param contentId identidad del material */
+  @Override
+  public void removeLinksForContent(UUID courseCohortId, String contentId) {
+    jdbc.update(
+        "delete from llm.rag_material_documents where course_cohort_id = ? and content_id = ?",
+        courseCohortId,
+        contentId);
+  }
+
+  /** @param courseCohortId cohorte cuyos enlaces se quitan */
+  @Override
+  public void removeLinksForCourse(UUID courseCohortId) {
+    jdbc.update(
+        "delete from llm.rag_material_documents where course_cohort_id = ?", courseCohortId);
+  }
+
   // La búsqueda por hash del indexador corre antes de vectorizar y sin lock:
   // dos procesos del mismo material la pasan a la vez y, sin este candado, los
   // dos guardarían sus fragmentos.
-  /** Toma el candado del material hasta el fin de la transacción y repite la
-   * búsqueda por hash (#7608).
+  /** Toma el candado del contenido hasta el fin de la transacción y repite la
+   * búsqueda por huella (#7608, dedup Fase 2).
    * @param courseCohortId cohorte propietaria
    * @param contentId identidad del material
    * @param contentHash SHA-256 del contenido, o {@code null}
@@ -291,15 +374,22 @@ public class RagDocumentRepository
   @Override
   public void lockAndRequireNotIndexed(
       UUID courseCohortId, String contentId, String contentHash) {
+    String lockKey =
+        contentHash == null || contentHash.isBlank()
+            ? "llm:rag-material:" + courseCohortId + ":" + contentId
+            : "llm:rag-content:" + courseCohortId + ":" + contentHash;
     jdbc.query(
         "select pg_advisory_xact_lock(hashtextextended(?, 0))",
         (RowCallbackHandler) rs -> { },
-        "llm:rag-material:" + courseCohortId + ":" + contentId);
-    findByContentAndHash(courseCohortId, contentId, contentHash)
-        .ifPresent(
-            existing -> {
-              throw new MaterialAlreadyIndexedException(existing);
-            });
+        lockKey);
+    Optional<RagDocument> existing =
+        contentHash == null || contentHash.isBlank()
+            ? findByContentAndHash(courseCohortId, contentId, contentHash)
+            : findNotRetiredByCourseAndHash(courseCohortId, contentHash);
+    existing.ifPresent(
+        document -> {
+          throw new MaterialAlreadyIndexedException(document);
+        });
   }
 
   /** Shadow Indexing (CA3): desactiva el material anterior y activa el nuevo en
