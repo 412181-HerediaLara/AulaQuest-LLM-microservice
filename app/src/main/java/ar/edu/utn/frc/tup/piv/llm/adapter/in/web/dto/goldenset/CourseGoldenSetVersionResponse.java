@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.IdempotentDraftCreation;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
@@ -13,7 +14,8 @@ public record CourseGoldenSetVersionResponse(
     String state,
     @JsonProperty("based_on_version_id") UUID basedOnVersionId,
     @JsonProperty("prepared_for_rubric_version_id") UUID preparedForRubricVersionId,
-    @JsonProperty("prepared_dimension_keys") List<String> preparedDimensionKeys) {
+    @JsonProperty("prepared_dimension_keys") List<String> preparedDimensionKeys)
+    implements IdempotentDraftCreation.Draft {
 
   /** @param source versión de dominio
    * @return el DTO de frontera equivalente */

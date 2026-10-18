@@ -10,16 +10,9 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.GoldenSetDetailsB
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.IdempotentDraftCreation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import jakarta.validation.Valid;
@@ -56,28 +49,22 @@ public class CourseGoldenSetController {
   /** Verifica que el llamador sea docente del curso. */
   private final CourseAuthorization courseAuthorization;
 
-  /** Respuestas ya dadas, por Idempotency-Key. */
-  private final VerificationIdempotencyPort idempotency;
-
-  /** Guarda y devuelve la respuesta repetida tal cual. */
-  private final ObjectMapper mapper;
+  /** Crea el borrador una sola vez por Idempotency-Key. */
+  private final IdempotentDraftCreation idempotentDrafts;
 
   /** @param serviceParam servicio de golden sets del curso.
    * @param authorizationParam resolución de identidad del llamador.
    * @param courseAuthorizationParam autorización de rol docente sobre
-   * @param idempotencyParam respuestas por Idempotency-Key.
-   * @param mapperParam serializador JSON de las respuestas repetidas. */
+   * @param idempotentDraftsParam creación única por Idempotency-Key. */
   public CourseGoldenSetController(
       CourseGoldenSetService serviceParam,
       GoldenSetAuthorization authorizationParam,
       CourseAuthorization courseAuthorizationParam,
-      VerificationIdempotencyPort idempotencyParam,
-      ObjectMapper mapperParam) {
+      IdempotentDraftCreation idempotentDraftsParam) {
     this.service = serviceParam;
     this.authorization = authorizationParam;
     this.courseAuthorization = courseAuthorizationParam;
-    this.idempotency = idempotencyParam;
-    this.mapper = mapperParam;
+    this.idempotentDrafts = idempotentDraftsParam;
   }
 
   /** Copia una versión base publicada del golden set institucional como
@@ -231,39 +218,13 @@ public class CourseGoldenSetController {
 
   private CourseGoldenSetVersionResponse createNextVersionOnce(
       UUID courseId, UUID versionId, UUID idempotencyKey, CallerIdentity actor) {
-    var replayed = idempotency.replay(
-        NEXT_VERSION_OPERATION, actor, idempotencyKey, fingerprint(courseId, versionId));
-    if (replayed.isPresent()) {
-      return read(replayed.get());
-    }
-    try {
-      var body = CourseGoldenSetVersionResponse.from(
-          service.createNextVersion(courseId, versionId, actor));
-      idempotency.complete(
-          NEXT_VERSION_OPERATION, actor, idempotencyKey, body.id(), mapper.valueToTree(body));
-      return body;
-    } catch (RuntimeException failure) {
-      idempotency.release(NEXT_VERSION_OPERATION, actor, idempotencyKey);
-      throw failure;
-    }
-  }
-
-  private CourseGoldenSetVersionResponse read(JsonNode stored) {
-    try {
-      return mapper.treeToValue(stored, CourseGoldenSetVersionResponse.class);
-    } catch (JsonProcessingException unreadable) {
-      throw new IllegalStateException("No se pudo leer la solicitud idempotente", unreadable);
-    }
-  }
-
-  private static String fingerprint(UUID courseId, UUID versionId) {
-    String canonical = courseId + "|" + versionId;
-    try {
-      return HexFormat.of().formatHex(
-          MessageDigest.getInstance("SHA-256").digest(canonical.getBytes(StandardCharsets.UTF_8)));
-    } catch (NoSuchAlgorithmException impossible) {
-      throw new IllegalStateException("SHA-256 no disponible", impossible);
-    }
+    return idempotentDrafts.createOnce(
+        new IdempotentDraftCreation.Request(NEXT_VERSION_OPERATION, actor, idempotencyKey,
+            IdempotentDraftCreation.fingerprint(courseId, versionId)),
+        CourseGoldenSetVersionResponse.class,
+        draftId -> service.exists(courseId, draftId),
+        () -> CourseGoldenSetVersionResponse.from(
+            service.createNextVersion(courseId, versionId, actor)));
   }
 
   /** Elimina un borrador de golden set que aún no fue usado en ninguna

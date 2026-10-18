@@ -5,21 +5,14 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricVersionRespons
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.IdempotentDraftCreation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricPublicationService;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
@@ -54,31 +47,25 @@ public class RubricController {
   /** Verifica que el llamador sea docente del curso. */
   private final CourseAuthorization courseAuthorization;
 
-  /** Respuestas ya dadas, por Idempotency-Key. */
-  private final VerificationIdempotencyPort idempotency;
-
-  /** Guarda y devuelve la respuesta repetida tal cual. */
-  private final ObjectMapper mapper;
+  /** Crea el borrador una sola vez por Idempotency-Key. */
+  private final IdempotentDraftCreation idempotentDrafts;
 
   /** @param publicationServiceParam servicio de publicación de rúbricas.
    * @param draftServiceParam servicio de borradores de rúbrica.
    * @param authorizationParam resolución de identidad del llamador.
    * @param courseAuthorizationParam autorización de rol docente sobre
-   * @param idempotencyParam respuestas por Idempotency-Key.
-   * @param mapperParam serializador JSON de las respuestas repetidas. */
+   * @param idempotentDraftsParam creación única por Idempotency-Key. */
   public RubricController(
       RubricPublicationService publicationServiceParam,
       RubricDraftService draftServiceParam,
       GoldenSetAuthorization authorizationParam,
       CourseAuthorization courseAuthorizationParam,
-      VerificationIdempotencyPort idempotencyParam,
-      ObjectMapper mapperParam) {
+      IdempotentDraftCreation idempotentDraftsParam) {
     this.publicationService = publicationServiceParam;
     this.draftService = draftServiceParam;
     this.authorization = authorizationParam;
     this.courseAuthorization = courseAuthorizationParam;
-    this.idempotency = idempotencyParam;
-    this.mapper = mapperParam;
+    this.idempotentDrafts = idempotentDraftsParam;
   }
 
   /** Lista las versiones de rúbrica del curso.
@@ -166,49 +153,13 @@ public class RubricController {
 
   private RubricVersionResponse createNextVersionOnce(
       UUID courseId, UUID versionId, UUID idempotencyKey, CallerIdentity actor) {
-    var replayed = idempotency.replay(
-        NEXT_VERSION_OPERATION, actor, idempotencyKey, fingerprint(courseId, versionId));
-    if (replayed.isPresent()) {
-      return read(replayed.get());
-    }
-    try {
-      var body = RubricVersionResponse.from(
-          draftService.createNextVersion(courseId, versionId, actor));
-      idempotency.complete(
-          NEXT_VERSION_OPERATION, actor, idempotencyKey, body.id(), toTree(body));
-      return body;
-    } catch (RuntimeException failure) {
-      idempotency.release(NEXT_VERSION_OPERATION, actor, idempotencyKey);
-      throw failure;
-    }
-  }
-
-  // Pasa por el texto y no por valueToTree: el árbol de Jackson normaliza los
-  // BigDecimal (30.0 → 30) y el reintento no devolvería la misma respuesta.
-  private JsonNode toTree(RubricVersionResponse body) {
-    try {
-      return mapper.readTree(mapper.writeValueAsString(body));
-    } catch (JsonProcessingException unwritable) {
-      throw new IllegalStateException("No se pudo guardar la solicitud idempotente", unwritable);
-    }
-  }
-
-  private RubricVersionResponse read(JsonNode stored) {
-    try {
-      return mapper.treeToValue(stored, RubricVersionResponse.class);
-    } catch (JsonProcessingException unreadable) {
-      throw new IllegalStateException("No se pudo leer la solicitud idempotente", unreadable);
-    }
-  }
-
-  private static String fingerprint(UUID courseId, UUID versionId) {
-    String canonical = courseId + "|" + versionId;
-    try {
-      return HexFormat.of().formatHex(
-          MessageDigest.getInstance("SHA-256").digest(canonical.getBytes(StandardCharsets.UTF_8)));
-    } catch (NoSuchAlgorithmException impossible) {
-      throw new IllegalStateException("SHA-256 no disponible", impossible);
-    }
+    // Las versiones de rúbrica no se borran: la respuesta guardada sigue vigente.
+    return idempotentDrafts.createOnce(
+        new IdempotentDraftCreation.Request(NEXT_VERSION_OPERATION, actor, idempotencyKey,
+            IdempotentDraftCreation.fingerprint(courseId, versionId)),
+        RubricVersionResponse.class, draftId -> true,
+        () -> RubricVersionResponse.from(
+            draftService.createNextVersion(courseId, versionId, actor)));
   }
 
   /** Publica una versión de rúbrica del curso como la vigente.

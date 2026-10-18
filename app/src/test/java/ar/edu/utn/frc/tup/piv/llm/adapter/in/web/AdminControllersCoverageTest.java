@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.RecordingTransactionManager.creation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -49,7 +50,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetView;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetDetail;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -696,13 +696,13 @@ class AdminControllersCoverageTest {
   private static CourseGoldenSetController goldenSetController(
       CourseGoldenSetService service, GoldenSetAuthorization identity, CourseAuthorization courses) {
     return new CourseGoldenSetController(service, identity, courses,
-        mock(VerificationIdempotencyPort.class), new ObjectMapper());
+        creation(mock(VerificationIdempotencyPort.class)));
   }
 
   private static RubricController rubricController(
       RubricPublicationService publications, RubricDraftService drafts,
       GoldenSetAuthorization identity, CourseAuthorization courses) {
     return new RubricController(publications, drafts, identity, courses,
-        mock(VerificationIdempotencyPort.class), new ObjectMapper());
+        creation(mock(VerificationIdempotencyPort.class)));
   }
 }

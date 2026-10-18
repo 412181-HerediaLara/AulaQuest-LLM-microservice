@@ -228,6 +228,14 @@ public class CourseGoldenSetService {
         .orElseThrow(() -> new ResourceNotFoundException("El Golden Set no existe en el curso"));
   }
 
+  /** @param courseId id del curso/cohorte
+   * @param versionId id de la versión de golden set
+   * @return si la versión existe en el curso y no fue borrada */
+  @Transactional(readOnly = true)
+  public boolean exists(UUID courseId, UUID versionId) {
+    return !details.findDetails(courseId, List.of(versionId)).isEmpty();
+  }
+
   /** Obtiene varios detalles publicados del curso mediante una lectura agregada.
    * @param courseId curso propietario.
    * @param versionIds versiones solicitadas.

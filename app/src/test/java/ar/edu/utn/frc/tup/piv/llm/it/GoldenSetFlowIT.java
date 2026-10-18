@@ -96,6 +96,37 @@ class GoldenSetFlowIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void retryingAfterTheDraftWasDeletedCreatesANewDraftForTheSameKey() throws Exception {
+    UUID course = UUID.randomUUID();
+    String base = "/api/llm/courses/" + course + "/golden-sets";
+    String published = draftWithCases(course, 3);
+    mvc.perform(asHumanTeacher(post(base + "/" + published + "/publish"), course))
+        .andExpect(status().isOk());
+    String key = UUID.randomUUID().toString();
+    String nextVersion = base + "/" + published + "/next-version";
+    String deleted = body(mvc.perform(asHumanTeacher(post(nextVersion), course)
+            .header("Idempotency-Key", key))
+        .andExpect(status().isCreated())).path("id").asText();
+    mvc.perform(asHumanTeacher(delete(base + "/" + deleted), course))
+        .andExpect(status().isNoContent());
+
+    var recreated = body(mvc.perform(asHumanTeacher(post(nextVersion), course)
+            .header("Idempotency-Key", key))
+        .andExpect(status().isCreated()));
+    String id = recreated.path("id").asText();
+    assertThat(id).isNotEqualTo(deleted);
+    mvc.perform(asHumanTeacher(get(base + "/" + id), course)).andExpect(status().isOk());
+
+    // A partir de ahí la clave responde por el borrador nuevo, sin crear un tercero.
+    var retry = body(mvc.perform(asHumanTeacher(post(nextVersion), course)
+            .header("Idempotency-Key", key))
+        .andExpect(status().isCreated()));
+    assertThat(retry).isEqualTo(recreated);
+    var list = body(mvc.perform(asHumanTeacher(get(base), course)).andExpect(status().isOk()));
+    assertThat(list.path("items")).hasSize(2);
+  }
+
+  @Test
   void batchDetailsReturnsPublishedVersionsWithCasesAndRejectsInvalidVersions() throws Exception {
     UUID course = UUID.randomUUID();
     String base = "/api/llm/courses/" + course + "/golden-sets";

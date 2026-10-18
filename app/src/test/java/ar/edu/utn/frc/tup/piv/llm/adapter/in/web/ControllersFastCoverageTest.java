@@ -59,7 +59,7 @@ class ControllersFastCoverageTest {
   @MockBean private CourseAuthorization courseAuthorization;
   @MockBean private CalibrationResourceAuthorization calibrationResourceAuthorization;
   @MockBean private GatewayExecutor gatewayExecutor;
-  @MockBean private ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort idempotency;
+  @MockBean private IdempotentDraftCreation idempotentDrafts;
 
   @Test
   void testEndpoints() throws Exception {

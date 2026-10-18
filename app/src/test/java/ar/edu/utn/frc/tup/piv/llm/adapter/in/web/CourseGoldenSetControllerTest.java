@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.RecordingTransactionManager.creation;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseMembershipFixtures.assertWriteForbidden;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseMembershipFixtures.readOnlyTeacher;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseMembershipFixtures.writerTeacher;
@@ -153,7 +154,7 @@ class CourseGoldenSetControllerTest {
     var service = mock(CourseGoldenSetService.class);
     var idempotency = mock(VerificationIdempotencyPort.class);
     var controller = new CourseGoldenSetController(
-        service, identityOf(TEACHER), writerTeacher(), idempotency, new ObjectMapper());
+        service, identityOf(TEACHER), writerTeacher(), creation(idempotency));
     UUID course = UUID.randomUUID(), version = UUID.randomUUID(), key = UUID.randomUUID();
     CourseGoldenSetVersion next =
         new CourseGoldenSetVersion(UUID.randomUUID(), UUID.randomUUID(), 2, "DRAFT", version);
@@ -174,12 +175,13 @@ class CourseGoldenSetControllerTest {
     var idempotency = mock(VerificationIdempotencyPort.class);
     var mapper = new ObjectMapper();
     var controller = new CourseGoldenSetController(
-        service, identityOf(TEACHER), writerTeacher(), idempotency, mapper);
+        service, identityOf(TEACHER), writerTeacher(), creation(idempotency));
     UUID course = UUID.randomUUID(), version = UUID.randomUUID(), key = UUID.randomUUID();
     var stored = CourseGoldenSetVersionResponse.from(
         new CourseGoldenSetVersion(UUID.randomUUID(), UUID.randomUUID(), 2, "DRAFT", version));
     when(idempotency.replay(eq(NEXT_VERSION), eq(TEACHER), eq(key), any()))
         .thenReturn(Optional.of(mapper.valueToTree(stored)));
+    when(service.exists(course, stored.id())).thenReturn(true);
 
     var response = controller.createNextVersion(course, version, key);
 
@@ -191,11 +193,34 @@ class CourseGoldenSetControllerTest {
   }
 
   @Test
+  void aRetryAfterTheDraftWasDeletedCreatesANewOne() {
+    var service = mock(CourseGoldenSetService.class);
+    var idempotency = mock(VerificationIdempotencyPort.class);
+    var mapper = new ObjectMapper();
+    var controller = new CourseGoldenSetController(
+        service, identityOf(TEACHER), writerTeacher(), creation(idempotency));
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID(), key = UUID.randomUUID();
+    var deleted = CourseGoldenSetVersionResponse.from(
+        new CourseGoldenSetVersion(UUID.randomUUID(), UUID.randomUUID(), 2, "DRAFT", version));
+    CourseGoldenSetVersion fresh =
+        new CourseGoldenSetVersion(UUID.randomUUID(), UUID.randomUUID(), 2, "DRAFT", version);
+    when(idempotency.replay(eq(NEXT_VERSION), eq(TEACHER), eq(key), any()))
+        .thenReturn(Optional.of(mapper.valueToTree(deleted)));
+    when(service.exists(course, deleted.id())).thenReturn(false);
+    when(service.createNextVersion(course, version, TEACHER)).thenReturn(fresh);
+
+    var response = controller.createNextVersion(course, version, key);
+
+    assertThat(response.getBody()).isEqualTo(CourseGoldenSetVersionResponse.from(fresh));
+    verify(idempotency).complete(eq(NEXT_VERSION), eq(TEACHER), eq(key), eq(fresh.id()), any());
+  }
+
+  @Test
   void theSameKeyFromAnotherVersionHashesDifferently() {
     var service = mock(CourseGoldenSetService.class);
     var idempotency = mock(VerificationIdempotencyPort.class);
     var controller = new CourseGoldenSetController(
-        service, identityOf(TEACHER), writerTeacher(), idempotency, new ObjectMapper());
+        service, identityOf(TEACHER), writerTeacher(), creation(idempotency));
     UUID course = UUID.randomUUID(), key = UUID.randomUUID();
     when(service.createNextVersion(eq(course), any(), eq(TEACHER))).thenReturn(
         new CourseGoldenSetVersion(UUID.randomUUID(), UUID.randomUUID(), 2, "DRAFT", null));
@@ -211,11 +236,11 @@ class CourseGoldenSetControllerTest {
   }
 
   @Test
-  void aFailedNextVersionReleasesTheKey() {
+  void aFailedNextVersionStoresNothing() {
     var service = mock(CourseGoldenSetService.class);
     var idempotency = mock(VerificationIdempotencyPort.class);
     var controller = new CourseGoldenSetController(
-        service, identityOf(TEACHER), writerTeacher(), idempotency, new ObjectMapper());
+        service, identityOf(TEACHER), writerTeacher(), creation(idempotency));
     UUID course = UUID.randomUUID(), version = UUID.randomUUID(), key = UUID.randomUUID();
     when(idempotency.replay(eq(NEXT_VERSION), eq(TEACHER), eq(key), any()))
         .thenReturn(Optional.empty());
@@ -224,7 +249,7 @@ class CourseGoldenSetControllerTest {
 
     assertThatThrownBy(() -> controller.createNextVersion(course, version, key))
         .isInstanceOf(IllegalStateException.class);
-    verify(idempotency).release(NEXT_VERSION, TEACHER, key);
+    verify(idempotency, never()).release(any(), any(), any());
     verify(idempotency, never()).complete(any(), any(), any(), any(), any());
   }
 
@@ -232,7 +257,7 @@ class CourseGoldenSetControllerTest {
   void anUnreadableStoredResponseIsAConflict() {
     var idempotency = mock(VerificationIdempotencyPort.class);
     var controller = new CourseGoldenSetController(mock(CourseGoldenSetService.class),
-        identityOf(TEACHER), writerTeacher(), idempotency, new ObjectMapper());
+        identityOf(TEACHER), writerTeacher(), creation(idempotency));
     UUID key = UUID.randomUUID();
     when(idempotency.replay(eq(NEXT_VERSION), eq(TEACHER), eq(key), any()))
         .thenReturn(Optional.of(new ObjectMapper().createObjectNode().put("id", "no-es-uuid")));
@@ -391,6 +416,6 @@ class CourseGoldenSetControllerTest {
   private static CourseGoldenSetController goldenSetController(
       CourseGoldenSetService service, GoldenSetAuthorization identity, CourseAuthorization courses) {
     return new CourseGoldenSetController(service, identity, courses,
-        mock(VerificationIdempotencyPort.class), new ObjectMapper());
+        creation(mock(VerificationIdempotencyPort.class)));
   }
 }

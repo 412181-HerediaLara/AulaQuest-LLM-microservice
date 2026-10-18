@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.RecordingTransactionManager.creation;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -39,7 +40,7 @@ class RubricControllerTest {
   private final ObjectMapper mapper = new ObjectMapper();
   private final RubricController controller =
       new RubricController(
-          publication, drafts, identityAuthorization, courseAuthorization, idempotency, mapper);
+          publication, drafts, identityAuthorization, courseAuthorization, creation(idempotency));
 
   @Test
   void publishValidatesCourseBeforeCallingTheService() {
@@ -122,7 +123,7 @@ class RubricControllerTest {
   }
 
   @Test
-  void aFailedNextVersionReleasesTheKey() {
+  void aFailedNextVersionStoresNothing() {
     UUID course = UUID.randomUUID(), version = UUID.randomUUID(), key = UUID.randomUUID();
     when(identityAuthorization.requireHumanTeacherOrService()).thenReturn(TEACHER);
     when(idempotency.replay(eq(NEXT_VERSION), eq(TEACHER), eq(key), any()))
@@ -132,7 +133,7 @@ class RubricControllerTest {
 
     assertThatThrownBy(() -> controller.createNextVersion(course, version, key))
         .isInstanceOf(IllegalStateException.class);
-    verify(idempotency).release(NEXT_VERSION, TEACHER, key);
+    verify(idempotency, never()).release(any(), any(), any());
     verify(idempotency, never()).complete(any(), any(), any(), any(), any());
   }
 
