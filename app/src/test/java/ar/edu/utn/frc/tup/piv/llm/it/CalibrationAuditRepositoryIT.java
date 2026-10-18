@@ -1,0 +1,90 @@
+package ar.edu.utn.frc.tup.piv.llm.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort.AuditAction;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort.AuditActor;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort.AuditCorrelation;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort.AuditEvent;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort.AuditEvidence;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort.AuditIntegrity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort.AuditMetadata;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort.AuditPage;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort.AuditQuery;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort.AuditScope;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+/**
+ * IT del registro de auditoría de calibración de {@link AuditRepository} (V112): el recurso
+ * auditado es la corrida, el desafío o el curso según el alcance, y la lectura pagina por
+ * curso/cohorte con filtros de rango temporal y acción.
+ */
+class CalibrationAuditRepositoryIT extends AbstractIntegrationIT {
+
+  private static final String DIGEST = "c".repeat(64);
+
+  @Autowired AuditRepository audit;
+
+  @Test
+  void appendsEventsAndPagesThemByCourseTimeRangeAndAction() {
+    UUID course = UUID.randomUUID();
+    UUID challenge = UUID.randomUUID();
+    UUID run = UUID.randomUUID();
+    Instant base = Instant.now().minus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MILLIS);
+    AuditEvent courseEvent = event(new AuditScope(course, null, null), "CALIBRATION_DRAFT_CREATED",
+        base, Map.of("draftId", "d-1"));
+    AuditEvent challengeEvent = event(new AuditScope(course, challenge, null),
+        "CALIBRATION_DRAFT_UPDATED", base.plusSeconds(60), Map.of());
+    AuditEvent runEvent = event(new AuditScope(course, challenge, run), "CALIBRATION_RUN_QUEUED",
+        base.plusSeconds(120), Map.of("runId", run.toString()));
+    audit.append(courseEvent);
+    audit.append(challengeEvent);
+    audit.append(runEvent);
+    audit.append(event(new AuditScope(UUID.randomUUID(), null, null), "CALIBRATION_RUN_QUEUED",
+        base, Map.of()));
+
+    AuditPage all = audit.findByCourse(course, new AuditQuery(null, null, null, 0, 10));
+    assertThat(all.totalElements()).isEqualTo(3);
+    assertThat(all.events()).containsExactly(runEvent, challengeEvent, courseEvent);
+
+    assertThat(resourceOf(courseEvent)).isEqualTo(course);
+    assertThat(resourceOf(challengeEvent)).isEqualTo(challenge);
+    assertThat(resourceOf(runEvent)).isEqualTo(run);
+
+    AuditPage secondPage = audit.findByCourse(course, new AuditQuery(null, null, " ", 1, 2));
+    assertThat(secondPage.totalElements()).isEqualTo(3);
+    assertThat(secondPage.events()).containsExactly(courseEvent);
+
+    AuditPage ranged = audit.findByCourse(course,
+        new AuditQuery(base.plusSeconds(30), base.plusSeconds(90), null, 0, 10));
+    assertThat(ranged.events()).containsExactly(challengeEvent);
+
+    AuditPage byAction = audit.findByCourse(course,
+        new AuditQuery(base, null, "CALIBRATION_RUN_QUEUED", 0, 10));
+    assertThat(byAction.events()).containsExactly(runEvent);
+
+    AuditPage global = audit.findAll(
+        new AuditQuery(base, base.plusSeconds(121), "CALIBRATION_RUN_QUEUED", 0, 50));
+    assertThat(global.events()).contains(runEvent);
+    assertThat(global.totalElements()).isGreaterThanOrEqualTo(2);
+  }
+
+  private UUID resourceOf(AuditEvent event) {
+    return jdbc.queryForObject("select resource_id from llm.audit_events where id=?", UUID.class,
+        event.eventId());
+  }
+
+  private static AuditEvent event(AuditScope scope, String action, Instant at,
+      Map<String, String> details) {
+    return new AuditEvent(UUID.randomUUID(), new AuditMetadata(scope,
+        new AuditActor(TEACHER, "TEACHER"), new AuditAction(action, "IT_REASON"),
+        new AuditCorrelation("req-audit", "00-trace-audit-01"),
+        new AuditEvidence(new AuditIntegrity(1, DIGEST), details, at)));
+  }
+}
