@@ -28,7 +28,7 @@ requiere identidad M2M + rol docente del curso.
 
 Hechos salientes para el workbench:
 
-1. **No existe una GUI en este checkout.** El README referencia `llm-workbench/` (Angular 21 de
+1. **No existe una GUI en este checkout.** El README referencia `labs/angular/llm-workbench/` (Angular 21 de
    referencia), pero la carpeta **no está presente** en esta rama. Este reporte define qué debe
    construir/verificar esa UI.
 2. **El dominio está completamente persistido** (`golden_set_families`, `golden_set_versions`,

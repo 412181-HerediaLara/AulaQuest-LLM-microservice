@@ -1,0 +1,8 @@
+{
+  "/api/llm": {
+    "target": "http://localhost:8094",
+    "secure": false,
+    "changeOrigin": true,
+    "logLevel": "info"
+  }
+}

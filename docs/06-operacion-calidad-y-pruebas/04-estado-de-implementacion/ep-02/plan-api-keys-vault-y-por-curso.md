@@ -126,7 +126,7 @@ credenciales, deployments y asignaciones sin pasar por `backoffice-service`.
    - si la fila falla, borra la key escrita (compensación);
    - la máscara real es `gsk_••••a91F`.
 6. **`LegacyCredentialSecretsMigration`:** al arrancar pasa al Vault toda credencial `LOCAL`.
-7. **Vault de desarrollo** en `compose.yaml` (`vault` + `vault-init`, `lab/vault/`), con la misma
+7. **Vault de desarrollo** en `compose.yaml` (`vault` + `vault-init`, `labs/infra/vault/`), con la misma
    política `team-g03` de la plataforma. `compose.server.yaml` y `compose.mesh.yaml` apuntan al Vault
    de la plataforma y montan `.vault/`, que está en `.gitignore`.
 8. **503** `secret_store_unavailable` con el Vault caído. ADR-003 §4 y `.env.example` actualizados.

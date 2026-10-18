@@ -16,7 +16,7 @@ La medición se realiza sobre todo el código de producción de cada aplicación
 ## Alcance de la medición
 
 - Backend: `llm-service/src/main/java/**`.
-- Frontend: `llm-workbench/src/**/*.ts` y, cuando se incorpore, el frontend Angular compartido.
+- Frontend: `labs/angular/llm-workbench/src/**/*.ts` y, cuando se incorpore, el frontend Angular compartido.
 - Se excluye únicamente código generado automáticamente por una herramienta. La exclusión requiere que el archivo o patrón esté documentado en la configuración de cobertura y que el PR indique su motivo.
 - No se excluyen controllers, servicios, repositorios, guards, interceptores, componentes, configuraciones ni ramas de manejo de errores sólo para aumentar la cifra.
 

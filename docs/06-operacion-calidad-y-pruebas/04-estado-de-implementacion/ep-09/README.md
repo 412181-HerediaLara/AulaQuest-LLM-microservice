@@ -17,7 +17,7 @@
 | [Reporte de calidad](calidad.md) | `RagQualityService`, `IngestionQualityEvaluator`, `rag_quality_reports` | 🟢 | `enforce=false` por defecto; OCR truncado → `passed=false` (HU #3989) |
 | [Chat con citas](chat.md) | `RagController` (`/chat`), `RagChatService`, `RagQueryGuardrail` | 🟡 | Sin proveedor real de LLM; `state=blocked` heredado sin usar |
 | [Calidad del RAG: reporte de la última corrida](reporte-benchmark.md) · [calibración del umbral](calibracion-umbral.md) | `RagBenchmarkService`, `RagBenchmarkReport`, `RagQualityCalibrationIT` (HU #3999) | 🟡 | Corpus sintético a validar con la cátedra; el default de fábrica pasó a `0.818` (V145, [registro](../../../registro/2026-10-16-politica-respaldo-rag-default.md)); el `0,82` del doc sintético es su punto más cercano de grilla |
-| [Monitoreo y operación de ingesta](../../../03-capacidades-de-ia/rag-e-ingesta/03-operacion-y-contrato-de-ingesta.md) | `RagController` (`/jobs`, `/documents/{id}/quality-report`, `/documents/{id}/activate`), `RagIngestionJobService`, `RagMetrics` | 🟡 | Interfaz docente en `labs/RAG-interfaz`; dashboards en `docs/05-operacion-y-despliegue/02-observabilidad` |
+| [Monitoreo y operación de ingesta](../../../03-capacidades-de-ia/rag-e-ingesta/03-operacion-y-contrato-de-ingesta.md) | `RagController` (`/jobs`, `/documents/{id}/quality-report`, `/documents/{id}/activate`), `RagIngestionJobService`, `RagMetrics` | 🟡 | Interfaz docente en `labs/angular/RAG-interfaz`; dashboards en `docs/05-operacion-y-despliegue/02-observabilidad` |
 
 > 📄 **Auditoría operativa del flujo RAG en el servidor 2 (`mk-luisao-01`):**
 > [`informe-flujo-rag-servidor.md`](informe-flujo-rag-servidor.md) (2026-10-16) — flujo end-to-end,

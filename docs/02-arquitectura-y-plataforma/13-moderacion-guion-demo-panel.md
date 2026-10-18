@@ -20,7 +20,7 @@
 ## 1. Preparación
 
 Necesitás Docker y Node. Todo vive en este repo: el servicio y la pantalla, que es el lab
-[`labs/moderacion-demo`](../../labs/moderacion-demo/README.md).
+[`labs/angular/moderacion-demo`](../../labs/angular/moderacion-demo/README.md).
 
 ```bash
 # En la raíz del repo: servicio con perfil demo + gateway de laboratorio en :8080
@@ -28,7 +28,7 @@ scripts/up.sh moderacion -- -d
 ```
 
 ```bash
-# En labs/moderacion-demo: la pantalla apuntando al gateway
+# En labs/angular/moderacion-demo: la pantalla apuntando al gateway
 npm ci
 npm start
 ```
@@ -243,7 +243,7 @@ suma una fila **vuelta atrás** (versión 1, antes 2) y el caso 3 vuelve a bloqu
 |---|---|
 | La sección 3 de la Consola dice "No hay datos" | El servicio no está arriba o no tiene el perfil `demo`: revisá `docker ps` y que se haya levantado con `scripts/up.sh moderacion`. |
 | Aparece un aviso rojo "El moderador respondió 502" | El gateway no alcanza al servicio. Esperá a que `llm-service` esté `healthy` y volvé a probar. La pantalla no se congela y no reenvía sola. |
-| Las pestañas Corpus o Política dicen que falta la identidad de ADMIN | El gateway de laboratorio no tiene la ruta `/api/llm/admin/moderation/` (MOD-H13b-T01): usá el `lab/gateway/nginx.conf` de esta rama y recargá nginx. |
+| Las pestañas Corpus o Política dicen que falta la identidad de ADMIN | El gateway de laboratorio no tiene la ruta `/api/llm/admin/moderation/` (MOD-H13b-T01): usá el `labs/infra/gateway/nginx.conf` de esta rama y recargá nginx. |
 | Política dice "No hay proveedores habilitados" y calibrar da `provider_not_enabled` | El servicio no tiene las IAs simuladas con configuración (cambio de la demo de MOD-H13b): usá el backend de esa rama. |
 | "Todavía no hay ninguna versión guardada de la que tomar el mapa de categorías" | Falta el Paso 0: guardá la primera versión por la API. |
 | `up.sh` falla con "container name /llm-service is already in use" | Quedó un stack anterior parado. Relanzá con `COMPOSE_PROJECT_NAME=llmdemo` (reutiliza sus contenedores y no borra volúmenes). |

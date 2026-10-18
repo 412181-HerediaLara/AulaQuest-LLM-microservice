@@ -72,7 +72,7 @@ A pedido del usuario, se ejecutó una auditoría exhaustiva con 3 agentes especi
 
 ## 5. Evidencia del Gate de Calidad Final Post-Remediación
 
-Ejecutado desde la raíz de `llm-workbench/`:
+Ejecutado desde la raíz de `labs/angular/llm-workbench/`:
 
 ```bash
 # 1. Typecheck estricto

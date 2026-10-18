@@ -109,7 +109,7 @@ public class RagController {
   public List<RagDocumentViewResponse> listDocuments(
       @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId) {
     CallerIdentity actor = authorization.require();
-    courseAuthorization.requireTeacher(courseCohortId, actor);
+    courseAuthorization.requireCourseTeacher(courseCohortId, actor);
     List<RagDocument> documents = ingestion.list(courseCohortId);
     Map<UUID, Integer> pending = pending(documents.stream().map(RagDocument::id).toList());
     return documents.stream()
@@ -285,7 +285,7 @@ public class RagController {
       @RequestBody ChatRequest body,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
     var actor = authorization.require();
-    courseAuthorization.requireTeacher(body.courseCohortId(), actor);
+    courseAuthorization.requireCourseTeacher(body.courseCohortId(), actor);
     var request =
         new RagChatService.Request(
             body.courseCohortId(),
@@ -303,7 +303,7 @@ public class RagController {
   public List<RagIngestionJobResponse> listJobs(
       @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId) {
     CallerIdentity actor = authorization.require();
-    courseAuthorization.requireTeacher(courseCohortId, actor);
+    courseAuthorization.requireCourseTeacher(courseCohortId, actor);
     return jobs.findByCourseCohortId(courseCohortId).stream()
         .map(RagIngestionJobResponse::from)
         .toList();

@@ -4,21 +4,21 @@
 > **Historia padre:** [LLM-EP11-H10 · Llevar la demo del generador a Angular con componentes reutilizables](h10.md) (Taiga ref 7085)  
 > **Épica:** EP-11 · Generador de evaluaciones (F3) (Taiga ref 4606)  
 > **Autor / Pareja:** Lázaro (G03 - Sprint 2)  
-> **Fuente original:** `lab/generador-demo/index.html` y Gateway simulado `lab/generador-demo/default.conf.template`  
-> **Patrón de referencia frontend:** `labs/RAG-interfaz/` (Angular 22 standalone, signals, `OnPush`, `@2026-p4-fe/ui`)  
+> **Fuente original:** `labs/html/generador-demo/index.html` y Gateway simulado `labs/html/generador-demo/default.conf.template`  
+> **Patrón de referencia frontend:** `labs/angular/RAG-interfaz/` (Angular 22 standalone, signals, `OnPush`, `@2026-p4-fe/ui`)  
 > **Estado:** 🟢 Listo para aprobación del equipo
 
 ---
 
 ## 1. Resumen ejecutivo
 
-Este documento releva la demo monolítica actual del generador de evaluaciones (`lab/generador-demo/index.html`, 660 líneas de HTML/CSS/JavaScript vanilla) y define su arquitectura modular en Angular 22. 
+Este documento releva la demo monolítica actual del generador de evaluaciones (`labs/html/generador-demo/index.html`, 660 líneas de HTML/CSS/JavaScript vanilla) y define su arquitectura modular en Angular 22. 
 
 El objetivo es descomponer la funcionalidad en **componentes standalone reutilizables**, basados en la librería de diseño institucional `@2026-p4-fe/ui`, con detección de cambios `OnPush` y reactividad basada en **Signals** (`input()`, `output()`, `model()`). Los componentes se diseñan con estricta separación de responsabilidades: los componentes de presentación no realizan llamadas HTTP ni mutan estado global, facilitando su importación directa por parte del equipo de UX y de otros microfrontends de la plataforma.
 
 ---
 
-## 2. Relevamiento de la demo actual (`lab/generador-demo/index.html`)
+## 2. Relevamiento de la demo actual (`labs/html/generador-demo/index.html`)
 
 La demo monolítica actual cubre 4 secciones principales y 8 flujos funcionales:
 
@@ -79,7 +79,7 @@ La demo monolítica actual cubre 4 secciones principales y 8 flujos funcionales:
 
 ## 3. Mapeo de Endpoints del API Gateway y ProblemDetails
 
-Todas las peticiones atraviesan el API Gateway de la demo (`lab/generador-demo/default.conf.template`) o el Gateway de producción, inyectando cabeceras de correlación y trazabilidad:
+Todas las peticiones atraviesan el API Gateway de la demo (`labs/html/generador-demo/default.conf.template`) o el Gateway de producción, inyectando cabeceras de correlación y trazabilidad:
 - `X-Request-Id`: Identificador único de solicitud (UUID v4).
 - `traceparent`: Trazabilidad distribuida W3C (`00-{traceId}-{spanId}-01`).
 - `Idempotency-Key`: UUID v4 en mutaciones idempotentes (creación de pedido, asignación).
@@ -430,7 +430,7 @@ export class MyReviewScreenComponent {
 
 ## 8. Próximos pasos (Tareas 2 a 6)
 
-1. **Tarea 2 (#7095):** Scaffolding de `labs/generador-interfaz/` clonando la configuración de `labs/RAG-interfaz/` (Angular 22, `proxy.conf.json`, `tracing.interceptor.ts`, `@2026-p4-fe/ui`).
+1. **Tarea 2 (#7095):** Scaffolding de `labs/angular/generador-interfaz/` clonando la configuración de `labs/angular/RAG-interfaz/` (Angular 22, `proxy.conf.json`, `tracing.interceptor.ts`, `@2026-p4-fe/ui`).
 2. **Tarea 3 (#7096):** Implementación de componentes de solicitud (`generation-request-form`, `generation-status-card`, `generation-request-history`).
 3. **Tarea 4 (#7097):** Implementación de componentes de borrador y preguntas (`draft-version-bar`, `draft-question-card`).
 4. **Tarea 5 (#7098):** Implementación de `generator.service.ts` e integración completa del dashboard `generator-dashboard.component.ts`.

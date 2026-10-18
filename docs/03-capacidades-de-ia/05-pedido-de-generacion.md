@@ -17,7 +17,7 @@ borrador.
 | Pieza | Hoy | Cuándo pasa a lo real |
 |---|---|---|
 | Contenido generado | Conviven por `llm.generator.jobs.producer`: `SimulatedDraftProducer` (`simulated`, por defecto; no llama al modelo ni guarda preguntas) y el real `QuestionDraftProducer` (`real`; usa `QuestionGenerationService` y el AI Gateway y guarda el borrador versión 1) y el modo prueba `demo`, que reutiliza ese mismo flujo pero solo con el proveedor `fake` (ver «Modo prueba») | Ya está: la H03 trajo el productor real y la migración de borradores (tarea ref 4631) |
-| Material del curso (documentos y páginas) | `GeneratorMaterialPort` con `InMemoryGeneratorMaterialAdapter` (documentos de ejemplo cargados a mano); en las pruebas, `SampleCourseMaterial`; la demo lo carga de `lab/generador-demo/material.json` | Historia ref 5362: adaptador de solo lectura sobre `rag_documents` y `rag_chunks` |
+| Material del curso (documentos y páginas) | `GeneratorMaterialPort` con `InMemoryGeneratorMaterialAdapter` (documentos de ejemplo cargados a mano); en las pruebas, `SampleCourseMaterial`; la demo lo carga de `labs/html/generador-demo/material.json` | Historia ref 5362: adaptador de solo lectura sobre `rag_documents` y `rag_chunks` |
 | Modelo que genera | En la demo, el modelo `fake-generator` de `provider-fake`, que recorre el AI Gateway real | El modelo real que se asigne a la función `generator` con `PUT /api/llm/model-assignments/generator` |
 | Servicio de cursos (¿es docente del curso?) | En las pruebas de integración, un stub HTTP; en la demo local, el `courses-mock` del laboratorio | El servicio de cursos real por el API Gateway (no cambia el código: ya usa `CourseAuthorization`) |
 | Identidad del docente | Headers que el Gateway inyecta; en el laboratorio los inyecta nginx | Gateway real, que debe enviar el scope `llm.generator.manage` |
@@ -66,7 +66,7 @@ Sirve para que un equipo consumidor (Tema 04) pruebe la conexión real con `llm-
 RAG cargado ni modelo real. Se enciende con `LLM_GENERATOR_JOBS_PRODUCER=demo`.
 
 - **Qué hace:** reutiliza `QuestionDraftProducer`, `QuestionGenerationService` y el AI Gateway. El material sale
-  de un JSON en memoria (`LLM_GENERATOR_DEMO_MATERIAL_PATH`, el de `lab/generador-demo`) y el modelo es
+  de un JSON en memoria (`LLM_GENERATOR_DEMO_MATERIAL_PATH`, el de `labs/html/generador-demo`) y el modelo es
   `fake-generator`, que arma cada pregunta desde su fragmento sin llamar a ningún proveedor.
 - **Solo fake por diseño:** `FakeOnlyQuestionModel` rechaza cualquier proveedor que no sea `fake` en la
   función `generator`, antes de llamar al Gateway. Con `demo` el servicio siembra `fake-generator` en `generator`

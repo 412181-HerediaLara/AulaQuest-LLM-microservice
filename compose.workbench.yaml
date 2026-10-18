@@ -6,13 +6,13 @@
 # que enruta /api/course/** y /api/users/public/auth/token a platform-fixtures. llm-service obtiene
 # su token M2M por client_credentials (ClientCredentialsCourseServiceTokenProvider) con las credenciales
 # fixture del cliente llm-service. platform-fixtures vive en su propia red interna con su PostgreSQL
-# y no publica puertos (lab/platform-fixtures/compose.yaml).
+# y no publica puertos (labs/infra/platform-fixtures/compose.yaml).
 include:
-  - lab/platform-fixtures/compose.yaml
+  - labs/infra/platform-fixtures/compose.yaml
 
 services:
   fake-gateway:
-    build: ./lab/fake-gateway
+    build: ./labs/infra/fake-gateway
     environment:
       # Dentro del contenedor debe escuchar en todas las interfaces; el host lo publica solo en loopback.
       FAKE_GATEWAY_BIND: 0.0.0.0

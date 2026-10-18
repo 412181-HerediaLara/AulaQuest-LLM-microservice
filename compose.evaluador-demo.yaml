@@ -1,4 +1,4 @@
-# Demo local del evaluador: una página (lab/evaluador-demo/index.html) que dispara el cierre de un
+# Demo local del evaluador: una página (labs/html/evaluador-demo/index.html) que dispara el cierre de un
 # intento contra este llm-service, muestra el puntaje (o el diferido) que publica el evaluador y deja
 # ver lo que ya existe alrededor (rúbricas, calibración, pendientes) y lo que todavía falta.
 #
@@ -6,9 +6,9 @@
 #
 # Servicios que agrega sobre compose.yaml:
 #   evaluador-demo    nginx que sirve la página y hace de API Gateway simulado (identidad inyectada).
-#   evaluador-bridge  puente HTTP -> Kafka (lab/evaluador-demo/bridge): publica el ATTEMPT_CLOSED y lee
+#   evaluador-bridge  puente HTTP -> Kafka (labs/html/evaluador-demo/bridge): publica el ATTEMPT_CLOSED y lee
 #                     llm.events. Sin puerto publicado: solo lo alcanza el nginx de la demo.
-#   courses-mock      MockServer con lab/courses/expectations.json: las rutas /courses/{id}/... de
+#   courses-mock      MockServer con labs/infra/courses/expectations.json: las rutas /courses/{id}/... de
 #                     llm-service consultan a courses-service y sin este mock responden 503.
 # Usa el proveedor fake de compose.yaml: no gasta tokens y las respuestas son determinísticas.
 services:
@@ -19,8 +19,8 @@ services:
     environment:
       TUTOR_SERVICE_ID: ${LLM_TUTOR_TRUSTEDSERVICE:-practical-challenge-service}
     volumes:
-      - ./lab/evaluador-demo/default.conf.template:/etc/nginx/templates/default.conf.template:ro
-      - ./lab/evaluador-demo/index.html:/usr/share/nginx/html/index.html:ro
+      - ./labs/html/evaluador-demo/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./labs/html/evaluador-demo/index.html:/usr/share/nginx/html/index.html:ro
     depends_on:
       llm-service:
         condition: service_healthy
@@ -29,7 +29,7 @@ services:
 
   evaluador-bridge:
     build:
-      context: ./lab/evaluador-demo/bridge
+      context: ./labs/html/evaluador-demo/bridge
     environment:
       KAFKA_BOOTSTRAP: ${KAFKA_BOOTSTRAP:-kafka-local:29092}
     healthcheck:
@@ -47,7 +47,7 @@ services:
       MOCKSERVER_INITIALIZATION_JSON_PATH: /config/expectations.json
       MOCKSERVER_LOG_LEVEL: WARN
     volumes:
-      - ./lab/courses/expectations.json:/config/expectations.json:ro
+      - ./labs/infra/courses/expectations.json:/config/expectations.json:ro
 
   llm-service:
     environment:

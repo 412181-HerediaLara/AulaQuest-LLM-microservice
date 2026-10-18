@@ -1,0 +1,72 @@
+# Gateway simulado de la demo de consumo y costo de IA (compose.consumo-ia-demo.yaml). Sirve
+# labs/html/consumo-ia-demo/index.html y reenvía /api/llm/** a llm-service como lo haría el API Gateway real:
+# el navegador nunca aporta identidad; este borde SIEMPRE sobrescribe (o borra) los headers de identidad.
+#
+# La imagen oficial de nginx procesa este template con envsubst (solo variables de entorno definidas);
+# las variables de nginx en minúscula quedan intactas, así que acá no se necesitan variables de entorno.
+#
+# Cada identidad es un prefijo de ruta. Las tres usan el servicio confiable de la API administrativa
+# (llm.gateway.trusted-service = backoffice-service) con el scope llm.golden-set.manage:
+#   /api/llm/...                    ADMIN: rol ADMIN en X-User-Roles (vistas de administración)
+#   /demo/profesor/api/llm/...      profesor de la comisión A: sin rol ADMIN, docente según el mock de Courses
+#   /demo/sin-admin/api/llm/...     usuario sin rol ADMIN: las vistas de administración responden 403
+# Los UUID son los del sembrado (labs/html/consumo-ia-demo/seed.sql) y los del padrón (roster.json).
+
+map $perfil $demo_delegated_user {
+    profesor    "dfd04f84-61b2-4b8b-869d-7086f3016b91";
+    sin-admin   "dfd04f84-61b2-4b8b-869d-7086f3016b91";
+    default     "027087c0-2d34-4a52-8815-b6a93f958b2b";
+}
+
+map $perfil $demo_user_roles {
+    profesor    "";
+    sin-admin   "PROFESSOR";
+    default     "ADMIN";
+}
+
+map $http_x_request_id $demo_correlation_id {
+    ""      $request_id;
+    default $http_x_request_id;
+}
+
+server {
+    listen 8080;
+    resolver 127.0.0.11 ipv6=off valid=5s;
+
+    location = / {
+        root /usr/share/nginx/html;
+        try_files /index.html =404;
+        add_header Cache-Control "no-store";
+    }
+
+    # Padrón sintético que simula al de Tema 02: nombres, legajos y correos de la demo.
+    location = /roster.json {
+        alias /usr/share/nginx/html/roster.json;
+        default_type application/json;
+        add_header Cache-Control "no-store";
+    }
+
+    location ~ ^(?:/demo/(?<perfil>profesor|sin-admin))?(?<ruta>/api/llm/.*)$ {
+        set $llm_upstream llm-service:8086;
+        proxy_pass http://$llm_upstream$ruta$is_args$args;
+        proxy_set_header X-Principal-Type "service";
+        proxy_set_header X-Service-Id "backoffice-service";
+        proxy_set_header X-Service-Scopes "llm.golden-set.manage";
+        proxy_set_header X-Delegated-User $demo_delegated_user;
+        # Un valor vacío hace que nginx no reenvíe el header: así se descarta lo que mande el navegador.
+        proxy_set_header X-User-Roles $demo_user_roles;
+        proxy_set_header X-User-Id "";
+        proxy_set_header X-Teacher-Course-Ids "";
+        proxy_set_header Authorization "";
+        proxy_set_header X-Request-Id $demo_correlation_id;
+        # Trazabilidad W3C: se reenvía el traceparent de la página cuando lo envía; si no, no se inventa.
+        proxy_set_header traceparent $http_traceparent;
+        proxy_set_header Host $host;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 30s;
+    }
+
+    location / {
+        return 404;
+    }
+}

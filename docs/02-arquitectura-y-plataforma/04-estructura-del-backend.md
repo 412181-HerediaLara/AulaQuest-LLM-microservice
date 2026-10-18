@@ -5,9 +5,9 @@
 > lugar para consultarlo en vez de repetirlo en 02 y 36.
 >
 > **Qué NO es.** No reemplaza a 36 (ahí vive la regla y su porqué) ni a 02 (ahí viven los 8 módulos
-> lógicos M1–M8, que son un corte distinto y ortogonal a estas carpetas). No cubre `llm-workbench`
+> lógicos M1–M8, que son un corte distinto y ortogonal a estas carpetas). No cubre `labs/angular/llm-workbench`
 > (frontend) como *código*; si hace falta un equivalente, va en un doc aparte. Sí importa dónde vive
-> `llm-workbench/` como *carpeta* — ver §0.1.
+> `labs/angular/llm-workbench/` como *carpeta* — ver §0.1.
 >
 > **Alcance:** sólo el árbol de código de `llm-service/` (§1–§7). Código importado — no se edita
 > para "prolijarlo"; ver [[no-tocar-codigo-ajeno]]. Fecha de la foto: 2026-09-12.
@@ -34,9 +34,9 @@ guardarraíles del tutor en el mismo `domain/ai/` (EP-05) — y la carpeta se el
 que este documento seguía citando quedaron preservados en
 [`docs/estado-implementacion/codigo-ejemplo/fuentes/`](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/codigo-ejemplo/fuentes)
 
-## 0.1. Por qué `docs/`, `llm-workbench/` y AGENTS.md viven ahora dentro de `llm-service/`
+## 0.1. Por qué `docs/`, `labs/angular/llm-workbench/` y AGENTS.md viven ahora dentro de `llm-service/`
 
-**🟢 2026-09-12.** Antes de esta fecha `docs/`, `llm-workbench/` y `llm-service/` eran tres carpetas
+**🟢 2026-09-12.** Antes de esta fecha `docs/`, `labs/angular/llm-workbench/` y `llm-service/` eran tres carpetas
 hermanas en la raíz del repo, y `README.md`/`AGENTS.md` vivían en esa misma raíz. Se consolidó todo
 dentro de `llm-service/` para tener **una sola carpeta para copiar y pegar** con todo el TP hasta la
 fecha: backend, frontend de prueba, documentación y las instrucciones de trabajo (`AGENTS.md`)
@@ -45,7 +45,7 @@ carpeta suelta. La raíz del repo quedó sin `README.md` propio (el de `llm-serv
 GitHub ya no renderiza una portada al entrar al repo, es el costo aceptado de esta consolidación.
 
 Esto es ortogonal a la integración con el proyecto de cátedra (§9): ese caso sigue queriendo sólo
-el microservicio pelado, así que ahí `docs/`, `llm-workbench/` y `AGENTS.md` se **excluyen a mano**
+el microservicio pelado, así que ahí `docs/`, `labs/angular/llm-workbench/` y `AGENTS.md` se **excluyen a mano**
 de la copia en vez de quedar afuera solos por ser hermanos.
 
 ## 1. La regla (fuente: doc 36)
@@ -121,8 +121,10 @@ llm-service/
 ├── provider-openai-compatible/  adaptador OpenAI-compatible
 ├── provider-anthropic/          adaptador Anthropic
 ├── provider-gemini/             adaptador Gemini
-├── llm-workbench/               consumidor Angular temporal
-├── lab/                          Gateway/Courses simulados
+├── labs/                        laboratorio local (no se despliega)
+│   ├── angular/                 apps Angular (llm-workbench y demos *-interfaz)
+│   ├── html/                    demos HTML estáticas servidas por Nginx
+│   └── infra/                   fake-gateway, platform-fixtures, Vault, Garage, mocks
 ├── compose.yaml                 PostgreSQL + app privados
 └── docs/                        documentación canónica
 ```
@@ -261,7 +263,7 @@ muy lejos todavía. Queda anotado para no descubrirlo recién ahí.
 
 ## 6. Qué se copia como raíz al integrar con el proyecto de cátedra
 
-**🟡 2026-09-12 — cambió la forma, no el fondo.** Hasta esta fecha `docs/` y `llm-workbench/` eran
+**🟡 2026-09-12 — cambió la forma, no el fondo.** Hasta esta fecha `docs/` y `labs/angular/llm-workbench/` eran
 carpetas hermanas de `llm-service/` en la raíz del repo, así que quedaban afuera "solas" al copiar
 únicamente `llm-service/`. Ahora viven **adentro** de `llm-service/docs/` y
 `llm-service/llm-workbench/` — precisamente para que `llm-service/` sea la carpeta única que se
@@ -283,7 +285,7 @@ carpetas y archivos:
 | `llm-service/docs/` | Material del TP (documentación), no del servicio |
 | `llm-service/AGENTS.md` | Instrucciones de trabajo para agentes de este TP (comandos, convenciones de branch); no son del servicio ni de la cátedra |
 | `llm-service/CORRECCIONES-SUGERIDAS.md` | Nota de trabajo interna (detalle del hueco de §6), no parte de la raíz de despliegue |
-| `llm-service/compose.workbench.yaml` | Hace `build: ./llm-workbench`; queda apuntando a nada si se borra `llm-workbench/` sin borrar también este archivo |
+| `llm-service/compose.workbench.yaml` | Hace `build: ./labs/angular/llm-workbench`; queda apuntando a nada si se borra `labs/angular/llm-workbench/` sin borrar también este archivo |
 
 Lo que sí viaja es todo el resto de `llm-service/` de §3 (`pom.xml`, `Dockerfile`, `compose.yaml`,
 `.env.example`, `src/`, `scripts/`) — ya con el cliente Eureka agregado a `pom.xml`/`application.yml`

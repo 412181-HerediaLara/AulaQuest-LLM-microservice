@@ -45,7 +45,7 @@ docker compose -f compose.yaml -f compose.workbench.yaml up
 
 ### Características del modo Workbench
 - Activa `SPRING_PROFILES_ACTIVE=workbench`.
-- Los cursos del laboratorio los sirve el `courses-mock` (MockServer, `lab/courses/expectations.json`), no el
+- Los cursos del laboratorio los sirve el `courses-mock` (MockServer, `labs/infra/courses/expectations.json`), no el
   backend: `llm-service` los resuelve con `GatewayCoursesMembershipClient` igual que contra courses-service real.
   El catálogo en memoria `WorkbenchDemoCatalog` se borró en la [integración del 2026-09-21](../registro/2026-09-21-integracion-main-a-dev.md).
 - Siembra rúbrica y golden set de prueba con `WorkbenchCalibrationSeed` (perfil `workbench`, idempotente).

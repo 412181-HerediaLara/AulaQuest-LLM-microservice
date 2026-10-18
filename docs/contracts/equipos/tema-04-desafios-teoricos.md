@@ -25,7 +25,7 @@
 
 - Es una función **opcional** para el profesor: le ahorra pensar preguntas y respuestas. Las preguntas
   importadas se usan igual que las cargadas a mano.
-- Tema 04 **no usa componentes ni código de front de Tema 07** (`labs/generador-interfaz`). Solo consume
+- Tema 04 **no usa componentes ni código de front de Tema 07** (`labs/angular/generador-interfaz`). Solo consume
   endpoints HTTP.
 - **Fuera de este contrato:**
   - la corrección de respuestas abiertas, que tiene su propio contrato:
@@ -377,7 +377,7 @@ validación final es la del servicio:
 - Material real: el generador lee los PDF del RAG cuando Tema 07 enciende
   `LLM_GENERATOR_MATERIAL_SOURCE=rag` (historia ref 5362). Nunca usa documentos retirados ni fragmentos
   marcados como sospechosos de traer instrucciones.
-- Sin el material real del RAG, se prueba con los ids de `lab/generador-demo/material.json`.
+- Sin el material real del RAG, se prueba con los ids de `labs/html/generador-demo/material.json`.
 
 ---
 
@@ -427,7 +427,7 @@ validación final es la del servicio:
 - **Desarrollo local:** con la demo de Tema 07 (`scripts/up.sh local generador-demo`), confirmado por
   Tema 07:
   - productor `real` con el modelo de prueba `fake-generator` (no gasta tokens);
-  - material cargado desde `lab/generador-demo/material.json`;
+  - material cargado desde `labs/html/generador-demo/material.json`;
   - cohorte de la demo: **`77777777-7777-7777-7777-777777777777`** (antes `2222…`; Tema 07 la cambió
     para que conviva con la demo del evaluador).
 - **Servidor compartido:** Tema 07 define al desplegar si lo enciende, con qué productor y quién asigna

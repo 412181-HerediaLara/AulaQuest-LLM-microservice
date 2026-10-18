@@ -4,8 +4,8 @@ Este entorno prueba contratos reales de `llm-service` sin exigir todavía el Gat
 frontend oficiales. Es la única variante mantenida: la variante empaquetada que existía en
 `demo/` se unificó acá (ver [`registro/`](../registro/README.md) por la fecha de la fusión) —
 `gateway-mock` y `courses-mock` comparten exactamente la misma configuración, en
-[`lab/gateway/nginx.conf`](../../lab/gateway/nginx.conf) y
-[`lab/courses/expectations.json`](../../lab/courses/expectations.json).
+[`labs/infra/gateway/nginx.conf`](../../labs/infra/gateway/nginx.conf) y
+[`labs/infra/courses/expectations.json`](../../labs/infra/courses/expectations.json).
 
 ```text
 Workbench Angular -- /api/** --> gateway-mock -- /api/llm/** --> llm-service --> PostgreSQL
@@ -45,7 +45,7 @@ docker compose -f compose.yaml -f compose.workbench.yaml down
 El Gateway mock descarta la identidad enviada por el navegador, agrega identidad delegada,
 `traceparent` y `X-Request-Id`, y conserva el path completo. `llm-service` consulta membresías
 mediante su cliente HTTP real usando un Bearer M2M; los casos de Cursos están en
-[`lab/courses/expectations.json`](../../lab/courses/expectations.json).
+[`labs/infra/courses/expectations.json`](../../labs/infra/courses/expectations.json).
 
 El Workbench no es el frontend final. Sirve como consumidor plug-and-play de referencia para el
 equipo Angular: las rutas, esquemas, paginación, idempotencia, `If-Match`, SSE y Problem Details se
@@ -183,8 +183,8 @@ Abrir `http://localhost:8090`. No necesita el frontend Angular ni los mocks del 
 
 | Pieza | Archivo | Rol |
 | :--- | :--- | :--- |
-| Página | [`lab/tutor-demo/index.html`](../../lab/tutor-demo/index.html) | HTML estático sin build: pipeline, niveles de seguridad, escenarios con ✔/✘, chat libre, telemetría y estado |
-| Gateway de la demo | [`lab/tutor-demo/default.conf.template`](../../lab/tutor-demo/default.conf.template) | nginx que sirve la página y reenvía `/api/llm/**` a `llm-service:8086` sobrescribiendo siempre la identidad |
+| Página | [`labs/html/tutor-demo/index.html`](../../labs/html/tutor-demo/index.html) | HTML estático sin build: pipeline, niveles de seguridad, escenarios con ✔/✘, chat libre, telemetría y estado |
+| Gateway de la demo | [`labs/html/tutor-demo/default.conf.template`](../../labs/html/tutor-demo/default.conf.template) | nginx que sirve la página y reenvía `/api/llm/**` a `llm-service:8086` sobrescribiendo siempre la identidad |
 | Compose | [`compose.tutor-demo.yaml`](../../compose.tutor-demo.yaml) | Servicio `tutor-demo` en el puerto 8090; `llm-service` sigue sin publicar puertos |
 
 El navegador nunca manda identidad: cada identidad es un prefijo de ruta que el gateway de la demo
@@ -222,7 +222,7 @@ llm-service -- /api/courses/** --> courses-mock
 ```
 
 - **Por qué hay un puente.** El evaluador se dispara por Kafka (`ATTEMPT_CLOSED`) y el navegador no puede
-  publicar ahí. `lab/evaluador-demo/bridge/Bridge.java` es un servidor HTTP mínimo que publica lo que la
+  publicar ahí. `labs/html/evaluador-demo/bridge/Bridge.java` es un servidor HTTP mínimo que publica lo que la
   página le pide (con los headers `traceparent` y `X-Request-Id` del contrato) y lee `llm.events` para
   mostrar el `SCORE_CALCULATED` o el `SCORE_DEFERRED`. Se compila en su Dockerfile contra los jars de la
   imagen `apache/kafka`, no agrega dependencias al `pom.xml` y no publica puertos al host.
@@ -230,9 +230,9 @@ llm-service -- /api/courses/** --> courses-mock
   prefijo de ruta (sin prefijo: el servicio de desafíos prácticos; `/demo/admin/`: `admin-service`
   delegando al docente del curso `2222…`). `courses-mock` atiende a llm-service por la red.
 - **Proveedor.** Usa el `fake` de `compose.yaml`: no gasta tokens y el puntaje es determinístico.
-- **Versión Angular (US #7084).** `labs/evaluador-interfaz` reproduce estos mismos flujos con componentes
+- **Versión Angular (US #7084).** `labs/angular/evaluador-interfaz` reproduce estos mismos flujos con componentes
   standalone de `@2026-p4-fe/ui`. Con el perfil arriba, `npm start` en esa carpeta la sirve en `http://localhost:4200`
-  con proxy al Gateway de la demo (`:8091`). Su [ficha de uso](../../labs/evaluador-interfaz/README.md) documenta
+  con proxy al Gateway de la demo (`:8091`). Su [ficha de uso](../../labs/angular/evaluador-interfaz/README.md) documenta
   cada componente. Mientras conviven, la página de `:8091` sigue siendo la referencia.
 - **Qué tiene la página.** Cinco escenarios con ✔/✘ (cierre válido, mismo evento repetido, mismo intento
   con otro `eventId`, eventos inválidos, evaluador caído), un formulario para cerrar un intento a mano y
@@ -263,10 +263,10 @@ llm-service -- /api/courses/** --> courses-mock
 
 Cada historia del evaluador lleva una tarea «Reflejar el cambio en la demo del evaluador»:
 
-1. Agregar el escenario a `SCENARIOS` en `lab/evaluador-demo/index.html` (o una lectura a `RELATED`) y, mientras
-   conviven, también en `labs/evaluador-interfaz` (`scenarios/demo-content.ts` y `ScenarioRunnerService`).
+1. Agregar el escenario a `SCENARIOS` en `labs/html/evaluador-demo/index.html` (o una lectura a `RELATED`) y, mientras
+   conviven, también en `labs/angular/evaluador-interfaz` (`scenarios/demo-content.ts` y `ScenarioRunnerService`).
 2. Sumar o actualizar su fila en `STATUS` (de «Falta» a «Parcial» o «Anda»).
-3. Si hay un endpoint nuevo, agregarlo al `location` de `lab/evaluador-demo/default.conf.template` solo si
+3. Si hay un endpoint nuevo, agregarlo al `location` de `labs/html/evaluador-demo/default.conf.template` solo si
    necesita una identidad distinta de las dos existentes.
 4. Anotar la evidencia en una entrada de [`registro/`](../registro/README.md).
 
@@ -286,12 +286,12 @@ El primer arranque construye `llm-service` (varios minutos); los siguientes tard
 
 | Pieza | Archivo | Rol |
 | :--- | :--- | :--- |
-| Página | [`lab/consumo-ia-demo/index.html`](../../lab/consumo-ia-demo/index.html) | HTML estático sin build: seis vistas con estados cargando, vacío y error (con Reintentar) |
-| Borde | [`lab/consumo-ia-demo/default.conf.template`](../../lab/consumo-ia-demo/default.conf.template) | nginx que sirve la página y reenvía `/api/llm/**` sobrescribiendo siempre la identidad |
+| Página | [`labs/html/consumo-ia-demo/index.html`](../../labs/html/consumo-ia-demo/index.html) | HTML estático sin build: seis vistas con estados cargando, vacío y error (con Reintentar) |
+| Borde | [`labs/html/consumo-ia-demo/default.conf.template`](../../labs/html/consumo-ia-demo/default.conf.template) | nginx que sirve la página y reenvía `/api/llm/**` sobrescribiendo siempre la identidad |
 | Compose | [`compose.consumo-ia-demo.yaml`](../../compose.consumo-ia-demo.yaml) | `consumo-ia-demo` (puerto 8093), `consumo-ia-seed` (psql de un solo uso) y `courses-mock` |
-| Sembrado | [`lab/consumo-ia-demo/seed.sql`](../../lab/consumo-ia-demo/seed.sql) | Solo `INSERT` en las tablas V82, V88 y V91; no es una migración e idempotente |
-| Padrón | [`lab/consumo-ia-demo/roster.json`](../../lab/consumo-ia-demo/roster.json) | Nombres, legajos y correos sintéticos que simulan el padrón de Tema 02 |
-| Mock de Courses | [`lab/consumo-ia-demo/courses-expectations.json`](../../lab/consumo-ia-demo/courses-expectations.json) | Docente y alumnos de las dos comisiones para validar la membresía |
+| Sembrado | [`labs/html/consumo-ia-demo/seed.sql`](../../labs/html/consumo-ia-demo/seed.sql) | Solo `INSERT` en las tablas V82, V88 y V91; no es una migración e idempotente |
+| Padrón | [`labs/html/consumo-ia-demo/roster.json`](../../labs/html/consumo-ia-demo/roster.json) | Nombres, legajos y correos sintéticos que simulan el padrón de Tema 02 |
+| Mock de Courses | [`labs/html/consumo-ia-demo/courses-expectations.json`](../../labs/html/consumo-ia-demo/courses-expectations.json) | Docente y alumnos de las dos comisiones para validar la membresía |
 
 El navegador nunca manda identidad: cada identidad es un prefijo de ruta que el borde traduce a headers,
 con el servicio confiable de la API administrativa (`backoffice-service`) y el scope `llm.golden-set.manage`.

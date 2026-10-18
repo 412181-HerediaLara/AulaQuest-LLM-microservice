@@ -14,7 +14,7 @@
 | **`llm-service`** | `compose.yaml` | build de `Dockerfile` (Java 21 / Spring Boot 3) | El backend. Sin `ports` publicado por defecto: en la plataforma real solo el API Gateway expone puertos (ADR-015, docs/08 · [gateway-y-discovery/01](06-gateway-y-discovery/01-principios-y-reglas-de-red.md)). |
 | **`gateway-mock`** | `compose.workbench.yaml` (se suma con `-f`) | Nginx | Único punto HTTP del laboratorio (`localhost:8080`). Enruta `/api/llm/**` al `llm-service` real y `/api/courses/**` al `courses-mock`. Descarta los headers de identidad que mande el cliente, inyecta identidad delegada de desarrollo, `traceparent` y `X-Request-Id`, y conserva el path completo. |
 | **`courses-mock`** | `compose.workbench.yaml` (se suma con `-f`) | MockServer | Reemplaza a `courses-service` (Tema 02) para resolver membresías de curso sin depender del equipo real. |
-| **`workbench`** | `compose.workbench.yaml` (se suma con `-f`) | build de `llm-workbench/Dockerfile.dev` (Angular 21) | Frontend docente de prueba (evaluador, rúbricas, golden set, calibración, tutor+RAG), publicado en `localhost:4200`. Solo para demo/desarrollo local, no para la integración real. |
+| **`workbench`** | `compose.workbench.yaml` (se suma con `-f`) | build de `labs/angular/llm-workbench/Dockerfile.dev` (Angular 21) | Frontend docente de prueba (evaluador, rúbricas, golden set, calibración, tutor+RAG), publicado en `localhost:4200`. Solo para demo/desarrollo local, no para la integración real. |
 
 **Por qué `pgvector/pgvector:pg16` y no `postgres:16-alpine`.** `docs/26` Parte 4 documenta
 `postgres:16-alpine` como la imagen del stack, pero esa imagen no trae la extensión `vector`

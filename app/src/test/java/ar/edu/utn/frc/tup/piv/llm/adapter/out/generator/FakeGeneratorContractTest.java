@@ -36,13 +36,13 @@ import org.junit.jupiter.api.Test;
  * {@code QuestionGenerationService} (sistema + usuario concatenados por el adaptador del gateway),
  * invoca al {@code FakeProviderAdapter} real y valida la respuesta con {@link QuestionJsonReader} y
  * {@link AnswerGrounding}, los mismos componentes que usan el productor y la regeneración. Usa los
- * fragmentos reales de {@code lab/generador-demo/material.json}, no fixtures propios.
+ * fragmentos reales de {@code labs/html/generador-demo/material.json}, no fixtures propios.
  */
 class FakeGeneratorContractTest {
 
   /** Documento del material de la demo, resuelto desde el directorio del módulo {@code app}. */
   private static final Path MATERIAL =
-      Path.of("..", "lab", "generador-demo", "material.json");
+      Path.of("..", "labs", "html", "generador-demo", "material.json");
 
   /** Nivel fijo del plan; la dificultad la impone el plan, no el modelo. */
   private static final Difficulty DIFFICULTY = Difficulty.MEDIUM;

@@ -1,6 +1,6 @@
 # Aviso a consumidores — operación de la ingesta RAG: 403 pasa a 404 y el listado incluye versiones inactivas
 
-> **Para:** front compartido (Angular) e interfaz docente (`labs/RAG-interfaz`). **Fecha:** 2026-10-07.
+> **Para:** front compartido (Angular) e interfaz docente (`labs/angular/RAG-interfaz`). **Fecha:** 2026-10-07.
 > **HU:** #4008 (LLM-EP09-H09, "Monitoreo y operación de la ingesta").
 
 **Qué cambia**

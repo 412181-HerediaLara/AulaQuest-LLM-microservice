@@ -49,7 +49,7 @@ si nadie respondió a tiempo (corte total 2,1 s):
 | Política versionada | Guardar, calibrar, examinar, activar sin reiniciar y volver atrás (MOD-H10a/b) | [16 · Política versionada](16-moderacion-politica-versionada.md) |
 | Reversiones de chat | Cuenta como falso positivo cada bloqueo nuestro que chat revierte | §6 de este documento |
 | Moderador fake | Perfil `moderacion-fake`: responde con las respuestas reales ya grabadas del corpus | [09 · Moderador fake](09-moderador-fake-moderacion-fake.md) |
-| Demo del panel | Perfil `demo` + pantalla en `labs/moderacion-demo`: consola, panel de IAs y pestañas Corpus y Política (MOD-H13a/b) | [13 · Guion de la demo](13-moderacion-guion-demo-panel.md), [`labs/moderacion-demo/README.md`](../../labs/moderacion-demo/README.md) |
+| Demo del panel | Perfil `demo` + pantalla en `labs/angular/moderacion-demo`: consola, panel de IAs y pestañas Corpus y Política (MOD-H13a/b) | [13 · Guion de la demo](13-moderacion-guion-demo-panel.md), [`labs/angular/moderacion-demo/README.md`](../../labs/angular/moderacion-demo/README.md) |
 | Medición del diccionario de chat | Script que mide el diccionario de chat contra el corpus antes de publicarlo | [`moderacion-corpus/README.md`](../contracts/moderacion-corpus/README.md) |
 | Verificación manual | cURL del endpoint con éxito, idempotencia, `400` y `401` | [Runbook de verificación](../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/sprints/sprint-4/runbook-verificacion-moderacion.md) |
 

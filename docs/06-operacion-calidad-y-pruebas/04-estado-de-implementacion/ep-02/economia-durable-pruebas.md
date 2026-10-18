@@ -155,7 +155,7 @@ el 2026-10-18 (fin 04:57 ART). El commit posterior registra solo esta evidencia 
 Reportes finales: **6.291 unitarias + 1.184 IT**, cero fallos/errores, 13 omisiones de entorno
 (11 unitarias, 2 IT; mismas familias ya declaradas, sin exclusiones nuevas). Desglose: app
 6.186 unitarias / 1.158 IT; provider-fake 26 unitarias; provider-onnx-local 16 unitarias;
-lab/fake-gateway 40 unitarias; lab/platform-fixtures 23 unitarias / 26 IT. Los totales incluyen
+labs/infra/fake-gateway 40 unitarias; labs/infra/platform-fixtures 23 unitarias / 26 IT. Los totales incluyen
 omisiones: 7.475 casos reportados, 7.462 ejecutados. La generación de Javadoc no se ejecutó;
 se validaron los comentarios fuente con Checkstyle/PMD, no se marca el generador como aprobado.
 
@@ -202,7 +202,7 @@ Gate integral definitivo de las cuatro observaciones (2026-10-18, fin 02:47 ART)
 XML finales: **6.289 unitarias + 1.183 IT**, cero fallos/errores. Las 13 omisiones de entorno
 son las mismas familias declaradas en el gate inicial (11 unitarias, 2 IT), no nuevas exclusiones.
 Desglose: app 6.184 unitarias / 1.157 IT; provider-fake 26 unitarias; provider-onnx-local 16
-unitarias; lab/fake-gateway 40 unitarias; lab/platform-fixtures 23 unitarias / 26 IT.
+unitarias; labs/infra/fake-gateway 40 unitarias; labs/infra/platform-fixtures 23 unitarias / 26 IT.
 Los totales incluyen omitidos: 7.472 casos reportados, 7.459 ejecutados.
 
 Los tests nuevos quedaron acreditados también en el gate integral: EconomicLedgerIT 38,
@@ -318,8 +318,8 @@ Totales extraídos de los XML nuevos, no de evidencia anterior:
 | provider-fake | 26 | 0 | 0 / 0 | 0 / 0 |
 | provider-onnx-local | 16 | 0 | 2 / 0 | 0 / 0 |
 | app | 6.182 | 1.151 | 9 / 2 | 0 / 0 |
-| lab/fake-gateway | 40 | 0 | 0 / 0 | 0 / 0 |
-| lab/platform-fixtures | 23 | 26 | 0 / 0 | 0 / 0 |
+| labs/infra/fake-gateway | 40 | 0 | 0 / 0 | 0 / 0 |
+| labs/infra/platform-fixtures | 23 | 26 | 0 / 0 | 0 / 0 |
 | **Total** | **6.287** | **1.177** | **11 / 2** | **0 / 0** |
 
 Los totales incluyen las omisiones: 7.464 casos reportados, 7.451 ejecutados. Los demás

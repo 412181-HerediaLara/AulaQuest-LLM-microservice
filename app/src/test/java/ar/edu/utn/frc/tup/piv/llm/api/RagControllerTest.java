@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagIngestionJobResponse
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RagGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionJobService;
@@ -38,6 +39,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentMatchers;
 import org.mockito.InOrder;
 import org.mockito.Mockito;
@@ -73,7 +76,7 @@ class RagControllerTest {
     assertThat(result.get(0).pendingReindexChunks()).isZero();
     InOrder order = Mockito.inOrder(authorization, courses, ingestion);
     order.verify(authorization).require();
-    order.verify(courses).requireTeacher(courseCohortId, actor);
+    order.verify(courses).requireCourseTeacher(courseCohortId, actor);
     order.verify(ingestion).list(courseCohortId);
   }
 
@@ -472,7 +475,7 @@ class RagControllerTest {
     assertThat(response).isEqualTo(RagChatResponse.from(expected));
     var order = Mockito.inOrder(authorization, courses, chat);
     order.verify(authorization).require();
-    order.verify(courses).requireTeacher(body.courseCohortId(), actor);
+    order.verify(courses).requireCourseTeacher(body.courseCohortId(), actor);
     order
         .verify(chat)
         .responder(
@@ -620,7 +623,7 @@ class RagControllerTest {
     assertThat(result).hasSize(1);
     assertThat(result.get(0).id()).isEqualTo(jobId);
     assertThat(result.get(0).state()).isEqualTo("SUCCEEDED");
-    verify(courses).requireTeacher(cohortId, actor);
+    verify(courses).requireCourseTeacher(cohortId, actor);
   }
 
   @Test
@@ -824,5 +827,47 @@ class RagControllerTest {
         new RagDocument.Identity(UUID.randomUUID(), UUID.randomUUID(), OffsetDateTime.now()),
         new RagDocument.Metadata("docker.pdf", 1000, 5, 3, "preview"),
         new RagDocument.Lifecycle(true));
+  }
+
+  private RagController controllerWithRealCourseRole(String role, RagIngestionJobService jobs) {
+    RagGatewayAuthorization authorization = mock(RagGatewayAuthorization.class);
+    when(authorization.require()).thenReturn(actor);
+    CourseMembershipPort memberships = mock(CourseMembershipPort.class);
+    when(memberships.membership(any(), eq(actor.delegatedUserId()), eq(actor)))
+        .thenReturn(new CourseMembershipPort.Membership(role, "ACTIVE", true, false));
+    return new RagController(
+        mock(RagIngestionService.class),
+        mock(RagChatService.class),
+        authorization,
+        new CourseAuthorization(memberships, true),
+        new RagController.MaterialManagement(
+            mock(RagReindexService.class), jobs, mock(RagVersionActivationService.class)));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"PROFESSOR", "GESTOR", "PROFESSOR_READ_ONLY", "TEACHER"})
+  void theRealCoursesTeacherRolesReadTheRagDashboard(String role) {
+    RagIngestionJobService jobs = mock(RagIngestionJobService.class);
+    RagController controller = controllerWithRealCourseRole(role, jobs);
+    UUID cohortId = UUID.randomUUID();
+
+    assertThat(controller.listDocuments(cohortId)).isEmpty();
+    assertThat(controller.listJobs(cohortId)).isEmpty();
+  }
+
+  @Test
+  void aStudentOfTheCohortCannotReadTheRagDashboard() {
+    RagController controller =
+        controllerWithRealCourseRole("STUDENT", mock(RagIngestionJobService.class));
+    UUID cohortId = UUID.randomUUID();
+
+    assertThatThrownBy(() -> controller.listDocuments(cohortId))
+        .isInstanceOfSatisfying(
+            ResponseStatusException.class,
+            ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+    assertThatThrownBy(() -> controller.listJobs(cohortId))
+        .isInstanceOfSatisfying(
+            ResponseStatusException.class,
+            ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
   }
 }

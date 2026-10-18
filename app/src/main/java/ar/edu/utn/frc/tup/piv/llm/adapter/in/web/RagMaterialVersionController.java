@@ -53,7 +53,7 @@ public class RagMaterialVersionController {
       throw new ResponseStatusException(
           HttpStatus.BAD_REQUEST, "content_id debe tener entre 1 y 255 caracteres");
     }
-    courseAuthorization.requireTeacher(courseCohortId, actor);
+    courseAuthorization.requireCourseTeacher(courseCohortId, actor);
     return versions.listVersions(courseCohortId, contentId).stream()
         .map(RagMaterialVersionResponse::from)
         .toList();
