@@ -342,9 +342,10 @@ paths:
     post:
       summary: Create Next Rubric Version
       operationId: createNextRubricVersion
+      description: 'With Idempotency-Key, a retry returns the draft created by the first request in its current state (revision, state and content as they are now), or creates a new one if that draft was deleted. A concurrent request with the same key waits for the first one and returns the same draft. The same key from another base version answers 422; 409 means the base version is not a published version of the course.'
       security: [{gatewayUser: []}, {gatewayService: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/RubricVersionId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
-      responses: {'201': {$ref: '#/components/responses/RubricVersion'}, '403': {$ref: '#/components/responses/Problem'}}
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/RubricVersionId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
+      responses: {'201': {$ref: '#/components/responses/RubricVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/rubric-overlays:
     get:
       summary: List all per-challenge rubric overlays of the course
@@ -469,9 +470,10 @@ paths:
     post:
       summary: Create the next editable version of a Golden Set
       operationId: createNextGoldenSetVersion
+      description: 'With Idempotency-Key, a retry returns the draft created by the first request in its current state (revision, state and content as they are now), or creates a new one if that draft was deleted. A concurrent request with the same key waits for the first one and returns the same draft. The same key from another base version answers 422; 409 means the base version is not a published version of the course.'
       security: [{gatewayUser: []}, {gatewayService: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/GoldenSetVersionId'}]
-      responses: {'201': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/GoldenSetVersionId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
+      responses: {'201': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/golden-sets/{goldenSetVersionId}/cases/{caseId}:
     patch:
       summary: Update a case in a draft Golden Set

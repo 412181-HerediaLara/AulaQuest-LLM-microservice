@@ -290,6 +290,35 @@ where v.id = ? and f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is nu
         .findFirst();
   }
 
+  /** Busca la cabecera de una versión del golden set del curso, sin sus casos.
+   * @param courseId curso propietario del golden set.
+   * @param versionId versión a buscar.
+   * @return la versión si existe y no fue borrada. */
+  @Override
+  public Optional<CourseGoldenSetVersion> findVersion(UUID courseId, UUID versionId) {
+    return jdbc
+        .query(
+            """
+select v.id, v.family_id, v.version_no, v.state::text as state, v.based_on_version_id,
+  v.prepared_for_rubric_version_id, v.prepared_dimension_keys
+from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
+where v.id = ? and f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is null and v.deleted_at is null
+""",
+            (rs, row) ->
+                new CourseGoldenSetVersion(
+                    rs.getObject("id", UUID.class),
+                    rs.getObject(COL_FAMILY_ID, UUID.class),
+                    rs.getInt(COL_VERSION_NO),
+                    rs.getString(COL_STATE),
+                    rs.getObject(COL_BASED_ON_VERSION_ID, UUID.class),
+                    rs.getObject("prepared_for_rubric_version_id", UUID.class),
+                    preparedDimensionKeys(rs)),
+            versionId,
+            courseId)
+        .stream()
+        .findFirst();
+  }
+
   /** Busca el detalle completo de una versión del golden set del curso, con
    * transcripciones y puntajes de referencia de cada caso.
    * @param courseId curso propietario del golden set.

@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.UUID;
@@ -66,6 +67,86 @@ class GoldenSetFlowIT extends AbstractIntegrationIT {
     assertThat(next.path("version").asInt()).isEqualTo(2);
     mvc.perform(asHumanTeacher(delete(base + "/" + next.path("id").asText()), course))
         .andExpect(status().isNoContent());
+  }
+
+  @Test
+  void retryingNextVersionWithTheSameIdempotencyKeyReturnsTheSameDraft() throws Exception {
+    UUID course = UUID.randomUUID();
+    String base = "/api/llm/courses/" + course + "/golden-sets";
+    String published = draftWithCases(course, 3);
+    mvc.perform(asHumanTeacher(post(base + "/" + published + "/publish"), course))
+        .andExpect(status().isOk());
+    String key = UUID.randomUUID().toString();
+
+    var first = body(mvc.perform(asHumanTeacher(post(base + "/" + published + "/next-version"), course)
+            .header("Idempotency-Key", key))
+        .andExpect(status().isCreated()));
+    var retry = body(mvc.perform(asHumanTeacher(post(base + "/" + published + "/next-version"), course)
+            .header("Idempotency-Key", key))
+        .andExpect(status().isCreated())
+        .andExpect(header().string("Location", base + "/" + first.path("id").asText())));
+
+    assertThat(retry).isEqualTo(first);
+    var list = body(mvc.perform(asHumanTeacher(get(base), course)).andExpect(status().isOk()));
+    assertThat(list.path("items")).hasSize(2);
+    // La misma clave para partir de otra versión es otro pedido: 422 sin crear nada.
+    mvc.perform(asHumanTeacher(post(base + "/" + first.path("id").asText() + "/next-version"), course)
+            .header("Idempotency-Key", key))
+        .andExpect(status().isUnprocessableEntity());
+  }
+
+  @Test
+  void retryingAfterTheDraftWasPublishedReturnsItAsItIsNow() throws Exception {
+    UUID course = UUID.randomUUID();
+    String base = "/api/llm/courses/" + course + "/golden-sets";
+    String published = draftWithCases(course, 3);
+    mvc.perform(asHumanTeacher(post(base + "/" + published + "/publish"), course))
+        .andExpect(status().isOk());
+    String key = UUID.randomUUID().toString();
+    String nextVersion = base + "/" + published + "/next-version";
+    String draft = body(mvc.perform(asHumanTeacher(post(nextVersion), course)
+            .header("Idempotency-Key", key))
+        .andExpect(status().isCreated())).path("id").asText();
+    mvc.perform(asHumanTeacher(post(base + "/" + draft + "/publish"), course))
+        .andExpect(status().isOk());
+
+    var retry = body(mvc.perform(asHumanTeacher(post(nextVersion), course)
+            .header("Idempotency-Key", key))
+        .andExpect(status().isCreated()));
+
+    assertThat(retry.path("id").asText()).isEqualTo(draft);
+    assertThat(retry.path("state").asText()).isEqualTo("PUBLISHED");
+  }
+
+  @Test
+  void retryingAfterTheDraftWasDeletedCreatesANewDraftForTheSameKey() throws Exception {
+    UUID course = UUID.randomUUID();
+    String base = "/api/llm/courses/" + course + "/golden-sets";
+    String published = draftWithCases(course, 3);
+    mvc.perform(asHumanTeacher(post(base + "/" + published + "/publish"), course))
+        .andExpect(status().isOk());
+    String key = UUID.randomUUID().toString();
+    String nextVersion = base + "/" + published + "/next-version";
+    String deleted = body(mvc.perform(asHumanTeacher(post(nextVersion), course)
+            .header("Idempotency-Key", key))
+        .andExpect(status().isCreated())).path("id").asText();
+    mvc.perform(asHumanTeacher(delete(base + "/" + deleted), course))
+        .andExpect(status().isNoContent());
+
+    var recreated = body(mvc.perform(asHumanTeacher(post(nextVersion), course)
+            .header("Idempotency-Key", key))
+        .andExpect(status().isCreated()));
+    String id = recreated.path("id").asText();
+    assertThat(id).isNotEqualTo(deleted);
+    mvc.perform(asHumanTeacher(get(base + "/" + id), course)).andExpect(status().isOk());
+
+    // A partir de ahí la clave responde por el borrador nuevo, sin crear un tercero.
+    var retry = body(mvc.perform(asHumanTeacher(post(nextVersion), course)
+            .header("Idempotency-Key", key))
+        .andExpect(status().isCreated()));
+    assertThat(retry).isEqualTo(recreated);
+    var list = body(mvc.perform(asHumanTeacher(get(base), course)).andExpect(status().isOk()));
+    assertThat(list.path("items")).hasSize(2);
   }
 
   @Test

@@ -62,6 +62,7 @@ class ControllersFastCoverageTest {
   private ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CalibrationStatusAuthorization
       calibrationStatusAuthorization;
   @MockBean private GatewayExecutor gatewayExecutor;
+  @MockBean private IdempotentDraftCreation idempotentDrafts;
 
   @Test
   void testEndpoints() throws Exception {
