@@ -97,9 +97,14 @@ class ApiExceptionHandlerCalibrationProblemsTest {
 
     assertThat(tooLarge.getStatusCode().value()).isEqualTo(413);
     assertThat(tooLarge.getBody()).isNotNull();
+    assertThat(tooLarge.getBody().getDetail()).contains("snapshot demasiado grande");
+    assertThat(tooLarge.getBody().getProperties())
+        .containsEntry("request_id", "req-problems")
+        .containsEntry("traceparent", "00-trace-problems-01");
     assertThat(visibility.getStatus()).isEqualTo(400);
     assertThat(visibility.getProperties()).containsEntry("error", "validation_error");
     assertThat(course.getStatus()).isEqualTo(403);
+    assertThat(course.getDetail()).contains("curso ajeno");
   }
 
   @Test

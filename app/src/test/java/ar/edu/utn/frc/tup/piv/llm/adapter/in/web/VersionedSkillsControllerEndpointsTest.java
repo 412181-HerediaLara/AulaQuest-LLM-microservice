@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -32,6 +33,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillCatalogTag;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillContextBudget;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillVersion;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -214,7 +216,14 @@ class VersionedSkillsControllerEndpointsTest {
     mvc.perform(post("/api/llm/evaluator-skill-context/estimate").param("model", "gpt-x")
             .contentType(MediaType.APPLICATION_JSON)
             .content("{\"skills\":\"# skill\"}"))
-        .andExpect(status().isOk());
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.model").value("gpt-x"))
+        .andExpect(jsonPath("$.estimated_tokens").value(120))
+        .andExpect(jsonPath("$.limit_tokens").value(8000))
+        .andExpect(jsonPath("$.components.skills").value(120))
+        .andExpect(jsonPath("$.exact_tokenizer").value(false))
+        .andExpect(jsonPath("$.within_limit").value(true));
+    verify(budget).estimate(eq("gpt-x"), any());
   }
 
   @Test
@@ -247,8 +256,7 @@ class VersionedSkillsControllerEndpointsTest {
             .file(markdown(KEY)))
         .andExpect(status().isCreated());
 
-    org.mockito.Mockito.verify(resourceAuthorization, org.mockito.Mockito.times(4))
-        .requireAdmin(actor);
+    verify(resourceAuthorization, times(4)).requireAdmin(actor);
   }
 
   @Test
@@ -269,6 +277,11 @@ class VersionedSkillsControllerEndpointsTest {
             .content("{\"name\":\"Nuevo\",\"visibility\":\"PRIVATE\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.skill_key").value(KEY));
+
+    verify(management).createVersion(new SkillManagementUseCase.CreateVersionCommand(
+        KEY, "# v2", 2, actor.delegatedUserId(), course));
+    verify(management).updateMetadata(new SkillManagementUseCase.UpdateMetadataCommand(
+        KEY, "Nuevo", null, "PRIVATE", actor.delegatedUserId(), "1"));
   }
 
   @Test
@@ -327,13 +340,29 @@ class VersionedSkillsControllerEndpointsTest {
   }
 
   @Test
-  void privateFavoriteFamilyMigrationRequiresVisibility() throws Exception {
+  void privateFavoriteFamilyMigrationIsAllowedForTheOwner() throws Exception {
     when(visibility.owner(KEY)).thenReturn(actor.delegatedUserId());
 
     mvc.perform(post("/api/llm/evaluator-skills/{key}/favorites/migrate", KEY)
             .param("from_skill_version_id", UUID.randomUUID().toString())
             .param("to_skill_version_id", UUID.randomUUID().toString()))
         .andExpect(status().isNoContent());
+  }
+
+  @Test
+  void privateFavoriteFamilyMigrationWithoutOwnershipIsForbidden() throws Exception {
+    when(visibility.owner(KEY)).thenReturn(UUID.randomUUID());
+    when(visibility.latest(KEY)).thenReturn(Optional.of(metadata(
+        version(UUID.randomUUID(), SkillState.AVAILABLE, UUID.randomUUID()), "PRIVATE")));
+    when(visibility.courseIds(KEY)).thenReturn(List.of());
+
+    mvc.perform(post("/api/llm/evaluator-skills/{key}/favorites/migrate", KEY)
+            .param("from_skill_version_id", UUID.randomUUID().toString())
+            .param("to_skill_version_id", UUID.randomUUID().toString()))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("SKILL_FORBIDDEN"));
+
+    verify(management, never()).migrateFavorite(any());
   }
 
   @Test
@@ -450,7 +479,7 @@ class VersionedSkillsControllerEndpointsTest {
   private static MockMultipartFile markdown(String key) {
     return new MockMultipartFile("file", "SKILL.md", "text/markdown",
         ("---\nskill_key: " + key + "\nname: Review\nvisibility: PRIVATE\n---\n# Safe")
-            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            .getBytes(StandardCharsets.UTF_8));
   }
 
   private static SkillVersion version(UUID id, SkillState state, UUID author) {
