@@ -26,7 +26,15 @@ Cambios quirúrgicos posteriores a a2f2f97ab; el gate anterior no acredita este 
 | finish sin callback de uso | Emite la primera métrica después de persistir, solo si hubo prepare; el guard existente impide duplicados. Sesión no preparada no emite. |
 | Readiness de recovery acotada | Se conserva el check de infraestructura existente. No se amplía a salud continua del executor ni se altera @EnableScheduling global; limitación ya documentada. |
 
-Pruebas focalizadas y gate final de este delta: pendientes. No se modifican contratos,
+Focalizadas: BUILD SUCCESS, 47 unitarias + 11 IT PostgreSQL, sin fallos/errores/omisiones
+(2 min 07 s), log `g03-consumos-minor-focused.log`.
+Primer gate sobre `f9ea0bd06a86a52252886334d9089ab1c8f7cf2d`: clean compile aprobado
+(34,419 s); clean verify FALLÓ tras 25 min 44 s por ocho CommentSize de PMD en Javadoc nuevos.
+App terminó 6.186 unitarias y 1.158 IT sin fallos/errores (9 y 2 omisiones). Checkstyle aprobó;
+los laboratorios no llegaron a ejecutarse. Se compactaron solo comentarios, conservando la
+información completa en arquitectura/runbook, sin cambiar comportamiento ni reglas.
+Logs `g03-consumos-minor-{compile,verify}.log`. Repetición definitiva pendiente.
+No se modifican contratos,
 migraciones, flags por defecto ni reglas de calidad. El push continúa siendo exclusivamente humano
 por AGENTS §3.6; no se publica automáticamente aunque la PR abierta sea la misma.
 

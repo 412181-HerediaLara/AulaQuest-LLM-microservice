@@ -64,10 +64,9 @@ public final class GatewayEconomicExecutor {
   /** Orquesta la cadena existente sin volver a preparar sus intentos.
    * @param <T> resultado funcional
    * @param operation intención explícita
-   * @param timeout plazo global positivo, máximo 295 s; reserva 5 s adicionales para cierre
+   * @param timeout (0,295] s (+5 s de lease); inválido: MISSING_CONFIGURATION
    * @param body selector y candidatos existentes
-   * @return resultado confirmado una sola vez
-   * @throws EconomicFailure MISSING_CONFIGURATION si el timeout es nulo, no positivo o supera 295 s */
+   * @return resultado confirmado una sola vez */
   public <T> T executeOperation(LogicalOperation operation, Duration timeout, Supplier<T> body) {
     long started = System.nanoTime();
     if (timeout == null || timeout.isNegative() || timeout.isZero()

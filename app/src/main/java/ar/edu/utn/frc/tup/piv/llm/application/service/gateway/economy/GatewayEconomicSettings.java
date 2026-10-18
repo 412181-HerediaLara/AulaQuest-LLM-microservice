@@ -21,7 +21,7 @@ public final class GatewayEconomicSettings {
   /** @param observation observación física requerida
    * @param chargingParam activación global
    * @param enabledFunctions lista cerrada de funciones opt-in
-   * @deprecated compatibilidad de fixtures; usar cuatro argumentos con protección explícita */
+   * @deprecated fixtures only; use four explicit arguments */
   @Deprecated
   public GatewayEconomicSettings(
       boolean observation, boolean chargingParam, String enabledFunctions) {
