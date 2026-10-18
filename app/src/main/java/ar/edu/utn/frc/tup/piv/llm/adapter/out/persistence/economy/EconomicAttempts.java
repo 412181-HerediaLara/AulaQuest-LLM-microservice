@@ -25,11 +25,11 @@ final class EconomicAttempts {
          input_tokens, output_tokens, cost_usd, latency_ms, outcome, attempts, request_id, traceparent,
          economic_operation_id, gateway_operation_id, dispatch_deadline, attempt_sequence, deployment_id,
          attempt_state, usage_quality, cost_quality, credential_id, credential_scope,
-         price_input_per_1k, price_output_per_1k, price_source, price_effective_from)
+         price_input_per_1k, price_output_per_1k, price_source, price_effective_from, course_ai_enabled)
       values (:id, clock_timestamp(), :function, :provider, :model, :domain, :course, :user,
          null, null, null, 0, 'UNKNOWN', 1, :request, :trace, :logical, :operation, :deadline, :sequence, :deployment,
          'AUTHORIZED', 'UNKNOWN', 'UNKNOWN', :credential, cast(:scope as llm.provider_credential_scope),
-         :priceIn, :priceOut, :priceSource, :priceFrom)
+         :priceIn, :priceOut, :priceSource, :priceFrom, :courseAi)
       """;
   /** Acceso JDBC transaccional. */
   private final JdbcTemplate jdbc;
@@ -90,7 +90,8 @@ final class EconomicAttempts {
         .addValue("priceIn", price == null ? null : price.inputPerThousandUsd())
         .addValue("priceOut", price == null ? null : price.outputPerThousandUsd())
         .addValue("priceSource", price == null ? null : price.source())
-        .addValue("priceFrom", price == null ? null : Timestamp.from(price.effectiveFrom()));
+        .addValue("priceFrom", price == null ? null : Timestamp.from(price.effectiveFrom()))
+        .addValue("courseAi", attempt.courseAiEnabled());
     new NamedParameterJdbcTemplate(jdbc).update(INSERT_SQL, params);
   }
 

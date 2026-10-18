@@ -100,7 +100,7 @@ class GatewayPhysicalAccountingIT {
     var calculator = new AiCallCostCalculator(properties, null);
     usage = new GatewayUsageLog(null, calculator, AiCallLogWriter.synchronous(legacy), null, enabled);
     var observer = new GatewayPhysicalAccounting(physical, new AiModelPriceRepository(jdbc),
-        new EconomicTelemetry(new SimpleMeterRegistry()), enabled);
+        new EconomicTelemetry(new SimpleMeterRegistry()), enabled, ignored -> CourseAiMode.AI_ENABLED);
     executor = new GatewayExecutor(properties, new GatewayBudget(), usage, observer);
   }
 
@@ -123,6 +123,7 @@ class GatewayPhysicalAccountingIT {
     assertEquals(1, count());
     assertEquals(attribution, workerScope.get());
     assertEquals(course, row.get("course_cohort_id"));
+    assertEquals(Boolean.TRUE, row.get("course_ai_enabled"));
     assertEquals(credential.id(), row.get("credential_id"));
     assertEquals("COURSE", row.get("credential_scope").toString());
     assertEquals(deployment, row.get("deployment_id"));

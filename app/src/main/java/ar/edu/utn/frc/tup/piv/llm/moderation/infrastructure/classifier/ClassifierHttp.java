@@ -1,5 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Target;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.ProviderDispatchScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence.Outcome;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,19 +49,58 @@ final class ClassifierHttp {
 
   /** Ejecuta la llamada y, si falla, loguea sin datos sensibles y relanza.
    * @param provider id del proveedor
+   * @param model modelo configurado real
    * @param request llamada HTTP
    * @param <T> tipo de la respuesta
    * @return respuesta del proveedor */
-  static <T> T call(String provider, Supplier<T> request) {
+  static <T> T call(String provider, String model, Supplier<T> request) {
+    ProviderDispatchScope.mark(ProviderDispatchScope.Stage.PREPARING);
+    var session = GatewayPhysicalScope.currentAttempt();
+    if (session != null) {
+      session.prepare(new Target(provider, model, null));
+    }
     long start = System.nanoTime();
+    ProviderDispatchScope.mark(ProviderDispatchScope.Stage.ENTERED);
     try {
       return request.get();
     } catch (RestClientResponseException e) {
+      if (session != null) {
+        session.failure(Outcome.FAILED);
+      }
       logFailure(provider, start, String.valueOf(e.getStatusCode().value()));
       throw e;
     } catch (RuntimeException e) {
+      if (session != null) {
+        session.failure(Outcome.UNKNOWN);
+      }
       logFailure(provider, start, e.getClass().getSimpleName());
       throw e;
+    }
+  }
+
+  /** Guarda uso antes del parser sin fabricar contadores ausentes.
+   * @param input entrada conocida
+   * @param output salida conocida */
+  static void usage(Integer input, Integer output) {
+    var session = GatewayPhysicalScope.currentAttempt();
+    if (session != null) {
+      session.reported(input, output);
+    }
+  }
+
+  /** No cambia las excepciones ni las reglas de clasificación existentes.
+   * @param parser parser funcional vigente
+   * @param <T> resultado
+   * @return veredicto */
+  static <T> T parsed(Supplier<T> parser) {
+    try {
+      return parser.get();
+    } catch (RuntimeException failure) {
+      var session = GatewayPhysicalScope.currentAttempt();
+      if (session != null) {
+        session.finish(Outcome.INVALID);
+      }
+      throw failure;
     }
   }
 
