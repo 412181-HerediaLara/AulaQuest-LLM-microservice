@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 
 /** Capacidad compartida por candidatos y workers, sin contenido del proveedor. */
@@ -93,7 +94,9 @@ public final class GatewayLogicalSession {
   }
 
   private void requireLive() {
-    if (closed || Duration.ofNanos(Math.max(0, System.nanoTime() - started)).compareTo(timeout) >= 0) {
+    Instant expires = session.reservation().expiresAt();
+    if (closed || expires == null || !expires.isAfter(Instant.now())
+        || Duration.ofNanos(Math.max(0, System.nanoTime() - started)).compareTo(timeout) >= 0) {
       throw new EconomicFailure(EconomicFailure.Reason.STALE_CLAIM);
     }
   }

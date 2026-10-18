@@ -51,6 +51,8 @@ class AllocationReplayIsolationIT {
   private JdbcTemplate jdbc;
   private CourseBudgetRepository budgets;
   private CourseBudgetService service;
+  private AllocationBookkeeping bookkeeping;
+  private CourseMembershipPort memberships;
 
   @BeforeAll
   static void migrate() {
@@ -69,11 +71,11 @@ class AllocationReplayIsolationIT {
     var source = new DriverManagerDataSource(DATABASE.getJdbcUrl(), DATABASE.getUsername(), DATABASE.getPassword());
     jdbc = new JdbcTemplate(source);
     budgets = new CourseBudgetRepository(jdbc);
-    var memberships = mock(CourseMembershipPort.class);
+    memberships = mock(CourseMembershipPort.class);
     when(memberships.membership(any(), any(), any()))
         .thenReturn(new CourseMembershipPort.Membership("STUDENT", "ACTIVE"));
     var mapper = new ObjectMapper();
-    var bookkeeping = new AllocationBookkeeping(new IdempotencyRepository(jdbc, mapper), mock(AuditLoggingPort.class),
+    bookkeeping = new AllocationBookkeeping(new IdempotencyRepository(jdbc, mapper), mock(AuditLoggingPort.class),
         mapper, new TransactionTemplate(new DataSourceTransactionManager(source)));
     service = new CourseBudgetService(budgets, mock(AiConsumptionQueryPort.class), memberships, bookkeeping);
     budgets.appendBudget(course, 1, BigDecimal.TEN, "synthetic", author);
@@ -87,6 +89,35 @@ class AllocationReplayIsolationIT {
     assertThatThrownBy(() -> service.assign(command(otherCourse))).isInstanceOf(IdempotencyConflictException.class);
     assertThat(budgets.latestAllocations(otherCourse)).isEmpty();
     assertThat(rows()).isEqualTo(1);
+  }
+
+  @Test
+  void administrativeWritesProtectExistingCommitmentsWithNewChargingDisabled() {
+    service.assign(command(course));
+    var ledger = new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.JdbcEconomicLedgerAdapter(jdbc,
+        new DataSourceTransactionManager(jdbc.getDataSource()));
+    var account = new ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount(
+        ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount.Kind.STUDENT, course, student);
+    ledger.open(new ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.AccountOpening(
+        account, java.time.Instant.EPOCH, BigDecimal.ZERO, "synthetic-opening"));
+    var operation = new ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation(
+        new ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation.Key("synthetic-service", "test", UUID.randomUUID(), "a".repeat(64)),
+        account, new ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation.Terms(
+            ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.TUTOR, "synthetic", new BigDecimal("0.80")),
+        new ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation.Trace("synthetic", "trace"),
+        new ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution(
+            ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain.TUTOR, course, student));
+    var held = ledger.reserve(operation, java.time.Duration.ofMinutes(1));
+    var guard = new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalBalanceGuard(
+        new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.JdbcLogicalBalanceFloorAdapter(jdbc),
+        new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayEconomicSettings(false, false, "", true));
+    var protectedService = new CourseBudgetService(budgets, mock(AiConsumptionQueryPort.class), memberships, bookkeeping, guard);
+    assertThatThrownBy(() -> protectedService.assign(
+        new AssignAllocation(course, List.of(student), "0.79", "synthetic", UUID.randomUUID(), actor)))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.consumption.AmountBelowMinimumException.class);
+    ledger.release(held.claim());
+    protectedService.assign(new AssignAllocation(course, List.of(student), "0.79", "synthetic", UUID.randomUUID(), actor));
+    assertThat(budgets.latestAllocations(course).get(student)).isEqualByComparingTo("0.79");
   }
 
   @Test

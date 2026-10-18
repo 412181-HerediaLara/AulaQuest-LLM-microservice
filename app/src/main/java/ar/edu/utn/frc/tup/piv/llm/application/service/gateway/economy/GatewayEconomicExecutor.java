@@ -23,6 +23,8 @@ public final class GatewayEconomicExecutor {
   private static final long NANOS_PER_MILLI = 1_000_000;
   /** Máximo de lease soportado por el ledger existente. */
   private static final Duration MAX_LEASE = Duration.ofMinutes(5);
+  /** Margen para persistir el cierre, sin extender operaciones expuestas. */
+  private static final Duration CLOSING_MARGIN = Duration.ofSeconds(5);
   /** Ledger lógico interno. */
   private final EconomicLedgerPort ledger;
   /** Bitácora física única. */
@@ -67,7 +69,11 @@ public final class GatewayEconomicExecutor {
    * @return resultado confirmado una sola vez */
   public <T> T executeOperation(LogicalOperation operation, Duration timeout, Supplier<T> body) {
     long started = System.nanoTime();
-    var lease = timeout.compareTo(MAX_LEASE) > 0 ? MAX_LEASE : timeout;
+    if (timeout == null || timeout.isNegative() || timeout.isZero()
+        || timeout.compareTo(MAX_LEASE.minus(CLOSING_MARGIN)) > 0) {
+      throw new EconomicFailure(EconomicFailure.Reason.MISSING_CONFIGURATION);
+    }
+    var lease = timeout.plus(CLOSING_MARGIN);
     var reservation = begin(operation, lease);
     var remaining = timeout.minus(Duration.ofNanos(Math.max(0, System.nanoTime() - started)));
     var connected = new GatewayLogicalSession(ledger, reservation, telemetry, remaining);

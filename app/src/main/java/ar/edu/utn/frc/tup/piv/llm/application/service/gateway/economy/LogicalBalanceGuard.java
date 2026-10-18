@@ -24,12 +24,12 @@ public final class LogicalBalanceGuard {
   /** @param course cohorte bloqueada
    * @return mínimos lógicos, o vacío sin tocar persistencia */
   public Map<UUID, BigDecimal> students(UUID course) {
-    return settings.charging() ? floors.students(course) : Map.of();
+    return settings.protection() ? floors.students(course) : Map.of();
   }
 
   /** @param course cohorte bloqueada
    * @return capacidad comprometida del curso, o cero con flag OFF */
   public BigDecimal course(UUID course) {
-    return settings.charging() ? floors.course(course) : BigDecimal.ZERO;
+    return settings.protection() ? floors.course(course) : BigDecimal.ZERO;
   }
 }
