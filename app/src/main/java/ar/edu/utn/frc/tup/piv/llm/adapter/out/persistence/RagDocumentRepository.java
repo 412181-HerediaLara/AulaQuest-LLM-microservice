@@ -368,6 +368,16 @@ public class RagDocumentRepository
    * @param contentId identidad del material */
   @Override
   public void removeLinksForContent(UUID courseCohortId, String contentId) {
+    // Un documento compartido con otro material activo sigue sirviéndose: se libera
+    // del material que se retira para que éste no lo siga viendo como propio.
+    jdbc.update(
+        "update llm.rag_documents d set content_id = null where d.course_cohort_id = ?"
+            + " and d.content_id = ? and d.retired_at is null and exists (select 1 from"
+            + " llm.rag_material_documents l where l.document_id = d.id and l.active"
+            + " and l.content_id <> ?)",
+        courseCohortId,
+        contentId,
+        contentId);
     jdbc.update(
         "delete from llm.rag_material_documents where course_cohort_id = ? and content_id = ?",
         courseCohortId,
@@ -410,7 +420,9 @@ public class RagDocumentRepository
         "select distinct d.content_hash from llm.rag_documents d where d.course_cohort_id = ?"
             + " and d.content_hash is not null and d.retired_at is null and (d.content_id = ?"
             + " or exists (select 1 from llm.rag_material_documents l where l.document_id = d.id"
-            + " and l.course_cohort_id = d.course_cohort_id and l.content_id = ?))",
+            + " and l.course_cohort_id = d.course_cohort_id and l.content_id = ?))"
+            // Orden estable: dos retiros concurrentes toman los candados en el mismo orden.
+            + " order by d.content_hash",
         String.class,
         courseCohortId,
         contentId,

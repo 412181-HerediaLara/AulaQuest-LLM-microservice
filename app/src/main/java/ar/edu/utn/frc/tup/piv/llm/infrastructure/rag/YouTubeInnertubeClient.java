@@ -57,6 +57,12 @@ public class YouTubeInnertubeClient {
   private static final long API_KEY_CACHE_TTL_MILLIS =
       Duration.ofHours(API_KEY_CACHE_TTL_HOURS).toMillis();
 
+  /** Status que indica una key de innertube rechazada. */
+  private static final int HTTP_UNAUTHORIZED = 401;
+
+  /** Status que indica una key de innertube rechazada. */
+  private static final int HTTP_FORBIDDEN = 403;
+
   /** Cliente HTTP hacia YouTube. */
   private final RestClient client;
 
@@ -206,7 +212,12 @@ public class YouTubeInnertubeClient {
         throw new TranscriptBlockedException(
             "player " + httpFailure.getStatusCode().value(), httpFailure);
       }
-      return YouTubePlayerResponse.apiKeyRejected();
+      int status = httpFailure.getStatusCode().value();
+      if (status == HTTP_UNAUTHORIZED || status == HTTP_FORBIDDEN) {
+        return YouTubePlayerResponse.apiKeyRejected();
+      }
+      // 400/404/etc.: el pedido o el video no se arreglan reintentando.
+      throw new TranscriptNotFoundException("player " + status);
     } catch (ResourceAccessException networkFailure) {
       throw new TranscriptBlockedException("player inaccesible", networkFailure);
     }

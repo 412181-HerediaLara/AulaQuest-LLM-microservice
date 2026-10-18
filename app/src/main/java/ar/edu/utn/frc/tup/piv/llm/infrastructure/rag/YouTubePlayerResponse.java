@@ -18,7 +18,9 @@ final class YouTubePlayerResponse {
 
   /** Indicios en {@code playabilityStatus.reason} de un video ilegible para siempre. */
   private static final Pattern PERMANENT_REASON =
-      Pattern.compile("private|age|unavailable|removed|deleted|not available|copyright");
+      Pattern.compile(
+          "\\b(private|age[- ]restricted|confirm your age|unavailable|removed|deleted"
+              + "|not available|copyright)\\b");
 
   /** Reproducibilidad del video según el player. */
   enum Playability {
@@ -85,11 +87,14 @@ final class YouTubePlayerResponse {
    * @return permanente si el motivo es privacidad/edad/indisponibilidad;
    *     transitorio si es la verificación de bot (que sí se puede superar) */
   private static Playability loginRequiredPlayability(JsonNode root) {
-    String reason =
-        (root.path("playabilityStatus").path("reason").asText("")
-                + " "
-                + root.path("playabilityStatus").path("errorScreen"))
-            .toLowerCase(Locale.ROOT);
+    JsonNode status = root.path("playabilityStatus");
+    // Solo el texto visible: volcar el JSON del errorScreen haría coincidir "age" con
+    // "playerErrorMessageRenderer" y volvería permanente el bloqueo de bot.
+    StringBuilder text = new StringBuilder(status.path("reason").asText(""));
+    JsonNode errorScreen = status.path("errorScreen");
+    errorScreen.findValuesAsText("simpleText").forEach(t -> text.append(' ').append(t));
+    errorScreen.findValuesAsText("text").forEach(t -> text.append(' ').append(t));
+    String reason = text.toString().toLowerCase(Locale.ROOT);
     return PERMANENT_REASON.matcher(reason).find() ? Playability.UNAVAILABLE : Playability.BLOCKED;
   }
 

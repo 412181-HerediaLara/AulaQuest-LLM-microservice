@@ -130,6 +130,40 @@ class YouTubeInnertubeClientTest {
   }
 
   @Test
+  void aBotCheckWithAnErrorScreenIsTransient() {
+    // Payload realista: el errorScreen trae "playerErrorMessageRenderer", que no debe
+    // confundirse con una restricción de edad ("age" dentro de "message").
+    stubPlayer(
+        200,
+        "{\"playabilityStatus\":{\"status\":\"LOGIN_REQUIRED\","
+            + "\"reason\":\"Sign in to confirm you're not a bot\","
+            + "\"errorScreen\":{\"playerErrorMessageRenderer\":{\"reason\":"
+            + "{\"simpleText\":\"Sign in to confirm you're not a bot\"}}}}}");
+
+    assertThatThrownBy(() -> client.fetchCaptionTracks(VIDEO_ID, "es"))
+        .isInstanceOf(TranscriptBlockedException.class);
+  }
+
+  @Test
+  void anAgeRestrictedVideoIsPermanent() {
+    stubPlayer(
+        200,
+        "{\"playabilityStatus\":{\"status\":\"LOGIN_REQUIRED\","
+            + "\"reason\":\"Sign in to confirm your age\"}}");
+
+    assertThatThrownBy(() -> client.fetchCaptionTracks(VIDEO_ID, "es"))
+        .isInstanceOf(TranscriptNotFoundException.class);
+  }
+
+  @Test
+  void aBadRequestFromThePlayerIsPermanent() {
+    stubPlayer(400, "");
+
+    assertThatThrownBy(() -> client.fetchCaptionTracks(VIDEO_ID, "es"))
+        .isInstanceOf(TranscriptNotFoundException.class);
+  }
+
+  @Test
   void anUnplayableStatusIsPermanent() {
     // Un video no disponible no se arregla reintentando.
     stubPlayer(200, UNPLAYABLE);

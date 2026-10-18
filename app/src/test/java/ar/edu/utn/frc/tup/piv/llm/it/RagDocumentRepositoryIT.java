@@ -224,6 +224,35 @@ class RagDocumentRepositoryIT extends AbstractIntegrationIT {
         .contains(shared.id());
   }
 
+  /** Retirar el dueño de un doc compartido no lo deja "activo" para el material retirado. */
+  @Test
+  void retiringTheOwnerReleasesASharedDocumentFromItsContentId() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument shared = document(cohort, "shared.pdf", true);
+    repository.saveMaterial(shared, source("cnt-a"), "hash-shared-owner");
+    repository.linkMaterial(cohort, "cnt-a", shared.id(), true);
+    repository.linkMaterial(cohort, "cnt-b", shared.id(), true);
+
+    repository.removeLinksForContent(cohort, "cnt-a");
+
+    assertThat(repository.findActiveByContent(cohort, "cnt-a")).isEmpty();
+    assertThat(repository.activeVersion(cohort, "cnt-a")).isEmpty();
+    assertThat(repository.findActiveByContent(cohort, "cnt-b"))
+        .extracting(RagDocument::id)
+        .containsExactly(shared.id());
+  }
+
+  /** Los candados de contenido se toman siempre en el mismo orden. */
+  @Test
+  void contentHashesAreListedInAStableOrder() {
+    UUID cohort = UUID.randomUUID();
+    repository.saveMaterial(document(cohort, "z.pdf", false), source("cnt-a"), "hash-z");
+    repository.saveMaterial(document(cohort, "a.pdf", false), source("cnt-a"), "hash-a");
+
+    assertThat(repository.contentHashesForContent(cohort, "cnt-a"))
+        .containsExactly("hash-a", "hash-z");
+  }
+
   /** B2(b): dedup sobre un doc ajeno conmuta la versión del material. */
   @Test
   void dedupingOntoACanonicalSwitchesTheMaterialsVersion() {
