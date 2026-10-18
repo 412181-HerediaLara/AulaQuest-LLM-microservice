@@ -55,9 +55,10 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
     jdbc.update(
         "insert into llm.provider_credentials (id, provider_key, display_name, public_configuration,"
             + " secret_mask, created_by_user_id, state, scope, secret_source, secret_ref,"
-            + " secret_version, owner_user_id) values (?, 'fake', ?, '{}'::jsonb, 'No necesita clave',"
-            + " ?, 'ACTIVE', ?::llm.provider_credential_scope, 'VAULT', ?, 1, ?)",
-        id, "Fondos " + id, TEACHER, scope, "tpi/g03/llm-providers/it/" + id, owner);
+            + " secret_version, owner_user_id, course_cohort_id) values (?, 'fake', ?, '{}'::jsonb, 'No necesita clave',"
+            + " ?, 'ACTIVE', ?::llm.provider_credential_scope, 'VAULT', ?, 1, ?, ?)",
+        id, "Fondos " + id, TEACHER, scope, "tpi/g03/llm-providers/it/" + id, owner,
+        "COURSE".equals(scope) ? COURSE : null);
     return id;
   }
 
@@ -120,6 +121,49 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
     assertThat(body.get("remaining_usd").asText()).isEqualTo("7.5000");
     assertThat(jdbc.queryForObject("select credential_id from llm.ai_provider_funds", UUID.class))
         .isEqualTo(global);
+  }
+
+  @Test
+  void twoGlobalKeysKeepTheirFundsSeparateFromProviderAndNonGlobalCredentials() throws Exception {
+    UUID second = credential("GLOBAL", null);
+    UUID course = credential("COURSE", null);
+    try {
+      call(second, "1.00000000");
+      call(course, "3.00000000");
+      call(mine, "4.00000000");
+      String key = UUID.randomUUID().toString();
+      for (int replay = 0; replay < 2; replay++) {
+        mvc.perform(admin(put(CREDENTIALS + "/" + global + "/funds"))
+                .header(IDEMPOTENCY_KEY, key).content("{\"amount_usd\":\"10\",\"reason\":\"IT readiness\"}"))
+            .andExpect(status().isOk());
+      }
+      mvc.perform(declare(second, "20", "IT readiness")).andExpect(status().isOk());
+      var provider = body(mvc.perform(admin(put("/api/llm/admin/consumption/providers/fake/funds"))
+              .header(IDEMPOTENCY_KEY, UUID.randomUUID().toString())
+              .content("{\"amount_usd\":\"100\",\"reason\":\"IT provider only\"}"))
+          .andExpect(status().isOk()));
+      assertThat(provider.get("funded_usd").asText()).isEqualTo("100.0000");
+      assertThat(provider.get("consumed_usd").asText()).isEqualTo("19.5000");
+      assertThat(provider.get("remaining_usd").asText()).isEqualTo("80.5000");
+      var credentials = body(mvc.perform(admin(get(CREDENTIALS))).andExpect(status().isOk()));
+      assertThat(ids(credentials)).contains(global.toString(), second.toString())
+          .doesNotContain(mine.toString(), course.toString());
+      for (JsonNode item : credentials.get("items")) {
+        if (item.get("credential_id").asText().equals(second.toString())) {
+          assertThat(item.get("funded_usd").asText()).isEqualTo("20.0000");
+          assertThat(item.get("remaining_usd").asText()).isEqualTo("19.0000");
+        }
+        if (item.get("credential_id").asText().equals(global.toString())) {
+          assertThat(item.get("remaining_usd").asText()).isEqualTo("7.5000");
+        }
+      }
+      assertThat(fundsRows()).isEqualTo(3);
+      mvc.perform(declare(course, "5", "no global")).andExpect(status().isNotFound());
+    } finally {
+      jdbc.update("delete from llm.ai_call_log where credential_id in (?, ?)", second, course);
+      jdbc.update("delete from llm.ai_provider_funds where credential_id = ?", second);
+      jdbc.update("delete from llm.provider_credentials where id in (?, ?)", second, course);
+    }
   }
 
   @Test
