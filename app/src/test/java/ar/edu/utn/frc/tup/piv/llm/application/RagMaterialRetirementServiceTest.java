@@ -82,29 +82,24 @@ class RagMaterialRetirementServiceTest {
   void retiringAMaterialReturnsHowManyVersionsItRetired() {
     UUID a = UUID.randomUUID();
     List<RagDocument> one = List.of(version(a));
-    when(documents.findNotRetiredByContent(COHORT, "cnt-1")).thenReturn(one);
+    when(documents.findRetireableByContent(COHORT, "cnt-1")).thenReturn(one);
     when(versions.retireAll(one, COHORT, ACTOR, "Baja")).thenReturn(1);
 
     assertThat(service.retireMaterial(COHORT, "cnt-1", ACTOR, "Baja")).isEqualTo(1);
+    verify(documents).removeLinksForContent(COHORT, "cnt-1");
     verify(versions).retireAll(one, COHORT, ACTOR, "Baja");
   }
 
   @Test
-  @DisplayName("El contenido compartido se retira solo si no lo enlaza otro material")
-  void sharedContentIsRetiredOnlyWhenNoOtherMaterialLinksIt() {
-    UUID shared = UUID.randomUUID();
-    UUID own = UUID.randomUUID();
-    RagDocument sharedDoc = version(shared);
-    RagDocument ownDoc = version(own);
-    when(documents.findNotRetiredByContent(COHORT, "cnt-2")).thenReturn(List.of(ownDoc));
-    when(documents.findLinkedToContent(COHORT, "cnt-2")).thenReturn(List.of(sharedDoc));
-    when(documents.activeLinks(shared)).thenReturn(1L);
-    when(documents.activeLinks(own)).thenReturn(0L);
-    when(versions.retireAll(List.of(ownDoc), COHORT, ACTOR, "Baja")).thenReturn(1);
+  @DisplayName("Retirar un material toma el candado de contenido antes de decidir")
+  void retiringAMaterialLocksTheContentBeforeDeciding() {
+    when(documents.contentHashesForContent(COHORT, "cnt-1")).thenReturn(List.of("hash-a", "hash-b"));
+    when(documents.findRetireableByContent(COHORT, "cnt-1")).thenReturn(List.of());
 
-    assertThat(service.retireMaterial(COHORT, "cnt-2", ACTOR, "Baja")).isEqualTo(1);
-    verify(documents).removeLinksForContent(COHORT, "cnt-2");
-    verify(versions).retireAll(List.of(ownDoc), COHORT, ACTOR, "Baja");
+    service.retireMaterial(COHORT, "cnt-1", ACTOR, "Baja");
+
+    verify(documents).lockContentHash(COHORT, "hash-a");
+    verify(documents).lockContentHash(COHORT, "hash-b");
   }
 
   @Test

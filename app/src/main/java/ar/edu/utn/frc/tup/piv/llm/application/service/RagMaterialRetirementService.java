@@ -5,7 +5,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialRetirementQueu
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseRetirement;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -51,19 +50,14 @@ public class RagMaterialRetirementService {
   public int retireMaterial(
       UUID courseCohortId, String contentId, RagVersionAuditPort.Actor actor, String reason) {
     int cancelled = jobs.cancelOpenFor(courseCohortId, contentId);
-    // Dedup de contenido (Fase 2): el material puede estar servido por un
-    // documento que comparte con otro material_id. Se quitan sus enlaces y se
-    // retira el documento solo si no le quedan enlaces activos.
-    List<RagDocument> candidates =
-        new ArrayList<>(documents.findNotRetiredByContent(courseCohortId, contentId));
-    for (RagDocument linked : documents.findLinkedToContent(courseCohortId, contentId)) {
-      if (candidates.stream().noneMatch(candidate -> candidate.id().equals(linked.id()))) {
-        candidates.add(linked);
-      }
-    }
+    // Dedup de contenido (Fase 2/C3): se toma el candado del contenido (mismo key
+    // que el indexador) antes de decidir el retiro, para no correr contra una
+    // dedup/activación concurrente. Los documentos compartidos por otro material
+    // activo no se retiran.
+    documents.contentHashesForContent(courseCohortId, contentId)
+        .forEach(hash -> documents.lockContentHash(courseCohortId, hash));
+    List<RagDocument> own = documents.findRetireableByContent(courseCohortId, contentId);
     documents.removeLinksForContent(courseCohortId, contentId);
-    List<RagDocument> own =
-        candidates.stream().filter(document -> documents.activeLinks(document.id()) == 0).toList();
     int retired = versions.retireAll(own, courseCohortId, actor, reason);
     LOG.info(
         "Material retirado [contentId={}, versiones={}, jobsDescartados={}]",

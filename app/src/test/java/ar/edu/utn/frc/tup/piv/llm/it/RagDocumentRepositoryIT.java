@@ -187,8 +187,8 @@ class RagDocumentRepositoryIT extends AbstractIntegrationIT {
     UUID cohort = UUID.randomUUID();
     RagDocument doc = document(cohort, "shared.pdf", true);
     repository.saveMaterial(doc, source("cnt-1"), "hash-shared");
-    repository.linkMaterial(cohort, "cnt-1", doc.id());
-    repository.linkMaterial(cohort, "cnt-2", doc.id());
+    repository.linkMaterial(cohort, "cnt-1", doc.id(), true);
+    repository.linkMaterial(cohort, "cnt-2", doc.id(), true);
 
     assertThat(repository.findLinkedToContent(cohort, "cnt-2"))
         .extracting(RagDocument::id)
@@ -199,6 +199,48 @@ class RagDocumentRepositoryIT extends AbstractIntegrationIT {
     assertThat(repository.activeLinks(doc.id())).isEqualTo(1L);
     repository.removeLinksForCourse(cohort);
     assertThat(repository.activeLinks(doc.id())).isZero();
+  }
+
+  /** B2(a): el switch de versión del dueño no desactiva un doc compartido. */
+  @Test
+  void theOwnerSwitchKeepsASharedDocumentServed() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument shared = document(cohort, "shared.pdf", true);
+    RagDocument newVersion = document(cohort, "shared-v2.pdf", false);
+    repository.saveMaterial(shared, source("cnt-a"), "hash-shared");
+    repository.saveMaterial(newVersion, source("cnt-a"), "hash-v2");
+    repository.linkMaterial(cohort, "cnt-a", shared.id(), true);
+    repository.linkMaterial(cohort, "cnt-b", shared.id(), true);
+
+    repository.switchActiveDocument(cohort, "cnt-a", newVersion.id());
+
+    assertThat(repository.findById(shared.id()).orElseThrow().active()).isTrue();
+    assertThat(repository.findById(newVersion.id()).orElseThrow().active()).isTrue();
+    assertThat(repository.findActiveByContent(cohort, "cnt-a"))
+        .extracting(RagDocument::id)
+        .containsExactly(newVersion.id());
+    assertThat(repository.findActiveByContent(cohort, "cnt-b"))
+        .extracting(RagDocument::id)
+        .contains(shared.id());
+  }
+
+  /** B2(b): dedup sobre un doc ajeno conmuta la versión del material. */
+  @Test
+  void dedupingOntoACanonicalSwitchesTheMaterialsVersion() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument own = document(cohort, "a-v1.pdf", true);
+    RagDocument canonical = document(cohort, "b.pdf", true);
+    repository.saveMaterial(own, source("cnt-a"), "hash-a1");
+    repository.saveMaterial(canonical, source("cnt-b"), "hash-b");
+    repository.linkMaterial(cohort, "cnt-a", own.id(), true);
+    repository.linkMaterial(cohort, "cnt-b", canonical.id(), true);
+
+    repository.switchActiveDocument(cohort, "cnt-a", canonical.id());
+
+    assertThat(repository.findById(own.id()).orElseThrow().active()).isFalse();
+    assertThat(repository.findActiveByContent(cohort, "cnt-a"))
+        .extracting(RagDocument::id)
+        .containsExactly(canonical.id());
   }
 
   private static RagIngestionJob.Source source(String contentId) {

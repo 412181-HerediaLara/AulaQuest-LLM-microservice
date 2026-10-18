@@ -35,4 +35,23 @@ public interface RagDocumentRetirementPort {
   /** Quita todos los enlaces de la cohorte.
    * @param courseCohortId owning cohort */
   void removeLinksForCourse(UUID courseCohortId);
+
+  /** Documentos no retirados servidos por el material que se pueden retirar (no
+   * los comparte otro material activo). Reemplaza el N+1 de contar enlaces.
+   * @param courseCohortId owning cohort
+   * @param contentId material identifier
+   * @return documentos retirables del material */
+  List<RagDocument> findRetireableByContent(UUID courseCohortId, String contentId);
+
+  /** Huellas de los documentos servidos por el material (para tomar el candado
+   * de contenido antes de retirar, C3).
+   * @param courseCohortId owning cohort
+   * @param contentId material identifier
+   * @return huellas distintas de los documentos del material */
+  List<String> contentHashesForContent(UUID courseCohortId, String contentId);
+
+  /** Toma el candado del contenido por huella (mismo key que el indexador).
+   * @param courseCohortId owning cohort
+   * @param contentHash huella del contenido */
+  void lockContentHash(UUID courseCohortId, String contentHash);
 }

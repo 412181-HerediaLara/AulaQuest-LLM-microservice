@@ -178,7 +178,7 @@ public class RagMaterialIndexer {
       // nueva, así que el job quedó superado. Se reporta la versión activa (la
       // que sí está indexada), no la del job.
       RagDocument active = documents.findActiveByContent(courseCohortId, contentId).get(0);
-      documents.linkMaterial(courseCohortId, contentId, active.id());
+      documents.linkMaterial(courseCohortId, contentId, active.id(), true);
       return new Indexed(active, active.version());
     }
 
@@ -198,11 +198,11 @@ public class RagMaterialIndexer {
           courseCohortId,
           contentId,
           contentHash);
-      // Contenido idéntico: la versión del job queda servida por la huella ya
-      // existente, así que se reporta la del job, que es la que Cursos espera. Se
-      // enlaza el material nuevo al documento canónico para que el retiro siga
-      // funcionando.
-      documents.linkMaterial(courseCohortId, contentId, alreadyIndexed.get().id());
+      // Conmuta el material al documento canónico (desactiva su versión anterior,
+      // liberando las compartidas) bajo el candado del contenido, para no correr
+      // contra un retiro (C3).
+      documents.lockContent(courseCohortId, contentHash);
+      documents.switchActiveDocument(courseCohortId, contentId, alreadyIndexed.get().id());
       return new Indexed(alreadyIndexed.get(), version);
     }
 
@@ -264,7 +264,7 @@ public class RagMaterialIndexer {
           // #7608: si otro proceso del mismo material ya escribió, se aborta.
           documents.lockAndRequireNotIndexed(courseCohortId, contentId, contentHash);
           documents.saveMaterial(toWrite, job.source(), contentHash);
-          documents.linkMaterial(courseCohortId, contentId, documentId);
+          documents.linkMaterial(courseCohortId, contentId, documentId, toWrite.active());
           pageClassification.persist(documentId, classified);
           List<ExtractedPage> indexed =
               IngestionQualityEvaluator.withIndexedText(classifiedPages, chunks);
@@ -297,7 +297,7 @@ public class RagMaterialIndexer {
       // contenido del job queda indexado y se reporta su versión.
       RagDocument written =
           MaterialAlreadyIndexedException.orExisting(() -> write.apply(document));
-      documents.linkMaterial(courseCohortId, contentId, written.id());
+      documents.linkMaterial(courseCohortId, contentId, written.id(), written.active());
       return new Indexed(written, version);
     } catch (DuplicateKeyException collision) {
       if (!RagActiveVersionCollision.causedByActiveVersion(collision)) {
@@ -315,7 +315,7 @@ public class RagMaterialIndexer {
           .filter(active -> active >= version)
           .isPresent()) {
         RagDocument active = documents.findActiveByContent(courseCohortId, contentId).get(0);
-        documents.linkMaterial(courseCohortId, contentId, active.id());
+        documents.linkMaterial(courseCohortId, contentId, active.id(), true);
         return new Indexed(active, active.version());
       }
       RagDocument passive =
@@ -323,7 +323,7 @@ public class RagMaterialIndexer {
               document.identity(), document.metadata(), new RagDocument.Lifecycle(false));
       RagDocument replayed =
           MaterialAlreadyIndexedException.orExisting(() -> write.apply(passive));
-      documents.linkMaterial(courseCohortId, contentId, replayed.id());
+      documents.linkMaterial(courseCohortId, contentId, replayed.id(), replayed.active());
       return new Indexed(replayed, version);
     }
   }
