@@ -4,6 +4,9 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricInputRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricVersionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.IdempotentDraftCreation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricPublicationService;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -12,6 +15,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,6 +34,9 @@ public class RubricController {
   /** Longitud máxima aceptada para el nombre de una rúbrica. */
   private static final int MAX_NAME_LENGTH = 160;
 
+  /** Espacio de nombres de las claves de idempotencia de "Versión siguiente". */
+  private static final String NEXT_VERSION_OPERATION = "course-rubric-next-version";
+
   /** Publica versiones de rúbrica como vigentes. */
   private final RubricPublicationService publicationService;
 
@@ -42,19 +49,25 @@ public class RubricController {
   /** Verifica que el llamador sea docente del curso. */
   private final CourseAuthorization courseAuthorization;
 
+  /** Crea el borrador una sola vez por Idempotency-Key. */
+  private final IdempotentDraftCreation idempotentDrafts;
+
   /** @param publicationServiceParam servicio de publicación de rúbricas.
    * @param draftServiceParam servicio de borradores de rúbrica.
    * @param authorizationParam resolución de identidad del llamador.
-   * @param courseAuthorizationParam autorización de rol docente sobre */
+   * @param courseAuthorizationParam autorización de rol docente sobre
+   * @param idempotentDraftsParam creación única por Idempotency-Key. */
   public RubricController(
       RubricPublicationService publicationServiceParam,
       RubricDraftService draftServiceParam,
       GoldenSetAuthorization authorizationParam,
-      CourseAuthorization courseAuthorizationParam) {
+      CourseAuthorization courseAuthorizationParam,
+      IdempotentDraftCreation idempotentDraftsParam) {
     this.publicationService = publicationServiceParam;
     this.draftService = draftServiceParam;
     this.authorization = authorizationParam;
     this.courseAuthorization = courseAuthorizationParam;
+    this.idempotentDrafts = idempotentDraftsParam;
   }
 
   /** Lista las versiones de rúbrica del curso.
@@ -118,19 +131,45 @@ public class RubricController {
         draftService.autosave(courseId, versionId, revision, input.toCommand(), actor));
   }
 
+  // Con Idempotency-Key, repetir el pedido (un reintento del front tras perder la
+  // respuesta) devuelve el mismo borrador, en su estado actual, en lugar de crear
+  // otro; sin el header se comporta como antes.
   /** Crea un nuevo borrador de rúbrica a partir de una versión publicada.
    * @param courseId curso propietario de la rúbrica.
    * @param versionId versión publicada de la que se parte.
+   * @param idempotencyKey clave del pedido, opcional.
    * @return 201 Created con el nuevo borrador. */
   @PostMapping("/{versionId}/next-version")
   public ResponseEntity<RubricVersionResponse> createNextVersion(
       @PathVariable UUID courseId,
-      @PathVariable UUID versionId) {
+      @PathVariable UUID versionId,
+      @RequestHeader(name = "Idempotency-Key", required = false) UUID idempotencyKey) {
     var actor = authorizeMutation(courseId);
-    var created = draftService.createNextVersion(courseId, versionId, actor);
+    var body = idempotencyKey == null
+        ? RubricVersionResponse.from(draftService.createNextVersion(courseId, versionId, actor))
+        : createNextVersionOnce(courseId, versionId, idempotencyKey, actor);
     return ResponseEntity.created(
-            java.net.URI.create("/api/llm/courses/" + courseId + "/rubrics/" + created.id()))
-        .body(RubricVersionResponse.from(created));
+            java.net.URI.create("/api/llm/courses/" + courseId + "/rubrics/" + body.id()))
+        .body(body);
+  }
+
+  private RubricVersionResponse createNextVersionOnce(
+      UUID courseId, UUID versionId, UUID idempotencyKey, CallerIdentity actor) {
+    return idempotentDrafts.createOnce(
+        new IdempotentDraftCreation.Request(NEXT_VERSION_OPERATION, actor, idempotencyKey,
+            IdempotentDraftCreation.fingerprint(courseId, versionId)),
+        draftId -> currentDraft(courseId, draftId),
+        () -> RubricVersionResponse.from(
+            draftService.createNextVersion(courseId, versionId, actor)),
+        RubricVersionResponse::id);
+  }
+
+  private Optional<RubricVersionResponse> currentDraft(UUID courseId, UUID draftId) {
+    try {
+      return Optional.of(RubricVersionResponse.from(draftService.get(courseId, draftId)));
+    } catch (ResourceNotFoundException deleted) {
+      return Optional.empty();
+    }
   }
 
   /** Publica una versión de rúbrica del curso como la vigente.
@@ -146,14 +185,14 @@ public class RubricController {
     return ResponseEntity.noContent().build();
   }
 
-  private ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity authorize(
+  private CallerIdentity authorize(
       UUID courseId) {
     var actor = authorization.requireHumanTeacherOrService();
     courseAuthorization.requireCourseTeacher(courseId, actor);
     return actor;
   }
 
-  private ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity authorizeMutation(
+  private CallerIdentity authorizeMutation(
       UUID courseId) {
     var actor = authorization.requireHumanTeacherOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);

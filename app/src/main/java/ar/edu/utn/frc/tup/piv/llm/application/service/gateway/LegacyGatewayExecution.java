@@ -72,7 +72,11 @@ final class LegacyGatewayExecution {
   private RuntimeException failAfterRetries(Spec<?> spec, CallContext ctx,
       boolean timedOut, RuntimeException last, int attempt) {
     if (ctx.breaker() != null) {
-      ctx.breaker().onError(executor.elapsed(ctx.started()), TimeUnit.MILLISECONDS, last);
+      if (ctx.endpoint().dispatch().preparing()) {
+        ctx.breaker().releasePermission();
+      } else {
+        ctx.breaker().onError(executor.elapsed(ctx.started()), TimeUnit.MILLISECONDS, last);
+      }
     }
     executor.recordOutcome(ctx, spec.model(), executor.elapsed(ctx.started()),
         timedOut ? Outcome.TIMEOUT : Outcome.PROVIDER_ERROR, spec.inputTokens(), 0, attempt);

@@ -245,7 +245,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
       args.add(query.courseCohortId());
     }
     return "with usage as (select user_id, course_cohort_id, count(*) as calls,"
-        + " coalesce(sum(input_tokens + output_tokens), 0) as tokens,"
+        + " coalesce(sum(coalesce(input_tokens, 0) + coalesce(output_tokens, 0)), 0) as tokens,"
         + " coalesce(sum(cost_usd), 0) as cost_usd,"
         + " count(*) filter (where domain = '" + AiCallDomain.GENERATOR.wire() + "') as professor_calls,"
         + " count(*) filter (where domain in (" + STUDENT_DOMAINS + ")) as student_calls"
@@ -254,7 +254,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
         + " group by user_id, course_cohort_id),"
         + " allocation as (select distinct on (course_cohort_id, student_id) course_cohort_id,"
         + " student_id as user_id, allocated_usd from llm.student_ai_allocation" + allocationCourse
-        + " order by course_cohort_id, student_id, created_at desc),"
+        + " order by course_cohort_id, student_id, created_at desc, id desc),"
         + " merged as (select coalesce(u.user_id, a.user_id) as user_id,"
         + " coalesce(u.course_cohort_id, a.course_cohort_id) as course_cohort_id,"
         + " coalesce(a.allocated_usd, 0) as allocated_usd, (a.user_id is not null) as allocated,"

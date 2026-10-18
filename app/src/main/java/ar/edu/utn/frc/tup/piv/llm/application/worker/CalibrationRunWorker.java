@@ -1,5 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
+import java.util.UUID;
+import org.slf4j.MDC;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RealCalibrationExecutor;
 import jakarta.annotation.PreDestroy;
@@ -51,7 +55,25 @@ public class CalibrationRunWorker {
 
   /** Reclama la próxima corrida en cola (si hay alguna) y la ejecuta. */
   public void dispatch() {
-    runs.claimNextQueuedRunId().ifPresent(executor::execute);
+    runs.claimNextQueuedRunId().ifPresent(this::executeClaimed);
+  }
+
+  private void executeClaimed(UUID runId) {
+    var previous = MDC.getCopyOfContextMap();
+    // Execution-local correlation, not a reconstructed HTTP parent from the queue.
+    MDC.clear();
+    MDC.put(TraceContext.REQUEST_ID_MDC_KEY, runId.toString());
+    MDC.put(TraceContext.TRACEPARENT_MDC_KEY,
+        TraceContext.newRoot());
+    try {
+      executor.execute(runId);
+    } finally {
+      if (previous == null) {
+        MDC.clear();
+      } else {
+        MDC.setContextMap(previous);
+      }
+    }
   }
 
   /** Corta el hilo propio al apagar el servicio. */

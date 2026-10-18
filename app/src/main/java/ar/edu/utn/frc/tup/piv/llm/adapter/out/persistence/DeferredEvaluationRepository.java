@@ -164,6 +164,28 @@ public class DeferredEvaluationRepository {
         limit);
   }
 
+  /** Página de cursos estacionados en orden de id, para recorrerlos todos.
+   * @param reason motivo con el que esperan los intentos estacionados
+   * @param after último curso de la página anterior, o null para empezar
+   * @param limit máximo de cursos a devolver
+   * @return cursos posteriores a {@code after}, en orden de id */
+  public List<UUID> parkedCohortsAfter(String reason, UUID after, int limit) {
+    return jdbc.queryForList(
+        """
+        select distinct course_cohort_id from llm.deferred_evaluations
+        where state = 'DEFERRED' and next_retry_at is null and next_attempt_at is null
+          and last_reason = ?
+          and (cast(? as uuid) is null or course_cohort_id > cast(? as uuid))
+        order by course_cohort_id
+        limit ?
+        """,
+        UUID.class,
+        reason,
+        after,
+        after,
+        limit);
+  }
+
   /** Devuelve a la cola los intentos estacionados de un curso: quedan
    * vencidos ahora y el claim los toma por orden de llegada.
    * @param courseCohortId curso cuya espera terminó

@@ -30,13 +30,24 @@ final class CalibrationQuotaReservation {
   private final GatewayBudgetPort budget;
   /** Corridas, para cerrar una corrida cuya reserva se rechaza. */
   private final CalibrationRunFailurePort runs;
+  /** Cierra la corrida y publica CALIBRATION_RUN_FAILED; nulo cierra sin publicar. */
+  private final CalibrationResultPublisher publisher;
 
   /** @param budgetParam puerto de cuota agregada
    * @param runsParam repositorio de corridas de calibración */
   CalibrationQuotaReservation(
       GatewayBudgetPort budgetParam, CalibrationRunFailurePort runsParam) {
+    this(budgetParam, runsParam, null);
+  }
+
+  /** @param budgetParam puerto de cuota agregada
+   * @param runsParam repositorio de corridas de calibración
+   * @param publisherParam cierre con evento; nulo cierra sin publicar */
+  CalibrationQuotaReservation(GatewayBudgetPort budgetParam,
+      CalibrationRunFailurePort runsParam, CalibrationResultPublisher publisherParam) {
     this.budget = budgetParam;
     this.runs = runsParam;
+    this.publisher = publisherParam;
   }
 
   /** @param cases cantidad de casos de la corrida
@@ -82,11 +93,13 @@ final class CalibrationQuotaReservation {
     } catch (BudgetExceededException rejected) {
       fail(
           runId,
+          courseId,
           "QUOTA_EXCEEDED",
           "La cuota agregada del evaluador no permite iniciar la calibración.");
     } catch (EvaluatorUnavailableException unavailable) {
       fail(
           runId,
+          courseId,
           "EVALUATOR_UNAVAILABLE",
           "El evaluador no está disponible para iniciar la calibración.");
     }
@@ -114,8 +127,12 @@ final class CalibrationQuotaReservation {
     }
   }
 
-  private void fail(UUID runId, String code, String detail) {
-    runs.fail(runId, code, detail);
+  private void fail(UUID runId, UUID courseId, String code, String detail) {
+    if (publisher == null) {
+      runs.fail(runId, code, detail);
+    } else {
+      publisher.failAndPublish(runId, courseId, code, detail);
+    }
     runs.refreshStability(runId);
   }
 

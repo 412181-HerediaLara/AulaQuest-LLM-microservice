@@ -84,6 +84,8 @@ public class DeferredEvaluationRetryWorker {
     transactions.executeWithoutResult(status -> releaseStale());
     // Vuelven a la cola los que esperaban una bolsa que ya tiene saldo.
     transactions.executeWithoutResult(status -> recorder.resumeBudgetParked(policy.batchSize()));
+    // Y los de cursos que dejaron de ser sin IA: se evalúan con el modelo.
+    transactions.executeWithoutResult(status -> recorder.resumeRulesParked(policy.batchSize()));
     List<DeferredRetryEntry> due =
         transactions.execute(status -> deferred.claimDueRetries(policy.batchSize(), policy.lease()));
     if (due != null) {

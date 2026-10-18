@@ -22,7 +22,7 @@ import org.springframework.web.client.RestClient;
  * violencia aunque no esté marcado; sobre él se calibra (H05-05). Un fallo se
  * relanza para que el Round Robin pruebe el siguiente. Marcado por omni con
  * score bajo nuestra media queda BAJA a propósito (ver SeverityClassifier).
- * TODO(MOD-H08): llama directo a OpenAI, excepción a AGENTS §3.3 hasta M1. */
+ * La fábrica M1 aporta resiliencia y sesión física al transporte. */
 @Component
 @Profile("!demo")
 public class OpenAiModerationAdapter implements MeteredClassifier {
@@ -67,7 +67,7 @@ public class OpenAiModerationAdapter implements MeteredClassifier {
   public Metered classifyMetered(ClassificationRequest request) {
     ModerationApiResponse response =
         ClassifierHttp.call(
-            PROVIDER,
+            PROVIDER, model,
             () ->
                 restClient
                     .post()
@@ -75,7 +75,11 @@ public class OpenAiModerationAdapter implements MeteredClassifier {
                     .body(new ModerationApiRequest(ClassifierInput.render(request), model))
                     .retrieve()
                     .body(ModerationApiResponse.class));
+    ClassifierHttp.usage(null, null);
+    return ClassifierHttp.parsed(() -> classifyResponse(response));
+  }
 
+  private static Metered classifyResponse(ModerationApiResponse response) {
     if (response == null || response.results() == null || response.results().isEmpty()) {
       throw new IllegalStateException(PROVIDER + " returned no result");
     }

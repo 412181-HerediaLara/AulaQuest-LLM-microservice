@@ -2,7 +2,7 @@
 
 > Cada cohorte decide si usa IA. El dato es de Courses (`ai_enabled`); llm-service lo lee y cada
 > dominio elige su camino. La regla acordada el 2026-10-09 es: **sin IA no se consume ningún modelo,
-> ni de pago, ni local, ni de embeddings**. Hoy esa regla se cumple en un solo dominio (ver §4).
+> ni de pago, ni local, ni de embeddings**. Hoy esa regla se cumple en dos dominios (ver §4).
 
 Este documento junta en un lugar lo que antes estaba repartido entre el
 [contrato con Tema 02](../contracts/equipos/tema-02-cursos-y-matricula.md), el
@@ -52,7 +52,9 @@ cada dominio decide su camino (§4)
 | `404` (cohorte inexistente o dada de baja) | Sin dato y se descarta lo cacheado: nunca se asume «con IA». |
 | `401` / `403` / `5xx` / timeout | Se usa el último valor cacheado; si no hay, sin dato. Primer fallo en `WARN`, los siguientes en `DEBUG`. |
 
-«Sin dato» llega a los dominios como `UNKNOWN`, que no habilita gasto. En el registro de consumo,
+«Sin dato» llega a los dominios como `UNKNOWN`, que no habilita gasto. Excepción: el evaluador
+trata `UNKNOWN` como con IA y evalúa con modelo, para no dejar sin nota a un curso por una falla de
+Courses (decisión de G03, ver §4). En el registro de consumo,
 en cambio, se graba `course_ai_enabled = true` para no ocultar consumo real (ver
 [08 §ai_enabled](08-registro-de-consumo-de-ia.md)). Cuando el dato llega, una cohorte con
 `ai_enabled = false` queda fuera del resumen de consumo por defecto (`include_non_ai=false`); con
@@ -124,7 +126,7 @@ bien el cliente de Vault que llm-service ya tiene para las credenciales de prove
 | Dominio (`AiCallDomain`) | Debería, sin IA | Hoy | Hueco |
 |---|---|---|---|
 | Corrector de abiertas (`open_answer_grader`, EP-12) | Solo el camino sin IA, siempre con `needs_review: true` | ✅ `AiCorrectionRefiner` llama al juez y a embeddings solo con `AI_ENABLED` | — |
-| Evaluador (`evaluator`) | Motor de reglas sin modelo, nota provisoria | ⚠️ Siempre evalúa con modelo. Solo `CourseBudgetGate` mira el modo, y con `NO_AI` no corta la bolsa. El [motor de reglas](../registro/2026-10-17-g03-evaluador-motor-reglas-sin-ia.md) existe pero no está cableado | P1 |
+| Evaluador (`evaluator`) | Motor de reglas sin modelo, nota provisoria | ⚠️ `EvaluationEngineSelector` elige el motor: con `NO_AI` el intento no llama a ningún modelo y queda estacionado (`RULES_ENGINE_PENDING`) **sin nota** hasta que el [motor de reglas](../registro/2026-10-17-g03-evaluador-motor-reglas-sin-ia.md) la publique; con `AI_ENABLED` o `UNKNOWN`, modelo ([registro](../registro/2026-10-17-g03-evaluador-motor-segun-modo-curso.md)) | P1 |
 | Tutor (`tutor`) | Búsqueda léxica en el material, sin modelo (LLM-EP05-H06) y selector con caída al camino sin IA (H07) | ❌ No consulta el modo: siempre usa el modelo | P2 |
 | RAG (`rag`) | Índice y búsqueda léxicos, síntesis extractiva ([ADR-025](../00-gobierno-y-evolucion/adr/ADR-025-arquitectura-doble-implementacion-rag.md)) | ⚠️ Los dos modos existen pero se eligen **para todo el servicio** (`LLM_RAG_MODALITY`, `LLM_RAG_INDEX_MODE`), no por cohorte | P3 |
 | Generador (`generator`) | Sin generación; ofrecer solo el banco existente | ❌ No consulta el modo | P4 |
@@ -137,9 +139,10 @@ bien el cliente de Vault que llm-service ya tiene para las credenciales de prove
 
 Ninguno se implementa en este documento. Cada uno se carga y prioriza por separado.
 
-- **P1 · Evaluador sin IA.** Cablear el motor de reglas según `CourseAiModePort` (C2 del registro
-  del motor) y publicar la nota con proveedor `rules` (C6). Hasta entonces una cohorte sin IA se
-  evalúa con modelo.
+- **P1 · Evaluador sin IA.** La elección del motor según `CourseAiModePort` ya está (C2). Falta
+  publicar la nota con proveedor `rules` (C6): tomar de a uno los intentos `RULES_ENGINE_PENDING`
+  y publicar la nota por intento. Hasta entonces una cohorte sin IA no consume modelo, pero sus
+  intentos esperan sin nota.
 - **P2 · Tutor sin IA.** Cargar y hacer LLM-EP05-H06 y H07, que esperan la decisión de ADR-025.
 - **P3 · RAG por cohorte.** Que la modalidad salga de `CourseAiModePort` y no solo de la variable
   global. La variable puede seguir como tope del servicio.
@@ -163,7 +166,8 @@ Ninguno se implementa en este documento. Cada uno se carga y prioriza por separa
 ## 6. Cómo verificarlo
 
 - Prueba unitaria: `GatewayCourseAiEnabledClientTest`, `CourseServiceBearerTokenTest`,
-  `CourseAiModeServiceTest`.
+  `CourseAiModeServiceTest`; del evaluador, `EvaluationEngineSelectorTest` y
+  `AttemptEvaluationCourseEngineTest`.
 - En el server: que no aparezca `No se pudo consultar ai_enabled a Courses: HTTP 401` en
   `docker compose -p llm-service logs llm-service`, y que una llamada de una cohorte con IA quede con
   `course_ai_enabled = true` en `ai_call_log`.

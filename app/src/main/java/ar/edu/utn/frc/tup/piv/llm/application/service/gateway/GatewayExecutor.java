@@ -301,8 +301,15 @@ public class GatewayExecutor {
 
   /** HU 10086 y tarea 10139: a qué proveedor y con qué key se llama.
    * @param provider proveedor normalizado (minúsculas)
-   * @param credentialId key con la que se llama, o {@code null} */
-  record Endpoint(String provider, UUID credentialId) { }
+   * @param credentialId key con la que se llama, o {@code null}
+   * @param dispatch estado aislado de preparación del intento */
+  record Endpoint(String provider, UUID credentialId,
+      ProviderDispatchScope.Attempt dispatch) {
+    Endpoint(String providerParam, UUID credentialParam) {
+      this(providerParam, credentialParam,
+          new ProviderDispatchScope.Attempt());
+    }
+  }
 
   // Datos de una ejecución en curso, para registrar el resultado.
   /** @param breaker breaker del proveedor, o {@code null} si no hay
@@ -370,6 +377,12 @@ public class GatewayExecutor {
   }
 
   final <T> T attemptOnce(Spec<T> spec, CallContext ctx, int attempt, Duration effectiveTimeout,
+      TutorOperation operation) {
+    return ProviderDispatchScope.with(ctx.endpoint().dispatch().start(),
+        () -> attemptScoped(spec, ctx, attempt, effectiveTimeout, operation));
+  }
+
+  private <T> T attemptScoped(Spec<T> spec, CallContext ctx, int attempt, Duration effectiveTimeout,
       TutorOperation operation) {
     if (physicalAccounting == null) {
       return attemptObserved(spec, ctx, attempt, effectiveTimeout, operation, null);

@@ -1,6 +1,7 @@
 # 15 — AI Gateway interno y economía durable
 
-Estado: descripción del código de esta feature, sobre develop `84fc83682` (16/10/2026).
+Estado: cierre de consumos sobre develop `0dcddce82`, con #190/#205/#206/#210/#211/#215/#217 integradas.
+Las evidencias previas de #211 son históricas y no acreditan este incremento; ver la matriz vigente.
 La infraestructura económica existe y sus flags están apagados. Este documento no aprueba
 pagadores, tarifas, una activación general ni el reparto de fondos de ADR-027.
 
@@ -59,12 +60,12 @@ Las rutas siguientes son relativas a `app/src/main/java/ar/edu/utn/frc/tup/piv/l
 | [GatewayExecutor](../../app/src/main/java/ar/edu/utn/frc/tup/piv/llm/application/service/gateway/GatewayExecutor.java) | Decoración de un intento concreto; delega los perfiles legacy y TUTOR |
 | [TutorOperation](../../app/src/main/java/ar/edu/utn/frc/tup/piv/llm/application/service/gateway/TutorOperation.java) | Reloj monotónico, deadline global, límites compartidos de candidatos/intentos |
 | [InvocationFailurePolicy](../../app/src/main/java/ar/edu/utn/frc/tup/piv/llm/application/service/gateway/InvocationFailurePolicy.java) | Matriz pura STOP/NEXT_CANDIDATE y efecto de disponibilidad para TUTOR |
-| [ProviderBreakers](../../app/src/main/java/ar/edu/utn/frc/tup/piv/llm/application/service/gateway/ProviderBreakers.java) | Breaker local por proveedor; un permiso HALF_OPEN |
+| [ProviderBreakers](../../app/src/main/java/ar/edu/utn/frc/tup/piv/llm/application/service/gateway/ProviderBreakers.java) | Breaker local por proveedor:credencial (#205); un permiso HALF_OPEN |
 | [AiCallScope](../../app/src/main/java/ar/edu/utn/frc/tup/piv/llm/application/service/gateway/AiCallScope.java) | Dominio, curso y usuario; captura/restaura MDC y contexto físico al crear workers |
 | [ProviderInvocationGateway](../../app/src/main/java/ar/edu/utn/frc/tup/piv/llm/adapter/out/ai/ProviderInvocationGateway.java) | Credencial efectiva, resolución de secretos, validación del adapter y entrada al Provider SPI |
 | [PhysicalProviderCall](../../app/src/main/java/ar/edu/utn/frc/tup/piv/llm/adapter/out/ai/PhysicalProviderCall.java) | Frontera después de secretos/validate y antes de entrar al adapter físico |
 | [GatewayPhysicalAccounting](../../app/src/main/java/ar/edu/utn/frc/tup/piv/llm/application/service/gateway/economy/GatewayPhysicalAccounting.java) | Sesión durable conectada; evidencia temprana/tardía; ningún cargo lógico |
-| [GatewayEconomicExecutor](../../app/src/main/java/ar/edu/utn/frc/tup/piv/llm/application/service/gateway/economy/GatewayEconomicExecutor.java) | Orquestador lógico interno, probado mediante fixtures; sin caller funcional conectado |
+| [GatewayEconomicExecutor](../../app/src/main/java/ar/edu/utn/frc/tup/piv/llm/application/service/gateway/economy/GatewayEconomicExecutor.java) | Orquestador lógico conectado opt-in a la invocación principal de Tutor; sin política comercial productiva |
 | [JdbcEconomicLedgerAdapter](../../app/src/main/java/ar/edu/utn/frc/tup/piv/llm/adapter/out/persistence/economy/JdbcEconomicLedgerAdapter.java) | Implementa EconomicLedgerPort y PhysicalAttemptPort sobre la misma base/bitácora |
 | [EconomicTelemetry](../../app/src/main/java/ar/edu/utn/frc/tup/piv/llm/application/service/gateway/economy/EconomicTelemetry.java) | Contadores diagnósticos acotados, sin identidades personales en etiquetas |
 
@@ -78,7 +79,7 @@ flowchart TB
   Caller["Caso de uso o worker"] --> App["ModelInvocationService / EmbeddingInvocationService"]
   App --> Exec["GatewayExecutor"]
   Exec --> Obs["GatewayPhysicalAccounting: conectado, opt-in"]
-  Core["GatewayEconomicExecutor: núcleo lógico no conectado"] -. "puertos internos" .-> Ports["EconomicLedgerPort / PhysicalAttemptPort"]
+  Core["GatewayEconomicExecutor: sesión lógica opt-in"] --> Ports["EconomicLedgerPort / PhysicalAttemptPort"]
   Obs --> Ports
   Ports --> JDBC["JdbcEconomicLedgerAdapter"]
   JDBC --> PG[("PostgreSQL / ai_call_log")]
@@ -179,7 +180,8 @@ stateDiagram-v2
   HALF_OPEN --> HALF_OPEN: señal ignorada libera permiso
 ```
 
-El breaker es por proveedor y local a la instancia. El selector, separado del breaker, decide
+El breaker es por proveedor:credencial y local a la instancia; sin credencial mantiene el identificador legacy.
+El selector, separado del breaker, decide
 si corresponde probar otro candidato. Timeout/transporte/fallo de proveedor permiten avance
 sujeto a deadline; 429 no se convierte en caída ni cooldown. Respuesta inválida, guardarraíl
 económico, cancelación y límites producen STOP en TUTOR. RETRY_SAME permanece una extensión
@@ -256,25 +258,50 @@ etiquetada. El contrato legacy de embeddings usa cero como ausencia y se etiquet
 dejan `cost_usd=NULL`. CALCULATED significa cálculo con tokens reportados y precio de catálogo,
 no una factura conciliada del proveedor. Los errores o timeouts no fuerzan costo cero.
 
-### 4.2 Reserva y liquidación lógica: núcleo implementado, sin caller funcional
+### 4.2 Reserva y liquidación lógica: conexión técnica desactivada
+
+La invocación principal de Tutor pasa por GatewayLogicalInvocation cuando su función está
+expresamente habilitada. Reutiliza la clave y fingerprint de TutorInteractionService y la
+identidad autenticada. No abarca el clasificador, retrieval, agente o chat RAG por compartir
+ModelFunction.TUTOR. La unidad técnica de esta conexión no aprueba una unidad comercial.
+
+GatewayEconomicPolicyPort no tiene implementación productiva. Las políticas sintéticas de tests
+aportan cuenta, tarifa e importe explícitos; no son defaults de negocio. Los dos flags económicos
+siguen false y llm.gateway.economy.enabled-functions es una lista vacía por defecto. Habilitar
+charging sin observación es configuración inválida. Una función seleccionada sin política única,
+identidad, apertura histórica o modo AI_ENABLED no puede autorizar un despacho protegido.
+
+Una GatewayLogicalSession vive alrededor de toda la cadena. GatewayPhysicalAccounting conserva
+el intento y el snapshot existentes, pero elige exclusivamente prepare físico o authorize lógico.
+El commit de autorización ocurre después de resolver secretos y validar la credencial. Se confirma
+contra el ganador VALID dentro del plazo; las respuestas tardías solo refinan evidencia.
+Una pérdida de acknowledgement conserva EXPOSED y nunca permite otro envío por replay.
+HELD se libera ante fallo solo si no se intentó autorizar; un fallo de liberación conserva la
+evidencia original y queda sujeto a recuperación. No hay devolución automática de EXPOSED.
+
+LogicalBalanceGuard protege, opt-in, las asignaciones y el total del curso bajo el lock y
+transacción administrativos existentes. El mínimo lógico es histórico más HELD/EXPOSED/CONFIRMED,
+sin RELEASED; no suma otra vez los costos físicos. El mínimo informativo anterior se conserva.
+JdbcLogicalBalanceFloorAdapter participa de esa transacción y no abre REQUIRES_NEW.
 
 ```mermaid
 sequenceDiagram
-  participant F as Fixture o futuro adaptador aprobado
+  participant F as GatewayLogicalInvocation (Tutor)
   participant E as GatewayEconomicExecutor
   participant L as EconomicLedgerPort
+  participant A as GatewayPhysicalAccounting
   participant P as Callback del proveedor
-  F->>E: begin(cuenta, key, fingerprint, tarifa, lease)
+  F->>E: executeOperation(términos explícitos, plazo, cadena)
   E->>L: reserve
   L-->>E: HELD y claim nuevo
-  F->>E: executeProtected
-  E->>E: admisión operativa y deadline
-  E->>L: authorize(claim, intento)
-  L-->>E: EXPOSED y permiso nuevo, commit
-  E->>P: ejecutar fuera de transacción
-  P-->>E: resultado y uso
-  E->>E: extraer uso y validar resultado
-  E->>L: record(VALID)
+  E->>A: cadena existente, admisión y deadline
+  A->>L: authorize(claim, intento tras validar credencial)
+  L-->>A: EXPOSED y permiso nuevo, commit
+  A->>P: ejecutar fuera de transacción
+  P-->>A: resultado y uso
+  A->>A: extraer uso y validar resultado
+  A->>L: record(VALID)
+  A-->>E: resultado y ganador válido
   E->>E: comprobar deadline antes de confirmar
   E->>L: confirm(claim, intento VALID)
   L-->>E: CONFIRMED, un cargo
@@ -343,7 +370,7 @@ no observables por el Gateway. La recuperación no reenvía automáticamente.
 flowchart LR
   Scope["AiCallScope.courseCohortId"] --> Select["Configuración por función/curso"]
   Select --> Deployment["Deployment elegido por reglas existentes"]
-  Deployment --> Credential["Credencial efectiva GLOBAL o COURSE"]
+  Deployment --> Credential["Credencial efectiva GLOBAL, COURSE o USER"]
   Credential --> SecretPort["ProviderSecretStorePort"]
   SecretPort --> Store["Implementación Vault existente"]
   Store --> Material["Material solo en memoria"]
@@ -353,9 +380,8 @@ flowchart LR
 ```
 
 Las referencias de credencial se toman del destino resuelto; no de un header de cliente.
-La correlación económica admite request_id hasta 128 caracteres (frente a 200 del contrato
-transversal) y traceparent hasta 255: el acuerdo de compatibilidad es previo a la activación
-general, sin alterar ese contrato desde esta PR.
+La correlación económica admite request_id hasta 200 caracteres desde V157 y traceparent
+hasta 255. Se conserva el identificador completo del contrato transversal sin modificarlo.
 La propagación a workers usa `AiCallScope.propagate` y restaura el contexto anterior incluso
 si falla el callback. Un worker creado antes de esa frontera necesita propagación explícita
 de su dueño. No se modifican secretos, rotación, ABM, elegibilidad ni activación por curso.
@@ -363,24 +389,24 @@ La activación del evaluador por calibración de #186 es código del baseline, n
 
 | Integración / dueño funcional | Recorrido actual comprobado por lectura | Contexto necesario y siguiente acuerdo |
 |---|---|---|
-| Tutor / equipo Tutor | TutorInteractionService abre AiCallScope y usa ModelInvocationService TUTOR | Curso/alumno confiables, request/trace; identidad lógica y pagador no conectados |
+| Tutor / equipo Tutor | TutorInteractionService abre AiCallScope y usa ModelInvocationService TUTOR | Invocación principal conectada opt-in con identidad original; pagador/tarifa solo mediante política explícita, sin valores productivos |
 | RAG / equipo RAG | RagChatService usa TUTOR; EmbeddingInvocationService para vectores, también reindexado | Curso/dominio y trazas por cada worker; atribución y ledger funcional requieren su dueño |
 | Evaluador / equipo Evaluador | AttemptEvaluationService usa perfil EVALUATOR dedicado | Curso/alumno y versión de perfil; conservar deployment único, acordar tarifa/cuenta |
-| Calibración / equipo Calibración | CalibrationProviderAdapter usa ProviderInvocationGateway por puerto específico, sin GatewayExecutor | No afirmar observación durable automática; acordar sesión, contexto y autoridad GatewayBudgetPort/G177 |
-| Moderación / equipo Moderación | Classifiers propios en el baseline; #181 propone su paso por Gateway | No incorporada aquí; acordar función MODERATOR, dominio, curso y normalización sin cambiar decisiones |
+| Calibración / equipo Calibración | CalibrationProviderAdapter abre una sesión física por intento de #206, sin GatewayExecutor | El parser existente de RealCalibrationExecutor refina el mismo intento a VALID/INVALID; cuota y reglas académicas intactas |
+| Moderación / equipo Moderación | #181 integrado: GatewayModerationClassifier envuelve LIVE, QUEUE y BATCH | ClassifierHttp prepara el intento antes de HTTP y captura uso antes del parser; sin identidad de credencial/deployment inventada |
 | Generación / equipo Generación | GatewayQuestionModel usa GatewayExecutor; QuestionDraftProducer y DraftReviewService aportan atribución | Mantener selección global GENERATOR; cobro lógico no conectado; validación funcional pertenece al generador |
 | Agentes / equipo Agentes | AgentMentionService usa TUTOR; RagQueryService usa embeddings | Curso/dominio agent y usuario válido; límites y permisos funcionales permanecen en su módulo |
-| Courses / Tema 02 | Ports de membresía y modo IA, asignaciones/bolsa informativas existentes | Nunca consultar su DB; HTTP por API Gateway; proteger identidad y acordar piso de asignaciones antes de activar |
+| Courses / Tema 02 | Ports de membresía y modo IA, asignaciones/bolsa informativas existentes | Nunca consultar su DB; HTTP por API Gateway; piso lógico interno opt-in bajo el lock administrativo existente |
 | Back Office / Tema 12 | Superficie administrativa existente y delegación al llm-service | Sin API pública nueva de ledger/reconciliación; acordar autorización y contrato antes de implementarla |
 | Vault / Picco e Identity | ProviderSecretStorePort y almacenamiento existentes de #182 | Picco conserva ABM/selección; Identity opera Vault; F7 de débitos/reportes requiere coordinación |
-| Streaming administrativo / Picco | Worker externo anterior al Gateway | Propagación de contexto económico pendiente; no habilitar observación general por inferencia |
+| Streaming administrativo / Picco | Worker externo anterior al Gateway | Captura/restaura atribución, identidad física y MDC explícitamente; no implica activación general |
 
 Los dueños indicados son roles funcionales: salvo los responsables identificados de Vault/ABM,
 se debe confirmar la persona de contacto en el equipo/Taiga antes de acordar cambios.
 No se deduce autorización de alcance del autor de un commit.
 
-La observación solo cubre recorridos que abren su sesión en GatewayExecutor y alcanzan el
-adapter con contexto. Un fake o adapter alternativo que no atraviesa ProviderInvocationGateway
+La observación solo cubre recorridos que abren su sesión en GatewayExecutor o en la frontera
+específica de Calibración y alcanzan el adapter con contexto. Un fake o adapter alternativo que no atraviesa ProviderInvocationGateway
 no prueba una llamada física real. Los fakes de test demuestran orquestación; los IT demuestran
 SQL y conexiones reales. Una integración existente con IA no implica integración con saldo.
 
@@ -392,12 +418,21 @@ SQL y conexiones reales. Una integración existente con IA no implica integraci�
 | Conectado, opt-in | Registro físico en GatewayExecutor, chat/stream/embeddings por la frontera Provider SPI |
 | Probado | Invariantes de unidad y SQL, failover, timeout/tardío, rollback/commit incierto y migraciones; resultados por corte en la matriz |
 | Desactivado deliberadamente | Observación y cargos por defecto; ninguna tarifa, débito o activación económica de producción |
-| Implementado pero no conectado | GatewayEconomicExecutor protegido, apertura histórica y reconciliación por puertos internos |
-| Bloqueado externamente | G177/F5, pagadores/tarifas, F7, piso de asignaciones y contratos de integración funcional |
+| Conectado sin activar | Invocación principal de Tutor, sesión compartida y protección de asignaciones |
+| Bloqueado externamente | G177/F5, pagadores/tarifas, aperturas históricas y contratos económicos públicos |
 | Fuera del incremento | Administración nueva, Vault/ABM, CI compartida, despliegue/F8 y funcionalidades pedagógicas |
 
 V141/V142/V145 ya están integradas en develop. Por coordinación explícita del usuario,
-#190 utiliza V146–V148 y #205 deberá adaptar su numeración posteriormente.
+#190 utiliza V146–V148 y #205 ya integró sus cambios en V149–V152.
+V157 amplía únicamente request_id de ai_call_log y gateway_economic_operations a 200 caracteres.
+La ampliación fue autorizada explícitamente en el plan aprobado por el usuario (§4.8),
+incluida la elección de la siguiente versión libre. La corrección integrada de #211 renumeró
+V155 a V157 con SQL idéntico porque develop ya contiene V156; no autoriza otro DDL.
+#210 ya integró V153–V154 y #209 integró V156. El upgrade que debe acreditarse es la cadena
+conjunta hasta V157, en particular desde una base que ya aplicó V156; la matriz registra ese upgrade.
+No se usa outOfOrder, repair ni se modifica historial persistente para salvar el orden.
+Una base persistente que ya aplicó nuestra V155 requiere un análisis de compatibilidad propio;
+renombrar el archivo en Git no resuelve ese historial y no se certifica su despliegue.
 La base persistente del servidor de Picco ya recibió sus V146–V149: no se declara compatible
 ni se despliega #190 sobre ella. El plan de integración/despliegue de ese entorno queda pendiente.
 No se ha confirmado si versiones económicas anteriores se aplicaron en bases persistentes:
@@ -406,10 +441,82 @@ ni modificar SQL aplicado. La validación local no autoriza despliegue sobre ell
 
 La apertura histórica es un corte explícito e inmutable con evidencia; no una importación
 automática de todo ai_call_log. La capacidad deriva de asignaciones/bolsa vigentes y retenciones;
-el módulo administrativo todavía no protege por sí mismo retenciones lógicas frente a una
-reducción de asignaciones. Este límite exige mantener los cargos apagados.
+el módulo administrativo protege sus compromisos con balance-protection-enabled, independiente de nuevas admisiones. Esta protección
+técnica no aprueba tarifas, agotamiento, presentación de saldo lógico ni una activación comercial.
 
-La ronda siguiente debe acordar contratos y política antes de conectar cargos lógicos,
+La ronda siguiente debe acordar contratos y política antes de activar cargos lógicos,
 unificar la autoridad operativa con G177, completar F7 y las integraciones funcionales.
 Activar o desplegar necesita una autorización distinta. Ningún porcentaje de cobertura
 ni flag técnico sustituye esa aprobación.
+
+## 7. Cierre de consumos sobre el baseline integrado de #211
+
+Base del incremento: develop `0dcddce82db90748ee9999c12ff0e1fff53c51d8`, posterior a
+`2d31b05e4143b998d82d86cb3d1f22c5d1b8350c` (#211 mergeada); el avance intermedio #219 es documental.
+#194, #216 y #218 seguían abiertas al iniciar este trabajo: no se copian sus ramas.
+V157 ya pertenece al historial canónico integrado y no se modifica ni se agrega otra migración.
+
+- Repartos: fingerprint v2 incluye cohorte sin cambiar el namespace idempotente. Un replay de
+  hash histórico solo se acepta con evidencia append-only de exactamente esa cohorte y hash
+  original idéntico. Una evidencia ausente, múltiple o un payload distinto devuelve conflicto.
+  No se reescriben claves antiguas. Todas las lecturas del último reparto desempatan por `id`.
+- Físico: los clasificadores HTTP de Moderación usan la sesión existente de M1, por función
+  LIVE/QUEUE/BATCH. Capturan el modelo configurado, no la clave sintética del breaker; tokens
+  parciales mantienen NULL y omni no inventa tokens. Sin una identidad administrada conocida,
+  credential_id/deployment_id quedan NULL. No se activa M1 ni observación desde este cambio.
+  La envoltura `GatewayModerationClassifier -> GatewayExecutor.run -> adapter especializado`
+  ya fue incorporada por [#181](https://github.com/2026-P4-BE/tpi-llm/pull/181), aprobada por
+  Facu y mergeada en `6e90c36d9402bb0997d498db6675476b8000f8bd`. `via-gateway=true` es el default
+  de application.yml. No usa ProviderInvocationGateway: el SPI general de generación/embeddings
+  no representa el endpoint especializado de moderaciones. Este incremento no cambia ese routing.
+  No se encontró una excepción formal a AGENTS §3.3: el rollback `via-gateway=false` conserva
+  un camino que omite M1 y debe coordinarse como deuda, no describirse como excepción aprobada.
+  Unificar también el transporte/credenciales requiere diseño con Moderación/Picco y autorización;
+  no se fuerza la API de moderaciones por el contrato de generación ni se modifica el flag aquí.
+- El snapshot de modo IA se obtiene mediante CourseAiModePort antes de autorizar, fuera de las
+  transacciones económicas. AI_ENABLED/NO_AI/UNKNOWN se guardan true/false/NULL. No es otra
+  autorización ni una consulta a la base de Courses. GLOBAL/COURSE/USER conservan el destino real.
+  Es metadata del primer despacho, no parte de la identidad idempotente. Un replay legítimo
+  mantiene el snapshot original aunque el modo cambie; no actualiza la fila ni habilita otro
+  despacho. Se siguen comparando id, secuencia, destino/credencial y precio; la observación
+  independiente también compara operación y deadline. NULL no se normaliza a false: las
+  consultas con filtro IA conservan desconocidos y excluyen solamente false explícito.
+- VALID expresa validez técnica, no precio conocido. Un parser válido puede permitir confirmar
+  términos lógicos explícitos aunque tokens/precio sean desconocidos; costo físico sigue NULL.
+  Una respuesta sin ganador VALID sigue rechazando confirmación y mantiene EXPOSED. No se
+  relaja esa regla para evitar el fallback del consumidor ni se despacha otra vez por replay.
+- Calibración devuelve un callback interno asociado a su sesión original; su parser académico
+  existente lo refina a VALID o INVALID. No se publican callbacks ni campos HTTP/eventos nuevos,
+  ni se cambian scores, MAE, reservas, reintentos 429 o publicación de resultados.
+  CalibrationProviderReply sigue siendo un envelope interno de ejecución, no un DTO para
+  serializar/cachear/loguear: su callback retiene la sesión y participa de los métodos generados
+  del record. Separar esa capacidad del dato queda como follow-up; no se rediseña Calibración aquí.
+- Una operación lógica admite timeout positivo hasta 295 segundos, con lease solicitado de
+  timeout + 5 segundos para cierre. No se trunca a cinco minutos; la sesión exige también el
+  expiresAt real, además del reloj monotónico. El ledger mantiene su fencing y límite de 300 s.
+  La comparación local de expiresAt usa el reloj JVM y presupone sincronización con PostgreSQL.
+  Un skew hacia adelante puede rechazar conservadoramente antes; hacia atrás no extiende el
+  lease efectivo, que la DB vuelve a comprobar con fencing. No se relaja ese control como fix menor.
+- La configuración de cobro exige observación, protección de compromisos, funciones conectadas
+  y exactamente una política que declare preparación para cada función. En el runtime actual
+  solo TUTOR tiene consumidor lógico y no existe resolver productivo: intentar activar cargos
+  sin él impide el arranque. Por solicitud se siguen validando cuenta, apertura, modo y términos.
+- Recuperación técnica: GatewayEconomicRecoveryWorker es opt-in independiente de observación
+  y admisión, para poder tratar backlog tras apagarlas. Dos fases de lotes acotados; no llama
+  proveedores, no reconcilia dinero ni libera EXPOSED. Un reinicio no cambia esa semántica.
+  Recovery ON exige un ScheduledAnnotationBeanPostProcessor existente: sin infraestructura
+  @EnableScheduling el arranque falla explícitamente. No crea ni habilita schedulers nuevos.
+  La aplicación principal ya declara @EnableScheduling; `llm.scheduling.enabled=false` no lo
+  elimina por sí solo y no debe usarse como prueba de que todos los jobs están deshabilitados.
+- Las métricas físicas se emiten una vez por sesión en la primera observación; refinamientos
+  tardíos quedan en SQL, no vuelven a sumar costos en contadores. No son facturación ni una
+  proyección completa de la evidencia final. El buffer `/admin/gateway/*` es local y distinto.
+  finish también emite si no hubo callback de uso, solo tras una preparación durable. No cuenta
+  sesiones nunca preparadas ni duplica la observación si hubo reply/reported/failure.
+  Los reportes de uso vacíos/parciales refinan la evidencia local: un NULL posterior no borra
+  tokens conocidos. La persistencia conserva su refinamiento canónico y costos desconocidos NULL.
+
+S1 (ADMIN humano en solo usage/calls) y C1 (calidad económica en DTO públicos) permanecen propuestas
+sin autorización: no se cambian guardas, DTO, OpenAPI ni AsyncAPI. Consumo ya acepta ADMIN humano
+desde #215; usage/calls conservan su camino M2M. Ver contrato de Tema 12 y runbook para pruebas,
+defaults, limitaciones y coordinación. Este incremento no autoriza despliegues ni cobros.

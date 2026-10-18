@@ -141,12 +141,12 @@ class GatewayUsageLogPersistenceTest {
 
   @Test
   void carriesTraceContextAndTruncatesOversizedRequestId() {
-    MDC.put(TraceContext.REQUEST_ID_MDC_KEY, "r".repeat(200));
+    MDC.put(TraceContext.REQUEST_ID_MDC_KEY, "r".repeat(201));
     MDC.put(TraceContext.TRACEPARENT_MDC_KEY, "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01");
 
     log(Optional.of(true)).record(call(Outcome.OK));
 
-    assertThat(saved.getFirst().trace().requestId()).hasSize(128);
+    assertThat(saved.getFirst().trace().requestId()).hasSize(200);
     assertThat(saved.getFirst().trace().traceparent())
         .isEqualTo("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01");
   }
