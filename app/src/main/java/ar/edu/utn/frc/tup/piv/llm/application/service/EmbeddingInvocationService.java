@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
@@ -71,11 +72,22 @@ public class EmbeddingInvocationService {
    * @param timeout timeout de la invocación al adaptador
    * @return resultado con el vector ya validado */
   public EmbeddingResult embed(String text, Duration timeout) {
+    return embed(text, timeout, AiCallAttribution.NONE);
+  }
+
+  /** Como {@link #embed(String, Duration)}, pero la llamada queda en el
+   * registro con su dominio, curso y usuario (y cuenta para la bolsa del curso).
+   * @param text texto a vectorizar
+   * @param timeout timeout de la invocación al adaptador
+   * @param attribution dominio, curso y usuario de la llamada
+   * @return resultado con el vector ya validado */
+  public EmbeddingResult embed(String text, Duration timeout, AiCallAttribution attribution) {
     var config = requireEnabled();
     return run(
         config,
         GatewayUsageLog.estimateTokens(text),
         timeout,
+        attribution,
         () -> adapter.embedQuery(config, text),
         result -> reportedUsage(result == null ? 0 : result.inputTokens()),
         this::validate);
@@ -88,6 +100,17 @@ public class EmbeddingInvocationService {
    * @param timeout timeout de la invocación al adaptador
    * @return un resultado por texto, en el mismo orden (posiblemente */
   public List<EmbeddingResult> embedBatch(List<String> texts, Duration timeout) {
+    return embedBatch(texts, timeout, AiCallAttribution.NONE);
+  }
+
+  /** Como {@link #embedBatch(List, Duration)}, pero el lote queda en el
+   * registro con su dominio, curso y usuario (y cuenta para la bolsa del curso).
+   * @param texts textos a vectorizar en lote
+   * @param timeout timeout de la invocación al adaptador
+   * @param attribution dominio, curso y usuario de la llamada
+   * @return un resultado por texto, en el mismo orden */
+  public List<EmbeddingResult> embedBatch(
+      List<String> texts, Duration timeout, AiCallAttribution attribution) {
     if (texts == null || texts.isEmpty()) {
       return List.of();
     }
@@ -97,6 +120,7 @@ public class EmbeddingInvocationService {
         config,
         tokens,
         timeout,
+        attribution,
         () -> adapter.embedDocuments(config, texts),
         batch ->
             reportedUsage(
@@ -136,6 +160,7 @@ public class EmbeddingInvocationService {
       ModelDeploymentSummary config,
       int tokens,
       Duration timeout,
+      AiCallAttribution attribution,
       java.util.function.Supplier<T> call,
       java.util.function.Function<T, int[]> usage,
       java.util.function.Consumer<T> validator) {
@@ -149,7 +174,8 @@ public class EmbeddingInvocationService {
                 "El adaptador de embeddings superó el timeout de " + timeout.toMillis() + "ms",
                 "Fallo al invocar el adaptador de embeddings",
                 EmbeddingTimeoutException::new,
-                true)));
+                true),
+            attribution));
   }
 
   /** Un vector nulo o vacío dentro del lote es un chunk que no se pudo
