@@ -34,5 +34,9 @@
   {
     "httpRequest": { "method": "GET", "path": "/api/course/course-cohorts/99999999-9999-9999-9999-999999999999/membership", "queryStringParameters": { "user_id": ["11111111-1111-1111-1111-111111111111"] }, "headers": { "authorization": ["Bearer local-gateway-m2m-token"] } },
     "httpResponse": { "statusCode": 200, "headers": { "Content-Type": ["application/json"] }, "body": { "type": "JSON", "json": { "course_cohort_id": "99999999-9999-9999-9999-999999999999", "cohort_status": "ACTIVE", "role": null, "can_read": false, "can_write": false } } }
+  },
+  {
+    "httpRequest": { "method": "GET", "path": "/api/course/course-cohorts/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/membership", "queryStringParameters": { "user_id": ["11111111-1111-1111-1111-111111111111"] }, "headers": { "authorization": ["Bearer local-gateway-m2m-token"] } },
+    "httpResponse": { "statusCode": 200, "headers": { "Content-Type": ["application/json"] }, "body": { "type": "JSON", "json": { "course_cohort_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", "cohort_status": "ACTIVE", "role": "GESTOR", "can_read": true, "can_write": true } } }
   }
 ]

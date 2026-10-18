@@ -166,7 +166,7 @@ public class EvaluationPresetService {
             .orElseThrow(
                 () -> new IllegalArgumentException(
                     "La rúbrica origen debe ser una rúbrica modular publicada de un curso"));
-    if (!memberships.membership(rubric.courseId(), actor.delegatedUserId(), actor).isActiveTeacher()) {
+    if (!memberships.membership(rubric.courseId(), actor.delegatedUserId(), actor).isActiveCourseTeacher()) {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN, "El actor no puede administrar el curso origen");
     }
     String userPrompt = rubric.userPrompt() == null ? "" : rubric.userPrompt();

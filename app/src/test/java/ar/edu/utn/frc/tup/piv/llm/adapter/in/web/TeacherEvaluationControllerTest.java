@@ -56,7 +56,7 @@ class TeacherEvaluationControllerTest {
 
     var order = inOrder(identity, courses, service);
     order.verify(identity).require();
-    order.verify(courses).requireTeacher(course, actor);
+    order.verify(courses).requireCourseTeacher(course, actor);
     order.verify(service).list(course, filter, 1, 5);
     assertThat(response.total()).isEqualTo(6);
     assertThat(response.items()).hasSize(1);
@@ -66,7 +66,7 @@ class TeacherEvaluationControllerTest {
   @Test
   void aNonTeacherIsRejectedBeforeLookingForTheAttempt() {
     when(identity.require()).thenReturn(actor);
-    doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN)).when(courses).requireTeacher(course, actor);
+    doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN)).when(courses).requireCourseTeacher(course, actor);
 
     assertThatThrownBy(() -> controller.detail(course, attempt, 0, 20))
         .isInstanceOfSatisfying(
@@ -115,6 +115,6 @@ class TeacherEvaluationControllerTest {
         .isInstanceOfSatisfying(
             ResponseStatusException.class,
             e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
-    verify(courses, org.mockito.Mockito.times(2)).requireTeacher(course, actor);
+    verify(courses, org.mockito.Mockito.times(2)).requireCourseTeacher(course, actor);
   }
 }

@@ -54,9 +54,10 @@ F1 no depende de F2 ni de F3. Conviene hacerla primero, porque destraba al front
 
 > ✅ **Hecho** en `feature/ep02-api-keys-vault-por-curso` (commit `ee44499ea`). Implementado en
 > `GatewayUserSupport`, `GoldenSetAuthorization.requireModelAdmin()` y
-> `CourseAuthorization.requireCourseManager(...)`. **A verificar:** `isActiveTeacher()` acepta los
-> roles `TEACHER` y `DOCENTE` pero no `PROFESSOR`. Ya era así antes de F1, pero puede dejar afuera
-> al docente cuando cargue keys del curso (F5). Hay que confirmarlo contra courses-service.
+> `CourseAuthorization.requireCourseManager(...)`. **Resuelto:** el chequeo delegado
+> (`requireCourseTeacher` → `Membership.isActiveCourseTeacher()`) acepta los roles reales de Cursos
+> (`PROFESSOR`, `GESTOR`, `PROFESSOR_READ_ONLY`, además de `TEACHER`/`DOCENTE`), así que un docente
+> con rol real ya no queda afuera al cargar keys del curso (F5).
 
 **Objetivo:** que un usuario ADMIN que llega por el Gateway pueda usar los endpoints de
 credenciales, deployments y asignaciones sin pasar por `backoffice-service`.

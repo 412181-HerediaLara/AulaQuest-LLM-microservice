@@ -116,6 +116,9 @@ Navegá a `http://localhost:4200/courses/<UUID>` con el UUID correspondiente:
 | `44444444-4444-4444-4444-444444444444` | *N/A* | Curso inexistente | `404 Not Found` |
 | `55555555-5555-5555-5555-555555555555` | *N/A* | Falla interna en el servicio de cursos | `500 Internal Server Error` |
 | `66666666-6666-6666-6666-666666666666` | *N/A* | Latencia extrema (demora 5 s) | `200 OK` con `delay` de 5 s |
+| `77777777-7777-7777-7777-777777777777` | **PROFESSOR** | Docente real de Cursos: lectura y escritura | `200 OK` |
+| `88888888-8888-8888-8888-888888888888` | **PROFESSOR_READ_ONLY** | Docente real de Cursos: solo lectura (mutaciones `403`) | `200 OK` |
+| `aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa` | **GESTOR** | Gestor académico: lectura y escritura | `200 OK` |
 
 > **Nota:** la identidad de desarrollo vive en el Gateway mock, no en el workbench ni en
 > `llm-service`. Cambiarla debe hacerse como un escenario explícito de gateway, nunca enviando

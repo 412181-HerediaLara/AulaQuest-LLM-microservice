@@ -109,11 +109,11 @@ class CourseAuthorizationGenerationTest {
   }
 
   @Test
-  void theSharedTeacherCheckStaysUnchangedForProfessor() {
+  void theSharedCourseTeacherCheckAcceptsProfessor() {
     membershipIs("PROFESSOR", "ACTIVE");
 
-    assertThatThrownBy(() -> authorization.requireTeacher(UUID.randomUUID(), actor))
-        .isInstanceOf(ResponseStatusException.class);
+    assertThatCode(() -> authorization.requireCourseTeacher(UUID.randomUUID(), actor))
+        .doesNotThrowAnyException();
   }
 
   @Test
