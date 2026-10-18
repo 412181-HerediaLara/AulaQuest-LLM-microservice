@@ -2,10 +2,14 @@ package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Extrae el id de video de una URL de YouTube (contrato v1.4.0,
+/** Extrae el id de video de una URL de YouTube (contrato v1.5.0,
  * {@code source_type=VIDEO}). Admite {@code watch?v=}, {@code youtu.be/},
  * {@code /shorts/}, {@code /embed/}, {@code /live/} y el id pelado.
  * La validación del host la hace {@code CourseMaterialListener}; acá solo
@@ -17,6 +21,9 @@ public final class YouTubeVideoId {
 
   /** Ruta de un formato conocido seguida del id ({@code /shorts/<id>}). */
   private static final Pattern PATH_PREFIX = Pattern.compile("^/(?:shorts|embed|live)/([^/?#]+)");
+
+  /** Hosts donde la ruta es directamente el id ({@code youtu.be/<id>}). */
+  private static final Set<String> SHORT_HOSTS = Set.of("youtu.be", "www.youtu.be", "m.youtu.be");
 
   private YouTubeVideoId() {
     // Clase de reglas: no instanciable.
@@ -58,7 +65,7 @@ public final class YouTubeVideoId {
   }
 
   /** @param uri URL del video
-   * @return el valor del parámetro {@code v}, o {@code null} */
+   * @return el valor decodificado del parámetro {@code v}, o {@code null} */
   private static String fromQuery(URI uri) {
     String query = uri.getQuery();
     if (query == null) {
@@ -66,13 +73,16 @@ public final class YouTubeVideoId {
     }
     for (String pair : query.split("&")) {
       if (pair.startsWith("v=")) {
-        return pair.substring(2);
+        return URLDecoder.decode(pair.substring(2), StandardCharsets.UTF_8);
       }
     }
     return null;
   }
 
-  /** @param uri URL del video
+  /** Solo {@code youtu.be/<id>} admite la ruta como id; en el resto de los hosts
+   * hace falta {@code v=} o un prefijo conocido, para no tomar cualquier ruta de
+   * 11 caracteres como identidad.
+   * @param uri URL del video
    * @return el id de la ruta ({@code youtu.be/<id>}, {@code /shorts/<id>}), o
    *     {@code null} */
   private static String fromPath(URI uri) {
@@ -80,6 +90,10 @@ public final class YouTubeVideoId {
     Matcher prefixed = PATH_PREFIX.matcher(path);
     if (prefixed.find()) {
       return prefixed.group(1);
+    }
+    String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+    if (!SHORT_HOSTS.contains(host)) {
+      return null;
     }
     String trimmed = path.startsWith("/") ? path.substring(1) : path;
     return trimmed.isBlank() || trimmed.contains("/") ? null : trimmed;

@@ -50,6 +50,19 @@ class YouTubeVideoIdTest {
   }
 
   @Test
+  void decodesAPercentEncodedQueryValue() {
+    // "%55" es 'U': el id 0IxXZPJA3mU percent-encoded.
+    assertThat(YouTubeVideoId.parse("https://www.youtube.com/watch?v=0IxXZPJA3m%55"))
+        .isEqualTo(ID);
+  }
+
+  @Test
+  void rejectsAnArbitraryElevenCharPathOnYoutubeCom() {
+    assertThatThrownBy(() -> YouTubeVideoId.parse("https://www.youtube.com/0123456789a"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
   void rejectsAUrlWithoutAVideoId() {
     assertThatThrownBy(() -> YouTubeVideoId.parse("https://www.youtube.com/playlist?list=abc"))
         .isInstanceOf(IllegalArgumentException.class);
