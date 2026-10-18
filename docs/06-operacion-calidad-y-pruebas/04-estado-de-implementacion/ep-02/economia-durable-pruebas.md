@@ -33,7 +33,35 @@ Primer gate sobre `f9ea0bd06a86a52252886334d9089ab1c8f7cf2d`: clean compile apro
 App terminó 6.186 unitarias y 1.158 IT sin fallos/errores (9 y 2 omisiones). Checkstyle aprobó;
 los laboratorios no llegaron a ejecutarse. Se compactaron solo comentarios, conservando la
 información completa en arquitectura/runbook, sin cambiar comportamiento ni reglas.
-Logs `g03-consumos-minor-{compile,verify}.log`. Repetición definitiva pendiente.
+Logs `g03-consumos-minor-{compile,verify}.log`. Checkstyle/PMD focalizados después de compactar
+aprobaron en 1 min 16 s (`g03-consumos-minor-comment-quality.log`), sin cambiar reglas.
+
+**Gate definitivo APROBADO** sobre `36577a066989cb8745d73ef695ad720cd44d8dcd`, árbol limpio,
+el 2026-10-18 (fin 04:57 ART). El commit posterior registra solo esta evidencia documental.
+
+| Control | Resultado definitivo |
+|---|---|
+| git diff --check | Aprobado |
+| clean compile | BUILD SUCCESS, 10 módulos, 1 min 17 s |
+| clean verify -Dintegration=true | BUILD SUCCESS, 10 módulos, 35 min 53 s |
+| Checkstyle / PMD | Aprobados en ciclo oficial, cero violaciones Checkstyle; reglas intactas |
+| jacoco:report | BUILD SUCCESS, 19,753 s |
+| app jacoco:check@check | BUILD SUCCESS, 7,788 s; umbral vigente satisfecho |
+| Instrucciones app | 172.867 / 183.986 = 93,956605 % |
+| Líneas app | 33.311 / 35.411 = 94,069639 % |
+| Ramas app | 10.920 / 13.159 = 82,985029 % |
+
+Reportes finales: **6.291 unitarias + 1.184 IT**, cero fallos/errores, 13 omisiones de entorno
+(11 unitarias, 2 IT; mismas familias ya declaradas, sin exclusiones nuevas). Desglose: app
+6.186 unitarias / 1.158 IT; provider-fake 26 unitarias; provider-onnx-local 16 unitarias;
+lab/fake-gateway 40 unitarias; lab/platform-fixtures 23 unitarias / 26 IT. Los totales incluyen
+omisiones: 7.475 casos reportados, 7.462 ejecutados. La generación de Javadoc no se ejecutó;
+se validaron los comentarios fuente con Checkstyle/PMD, no se marca el generador como aprobado.
+
+Logs `g03-consumos-minor-final-{compile,verify,jacoco-report,jacoco-check}.log` en el directorio
+administrativo Git del worktree. Base origin/develop comprobada sin avances al cerrar:
+`0dcddce82db90748ee9999c12ff0e1fff53c51d8`. Diff revisado sin SQL, contratos, dependencias,
+configuración productiva, reglas de calidad ni AGENTS/CLAUDE modificados. Flags OFF conservados.
 No se modifican contratos,
 migraciones, flags por defecto ni reglas de calidad. El push continúa siendo exclusivamente humano
 por AGENTS §3.6; no se publica automáticamente aunque la PR abierta sea la misma.
@@ -279,6 +307,8 @@ Resultados del incremento en la tabla definitiva anterior; no usar números hist
   compromisos de nuevas admisiones. Recuperación técnica opt-in sin reenvíos ni devoluciones.
 - Conserva el snapshot de modo IA en replays legítimos, cubre UNKNOWN/SQL NULL y rechaza
   recovery ON sin infraestructura de scheduling. No modifica el routing de Moderación.
+- Preserva tokens conocidos ante reportes vacíos/parciales, completa la métrica en finish
+  sin duplicarla y cubre el empate de asignaciones en el reporte de usuarios.
 - Consolida pruebas, runbook, arquitectura y matriz de integración con Back Office.
 
 #### Related Issue
@@ -299,9 +329,9 @@ Pruebas focalizadas de reparto PostgreSQL, adaptadores HTTP, configuración, evi
 recuperación y seguridad existente; gate completo y cobertura en el apartado definitivo de esta
 matriz. Testcontainers efímeros para SQL/Flyway/concurrencia; omisiones identificadas por entorno.
 No se prueban proveedores con secretos reales ni servidores de producción.
-Gate vigente sobre `1a8f935e0`: clean compile, clean verify -Dintegration=true, Checkstyle, PMD y
-JaCoCo report/check aprobados. 6.289 unitarias + 1.183 IT, cero fallos/errores y 13 omisiones
-de entorno declaradas. App: instrucciones 93,956408 %, líneas 94,069472 %, ramas 82,985029 %.
+Gate vigente sobre `36577a066`: clean compile, clean verify -Dintegration=true, Checkstyle, PMD y
+JaCoCo report/check aprobados. 6.291 unitarias + 1.184 IT, cero fallos/errores y 13 omisiones
+de entorno declaradas. App: instrucciones 93,956605 %, líneas 94,069639 %, ramas 82,985029 %.
 El commit posterior contiene únicamente esta evidencia documental.
 La corrección autorizada del fixture aísla el scheduler de verificación de sus workers manuales;
 no modifica aserciones ni código productivo.
