@@ -1,9 +1,9 @@
 # Tutor — respuestas sin IA cuando el modelo no está disponible
 
 Fecha: 2026-10-15. Épica «G03 — Tutor», US #9097 (tareas #9098 a #9104).
-Estado: **en implementación** en la rama `feature/tutor-sin-ia-modo-degradado`, con el interruptor
-apagado. Acuerdo de contrato aceptado por Tema 05. OpenAPI 3.16.0 y guía para Tema 05 v7
-actualizados en la misma rama.
+Estado: **integrado en `develop` por el PR #209**. El interruptor
+`llm.tutor.rules-fallback.enabled` está apagado por defecto. El valor `rules` quedó en OpenAPI
+**3.20.0** y en la guía para Tema 05 v7. La integración no confirma su activación en el servidor.
 
 ## Decisión
 
@@ -33,9 +33,12 @@ Cascada, de lo más preciso a lo más general:
    empieza a fallar, prueba a mano, próximo paso.
 
 Cada concepto tiene cuatro niveles, de lo general a lo concreto. El nivel se deduce del historial
-de la conversación, contando las respuestas anteriores con origen `rules` del mismo concepto, así
-que **no hace falta migración**: `llm.messages.origen` ya existe. Al agotar los niveles se pasa al
-guion.
+de la conversación, contando las respuestas anteriores con origen `rules` del mismo concepto.
+No se agregó una columna para el nivel. Sí hizo falta **V156__tutor_message_origin_rules.sql**:
+la columna `llm.messages.origen` ya existía, pero la restricción `chk_messages_origen`, creada en
+V53, solo admitía `model`, `guardrail_input`, `guardrail_output` y `unavailable`. V156 amplía esa
+lista para poder guardar `rules`, conservando los valores anteriores. Al agotar los niveles se
+pasa al guion.
 
 La respuesta pasa por los mismos pasos que hoy: guardarraíl de entrada antes, guardado, auditoría
 e idempotencia. No pasa por el guardarraíl de salida, que revisa texto generado por un modelo:
@@ -79,10 +82,11 @@ de Tema 05 (ver «Activación»).
 | Motor de reglas, catálogo de conceptos y guion | Pistas según el resultado de la última ejecución |
 | Detector de conceptos sin dependencias nuevas | Ver o analizar el código del alumno |
 | Conexión al tutor como modo degradado | Modo «desafío sin IA» pedido por Tema 05 |
-| Valor `rules` en el contrato (OpenAPI 3.15.0 → 3.16.0, aditivo) | Remitir al material del curso por búsqueda de texto |
+| Valor `rules` en el contrato (OpenAPI 3.20.0, aditivo) | Remitir al material del curso por búsqueda de texto |
 | Interruptor, métricas, pruebas y documentación | Pistas aprendidas de intentos de otros alumnos |
 
-Sin migraciones ni dependencias nuevas en esta etapa.
+La etapa incluye V156 para admitir el origen `rules` en la restricción de mensajes. No agrega
+dependencias nuevas.
 
 ## Opciones evaluadas
 
@@ -111,7 +115,8 @@ precisiones operativas.
 
 ## Activación
 
-1. Tema 07 implementa el motor con el interruptor apagado y publica el OpenAPI 3.16.0.
+1. El motor y OpenAPI 3.20.0 están integrados por el PR #209, con el interruptor apagado por
+   defecto. El despliegue debe incluir V156 antes de guardar respuestas con origen `rules`.
 2. Tema 05 suma `rules` a su cliente, lo despliega y lo confirma por escrito.
 3. Recién entonces Tema 07 enciende el interruptor en el servidor.
 4. Si algo falla, se apaga el interruptor y todo vuelve al comportamiento anterior, sin cambiar
@@ -126,8 +131,9 @@ orígenes es cerrada y hoy rechaza un valor desconocido.
 |---|---|---|
 | **Cuota agotada.** La propuesta lo dejó «a confirmar». Hoy la cuota agotada responde `429` con `Retry-After`, y Tema 05 no aceptó explícitamente cambiarlo | **Fuera de esta etapa:** el motor actúa solo ante una falla del modelo; la cuota agotada sigue respondiendo `429`. Si se quiere después, se acuerda aparte. El CA1 de la US #9097 menciona la cuota y hay que ajustarlo | Tema 07 |
 | **Turnos `rules` en el evaluador.** Con `state: completed`, esos turnos llegan como evidencia en el aviso de cierre. Un intento con solo respuestas sin IA dejaría de quedar «sin evaluar» | Definirlo antes de **encender** el interruptor, no antes de implementar. Opciones: que el evaluador trate esos turnos aparte (requiere que Tema 05 mande `origin` en la transcripción, otro cambio de contrato en Kafka) o que cuenten como turnos normales | Responsable del evaluador |
-| Cambio del OpenAPI (3.15.0 → 3.16.0) | **Hecho** en esta rama, aprobado antes de aplicarlo | Tema 07 |
+| Cambio del OpenAPI (valor `rules` en 3.20.0) | **Integrado** en `develop` por el PR #209; interruptor apagado por defecto | Tema 07 |
 | Guía del contrato para Tema 05 | **Hecho**: v7, con el valor `rules`, su fila en «Origen y motivo» y un ejemplo | Tema 07 |
+| Activación en el servidor | **Pendiente:** verificar que el cliente de Tema 05 acepte `rules` y esté desplegado, y definir cómo cuentan esos turnos en el evaluador antes de encender el interruptor | Tema 07 y Tema 05 |
 
 ## Riesgos
 
@@ -147,7 +153,7 @@ orígenes es cerrada y hoy rechaza un valor desconocido.
   repositorio.
 - Cliente de Tema 05 (`HttpTutorMessageClient`) leído en su `develop` (`3386891a`) el
   2026-10-15, sin modificarlo: `origin` como lista cerrada, `incident_reason` tolerante.
-- Contrato vigente: OpenAPI 3.15.0 (el tutor sin cambios desde la 3.9.0) y
+- Contrato vigente: [OpenAPI 3.20.0](../contracts/llm-service.openapi.yaml) y
   [la guía para Tema 05](../contracts/equipos/llm-service-contrato-para-desafios-practicos.md).
 - Bibliografía usada para comparar opciones: secuencias de pistas (LearnLab), tutores por
   restricciones (Mitrovic 2010; Mitrovic, Koedinger y Martin 2003), mensajes de error mejorados
@@ -156,5 +162,14 @@ orígenes es cerrada y hoy rechaza un valor desconocido.
 
 ## Evidencia
 
-Ninguna todavía: no hay código. La evidencia de pruebas y del gate va en el PR de la
-implementación.
+- El PR #209 integra el motor, el interruptor apagado por defecto, OpenAPI 3.20.0 y V156.
+- `MessageRepositoryIT.aTutorMessageChosenByRulesIsStoredWithItsOrigin` guarda y recupera un
+  mensaje con origen `rules` y motivo `provider_unavailable` sobre PostgreSQL real con Flyway,
+  mediante Testcontainers. La misma clase comprueba que un origen fuera del catálogo sigue
+  rechazándose. La prueba valida la restricción de la base, no solo el objeto Java.
+- `TutorRulesFallbackTest` cubre la contingencia dentro del servicio y las pruebas de dominio
+  cubren el catálogo. La evidencia de ejecución del gate corresponde al PR de implementación;
+  esta actualización documental no reemplaza esas verificaciones.
+
+La evidencia operativa posterior está en
+[Prueba del tutor en el servidor del 17/10/2026](2026-10-17-tutor-prueba-en-servidor.md).

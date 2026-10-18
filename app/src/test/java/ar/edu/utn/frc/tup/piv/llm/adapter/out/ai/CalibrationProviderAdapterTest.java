@@ -75,6 +75,38 @@ class CalibrationProviderAdapterTest {
     return new ProviderException("PROVIDER_HTTP_429", "rate limited", null, ProviderFailure.http(429));
   }
 
+  @Test
+  void existingParserRefinesTheOriginalAttemptWithoutInventingUsageOrAnotherRow() {
+    var physical = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort.class);
+    var prices = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.AiModelPricePort.class);
+    when(physical.prepare(any())).thenReturn(true);
+    when(prices.findSnapshot(any(), any(), any())).thenReturn(Optional.empty());
+    var telemetry = mock(ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.EconomicTelemetry.class);
+    var observer = new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalAccounting(
+        physical, prices, telemetry, true);
+    var observed = new CalibrationProviderAdapter(gateway, mock(ProviderRegistry.class), credentials, 0, 0, observer);
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any())).thenAnswer(invocation -> {
+      var session = ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope.currentAttempt();
+      session.prepare(new ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Target("synthetic", "model", null));
+      session.reported(null, null);
+      return new ProviderReply("synthetic", 0, 0, null);
+    });
+    org.slf4j.MDC.put("requestId", "synthetic-request");
+    org.slf4j.MDC.put("traceparent", "synthetic-trace");
+    try {
+      var raw = observed.invoke(DEPLOYMENT, copy(), call());
+      assertThat(raw.parsed(() -> 85)).isEqualTo(85);
+      var evidence = ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence.class);
+      verify(physical, times(3)).record(any(), evidence.capture());
+      assertThat(evidence.getValue().outcome()).isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence.Outcome.VALID);
+      assertThat(evidence.getValue().usage().quality())
+          .isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.TokenUsage.Quality.UNKNOWN);
+      verify(physical).prepare(any());
+    } finally {
+      org.slf4j.MDC.clear();
+    }
+  }
+
   private final List<Long> waits = new ArrayList<>();
 
   private CalibrationProviderAdapter retrying(int max) {
@@ -85,6 +117,20 @@ class CalibrationProviderAdapterTest {
 
   private static CalibrationProviderInvocation call() {
     return new CalibrationProviderInvocation("openai/gpt-oss-120b", "prompt", null, Duration.ofSeconds(5));
+  }
+
+  @Test
+  void observationOffPreservesTheExistingCallWithoutReadingEconomicPersistence() {
+    var attempts = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort.class);
+    var prices = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.AiModelPricePort.class);
+    var telemetry = mock(ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.EconomicTelemetry.class);
+    var observer = new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalAccounting(
+        attempts, prices, telemetry, false);
+    var uncharged = new CalibrationProviderAdapter(gateway, mock(ProviderRegistry.class), credentials, 0, 0, observer);
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any())).thenReturn(new ProviderReply("{}", 3, 2, "fp"));
+    assertThat(uncharged.invoke(DEPLOYMENT, copy(), call()).inputTokens()).isEqualTo(3);
+    org.mockito.Mockito.verifyNoInteractions(attempts, prices, telemetry);
+    assertThat(ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope.currentOperation()).isNull();
   }
 
   @Test

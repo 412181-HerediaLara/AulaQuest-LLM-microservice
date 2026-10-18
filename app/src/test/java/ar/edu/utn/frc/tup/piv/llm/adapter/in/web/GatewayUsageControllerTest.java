@@ -101,6 +101,52 @@ class GatewayUsageControllerTest {
         .thenReturn(new CallerIdentity("admin-service", UUID.randomUUID(), null, null));
   }
 
+  @Test
+  void usageAndCallsPreserveM2mWithoutRequiringAHumanAdminRole() {
+    var real = new GoldenSetAuthorization("backoffice-service", "llm.golden-set.manage", "llm:templates");
+    var endpoints = new GatewayUsageController(usageLog, budget, real, repository);
+    var token = org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(
+        "backoffice-service", null, List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority(
+            "llm.golden-set.manage")));
+    token.setDetails(new ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails(
+        UUID.randomUUID().toString(), "synthetic", "trace", java.util.Set.of()));
+    org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(token);
+    try {
+      recordOneCall();
+      assertThat(endpoints.usage().byFunction()).isNotEmpty();
+      assertThat(endpoints.calls(0)).hasSize(1);
+      for (int i = 0; i < 210; i++) recordOneCall();
+      assertThat(endpoints.calls(10000)).hasSize(200);
+    } finally {
+      org.springframework.security.core.context.SecurityContextHolder.clearContext();
+    }
+  }
+
+  @Test
+  void consumptionHumanAdminDoesNotSilentlyOpenUsageOrCallsBeforeSecurityApproval() {
+    var real = new GoldenSetAuthorization("backoffice-service", "llm.golden-set.manage", "llm:templates");
+    var endpoints = new GatewayUsageController(usageLog, budget, real, repository);
+    String user = UUID.randomUUID().toString();
+    var token = org.springframework.security.authentication.UsernamePasswordAuthenticationToken.authenticated(
+        user, null, List.of());
+    token.setDetails(new ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails(
+        user, "synthetic", "trace", java.util.Set.of("ADMIN")));
+    org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(token);
+    try {
+      assertThat(real.requireConsumptionAdmin().delegatedUserId()).isEqualTo(UUID.fromString(user));
+      org.assertj.core.api.Assertions.assertThatThrownBy(endpoints::usage)
+          .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+      org.assertj.core.api.Assertions.assertThatThrownBy(() -> endpoints.calls(10))
+          .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+      token.setDetails(new ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails(
+          user, "synthetic", "trace", java.util.Set.of("STUDENT")));
+      org.assertj.core.api.Assertions.assertThatThrownBy(real::requireConsumptionAdmin)
+          .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+    } finally {
+      org.springframework.security.core.context.SecurityContextHolder.clearContext();
+    }
+  }
+
   private void recordOneCall() {
     usageLog.record(
         new GatewayUsageLog.CallOutcome(

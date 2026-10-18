@@ -19,6 +19,37 @@ import org.junit.jupiter.api.Test;
 
 class CalibrationRunWorkerTest {
   @Test
+  void claimedExecutionHasItsOwnTraceAndRestoresTheCallerEvenOnFailure() {
+    var runs = mock(CalibrationRunQueuePort.class);
+    var executor = mock(RealCalibrationExecutor.class);
+    UUID run = UUID.randomUUID();
+    when(runs.claimNextQueuedRunId()).thenReturn(Optional.of(run));
+    var seen = new java.util.concurrent.atomic.AtomicReference<java.util.Map<String, String>>();
+    doAnswer(invocation -> {
+      seen.set(org.slf4j.MDC.getCopyOfContextMap());
+      throw new IllegalStateException("synthetic");
+    }).when(executor).execute(run);
+    var previous = org.slf4j.MDC.getCopyOfContextMap();
+    var worker = new CalibrationRunWorker(runs, executor);
+    try {
+      org.slf4j.MDC.put("requestId", "caller");
+      org.slf4j.MDC.put("traceparent", "caller-trace");
+      var caller = org.slf4j.MDC.getCopyOfContextMap();
+      org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class, worker::dispatch);
+      org.assertj.core.api.Assertions.assertThat(seen.get().get("requestId")).isEqualTo(run.toString());
+      org.assertj.core.api.Assertions.assertThat(
+          ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext.isValidTraceparent(seen.get().get("traceparent"))).isTrue();
+      org.assertj.core.api.Assertions.assertThat(org.slf4j.MDC.getCopyOfContextMap()).isEqualTo(caller);
+    } finally {
+      worker.stop();
+      if (previous == null) {
+        org.slf4j.MDC.clear();
+      } else {
+        org.slf4j.MDC.setContextMap(previous);
+      }
+    }
+  }
+  @Test
   void dispatchesAClaimedQueuedRunToTheExecutor() {
     var runs = mock(CalibrationRunQueuePort.class);
     var executor = mock(RealCalibrationExecutor.class);

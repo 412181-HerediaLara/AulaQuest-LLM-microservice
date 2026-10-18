@@ -1,5 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.ProviderDispatchScope;
+
 import ar.edu.utn.frc.tup.piv.llm.application.exception.SecretStoreUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
@@ -120,6 +124,7 @@ public class ProviderInvocationGateway {
 
   private ProviderReply invokeResolved(UUID deploymentId, ProviderCredentialPort.Credential credential,
       ProviderInvocation invocation) {
+    preparing();
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     try {
@@ -144,6 +149,7 @@ public class ProviderInvocationGateway {
 
   private ProviderReply streamResolved(UUID deploymentId, ProviderCredentialPort.Credential credential,
       StreamInvocation invocation, Consumer<String> onDelta) {
+    preparing();
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     try {
@@ -189,12 +195,13 @@ public class ProviderInvocationGateway {
    * @return vectores del proveedor */
   public ProviderEmbeddings embed(UUID deploymentId,
       ProviderCredentialPort.Credential credential, ProviderEmbeddingRequest request) {
+    preparing();
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     try {
       adapter.validate(material);
       int estimatedInput = request.texts().stream().mapToInt(
-          ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog::estimateTokens).sum();
+          GatewayUsageLog::estimateTokens).sum();
       return PhysicalProviderCall.embed(deploymentId, credential, request.modelId(), estimatedInput,
           () -> adapter.embed(material, request));
     } catch (ProviderException failure) {
@@ -228,8 +235,13 @@ public class ProviderInvocationGateway {
   }
 
   private static RuntimeException safeFailure(RuntimeException failure, ProviderCredentialMaterial material) {
-    return failure instanceof ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure
+    return failure instanceof EconomicFailure
         ? failure : redacted(failure, material);
+  }
+
+  private static void preparing() {
+    ProviderDispatchScope.mark(
+        ProviderDispatchScope.Stage.PREPARING);
   }
 
   private static ProviderException providerCause(Throwable failure) {

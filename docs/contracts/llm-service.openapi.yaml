@@ -735,7 +735,7 @@ paths:
       summary: Funds and consumption of each global key (task 10131)
       description: 'With several accounts of the same provider ("Groq A" and "Groq B") funds are declared per key. Consumption comes from ai_call_log.credential_id, recorded since 3.15.0. ADMIN only.'
       operationId: listAiCredentialFunds
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: include_non_ai, in: query, required: false, schema: {type: string, enum: ['true', 'false']}}]
       responses: {'200': {description: One item per global key, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialFundsPage'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
   /admin/consumption/credentials/{credential_id}/funds:
@@ -744,7 +744,7 @@ paths:
       summary: Declare the current total funded for a global key
       description: 'Same rules as the provider funds: amount_usd is the current total, append-only, audited and idempotent by Idempotency-Key. A key that is not an active global key answers 404.'
       operationId: declareAiCredentialFunds
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: credential_id, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderFundsInput'}}}}
       responses: {'200': {description: Balance of the key after the declaration, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialFundsItem'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
@@ -2229,7 +2229,7 @@ paths:
         mes no terminó. El techo sale de `llm.consumption.monthly-ceiling-usd`. `balance` suma los proveedores con uso
         y no depende de `from`/`to`.
       operationId: getAiConsumptionSummary
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/ConsumptionFrom'}, {$ref: '#/components/parameters/ConsumptionTo'}, {$ref: '#/components/parameters/IncludeNonAi'}]
       responses:
         '200': {description: Resumen, content: {application/json: {schema: {$ref: '#/components/schemas/ConsumptionSummary'}}}}
@@ -2246,7 +2246,7 @@ paths:
         `remaining_usd` = declarado - consumido y puede ser negativo. Hoy ningún proveedor se consulta en vivo: todo
         ítem es `DECLARED_ONLY` y `live_credit` es null. `last_funds_update` es null si nunca se declaró.
       operationId: listAiConsumptionProviders
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/IncludeNonAi'}]
       responses:
         '200': {description: Saldo por proveedor, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderBalanceList'}}}}
@@ -2264,7 +2264,7 @@ paths:
         misma clave y mismo cuerpo devuelve la respuesta original sin duplicar; misma clave con otro cuerpo, o con la
         original todavía en curso, responde 409. Un proveedor sin llamadas ni despliegue habilitado responde 404.
       operationId: declareAiProviderFunds
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/ProviderKey'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderFundsInput'}}}}
       responses:
@@ -2280,7 +2280,7 @@ paths:
       tags: [AI consumption]
       summary: Consumption per domain, ranked by cost
       operationId: listAiConsumptionDomains
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/ConsumptionFrom'}, {$ref: '#/components/parameters/ConsumptionTo'}, {$ref: '#/components/parameters/IncludeNonAi'}]
       responses:
         '200': {description: Dominios ordenados por costo descendente, content: {application/json: {schema: {$ref: '#/components/schemas/DomainConsumptionList'}}}}
@@ -2294,7 +2294,7 @@ paths:
       summary: Detail of one domain with models and latency
       description: Un dominio válido sin llamadas en el rango responde 200 con ceros y `models` vacío.
       operationId: getAiConsumptionDomain
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/ConsumptionDomain'}, {$ref: '#/components/parameters/ConsumptionFrom'}, {$ref: '#/components/parameters/ConsumptionTo'}, {$ref: '#/components/parameters/IncludeNonAi'}]
       responses:
         '200': {description: Detalle del dominio, content: {application/json: {schema: {$ref: '#/components/schemas/DomainConsumptionDetail'}}}}
@@ -2312,7 +2312,7 @@ paths:
         `period_start`/`period_end` pueden salirse del rango pedido; `is_partial` marca el período que todavía no terminó.
         El rango no puede superar 12 meses.
       operationId: getAiConsumptionTimeseries
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
         - {name: granularity, in: query, required: true, description: 'Obligatoria: sin ella responde 422.', schema: {type: string, enum: [day, week, month]}}
         - {name: domain, in: query, schema: {$ref: '#/components/schemas/ConsumptionDomain'}}
@@ -2333,7 +2333,7 @@ paths:
         Solo ADMIN. Cada total distinto agrega una versión; repetir el vigente no. El total no puede quedar por
         debajo de lo ya asignado a los alumnos (422 `invalid_amount` con `minimum_usd`). El motivo es obligatorio.
       operationId: fixCourseAiBudget
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/BudgetCourseId'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseBudgetInput'}}}}
       responses:
@@ -2442,7 +2442,7 @@ paths:
         (quién, cuándo y con qué filtros, nunca el resultado) y, si no se puede auditar, no se devuelven datos. Nunca
         devuelve nombres, contenido ni el dominio de cada llamada.
       operationId: listAiConsumptionUsers
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
         - {name: role, in: query, required: true, schema: {type: string, enum: [PROFESSOR, STUDENT]}}
         - {name: course_cohort_id, in: query, schema: {type: string, format: uuid}}

@@ -29,6 +29,8 @@ public final class InvocationFailurePolicy {
   public enum Signal {
     /** Fallo normalizado de un provider. */
     PROVIDER,
+    /** No hubo envío: el almacén de secretos no respondió. */
+    SECRET_STORE_UNAVAILABLE,
     /** Se agotó el timeout del intento, no necesariamente el plazo global. */
     ATTEMPT_TIMEOUT,
     /** El breaker no concedió permiso. */
@@ -102,7 +104,7 @@ public final class InvocationFailurePolicy {
     return switch (signal) {
       case PROVIDER -> provider(failure);
       case ATTEMPT_TIMEOUT -> next(Availability.FAILURE);
-      case BREAKER_REJECTED -> next(Availability.IGNORE);
+      case BREAKER_REJECTED, SECRET_STORE_UNAVAILABLE -> next(Availability.IGNORE);
       case INVALID_RESPONSE -> stop(Availability.RESPONDED);
       default -> stop(Availability.IGNORE);
     };

@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderInvocationGateway;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AiModelPriceRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AiConsumptionRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.JdbcEconomicLedgerAdapter;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiCallLogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
@@ -22,6 +23,8 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -96,12 +99,52 @@ class GatewayPhysicalAccountingIT {
   }
 
   private void configure(PhysicalAttemptPort physical, boolean enabled) {
+    configure(physical, enabled, CourseAiMode.AI_ENABLED);
+  }
+
+  private void configure(PhysicalAttemptPort physical, boolean enabled, CourseAiMode mode) {
     var properties = new GatewayProperties();
     var calculator = new AiCallCostCalculator(properties, null);
     usage = new GatewayUsageLog(null, calculator, AiCallLogWriter.synchronous(legacy), null, enabled);
     var observer = new GatewayPhysicalAccounting(physical, new AiModelPriceRepository(jdbc),
-        new EconomicTelemetry(new SimpleMeterRegistry()), enabled);
+        new EconomicTelemetry(new SimpleMeterRegistry()), enabled, ignored -> mode);
     executor = new GatewayExecutor(properties, new GatewayBudget(), usage, observer);
+  }
+
+  @Test
+  void unknownCourseModeIsNotInventedWhenObservationIsOff() {
+    configure(ledger, false, CourseAiMode.UNKNOWN);
+    AiCallScope.with(new AiCallAttribution(AiCallDomain.TUTOR, course, null),
+        () -> run(Duration.ofSeconds(5), result -> { }));
+    assertEquals(0, count());
+    verify(legacy).save(any());
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.EnumSource(CourseAiMode.class)
+  void physicalCourseModeSnapshotKeepsUnknownAsSqlNullAndReportsDoNotTreatItAsDisabled(CourseAiMode mode) {
+    configure(ledger, true, mode);
+    AiCallScope.with(new AiCallAttribution(AiCallDomain.TUTOR, course, null),
+        () -> run(Duration.ofSeconds(5), result -> { }));
+    Boolean expected = switch (mode) {
+      case AI_ENABLED -> Boolean.TRUE;
+      case NO_AI -> Boolean.FALSE;
+      case UNKNOWN -> null;
+    };
+    assertEquals(expected, row().get("course_ai_enabled"));
+    assertEquals(mode == CourseAiMode.UNKNOWN,
+        jdbc.queryForObject("select course_ai_enabled is null from llm.ai_call_log where request_id = ?",
+            Boolean.class, request.toString()));
+    var today = LocalDate.now(ZoneOffset.UTC);
+    var reports = new AiConsumptionRepository(jdbc);
+    for (boolean includeNonAi : new boolean[] {false, true}) {
+      var filter = new ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter(today, today, includeNonAi);
+      long calls = reports.byModel(filter, AiCallDomain.TUTOR).stream()
+          .filter(model -> request.toString().equals(model.model())).mapToLong(model -> model.totals().calls()).sum();
+      assertEquals(includeNonAi || mode != CourseAiMode.NO_AI ? 1 : 0, calls);
+    }
+    assertEquals(1, count());
+    verifyNoInteractions(legacy);
   }
 
   @Test
@@ -123,6 +166,7 @@ class GatewayPhysicalAccountingIT {
     assertEquals(1, count());
     assertEquals(attribution, workerScope.get());
     assertEquals(course, row.get("course_cohort_id"));
+    assertEquals(Boolean.TRUE, row.get("course_ai_enabled"));
     assertEquals(credential.id(), row.get("credential_id"));
     assertEquals("COURSE", row.get("credential_scope").toString());
     assertEquals(deployment, row.get("deployment_id"));
@@ -166,6 +210,36 @@ class GatewayPhysicalAccountingIT {
 
     assertEquals(credential.id(), row().get("credential_id"));
     assertEquals("USER", row().get("credential_scope").toString());
+  }
+
+  @Test
+  void reusedUserKeyAndRotationKeepIdentityWithoutMixingCoursesOrKeys() {
+    UUID teacher = UUID.randomUUID();
+    var identity = new ProviderCredentialPort.CredentialIdentity(UUID.randomUUID(), "openai", "synthetic");
+    credential = new ProviderCredentialPort.Credential(identity,
+        new ProviderCredentialPort.CredentialSecrets(new byte[] {1}, new byte[] {2}, "mask"),
+        new ProviderCredentialPort.CredentialStatus(Map.of(), "ACTIVE", Instant.now(), null, null, teacher));
+    UUID otherCourse = UUID.randomUUID();
+    AiCallScope.with(new AiCallAttribution(AiCallDomain.EVALUATOR, course, teacher),
+        () -> run(Duration.ofSeconds(5), result -> { }));
+    credential = new ProviderCredentialPort.Credential(identity,
+        new ProviderCredentialPort.CredentialSecrets(new byte[] {3}, new byte[] {4}, "rotated"),
+        new ProviderCredentialPort.CredentialStatus(Map.of(), "ACTIVE", Instant.now(), null, Instant.now(), teacher));
+    AiCallScope.with(new AiCallAttribution(AiCallDomain.EVALUATOR, otherCourse, teacher),
+        () -> run(Duration.ofSeconds(5), result -> { }));
+    var second = credential(null);
+    credential = second;
+    run(Duration.ofSeconds(5), result -> { });
+    assertEquals(3, count());
+    assertEquals(2, jdbc.queryForObject("select count(distinct course_cohort_id) from llm.ai_call_log"
+        + " where request_id = ? and credential_id = ? and credential_scope::text = 'USER'",
+        Integer.class, request.toString(), identity.id()));
+    assertEquals(1, jdbc.queryForObject("select count(*) from llm.ai_call_log where request_id = ?"
+        + " and credential_id = ? and credential_scope::text = 'GLOBAL'", Integer.class, request.toString(), second.id()));
+    assertEquals(0, jdbc.queryForObject("select count(*) from llm.ai_call_log where request_id = ?"
+        + " and economic_operation_id is not null", Integer.class, request.toString()));
+    verify(provider, times(3)).invoke(any(), any());
+    verifyNoInteractions(legacy);
   }
 
   @Test
@@ -500,6 +574,129 @@ class GatewayPhysicalAccountingIT {
         mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort.class),
         List.of(new ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.LangChain4jModelAdapter(repository,
             new ProviderInvocationGateway(registry, secrets))), executor, chains, eligibility);
+  }
+
+  @Test
+  void connectedLogicalOperationUsesTheRealSelectorAndOneCanonicalAuthorizationPerAttempt() {
+    var command = logicalCommand();
+    var service = tutorChain();
+    var core = logicalCore(ledger);
+    assertEquals("respuesta-C", core.executeOperation(command, Duration.ofSeconds(5), () ->
+        AiCallScope.with(command.attribution(), () ->
+            service.invoke(ModelFunction.TUTOR, "system", "user", Duration.ofSeconds(5)))).text());
+    assertEquals(3, count());
+    assertEquals("CONFIRMED", logicalState(command));
+    assertEquals(1, jdbc.queryForObject("select count(distinct economic_operation_id) from llm.ai_call_log where request_id = ?",
+        Integer.class, request.toString()));
+    assertEquals(1, jdbc.queryForObject("select count(*) from llm.gateway_economic_events e"
+        + " join llm.gateway_economic_operations o on o.id = e.operation_id where o.idempotency_key = ?"
+        + " and e.event_type = 'CONFIRMED'", Integer.class, command.key().idempotencyKey()));
+    assertThrows(EconomicFailure.class, () -> core.executeOperation(command, Duration.ofSeconds(5), () -> fail("replay dispatched")));
+    assertEquals(3, count());
+    verifyNoInteractions(legacy);
+    assertNull(GatewayPhysicalScope.currentOperation());
+  }
+
+  @Test
+  void connectedOperationReleasesOnlyWhenNothingWasAuthorized() {
+    var command = logicalCommand();
+    var service = tutorChain();
+    when(secrets.resolve(any())).thenThrow(
+        new ar.edu.utn.frc.tup.piv.llm.application.exception.SecretStoreUnavailableException(new IllegalStateException("synthetic")));
+    assertThrows(RuntimeException.class, () -> logicalCore(ledger).executeOperation(command, Duration.ofSeconds(5),
+        () -> AiCallScope.with(command.attribution(), () ->
+            service.invoke(ModelFunction.TUTOR, "system", "user", Duration.ofSeconds(5)))));
+    assertEquals("RELEASED", logicalState(command));
+    assertEquals(0, count());
+    verifyNoInteractions(legacy);
+  }
+
+  @Test
+  void lostLogicalAuthorizationAcknowledgementRetainsExposureWithoutDispatch() {
+    var command = logicalCommand();
+    var broken = spy(ledger);
+    doAnswer(invocation -> {
+      invocation.callRealMethod();
+      throw new EconomicFailure(EconomicFailure.Reason.PERSISTENCE_UNAVAILABLE);
+    }).when(broken).authorize(any(), any());
+    var service = tutorChain();
+    assertThrows(EconomicFailure.class, () -> logicalCore(broken).executeOperation(command, Duration.ofSeconds(5),
+        () -> AiCallScope.with(command.attribution(), () ->
+            service.invoke(ModelFunction.TUTOR, "system", "user", Duration.ofSeconds(5)))));
+    assertEquals("EXPOSED", logicalState(command));
+    assertEquals(1, count());
+    assertEquals("AUTHORIZED", row().get("attempt_state"));
+    verifyNoInteractions(legacy);
+  }
+
+  private GatewayEconomicExecutor logicalCore(ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort port) {
+    return new GatewayEconomicExecutor(port, ledger, new EconomicTelemetry(new SimpleMeterRegistry()), true, true);
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.CsvSource({"SOCIAL_MODERATION,true", "SOCIAL_MODERATION_QUEUE,true",
+      "SOCIAL_MODERATION_BATCH,true", "SOCIAL_MODERATION,false", "SOCIAL_MODERATION_QUEUE,false", "SOCIAL_MODERATION_BATCH,false"})
+  void moderationHttpHasOneDurableFactOrOneLegacyWriteButNeverBoth(ModelFunction function, boolean enabled) {
+    var server = new com.github.tomakehurst.wiremock.WireMockServer(
+        com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
+    server.start();
+    try {
+      server.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(
+          com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo("/v1/moderations")).willReturn(
+              com.github.tomakehurst.wiremock.client.WireMock.aResponse().withHeader("Content-Type", "application/json")
+                  .withBody("{\"results\":[{\"flagged\":false}]}")));
+      configure(ledger, enabled);
+      var adapter = new ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.OpenAiModerationAdapter(
+          "http://127.0.0.1:" + server.port(), "synthetic", "omni-moderation-latest", 2000);
+      var classifier = new ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.gateway.GatewayModerationClassifier(
+          adapter, executor, function, Duration.ofSeconds(5));
+      var attribution = new AiCallAttribution(AiCallDomain.MODERATION, course, null);
+      AiCallScope.with(attribution, () -> classifier.classify(
+          new ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest("synthetic", List.of(), course.toString(), "STUDENT")));
+      if (enabled) {
+        assertEquals(1, count());
+        assertEquals(function.name(), row().get("function_key"));
+        assertEquals("VALID", row().get("outcome"));
+        assertNull(row().get("input_tokens"));
+        assertNull(row().get("cost_usd"));
+        assertNull(row().get("credential_id"));
+        assertEquals(Boolean.TRUE, row().get("course_ai_enabled"));
+        verifyNoInteractions(legacy);
+      } else {
+        assertEquals(0, count());
+        verify(legacy).save(any());
+      }
+      server.verify(1, com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor(
+          com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo("/v1/moderations")));
+    } finally {
+      server.stop();
+    }
+  }
+
+  private ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation logicalCommand() {
+    var student = UUID.randomUUID();
+    var account = new ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount(
+        ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount.Kind.STUDENT, course, student);
+    jdbc.update("insert into llm.course_ai_budget(course_cohort_id,version,total_usd,created_by) values (?,1,10,?)",
+        course, student);
+    jdbc.update("insert into llm.student_ai_allocation"
+        + "(course_cohort_id,student_id,allocated_usd,source,idempotency_key,created_by)"
+        + " values (?,?,1,'ADMIN_POOL',?,?)", course, student, UUID.randomUUID(), student);
+    ledger.open(new ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.AccountOpening(
+        account, Instant.EPOCH, BigDecimal.ZERO, "synthetic-opening"));
+    return new ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation(
+        new ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation.Key(
+            "practice-service", "tutor.model-invocation", request, "a".repeat(64)),
+        account, new ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation.Terms(
+            ModelFunction.TUTOR, "synthetic", BigDecimal.ONE),
+        new ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation.Trace(
+            request.toString(), MDC.get(TraceContext.TRACEPARENT_MDC_KEY)),
+        new AiCallAttribution(AiCallDomain.TUTOR, course, student));
+  }
+
+  private String logicalState(ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation command) {
+    return jdbc.queryForObject("select state from llm.gateway_economic_operations where idempotency_key = ?",
+        String.class, command.key().idempotencyKey());
   }
 
   private ProviderReply run(Duration timeout, Consumer<ProviderReply> validator) {

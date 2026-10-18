@@ -8,10 +8,29 @@
 
 ## 0. Quién es dueño de qué
 
+### Aclaración económica posterior a #190/#205
+
+El wire vigente no cambia en el cierre Sprint 3. consumed_usd agrega costos físicos conocidos,
+no cargos lógicos; calls cuenta filas/intentos físicos. Un failover puede tener varios costos.
+NULL significa costo desconocido: un subtotal numérico no garantiza que no haya otros costos.
+Los tokens parciales aportan sus conteos conocidos sin inventar el contador ausente.
+
+Franco puede integrar los endpoints existentes de resumen, dominios, evolución, usuarios
+(sujeto a su flag de privacidad), bolsa/reparto y GET /admin/consumption/credentials de #205.
+Fondos por credencial GLOBAL no incluyen las keys COURSE/USER ni sustituyen el presupuesto del curso.
+Los endpoints históricos por proveedor y los nuevos por key no deben sumarse como dos bolsas.
+Desde #215, consumo acepta ADMIN humano autenticado por Gateway. El camino histórico M2M
+conserva servicio, scope, delegado y ADMIN. usage/calls tienen otra guarda: ver §2.1.
+Las pruebas locales de identidad no acreditan transporte ni membresía reales del servidor.
+
+Propuesta NO PUBLICADA para una coordinación posterior: calidad de costo, cantidad de intentos
+desconocidos y resumen lógico separado de retenciones/cargos. No se agregan esos campos al
+OpenAPI ni se cambian pantallas o permisos en este incremento.
+
 | Pieza | Dueño | Nota |
 |---|---|---|
 | Medición persistente, consultas `/api/llm/admin/consumption/**`, bolsa y reparto de dinero, OpenAPI | **Tema 07** | Credenciales y adaptadores de proveedores son nuestros |
-| **Código de las pantallas** (páginas, servicio HTTP, modelos, specs) | **Tema 07** | Vertical Slice: cada equipo es dueño de su slice completo. La ruta `/admin` es navegación, no propiedad del código (precedente Tema 01 usuarios y Tema 11 triggers) |
+| **Código de las pantallas de consumo** | **Back Office / Tema 12** | Según coordinación con Lucho, implementado en features/admin/slices/17-ai-consumption; no se desarrolla desde llm-service |
 | Montar las rutas en `admin.routes.ts`, tarjeta en el dashboard, spec de rutas, proxy de desarrollo | **Tema 12** | Una línea por ruta; lista cerrada en la sección 2 |
 | Recibir el evento de techo mensual (slice `14-alerts`) | **Tema 12** | Opcional; solo si se aprueba el evento (sección 6) |
 | Pantalla del **profesor** para repartir dinero | **Tema 07** | NO va en `/admin` (exige `editGlobalConfig`): vive en nuestro módulo `features/ai-tutor`. Ver sección 7 |
@@ -19,9 +38,10 @@
 | Nombres de profesores y alumnos | Tema 01 | Guardamos solo el UUID; el front resuelve el nombre |
 | Premios o subastas que acreditan dinero a un alumno | Market (Tema 09) | **Futuro, no ahora.** Solo queda previsto el origen del crédito (`source`) |
 
-**Qué NO hace Backoffice:** no programa ni testea las pantallas de consumo, no envuelve nuestros
-endpoints, no agrega capabilities al servicio de permisos compartido. **Qué NO hacemos nosotros:**
-editar sus slices ni `app.routes.ts`.
+El frontend llama directamente al Gateway, sin atravesar backoffice-service, según coordinación
+con Lucho. Tema 07 mantiene backend, contratos y medición; Franco coordina la prueba con Lucho.
+No editamos sus slices, menús, capabilities ni rutas. Los pasos de montaje históricos de §2
+no acreditan el estado del repositorio frontend ni tareas nuevas asignadas a Francisco.
 
 ## 1. Reglas generales
 
@@ -41,6 +61,10 @@ editar sus slices ni `app.routes.ts`.
 
 ## 2. Qué hace Tema 12 (lista cerrada)
 
+**Estado informado por Lucho:** pantallas, proxy `/api/llm` y rutas bajo `/admin/ai-consumption`
+implementados. Capability/tarjeta del menú y entorno integrado por confirmar por Back Office.
+La lista siguiente conserva el montaje original; no significa que falten las pantallas.
+
 Cinco cambios, todos en el repo `2026-P4-FE/2026-PIV-TPI-FE`; ninguno toca `tpi-backoffice`.
 
 | # | Dónde | Cambio | Esfuerzo |
@@ -59,6 +83,61 @@ Tema 12 lo exige por una razón que hoy no vemos.
 (`GATEWAY_ALLOWLIST`, con prefijo `/api/{servicio sin -service}`; el valor por defecto del repo es
 `users-service` y se sobreescribe por entorno). `llm-service` debe figurar para que `/api/llm/**`
 responda con el rol ADMIN en `X-User-Roles`. 🔴 Lo verificamos nosotros (tarea G4) antes de entregar.
+
+### 2.1 Backend y decisiones S1/C1 (sin cambio de contrato)
+
+Todos los paths llevan prefijo `/api/llm`. Esto acredita código, no despliegue ni frontend.
+
+| Endpoint/función | Fuente / seguridad vigente | Consumidor / acción |
+|---|---|---|
+| GET /admin/consumption/summary, providers, domains, timeseries | ai_call_log, precios/fondos; ADMIN humano o M2M histórico | FE directo Gateway; subtotales físicos, no cargos |
+| PUT /admin/consumption/providers/{provider_key}/funds | Fondo declarado por proveedor; append-only, misma guarda | FE ADMIN; no sumar fondos por key a esta bolsa |
+| GET /admin/consumption/credentials | Consumo/fondos por credencial GLOBAL; misma guarda | FE previsto; COURSE/USER no son fondos GLOBAL |
+| PUT /admin/consumption/credentials/{credential_id}/funds | Credencial GLOBAL activa; ADMIN | Mantener monto, motivo e idempotencia; no es saldo autorizante |
+| GET /admin/consumption/users | ADMIN, flag privacidad OFF, auditoría previa, página máx. 100 | FE; rol inferido, sin nombres/contenido; no habilitar flag sin aprobación |
+| PUT /admin/courses/{courseCohortId}/ai-budget | Bolsa versionada, ADMIN humano desde #215 o M2M histórico | FE; atomicidad y mínimos, sin cargo comercial |
+| GET /admin/gateway/usage, calls | Buffer/contadores JVM, no SQL; require() M2M con scope/delegado | FE previsto, sesión humana sola incompatible; S1 pendiente |
+| GET/PUT /admin/gateway/budget-policies | Autoridad operativa existente #177, ADMIN humano | No sustituye bolsa/ledger ni generaliza permisos |
+
+**S1 — diseño pendiente de Seguridad:** una guarda específica para únicamente los dos GET
+usage/calls podría aceptar principal humano autenticado ADMIN y delegar el caso de servicio
+al require() existente, sin requisitos adicionales ni cambio en otras rutas. No reemplazarlo
+ciegamente por requireConsumptionAdmin: alteraría el camino M2M. No se implementa aquí.
+Antes de aprobar, verificar sanitización de X-Principal-Type/X-User-Id/X-User-Roles/X-Service-*
+en Gateway, JWT validado allí, red privada LLM y bypass de workbench/bearer de pruebas apagados.
+LLM confía en headers de esa frontera privada; MockMvc no acredita la infraestructura.
+Tests requeridos tras aprobación: ADMIN solo en esos GET; alumno/profesor 403, anónimo 401;
+M2M actual sin rol humano permitido; servicio/scope/delegado inválidos rechazados; navegador
+con headers falsos reemplazados/rechazados por Gateway. Hoy se preservan permiso M2M y rechazo humano.
+
+**C1 — propuesta aditiva NO PUBLICADA:** acordar con Franco/Lucho contadores de costo desconocido,
+estimado, uso parcial y pendientes, más un resumen lógico separado. No agregar campos ni rutas.
+consumed_usd/calls/saldos mantienen su significado; un subtotal cero no convierte cada costo NULL
+en cero. Ni precios estimados ni fondos declarados son autoridad presupuestaria o monetaria.
+
+### 2.2 Prueba integrada con Lucho y Franco
+
+Precondiciones: entorno no productivo autorizado, versión backend identificada, rutas vía
+Gateway, usuarios sintéticos ADMIN/alumno sin compartir tokens, cohortes con modo IA conocido,
+fechas UTC acordadas y keys de prueba configuradas por su responsable. Observación durable y
+vista por usuario solo se habilitan allí con autorización; charging permanece OFF. Sin aprobación
+de privacidad, users debe dar 404. No pedir ni guardar JWT/API keys.
+
+| Caso | Ejecución / datos | Resultado | Dueño y alcance |
+|---|---|---|---|
+| ADMIN Gateway | summary/providers/domains/timeseries con sesión humana | 200, schema y request id, sin servicio inventado | Lucho + Franco/LLM; local MockMvc, transporte requiere Infra |
+| Alumno/anónimo | Mismas rutas; intento de headers falsos | 403/401 según frontera; sin datos | LLM guardas locales; Seguridad/Infra sanitización real |
+| ADMIN proxy dev | /api/llm → Gateway, misma sesión | Igual al directo; no apuntar al puerto privado LLM | Lucho/Infra; entorno integrado |
+| Consumo de prueba | Éxito, failover y fallo controlados; curso/usuario identificados | Una fila por despacho, calls múltiples en failover, subtotal verificable | LLM coteja SQL; FE filtros/tablas; sin mostrar contenido |
+| Proveedor/keys | Dos GLOBAL, más uso COURSE/USER | Totales físicos sin duplicar; fondos GLOBAL separados de proveedor | Picco configura; LLM/FE contrastan |
+| Bolsa de curso | ADMIN fija total/motivo; reducción imposible y entrada inválida | 200/422 y auditoría; sin cobrar ni alterar repartos | LLM PostgreSQL local; Franco/Lucho integrado |
+| Usuarios | Flag aprobado, role/curso/page/size, fallo sintético de auditoría | Solo ADMIN; límites; falla cerrada; OFF da 404 | LLM local; FE no decide habilitación |
+| Gateway | M2M con scope/delegado y ADMIN humano | M2M 200; humano rechazado hasta S1; buffer distinto de histórico | LLM tests + Seguridad/Infra identidad real |
+| Errores | Fechas invertidas, size inválido, replay cruzado, DB caída sintética | ProblemDetail, sin duplicación ni secretos | LLM tests; FE presentación de errores |
+
+Sin entorno integrado puede terminar código/tests locales, pero no declararse E2E comprobado.
+LLM_BUDGET_ALERT requiere consumidor confirmado. SCORE_CALCULATED/SCORE_DEFERRED, calibración
+institucional/por curso y cliente HTTP de #194 corresponden a Calibración, no a consumos.
 
 ## 3. Rutas del front y pantallas
 
@@ -248,8 +327,8 @@ llega por URL o desde el tutor.
 
 | # | Punto | Estado |
 |---|---|---|
-| 1 | Que `llm-service` esté en el `GATEWAY_ALLOWLIST` del entorno y que el rol ADMIN llegue en `X-User-Roles` por `/api/llm/**` (lo verifica Tema 07, tarea G4; procedimiento y riesgo en la sección 13). | 🔴 Sin verificar |
-| 2 | Ir directo al Gateway (recomendado) en vez de `backoffice-service`, que es como pasan hoy las otras pantallas LLM. **Riesgo:** el servicio hoy solo acepta estos endpoints de un servicio con id `backoffice-service` (sección 13). | 🔴 A decidir en G5 |
+| 1 | Que `llm-service` esté en el `GATEWAY_ALLOWLIST` del entorno y que el rol ADMIN llegue en `X-User-Roles` por `/api/llm/**` (lo verifica Tema 07, tarea G4; procedimiento y riesgo en la sección 13). | 🟢 Verificado 2026-10-17: el front desplegado llega a `llm-service` por el Gateway como `X-Principal-Type: user` con ADMIN |
+| 2 | Ir directo al Gateway (recomendado) en vez de `backoffice-service`, que es como pasan hoy las otras pantallas LLM. Antes el servicio solo aceptaba un servicio con id `backoffice-service` y la sesión ADMIN recibía 401 (sección 13). | 🟢 Directo al Gateway: desde el PR 215 el servicio acepta también al usuario ADMIN |
 | 3 | Ubicación exacta de nuestros archivos dentro de `features/admin/` y nombre de la tarjeta/ícono (sección 12). | 🟡 A acordar en G5 |
 | 4 | Semántica de `PUT .../funds`: total vigente o incremento. | Implementado como total vigente en el OpenAPI 3.6.0; falta la firma de producto |
 | 5 | Lista cerrada de dominios y la etiqueta `unattributed` para llamadas anteriores al registro. | 🟡 A confirmar con PO |
@@ -475,6 +554,12 @@ por el Gateway como principal de tipo usuario, la opción «directo al Gateway»
 autorización en `llm-service` (requiere aprobación de Tema 07 y revisión de seguridad) y el camino vigente sería la
 opción II, por `backoffice-service`. Lo que **no** está verificado es qué identidad inyecta el Gateway real para una
 sesión de navegador: podría traducirla a esa identidad de servicio.
+
+**Resuelto (2026-10-17, PR 215).** El 2026-10-17 las cinco pantallas del front desplegado llegaron a `llm-service`
+por el Gateway como `X-Principal-Type: user` con `X-User-Roles: ADMIN` y recibieron `401`. Los endpoints de
+administración de consumo y `PUT /admin/courses/{id}/ai-budget` aceptan ahora un usuario ADMIN con su sesión del
+Gateway (`GoldenSetAuthorization.requireConsumptionAdmin`), además del servicio `backoffice-service` con scope y
+ADMIN. Un usuario sin ADMIN recibe `403`; la carga de fondos queda auditada con el UUID del usuario.
 
 **Procedimiento para quien tenga acceso al Gateway** (la tarea mide dos llamadas):
 

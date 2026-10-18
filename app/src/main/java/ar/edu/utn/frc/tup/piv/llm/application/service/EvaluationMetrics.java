@@ -1,11 +1,14 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationEngine;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,6 +39,9 @@ public class EvaluationMetrics {
 
   /** Nombre del contador de intentos con señal de revisión, etiquetado por señal. */
   public static final String REVIEW_FLAGGED_COUNTER = "llm.evaluator.review.flagged";
+
+  /** Nombre del contador de motores elegidos, etiquetado por modo y motor. */
+  public static final String ENGINE_COUNTER = "llm.evaluator.engine";
 
   /** Registro Micrometer efectivo; nunca nulo. */
   private final MeterRegistry meters;
@@ -111,6 +117,18 @@ public class EvaluationMetrics {
    * @param signal nombre de la señal detectada */
   public void recordReviewFlag(String signal) {
     meters.counter(REVIEW_FLAGGED_COUNTER, "signal", signal).increment();
+  }
+
+  /** Cuenta el motor elegido para un intento y el modo de su curso.
+   * @param mode modo de IA que informó Cursos
+   * @param engine motor con el que se evalúa */
+  public void recordEngine(CourseAiMode mode, EvaluationEngine engine) {
+    meters
+        .counter(
+            ENGINE_COUNTER,
+            "mode", mode.name().toLowerCase(Locale.ROOT),
+            "engine", engine.name().toLowerCase(Locale.ROOT))
+        .increment();
   }
 
   /** Actualiza los gauges de cola con los conteos actuales.

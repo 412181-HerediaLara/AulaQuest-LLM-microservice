@@ -17,6 +17,13 @@
 
 ## 1. Reglas generales
 
+**Aclaración de consumo (#215, preservada):** el frontend llama directamente al Gateway con
+sesión humana ADMIN; consumo, fondos por key y PUT de bolsa usan requireConsumptionAdmin.
+No se exigen simultáneamente principal humano y servicio. El camino M2M histórico conserva
+sus requisitos. GET /admin/gateway/usage y calls aún son M2M mediante require(): el acceso
+humano S1 está pendiente de aprobación y no se publica. Esto no cambia otras rutas de esta
+tabla. Ver [matriz y prueba de consumo](tema-12-consumo-ia-pantallas.md#21-backend-y-decisiones-s1c1-sin-cambio-de-contrato).
+
 | Elemento | Regla |
 |---|---|
 | Transporte HTTP | Todo bajo `/api/llm/**`, exclusivamente por el API Gateway. |

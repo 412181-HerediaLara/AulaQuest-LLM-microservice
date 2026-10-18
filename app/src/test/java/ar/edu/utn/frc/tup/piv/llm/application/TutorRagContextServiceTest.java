@@ -79,6 +79,7 @@ class TutorRagContextServiceTest {
     var context = port.contextFor(cohort, "¿qué es un AVL?");
 
     assertThat(context.support()).isInstanceOf(SupportAssessment.Supported.class);
+    assertThat(context.materialFound()).isTrue();
     assertThat(context.fragments()).extracting(DocumentChunk::pageNumber).containsExactly(1, 2);
     assertThat(context.citations())
         .extracting(TutorRagContextPort.Citation::pageNumber)
@@ -96,6 +97,7 @@ class TutorRagContextServiceTest {
     assertThat(context.support()).isEqualTo(new SupportAssessment.InsufficientSupport(1, 2));
     assertThat(context.fragments()).isEmpty();
     assertThat(context.citations()).isEmpty();
+    assertThat(context.materialFound()).isTrue();
   }
 
   @Test
@@ -104,6 +106,7 @@ class TutorRagContextServiceTest {
     when(documents.findActiveByCourse(otherCohort)).thenReturn(List.of());
 
     assertThat(port.contextFor(otherCohort, "pregunta").support().supported()).isFalse();
+    assertThat(port.contextFor(otherCohort, "pregunta").materialFound()).isFalse();
 
     when(embeddings.embed(anyString(), any())).thenThrow(new EmbeddingTimeoutException("t"));
     assertThat(port.contextFor(cohort, "pregunta").support())

@@ -381,6 +381,33 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
+  @DisplayName("Un usuario ADMIN con su sesion del Gateway fija el total y queda como autor")
+  void anAdminUserFromTheGatewayFixesTheTotal() throws Exception {
+    UUID adminUser = UUID.randomUUID();
+    var response =
+        call(
+            put(ADMIN_BUDGET)
+                .header("X-Principal-Type", "user")
+                .header("X-User-Id", adminUser.toString())
+                .header("X-User-Roles", "ADMIN")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"total_usd\":\"7\",\"reason\":\"Cupo\"}"));
+    var professor =
+        call(
+            put(ADMIN_BUDGET)
+                .header("X-Principal-Type", "user")
+                .header("X-User-Id", UUID.randomUUID().toString())
+                .header("X-User-Roles", "PROFESSOR")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"total_usd\":\"99\",\"reason\":\"x\"}"));
+
+    assertThat(response.getStatus()).isEqualTo(200);
+    assertThat(readBody(response).get("total_usd").asText()).isEqualTo("7.0000");
+    assertThat(readBody(response).get("updated_by").asText()).isEqualTo(adminUser.toString());
+    assertThat(professor.getStatus()).isEqualTo(403);
+  }
+
+  @Test
   @DisplayName("CA7: docente de otro curso, destinatario que no es alumno y no ADMIN reciben 403")
   void forbiddenCases() throws Exception {
     fixTotal("10");

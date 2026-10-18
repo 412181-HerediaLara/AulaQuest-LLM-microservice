@@ -469,6 +469,33 @@ class TutorInteractionServiceCoverageTest {
     return service(mock(IdempotencyRepository.class), conversations, messages);
   }
 
+  @Test
+  void mainTutorInvocationUsesTheOriginalIdempotencyAndNoImplicitTariff() {
+    var models = mock(ModelInvocationService.class);
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
+        .thenReturn(new ModelInvocationResult("pista", "fake", "model"));
+    var service = service(models);
+    var key = UUID.randomUUID();
+    var request = request("¿me ayudás?", "low");
+    var economic = mock(ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayLogicalInvocation.class);
+    when(economic.enabled(ModelFunction.TUTOR)).thenReturn(true);
+    when(economic.invoke(any(), any(), any())).thenAnswer(invocation -> {
+      var context = invocation.<ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalInvocationRequest>getArgument(0);
+      assertThat(context.key().idempotencyKey()).isEqualTo(key);
+      assertThat(context.key().fingerprint()).isEqualTo(request.fingerprint());
+      assertThat(context.actor()).isEqualTo(actor);
+      assertThat(context.attribution().courseCohortId()).isEqualTo(request.courseCohortId());
+      return invocation.<java.util.function.Supplier<?>>getArgument(2).get();
+    });
+    org.springframework.test.util.ReflectionTestUtils.setField(service, "logicalInvocation", economic);
+    assertThat(service.respond(request, key, actor).state()).isEqualTo("completed");
+    verify(economic).invoke(any(), any(), any());
+    org.mockito.Mockito.doThrow(new ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure(
+        ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure.Reason.MISSING_CONFIGURATION))
+        .when(economic).invoke(any(), any(), any());
+    assertThat(service.respond(request, UUID.randomUUID(), actor).state()).isEqualTo("unavailable");
+  }
+
   /** Pedido del dueño de la conversación, con su mismo desafío y curso. */
   private TutorInteractionService.Request requestIn(Conversation conv, UUID conversacionId) {
     return request(conversacionId, conv.challengeId(), conv.courseCohortId(), conv.learnerId());

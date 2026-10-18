@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.CalibrationInferencePolicy;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GatewayBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationProviderPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort;
@@ -180,7 +183,7 @@ public class RealCalibrationExecutor {
       tokens += (long) reply.inputTokens() + reply.outputTokens();
       Map<Dimension, Integer> model;
       try {
-        model = parseScores(reply.text(), profileHash);
+        model = reply.parsed(() -> parseScores(reply.text(), profileHash));
       } catch (IllegalArgumentException invalid) {
         throw malformed(runId, completed + 1, total, reply.text(), invalid);
       }
@@ -213,11 +216,12 @@ public class RealCalibrationExecutor {
       CalibrationCredential credential,
       String prompt,
       CalibrationInferencePolicy.EffectiveSettings settings) {
-    return provider.invoke(
+    return AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.PLATFORM, execution.courseId(), null), () -> provider.invoke(
         execution.run().deployment().id(),
         credential,
         new CalibrationProviderInvocation(execution.run().deployment().modelId(), prompt,
-            settings.settings(), Duration.ofSeconds(EVALUATION_TIMEOUT_SECONDS)));
+            settings.settings(), Duration.ofSeconds(EVALUATION_TIMEOUT_SECONDS))));
   }
 
   /** Ejecuta y registra la evaluación de una rúbrica modular.
@@ -254,7 +258,7 @@ public class RealCalibrationExecutor {
       tokens += (long) reply.inputTokens() + reply.outputTokens();
       Map<String, Integer> dynamicScores;
       try {
-        dynamicScores = parseScoresModular(reply.text(), execution.content().dimensionKeys(), profileHash);
+        dynamicScores = reply.parsed(() -> parseScoresModular(reply.text(), execution.content().dimensionKeys(), profileHash));
       } catch (IllegalArgumentException invalid) {
         throw malformed(runId, completed + 1, total, reply.text(), invalid);
       }
