@@ -75,6 +75,27 @@ class AiConsumptionRepositoryIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void persistedReportsSumKnownSubtotalsAndPartialTokensWithoutChangingUnknownRows() {
+    for (String[] values : new String[][] {{"10", null, "0.50", "VALID"},
+        {null, "2", null, "TIMEOUT"}, {"3", "4", "0.25", "FAILED"}}) {
+      jdbc.update("insert into llm.ai_call_log(occurred_at,function_key,provider,model,domain,"
+          + "course_cohort_id,course_ai_enabled,input_tokens,output_tokens,cost_usd,latency_ms,outcome,attempts)"
+          + " values ('2026-10-06T12:00:00Z','TUTOR','synthetic-quality','quality-model','tutor',?,true,?,?,?,1,?,1)",
+          COURSE_AI, values[0] == null ? null : Integer.valueOf(values[0]),
+          values[1] == null ? null : Integer.valueOf(values[1]),
+          values[2] == null ? null : new BigDecimal(values[2]), values[3]);
+    }
+    var model = consumption.byModel(october(false), AiCallDomain.TUTOR).stream()
+        .filter(value -> "quality-model".equals(value.model())).findFirst().orElseThrow();
+    assertThat(model.totals().calls()).isEqualTo(3);
+    assertThat(model.totals().tokensIn()).isEqualTo(13);
+    assertThat(model.totals().tokensOut()).isEqualTo(6);
+    assertThat(model.totals().costUsd()).isEqualByComparingTo("0.75");
+    assertThat(jdbc.queryForObject("select count(*) from llm.ai_call_log"
+        + " where provider = 'synthetic-quality' and cost_usd is null", Integer.class)).isEqualTo(1);
+  }
+
+  @Test
   void userTotalsKeepPartialTokensAndCountPhysicalAttemptsNotLogicalOperations() {
     var student = UUID.randomUUID();
     for (int i = 0; i < 2; i++) {

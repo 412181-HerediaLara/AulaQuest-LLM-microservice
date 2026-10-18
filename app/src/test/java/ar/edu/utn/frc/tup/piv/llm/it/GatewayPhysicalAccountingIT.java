@@ -590,6 +590,46 @@ class GatewayPhysicalAccountingIT {
     return new GatewayEconomicExecutor(port, ledger, new EconomicTelemetry(new SimpleMeterRegistry()), true, true);
   }
 
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.CsvSource({"SOCIAL_MODERATION,true", "SOCIAL_MODERATION_QUEUE,true",
+      "SOCIAL_MODERATION_BATCH,true", "SOCIAL_MODERATION,false", "SOCIAL_MODERATION_QUEUE,false", "SOCIAL_MODERATION_BATCH,false"})
+  void moderationHttpHasOneDurableFactOrOneLegacyWriteButNeverBoth(ModelFunction function, boolean enabled) {
+    var server = new com.github.tomakehurst.wiremock.WireMockServer(
+        com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
+    server.start();
+    try {
+      server.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(
+          com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo("/v1/moderations")).willReturn(
+              com.github.tomakehurst.wiremock.client.WireMock.aResponse().withHeader("Content-Type", "application/json")
+                  .withBody("{\"results\":[{\"flagged\":false}]}")));
+      configure(ledger, enabled);
+      var adapter = new ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.OpenAiModerationAdapter(
+          "http://127.0.0.1:" + server.port(), "synthetic", "omni-moderation-latest", 2000);
+      var classifier = new ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.gateway.GatewayModerationClassifier(
+          adapter, executor, function, Duration.ofSeconds(5));
+      var attribution = new AiCallAttribution(AiCallDomain.MODERATION, course, null);
+      AiCallScope.with(attribution, () -> classifier.classify(
+          new ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest("synthetic", List.of(), course.toString(), "STUDENT")));
+      if (enabled) {
+        assertEquals(1, count());
+        assertEquals(function.name(), row().get("function_key"));
+        assertEquals("VALID", row().get("outcome"));
+        assertNull(row().get("input_tokens"));
+        assertNull(row().get("cost_usd"));
+        assertNull(row().get("credential_id"));
+        assertEquals(Boolean.TRUE, row().get("course_ai_enabled"));
+        verifyNoInteractions(legacy);
+      } else {
+        assertEquals(0, count());
+        verify(legacy).save(any());
+      }
+      server.verify(1, com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor(
+          com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo("/v1/moderations")));
+    } finally {
+      server.stop();
+    }
+  }
+
   private ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation logicalCommand() {
     var student = UUID.randomUUID();
     var account = new ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount(
