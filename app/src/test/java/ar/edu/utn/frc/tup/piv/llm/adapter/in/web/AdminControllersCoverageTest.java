@@ -29,6 +29,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepo
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.DeploymentIdentity;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.DeploymentStatus;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationActivationPreviewService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationActivationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationMigrationConfirmation;
@@ -55,6 +56,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -90,7 +92,7 @@ class AdminControllersCoverageTest {
   @Test
   void courseGoldenSetCopyFromBaseReturnsCreatedWithUri() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, auth(), courseAuth());
+    var controller = goldenSetController(service, auth(), courseAuth());
     UUID course = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
     when(service.copyFromPublishedBase(any(UUID.class), any(UUID.class), any(CallerIdentity.class)))
@@ -107,7 +109,7 @@ class AdminControllersCoverageTest {
   @Test
   void courseGoldenSetListReturnsThePage() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, auth(), courseAuth());
+    var controller = goldenSetController(service, auth(), courseAuth());
     when(service.list(any(UUID.class)))
         .thenReturn(
             List.of(
@@ -122,7 +124,7 @@ class AdminControllersCoverageTest {
   @Test
   void courseGoldenSetCreateReturnsCreated() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, auth(), courseAuth());
+    var controller = goldenSetController(service, auth(), courseAuth());
     UUID versionId = UUID.randomUUID();
     when(service.createDraft(any(UUID.class), any(String.class), any(CallerIdentity.class)))
         .thenReturn(new CourseGoldenSetVersion(versionId, UUID.randomUUID(), 1, "DRAFT", null));
@@ -137,7 +139,7 @@ class AdminControllersCoverageTest {
   @Test
   void courseGoldenSetAddCaseReturnsCreated() throws Exception {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, auth(), courseAuth());
+    var controller = goldenSetController(service, auth(), courseAuth());
     UUID caseId = UUID.randomUUID();
     when(service.addCase(
             any(UUID.class),
@@ -155,7 +157,7 @@ class AdminControllersCoverageTest {
   @Test
   void courseGoldenSetGetReturnsTheDetail() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, auth(), courseAuth());
+    var controller = goldenSetController(service, auth(), courseAuth());
     when(service.get(any(UUID.class), any(UUID.class)))
         .thenReturn(
             new GoldenSetDetail(
@@ -169,7 +171,7 @@ class AdminControllersCoverageTest {
   @Test
   void courseGoldenSetUpdateCaseReturnsTheSummary() throws Exception {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, auth(), courseAuth());
+    var controller = goldenSetController(service, auth(), courseAuth());
     UUID caseId = UUID.randomUUID();
     when(service.updateCase(
             any(UUID.class),
@@ -189,7 +191,7 @@ class AdminControllersCoverageTest {
   @Test
   void courseGoldenSetPublishReturnsOk() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, auth(), courseAuth());
+    var controller = goldenSetController(service, auth(), courseAuth());
 
     var response = controller.publish(UUID.randomUUID(), UUID.randomUUID());
 
@@ -199,12 +201,12 @@ class AdminControllersCoverageTest {
   @Test
   void courseGoldenSetCreateNextVersionReturnsCreated() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, auth(), courseAuth());
+    var controller = goldenSetController(service, auth(), courseAuth());
     UUID versionId = UUID.randomUUID();
     when(service.createNextVersion(any(UUID.class), any(UUID.class), any(CallerIdentity.class)))
         .thenReturn(new CourseGoldenSetVersion(versionId, UUID.randomUUID(), 2, "DRAFT", null));
 
-    var response = controller.createNextVersion(UUID.randomUUID(), UUID.randomUUID());
+    var response = controller.createNextVersion(UUID.randomUUID(), UUID.randomUUID(), null);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     assertThat(response.getBody().version()).isEqualTo(2);
@@ -213,7 +215,7 @@ class AdminControllersCoverageTest {
   @Test
   void courseGoldenSetDeleteUnusedDraftReturnsNoContent() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, auth(), courseAuth());
+    var controller = goldenSetController(service, auth(), courseAuth());
 
     var response = controller.deleteUnusedDraft(UUID.randomUUID(), UUID.randomUUID());
 
@@ -690,5 +692,10 @@ class AdminControllersCoverageTest {
 
   private static Dimension anyDimension() {
     return Dimension.AUTONOMY;
+  }
+  private static CourseGoldenSetController goldenSetController(
+      CourseGoldenSetService service, GoldenSetAuthorization identity, CourseAuthorization courses) {
+    return new CourseGoldenSetController(service, identity, courses,
+        mock(VerificationIdempotencyPort.class), new ObjectMapper());
   }
 }

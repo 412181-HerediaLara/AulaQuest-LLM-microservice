@@ -4,6 +4,7 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseMembershi
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseMembershipFixtures.readOnlyTeacher;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseMembershipFixtures.writerTeacher;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -18,16 +19,21 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.GoldenSetDetailsB
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetDetail;
 import java.util.List;
+import java.util.Optional;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 
 class CourseGoldenSetControllerTest {
+  private static final String NEXT_VERSION = "course-golden-set-next-version";
+
   private static final CallerIdentity TEACHER =
       new CallerIdentity("gateway", UUID.randomUUID(), null, null);
 
@@ -51,7 +57,7 @@ class CourseGoldenSetControllerTest {
     var service = mock(CourseGoldenSetService.class);
     var identity = mock(GoldenSetAuthorization.class);
     var courses = mock(CourseAuthorization.class);
-    var controller = new CourseGoldenSetController(service, identity, courses);
+    var controller = goldenSetController(service, identity, courses);
     UUID course = UUID.randomUUID(), base = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
@@ -74,7 +80,7 @@ class CourseGoldenSetControllerTest {
     var service = mock(CourseGoldenSetService.class);
     var identity = mock(GoldenSetAuthorization.class);
     var courses = mock(CourseAuthorization.class);
-    var controller = new CourseGoldenSetController(service, identity, courses);
+    var controller = goldenSetController(service, identity, courses);
     UUID course = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
@@ -89,7 +95,7 @@ class CourseGoldenSetControllerTest {
     var service = mock(CourseGoldenSetService.class);
     var identity = mock(GoldenSetAuthorization.class);
     var courses = mock(CourseAuthorization.class);
-    var controller = new CourseGoldenSetController(service, identity, courses);
+    var controller = goldenSetController(service, identity, courses);
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
     when(identity.requireHumanTeacherOrService()).thenReturn(TEACHER);
     when(service.getDetails(course, List.of(version))).thenReturn(List.of());
@@ -107,7 +113,7 @@ class CourseGoldenSetControllerTest {
     var service = mock(CourseGoldenSetService.class);
     var identity = mock(GoldenSetAuthorization.class);
     var courses = mock(CourseAuthorization.class);
-    var controller = new CourseGoldenSetController(service, identity, courses);
+    var controller = goldenSetController(service, identity, courses);
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
@@ -125,7 +131,7 @@ class CourseGoldenSetControllerTest {
     var service = mock(CourseGoldenSetService.class);
     var identity = mock(GoldenSetAuthorization.class);
     var courses = mock(CourseAuthorization.class);
-    var controller = new CourseGoldenSetController(service, identity, courses);
+    var controller = goldenSetController(service, identity, courses);
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
@@ -134,7 +140,7 @@ class CourseGoldenSetControllerTest {
         new CourseGoldenSetVersion(UUID.randomUUID(), UUID.randomUUID(), 2, "DRAFT", version);
     when(service.createNextVersion(course, version, actor)).thenReturn(next);
 
-    var response = controller.createNextVersion(course, version);
+    var response = controller.createNextVersion(course, version, null);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
     assertThat(response.getBody()).isEqualTo(CourseGoldenSetVersionResponse.from(next));
@@ -143,9 +149,102 @@ class CourseGoldenSetControllerTest {
   }
 
   @Test
+  void theFirstNextVersionWithAKeyStoresTheCreatedDraft() {
+    var service = mock(CourseGoldenSetService.class);
+    var idempotency = mock(VerificationIdempotencyPort.class);
+    var controller = new CourseGoldenSetController(
+        service, identityOf(TEACHER), writerTeacher(), idempotency, new ObjectMapper());
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID(), key = UUID.randomUUID();
+    CourseGoldenSetVersion next =
+        new CourseGoldenSetVersion(UUID.randomUUID(), UUID.randomUUID(), 2, "DRAFT", version);
+    when(idempotency.replay(eq(NEXT_VERSION), eq(TEACHER), eq(key), any()))
+        .thenReturn(Optional.empty());
+    when(service.createNextVersion(course, version, TEACHER)).thenReturn(next);
+
+    var response = controller.createNextVersion(course, version, key);
+
+    assertThat(response.getStatusCode().value()).isEqualTo(201);
+    assertThat(response.getBody()).isEqualTo(CourseGoldenSetVersionResponse.from(next));
+    verify(idempotency).complete(eq(NEXT_VERSION), eq(TEACHER), eq(key), eq(next.id()), any());
+  }
+
+  @Test
+  void aRetryWithTheSameKeyReturnsTheStoredDraftWithoutCreatingAnother() {
+    var service = mock(CourseGoldenSetService.class);
+    var idempotency = mock(VerificationIdempotencyPort.class);
+    var mapper = new ObjectMapper();
+    var controller = new CourseGoldenSetController(
+        service, identityOf(TEACHER), writerTeacher(), idempotency, mapper);
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID(), key = UUID.randomUUID();
+    var stored = CourseGoldenSetVersionResponse.from(
+        new CourseGoldenSetVersion(UUID.randomUUID(), UUID.randomUUID(), 2, "DRAFT", version));
+    when(idempotency.replay(eq(NEXT_VERSION), eq(TEACHER), eq(key), any()))
+        .thenReturn(Optional.of(mapper.valueToTree(stored)));
+
+    var response = controller.createNextVersion(course, version, key);
+
+    assertThat(response.getStatusCode().value()).isEqualTo(201);
+    assertThat(response.getBody()).isEqualTo(stored);
+    assertThat(response.getHeaders().getLocation()).hasToString(
+        "/api/llm/courses/" + course + "/golden-sets/" + stored.id());
+    verify(service, never()).createNextVersion(any(), any(), any());
+  }
+
+  @Test
+  void theSameKeyFromAnotherVersionHashesDifferently() {
+    var service = mock(CourseGoldenSetService.class);
+    var idempotency = mock(VerificationIdempotencyPort.class);
+    var controller = new CourseGoldenSetController(
+        service, identityOf(TEACHER), writerTeacher(), idempotency, new ObjectMapper());
+    UUID course = UUID.randomUUID(), key = UUID.randomUUID();
+    when(service.createNextVersion(eq(course), any(), eq(TEACHER))).thenReturn(
+        new CourseGoldenSetVersion(UUID.randomUUID(), UUID.randomUUID(), 2, "DRAFT", null));
+    var hashes = org.mockito.ArgumentCaptor.forClass(String.class);
+    when(idempotency.replay(eq(NEXT_VERSION), eq(TEACHER), eq(key), hashes.capture()))
+        .thenReturn(Optional.empty());
+
+    controller.createNextVersion(course, UUID.randomUUID(), key);
+    controller.createNextVersion(course, UUID.randomUUID(), key);
+
+    assertThat(hashes.getAllValues().get(0)).hasSize(64)
+        .isNotEqualTo(hashes.getAllValues().get(1));
+  }
+
+  @Test
+  void aFailedNextVersionReleasesTheKey() {
+    var service = mock(CourseGoldenSetService.class);
+    var idempotency = mock(VerificationIdempotencyPort.class);
+    var controller = new CourseGoldenSetController(
+        service, identityOf(TEACHER), writerTeacher(), idempotency, new ObjectMapper());
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID(), key = UUID.randomUUID();
+    when(idempotency.replay(eq(NEXT_VERSION), eq(TEACHER), eq(key), any()))
+        .thenReturn(Optional.empty());
+    when(service.createNextVersion(course, version, TEACHER))
+        .thenThrow(new IllegalStateException("no publicada"));
+
+    assertThatThrownBy(() -> controller.createNextVersion(course, version, key))
+        .isInstanceOf(IllegalStateException.class);
+    verify(idempotency).release(NEXT_VERSION, TEACHER, key);
+    verify(idempotency, never()).complete(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void anUnreadableStoredResponseIsAConflict() {
+    var idempotency = mock(VerificationIdempotencyPort.class);
+    var controller = new CourseGoldenSetController(mock(CourseGoldenSetService.class),
+        identityOf(TEACHER), writerTeacher(), idempotency, new ObjectMapper());
+    UUID key = UUID.randomUUID();
+    when(idempotency.replay(eq(NEXT_VERSION), eq(TEACHER), eq(key), any()))
+        .thenReturn(Optional.of(new ObjectMapper().createObjectNode().put("id", "no-es-uuid")));
+
+    assertThatThrownBy(() -> controller.createNextVersion(UUID.randomUUID(), UUID.randomUUID(), key))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
   void aReadOnlyTeacherCannotCopyFromBase() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, identityOf(TEACHER), readOnlyTeacher());
+    var controller = goldenSetController(service, identityOf(TEACHER), readOnlyTeacher());
     UUID course = UUID.randomUUID(), base = UUID.randomUUID();
 
     assertWriteForbidden(() -> controller.copyFromBase(course, base));
@@ -155,7 +254,7 @@ class CourseGoldenSetControllerTest {
   @Test
   void aReadOnlyTeacherCannotCreateAGoldenSet() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, identityOf(TEACHER), readOnlyTeacher());
+    var controller = goldenSetController(service, identityOf(TEACHER), readOnlyTeacher());
     UUID course = UUID.randomUUID();
 
     assertWriteForbidden(
@@ -166,7 +265,7 @@ class CourseGoldenSetControllerTest {
   @Test
   void aReadOnlyTeacherCannotAddACase() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, identityOf(TEACHER), readOnlyTeacher());
+    var controller = goldenSetController(service, identityOf(TEACHER), readOnlyTeacher());
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
     var input = new GoldenSetCaseInputRequest(null, null, null, "autor", null, null);
 
@@ -177,7 +276,7 @@ class CourseGoldenSetControllerTest {
   @Test
   void aReadOnlyTeacherCannotUpdateACase() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, identityOf(TEACHER), readOnlyTeacher());
+    var controller = goldenSetController(service, identityOf(TEACHER), readOnlyTeacher());
     UUID course = UUID.randomUUID(), version = UUID.randomUUID(), caseId = UUID.randomUUID();
     var input = new GoldenSetCaseInputRequest(null, null, null, "autor", null, null);
 
@@ -188,7 +287,7 @@ class CourseGoldenSetControllerTest {
   @Test
   void aReadOnlyTeacherCannotPublish() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, identityOf(TEACHER), readOnlyTeacher());
+    var controller = goldenSetController(service, identityOf(TEACHER), readOnlyTeacher());
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
 
     assertWriteForbidden(() -> controller.publish(course, version));
@@ -198,17 +297,17 @@ class CourseGoldenSetControllerTest {
   @Test
   void aReadOnlyTeacherCannotCreateTheNextVersion() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, identityOf(TEACHER), readOnlyTeacher());
+    var controller = goldenSetController(service, identityOf(TEACHER), readOnlyTeacher());
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
 
-    assertWriteForbidden(() -> controller.createNextVersion(course, version));
+    assertWriteForbidden(() -> controller.createNextVersion(course, version, null));
     verify(service, never()).createNextVersion(any(), any(), any());
   }
 
   @Test
   void aReadOnlyTeacherCannotDeleteADraft() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, identityOf(TEACHER), readOnlyTeacher());
+    var controller = goldenSetController(service, identityOf(TEACHER), readOnlyTeacher());
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
 
     assertWriteForbidden(() -> controller.deleteUnusedDraft(course, version));
@@ -218,7 +317,7 @@ class CourseGoldenSetControllerTest {
   @Test
   void aWriterTeacherCreatesADraft() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, identityOf(TEACHER), writerTeacher());
+    var controller = goldenSetController(service, identityOf(TEACHER), writerTeacher());
     UUID course = UUID.randomUUID();
     var draft = new CourseGoldenSetVersion(UUID.randomUUID(), UUID.randomUUID(), 1, "DRAFT", null);
     when(service.createDraft(course, "Borrador", TEACHER)).thenReturn(draft);
@@ -233,7 +332,7 @@ class CourseGoldenSetControllerTest {
   @Test
   void aWriterTeacherAddsACase() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, identityOf(TEACHER), writerTeacher());
+    var controller = goldenSetController(service, identityOf(TEACHER), writerTeacher());
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
     var input = new GoldenSetCaseInputRequest(null, null, null, "autor", null, null);
     var added = new GoldenSetCaseSummary(UUID.randomUUID(), 1, "autor", "PENDING");
@@ -248,7 +347,7 @@ class CourseGoldenSetControllerTest {
   @Test
   void aWriterTeacherUpdatesACase() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, identityOf(TEACHER), writerTeacher());
+    var controller = goldenSetController(service, identityOf(TEACHER), writerTeacher());
     UUID course = UUID.randomUUID(), version = UUID.randomUUID(), caseId = UUID.randomUUID();
     var input = new GoldenSetCaseInputRequest(null, null, null, "autor", null, null);
     var updated = new GoldenSetCaseSummary(caseId, 1, "autor", "PENDING");
@@ -262,7 +361,7 @@ class CourseGoldenSetControllerTest {
   @Test
   void aWriterTeacherDeletesAnUnusedDraft() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, identityOf(TEACHER), writerTeacher());
+    var controller = goldenSetController(service, identityOf(TEACHER), writerTeacher());
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
 
     var response = controller.deleteUnusedDraft(course, version);
@@ -274,7 +373,7 @@ class CourseGoldenSetControllerTest {
   @Test
   void aReadOnlyTeacherReadsTheListAndTheDetail() {
     var service = mock(CourseGoldenSetService.class);
-    var controller = new CourseGoldenSetController(service, identityOf(TEACHER), readOnlyTeacher());
+    var controller = goldenSetController(service, identityOf(TEACHER), readOnlyTeacher());
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
     when(service.list(course)).thenReturn(List.of());
     when(service.get(course, version))
@@ -288,5 +387,10 @@ class CourseGoldenSetControllerTest {
     var identity = mock(GoldenSetAuthorization.class);
     when(identity.requireHumanTeacherOrService()).thenReturn(actor);
     return identity;
+  }
+  private static CourseGoldenSetController goldenSetController(
+      CourseGoldenSetService service, GoldenSetAuthorization identity, CourseAuthorization courses) {
+    return new CourseGoldenSetController(service, identity, courses,
+        mock(VerificationIdempotencyPort.class), new ObjectMapper());
   }
 }
