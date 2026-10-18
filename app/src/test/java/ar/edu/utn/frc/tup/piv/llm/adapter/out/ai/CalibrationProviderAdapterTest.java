@@ -88,6 +88,20 @@ class CalibrationProviderAdapterTest {
   }
 
   @Test
+  void observationOffPreservesTheExistingCallWithoutReadingEconomicPersistence() {
+    var attempts = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort.class);
+    var prices = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.AiModelPricePort.class);
+    var telemetry = mock(ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.EconomicTelemetry.class);
+    var observer = new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalAccounting(
+        attempts, prices, telemetry, false);
+    var uncharged = new CalibrationProviderAdapter(gateway, mock(ProviderRegistry.class), credentials, 0, 0, observer);
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any())).thenReturn(new ProviderReply("{}", 3, 2, "fp"));
+    assertThat(uncharged.invoke(DEPLOYMENT, copy(), call()).inputTokens()).isEqualTo(3);
+    org.mockito.Mockito.verifyNoInteractions(attempts, prices, telemetry);
+    assertThat(ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope.currentOperation()).isNull();
+  }
+
+  @Test
   void aRateLimitedCaseWaitsLongerEachTimeAndThenGoesOn() {
     var adapter = retrying(3);
     when(gateway.invoke(eq(DEPLOYMENT), any(), any()))

@@ -1,7 +1,10 @@
 # Tutor — distinguir «la cohorte no tiene material» de «el material no alcanzó»
 
 Fecha: 2026-10-17. Épica «G03 — Tutor», capa 3 (material del curso).
-Estado: en feature. Sin cambios de contrato con otros equipos ni de esquema.
+Estado: **integrado en `develop` por el PR #217**. Sin cambios de contrato con otros equipos ni
+de esquema. En la prueba del servidor del 17/10/2026 todavía no estaba desplegado: las métricas
+seguían usando `result="empty"`. La verificación de `no_material` e `insufficient` en esa instancia
+queda pendiente después del despliegue.
 
 ## Por qué
 

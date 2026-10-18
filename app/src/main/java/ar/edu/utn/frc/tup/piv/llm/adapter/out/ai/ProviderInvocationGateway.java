@@ -120,6 +120,7 @@ public class ProviderInvocationGateway {
 
   private ProviderReply invokeResolved(UUID deploymentId, ProviderCredentialPort.Credential credential,
       ProviderInvocation invocation) {
+    preparing();
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     try {
@@ -144,6 +145,7 @@ public class ProviderInvocationGateway {
 
   private ProviderReply streamResolved(UUID deploymentId, ProviderCredentialPort.Credential credential,
       StreamInvocation invocation, Consumer<String> onDelta) {
+    preparing();
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     try {
@@ -189,6 +191,7 @@ public class ProviderInvocationGateway {
    * @return vectores del proveedor */
   public ProviderEmbeddings embed(UUID deploymentId,
       ProviderCredentialPort.Credential credential, ProviderEmbeddingRequest request) {
+    preparing();
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     try {
@@ -230,6 +233,11 @@ public class ProviderInvocationGateway {
   private static RuntimeException safeFailure(RuntimeException failure, ProviderCredentialMaterial material) {
     return failure instanceof ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure
         ? failure : redacted(failure, material);
+  }
+
+  private static void preparing() {
+    ar.edu.utn.frc.tup.piv.llm.application.service.gateway.ProviderDispatchScope.mark(
+        ar.edu.utn.frc.tup.piv.llm.application.service.gateway.ProviderDispatchScope.Stage.PREPARING);
   }
 
   private static ProviderException providerCause(Throwable failure) {

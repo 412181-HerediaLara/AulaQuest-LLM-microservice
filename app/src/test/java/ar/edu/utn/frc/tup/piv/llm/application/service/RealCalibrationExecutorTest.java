@@ -274,7 +274,13 @@ class RealCalibrationExecutorTest {
         .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
     when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
         any(CalibrationProviderInvocation.class)))
-        .thenReturn(new CalibrationProviderReply(scoresJson(85), 100, 50, "fp"));
+        .thenAnswer(invocation -> {
+          var attribution = ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.current();
+          assertThat(attribution.courseCohortId()).isEqualTo(execution.run().courseId());
+          assertThat(attribution.userId()).isNull();
+          assertThat(attribution.domain()).isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain.PLATFORM);
+          return new CalibrationProviderReply(scoresJson(85), 100, 50, "fp");
+        });
     when(budget.reserve(any())).thenReturn(reservation);
 
     executorWithBudget(runs, usage, gateway, budget).execute(runId);

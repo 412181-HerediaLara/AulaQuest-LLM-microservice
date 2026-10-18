@@ -1,10 +1,28 @@
 # Sprint 3 — infraestructura económica interna del Gateway
 
+## Cierre técnico posterior a #190/#205
+
+La conexión técnica ahora existe en GatewayLogicalInvocation/GatewayLogicalSession, limitada
+a la llamada principal de Tutor y detrás de ambos flags false más enabled-functions vacío.
+No hay implementación productiva de GatewayEconomicPolicyPort ni aperturas automáticas.
+El contrato de presupuestos permanece INFORMATIVE y no se publica un nuevo 429.
+La política comercial de pagador, unidad, tarifa y agotamiento sigue pendiente.
+
+El intento físico comparte identidad, snapshot y evidencia con el ledger: se usa prepare
+sin cargo o authorize con claim, nunca ambos. Una reserva agrupa el failover completo y
+se confirma una vez contra el ganador VALID; EXPOSED no se libera por timeout.
+La protección opt-in de asignaciones lee los compromisos bajo la transacción administrativa.
+V157 amplía solo los dos request_id a 200; V146–V156 integradas permanecen intactas.
+Es la misma ampliación autorizada expresamente en el plan aprobado, renumerada desde V155
+para respetar el V156 ya integrado; no se amplía el DDL. #210 y #209 ya forman parte de
+develop y el upgrade conjunto se valida desde V152, V154 y V156 sin outOfOrder.
+La matriz separa la nueva validación de #211 de los resultados históricos anteriores al merge 22be770.
+
 La [arquitectura canónica del Gateway](../../../02-arquitectura-y-plataforma/15-ai-gateway-y-economia-durable.md)
 explica componentes, once diagramas e integraciones. Este archivo conserva invariantes de
 implementación y antecedentes; no redefine contratos ni aprueba políticas de producto.
 
-## Estado vigente — integración de develop y frontera física
+## Antecedente histórico de #190 — integración de develop y frontera física
 
 Baseline integrado el 16/10/2026: `origin/develop` en
 `84fc83682935178b99eabcdd2bd972b18b085841`, incluyendo #182 y los fixes de RAG.
@@ -14,8 +32,8 @@ y dos conflictos documentales sin cambiar funcionalidades ajenas. AGENTS.md y CL
 
 Las migraciones propias definitivas de este bloque son **V146**, **V147** y **V148**.
 Las V138/V139 de Picco, V140 de Moderación y V141/V142/V145 integradas se preservan sin cambios.
-La coordinación del usuario prioriza V146–V148 para #190; #205 deberá adaptar su numeración.
-No se modifica #205. V97 de #7903 no se importa.
+En ese corte la coordinación priorizó V146–V148 para #190; #205 posteriormente se integró
+con V149–V152. No se modifica #205. V97 de #7903 no se importa.
 Picco informó que V146–V149 de su rama ya se aplicaron en un servidor PostgreSQL persistente.
 Ese servidor **no es compatible para desplegar #190** con este rango: necesita un plan
 posterior coordinado. La prioridad de merge no autoriza repair, cambios de historial ni
@@ -42,7 +60,7 @@ los resultados históricos y el bloqueo de despliegue del servidor persistente d
    de credenciales, transportes HTTP y observaciones de fingerprint integrados. Solo después de
    resolver y validar la credencial, `PhysicalProviderCall` prepara el intento en PostgreSQL.
 5. El intento registra proveedor/modelo/deployment y la credencial realmente utilizada.
-   `credential_scope` deriva de su propietario resuelto GLOBAL/COURSE; no de un header del
+   `credential_scope` deriva de su propietario resuelto GLOBAL/COURSE/USER; no de un header del
    cliente ni de la cuenta lógica. Se reutilizan las columnas y el enum de V138.
 6. La preparación confirma la fila AUTHORIZED antes de entrar al adapter. Un replay, un fallo
    de lectura/escritura o la pérdida del acknowledgement no permiten despacho. Después de una
@@ -69,9 +87,8 @@ reprodujo permiso retenido antes de corregir y pasó después. LegacyTimedCall c
 worker extraído del ejecutor, conservando su algoritmo, timeout, clasificación e interrupción.
 La extracción responde al gate de complejidad y no cambia las políticas de TUTOR/EVALUATOR.
 
-GatewayEconomicExecutor conserva su puerto interno protegido, sin caller funcional nuevo.
-Una futura integración lógica debe reutilizar identidad y autorización de la misma fila:
-no envolver una llamada ya observada con otro escritor o wrapper independiente.
+GatewayEconomicExecutor conserva su puerto interno protegido y añade la sesión compartida
+del consumidor principal de Tutor: no hay otro escritor ni una segunda autorización física.
 
 ### Uso, precio, incertidumbre e identidad
 
@@ -109,15 +126,17 @@ ai_provider_funds ni course_ai_budget, ni decide la distribución entre bolsa y 
 El acuerdo F7 debe precisar esos débitos y la presentación de calidad/desglose en reportes.
 COURSE cambia la facturación comercial, no elimina el control presupuestario interno.
 
-La cobertura conectada exige pasar por GatewayExecutor. El adapter de Calibración invoca
-ProviderInvocationGateway por su contrato específico y permanece fuera de esta conexión:
-necesita coordinación con su dueño para aportar sesión/identidad/admisión sin duplicar su consumo.
-El streaming administrativo crea además un worker antes del Gateway; la propagación de su
-contexto externo pertenece a esa integración con Picco y no se modifica unilateralmente.
+La cobertura general pasa por GatewayExecutor. Calibración conserva su frontera específica
+de #206 y abre la misma sesión física por intento sin entrar de nuevo al presupuesto del
+Gateway. Su cuota de corrida no cambia. El outcome de una respuesta cruda queda UNKNOWN,
+sin atribuirle una validación académica que todavía no ocurrió ni producir un cargo lógico.
+El streaming administrativo crea además un worker antes del Gateway; este cierre propaga
+explícitamente su atribución, raíz física y trazas, sin cambiar su contrato ni selección.
 Estos límites impiden considerar autorizada una activación general de observación.
 Las estimaciones/sumas legacy tampoco son un contrato de costo total si existen UNKNOWN.
 
-Siguen bloqueados F5/G177, el piso de asignaciones conectado al administrador, los pagadores,
+El piso de asignaciones está conectado opt-in al administrador bajo su lock de cohorte.
+Siguen bloqueados F5/G177, los pagadores,
 las tarifas, la apertura por cohorte, la política monetaria de incertidumbre y la activación.
 Ambos flags conservan default false; no hay OpenAPI definitivo nuevo, rutas de reconciliación,
 scheduler económico, F8, cambios de servidor o migraciones productivas.
@@ -142,14 +161,16 @@ este incremento no cambia su funcionalidad.
 | Categoría | Estado del incremento |
 |---|---|
 | Implementado y conectado opt-in | Registro físico por intento, uso/calidad, credencial y cierre técnico |
-| Implementado y probado sin caller funcional | Ledger lógico, fencing, apertura y reconciliación internas |
+| Conexión técnica opt-in | Ledger y consumidor principal de Tutor; apertura y reconciliación siguen explícitas |
 | Desactivado deliberadamente | Ambos flags económicos, tarifas y cobros reales |
-| Pendiente externo | G177/F5, F7, pagadores, piso de asignaciones e integraciones funcionales |
+| Pendiente externo | G177/F5, F7, pagadores, aperturas históricas y causalidad HTTP no persistida de Calibración |
 | Cierre de calidad | El resultado final y cualquier gate fallido se registran en la matriz |
 
-Estos pendientes no amplían esta PR ni condicionan su revisión Draft desactivada. No se
-conectan funcionalidades adicionales para intentar cerrar otras historias. Los antecedentes
-con otra numeración y baseline permanecen en Git, sin reemplazar la evidencia actual.
+Estos pendientes no autorizan activar cargos. La evidencia de V155/ce5d77b es histórica,
+no sustituye el gate del HEAD corregido de #211 con V157 y los cambios de #215.
+La matriz registra el resultado vigente y sus omisiones. No se certifica el servidor
+divergente ni la resolución del riesgo F5 de cuota. Los antecedentes con otra numeración y
+baseline permanecen identificados como históricos, sin reemplazar la evidencia actual.
 
 ## Contratos internos e invariantes de persistencia
 
@@ -162,7 +183,7 @@ contiene el catálogo de clases y los diagramas; aquí se precisan sus garantía
 | EconomicAccount | STUDENT o COURSE, cohorte obligatoria; student_id solo para STUDENT; identidad determinista |
 | LogicalOperation.Key | caller y operation hasta 64 caracteres, Idempotency-Key UUID y fingerprint SHA-256 canónico |
 | LogicalOperation.Terms | Función, versión de tarifa e importe positivo explícitos; hasta cuatro decimales, sin valor de negocio por defecto |
-| LogicalOperation.Trace | Request id hasta 128 y traceparent hasta 255, no vacíos y sin controles; compatibilidad transversal 128/200 pendiente antes de activar |
+| LogicalOperation.Trace | Request id hasta 200 (V157) y traceparent hasta 255, no vacíos y sin controles |
 | EconomicClaim | operationId, token y generación; capacidad del dueño vigente, no identidad del usuario HTTP |
 | EconomicLedgerPort | open, reserve, authorize, confirm, release, pending, recover y reconcile |
 | PhysicalAttemptPort | prepare, record, recoverPhysical y reconcilePrice; comparte ai_call_log con el ledger |
@@ -218,11 +239,12 @@ No se reconstruye automáticamente el ledger sumando ai_call_log: físico y lóg
 semánticas distintas y podrían duplicar gasto histórico. El plan de apertura conciliada por
 cohorte requiere aprobación y control operacional posterior.
 
-La serialización por cohorte permite consultar/validar capacidad coherentemente, pero el
-administrador de asignaciones todavía no protege retenciones lógicas al reducir una
-asignación. Ese piso debe integrarse con su dueño antes de activar cargos; no se modifica
-CourseBudgetService desde esta PR. No hay garantía de esa integración funcional por los
-tests del núcleo.
+La serialización por cohorte permite consultar/validar capacidad coherentemente. Con charging
+habilitado, CourseBudgetService consulta el histórico y HELD/EXPOSED/CONFIRMED bajo ese mismo
+lock y transacción. El mínimo de alumno es max(consumo físico legacy, compromiso lógico),
+no su suma. Las cuentas COURSE comprometen la parte no asignada de la bolsa. RELEASED no
+retiene capacidad. Con charging apagado no se leen pisos lógicos y permanece el camino legacy.
+Esta conexión no abre cuentas históricas ni activa cobros por sí sola.
 
 ### Una sola bitácora física
 

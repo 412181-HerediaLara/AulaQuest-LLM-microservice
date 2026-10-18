@@ -51,7 +51,25 @@ public class CalibrationRunWorker {
 
   /** Reclama la próxima corrida en cola (si hay alguna) y la ejecuta. */
   public void dispatch() {
-    runs.claimNextQueuedRunId().ifPresent(executor::execute);
+    runs.claimNextQueuedRunId().ifPresent(this::executeClaimed);
+  }
+
+  private void executeClaimed(java.util.UUID runId) {
+    var previous = org.slf4j.MDC.getCopyOfContextMap();
+    // Execution-local correlation, not a reconstructed HTTP parent from the queue.
+    org.slf4j.MDC.clear();
+    org.slf4j.MDC.put(ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext.REQUEST_ID_MDC_KEY, runId.toString());
+    org.slf4j.MDC.put(ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext.TRACEPARENT_MDC_KEY,
+        ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext.newRoot());
+    try {
+      executor.execute(runId);
+    } finally {
+      if (previous == null) {
+        org.slf4j.MDC.clear();
+      } else {
+        org.slf4j.MDC.setContextMap(previous);
+      }
+    }
   }
 
   /** Corta el hilo propio al apagar el servicio. */

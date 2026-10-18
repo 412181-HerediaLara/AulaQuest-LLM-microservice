@@ -398,36 +398,30 @@ public class ProviderCredentialController {
             .deployment(id)
             .orElseThrow(() -> new ResourceNotFoundException("El modelo no existe"));
     var emitter = new SseEmitter(STREAM_CHAT_EMITTER_TIMEOUT_MS);
-    Thread.ofVirtual()
-        .start(
-            () -> {
-              try {
-                var reply =
-                    viaGateway(
-                        deployment.providerKey(),
-                        deployment.modelId(),
-                        request.message().trim(),
-                        STREAM_CHAT_TIMEOUT_LABEL_SECONDS,
-                        () ->
-                            gateway.stream(
-                                id,
-                                credential(deployment.credentialId()),
-                                new ProviderInvocationGateway.StreamInvocation(
-                                    deployment.modelId(),
-                                    request.message().trim(),
-                                    defaults(),
-                                    Duration.ofSeconds(CHAT_TIMEOUT_SECONDS)),
-                                delta -> send(emitter, "delta", delta)));
-                repository.recordUsage(id, "ADMIN_TEST", reply.inputTokens(), reply.outputTokens());
-                repository.markChatVerified(id);
-                emitter.send(SseEmitter.event().name("done").data(""));
-                emitter.complete();
-              } catch (Exception exception) {
-                send(emitter, "error", "No se pudo completar la respuesta del proveedor.");
-                emitter.complete();
-              }
-            });
+    var contextual = ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.propagate(
+        () -> {
+          streamChat(id, deployment, request, emitter);
+          return null;
+        });
+    Thread.ofVirtual().start(contextual::get);
     return emitter;
+  }
+
+  private void streamChat(UUID id, ProviderCredentialRepository.Deployment deployment,
+      ChatRequest request, SseEmitter emitter) {
+    try {
+      var reply = viaGateway(deployment.providerKey(), deployment.modelId(), request.message().trim(),
+          STREAM_CHAT_TIMEOUT_LABEL_SECONDS, () -> gateway.stream(id, credential(deployment.credentialId()),
+              new ProviderInvocationGateway.StreamInvocation(deployment.modelId(), request.message().trim(),
+                  defaults(), Duration.ofSeconds(CHAT_TIMEOUT_SECONDS)), delta -> send(emitter, "delta", delta)));
+      repository.recordUsage(id, "ADMIN_TEST", reply.inputTokens(), reply.outputTokens());
+      repository.markChatVerified(id);
+      emitter.send(SseEmitter.event().name("done").data(""));
+      emitter.complete();
+    } catch (Exception exception) {
+      send(emitter, "error", "No se pudo completar la respuesta del proveedor.");
+      emitter.complete();
+    }
   }
 
   /** Activa un modelo candidato como el evaluador vigente y notifica el cambio

@@ -5,6 +5,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderInvocatio
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderReply;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationProviderPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalAccounting;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
@@ -44,6 +49,8 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
   private final Duration firstWait;
   /** How the adapter waits; replaced in tests. */
   private final Pause pause;
+  /** Physical observation only; never reserves calibration quota or logical funds. */
+  private final GatewayPhysicalAccounting physical;
 
   /** Creates the provider adapter with three retries starting at 15 s.
    * @param gatewayParam provider invocation gateway
@@ -60,13 +67,27 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
    * @param credentialsParam stored credentials
    * @param maxRetriesParam rate limit retries per case; 0 turns them off
    * @param firstWaitMsParam first wait in milliseconds */
-  @Autowired
   public CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam,
       ProviderRegistry registryParam, ProviderCredentialPort credentialsParam,
-      @Value("${llm.calibrations.rate-limit.max-retries:3}") int maxRetriesParam,
-      @Value("${llm.calibrations.rate-limit.first-wait-ms:15000}") long firstWaitMsParam) {
+      int maxRetriesParam, long firstWaitMsParam) {
     this(gatewayParam, registryParam, credentialsParam,
         new Retries(maxRetriesParam, Duration.ofMillis(firstWaitMsParam)), Thread::sleep);
+  }
+
+  /** @param gatewayParam provider boundary
+   * @param registryParam capabilities
+   * @param credentialsParam stored key
+   * @param maxRetriesParam existing retry policy
+   * @param firstWaitMsParam existing initial wait
+   * @param physicalParam observation without another reservation */
+  @Autowired
+  public CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam, ProviderRegistry registryParam,
+      ProviderCredentialPort credentialsParam,
+      @Value("${llm.calibrations.rate-limit.max-retries:3}") int maxRetriesParam,
+      @Value("${llm.calibrations.rate-limit.first-wait-ms:15000}") long firstWaitMsParam,
+      GatewayPhysicalAccounting physicalParam) {
+    this(gatewayParam, registryParam, credentialsParam,
+        new Retries(maxRetriesParam, Duration.ofMillis(firstWaitMsParam)), Thread::sleep, physicalParam);
   }
 
   /** @param gatewayParam provider invocation gateway
@@ -76,12 +97,18 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
    * @param pauseParam how to wait */
   CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam, ProviderRegistry registryParam,
       ProviderCredentialPort credentialsParam, Retries retries, Pause pauseParam) {
+    this(gatewayParam, registryParam, credentialsParam, retries, pauseParam, null);
+  }
+
+  CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam, ProviderRegistry registryParam,
+      ProviderCredentialPort credentialsParam, Retries retries, Pause pauseParam, GatewayPhysicalAccounting physicalParam) {
     this.gateway = gatewayParam;
     this.registry = registryParam;
     this.credentials = credentialsParam;
     this.maxRetries = Math.max(0, retries.max());
     this.firstWait = retries.firstWait();
     this.pause = pauseParam;
+    this.physical = physicalParam;
   }
 
   @Override
@@ -96,7 +123,9 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
         .orElseGet(() -> rebuilt(credential));
     var request = new ProviderInvocation(invocation.modelId(), invocation.prompt(), invocation.settings(),
         invocation.timeout());
-    var reply = invokeWithRetries(deploymentId, persistenceCredential, request);
+    var reply = physical == null || !physical.enabled()
+        ? invokeWithRetries(deploymentId, persistenceCredential, request)
+        : GatewayPhysicalScope.operation(() -> invokeWithRetries(deploymentId, persistenceCredential, request));
     return new CalibrationProviderReply(
         reply.text(), reply.inputTokens(), reply.outputTokens(), reply.providerFingerprint());
   }
@@ -108,13 +137,26 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
       ProviderInvocation request) {
     for (int attempt = 0; ; attempt++) {
       try {
-        return gateway.invoke(deploymentId, credential, request);
+        return invokeAttempt(deploymentId, credential, request);
       } catch (ProviderException failure) {
         if (!rateLimited(failure) || attempt >= maxRetries || !waited(request.modelId(), attempt)) {
           throw failure;
         }
       }
     }
+  }
+
+  private ProviderReply invokeAttempt(UUID deploymentId, ProviderCredentialPort.Credential credential,
+      ProviderInvocation request) {
+    if (physical == null || !physical.enabled()) {
+      return gateway.invoke(deploymentId, credential, request);
+    }
+    return physical.execute(ModelFunction.EVALUATOR, AiCallScope.current(), request.timeout(), session -> {
+      var reply = gateway.invoke(deploymentId, credential, request);
+      // Rubric parsing happens later in RealCalibrationExecutor, not at this boundary.
+      GatewayPhysicalAccounting.finish(session, PhysicalEvidence.Outcome.UNKNOWN);
+      return reply;
+    });
   }
 
   // False when the run was stopped while waiting: the case fails with the 429.

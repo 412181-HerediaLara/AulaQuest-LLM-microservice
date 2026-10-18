@@ -245,7 +245,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
       args.add(query.courseCohortId());
     }
     return "with usage as (select user_id, course_cohort_id, count(*) as calls,"
-        + " coalesce(sum(input_tokens + output_tokens), 0) as tokens,"
+        + " coalesce(sum(coalesce(input_tokens, 0) + coalesce(output_tokens, 0)), 0) as tokens,"
         + " coalesce(sum(cost_usd), 0) as cost_usd,"
         + " count(*) filter (where domain = '" + AiCallDomain.GENERATOR.wire() + "') as professor_calls,"
         + " count(*) filter (where domain in (" + STUDENT_DOMAINS + ")) as student_calls"
