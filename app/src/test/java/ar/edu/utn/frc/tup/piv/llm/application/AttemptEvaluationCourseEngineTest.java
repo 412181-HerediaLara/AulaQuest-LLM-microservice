@@ -202,7 +202,7 @@ class AttemptEvaluationCourseEngineTest {
     verify(queue).park(any(), eq(RULES_PENDING));
 
     when(modes.modeOf(course)).thenReturn(CourseAiMode.AI_ENABLED);
-    when(queue.parkedCohorts(RULES_PENDING, 10)).thenReturn(List.of(course));
+    when(queue.parkedCohortsAfter(RULES_PENDING, null, 10)).thenReturn(List.of(course));
     when(queue.wakeParked(course, RULES_PENDING)).thenReturn(40);
 
     assertThat(recorder.resumeRulesParked(10)).isEqualTo(40);
@@ -217,19 +217,42 @@ class AttemptEvaluationCourseEngineTest {
     UUID unknown = UUID.randomUUID();
     when(modes.modeOf(stillNoAi)).thenReturn(CourseAiMode.NO_AI);
     when(modes.modeOf(unknown)).thenReturn(CourseAiMode.UNKNOWN);
-    when(queue.parkedCohorts(RULES_PENDING, 10)).thenReturn(List.of(stillNoAi, unknown));
+    when(queue.parkedCohortsAfter(RULES_PENDING, null, 10))
+        .thenReturn(List.of(stillNoAi, unknown));
 
     assertThat(recorder.resumeRulesParked(10)).isZero();
     verify(queue, never()).wakeParked(any(), any());
   }
 
   @Test
-  void aRecorderWithoutTheAvailabilityGateNeverParksForTheRules() {
+  void eachPassContinuesAfterTheLastCourseCheckedSoNoCourseIsLeftOut() {
+    // Hay más cursos sin IA estacionados que el tope de la pasada: la siguiente
+    // sigue desde el último revisado y, al terminar, vuelve a empezar.
+    UUID first = UUID.randomUUID();
+    UUID second = UUID.randomUUID();
+    UUID third = UUID.randomUUID();
+    when(modes.modeOf(any())).thenReturn(CourseAiMode.NO_AI);
+    when(queue.parkedCohortsAfter(RULES_PENDING, null, 2)).thenReturn(List.of(first, second));
+    when(queue.parkedCohortsAfter(RULES_PENDING, second, 2)).thenReturn(List.of(third));
+
+    recorder.resumeRulesParked(2);
+    recorder.resumeRulesParked(2);
+    recorder.resumeRulesParked(2);
+
+    var order = org.mockito.Mockito.inOrder(queue);
+    order.verify(queue).parkedCohortsAfter(RULES_PENDING, null, 2);
+    order.verify(queue).parkedCohortsAfter(RULES_PENDING, second, 2);
+    order.verify(queue).parkedCohortsAfter(RULES_PENDING, null, 2);
+  }
+
+  @Test
+  void aRecorderWithoutGatesEvaluatesDirectlyAndNeverParks() {
     var recorder =
         new EvaluationOutcomeRecorder(
             events, queue, incidents, metrics, mock(DeferredEvaluationScopeNotifier.class));
 
-    assertThat(recorder.deferToRulesEngine(attempt)).isFalse();
+    assertThat(recorder.unlessCourseWaits(attempt, () -> EvaluationOutcome.COMPLETED))
+        .isEqualTo(EvaluationOutcome.COMPLETED);
     verify(queue, never()).park(any(), any());
   }
 

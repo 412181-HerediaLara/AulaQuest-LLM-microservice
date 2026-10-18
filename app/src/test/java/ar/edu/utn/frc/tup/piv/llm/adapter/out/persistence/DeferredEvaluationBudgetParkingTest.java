@@ -77,6 +77,24 @@ class DeferredEvaluationBudgetParkingTest {
   }
 
   @Test
+  void theParkedCoursesArePagedInIdOrderAfterTheLastOneRead() {
+    UUID after = UUID.randomUUID();
+    UUID next = UUID.randomUUID();
+    when(jdbc.queryForList(anyString(), eq(UUID.class), eq(REASON), eq(after), eq(after), eq(7)))
+        .thenReturn(List.of(next));
+
+    assertThat(repository.parkedCohortsAfter(REASON, after, 7)).containsExactly(next);
+
+    var sql = ArgumentCaptor.forClass(String.class);
+    verify(jdbc)
+        .queryForList(sql.capture(), eq(UUID.class), eq(REASON), eq(after), eq(after), eq(7));
+    assertThat(sql.getValue())
+        .contains("last_reason = ?")
+        .contains("course_cohort_id > cast(? as uuid)")
+        .contains("order by course_cohort_id");
+  }
+
+  @Test
   void wakingACourseOnlyTouchesItsParkedRowsWithThatReason() {
     UUID course = UUID.randomUUID();
     when(jdbc.update(anyString(), any(Object[].class))).thenReturn(2);
