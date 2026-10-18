@@ -36,4 +36,25 @@ class CalibrationQuotaReservationTest {
     verify(budget).reserve(any(ReservationRequest.class));
     verify(runs, never()).fail(any(), any(), any());
   }
+
+  @Test
+  void aRejectedReservationFailsTheRunThroughThePublisherWithItsCourse() {
+    var budget = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.GatewayBudgetPort.class);
+    var runs = mock(CalibrationRunFailurePort.class);
+    var publisher = mock(CalibrationResultPublisher.class);
+    var reservationService = new CalibrationQuotaReservation(budget, runs, publisher);
+    UUID runId = UUID.randomUUID();
+    UUID cohortId = UUID.randomUUID();
+    when(budget.reserve(any(ReservationRequest.class)))
+        .thenThrow(new ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException(ModelFunction.EVALUATOR, "sin cuota"));
+
+    var attempt = reservationService.reserve(runId, cohortId, 1);
+
+    assertThat(attempt.proceed()).isFalse();
+    verify(publisher).failAndPublish(
+        org.mockito.ArgumentMatchers.eq(runId), org.mockito.ArgumentMatchers.eq(cohortId),
+        org.mockito.ArgumentMatchers.eq("QUOTA_EXCEEDED"), any());
+    verify(runs, never()).fail(any(), any(), any());
+    verify(runs).refreshStability(runId);
+  }
 }

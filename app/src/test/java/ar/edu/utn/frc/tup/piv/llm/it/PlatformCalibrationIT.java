@@ -293,6 +293,18 @@ values (?, ?, ?, 'REVIEWED', cast(? as jsonb), cast(? as jsonb), 'Docente', cast
         java.util.Map.of());
   }
 
+  @Test
+  void institutionalRunThatDoesNotExistResponds404NotFound() throws Exception {
+    var problem =
+        body(
+            mvc.perform(
+                    asHumanAdmin(
+                        get("/api/llm/admin/institutional-calibration/runs/" + UUID.randomUUID())))
+                .andExpect(status().isNotFound()));
+
+    assertThat(problem.path("error").asText()).isEqualTo("not_found");
+  }
+
   private void dispatchUntilFinished(String runId) {
     UUID id = UUID.fromString(runId);
     await()
