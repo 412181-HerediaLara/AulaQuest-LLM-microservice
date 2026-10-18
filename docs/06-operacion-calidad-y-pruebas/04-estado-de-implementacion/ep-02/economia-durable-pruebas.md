@@ -9,6 +9,37 @@ Contiene #190/#205/#206/#210/#211/#215/#217; #219 solo actualiza documentación.
 No hay SQL nuevo ni modificación de migraciones históricas: V157 ya estaba integrada.
 Los resultados históricos debajo no acreditan este incremento.
 
+### Revisión de las cuatro dudas de PR #220 — 2026-10-18
+
+Esta revisión es posterior al gate del HEAD 5cfa6f1b2: esos resultados no acreditan sus cambios.
+Se conserva la evidencia previa y se ejecutará un solo ciclo integral al finalizar los ajustes.
+
+| Observación | Diagnóstico y decisión | Evidencia focalizada |
+|---|---|---|
+| Moderación/M1 | El default via-gateway=true usa GatewayModerationClassifier/GatewayExecutor desde #181, aprobada por Facu y mergeada. Este incremento solo instrumenta el transporte existente. No usa ProviderInvocationGateway ni se afirma una excepción formal a AGENTS. El rollback false omite M1 y queda como deuda de coordinación; no se cambia routing ni contratos especializados. | ModerationGatewayWiringTest 9 y GatewayModerationClassifierTest 10, incluidas funciones, budgets, breaker y fallback |
+| Snapshot e idempotencia | Comparar courseAiEnabled provocaba conflicto espurio. Se excluye exclusivamente esa metadata de sameAttempt; la primera escritura conserva el snapshot, sin UPDATE ni nueva autorización. Identidad, secuencia, destino/credencial, precio y los campos de sameRequest siguen protegidos. | EconomicLedgerIT 38: replay lógico true->false/null, standalone false->true, una fila y una autorización auditada; mutaciones reales siguen en conflicto |
+| UNKNOWN | El mapping productivo ya devolvía NULL. Se añade cobertura de los tres modos y filtro de reportes, sin normalizar desconocidos a false ni autorizar IA por ello. | GatewayPhysicalAccountingIT 33: AI_ENABLED/NO_AI/UNKNOWN y observación OFF; SQL IS NULL y consultas includeNonAi true/false |
+| Recovery/scheduling | Sin procesador @Scheduled el worker ON podía quedar inactivo sin aviso. Nueva readiness condicional rechaza ese ensamblado. OFF sigue sin beans/ticks. No agrega scheduler ni cambia otros módulos. La anotación global de la aplicación significa que llm.scheduling.enabled=false no apaga toda la infraestructura. | GatewayEconomicRecoveryWorkerTest 5: OFF, sin infraestructura, job registrado con delay largo, error parcial y solapamiento |
+
+Selección focalizada: **BUILD SUCCESS, 24 unitarias + 71 IT, cero fallos/errores/omisiones**.
+Log local `g03-consumos-review-four-focused.log`, en el directorio administrativo Git.
+PostgreSQL/Flyway efímeros; sin consultas a servidores. No se modifican migraciones, contratos,
+políticas comerciales, flags por defecto ni permisos. Gate integral de esta revisión: pendiente.
+
+Respuestas breves sugeridas para GitHub (no publicadas automáticamente):
+
+1. No confirmo una excepción deliberada a M1. El default ya ejecuta los adapters especializados
+   dentro de GatewayExecutor desde #181; este incremento añade únicamente evidencia física.
+   ProviderInvocationGateway no es ese wrapper ni representa la API de moderaciones. El rollback
+   false continúa como deuda, sin declarar que tenga una excepción formal ni cambiar su routing.
+2. Correcto: era un conflicto espurio. Se conserva el snapshot original y se ignora solo ese
+   dato contextual en el replay; identidades y términos distintos siguen rechazados. PostgreSQL
+   verifica una fila, una autorización y ningún despacho nuevo.
+3. Añadidos los tres modos: UNKNOWN se persiste como SQL NULL y permanece en reportes cuyo filtro
+   excluye únicamente false explícito. No cambia autorización ni habilita gasto para UNKNOWN.
+4. Añadido fail-fast acotado: recovery ON sin procesador @Scheduled impide arrancar. OFF continúa
+   igual; no habilita infraestructura nueva. Tests verifican ausencia/presencia y registro del job.
+
 ### Pruebas focalizadas y alcance
 
 | Bloque / invariante | Evidencia de prueba |

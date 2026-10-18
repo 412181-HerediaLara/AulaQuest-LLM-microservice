@@ -309,7 +309,7 @@ Este runbook no autoriza cambios en producción ni activación de flags.
 | llm.gateway.economy.observation-enabled | false por defecto; conecta escritura física síncrona en los recorridos cubiertos de GatewayExecutor |
 | llm.gateway.economy.charging-enabled | false por defecto; exige observación, protección y una política preparada; sin resolver productivo el arranque falla |
 | llm.gateway.economy.balance-protection-enabled | false por defecto; protege mínimos lógicos bajo la transacción administrativa, independiente de nuevas admisiones |
-| llm.gateway.economy.recovery-enabled | false por defecto; agenda recuperación técnica, no conciliación monetaria ni reenvío |
+| llm.gateway.economy.recovery-enabled | false por defecto; agenda recuperación técnica, no conciliación monetaria ni reenvío; ON sin infraestructura @EnableScheduling rechaza arranque |
 | llm.gateway.economy.recovery-batch-size / recovery-delay-ms | 100 / 30000 por defecto; lote 1–500, intervalo mínimo 1000 ms; inválidos rechazan arranque del worker |
 | llm.gateway.economy.enabled-functions | Vacío por defecto; lista de ModelFunction explícita, no habilita otros consumidores por compartir función. TUTOR conecta solo su invocación principal |
 | llm.gateway.resilience.* | Política legacy de intentos, backoff y breaker existente; no se cambia para habilitar economía |
@@ -492,6 +492,19 @@ Calibración no duplica su cuota; el streaming administrativo ya propaga context
 No modificar otros módulos para completar esos acuerdos desde esta PR.
 
 ### Gates y cierre de revisión
+
+Con recovery ON se comprueba al arrancar la presencia de ScheduledAnnotationBeanPostProcessor.
+Si falta, corregir el ensamblado del contexto autorizado: no habilitar todos los schedulers
+como atajo ni activar recuperación por defecto. Esta validación no garantiza disponibilidad
+continua del executor, progreso SQL o permisos operativos: monitorear examined/failures y backlog.
+LlmServiceApplication ya declara @EnableScheduling globalmente. Apagar
+`llm.scheduling.enabled` afecta su configuración condicional, pero no elimina esa anotación
+ni garantiza apagar todos los jobs. Este incremento no cambia los schedulers de otros módulos.
+
+El snapshot course_ai_enabled se toma solo en el primer despacho. Ante replay de autorización
+con otro modo IA se conserva el dato original (incluido NULL), se retorna no-fresh y no se
+reenvía la llamada. Cambios de identidad, destino, credencial, precio o deadline donde aplica
+siguen siendo conflicto. El filtro de consumo excluye false explícito, no un modo desconocido.
 
 La [matriz](economia-durable-pruebas.md) indica el HEAD técnico, comandos y resultados finales,
 con cortes históricos separados. El fallo de Promtool en Windows/WSL y cualquier omisión ONNX

@@ -464,9 +464,23 @@ V157 ya pertenece al historial canónico integrado y no se modifica ni se agrega
   LIVE/QUEUE/BATCH. Capturan el modelo configurado, no la clave sintética del breaker; tokens
   parciales mantienen NULL y omni no inventa tokens. Sin una identidad administrada conocida,
   credential_id/deployment_id quedan NULL. No se activa M1 ni observación desde este cambio.
+  La envoltura `GatewayModerationClassifier -> GatewayExecutor.run -> adapter especializado`
+  ya fue incorporada por [#181](https://github.com/2026-P4-BE/tpi-llm/pull/181), aprobada por
+  Facu y mergeada en `6e90c36d9402bb0997d498db6675476b8000f8bd`. `via-gateway=true` es el default
+  de application.yml. No usa ProviderInvocationGateway: el SPI general de generación/embeddings
+  no representa el endpoint especializado de moderaciones. Este incremento no cambia ese routing.
+  No se encontró una excepción formal a AGENTS §3.3: el rollback `via-gateway=false` conserva
+  un camino que omite M1 y debe coordinarse como deuda, no describirse como excepción aprobada.
+  Unificar también el transporte/credenciales requiere diseño con Moderación/Picco y autorización;
+  no se fuerza la API de moderaciones por el contrato de generación ni se modifica el flag aquí.
 - El snapshot de modo IA se obtiene mediante CourseAiModePort antes de autorizar, fuera de las
   transacciones económicas. AI_ENABLED/NO_AI/UNKNOWN se guardan true/false/NULL. No es otra
   autorización ni una consulta a la base de Courses. GLOBAL/COURSE/USER conservan el destino real.
+  Es metadata del primer despacho, no parte de la identidad idempotente. Un replay legítimo
+  mantiene el snapshot original aunque el modo cambie; no actualiza la fila ni habilita otro
+  despacho. Se siguen comparando id, secuencia, destino/credencial y precio; la observación
+  independiente también compara operación y deadline. NULL no se normaliza a false: las
+  consultas con filtro IA conservan desconocidos y excluyen solamente false explícito.
 - VALID expresa validez técnica, no precio conocido. Un parser válido puede permitir confirmar
   términos lógicos explícitos aunque tokens/precio sean desconocidos; costo físico sigue NULL.
   Una respuesta sin ganador VALID sigue rechazando confirmación y mantiene EXPOSED. No se
@@ -484,6 +498,10 @@ V157 ya pertenece al historial canónico integrado y no se modifica ni se agrega
 - Recuperación técnica: GatewayEconomicRecoveryWorker es opt-in independiente de observación
   y admisión, para poder tratar backlog tras apagarlas. Dos fases de lotes acotados; no llama
   proveedores, no reconcilia dinero ni libera EXPOSED. Un reinicio no cambia esa semántica.
+  Recovery ON exige un ScheduledAnnotationBeanPostProcessor existente: sin infraestructura
+  @EnableScheduling el arranque falla explícitamente. No crea ni habilita schedulers nuevos.
+  La aplicación principal ya declara @EnableScheduling; `llm.scheduling.enabled=false` no lo
+  elimina por sí solo y no debe usarse como prueba de que todos los jobs están deshabilitados.
 - Las métricas físicas se emiten una vez por sesión en la primera observación; refinamientos
   tardíos quedan en SQL, no vuelven a sumar costos en contadores. No son facturación ni una
   proyección completa de la evidencia final. El buffer `/admin/gateway/*` es local y distinto.
