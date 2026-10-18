@@ -307,15 +307,18 @@ Este runbook no autoriza cambios en producción ni activación de flags.
 | Propiedad / control | Estado y límite |
 |---|---|
 | llm.gateway.economy.observation-enabled | false por defecto; conecta escritura física síncrona en los recorridos cubiertos de GatewayExecutor |
-| llm.gateway.economy.charging-enabled | false por defecto; exige además observación; conecta solamente consumidores explícitos con política completa |
+| llm.gateway.economy.charging-enabled | false por defecto; exige observación, protección y una política preparada; sin resolver productivo el arranque falla |
+| llm.gateway.economy.balance-protection-enabled | false por defecto; protege mínimos lógicos bajo la transacción administrativa, independiente de nuevas admisiones |
+| llm.gateway.economy.recovery-enabled | false por defecto; agenda recuperación técnica, no conciliación monetaria ni reenvío |
+| llm.gateway.economy.recovery-batch-size / recovery-delay-ms | 100 / 30000 por defecto; lote 1–500, intervalo mínimo 1000 ms; inválidos rechazan arranque del worker |
 | llm.gateway.economy.enabled-functions | Vacío por defecto; lista de ModelFunction explícita, no habilita otros consumidores por compartir función. TUTOR conecta solo su invocación principal |
 | llm.gateway.resilience.* | Política legacy de intentos, backoff y breaker existente; no se cambia para habilitar economía |
 | llm.gateway.tutor.max-candidates / max-attempts | Límites agregados TUTOR; deadline compartido por operación |
 | Precio del intento observado | Solo snapshot explícito de AiModelPricePort; ausente conserva costo desconocido, sin precio monetario por defecto |
 | Deadline del pendiente físico | Menor entre plazo restante y cinco minutos; sirve para clasificar incertidumbre, no para liberar saldo |
-| Lease lógico | 1–300.000 ms; duración técnica, no política de retención de dinero |
+| Lease lógico | Orquestación: timeout positivo hasta 295 s + margen 5 s, sin truncar; también exige expiresAt real. Puerto canónico: máximo 300 s |
 | Transacción económica | Comandos separados, query timeout de dos segundos; no garantiza límite total de conexión/commit |
-| Recuperación / conciliación | Puertos internos, lotes 1–500; sin scheduler, HTTP ni consola pública nuevos |
+| Recuperación / conciliación | Worker opt-in con dos fases SQL acotadas; sin endpoint/consola. Reconciliación monetaria sigue explícita y no automática |
 
 Los flags son independientes de Vault y del presupuesto de #177. No activarlos para compensar
 fallos de otros módulos. Sin observación continúa AiCallLogWriter con su cola legacy; con
@@ -352,9 +355,10 @@ No hay truncamiento silencioso de la identidad.
 | llm.gateway.economy.authorization | result=NEW/REPLAY; true nuevo es el único permiso de despacho |
 | llm.gateway.economy.persistence | result=OK/FAILED por frontera de persistencia |
 | llm.gateway.economy.rejections | command=RESERVE/AUTHORIZE/PREPARE/CONFIRM y reason tipado |
-| llm.gateway.economy.physical.observations | outcome y usage=REPORTED/ESTIMATED/UNKNOWN |
+| llm.gateway.economy.physical.observations | Primera observación por sesión, outcome y usage=REPORTED/ESTIMATED/UNKNOWN; refinamientos solo en SQL |
 | llm.gateway.economy.physical.cost.quality | quality=REPORTED/ESTIMATED/UNKNOWN; etiqueta métrica de procedencia, distinta de cost_quality SQL |
 | llm.gateway.economy.physical.calculated.usd | Suma diagnóstica de costos calculables observados; no libro contable |
+| llm.gateway.economy.recovery.examined / recovery.failures | phase=PHYSICAL/LOGICAL; filas recuperadas físicas u operaciones examinadas lógicas / fallos por tick, no dinero liberado |
 | llm.gateway.calls / latency / cost.usd / tokens | Diagnóstico legacy y su esquema de etiquetas existente; puede diferir del costo físico durable |
 
 Las métricas se reinician con la JVM y no reconstruyen saldo ni prueban una liquidación única.
@@ -362,6 +366,31 @@ No llevan alumno, curso, request id, claves, prompts o respuestas como etiquetas
 No se agregaron reglas de alerta Prometheus: una alarma operativa por persistencia fallida,
 crecimiento de UNKNOWN o antigüedad de AUTHORIZED debe acordar umbral/ventana con Operación.
 Las alarmas de breaker/presupuesto legacy siguen siendo logs existentes.
+
+### Preparación y apagado seguro de una futura activación
+
+No ejecutar estos cambios de configuración sin aprobación operativa/comercial. No existe tarifa
+ni resolver productivo: con charging activo no se debe iniciar el servicio hasta registrarlo.
+La validación estática comprueba flags, funciones conectadas y exactamente una declaración
+supportedFunctions por función. No verifica aperturas o saldos de cada alumno: eso se valida
+por solicitud, antes del despacho, junto con identidad, modo IA y términos explícitos.
+
+Para detener nuevas admisiones, apagar charging, no la protección de compromisos. Mantener
+balance-protection y, si fue aprobado, recovery mientras se resuelve el backlog. HELD vencido
+puede liberarse; EXPOSED requiere evidencia y decisión de conciliación, nunca TTL ni replay.
+El worker no depende de observación ni charging para recuperar backlog ya existente. Un fallo
+en una fase se registra sin secreto y permite la otra; el próximo tick reintenta SQL, no IA.
+
+Métricas y buffer se reinician con la JVM. La primera observación puede ser UNKNOWN y luego
+refinarse en SQL: no comparar ese contador como factura final. Consultar ai_call_log y eventos
+canónicos para auditoría; nunca sumar eventos a hechos físicos ni fondos históricos a fondos
+por credencial. Reportes no descuentan saldos comerciales.
+
+El servidor de Picco con V146–V149 históricas divergentes sigue sin compatibilidad acreditada.
+LLM/operación deben aportar, por un canal seguro, versión desplegada e inventario de versiones,
+nombres y checksums sin credenciales/datos personales. Comparar solo lectura con el historial
+canónico y acordar un procedimiento de transición con responsables antes del despliegue.
+No ejecutar repair, outOfOrder, renumeración de SQL aplicado ni edición de historial desde aquí.
 
 ### Investigar una operación incierta
 

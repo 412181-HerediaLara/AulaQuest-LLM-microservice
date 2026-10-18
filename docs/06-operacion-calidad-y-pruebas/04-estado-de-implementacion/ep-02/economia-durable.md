@@ -243,7 +243,8 @@ La serialización por cohorte permite consultar/validar capacidad coherentemente
 habilitado, CourseBudgetService consulta el histórico y HELD/EXPOSED/CONFIRMED bajo ese mismo
 lock y transacción. El mínimo de alumno es max(consumo físico legacy, compromiso lógico),
 no su suma. Las cuentas COURSE comprometen la parte no asignada de la bolsa. RELEASED no
-retiene capacidad. Con charging apagado no se leen pisos lógicos y permanece el camino legacy.
+retiene capacidad. balance-protection-enabled mantiene esos pisos aunque charging esté apagado;
+con protección apagada no se leen pisos y permanece el camino legacy.
 Esta conexión no abre cuentas históricas ni activa cobros por sí sola.
 
 ### Una sola bitácora física
@@ -282,8 +283,8 @@ los intentos UNKNOWN ya clasificados no deben impedir avanzar a otros pendientes
 
 pending devuelve metadatos de seguimiento. reconcile exige operación EXPOSED vencida,
 generación vigente, resolución CONFIRMED/RELEASED y referencia de evidencia explícita.
-No decide por sí mismo la política monetaria de incertidumbre. No hay worker económico
-programado, endpoint público ni procedimiento de producción habilitado en este incremento.
+No decide por sí mismo la política monetaria de incertidumbre. Existe un worker técnico opt-in
+(recovery-enabled=false por defecto), sin endpoint público ni procedimiento de producción habilitado.
 Un crash después de commit sin acknowledgement no se interpreta como rollback ni habilita
 otra llamada. Un timeout tampoco garantiza cancelación física del proveedor.
 
@@ -293,14 +294,20 @@ otra llamada. Un timeout tampoco garantiza cancelación física del proveedor.
 |---|---|---|
 | false | false | Camino legacy; sin acceso al núcleo económico por los nuevos ejecutores |
 | true | false | Observación física en recorridos cubiertos, sin cargo lógico; activación general todavía no aprobada |
-| true | true | Habilita técnicamente el puerto protegido, pero no agrega caller funcional ni aprueba políticas |
-| false | true | El núcleo de cargos rechaza MISSING_CONFIGURATION; no permite un atajo económico |
+| true | true | Requiere protección, función conectada y una política preparada al arranque; solo Tutor principal está conectado, sin política productiva |
+| false | true | Configuración inválida al arranque; no permite un atajo económico |
 
 Los defaults son false/false. El camino protegido exige cuenta abierta, términos explícitos,
 admisión operativa y deadline. No hay tarifas oficiales ni elección automática de pagador.
 El núcleo no completa G177/F5, no modifica sus tablas/puertos y no implementa débitos F7.
 Un nuevo wrapper lógico no debe volver a registrar una llamada ya observada: coordinar la
 autorización y escritura canónica al acordar esa integración.
+
+La protección usa un flag separado, también false por defecto. Para una futura habilitación,
+encender protección antes de admitir cargos y conservarla al apagar charging mientras existan
+compromisos. No se ejecuta esa habilitación en este trabajo. La recuperación puede continuar con
+admisión/observación apagadas: procesa HELD y pendientes físicos, nunca resuelve EXPOSED.
+No se añade esquema ni otra autoridad de presupuesto. Ver arquitectura §7 y runbook.
 
 ## Trazabilidad y antecedentes preservados
 

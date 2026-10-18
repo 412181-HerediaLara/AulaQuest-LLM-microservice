@@ -7,13 +7,15 @@ SDK. La operación TUTOR además cuenta con routing A→B→C y failover control
 La obligación de centralizar proveedores es arquitectónica: la matriz de consumidores del
 documento de entrada declara las excepciones del baseline y la cobertura económica real.
 
-Base de la corrección de PR #211: develop `3ae40ec8581cdb05430bb0277a9b7df127b1e9d9`,
+Baseline histórico de la corrección de PR #211: develop `3ae40ec8581cdb05430bb0277a9b7df127b1e9d9`,
 con #190/#205/#206 y también #210/#209/#215/#217 integradas. La ampliación usa V157.
 La conexión principal de Tutor, el piso administrativo y el streaming quedaron revalidados:
 clean verify con integración aprobado sobre d1b1bc407, 6.266 unitarios y 1.162 IT, cero
 fallos/errores, trece omisiones documentadas e instrucciones 93,937626 %. La evidencia de
 V155/ce5d77b no acredita los cambios del merge 22be770. Consultar el resultado vigente en
-la matriz, separado de los gates históricos. Publicación pendiente de push manual.
+la matriz, separado de los gates históricos. #211 ya fue mergeada en `2d31b05e4`.
+El cierre siguiente de consumos parte de develop `0dcddce82` (#219 documental incorporada).
+Su evidencia se registra por separado: los números de #211 no acreditan código nuevo.
 No hay políticas productivas ni activación económica. Calibración conserva la cuota y los
 reintentos de #206, añadiendo solo observación física. La matriz distingue los gates previos
 al rebase de la validación posterior, así como la evidencia histórica de #190.
@@ -28,7 +30,7 @@ operación y evidencia; los contratos públicos siguen en contracts y no cambian
 
 | Documento | Rol | Estado frente a `develop` |
 |---|---|---|
-| [economia-durable](economia-durable.md) | Núcleo económico de #190 y conexión Sprint 3 desactivada | Núcleo integrado; conexión actual en esta rama, política y activación pendientes |
+| [economia-durable](economia-durable.md) | Núcleo #190 y conexión #211 integrados; cierre de consumos | Funcional sin activar, política comercial y seguridad S1 pendientes |
 | [economia-durable-pruebas](economia-durable-pruebas.md) | Matriz y ejecución del incremento económico | Evidencia local; no implica integración en develop |
 | [runbook-ai-gateway](runbook-ai-gateway.md) | Arquitectura operativa, routing TUTOR, límites, normalización, breaker y auditoría | 🟢 vigente |
 | [us4925-failover-smoke](us4925-failover-smoke.md) | Evidencia reproducible y smoke local del bloque de failover | 🟢 vigente |

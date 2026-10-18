@@ -1,5 +1,81 @@
 # Economía durable — matriz y evidencia de validación
 
+## Cierre de consumos y economía — incremento posterior a #211
+
+Rama única: `feature/s03/llm-s03-h9844-cierre-consumos-economia`, worktree aislado.
+Base `0dcddce82db90748ee9999c12ff0e1fff53c51d8` (origin/develop comprobado al iniciar).
+Contiene #190/#205/#206/#210/#211/#215/#217; #219 solo actualiza documentación.
+#194/#216/#218 seguían abiertas al iniciar y no se incorporan desde sus ramas.
+No hay SQL nuevo ni modificación de migraciones históricas: V157 ya estaba integrada.
+Los resultados históricos debajo no acreditan este incremento.
+
+### Pruebas focalizadas y alcance
+
+| Bloque / invariante | Evidencia de prueba |
+|---|---|
+| Reparto entre cohortes, replay histórico y evidencia ambigua | AllocationReplayIsolationIT; reproducción inicial 3/3 fallos antes del fix, luego cinco PostgreSQL verdes; se añade protección administrativa con admisión OFF |
+| Dos instancias compiten por la misma clave y desempate de asignaciones | AllocationReplayIsolationIT, conexiones independientes y timestamps iguales |
+| Moderación LIVE/QUEUE/BATCH durable sin identidad/costo inventados | ClassifierPhysicalAccountingTest; GatewayPhysicalAccountingIT amplía HTTP real simulado + PostgreSQL en ON/OFF, una sola escritura |
+| Compatibilidad de parsers de Moderación | GroqSafeguardAdapterTest/ContractTest y OpenAiModerationAdapterTest/ContractTest |
+| Uso/precio desconocido y ganador técnico | EconomicLedgerIT, GatewayLogicalSessionTest, CalibrationReplyEvidenceTest; sin ganador no confirma ni libera EXPOSED |
+| Parser académico refina el mismo intento | CalibrationProviderAdapterTest y RealCalibrationExecutorTest; score, cuota y fallos conservados |
+| Configuración inválida, política ausente, protección independiente | GatewayEconomicConfigurationTest; contextos de arranque válidos/inválidos y cero lecturas OFF |
+| Deadline/lease y fencing | GatewayLogicalSessionTest y EconomicLedgerIT; rechazo >295 s, margen 5 s, expiresAt real, sin renovación EXPOSED |
+| Recuperación concurrente, reinicio y fallo parcial | GatewayEconomicRecoveryWorkerTest + EconomicLedgerIT; lotes acotados, HELD libera, EXPOSED persiste, auditoría sin duplicar |
+| Fondos, privacidad y reportes persistidos | Suites existentes AiConsumption*, AiProviderFunds*, AiCredentialFunds*, UserConsumption* y CourseBudget*; nuevo subtotal con tokens parciales/costo NULL |
+| S1 preservada, no implementada | GatewayUsageControllerTest: M2M sin rol humano continúa; ADMIN humano de consumo no abre usage/calls; límite 200 |
+| Correlación legacy de 200 y ausencia de secretos | GatewayUsageLogPersistenceTest y regresiones SPI, atribución y Vault existentes |
+| Esquema limpio/upgrade | FlywaySchemaTest y GatewayEconomicUpgradeIT existentes, sin SQL nuevo ni número final hardcodeado |
+
+Selección inicial de reparto: 8 unitarias + 5 IT, cero fallos/errores/omisiones.
+Selección física: 79 unitarias, cero fallos/errores/omisiones. El primer intento de la selección
+económica encontró dos errores de compilación en tests nuevos (MeterRegistry no AutoCloseable);
+se corrigieron los tests cerrando explícitamente el registro, sin modificar librerías ni gates.
+Repetición económica: BUILD SUCCESS, 2 min 30 s; 78 unitarias y 64 IT (5 reparto, 36 ledger,
+23 frontera física), sin fallos/errores/omisiones. Las ampliaciones posteriores de HTTP de
+Moderación y protección administrativa se acreditarán en el gate definitivo, no con esos 64 IT.
+Logs locales `g03-consumos-allocation-*`, `g03-consumos-physical-unit.log`,
+`g03-consumos-economy-focused*.log` en el directorio administrativo Git del worktree.
+
+### Gate definitivo del incremento
+
+Pendiente de ejecución hasta completar código, pruebas, revisión y documentación. No se
+declara cobertura ni preparación de publicación usando los porcentajes anteriores de #211.
+Comandos oficiales, secuenciales desde raíz, sin Maven simultáneos sobre el mismo target:
+
+```powershell
+git diff --check
+.\mvnw.cmd -B clean compile
+.\mvnw.cmd -B clean verify '-Dintegration=true'
+.\mvnw.cmd -B jacoco:report
+.\mvnw.cmd -B -pl app jacoco:check@check
+```
+
+Checkstyle/PMD deben ejecutar con el baseline versionado y sin cambios de reglas/exclusiones.
+Toda omisión se declara; Promtool directo, si procede, se distingue del JUnit omitido en Windows.
+PostgreSQL/Flyway se ejecutan solo en Testcontainers efímeros. No tocar bases compartidas ni
+extrapolar compatibilidad con el historial divergente informado del servidor de Picco.
+
+### Trazabilidad del alcance, sin cambio de Taiga
+
+| US / tareas de referencia | Aporte técnico / pendiente que no se cierra artificialmente |
+|---|---|
+| #7903, #7915/#7917/#7918 | Repartos/atomicidad, mínimos y concurrencia; #7914 política y #7916/#7919 contrato de agotamiento siguen externos |
+| #9837, #9846–#9856 | Registro físico canónico, Moderación y refinamiento académico; no atribuir llamadas fuera de la frontera instrumentada |
+| #9838, #9857–#9861 | Tokens parciales/desconocidos, subtotal físico y snapshots; no inventar precios ni campos públicos C1 |
+| #9839, #9862–#9866 | Ledger conservado, evidencia válida independiente de precio, fencing/replay; activación comercial pendiente |
+| #9840, #9867–#9871 | Recuperación opt-in y regresión resiliencia/credenciales; no duplicar el breaker de Picco |
+| #9841, #9872–#9877 y #9885 | Pruebas/docs y conexión técnica previa preservada; ninguna migración nueva |
+| #9842, #9878–#9882 | #190 y #211 ya mergeadas; cierre de este incremento necesita su propia evidencia |
+| #9843, #9883/#9884/#9886/#9887 | Fail-fast y contexto técnico; pagador/tarifa/unidad/agotamiento sin aprobación |
+| #9844, #9888–#9892 | Atribución, reportes/observabilidad y protección; F5/G177 y contrato público C1 sin decisión |
+| #8172, #8179–#8185 | Matriz de integración y regresiones; E2E/FE/seguridad compartidos, no asignación automática a Francisco |
+
+S1 no autorizada, C1 no publicada y privacidad OFF se conservan. #194 requiere revalidar su
+integración con la frontera del parser; no se copian sus cambios de eventos. Picco mantiene
+ownership de Vault/keys/modelos y regularización del servidor. Franco/Lucho coordinan E2E,
+capability/menú, consumidor LLM_BUDGET_ALERT y semántica futura de calidad económica.
+
 ## Corrección de PR #211 — V157 y evidencia del HEAD final
 
 El merge remoto `22be77080aaa7743fc78c81209eb5562e7e1d2f7` incorpora develop
