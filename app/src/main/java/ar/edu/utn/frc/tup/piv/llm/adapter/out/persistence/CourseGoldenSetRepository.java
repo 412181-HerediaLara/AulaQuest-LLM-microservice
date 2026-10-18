@@ -1,13 +1,15 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetDetailsPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetMaintenancePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetCasesPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetReferencePort;
+import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.BaseGoldenSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetView;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetDetail;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetDetailsPort;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
@@ -23,7 +25,8 @@ import org.springframework.stereotype.Repository;
 /** Creates independent course Golden Sets from immutable platform versions. */
 @Repository
 public class CourseGoldenSetRepository
-    implements CourseGoldenSetDetailsPort, GoldenSetCasesPort, GoldenSetReferencePort {
+    implements CourseGoldenSetDetailsPort, GoldenSetCasesPort, GoldenSetReferencePort,
+        CourseGoldenSetMaintenancePort {
   /** Mapper de respaldo para el constructor de compatibilidad sin {@link
    * ObjectMapper} inyectado. */
   private static final ObjectMapper DEFAULT_MAPPER = new ObjectMapper();
@@ -114,6 +117,28 @@ from llm.golden_set_cases where golden_set_version_id = ? order by case_order
         versionId,
         base.id());
     return Optional.of(new CourseGoldenSetVersion(versionId, familyId, 1, STATE_DRAFT, base.id()));
+  }
+
+  /** Versiones publicadas del Golden Set base, para elegir cuál copiar.
+   * @return versiones base publicadas, por nombre y de la más nueva */
+  @Override
+  public List<BaseGoldenSetVersion> listPublishedPlatformVersions() {
+    return jdbc.query(
+        """
+select v.id, v.family_id, f.name, v.version_no,
+  (select count(*) from llm.golden_set_cases c where c.golden_set_version_id = v.id) as case_count
+from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
+where v.state = 'PUBLISHED' and f.scope = 'PLATFORM' and f.course_id is null
+  and f.deleted_at is null and v.deleted_at is null
+order by f.name, v.version_no desc
+""",
+        (rs, row) ->
+            new BaseGoldenSetVersion(
+                rs.getObject("id", UUID.class),
+                rs.getObject(COL_FAMILY_ID, UUID.class),
+                rs.getString(COL_NAME),
+                rs.getInt(COL_VERSION_NO),
+                rs.getInt("case_count")));
   }
 
   /** Crea un borrador de golden set vacío para el curso.
@@ -393,14 +418,20 @@ order by array_position(array[%s]::uuid[], v.id), c.case_order
    * @return el detalle de los casos de la versión, en orden. */
   private List<GoldenSetDetail.CaseItem> caseDetails(UUID versionId) {
     return jdbc.query(
-        "select id, case_order, transcript, reference_scores from llm.golden_set_cases where"
+        "select id, case_order, transcript, reference_scores, challenge_context, safe_metadata,"
+            + " author, review_state, score_justifications from llm.golden_set_cases where"
             + " golden_set_version_id = ? order by case_order",
         (rs, row) ->
             new GoldenSetDetail.CaseItem(
                 rs.getObject("id", UUID.class),
                 rs.getInt(COL_CASE_ORDER),
                 jsonNode(rs.getString("transcript")),
-                jsonNode(rs.getString("reference_scores"))),
+                jsonNode(rs.getString("reference_scores")),
+                jsonNodeOrNull(rs.getString("challenge_context")),
+                jsonNodeOrNull(rs.getString("safe_metadata")),
+                rs.getString("author"),
+                rs.getString("review_state"),
+                jsonNodeOrNull(rs.getString("score_justifications"))),
         versionId);
   }
 
@@ -507,6 +538,32 @@ where c.id = ? and c.golden_set_version_id = v.id and v.id = ? and v.state = 'DR
     } catch (Exception exception) {
       throw new IllegalStateException("No se pudo leer un caso Golden Set", exception);
     }
+  }
+
+  /** @param value columna JSON que puede venir nula
+   * @return el JSON leído, o {@code null} si la columna es nula */
+  private JsonNode jsonNodeOrNull(String value) {
+    return value == null ? null : jsonNode(value);
+  }
+
+  /** Quita un caso de un borrador de golden set del curso.
+   * @param courseId curso propietario del golden set.
+   * @param versionId versión en borrador a la que pertenece el caso.
+   * @param caseId caso a quitar.
+   * @return si se quitó: el caso existe, es del curso y la versión está en borrador */
+  @Override
+  public boolean deleteDraftCase(UUID courseId, UUID versionId, UUID caseId) {
+    return jdbc.update(
+        """
+delete from llm.golden_set_cases c
+using llm.golden_set_versions v, llm.golden_set_families f
+where c.id = ? and c.golden_set_version_id = v.id and v.id = ? and v.state = 'DRAFT'
+  and f.id = v.family_id and f.scope = 'COURSE' and f.course_id = ?
+  and f.deleted_at is null and v.deleted_at is null
+""",
+        caseId,
+        versionId,
+        courseId) == 1;
   }
 
   /** Publica un borrador de golden set del curso.

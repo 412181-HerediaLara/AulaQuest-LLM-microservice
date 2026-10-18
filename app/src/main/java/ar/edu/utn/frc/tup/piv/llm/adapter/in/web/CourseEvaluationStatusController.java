@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.ActiveCalibrationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.ChallengeAssignmentResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.PendingEvaluationResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CalibrationStatusAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseEvaluationStatusService;
@@ -29,6 +30,9 @@ public class CourseEvaluationStatusController {
   /** Verifica que el llamador sea docente del curso. */
   private final CourseAuthorization courses;
 
+  /** Lectura de servicio de Cursos (#158); nula la deshabilita. */
+  private final CalibrationStatusAuthorization statusReaders;
+
   /** @param statusParam servicio de estado de evaluación del curso.
    * @param identityParam resolución de identidad del llamador.
    * @param coursesParam autorización de rol docente sobre el curso. */
@@ -36,9 +40,23 @@ public class CourseEvaluationStatusController {
       CourseEvaluationStatusService statusParam,
       GoldenSetAuthorization identityParam,
       CourseAuthorization coursesParam) {
+    this(statusParam, identityParam, coursesParam, null);
+  }
+
+  /** @param statusParam servicio de estado de evaluación del curso.
+   * @param identityParam resolución de identidad del llamador.
+   * @param coursesParam autorización de rol docente sobre el curso.
+   * @param statusReadersParam lectura de servicio de Cursos (issue #158) */
+  @org.springframework.beans.factory.annotation.Autowired
+  public CourseEvaluationStatusController(
+      CourseEvaluationStatusService statusParam,
+      GoldenSetAuthorization identityParam,
+      CourseAuthorization coursesParam,
+      CalibrationStatusAuthorization statusReadersParam) {
     this.status = statusParam;
     this.identity = identityParam;
     this.courses = coursesParam;
+    this.statusReaders = statusReadersParam;
   }
 
   /** Consulta la calibración actualmente activa del curso.
@@ -47,7 +65,7 @@ public class CourseEvaluationStatusController {
   @GetMapping("/active-calibration")
   public ResponseEntity<ActiveCalibrationResponse> activeCalibration(
       @PathVariable UUID courseId) {
-    authorize(courseId);
+    authorizeStatus(courseId);
     return status
         .activeCalibration(courseId)
         .map(ActiveCalibrationResponse::from)
@@ -61,7 +79,7 @@ public class CourseEvaluationStatusController {
   @GetMapping("/challenge-calibration-assignments")
   public AssignmentPage assignments(
       @PathVariable UUID courseId) {
-    authorize(courseId);
+    authorizeStatus(courseId);
     return new AssignmentPage(
         status.assignments(courseId).stream().map(ChallengeAssignmentResponse::from).toList());
   }
@@ -77,6 +95,15 @@ public class CourseEvaluationStatusController {
         status.pendingEvaluations(courseId).stream()
             .map(PendingEvaluationResponse::from)
             .toList());
+  }
+
+  // Cursos lee como servicio, sin docente ni membresía (#158).
+  private void authorizeStatus(UUID courseId) {
+    if (statusReaders != null && statusReaders.isCaller()) {
+      statusReaders.require();
+      return;
+    }
+    authorize(courseId);
   }
 
   private void authorize(UUID courseId) {

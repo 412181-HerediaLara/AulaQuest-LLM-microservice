@@ -58,6 +58,9 @@ class ControllersFastCoverageTest {
   @MockBean private GoldenSetAuthorization goldenSetAuthorization;
   @MockBean private CourseAuthorization courseAuthorization;
   @MockBean private CalibrationResourceAuthorization calibrationResourceAuthorization;
+  @MockBean
+  private ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CalibrationStatusAuthorization
+      calibrationStatusAuthorization;
   @MockBean private GatewayExecutor gatewayExecutor;
 
   @Test
