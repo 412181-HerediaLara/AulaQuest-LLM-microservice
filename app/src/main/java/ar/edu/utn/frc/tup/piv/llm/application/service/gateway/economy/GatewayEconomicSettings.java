@@ -4,8 +4,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.Arrays;
 import java.util.Set;
 import java.util.stream.Collectors;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** Habilitación técnica sin tarifas ni políticas implícitas. */
@@ -20,7 +20,9 @@ public final class GatewayEconomicSettings {
 
   /** @param observation observación física requerida
    * @param chargingParam activación global
-   * @param enabledFunctions lista cerrada de funciones opt-in */
+   * @param enabledFunctions lista cerrada de funciones opt-in
+   * @deprecated compatibilidad de fixtures; usar cuatro argumentos con protección explícita */
+  @Deprecated
   public GatewayEconomicSettings(
       boolean observation, boolean chargingParam, String enabledFunctions) {
     this(observation, chargingParam, enabledFunctions, chargingParam);

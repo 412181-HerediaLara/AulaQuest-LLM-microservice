@@ -9,7 +9,28 @@ Contiene #190/#205/#206/#210/#211/#215/#217; #219 solo actualiza documentación.
 No hay SQL nuevo ni modificación de migraciones históricas: V157 ya estaba integrada.
 Los resultados históricos debajo no acreditan este incremento.
 
-### Revisión de las cuatro dudas de PR #220 — 2026-10-18
+### Re-revisión menor de PR #220 — 2026-10-18
+
+Cambios quirúrgicos posteriores a a2f2f97ab; el gate anterior no acredita este delta.
+
+| Observación menor | Tratamiento |
+|---|---|
+| Callback en CalibrationProviderReply | Follow-up de diseño conservado: documentado como envelope interno y efímero, no DTO serializable/cacheable/logueable. No se altera el record ni el flujo académico para ocultar la deuda. |
+| Constructor de tres argumentos | Deprecado con Javadoc que pide protección explícita mediante cuatro argumentos; se conserva compatibilidad. |
+| Lectura de modo por prepare | Se mantiene deliberadamente el snapshot por intento: congelarlo por operación podría atribuir un modo viejo tras failover. El puerto existente es cacheado/no-throwing; optimización diferida sin introducir otra caché. |
+| Reloj JVM frente a expiresAt de DB | Riesgo de skew documentado en código/runbook. Rechazo local conservador y autoridad DB/fencing intactos; no se añade tolerancia ni renovación. |
+| Límite público de executeOperation | Javadoc explicita plazo positivo <=295 s, margen de cierre de 5 s y rechazo MISSING_CONFIGURATION; comportamiento no modificado. |
+| usage(null,null) de omni | reported refina con TokenUsage.refine: vacío/parcial no borra uso conocido en memoria, alineado con el refinamiento SQL. Se conserva la observación de ausencia de tokens de omni. |
+| Desempate de asignaciones en reporte users | Nuevo IT consulta el CTE real con timestamps iguales e ids distintos, insertando primero el id mayor. |
+| Imports de ProviderCredentialController | Reintegrados al bloque correspondiente, sin comportamiento nuevo. |
+| finish sin callback de uso | Emite la primera métrica después de persistir, solo si hubo prepare; el guard existente impide duplicados. Sesión no preparada no emite. |
+| Readiness de recovery acotada | Se conserva el check de infraestructura existente. No se amplía a salud continua del executor ni se altera @EnableScheduling global; limitación ya documentada. |
+
+Pruebas focalizadas y gate final de este delta: pendientes. No se modifican contratos,
+migraciones, flags por defecto ni reglas de calidad. El push continúa siendo exclusivamente humano
+por AGENTS §3.6; no se publica automáticamente aunque la PR abierta sea la misma.
+
+### Revisión de las cuatro dudas de PR #220 — 2026-10-18 (evidencia anterior)
 
 Esta revisión es posterior al gate del HEAD 5cfa6f1b2: esos resultados no acreditan sus cambios.
 Se conserva la evidencia previa; el único ciclo integral de esta revisión aprobó sobre

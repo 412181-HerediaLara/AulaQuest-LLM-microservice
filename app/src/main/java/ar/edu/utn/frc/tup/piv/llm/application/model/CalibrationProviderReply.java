@@ -4,6 +4,9 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /** Application response from a calibration model invocation.
+ * Internal, short-lived execution envelope: never serialize, cache or log it as a value DTO.
+ * The callback retains the physical session and participates in record-generated value methods.
+ * Separating that capability from the data record remains a follow-up, not a public contract.
  * @param text generated response
  * @param inputTokens input token count
  * @param outputTokens output token count

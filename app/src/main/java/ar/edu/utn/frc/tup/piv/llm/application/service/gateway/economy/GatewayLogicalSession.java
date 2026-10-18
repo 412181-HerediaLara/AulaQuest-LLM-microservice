@@ -94,6 +94,8 @@ public final class GatewayLogicalSession {
   }
 
   private void requireLive() {
+    // Chequeo local conservador: requiere relojes sincronizados con PostgreSQL.
+    // El ledger vuelve a validar lease/fencing con su reloj de DB, autoridad final.
     Instant expires = session.reservation().expiresAt();
     if (closed || expires == null || !expires.isAfter(Instant.now())
         || Duration.ofNanos(Math.max(0, System.nanoTime() - started)).compareTo(timeout) >= 0) {

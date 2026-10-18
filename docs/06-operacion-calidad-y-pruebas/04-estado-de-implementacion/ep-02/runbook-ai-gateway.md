@@ -493,6 +493,13 @@ No modificar otros módulos para completar esos acuerdos desde esta PR.
 
 ### Gates y cierre de revisión
 
+Relojes: sincronizar JVM y PostgreSQL. El guard local compara expiresAt con Instant.now y
+puede rechazar anticipadamente si hay skew; la autoridad final de lease/fencing sigue en DB.
+No corregirlo ampliando leases ni tolerando claims vencidos. El plazo de executeOperation
+debe ser positivo y <=295 s (5 s adicionales de cierre); su Javadoc explicita el rechazo.
+El constructor económico de tres argumentos está deprecado: usar el de cuatro argumentos
+para declarar protección independientemente de charging.
+
 Con recovery ON se comprueba al arrancar la presencia de ScheduledAnnotationBeanPostProcessor.
 Si falta, corregir el ensamblado del contexto autorizado: no habilitar todos los schedulers
 como atajo ni activar recuperación por defecto. Esta validación no garantiza disponibilidad

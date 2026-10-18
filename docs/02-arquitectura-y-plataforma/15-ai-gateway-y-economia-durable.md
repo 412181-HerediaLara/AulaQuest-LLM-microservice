@@ -488,9 +488,15 @@ V157 ya pertenece al historial canónico integrado y no se modifica ni se agrega
 - Calibración devuelve un callback interno asociado a su sesión original; su parser académico
   existente lo refina a VALID o INVALID. No se publican callbacks ni campos HTTP/eventos nuevos,
   ni se cambian scores, MAE, reservas, reintentos 429 o publicación de resultados.
+  CalibrationProviderReply sigue siendo un envelope interno de ejecución, no un DTO para
+  serializar/cachear/loguear: su callback retiene la sesión y participa de los métodos generados
+  del record. Separar esa capacidad del dato queda como follow-up; no se rediseña Calibración aquí.
 - Una operación lógica admite timeout positivo hasta 295 segundos, con lease solicitado de
   timeout + 5 segundos para cierre. No se trunca a cinco minutos; la sesión exige también el
   expiresAt real, además del reloj monotónico. El ledger mantiene su fencing y límite de 300 s.
+  La comparación local de expiresAt usa el reloj JVM y presupone sincronización con PostgreSQL.
+  Un skew hacia adelante puede rechazar conservadoramente antes; hacia atrás no extiende el
+  lease efectivo, que la DB vuelve a comprobar con fencing. No se relaja ese control como fix menor.
 - La configuración de cobro exige observación, protección de compromisos, funciones conectadas
   y exactamente una política que declare preparación para cada función. En el runtime actual
   solo TUTOR tiene consumidor lógico y no existe resolver productivo: intentar activar cargos
@@ -505,6 +511,10 @@ V157 ya pertenece al historial canónico integrado y no se modifica ni se agrega
 - Las métricas físicas se emiten una vez por sesión en la primera observación; refinamientos
   tardíos quedan en SQL, no vuelven a sumar costos en contadores. No son facturación ni una
   proyección completa de la evidencia final. El buffer `/admin/gateway/*` es local y distinto.
+  finish también emite si no hubo callback de uso, solo tras una preparación durable. No cuenta
+  sesiones nunca preparadas ni duplica la observación si hubo reply/reported/failure.
+  Los reportes de uso vacíos/parciales refinan la evidencia local: un NULL posterior no borra
+  tokens conocidos. La persistencia conserva su refinamiento canónico y costos desconocidos NULL.
 
 S1 (ADMIN humano en solo usage/calls) y C1 (calidad económica en DTO públicos) permanecen propuestas
 sin autorización: no se cambian guardas, DTO, OpenAPI ni AsyncAPI. Consumo ya acepta ADMIN humano
