@@ -1,5 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayLogicalInvocation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalInvocationRequest;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
+
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorInteractionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
@@ -116,7 +120,7 @@ public class TutorInteractionService {
   /** Tutor sin IA: responde por reglas cuando el modelo no responde. */
   private final TutorRulesFallback rulesFallback;
   /** Integración opt-in; ausente solo en constructores de compatibilidad. */
-  private final ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayLogicalInvocation logicalInvocation;
+  private final GatewayLogicalInvocation logicalInvocation;
 
   /** Persistencia de una conversación y sus turnos: siempre se leen/escriben
    * juntas.
@@ -144,7 +148,7 @@ public class TutorInteractionService {
       TutorIntentClassifier classifier,
       TutorMaterialLookup material,
       TutorRulesFallback rules,
-      ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayLogicalInvocation logical) {
+      GatewayLogicalInvocation logical) {
     /** Sin conexión económica.
      * @param quotaParam política de cuotas y tope por desafío
      * @param classifierParam clasificador de intención, o {@code null}
@@ -573,7 +577,7 @@ public class TutorInteractionService {
       var result = logicalInvocation == null || !logicalInvocation.enabled(ModelFunction.TUTOR)
           ? models.invokeWithActor(ModelFunction.TUTOR, system, userPrompt, budget, actor)
           : logicalInvocation.invoke(
-              ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalInvocationRequest.tutor(
+              LogicalInvocationRequest.tutor(
                   actor, AiCallScope.current(), idempotencyKey, request.fingerprint()), budget,
               () -> models.invokeWithActor(ModelFunction.TUTOR, system, userPrompt, budget, actor));
       long latenciaMs = Math.max(1L, System.currentTimeMillis() - start);
@@ -587,7 +591,7 @@ public class TutorInteractionService {
         | InvalidModelResponseException
         | ProviderUnavailableException
         | BudgetExceededException
-        | ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure
+        | EconomicFailure
         | ProviderException
         | IllegalStateException exception) {
       long latenciaMs = Math.max(1L, System.currentTimeMillis() - start);

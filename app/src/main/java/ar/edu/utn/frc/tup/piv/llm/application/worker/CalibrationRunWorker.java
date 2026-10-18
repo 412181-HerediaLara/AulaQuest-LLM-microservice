@@ -1,5 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
+import java.util.UUID;
+import org.slf4j.MDC;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RealCalibrationExecutor;
 import jakarta.annotation.PreDestroy;
@@ -54,20 +58,20 @@ public class CalibrationRunWorker {
     runs.claimNextQueuedRunId().ifPresent(this::executeClaimed);
   }
 
-  private void executeClaimed(java.util.UUID runId) {
-    var previous = org.slf4j.MDC.getCopyOfContextMap();
+  private void executeClaimed(UUID runId) {
+    var previous = MDC.getCopyOfContextMap();
     // Execution-local correlation, not a reconstructed HTTP parent from the queue.
-    org.slf4j.MDC.clear();
-    org.slf4j.MDC.put(ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext.REQUEST_ID_MDC_KEY, runId.toString());
-    org.slf4j.MDC.put(ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext.TRACEPARENT_MDC_KEY,
-        ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext.newRoot());
+    MDC.clear();
+    MDC.put(TraceContext.REQUEST_ID_MDC_KEY, runId.toString());
+    MDC.put(TraceContext.TRACEPARENT_MDC_KEY,
+        TraceContext.newRoot());
     try {
       executor.execute(runId);
     } finally {
       if (previous == null) {
-        org.slf4j.MDC.clear();
+        MDC.clear();
       } else {
-        org.slf4j.MDC.setContextMap(previous);
+        MDC.setContextMap(previous);
       }
     }
   }
