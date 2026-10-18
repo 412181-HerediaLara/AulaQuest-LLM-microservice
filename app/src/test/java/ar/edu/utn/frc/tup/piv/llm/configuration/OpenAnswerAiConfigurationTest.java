@@ -20,7 +20,7 @@ class OpenAnswerAiConfigurationTest {
   private final OpenAnswerAiConfiguration configuration =
       new OpenAnswerAiConfiguration(new ObjectMapper());
   private final OpenAnswerAiProperties properties =
-      new OpenAnswerAiProperties(true, 0.85, 0.6, 0.8, Duration.ofSeconds(5));
+      new OpenAnswerAiProperties(true, 0.85, 0.6, 0.8, Duration.ofSeconds(5), null);
 
   @Test
   void theSimilarityUsesEmbeddingsThroughTheGateway() {

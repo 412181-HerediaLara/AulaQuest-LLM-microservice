@@ -6,8 +6,8 @@
 > narrativa del acuerdo y el YAML manda sobre la forma de los campos.
 > **Base:** `tpi-llm` `develop` en `74c719b5` y `tpi-theoristcal-challenge` `develop` en `f8a1b00`.
 > **Alcance de esta versión:** el camino **sin IA** (LLM-EP12-H01). El camino con IA (LLM-EP12-H02)
-> y la caída por bolsa agotada (L7) **suman campos opcionales** a esta misma operación, sin cambiar
-> lo que ya existe (sección 8).
+> **suma campos opcionales** a esta misma operación, sin cambiar lo que ya existe, y la caída por
+> bolsa agotada (L7) no agrega campos: reusa `needs_review` (sección 8).
 > El contrato del generador de preguntas con Tema 04 sigue en
 > [`tema-04-desafios-teoricos.md`](tema-04-desafios-teoricos.md) y no cambia.
 
@@ -248,6 +248,14 @@ inventada** (HU91 · CA3).
 5. Un valor desconocido de `review_reason` o de `correction_path` se trata como "revisar": nunca rompe
    la cola ni se interpreta como correcto.
 6. Tema 04 no llama a ningún proveedor de modelos ni reimplementa esta corrección.
+7. **Aviso de revisión pendiente (L7.1, propuesta a confirmar con Tema 04):** con
+   `needs_review: true`, la vista del alumno muestra, como texto y sin depender del color:
+
+   > Tu respuesta está pendiente de revisión del profesor.
+
+   El alumno nunca ve la sugerencia (regla 3), así que el aviso no la menciona. Es el mismo para
+   cualquier `review_reason` y `correction_path`: no dice si el curso usa IA, si la bolsa se agotó ni
+   cuánto saldo queda.
 
 ---
 
@@ -267,6 +275,11 @@ inventada** (HU91 · CA3).
     del juez.
   En un curso `NO_AI` o sin dato de modo, la respuesta es la de esta versión. Si el proveedor falla,
   también: queda el resultado sin IA, con `needs_review: true`.
+- **Bolsa del curso agotada (L7), sin campos nuevos:** en un curso `AI_ENABLED` cuya bolsa de IA
+  ya se gastó, la respuesta sale por el camino sin IA (`correction_path: NO_AI`, `needs_review:
+  true`) sin llamar a ningún modelo. Para Tema 04 es indistinguible de un curso sin IA, a propósito:
+  el aviso no revela saldos (regla 7 de la sección 7). El corte tiene su propio interruptor de Tema 07
+  (`llm.open-answer.ai.course-budget.enabled`), apagado por defecto.
 - **Respuesta sospechosa en el camino con IA:** una respuesta con `suspect_answer: true` **no se
   manda al modelo**. Se queda con el resultado sin IA y `needs_review: true`, sin gastar tokens ni
   exponer al juez.
@@ -293,6 +306,7 @@ inventada** (HU91 · CA3).
 | A1 | **De dónde saca Tema 04 el `course_cohort_id`** de la evaluación: hoy no lo guarda (el contenido solo tiene `challengeId`) | Tema 04 |
 | A2 | Valores por defecto de `accept_coverage`, `reject_coverage` y `max_edit_distance` por curso. Se fijan en la implementación con ejemplos reales | Tema 07 |
 | A3 | Alta del scope `llm.open-answer.grade` con Identidad para la plataforma real | Tema 07 con Tema 01 |
+| A4 | **Texto del aviso de revisión pendiente** (regla 7 de la sección 7) y si la vista del alumno lo muestra a partir de `needs_review` (sí/no). L7.1 | Tema 04 con Tema 07 |
 
 **Cerrados:**
 
