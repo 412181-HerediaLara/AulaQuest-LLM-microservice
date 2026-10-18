@@ -147,20 +147,67 @@ class YouTubeInnertubeClientTest {
   }
 
   @Test
-  void aNonJsonPlayerBodyIsPermanent() {
+  void aNonJsonPlayerBodyIsTransient() {
     stubPlayer(200, "no es json");
+
+    assertThatThrownBy(() -> client.fetchCaptionTracks(VIDEO_ID, "es"))
+        .isInstanceOf(TranscriptBlockedException.class);
+  }
+
+  @Test
+  void anEmptyPlayerBodyIsTransient() {
+    stubPlayer(200, "");
+
+    assertThatThrownBy(() -> client.fetchCaptionTracks(VIDEO_ID, "es"))
+        .isInstanceOf(TranscriptBlockedException.class);
+  }
+
+  @Test
+  void aPersistentKeyRejectionIsTransient() {
+    // La key rotó o está mal: es de plataforma, no del video (no INVALID_FILE).
+    stubPlayer(403, "");
+
+    assertThatThrownBy(() -> client.fetchCaptionTracks(VIDEO_ID, "es"))
+        .isInstanceOf(TranscriptBlockedException.class);
+  }
+
+  @Test
+  void aPrivateVideoIsPermanent() {
+    stubPlayer(
+        200,
+        "{\"playabilityStatus\":{\"status\":\"LOGIN_REQUIRED\","
+            + "\"reason\":\"This video is private\"}}");
 
     assertThatThrownBy(() -> client.fetchCaptionTracks(VIDEO_ID, "es"))
         .isInstanceOf(TranscriptNotFoundException.class);
   }
 
   @Test
-  void aPersistentClientErrorIsPermanent() {
-    // Un 4xx que persiste (p. ej. 400 mal armado) no se arregla con la key del watch.
-    stubPlayer(403, "");
+  void aRejectedKeyIsRereadFromTheWatch() {
+    // Clave sin configurar: se lee del watch (1ª), el player la rechaza, se
+    // invalida la caché y se vuelve a leer (2ª) antes de reintentar.
+    YouTubeInnertubeClient withoutKey =
+        clientWith(wireMock.baseUrl(), "", OutboundUrlGuard.DestinationPolicy.ANY);
+    wireMock.stubFor(
+        post(urlPathEqualTo(PLAYER_PATH))
+            .inScenario("rotate")
+            .whenScenarioStateIs(Scenario.STARTED)
+            .willReturn(aResponse().withStatus(403))
+            .willSetStateTo("retry"));
+    wireMock.stubFor(
+        post(urlPathEqualTo(PLAYER_PATH))
+            .inScenario("rotate")
+            .whenScenarioStateIs("retry")
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(TRACKS)));
+    wireMock.stubFor(
+        get(urlPathEqualTo(WATCH_PATH)).willReturn(aResponse().withStatus(200).withBody(WATCH_WITH_KEY)));
 
-    assertThatThrownBy(() -> client.fetchCaptionTracks(VIDEO_ID, "es"))
-        .isInstanceOf(TranscriptNotFoundException.class);
+    assertThat(withoutKey.fetchCaptionTracks(VIDEO_ID, "es").isArray()).isTrue();
+    wireMock.verify(2, getRequestedFor(urlPathEqualTo(WATCH_PATH)));
   }
 
   @Test

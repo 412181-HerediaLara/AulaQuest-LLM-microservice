@@ -188,13 +188,13 @@ class VideoTranscriptExtractionAdapterTest {
   }
 
   @Test
-  void anEmptyTrackBodyIsPermanent() {
+  void anEmptyTrackBodyIsTransient() {
     stubPlayer(playerWithTracks(wireMock.baseUrl() + "/api/vacia"));
     wireMock.stubFor(
         get(urlEqualTo("/api/vacia?fmt=json3")).willReturn(aResponse().withStatus(200).withBody("")));
 
     assertThatThrownBy(() -> adapter.extractTranscript(videoUrl()))
-        .isInstanceOf(TranscriptNotFoundException.class);
+        .isInstanceOf(TranscriptBlockedException.class);
   }
 
   @Test

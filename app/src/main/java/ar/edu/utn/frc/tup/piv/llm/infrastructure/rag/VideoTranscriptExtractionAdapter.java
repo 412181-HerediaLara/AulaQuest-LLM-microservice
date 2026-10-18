@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OutboundUrlGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptBlockedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.TransientHttpStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VideoTranscriptPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.YouTubeVideoId;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -42,9 +43,6 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
 
   /** Parámetro de formato de la URL de la pista, que se reemplaza por json3. */
   private static final String FORMAT_PARAM_PREFIX = "fmt=";
-
-  /** Status de límite de solicitudes (se reintenta). */
-  private static final int TOO_MANY_REQUESTS = 429;
 
   /** Cliente HTTP hacia el proveedor de video. */
   private final RestClient client;
@@ -168,7 +166,8 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
    * @param url destino ya validado
    * @param response respuesta del origen
    * @return el cuerpo como texto UTF-8
-   * @throws TranscriptNotFoundException si no se lee, supera el tope o viene vacío */
+   * @throws TranscriptNotFoundException si no se lee o supera el tope
+   * @throws TranscriptBlockedException si el cuerpo viene vacío */
   private String readBounded(String url, RawResponse response) {
     try (InputStream stream = response.body()) {
       byte[] read = stream.readNBytes(maxBodyBytes + 1);
@@ -178,8 +177,9 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
       }
       String body = new String(read, StandardCharsets.UTF_8);
       if (body.isBlank()) {
-        // Un cuerpo vacío para la pista elegida no aporta texto: es permanente.
-        throw new TranscriptNotFoundException(url);
+        // Un 200/204 con cuerpo vacío es el síntoma clásico del PO Token / rate
+        // limit: se reintenta con backoff, no es un track legítimo sin texto.
+        throw new TranscriptBlockedException("track vacío");
       }
       return body;
     } catch (IOException readFailure) {
@@ -204,7 +204,7 @@ public class VideoTranscriptExtractionAdapter implements VideoTranscriptPort {
             new HttpHeaders(response.headers()),
             null,
             StandardCharsets.UTF_8);
-    if (status == TOO_MANY_REQUESTS || response.status().is5xxServerError()) {
+    if (TransientHttpStatus.isTransient(status)) {
       return new TranscriptBlockedException("track " + status, failure);
     }
     return new TranscriptNotFoundException(url, failure);

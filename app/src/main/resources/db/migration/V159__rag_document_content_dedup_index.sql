@@ -1,9 +1,12 @@
--- Dedup de contenido por cohorte (spec dedup RAG, Fase 2): si el mismo contenido
--- se indexó con otro content_id, se deja un solo documento activo por huella.
+-- Dedup de contenido por cohorte (spec dedup RAG, Fase 2): retira los
+-- duplicados activos por (course_cohort_id, content_hash) y crea la garantía
+-- dura. Corre DESPUÉS de V158, que ya enlazó cada content_id al documento
+-- canónico de su huella (por eso retirar el duplicado no deja a su material sin
+-- contenido).
 --
--- 1) Retira los duplicados activos por (course_cohort_id, content_hash),
---    conservando como canónico el activo más antiguo (uploaded_at, id). Los
---    chunks quedan por FK; el documento se puede auditar.
+-- 1) Retira los duplicados activos, conservando como canónico el activo más
+--    antiguo (uploaded_at, id). Los chunks quedan por FK; el documento se puede
+--    auditar.
 UPDATE rag_documents d
 SET active = false, retired_at = now()
 WHERE d.active = true
