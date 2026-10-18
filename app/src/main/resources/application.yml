@@ -225,6 +225,12 @@ llm:
       # Hilos máximos de ONNX Runtime por inferencia; 0 = todos los núcleos. Con un tope, los
       # textos de un lote van de a uno: limita solo los embeddings, no la CPU del servicio.
       threads: ${LLM_ONNX_LOCAL_THREADS:0}
+  # Issue #158: Cursos (Tema 02) consulta como servicio la calibración activa, las corridas y las
+  # asignaciones por desafío antes de habilitar IA en una cohorte. Sin docente delegado ni membresía.
+  # Mismo X-Service-Id de Cursos que llm.required-resources; vacío deshabilita la lectura.
+  calibration-status:
+    trusted-service: ${LLM_CALIBRATION_STATUS_TRUSTED_SERVICE:courses-service}
+    required-scope: ${LLM_CALIBRATION_STATUS_REQUIRED_SCOPE:llm.calibration.read}
   evaluation:
     # Evaluación de intentos cerrados (ATTEMPT_CLOSED → SCORE_*, ambos en llm.events).
     # Rúbrica por defecto: la plantilla institucional sembrada (V14). Solo se usa con

@@ -1,10 +1,20 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.20.0
+  version: 3.21.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 3.21.0 (aditivo)
+
+    `POST /admin/institutional-calibration/runs` declara `Idempotency-Key` (ya exigida por el código) y documenta `400` (header faltante) y `409` (sin perfil o sin candidato), además del `422` existente. `GET /admin/institutional-calibration/runs/{runId}` documenta el `404 not_found` que ya responde el servicio. `CalibrationRun.state` incorpora `EXPIRED` y aclara que `FAILED` es técnico con `failure_code` y "fuera de tolerancia" sin él. No se retira ni renombra ninguna propiedad.
+
+    Códigos estables: los 409/422 de calibración que la UI necesita distinguir suman `code` (y `type` `urn:tpi:llm:problem:<code>`) sin cambiar el status ni el `detail` en castellano: `CALIBRATION_VERSIONS_NOT_PUBLISHED`, `CALIBRATION_MODEL_NOT_SELECTED`, `CALIBRATION_PREVIEW_INVALID`, `CALIBRATION_RUN_NOT_PASSED`, `CALIBRATION_RECALIBRATION_REQUIRED`, `CALIBRATION_PRECONDITION_REQUIRED`, `CALIBRATION_CHALLENGE_DRAFT_REQUIRED`, `CALIBRATION_REBASE_REQUIRED`, `CALIBRATION_CHALLENGE_LOCKED` (409) y `CALIBRATION_OVERLAY_CHANGE_UNSUPPORTED` (422).
+
+    Golden Set del curso: `GET /courses/{courseId}/golden-sets/base-versions` lista las versiones publicadas del Golden Set base que se pueden copiar con `copy-from-base`; `DELETE /courses/{courseId}/golden-sets/{goldenSetVersionId}/cases/{caseId}` quita un caso de un borrador; y el detalle de una versión devuelve por caso `challengeContext`, `metadata`, `author`, `review_state` y `score_justifications`, como ya declaraba `GoldenSetCase`, para que editar un caso no pierda datos.
+
+    Lectura de Cursos (issue #158): `GET /courses/{courseId}/active-calibration`, `GET /courses/{courseId}/calibrations`, `GET /courses/{courseId}/calibrations/{runId}`, `GET /courses/{courseId}/calibrations/stability-groups` y `GET /courses/{courseId}/challenge-calibration-assignments` aceptan a `courses-service` como servicio con el scope `llm.calibration.read`, sin docente delegado ni membresía. Ese scope solo lee: crear, activar o reactivar una calibración sigue exigiendo al docente con permiso de escritura.
 
     ## Cambios de la 3.20.0 (aditivo)
 
@@ -332,9 +342,10 @@ paths:
     post:
       summary: Create Next Rubric Version
       operationId: createNextRubricVersion
+      description: 'With Idempotency-Key, a retry returns the draft created by the first request in its current state (revision, state and content as they are now), or creates a new one if that draft was deleted. A concurrent request with the same key waits for the first one and returns the same draft. The same key from another base version answers 422; 409 means the base version is not a published version of the course.'
       security: [{gatewayUser: []}, {gatewayService: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/RubricVersionId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
-      responses: {'201': {$ref: '#/components/responses/RubricVersion'}, '403': {$ref: '#/components/responses/Problem'}}
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/RubricVersionId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
+      responses: {'201': {$ref: '#/components/responses/RubricVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/rubric-overlays:
     get:
       summary: List all per-challenge rubric overlays of the course
@@ -398,6 +409,16 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: baseVersionId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]
       responses: {'201': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/golden-sets/base-versions:
+    get:
+      summary: List the published platform Golden Set versions a course can copy
+      description: Versiones publicadas del Golden Set base de la plataforma; el id es el `baseVersionId` de `copy-from-base`. Lectura del docente del curso.
+      operationId: listGoldenSetBaseVersions
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses:
+        '200': {description: Versiones base publicadas, content: {application/json: {schema: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/BaseGoldenSetVersion'}}}}}}}
+        '403': {$ref: '#/components/responses/Problem'}
   /courses/{courseId}/golden-sets:
     get:
       summary: List Golden Sets
@@ -449,9 +470,10 @@ paths:
     post:
       summary: Create the next editable version of a Golden Set
       operationId: createNextGoldenSetVersion
+      description: 'With Idempotency-Key, a retry returns the draft created by the first request in its current state (revision, state and content as they are now), or creates a new one if that draft was deleted. A concurrent request with the same key waits for the first one and returns the same draft. The same key from another base version answers 422; 409 means the base version is not a published version of the course.'
       security: [{gatewayUser: []}, {gatewayService: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/GoldenSetVersionId'}]
-      responses: {'201': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/GoldenSetVersionId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
+      responses: {'201': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/golden-sets/{goldenSetVersionId}/cases/{caseId}:
     patch:
       summary: Update a case in a draft Golden Set
@@ -460,6 +482,13 @@ paths:
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/GoldenSetVersionId'}, {name: caseId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {$ref: '#/components/requestBodies/GoldenSetCaseInput'}
       responses: {'200': {$ref: '#/components/responses/GoldenSetCaseSummary'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Remove a case from a draft Golden Set
+      description: Solo en un borrador del curso; una versión publicada no se toca (se crea la versión siguiente). 409 si el caso no está en un borrador del curso.
+      operationId: deleteGoldenSetCase
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/GoldenSetVersionId'}, {name: caseId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'204': {description: Caso quitado}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/golden-sets/{goldenSetVersionId}:
     get:
       summary: Get Golden Set Version Detail
@@ -993,7 +1022,8 @@ paths:
       summary: Start an institutional calibration with the server-selected target
       operationId: createInstitutionalCalibrationRun
       security: [{gatewayUser: []}]
-      responses: {'202': {description: Corrida iniciada, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationRun'}}}}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      responses: {'202': {description: Corrida iniciada, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationRun'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/institutional-calibration/runs/{runId}:
     get:
       summary: Get an institutional calibration run with its per-dimension errors
@@ -4115,6 +4145,10 @@ components:
       type: object
       required: [id, family_id, version, state, name]
       properties: {id: {type: string, format: uuid}, family_id: {type: string, format: uuid}, version: {type: integer}, state: {type: string, enum: [DRAFT, PUBLISHED, SUPERSEDED]}, name: {type: string}, cases: {type: array, items: {$ref: '#/components/schemas/GoldenSetCase'}}, prepared_for_rubric_version_id: {type: string, format: uuid, nullable: true, description: 'Versión de pack de rúbrica que motivó esta derivación, si corresponde.'}, prepared_dimension_keys: {type: array, items: {type: string}, nullable: true, description: 'Foto congelada de las claves del pack al momento de derivar.'}}
+    BaseGoldenSetVersion:
+      type: object
+      required: [id, family_id, name, version, case_count]
+      properties: {id: {type: string, format: uuid}, family_id: {type: string, format: uuid}, name: {type: string}, version: {type: integer}, case_count: {type: integer, minimum: 0}}
     GoldenSetCaseSummary:
       type: object
       required: [id, order, author, review_state]
@@ -4137,7 +4171,14 @@ components:
       properties:
         id: {type: string, format: uuid}
         course_id: {type: string, format: uuid}
-        state: {type: string, enum: [QUEUED, RUNNING, PASSED, FAILED, CANCELLED]}
+        state:
+          type: string
+          enum: [QUEUED, RUNNING, PASSED, FAILED, CANCELLED, EXPIRED]
+          description: >
+            Estado de la corrida. PASSED cumple PAR-14. FAILED es técnico cuando trae failure_code y
+            "fuera de tolerancia" cuando no lo trae. EXPIRED dejó de ser apta, con expiration_reason
+            (NEW_RUBRIC_VERSION, NEW_GOLDEN_SET_VERSION o TIME_LIMIT_EXCEEDED). No hay un estado
+            separado "fuera de tolerancia": lo comunica CALIBRATION_OUT_OF_TOLERANCE en llm.events.
         stage: {type: string}
         progress: {type: integer, minimum: 0, maximum: 100}
         created_at: {type: string, format: date-time}

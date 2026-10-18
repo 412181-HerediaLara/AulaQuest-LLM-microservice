@@ -12,11 +12,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationReviewFlagPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreDeferred;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.ScoreNotEvaluated;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.EvaluationEngine;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,6 +36,9 @@ public class EvaluationOutcomeRecorder {
   public static final String UNEXPECTED_ERROR = "UNEXPECTED_ERROR";
   /** Motivo interno de espera por la bolsa del curso: nunca sale en un evento. */
   public static final String COURSE_BUDGET_EXHAUSTED = "COURSE_BUDGET_EXHAUSTED";
+  /** Motivo interno de espera de un curso sin IA hasta que el motor de reglas
+   * publique la nota: nunca sale en un evento. */
+  public static final String RULES_ENGINE_PENDING = "RULES_ENGINE_PENDING";
   /** Tipo de evento publicado al abrirse un incidente de evaluador caído. */
   public static final String EVALUATOR_UNAVAILABLE = "EVALUATOR_UNAVAILABLE";
   /** Evento publicado cuando un intento agota sus reintentos. */
@@ -56,6 +62,10 @@ public class EvaluationOutcomeRecorder {
   private final EvaluationAvailabilityService availability;
   /** Avisa a una cohorte nueva que se suma a un incidente ya abierto; es opcional. */
   private DeferredEvaluationScopeNotifier scopeNotifier;
+  /** Último curso revisado entre los que esperan al motor de reglas; null
+   * vuelve a empezar. Vive en memoria: con varias réplicas cada una recorre
+   * por su cuenta (repite trabajo, no se equivoca: despertar es idempotente). */
+  private final AtomicReference<UUID> rulesCursor = new AtomicReference<>();
 
   /** @param eventsParam outbox transaccional de eventos
    * @param deferredParam cola de intentos diferidos
@@ -177,7 +187,25 @@ public class EvaluationOutcomeRecorder {
       return false;
     }
     LOG.warn("Intento {} esperando: la bolsa del curso se gastó", attempt.attemptId());
-    metrics.recordDeferred(COURSE_BUDGET_EXHAUSTED);
+    park(attempt, COURSE_BUDGET_EXHAUSTED);
+    return true;
+  }
+
+  // Estaciona el intento si su curso es sin IA: no se llama a ningún modelo y
+  // espera al motor de reglas. Como la bolsa, no publica SCORE_DEFERRED, no
+  // abre incidente ni consume reintentos. Privado: exige availability, que
+  // unlessCourseWaits ya comprobó.
+  private boolean deferToRulesEngine(ClosedAttempt attempt) {
+    if (availability.engineFor(attempt.courseCohortId()) != EvaluationEngine.RULES) {
+      return false;
+    }
+    LOG.info("Intento {} esperando el motor de reglas: el curso es sin IA", attempt.attemptId());
+    park(attempt, RULES_ENGINE_PENDING);
+    return true;
+  }
+
+  private void park(ClosedAttempt attempt, String reason) {
+    metrics.recordDeferred(reason);
     deferred.park(
         new DeferredRetryAttempt(
             attempt.attemptId(),
@@ -186,16 +214,23 @@ public class EvaluationOutcomeRecorder {
             attempt.challengeId(),
             attempt.transcript(),
             null),
-        COURSE_BUDGET_EXHAUSTED);
-    return true;
+        reason);
   }
 
-  /** Evalúa el intento salvo que su curso se haya quedado sin bolsa.
+  /** Evalúa con modelo salvo que el curso sea sin IA (espera al motor de
+   * reglas, nunca cae al modelo) o se haya quedado sin bolsa. Sin compuertas
+   * (constructor sin {@code availability}) evalúa directo.
    * @param attempt intento a evaluar
-   * @param evaluate evaluación que se corre si la bolsa tiene saldo
-   * @return {@code BUDGET_PENDING} si quedó esperando la bolsa, o lo que evalúe */
-  public EvaluationOutcome unlessBudgetSpent(
+   * @param evaluate evaluación con modelo
+   * @return {@code RULES_PENDING}, {@code BUDGET_PENDING} o lo que evalúe */
+  public EvaluationOutcome unlessCourseWaits(
       ClosedAttempt attempt, Supplier<EvaluationOutcome> evaluate) {
+    if (availability == null) {
+      return evaluate.get();
+    }
+    if (deferToRulesEngine(attempt)) {
+      return EvaluationOutcome.RULES_PENDING;
+    }
     return deferToBudget(attempt) ? EvaluationOutcome.BUDGET_PENDING : evaluate.get();
   }
 
@@ -208,6 +243,24 @@ public class EvaluationOutcomeRecorder {
     for (UUID course : deferred.parkedCohorts(COURSE_BUDGET_EXHAUSTED, limit)) {
       if (!availability.budgetExhausted(course)) {
         resumed += deferred.wakeParked(course, COURSE_BUDGET_EXHAUSTED);
+      }
+    }
+    return resumed;
+  }
+
+  /** Encola lo que esperaba al motor de reglas en cursos que Cursos ya informa
+   * con IA; sin IA o sin dato sigue esperando. Cada pasada sigue desde el
+   * último curso revisado, para no dejar ninguno afuera.
+   * @param limit máximo de cursos a revisar en esta pasada
+   * @return intentos que volvieron a la cola de reintentos */
+  public int resumeRulesParked(int limit) {
+    List<UUID> page =
+        deferred.parkedCohortsAfter(RULES_ENGINE_PENDING, rulesCursor.get(), limit);
+    rulesCursor.set(page.size() < limit ? null : page.get(page.size() - 1));
+    int resumed = 0;
+    for (UUID course : page) {
+      if (availability.aiEnabledAgain(course)) {
+        resumed += deferred.wakeParked(course, RULES_ENGINE_PENDING);
       }
     }
     return resumed;

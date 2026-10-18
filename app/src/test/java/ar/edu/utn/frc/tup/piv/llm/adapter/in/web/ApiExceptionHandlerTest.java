@@ -26,6 +26,28 @@ class ApiExceptionHandlerTest {
   }
 
   @Test
+  void codedCalibrationErrorsKeepTheirSpanishDetailAndAddTheCode() {
+    ProblemDetail conflict = handler.calibrationConflict(
+        new ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException(
+            "CALIBRATION_REBASE_REQUIRED", "Actualizá el borrador antes de correrlo"),
+        request);
+    ProblemDetail rejected = handler.calibrationRejected(
+        new ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationRejectedException(
+            "CALIBRATION_OVERLAY_CHANGE_UNSUPPORTED", "Solo se reemplaza el Golden Set"),
+        request);
+
+    assertThat(conflict.getStatus()).isEqualTo(409);
+    assertThat(conflict.getDetail()).isEqualTo("Actualizá el borrador antes de correrlo");
+    assertThat(conflict.getProperties()).containsEntry("code", "CALIBRATION_REBASE_REQUIRED");
+    assertThat(conflict.getType().toString())
+        .isEqualTo("urn:tpi:llm:problem:calibration-rebase-required");
+    assertThat(rejected.getStatus()).isEqualTo(422);
+    assertThat(rejected.getDetail()).isEqualTo("Solo se reemplaza el Golden Set");
+    assertThat(rejected.getProperties())
+        .containsEntry("code", "CALIBRATION_OVERLAY_CHANGE_UNSUPPORTED");
+  }
+
+  @Test
   void mapsMissingCalibrationPolicyToExplicit409() {
     ProblemDetail problem = handler.calibrationPolicyNotConfigured(request);
 
