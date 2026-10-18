@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationResultEventPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationResultEventPort.Correlation;
@@ -158,6 +159,7 @@ class CalibrationResultOutboxIT extends AbstractIntegrationIT {
         new CalibrationResultPublisher(runs, eventPort, new CorrelationFactory());
     CalibrationMetrics.Result metrics = new CalibrationMetrics.Result(new BigDecimal("2.4000"), 3, true);
     Map<String, BigDecimal> deviations = Map.of("clarity", new BigDecimal("1.2"));
+    when(runs.finish(runId, true, new BigDecimal("2.4000"), 3)).thenReturn(true);
 
     new TransactionTemplate(transactionManager)
         .executeWithoutResult(

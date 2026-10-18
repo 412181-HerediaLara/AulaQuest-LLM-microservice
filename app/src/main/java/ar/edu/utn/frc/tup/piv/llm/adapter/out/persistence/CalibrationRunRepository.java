@@ -838,17 +838,18 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
    * @param id corrida a cerrar.
    * @param pass si la corrida pasó el umbral de aprobación.
    * @param mae error absoluto medio final.
-   * @param max error individual máximo observado. */
+   * @param max error individual máximo observado.
+   * @return si la corrida seguía en ejecución y quedó cerrada. */
   @Override
-  public void finish(UUID id, boolean pass, BigDecimal mae, int max) {
-    jdbc.update(
+  public boolean finish(UUID id, boolean pass, BigDecimal mae, int max) {
+    return jdbc.update(
         "update llm.calibration_runs set state=cast(? as"
             + " llm.calibration_state),progress=100,mae_final=?,max_individual_error=?,finished_at=now()"
             + " where id=? and state='RUNNING'",
         pass ? "PASSED" : "FAILED",
         mae,
         max,
-        id);
+        id) == 1;
   }
 
   /** Deja el veredicto de una corrida que terminó sin cumplir PAR-14.
@@ -868,16 +869,17 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
   /** Marca una corrida en ejecución como fallida.
    * @param id corrida a marcar.
    * @param code código de la falla.
-   * @param detail detalle de la falla. */
+   * @param detail detalle de la falla.
+   * @return si la corrida seguía en ejecución y quedó fallida. */
   @Override
-  public void fail(UUID id, String code, String detail) {
-    jdbc.update(
+  public boolean fail(UUID id, String code, String detail) {
+    return jdbc.update(
         "update llm.calibration_runs set"
             + " state='FAILED',failure_code=?,failure_detail=?,finished_at=now() where id=? and"
             + " state='RUNNING'",
         code,
         detail,
-        id);
+        id) == 1;
   }
 
   /** Marca una corrida como expirada.

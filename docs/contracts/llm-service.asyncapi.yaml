@@ -206,7 +206,9 @@ operations:
     description: >
       Lo emite el cierre de una corrida que cumple PAR-14, con los números del desvío. Cada corrida
       publica exactamente uno de los dos eventos de resultado (APPROVED u OUT_OF_TOLERANCE); el event_id
-      es determinista por corrida y tipo de evento, de modo que reentregas sean idempotentes.
+      es determinista por corrida y tipo de evento, de modo que reentregas sean idempotentes. No se
+      publica ningún evento de resultado si la corrida ya no estaba en ejecución al cerrarse (por
+      ejemplo, cancelada) ni si expiró al terminar porque el curso cambió sus skills mientras corría.
   publishCalibrationOutOfTolerance:
     action: send
     channel: { $ref: '#/channels/llm.events' }

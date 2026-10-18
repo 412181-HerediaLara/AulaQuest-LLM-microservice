@@ -48,6 +48,8 @@ import org.junit.jupiter.api.Test;
 
 class RealCalibrationExecutorTest {
   private final ObjectMapper json = new ObjectMapper();
+  /** Outbox de resultados que comparten los ejecutores de cada test. */
+  private final CalibrationResultEventPort events = mock(CalibrationResultEventPort.class);
 
   private Map<Dimension, Integer> uniformWeights() {
     var weights = new EnumMap<Dimension, Integer>(Dimension.class);
@@ -146,8 +148,7 @@ class RealCalibrationExecutorTest {
     CalibrationRunExecutionPort port = runPort(runs);
     return new RealCalibrationExecutor(port, credentialPort(usage), gateway,
         new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(), skills, budget),
-        new CalibrationResultPublisher(port, mock(CalibrationResultEventPort.class),
-            new CorrelationFactory()));
+        new CalibrationResultPublisher(port, events, new CorrelationFactory()));
   }
 
   private CalibrationCredentialPort credentialPort(ProviderCredentialRepository repository) {
@@ -222,11 +223,13 @@ class RealCalibrationExecutorTest {
         repository.recordInference(runId, policy, fingerprint);
       }
       @Override
-      public void finish(UUID runId, boolean passed, java.math.BigDecimal mae, int max) {
-        repository.finish(runId, passed, mae, max);
+      public boolean finish(UUID runId, boolean passed, java.math.BigDecimal mae, int max) {
+        return repository.finish(runId, passed, mae, max);
       }
       @Override
-      public void fail(UUID runId, String code, String detail) { repository.fail(runId, code, detail); }
+      public boolean fail(UUID runId, String code, String detail) {
+        return repository.fail(runId, code, detail);
+      }
       @Override
       public void refreshStability(UUID runId) { repository.refreshStability(runId); }
       @Override
@@ -824,12 +827,16 @@ class RealCalibrationExecutorTest {
         .thenReturn(new CalibrationProviderReply(
             envelope(runProfileHash, unit("code_quality", 85), unit("test_runner", 90)),
             120, 60, "fp-2"));
+    when(runs.finish(eq(runId), eq(true), any(java.math.BigDecimal.class), anyInt()))
+        .thenReturn(true);
 
     executor.execute(runId);
 
     verify(runs).finish(eq(runId), eq(true), any(java.math.BigDecimal.class), anyInt());
     verify(runs).expire(runId, "SKILLS_CHANGED");
     verify(runs).refreshStability(runId);
+    // Expirada al terminar: no se anuncia un resultado que no se puede activar.
+    verify(events, never()).publish(any(), any());
   }
   @Test
   void parseScoresModular_validatesKeysAndNumberRanges() {

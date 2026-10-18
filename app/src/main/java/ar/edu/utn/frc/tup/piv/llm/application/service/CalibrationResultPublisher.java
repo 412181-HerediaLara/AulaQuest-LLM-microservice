@@ -38,8 +38,7 @@ public class CalibrationResultPublisher {
         Objects.requireNonNull(correlationFactoryParam, "correlationFactory es obligatorio");
   }
 
-  /** Cierra la corrida y publica su resultado en el outbox en una transacción;
-   * las corridas de plataforma (sin curso) no emiten el evento.
+  /** Cierra la corrida y publica su resultado; sin curso o ya cerrada, no publica.
    * @param runId corrida que terminó
    * @param courseId curso-cohorte dueño de la corrida; nulo en plataforma
    * @param metrics métricas PAR-14 calculadas
@@ -47,8 +46,10 @@ public class CalibrationResultPublisher {
   @Transactional
   public void completeAndPublish(UUID runId, UUID courseId, CalibrationMetrics.Result metrics,
       Map<String, BigDecimal> dimensionDeviations) {
-    runs.finish(runId, metrics.passed(), metrics.maeFinal(), metrics.maxIndividualError());
-    if (courseId == null) {
+    // Una corrida cancelada o cerrada por otro camino no anuncia resultado.
+    boolean closed =
+        runs.finish(runId, metrics.passed(), metrics.maeFinal(), metrics.maxIndividualError());
+    if (!closed || courseId == null) {
       return;
     }
     String eventType = metrics.passed()
@@ -61,16 +62,16 @@ public class CalibrationResultPublisher {
         new Correlation(resolved.requestId(), resolved.traceparent()));
   }
 
-  /** Falla la corrida y publica la falla en una transacción; sin curso
-   * (plataforma o corrida sin cargar) no emite el evento.
+  /** Falla la corrida y publica la falla; sin curso o ya cerrada, no publica.
    * @param runId corrida que falló
    * @param courseId curso-cohorte dueño de la corrida; nulo si no se conoce
    * @param code código estable de la falla
    * @param detail detalle seguro para mostrar, guardado en la corrida */
   @Transactional
   public void failAndPublish(UUID runId, UUID courseId, String code, String detail) {
-    runs.fail(runId, code, detail);
-    if (courseId == null) {
+    // Ya cerrada (p. ej. aprobada): una falla posterior no contradice su resultado.
+    boolean failed = runs.fail(runId, code, detail);
+    if (!failed || courseId == null) {
       return;
     }
     UUID eventId = CalibrationResultEventPort.eventId(runId, CalibrationResultEventPort.RUN_FAILED);

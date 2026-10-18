@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationResultEventPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationResultEventPort.Failure;
@@ -29,6 +30,7 @@ class CalibrationResultPublisherTest {
     UUID runId = UUID.randomUUID();
     UUID course = UUID.randomUUID();
     var metrics = new CalibrationMetrics.Result(new BigDecimal("2.4"), 3, true);
+    when(runs.finish(runId, true, new BigDecimal("2.4"), 3)).thenReturn(true);
 
     publisher.completeAndPublish(runId, course, metrics, Map.of("clarity", BigDecimal.ONE));
 
@@ -56,6 +58,7 @@ class CalibrationResultPublisherTest {
   void failsTheRunAndPublishesTheTechnicalFailureForACourseRun() {
     UUID runId = UUID.randomUUID();
     UUID course = UUID.randomUUID();
+    when(runs.fail(runId, "PROVIDER_RATE_LIMIT", "El proveedor limitó.")).thenReturn(true);
 
     publisher.failAndPublish(runId, course, "PROVIDER_RATE_LIMIT", "El proveedor limitó.");
 
@@ -76,6 +79,29 @@ class CalibrationResultPublisherTest {
     publisher.failAndPublish(runId, null, "CALIBRATION_EXECUTION_FAILED", "Falló.");
 
     verify(runs).fail(runId, "CALIBRATION_EXECUTION_FAILED", "Falló.");
+    verify(events, never()).publishFailure(any(), any());
+  }
+
+  @Test
+  void doesNotAnnounceAResultForARunThatWasNoLongerRunning() {
+    UUID runId = UUID.randomUUID();
+    var metrics = new CalibrationMetrics.Result(new BigDecimal("2.4"), 3, true);
+    // Cancelada mientras corría: el cierre no actualiza ninguna fila.
+    when(runs.finish(runId, true, new BigDecimal("2.4"), 3)).thenReturn(false);
+
+    publisher.completeAndPublish(runId, UUID.randomUUID(), metrics, Map.of());
+
+    verify(events, never()).publish(any(), any());
+  }
+
+  @Test
+  void doesNotAnnounceAFailureForARunAlreadyClosed() {
+    UUID runId = UUID.randomUUID();
+    // Ya aprobada: una falla posterior al cierre no la contradice.
+    when(runs.fail(runId, "CALIBRATION_EXECUTION_FAILED", "Falló.")).thenReturn(false);
+
+    publisher.failAndPublish(runId, UUID.randomUUID(), "CALIBRATION_EXECUTION_FAILED", "Falló.");
+
     verify(events, never()).publishFailure(any(), any());
   }
 }

@@ -274,11 +274,15 @@ public class RealCalibrationExecutor {
     }
     var metrics = CalibrationMetrics.assessDynamic(allHuman, allModel, execution.scoring().dynamicWeights());
     runs.recordInference(runId, json.writeValueAsString(settings.auditView()), fingerprint);
-    publisher.completeAndPublish(runId, execution.courseId(), metrics,
-        CalibrationDeviations.maxPerDimension(allHuman, allModel));
     boolean outdated = skillsChanged(runId, execution);
     if (outdated) {
+      // Se cierra y expira sin evento: anunciar su resultado haría que Cursos
+      // habilite IA con una corrida que ya no se puede activar.
+      runs.finish(runId, metrics.passed(), metrics.maeFinal(), metrics.maxIndividualError());
       runs.expire(runId, "SKILLS_CHANGED");
+    } else {
+      publisher.completeAndPublish(runId, execution.courseId(), metrics,
+          CalibrationDeviations.maxPerDimension(allHuman, allModel));
     }
     recordVerdict(runId, execution.run().deployment().modelId(), metrics, allHuman, allModel);
     runs.refreshStability(runId);
