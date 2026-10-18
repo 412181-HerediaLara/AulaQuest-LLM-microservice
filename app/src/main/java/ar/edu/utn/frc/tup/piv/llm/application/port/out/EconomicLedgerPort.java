@@ -146,12 +146,12 @@ public interface EconomicLedgerPort {
    * @param courseAiEnabled snapshot conocido de la cohorte, null si falta */
   record Attempt(UUID id, int ordinal, Target target, PriceSnapshot price, Boolean courseAiEnabled) {
     /** Compatibilidad de callers sin snapshot de modo.
-     * @param id identidad
-     * @param ordinal secuencia
-     * @param target destino
-     * @param price precio */
-    public Attempt(UUID id, int ordinal, Target target, PriceSnapshot price) {
-      this(id, ordinal, target, price, null);
+     * @param idParam identidad
+     * @param ordinalParam secuencia
+     * @param targetParam destino
+     * @param priceParam precio */
+    public Attempt(UUID idParam, int ordinalParam, Target targetParam, PriceSnapshot priceParam) {
+      this(idParam, ordinalParam, targetParam, priceParam, null);
     }
 
     /** Valida el intento antes de escribir o llamar al SDK. */

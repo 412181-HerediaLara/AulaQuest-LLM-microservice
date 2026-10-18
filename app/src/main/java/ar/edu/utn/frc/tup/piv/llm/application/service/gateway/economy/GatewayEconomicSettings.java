@@ -16,7 +16,7 @@ public final class GatewayEconomicSettings {
   /** Protege compromisos incluso con nuevas admisiones apagadas. */
   private final boolean balanceProtection;
   /** Funciones expresamente seleccionadas; por defecto ninguna. */
-  private final Set<ModelFunction> functions;
+  private final Set<ModelFunction> selectedFunctions;
 
   /** @param observation observación física requerida
    * @param chargingParam activación global
@@ -44,17 +44,17 @@ public final class GatewayEconomicSettings {
     }
     chargingActive = chargingParam;
     balanceProtection = protectionParam;
-    functions = Arrays.stream(enabledFunctions.split(",")).map(String::trim).filter(value -> !value.isEmpty())
+    selectedFunctions = Arrays.stream(enabledFunctions.split(",")).map(String::trim).filter(value -> !value.isEmpty())
         .map(GatewayEconomicSettings::function).collect(Collectors.toUnmodifiableSet());
   }
 
   /** @param function función consultada
    * @return habilitación conjunta, nunca aprobación de negocio */
   public boolean enabled(ModelFunction function) {
-    return chargingActive && functions.contains(function);
+    return chargingActive && selectedFunctions.contains(function);
   }
 
-  /** @return protección administrativa opt-in del ledger */
+  /** @return admisión global de nuevos cargos, independiente de la protección */
   public boolean charging() {
     return chargingActive;
   }
@@ -66,7 +66,7 @@ public final class GatewayEconomicSettings {
 
   /** @return selección inmutable de funciones */
   public Set<ModelFunction> functions() {
-    return functions;
+    return selectedFunctions;
   }
 
   private static ModelFunction function(String value) {

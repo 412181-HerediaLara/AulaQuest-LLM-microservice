@@ -7,11 +7,14 @@ import java.util.Set;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.stereotype.Component;
 
-/** Rechaza activaciones incompletas antes de aceptar tráfico, sin inventar políticas. */
+/** Rechaza activaciones incompletas antes de aceptar tráfico.
+ * No inventa políticas comerciales. */
 @Component
 public final class GatewayEconomicReadiness implements SmartInitializingSingleton {
   /** Único consumidor lógico conectado explícitamente. */
   private static final Set<ModelFunction> CONNECTED = Set.of(ModelFunction.TUTOR);
+  /** Una sola autoridad de política por función. */
+  private static final int REQUIRED_POLICIES = 1;
   /** Configuración estática. */
   private final GatewayEconomicSettings settings;
   /** Implementaciones explícitas; vacío por defecto. */
@@ -34,7 +37,7 @@ public final class GatewayEconomicReadiness implements SmartInitializingSingleto
     }
     for (ModelFunction function : settings.functions()) {
       long supported = policies.stream().filter(policy -> policy.supportedFunctions().contains(function)).count();
-      if (supported != 1) {
+      if (supported != REQUIRED_POLICIES) {
         throw new IllegalStateException("charging-enabled requiere exactamente una política preparada para " + function);
       }
     }

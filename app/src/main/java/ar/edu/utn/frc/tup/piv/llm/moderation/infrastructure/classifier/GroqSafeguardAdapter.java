@@ -176,15 +176,12 @@ public class GroqSafeguardAdapter implements MeteredClassifier {
                     .body(body)
                     .retrieve()
                     .body(ChatResponse.class));
-    TokenUsage usage = response == null ? null : response.usage();
-    ClassifierHttp.usage(usage == null ? null : usage.promptTokens(), usage == null ? null : usage.completionTokens());
-    String verdict =
-        response == null
-                || response.choices() == null
-                || response.choices().isEmpty()
-                || response.choices().get(0).message() == null
-            ? null
-            : response.choices().get(0).message().content();
+    if (response == null) {
+      ClassifierHttp.usage(null, null);
+    } else {
+      response.observe();
+    }
+    String verdict = response == null ? null : response.verdict();
     return new Metered(ClassifierHttp.parsed(() -> parse(verdict)),
         Optional.ofNullable(response).map(ChatResponse::tokens).orElse(null));
   }
@@ -289,6 +286,17 @@ public class GroqSafeguardAdapter implements MeteredClassifier {
   @JsonIgnoreProperties(ignoreUnknown = true)
   record ChatResponse(
       @JsonProperty("choices") List<Choice> choices, @JsonProperty("usage") TokenUsage usage) {
+    /** Persiste los contadores crudos antes del parser funcional. */
+    void observe() {
+      ClassifierHttp.usage(usage == null ? null : usage.promptTokens(), usage == null ? null : usage.completionTokens());
+    }
+
+    /** @return contenido existente, sin reinterpretar una respuesta incompleta */
+    String verdict() {
+      return choices == null || choices.isEmpty() || choices.get(0).message() == null
+          ? null : choices.get(0).message().content();
+    }
+
     /** @return tokens que informó Groq, o null si no los informa */
     Usage tokens() {
       return usage == null ? null : new Usage(usage.promptTokens() == null ? 0 : usage.promptTokens(),

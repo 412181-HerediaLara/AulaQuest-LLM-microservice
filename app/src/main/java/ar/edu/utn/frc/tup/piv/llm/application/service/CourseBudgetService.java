@@ -247,7 +247,8 @@ public class CourseBudgetService {
     try {
       return bookkeeping.replay(command.actor(), command.idempotencyKey(), scoped);
     } catch (IdempotencyConflictException conflict) {
-      // No new namespace, no rewrite: legacy hashes require immutable destination evidence.
+      // Preserve namespace and history. Legacy hashes require
+      // immutable destination evidence before accepting a replay.
       if (!budgets.allocationCourses(command.actor().delegatedUserId(), command.idempotencyKey())
           .equals(Set.of(command.courseCohortId()))) {
         throw conflict;

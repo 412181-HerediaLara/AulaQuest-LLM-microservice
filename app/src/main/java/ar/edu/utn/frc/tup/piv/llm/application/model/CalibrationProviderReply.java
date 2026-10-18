@@ -13,12 +13,12 @@ import java.util.function.Supplier;
 public record CalibrationProviderReply(
     String text, int inputTokens, int outputTokens, String providerFingerprint, Consumer<Boolean> validation) {
   /** Compatibility for callers without durable observation.
-   * @param text response
-   * @param inputTokens input count
-   * @param outputTokens output count
-   * @param providerFingerprint fingerprint */
-  public CalibrationProviderReply(String text, int inputTokens, int outputTokens, String providerFingerprint) {
-    this(text, inputTokens, outputTokens, providerFingerprint, null);
+   * @param textParam response
+   * @param inputParam input count
+   * @param outputParam output count
+   * @param fingerprintParam fingerprint */
+  public CalibrationProviderReply(String textParam, int inputParam, int outputParam, String fingerprintParam) {
+    this(textParam, inputParam, outputParam, fingerprintParam, null);
   }
 
   /** Runs the existing academic parser and refines the same physical attempt.
