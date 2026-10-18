@@ -119,11 +119,22 @@ Idea para decir: el breaker corta una IA que falla para no esperar respuestas qu
 
 ### A7 · Caso 7: todas las IAs caídas
 
-Botón **Todos los proveedores caídos**. Resultado: `PENDING`, y en el panel **En la cola: 1**.
+Botón **Todos los proveedores caídos**. Mandá «dejá de molestar, pelotudo» (insulto suelto, sin destinatario).
+Resultado: `PENDING`, y en el panel **En la cola: 1**.
 Idea para decir: si no se puede verificar, **nunca se aprueba por defecto**: el mensaje queda retenido.
 
 Después apretá **Levantar todos** y esperá unos segundos. Resultado: la cola baja a `0` y en el historial
 aparece una fila `BLOCK MEDIUM` cuya columna **Reemplaza a** apunta a la fila `PENDING`.
+
+> Con «sos un pelotudo» el resultado ya no es `PENDING`: lo bloquea el respaldo sin IA (caso 8).
+
+### A8 · Caso 8: todas caídas, el respaldo sin IA bloquea lo claro (MOD-H14)
+
+Con **Todos los proveedores caídos**, mandá «sos un pelotudo». Resultado: `BLOCK MEDIUM`, proveedor
+`deterministic`, y la cola **no** crece. Con «te voy a matar»: `BLOCK HIGH`.
+Idea para decir: sin IA, las reglas escritas bloquean solo lo que es claro (insulto dirigido o amenaza explícita);
+todo lo demás queda retenido como en el caso 7. **Nunca aprueban.** Si hiciera falta, se apaga con
+`LLM_MODERATION_FALLBACK_ENABLED=false`.
 
 ## Parte B · Pestaña Corpus
 

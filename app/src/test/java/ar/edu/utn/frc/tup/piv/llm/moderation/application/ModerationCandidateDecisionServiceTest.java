@@ -3,11 +3,13 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.application;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionCommand;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.FallbackVerdict;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityThresholds;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.FallbackModerationPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationDecisionRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQueuePort;
 import java.util.List;
@@ -17,6 +19,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -397,5 +401,107 @@ class ModerationCandidateDecisionServiceTest {
         when(repository.insertIfAbsent(any(), any(), any(), any())).thenReturn(winner);
 
         assertThat(service.decideCandidate(command("mi texto"))).isSameAs(winner);
+    }
+
+    // MOD-H14: respaldo sin IA, solo cuando ningún proveedor respondió.
+
+    private final FallbackModerationPort fallback = mock(FallbackModerationPort.class);
+    private final ModerationCandidateDecisionService withFallback =
+            new ModerationCandidateDecisionService(repository, queue, router, 800, fallback);
+
+    private void noProviderAndFallbackSays(FallbackVerdict verdict) {
+        when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
+        when(router.classify(any())).thenReturn(Optional.empty());
+        when(fallback.evaluate(any())).thenReturn(verdict);
+    }
+
+    @Test
+    void noProviderAndThreatBlocksHigh() {
+        noProviderAndFallbackSays(FallbackVerdict.THREAT);
+
+        var decision = withFallback.decideCandidate(command("te voy a matar"));
+
+        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK);
+        assertThat(decision.getSeverity()).isEqualTo("ALTA");
+        assertThat(decision.getCategory()).isEqualTo("THREAT");
+        assertThat(decision.getClassifierUsed()).isEqualTo("deterministic");
+        verify(queue, never()).enqueue(any());
+        verify(queue, never()).enqueue(any(), anyInt());
+    }
+
+    @Test
+    void noProviderAndInsultBlocksMedium() {
+        noProviderAndFallbackSays(FallbackVerdict.INSULT);
+
+        var decision = withFallback.decideCandidate(command("sos un forro"));
+
+        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK);
+        assertThat(decision.getSeverity()).isEqualTo("MEDIA");
+        assertThat(decision.getCategory()).isEqualTo("OFFENSIVE");
+        assertThat(decision.getClassifierUsed()).isEqualTo("deterministic");
+    }
+
+    @Test
+    void noProviderAndSelfHarmIsPendingFirstInQueue() {
+        noProviderAndFallbackSays(FallbackVerdict.SELF_HARM);
+
+        var decision = withFallback.decideCandidate(command("me quiero matar"));
+
+        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING);
+        assertThat(decision.getCategory()).isNull();
+        verify(queue).enqueue(any(), eq(1));
+    }
+
+    @Test
+    void selfHarmCarriesCategoryWhenAlertIsOn() {
+        noProviderAndFallbackSays(FallbackVerdict.SELF_HARM);
+        when(fallback.alertsSelfHarm()).thenReturn(true);
+
+        var decision = withFallback.decideCandidate(command("me quiero matar"));
+
+        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING);
+        assertThat(decision.getCategory()).isEqualTo("SELF_HARM");
+    }
+
+    @Test
+    void noProviderAndNothingClearStaysPending() {
+        noProviderAndFallbackSays(FallbackVerdict.NONE);
+
+        var decision = withFallback.decideCandidate(command("dejá de molestar"));
+
+        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING);
+        assertThat(decision.getCategory()).isNull();
+        verify(queue).enqueue(any());
+    }
+
+    @Test
+    void timeoutAlsoUsesTheFallback() {
+        when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
+        when(router.classify(any())).thenAnswer(inv -> {
+            try {
+                Thread.sleep(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return Optional.of(severity.assess(ClassificationResult.allow("fake")));
+        });
+        when(fallback.evaluate(any())).thenReturn(FallbackVerdict.THREAT);
+
+        var decision = new ModerationCandidateDecisionService(repository, queue, router, 50, fallback)
+                .decideCandidate(command("te voy a matar"));
+
+        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK);
+        assertThat(decision.getSeverity()).isEqualTo("ALTA");
+    }
+
+    @Test
+    void fallbackIsNotConsultedWhenAProviderAnswers() {
+        when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
+        when(router.classify(any())).thenReturn(Optional.of(severity.assess(ClassificationResult.allow("fake"))));
+
+        var decision = withFallback.decideCandidate(command("sos un forro"));
+
+        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.ALLOW);
+        verify(fallback, never()).evaluate(any());
     }
 }

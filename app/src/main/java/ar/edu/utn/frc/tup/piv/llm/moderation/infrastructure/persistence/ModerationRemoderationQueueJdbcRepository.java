@@ -38,21 +38,23 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
   }
 
   /** No pensado para extensión.
-   * @param item trabajo a encolar (idempotente por message_id) */
+   * @param item trabajo a encolar (idempotente por message_id)
+   * @param priority 0 normal; 1 posible autolesión (MOD-H14) */
   @Override
-  public void enqueue(RemoderationWorkItem item) {
+  public void enqueue(RemoderationWorkItem item, int priority) {
     jdbc.update(
         """
         INSERT INTO llm.moderation_remoderation_queue
-            (message_id, course_id, sender_id, candidate, context_json)
-        VALUES (?, ?, ?, ?, ?::jsonb)
+            (message_id, course_id, sender_id, candidate, context_json, priority)
+        VALUES (?, ?, ?, ?, ?::jsonb, ?)
         ON CONFLICT (message_id) WHERE status = 'PENDING' DO NOTHING
         """,
         item.messageId(),
         item.courseId(),
         item.senderId(),
         item.candidate(),
-        toJson(item.context()));
+        toJson(item.context()),
+        priority);
   }
 
   /** SKIP LOCKED protege solo durante la sentencia, así que el UPDATE corre el
@@ -70,7 +72,7 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
         FROM (
             SELECT id FROM llm.moderation_remoderation_queue
             WHERE status = 'PENDING' AND next_attempt_at <= now()
-            ORDER BY enqueued_at
+            ORDER BY priority DESC, enqueued_at
             FOR UPDATE SKIP LOCKED
             LIMIT ?
         ) due

@@ -134,6 +134,35 @@ class ModerationRemoderationQueueIT extends AbstractIntegrationIT {
         .isEqualTo("cuidate");
   }
 
+  /** MOD-H14: la posible autolesión (prioridad 1) se re-modera antes que lo encolado antes con prioridad 0. */
+  @Test
+  void claimsHigherPriorityFirst() {
+    drainDueJobs();
+    String normal = "it-prio-normal-" + System.nanoTime();
+    String urgent = "it-prio-urgent-" + System.nanoTime();
+    repository.enqueue(new RemoderationWorkItem(0, normal, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "hola", List.of(), 0));
+    repository.enqueue(new RemoderationWorkItem(0, urgent, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "me quiero matar", List.of(), 0), 1);
+
+    assertThat(repository.claimNext(1)).extracting(RemoderationWorkItem::messageId).containsExactly(urgent);
+  }
+
+  /** MOD-H14: a igual prioridad se mantiene el orden de llegada (lo más viejo primero). */
+  @Test
+  void samePriorityKeepsArrivalOrder() {
+    drainDueJobs();
+    String first = "it-prio-first-" + System.nanoTime();
+    String second = "it-prio-second-" + System.nanoTime();
+    repository.enqueue(new RemoderationWorkItem(0, first, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "hola", List.of(), 0));
+    repository.enqueue(new RemoderationWorkItem(0, second, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "chau", List.of(), 0));
+
+    assertThat(repository.claimNext(1)).extracting(RemoderationWorkItem::messageId).containsExactly(first);
+  }
+
+  /** Reclama lo que dejaron otros tests: queda con lease y deja de estar vencido. */
+  private void drainDueJobs() {
+    repository.claimNext(10_000);
+  }
+
   private long countFor(String key) {
     Long count = jdbc.queryForObject(
         "SELECT count(*) FROM llm.moderation_remoderation_queue WHERE message_id = ?", Long.class, key);
