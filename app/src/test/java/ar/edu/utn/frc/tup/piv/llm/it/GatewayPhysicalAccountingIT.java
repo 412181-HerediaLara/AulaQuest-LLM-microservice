@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderInvocationGateway;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AiModelPriceRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AiConsumptionRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.JdbcEconomicLedgerAdapter;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiCallLogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
@@ -22,6 +23,8 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -96,12 +99,52 @@ class GatewayPhysicalAccountingIT {
   }
 
   private void configure(PhysicalAttemptPort physical, boolean enabled) {
+    configure(physical, enabled, CourseAiMode.AI_ENABLED);
+  }
+
+  private void configure(PhysicalAttemptPort physical, boolean enabled, CourseAiMode mode) {
     var properties = new GatewayProperties();
     var calculator = new AiCallCostCalculator(properties, null);
     usage = new GatewayUsageLog(null, calculator, AiCallLogWriter.synchronous(legacy), null, enabled);
     var observer = new GatewayPhysicalAccounting(physical, new AiModelPriceRepository(jdbc),
-        new EconomicTelemetry(new SimpleMeterRegistry()), enabled, ignored -> CourseAiMode.AI_ENABLED);
+        new EconomicTelemetry(new SimpleMeterRegistry()), enabled, ignored -> mode);
     executor = new GatewayExecutor(properties, new GatewayBudget(), usage, observer);
+  }
+
+  @Test
+  void unknownCourseModeIsNotInventedWhenObservationIsOff() {
+    configure(ledger, false, CourseAiMode.UNKNOWN);
+    AiCallScope.with(new AiCallAttribution(AiCallDomain.TUTOR, course, null),
+        () -> run(Duration.ofSeconds(5), result -> { }));
+    assertEquals(0, count());
+    verify(legacy).save(any());
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.EnumSource(CourseAiMode.class)
+  void physicalCourseModeSnapshotKeepsUnknownAsSqlNullAndReportsDoNotTreatItAsDisabled(CourseAiMode mode) {
+    configure(ledger, true, mode);
+    AiCallScope.with(new AiCallAttribution(AiCallDomain.TUTOR, course, null),
+        () -> run(Duration.ofSeconds(5), result -> { }));
+    Boolean expected = switch (mode) {
+      case AI_ENABLED -> Boolean.TRUE;
+      case NO_AI -> Boolean.FALSE;
+      case UNKNOWN -> null;
+    };
+    assertEquals(expected, row().get("course_ai_enabled"));
+    assertEquals(mode == CourseAiMode.UNKNOWN,
+        jdbc.queryForObject("select course_ai_enabled is null from llm.ai_call_log where request_id = ?",
+            Boolean.class, request.toString()));
+    var today = LocalDate.now(ZoneOffset.UTC);
+    var reports = new AiConsumptionRepository(jdbc);
+    for (boolean includeNonAi : new boolean[] {false, true}) {
+      var filter = new ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter(today, today, includeNonAi);
+      long calls = reports.byModel(filter, AiCallDomain.TUTOR).stream()
+          .filter(model -> request.toString().equals(model.model())).mapToLong(model -> model.totals().calls()).sum();
+      assertEquals(includeNonAi || mode != CourseAiMode.NO_AI ? 1 : 0, calls);
+    }
+    assertEquals(1, count());
+    verifyNoInteractions(legacy);
   }
 
   @Test
