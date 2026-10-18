@@ -217,7 +217,7 @@ public class YouTubeInnertubeClient {
         return YouTubePlayerResponse.apiKeyRejected();
       }
       // 400/404/etc.: el pedido o el video no se arreglan reintentando.
-      throw new TranscriptNotFoundException("player " + status);
+      throw new TranscriptNotFoundException("player " + status, httpFailure);
     } catch (ResourceAccessException networkFailure) {
       throw new TranscriptBlockedException("player inaccesible", networkFailure);
     }
