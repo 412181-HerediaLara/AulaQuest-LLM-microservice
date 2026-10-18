@@ -122,9 +122,12 @@ class GatewayPhysicalAccountingTest {
           session.prepare(target);
           session.reply(new ProviderReply("ok", 2, 3, null), 99);
           session.finish(ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence.Outcome.VALID);
+          session.failure(ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence.Outcome.TIMEOUT);
+          session.reply(new ProviderReply("ok", 2, 3, null), 99);
           return null;
         }));
     assertThat(meters.get("llm.gateway.economy.physical.calculated.usd").counter().count()).isEqualTo(0.005);
+    assertThat(meters.get("llm.gateway.economy.physical.observations").counter().count()).isEqualTo(1);
     verify(physical, times(1)).prepare(any());
   }
 }
