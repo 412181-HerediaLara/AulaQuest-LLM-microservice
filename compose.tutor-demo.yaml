@@ -1,10 +1,10 @@
-# Demo local del tutor: una página (lab/tutor-demo/index.html) que explica el pipeline del tutor, ejecuta
+# Demo local del tutor: una página (labs/html/tutor-demo/index.html) que explica el pipeline del tutor, ejecuta
 # en vivo sus escenarios de seguridad contra este llm-service y muestra qué falta.
 #
 # Uso: scripts/up.sh local tutor-demo   →   http://localhost:8090
 #
 # El servicio `tutor-demo` hace de API Gateway: sirve la página y reenvía /api/llm/** a llm-service
-# sobrescribiendo la identidad (lab/tutor-demo/default.conf.template). llm-service sigue sin publicar
+# sobrescribiendo la identidad (labs/html/tutor-demo/default.conf.template). llm-service sigue sin publicar
 # puertos. Usa el proveedor fake de compose.yaml: no gasta tokens y las respuestas son determinísticas.
 services:
   tutor-demo:
@@ -15,8 +15,8 @@ services:
       # Mismo servicio confiable que recibe llm-service (compose.yaml), para que la identidad inyectada coincida.
       TUTOR_SERVICE_ID: ${LLM_TUTOR_TRUSTEDSERVICE:-practical-challenge-service}
     volumes:
-      - ./lab/tutor-demo/default.conf.template:/etc/nginx/templates/default.conf.template:ro
-      - ./lab/tutor-demo/index.html:/usr/share/nginx/html/index.html:ro
+      - ./labs/html/tutor-demo/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./labs/html/tutor-demo/index.html:/usr/share/nginx/html/index.html:ro
     depends_on:
       llm-service:
         condition: service_healthy

@@ -30,7 +30,7 @@ class VaultSecretStoreIT {
   private static final VaultContainer<?> VAULT =
       new VaultContainer<>("hashicorp/vault:2.1.1")
           .withVaultToken(ROOT)
-          .withCopyFileToContainer(MountableFile.forHostPath("../lab/vault/team-g03.hcl"), "/tmp/team-g03.hcl")
+          .withCopyFileToContainer(MountableFile.forHostPath("../labs/infra/vault/team-g03.hcl"), "/tmp/team-g03.hcl")
           .withInitCommand(
               "auth enable approle",
               "policy write team-g03 /tmp/team-g03.hcl",

@@ -353,7 +353,7 @@ el build y `admin.routes.spec.ts` fallan. Por eso la etapa 1 usa el placeholder 
 - Los endpoints son `/api/llm/admin/consumption/**` y están publicados en el OpenAPI 3.7.0 del repo
   `2026-P4-BE/tpi-llm`; mientras no tengas el backend, trabajá contra los ejemplos de
   `docs/contracts/examples/consumo-ia/`. Como referencia visual de las pantallas sirve la demo
-  `lab/consumo-ia-demo` de ese repo (`scripts/up.sh local consumo-ia-demo`).
+  `labs/html/consumo-ia-demo` de ese repo (`scripts/up.sh local consumo-ia-demo`).
 - Dinero siempre como cadena decimal; nunca `number`.
 - Angular: standalone, signals, `OnPush`, `inject()`, control flow nativo, `@2026-p4-fe/ui`.
 - Convención ya existente en `admin.routes.ts`: cada dueño solo cambia el `loadComponent` de su línea.
@@ -531,7 +531,7 @@ respuesta y la conformidad de abajo tiene fecha y persona. Depende de G4 (secci�
 | 6 | Proxy de desarrollo | `/api/llm` antes del fallback `/api` en `proxy.conf.backoffice-gateway.cjs` (cambio 4 del brief) | |
 | 7 | Entrada del profesor | Ruta `ai-tutor/budget/:courseCohortId` en nuestro módulo; una línea opcional de Tema 02 en su navegación | |
 | 8 | Evento de techo mensual | No vigente; solo si Backoffice lo quiere y se aprueba el AsyncAPI | |
-| 9 | Cuándo llega la carpeta de páginas | Cuando Tema 07 cierre el slice Angular (hoy solo existe la demo HTML `lab/consumo-ia-demo`) | |
+| 9 | Cuándo llega la carpeta de páginas | Cuando Tema 07 cierre el slice Angular (hoy solo existe la demo HTML `labs/html/consumo-ia-demo`) | |
 
 **Conformidad de Backoffice (a completar por Backoffice):**
 

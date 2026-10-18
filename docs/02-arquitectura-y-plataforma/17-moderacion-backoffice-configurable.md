@@ -42,7 +42,7 @@ nunca se aplique a ciegas: el sistema mide el impacto, propone una corrección y
 | Proveedores, tiempos, cola, cuotas | En `application.yml` (`llm.moderation.*`) y se leen con `@Value` al arrancar |
 | Autorización de política y corpus | `ModerationCorpusAuthorization.requireManager()` usa `requireAdminAndScope(trustedService, scope)`: exige un usuario ADMIN **y** el servicio `backoffice-service` a la vez. Por el Gateway real eso no puede llegar junto (un token de persona no trae identidad de servicio, uno de servicio no trae roles). Hoy solo funciona en workbench |
 | Patrón ADMIN por el Gateway | `GoldenSetAuthorization.requireModelAdmin()` → `GatewayUserSupport.requireAdminUserOr(...)`: si llega un usuario, exige rol ADMIN; si llega un servicio, aplica la regla de servicio y scope. Lo usan `ProviderCredentialAdminController` y `CourseModelAssignmentController`. `GoldenSetAuthorization.requireAdmin()` (el de `AiConsumptionController`) **no** sirve de modelo: llama al mismo `requireAdminAndScope` que el corpus |
-| Prototipo de UI | `labs/moderacion-demo` (Angular): pestañas Consola, Corpus y Política contra `/api/llm/admin/moderation/**` |
+| Prototipo de UI | `labs/angular/moderacion-demo` (Angular): pestañas Consola, Corpus y Política contra `/api/llm/admin/moderation/**` |
 | Backoffice | `2026-PIV-TPI-FE`, `features/admin/slices`. LLM tiene `llm/providers`, `llm/models` y `llm/golden-set/*` |
 | Chat | El diccionario está en `chat_moderation_dictionary` (`V23`, `V37`), recarga con `DICTIONARY_UPDATED`; el resto de su configuración está en su `application.yml`. Sus rutas de admin siguen el patrón `/api/notifications/admin/**` |
 | Diccionario × corpus | Prueba cruzada con el código real de chat sobre los 160 casos de calibración y golden: llm-service se consulta en 3, ningún caso HIGH llega con aviso y 45 de 96 mensajes inocentes se bloquean localmente. Por eso la pestaña tiene que mostrar el resultado de **punta a punta**, no solo la calidad de la política |
@@ -254,7 +254,7 @@ llm-service se consulta en 3 de 160 casos. Detalle en `docs/registro/2026-10-15-
 
 Ruta `/backoffice/llm/moderation`, menú LLM, solo ADMIN (mismo guard que `llm/providers`). Slice nuevo
 `features/admin/slices/18-moderation` en `2026-PIV-TPI-FE`, con componentes del UI-KIT (`tpi-ui`).
-Las pestañas Política y Corpus se portan de `labs/moderacion-demo`.
+Las pestañas Política y Corpus se portan de `labs/angular/moderacion-demo`.
 
 | Pestaña | Contenido | Servicio |
 |---|---|---|

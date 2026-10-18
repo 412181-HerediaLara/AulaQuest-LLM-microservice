@@ -10,12 +10,12 @@
 #   GATEWAY=http://127.0.0.1:18080 scripts/smoke-gateway-contract.sh
 #   FAKE_GATEWAY_HOST_PORT=18080 scripts/smoke-gateway-contract.sh   (GATEWAY por defecto)
 #
-# Sale con 1 si algún caso falla. Ver lab/README.md (sección "Smoke de contrato").
+# Sale con 1 si algún caso falla. Ver labs/README.md (sección "Smoke de contrato").
 set -uo pipefail
 
 GATEWAY="${GATEWAY:-http://127.0.0.1:${FAKE_GATEWAY_HOST_PORT:-8080}}"
 
-# Cohorte 2026-1 de Programación I, sembrada en lab/platform-fixtures V2__seed_fixtures.sql.
+# Cohorte 2026-1 de Programación I, sembrada en labs/infra/platform-fixtures V2__seed_fixtures.sql.
 # El profesor (PROFESSOR) y el de solo lectura (PROFESSOR_READ_ONLY) son miembros de ella.
 COHORT_ID="00000000-0000-4000-8000-000000000201"
 # Alumno de referencia para los endpoints de servicio (no hace falta que exista como fixture:
@@ -26,7 +26,7 @@ ATTEMPT_ID="00000000-0000-4000-8000-0000000000e1"
 # Plantilla inexistente: el alta de rúbrica con un cuerpo válido llega al dominio y responde 4xx.
 TEMPLATE_ID="00000000-0000-4000-8000-0000000000f1"
 
-# Credenciales FIXTURE de laboratorio (lab/platform-fixtures application.yml). No son secretos reales.
+# Credenciales FIXTURE de laboratorio (labs/infra/platform-fixtures application.yml). No son secretos reales.
 # practical-challenge-service: clase C del tutor (scope llm.tutor.interact). NO tiene scope de nota.
 PCS_CLIENT_ID="practical-challenge-service"
 PCS_CLIENT_SECRET="fixture-practical-challenge-service-secret"

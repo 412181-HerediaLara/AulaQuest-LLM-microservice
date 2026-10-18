@@ -5,7 +5,7 @@ services:
   #
   # llm-service runs with the `demo` profile (fake providers, no API keys) and only the lab gateway
   # publishes a port (8080), as on the real platform. The screen (console, Corpus and Policy tabs) is the lab
-  # labs/moderacion-demo (`npm start` there) and talks to http://localhost:8080.
+  # labs/angular/moderacion-demo (`npm start` there) and talks to http://localhost:8080.
   llm-service:
     environment:
       # "default" stays on: some beans (e.g. the tutor's FakeChallengeStatusAdapter) only exist in it.
@@ -20,7 +20,7 @@ services:
     image: nginx:1.25-alpine
     ports: ["8080:8080"]
     volumes:
-      - ./lab/gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./labs/infra/gateway/nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:
       llm-service:
         condition: service_healthy

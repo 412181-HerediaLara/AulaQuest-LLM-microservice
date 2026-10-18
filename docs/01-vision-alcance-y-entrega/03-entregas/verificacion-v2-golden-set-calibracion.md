@@ -3,12 +3,12 @@
 > **Nota 2026-10-10 (histórico, no reescrito):** `X-Delegated-User` y `X-Teacher-Course-Ids` fueron reemplazados por `X-User-Id`/`X-User-Roles` (humano) y `X-Service-Id`/`X-Service-Scopes` (M2M, excluyentes); la elegibilidad contra el catálogo de Desafíos (`GatewayChallengeCatalogClient`, `422 Challenge is not eligible`) fue retirada. Ver `docs/contracts/requisitos-a-otros-micros.md` para el estado vigente.
 
 > **Qué es.** Reemplaza a [ep-03-s1-verificacion.md](ep-03-s1-verificacion.md) (marcada
-> obsoleta) como la verificación vigente del código de `llm-service`/`llm-workbench` tras el
+> obsoleta) como la verificación vigente del código de `llm-service`/`labs/angular/llm-workbench` tras el
 > merge de `605f381` (ver [decision-605f381.md](decision-605f381.md)). Contrasta lo que hay
 > en el repo **hoy** contra las fichas escritas ([`../historias/`](../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/historias/README.md)) y
 > los invariantes del producto ([23 · §4.2](../../07-planificacion-y-trabajo-equipo/03-plan-de-construccion-del-producto.md)).
 >
-> **Qué NO es.** No modifica código — `llm-service/` y `llm-workbench/` tienen dueño (Franco
+> **Qué NO es.** No modifica código — `llm-service/` y `labs/angular/llm-workbench/` tienen dueño (Franco
 > Brizzio). Los hallazgos se listan para transcribir a
 > `CORRECCIONES-SUGERIDAS.md` en cada módulo, como marca [`no-tocar-codigo-ajeno`].
 >
@@ -19,7 +19,7 @@
 > frontend — donde no se profundizó, se dice explícitamente.
 >
 > **Fecha.** 2026-09-12. Rama `facu` (commit `23ea20f`), working tree limpio en
-> `llm-service/`/`llm-workbench/`.
+> `llm-service/`/`labs/angular/llm-workbench/`.
 >
 > **Ver también.** El detalle de acá quedó organizado por historia (y por subsistema sin ficha)
 > en [`docs/estado-implementacion/`](../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/README.md) — ese tablero no repite
@@ -67,7 +67,7 @@ calibración se queda en `RUNNING` para siempre.
    `rubric_version_v2` y `golden_set_versions` — no se puede saltear ni por un bug de
    aplicación. ✅ Cumple el invariante de [23 · §4.2](../../07-planificacion-y-trabajo-equipo/03-plan-de-construccion-del-producto.md):
    *"un cambio conserva evidencia y versiones de resultados anteriores"*.
-2. **Ruteo del frontend por el Gateway** (bloqueaba H07·CA2): `llm-workbench` ya usa rutas
+2. **Ruteo del frontend por el Gateway** (bloqueaba H07·CA2): `labs/angular/llm-workbench` ya usa rutas
    relativas (`/api/llm/courses/...`) en vez de `http://localhost:8080` hardcodeado. ✅ — a
    confirmar que el proxy/Gateway efectivamente resuelve esas rutas en el ambiente integrado.
 3. **`DataIntegrityViolationException` manejada** con mensaje explicable (no `500` genérico).
@@ -182,7 +182,7 @@ todavía no hay proveedor real habilitado, ver B-6/C-2 de
 - `CourseEvaluationStatusController`/`Repository` — la forma de los tres endpoints es
   coherente con el esquema (`active_calibrations`, `challenge_calibration_assignments`,
   `pending_evaluations`), pero no se revisaron sus queries línea por línea.
-- El resto de la superficie de `llm-workbench` (estados de carga/error, accesibilidad de las
+- El resto de la superficie de `labs/angular/llm-workbench` (estados de carga/error, accesibilidad de las
   páginas nuevas `summary-page`, `calibrations-page`, `assignments-page`).
 - Si existe o no un `GET` de un golden set / rúbrica / calibración **individual** por id (más
   allá del `list`) — no se encontró en `CourseGoldenSetController` ni `RubricController` en

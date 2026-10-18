@@ -4,7 +4,7 @@ import java.util.Arrays;
 import java.util.UUID;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-/** MockMvc headers matching the mutually exclusive identity injected by lab/fake-gateway. */
+/** MockMvc headers matching the mutually exclusive identity injected by labs/infra/fake-gateway. */
 public final class GatewayHeaders {
 
   public static final UUID ADMIN = UUID.fromString("00000000-0000-4000-8000-000000000001");

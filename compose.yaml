@@ -19,7 +19,7 @@ services:
     # (docs/02-arquitectura-y-plataforma/05-servicios-docker.md).
 
   # ADR-027: todas las API keys de proveedores van al Vault. En local, un Vault 2.1.1 (la versión de la
-  # plataforma) en modo dev con el AppRole g03 y la política team-g03 de la plataforma (lab/vault/).
+  # plataforma) en modo dev con el AppRole g03 y la política team-g03 de la plataforma (labs/infra/vault/).
   # Modo dev = en memoria: reiniciar este contenedor borra las keys. Si pasa, `docker compose down -v` y arrancar
   # de nuevo (la base también se limpia, así no quedan credenciales apuntando a keys que ya no existen).
   vault:
@@ -41,7 +41,7 @@ services:
     user: "0:0"
     entrypoint: ["sh", "/init/init.sh"]
     volumes:
-      - ./lab/vault:/init:ro
+      - ./labs/infra/vault:/init:ro
       - llm-vault-auth:/vault/auth
     depends_on:
       vault:
@@ -168,7 +168,7 @@ services:
       GARAGE_DEFAULT_SECRET_KEY: ${GARAGE_DEFAULT_SECRET_KEY:-abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789}
       GARAGE_DEFAULT_BUCKET: ${S3_BUCKET:-course-materials}
     volumes:
-      - ./lab/garage/garage.toml:/etc/garage.toml:ro
+      - ./labs/infra/garage/garage.toml:/etc/garage.toml:ro
       - llm-garage-data:/var/lib/garage
     healthcheck:
       # La imagen v2.3.0 no trae shell: ejecutar el binario directamente evita asumir herramientas extra.

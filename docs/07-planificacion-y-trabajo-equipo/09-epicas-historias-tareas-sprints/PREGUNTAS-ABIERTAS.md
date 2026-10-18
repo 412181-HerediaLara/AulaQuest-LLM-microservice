@@ -66,7 +66,7 @@
 - [ ] **[EP-03·H02]** La designación de "historia canónica" quedó sobre una ficha (H02, ex-H06)
   cuyo código real fue reemplazado por H05 (`605f381`). ¿Se estima Fibonacci contra H02 (tal como
   está documentada) o contra H05 (el código vigente)? Son tamaños de esfuerzo distintos.
-- [ ] **[EP-03·H03]** ¿La pantalla de `llm-workbench` ya se migró para consumir los endpoints de
+- [ ] **[EP-03·H03]** ¿La pantalla de `labs/angular/llm-workbench` ya se migró para consumir los endpoints de
   H04/H05 (`/api/llm/courses/{courseId}/...`), o sigue apuntando al contrato viejo de H01/H02?
   Ninguna ficha vigente lo confirma.
 - [ ] **[EP-03·H04]** *(ya señalada en la propia ficha)* ¿El invariante de pesos 30/25/20/15/10

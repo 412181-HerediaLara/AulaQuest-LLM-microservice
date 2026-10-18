@@ -38,11 +38,11 @@
 ### 1.1 Hecho fundacional
 
 En este checkout **no existe el frontend**. `find . -name package.json` no devuelve nada; no hay
-`llm-workbench/`. El reporte hermano `docs/03-capacidades-de-ia/golden-set-y-calibracion/10-reporte-workbench-golden-sets-agente-2.md:26-28`
-lo confirma: *"No existe una GUI en este checkout. El README referencia `llm-workbench/` (Angular 21
+`labs/angular/llm-workbench/`. El reporte hermano `docs/03-capacidades-de-ia/golden-set-y-calibracion/10-reporte-workbench-golden-sets-agente-2.md:26-28`
+lo confirma: *"No existe una GUI en este checkout. El README referencia `labs/angular/llm-workbench/` (Angular 21
 de referencia), pero la carpeta no está presente en esta rama."*
 
-Por lo tanto la arquitectura de §2–§4 **diseña una aplicación Angular 21 nueva**, `llm-workbench`,
+Por lo tanto la arquitectura de §2–§4 **diseña una aplicación Angular 21 nueva**, `labs/angular/llm-workbench`,
 que vive en su propio repositorio/carpeta y consume `/api/llm` de `llm-service`. No se toca `pom.xml`,
 ni Flyway, ni `docs/contracts/**` (el backend es la fuente de verdad y se consume tal cual).
 
@@ -59,7 +59,7 @@ ni Flyway, ni `docs/contracts/**` (el backend es la fuente de verdad y se consum
 | `app.api.private-path` = `/api/llm` | `application-workbench.yml` + `application.yml:180` |
 | Semilla local idempotente: curso `2222…`, actor `1111…`, plantilla `1000…0002`, 3 rúbricas y 3 Golden Sets publicados | `WorkbenchCalibrationSeed.java:22-27,70-98` |
 | `compose.workbench.yaml` está **referenciado pero ausente** en esta rama | `scripts/up.sh:9,59-61`; `ls compose.workbench.yaml` → no existe |
-| Suite previa de `llm-workbench` (vitest 4 + jsdom): 23/26 verde, 3 fallos preexistentes ajenos | `docs/registro/2026-09-24-fallos-preexistentes-suite-workbench.md:12-19` |
+| Suite previa de `labs/angular/llm-workbench` (vitest 4 + jsdom): 23/26 verde, 3 fallos preexistentes ajenos | `docs/registro/2026-09-24-fallos-preexistentes-suite-workbench.md:12-19` |
 | `Idempotency-Key` obligatorio en exactamente 4 mutaciones: imports, calibrations, shadow-runs, `PUT /model-assignments/{function}` | mapeo de endpoints §6.1 |
 | `If-Match` (revisión optimista) obligatorio en `PATCH` de rúbricas/plantillas/overlays | ídem §6.1 |
 
@@ -90,7 +90,7 @@ Aplicación standalone, **package-by-feature** (cada tab es una feature autocont
 `core/` transversal y un `shared/` de UI reutilizable.
 
 ```
-llm-workbench/
+labs/angular/llm-workbench/
 ├─ angular.json                         # builder: @angular/build (app) + @angular/build:unit-test (vitest)
 ├─ package.json
 ├─ tsconfig.json  tsconfig.app.json  tsconfig.spec.json     # "strict": true, noUncheckedIndexedAccess
@@ -1049,7 +1049,7 @@ sustituto del máximo individual.
 
 ## 7. Resumen ejecutivo
 
-- **Qué se construye:** una app Angular 21 standalone, `llm-workbench`, que ejecuta la superficie
+- **Qué se construye:** una app Angular 21 standalone, `labs/angular/llm-workbench`, que ejecuta la superficie
   completa de Calibración (`/api/llm`) en dos modos conmutables: **Live** (proxy al Gateway/8086) y
   **Seed/Mock** (fixtures de `WorkbenchCalibrationSeed`).
 - **Arquitectura:** package-by-feature, 5 tabs lazy, componentes standalone OnPush con Signals,

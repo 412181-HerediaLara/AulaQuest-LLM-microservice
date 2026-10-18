@@ -119,10 +119,9 @@ Cobertura mínima exigida: **90%** en los paquetes de dominio (requisito de cada
 |---|---|
 | [`app/`](app/) | Módulo principal: dominio, aplicación y adaptadores (arquitectura hexagonal) |
 | [`provider-spi/`](provider-spi/), [`provider-anthropic/`](provider-anthropic/), [`provider-gemini/`](provider-gemini/), [`provider-openai-compatible/`](provider-openai-compatible/) | Módulos del SPI de proveedores de IA — cada uno un adaptador intercambiable detrás del AI Gateway interno |
-| [`llm-workbench/`](llm-workbench/) | Frontend Angular 21 de referencia (docente, golden set, calibración) — no es el frontend final de la plataforma |
+| [`labs/`](labs/README.md) | Laboratorio local: apps Angular (`labs/angular/`, incluye el workbench de referencia), demos HTML (`labs/html/`) y simuladores/configuración (`labs/infra/`: fake-gateway, platform-fixtures, Vault, Garage) — no es el frontend final de la plataforma |
 | [`docs/`](docs/) | Documentación vigente completa — empezar por [`docs/README.md`](docs/README.md) |
 | [`docs/contracts/`](docs/contracts/) | Contratos ejecutables (OpenAPI/AsyncAPI) y vistas narrativas por equipo integrador |
-| [`lab/`](lab/) | Configuración compartida del laboratorio de integración local (gateway-mock, courses-mock) que usa el perfil `workbench` |
 | [`scripts/`](scripts/) | `up.sh`/`down.sh` (dispatcher de compose), smoke tests, verificación de la mesh Tailscale |
 | [`AGENTS.md`](AGENTS.md) | Directrices operativas para agentes de IA que trabajen en este código (comandos, límites estrictos, estándares) |
 

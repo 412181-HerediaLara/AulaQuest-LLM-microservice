@@ -1,4 +1,4 @@
-# Demo local de las pantallas de consumo y costo de IA: una página (lab/consumo-ia-demo/index.html) que
+# Demo local de las pantallas de consumo y costo de IA: una página (labs/html/consumo-ia-demo/index.html) que
 # recorre el resumen, los proveedores, los dominios, la evolución y los usuarios (ADMIN) y el reparto de
 # dinero del profesor, contra el llm-service real y con datos sintéticos sembrados.
 #
@@ -7,7 +7,7 @@
 # Servicios que agrega sobre compose.yaml:
 #   consumo-ia-demo  nginx que sirve la página y hace de API Gateway simulado (identidad inyectada).
 #   consumo-ia-seed  psql de un solo uso: siembra consumo de tres meses, fondos, bolsa y reparto
-#                    (lab/consumo-ia-demo/seed.sql). Es idempotente: si ya sembró, no repite.
+#                    (labs/html/consumo-ia-demo/seed.sql). Es idempotente: si ya sembró, no repite.
 #   courses-mock     MockServer con el padrón de la demo: llm-service valida docente y alumnos contra
 #                    Courses y sin este mock el reparto responde 503.
 # Usa el proveedor fake de compose.yaml: no gasta tokens. Los datos son solo de demo.
@@ -17,9 +17,9 @@ services:
     # Solo loopback: este borde inyecta identidades de servicio y de admin sin autenticar.
     ports: ["127.0.0.1:8093:8080"]
     volumes:
-      - ./lab/consumo-ia-demo/default.conf.template:/etc/nginx/templates/default.conf.template:ro
-      - ./lab/consumo-ia-demo/index.html:/usr/share/nginx/html/index.html:ro
-      - ./lab/consumo-ia-demo/roster.json:/usr/share/nginx/html/roster.json:ro
+      - ./labs/html/consumo-ia-demo/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./labs/html/consumo-ia-demo/index.html:/usr/share/nginx/html/index.html:ro
+      - ./labs/html/consumo-ia-demo/roster.json:/usr/share/nginx/html/roster.json:ro
     depends_on:
       llm-service:
         condition: service_healthy
@@ -34,7 +34,7 @@ services:
     # llm-service ya migró la base cuando está healthy: las tablas llm.* existen.
     command: ["psql", "-v", "ON_ERROR_STOP=1", "-h", "postgres", "-U", "${SPRING_DATASOURCE_USERNAME:-llm}", "-d", "llm", "-f", "/seed/seed.sql"]
     volumes:
-      - ./lab/consumo-ia-demo/seed.sql:/seed/seed.sql:ro
+      - ./labs/html/consumo-ia-demo/seed.sql:/seed/seed.sql:ro
     depends_on:
       llm-service:
         condition: service_healthy
@@ -45,7 +45,7 @@ services:
       MOCKSERVER_INITIALIZATION_JSON_PATH: /config/expectations.json
       MOCKSERVER_LOG_LEVEL: WARN
     volumes:
-      - ./lab/consumo-ia-demo/courses-expectations.json:/config/expectations.json:ro
+      - ./labs/html/consumo-ia-demo/courses-expectations.json:/config/expectations.json:ro
 
   llm-service:
     environment:

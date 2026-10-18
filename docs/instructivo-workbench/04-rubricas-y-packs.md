@@ -14,7 +14,7 @@
 10. [Permisos por rol](#10-permisos-por-rol)
 11. [Observaciones para el equipo](#11-observaciones-para-el-equipo)
 
-> Este instructivo describe las pantallas implementadas en `llm-workbench/`. La información queda asociada al curso/cohorte activo en el contexto del Workbench. Los rótulos entre comillas reproducen los textos de la interfaz.
+> Este instructivo describe las pantallas implementadas en `labs/angular/llm-workbench/`. La información queda asociada al curso/cohorte activo en el contexto del Workbench. Los rótulos entre comillas reproducen los textos de la interfaz.
 
 ## 1. Alcance y diferencia entre Rúbrica y Pack
 

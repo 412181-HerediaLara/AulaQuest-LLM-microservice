@@ -9,7 +9,7 @@
 > **Fecha:** 2026-10-04.
 > **Complementa** (no reemplaza) a
 > [`11 — Arquitectura del Frontend Workbench y Plan SDD`](11-arquitectura-workbench-frontend-plan-sdd-agente-5.md),
-> que fija la app `llm-workbench`, los 5 tabs, los interceptores y las unidades `U04.*`.
+> que fija la app `labs/angular/llm-workbench`, los 5 tabs, los interceptores y las unidades `U04.*`.
 > Este documento baja el detalle de **la calibración global** a nivel de componente, store y mock.
 > **Límites:** no modifica contratos, migraciones, `pom.xml`, `AGENTS.md`, `.code_quality/`. Consume el
 > **comportamiento real del backend** y reporta divergencias; no las "arregla". Nunca ejecuta `git push`.

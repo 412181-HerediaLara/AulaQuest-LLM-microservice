@@ -59,8 +59,8 @@
     <module>provider-gemini</module>
     <module>provider-onnx-local</module>
     <module>app</module>
-    <module>lab/platform-fixtures</module>
-    <module>lab/fake-gateway</module>
+    <module>labs/infra/platform-fixtures</module>
+    <module>labs/infra/fake-gateway</module>
   </modules>
   <build>
     <pluginManagement>

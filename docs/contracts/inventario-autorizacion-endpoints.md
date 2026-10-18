@@ -1,6 +1,6 @@
 # Inventario de autorización de endpoints
 
-**Corte:** 2026-10-13 · **Alcance:** operaciones del PR #174 que cambiaron o requieren decidir entre principal humano y principal de servicio. Se compararon los guards de `origin/develop..HEAD`, el OpenAPI y las referencias de consumidores en contratos, scripts, laboratorio y `llm-workbench`.
+**Corte:** 2026-10-13 · **Alcance:** operaciones del PR #174 que cambiaron o requieren decidir entre principal humano y principal de servicio. Se compararon los guards de `origin/develop..HEAD`, el OpenAPI y las referencias de consumidores en contratos, scripts, laboratorio y `labs/angular/llm-workbench`.
 
 ## Criterio
 
@@ -71,7 +71,7 @@
 
 ## Operaciones humanas o sin consumidor M2M comprobado
 
-Estas operaciones tenían o heredaban guards de servicio en `develop`, pero al revisar contratos, `scripts/`, `lab/` y `llm-workbench` no se encontró un llamador M2M real. Se conserva el guard humano del PR y OpenAPI declara `gatewayUser`.
+Estas operaciones tenían o heredaban guards de servicio en `develop`, pero al revisar contratos, `scripts/`, `lab/` y `labs/angular/llm-workbench` no se encontró un llamador M2M real. Se conserva el guard humano del PR y OpenAPI declara `gatewayUser`.
 
 | Método | Ruta | Controlador / método | Evidencia de uso / decisión |
 |---|---|---|---|
@@ -99,4 +99,4 @@ Las rutas nuevas del PR sin equivalente en `origin/develop` (por ejemplo `rubric
 
 El contrato ejecutable declara seguridad por operación en `docs/contracts/llm-service.openapi.yaml`. `OpenApiSecurityConsistencyTest` contrasta cada método HTTP y ruta con el cuerpo del método y sus helpers locales; no omite controladores enteros ni inspecciona imports. El test de mensajes del tutor verifica las dos ramas de autorización que implementa `ConversationController.messages`.
 
-Fuentes de caller: [`tema-02-cursos-y-matricula.md`](equipos/tema-02-cursos-y-matricula.md) §2; [`tema-12-backoffice-admin.md`](equipos/tema-12-backoffice-admin.md) §1; operaciones de Workbench en `llm-workbench/src/app/features/`; referencias de tutor en `docs/contracts/llm-service.openapi.yaml` y los contratos EP-05.
+Fuentes de caller: [`tema-02-cursos-y-matricula.md`](equipos/tema-02-cursos-y-matricula.md) §2; [`tema-12-backoffice-admin.md`](equipos/tema-12-backoffice-admin.md) §1; operaciones de Workbench en `labs/angular/llm-workbench/src/app/features/`; referencias de tutor en `docs/contracts/llm-service.openapi.yaml` y los contratos EP-05.
