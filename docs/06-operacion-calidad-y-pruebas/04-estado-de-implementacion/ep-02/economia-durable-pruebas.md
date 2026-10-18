@@ -72,8 +72,67 @@ fallido en verde ni acredita el estado posterior al aislamiento. El script de Pr
 ejecutado directamente mediante Git Bash aprobó; el JUnit omitido en Windows sigue
 identificado como omisión, no como aprobado por esa ejecución alternativa.
 
-Repetición final pendiente sobre el commit de aislamiento. No se declara preparación
-de publicación con un verify fallido ni usando los porcentajes anteriores de #211.
+Repetición definitiva **APROBADA** el 2026-10-18 sobre
+`5cfa6f1b298e87f3c7988033242ace4d86964538`, con árbol limpio, incluido el aislamiento
+autorizado. Base develop `0dcddce82db90748ee9999c12ff0e1fff53c51d8`, comprobada de nuevo
+al finalizar. Los commits posteriores a ese HEAD solo registran esta evidencia documental.
+
+| Control | Resultado definitivo |
+|---|---|
+| git diff --check | Aprobado |
+| clean compile | BUILD SUCCESS, 10 módulos, 1 min 18 s |
+| clean verify -Dintegration=true | BUILD SUCCESS, 10 módulos, 29 min 30 s |
+| Checkstyle y PMD | Aprobados por el ciclo oficial; cero violaciones Checkstyle; reglas intactas |
+| jacoco:report | BUILD SUCCESS, 15,589 s |
+| app jacoco:check@check | BUILD SUCCESS, 5,845 s; umbral vigente satisfecho |
+| Instrucciones app | 172.846 / 183.970 = 93,953362 % |
+| Líneas app | 33.304 / 35.405 = 94,065810 % |
+| Ramas app | 10.911 / 13.159 = 82,916635 %; no confundir con el umbral de instrucciones |
+
+Totales extraídos de los XML nuevos, no de evidencia anterior:
+
+| Módulo | Unitarias | IT | Omisiones unitarias / IT | Fallos / errores |
+|---|---:|---:|---:|---:|
+| provider-fake | 26 | 0 | 0 / 0 | 0 / 0 |
+| provider-onnx-local | 16 | 0 | 2 / 0 | 0 / 0 |
+| app | 6.182 | 1.151 | 9 / 2 | 0 / 0 |
+| lab/fake-gateway | 40 | 0 | 0 / 0 | 0 / 0 |
+| lab/platform-fixtures | 23 | 26 | 0 / 0 | 0 / 0 |
+| **Total** | **6.287** | **1.177** | **11 / 2** | **0 / 0** |
+
+Los totales incluyen las omisiones: 7.464 casos reportados, 7.451 ejecutados. Los demás
+módulos del reactor no declaran tests propios. Entre los casos aprobados: FlywaySchemaTest
+(4), GatewayEconomicUpgradeIT (4), AllocationReplayIsolationIT (6), EconomicLedgerIT (36),
+GatewayPhysicalAccountingIT (29), GatewayBudgetConcurrencyIT (11),
+CalibrationVerificationFlowIT (7) y MyKeysAndCourseSetupIT (6).
+
+Omisiones individuales por entorno, sin exclusiones nuevas:
+
+- RagAlertsPromtoolTest (1): el bash resuelto por JVM no dispone de Docker; script directo
+  con Git Bash aprobado por separado, sin afirmar que ese JUnit pasó.
+- ModerationCorpusGateTest (2), ModerationCorpusReportTest (1) y
+  ModerationSeverityCalibrationGateTest (2): no hay respuestas grabadas de los proveedores.
+- ModerationProviderRecorderTest (2): faltan las variables de API keys de grabación.
+- ModerationReplayGeneratorTest (1): MODERATION_REPLAY_GENERATE no habilitada.
+- OnnxTextEmbedderRealModelTest (2 unitarias) y RagQualityCalibrationIT (2 IT): falta
+  LLM_ONNX_LOCAL_MODEL_PATH. No se inventó modelo ni se solicitó un secreto.
+
+Logs reproducibles locales `g03-consumos-final-3-{compile,verify,jacoco-report,jacoco-check}.log`
+en el directorio administrativo Git del worktree. Reportes app en target/surefire-reports,
+target/failsafe-reports y target/site/jacoco. No se versionan binarios ni logs con datos de tests.
+El script separado conserva `g03-consumos-promtool.log`.
+
+Revisión final: sin cambios en SQL/Flyway, pom/dependencias, contratos OpenAPI/AsyncAPI,
+configuración productiva, reglas de calidad ni AGENTS/CLAUDE. Cobros, observación, protección
+y recuperación continúan OFF por defecto. Sin push, PR publicada, merge, Taiga ni servidor.
+La rama queda preparada para publicación y revisión humana del alcance técnico; no certifica
+cobro comercial, E2E integrado ni despliegue sobre el historial divergente de Picco.
+
+Al cierre #194 y #216 seguían abiertas con los HEAD registrados al iniciar; #218 seguía
+abierta y avanzó a `3e2f83fadd2fdaa15c502848c518d562a813b9bc` sin ingresar en develop.
+No se importan sus ramas. Si se integran antes que este incremento, reevaluar la base,
+especialmente el parser compartido con #194, y validar el estado resultante.
+
 Comandos oficiales, secuenciales desde raíz, sin Maven simultáneos sobre el mismo target:
 
 ```powershell
@@ -113,7 +172,7 @@ capability/menú, consumidor LLM_BUDGET_ALERT y semántica futura de calidad eco
 
 Título: **fix(gateway): cerrar consumos y economía durable sin habilitar cobros (G03/S03)**.
 Base: develop. Rama: feature/s03/llm-s03-h9844-cierre-consumos-economia.
-Adaptar los resultados a la tabla definitiva antes de publicarla; no usar números históricos.
+Resultados del incremento en la tabla definitiva anterior; no usar números históricos de #211.
 
 #### Description
 
@@ -145,6 +204,11 @@ Pruebas focalizadas de reparto PostgreSQL, adaptadores HTTP, configuración, evi
 recuperación y seguridad existente; gate completo y cobertura en el apartado definitivo de esta
 matriz. Testcontainers efímeros para SQL/Flyway/concurrencia; omisiones identificadas por entorno.
 No se prueban proveedores con secretos reales ni servidores de producción.
+Gate sobre `5cfa6f1b2`: clean compile, clean verify -Dintegration=true, Checkstyle, PMD y
+JaCoCo report/check aprobados. 6.287 unitarias + 1.177 IT, cero fallos/errores y 13 omisiones
+de entorno declaradas. App: instrucciones 93,953362 %, líneas 94,065810 %, ramas 82,916635 %.
+La corrección autorizada del fixture aísla el scheduler de verificación de sus workers manuales;
+no modifica aserciones ni código productivo.
 
 #### Scope and Deployment
 
@@ -156,7 +220,7 @@ E2E Gateway/Back Office pendiente de entorno y responsables; código y tests loc
 
 #### Checklist
 
-- Comprobar revisión propia, documentación, pruebas y cobertura en la tabla final.
+- Revisión propia, documentación, pruebas y cobertura comprobadas en la tabla final.
 - No marcar dependencias externas/E2E como resueltas sin evidencia.
 - La generación javadoc:javadoc no forma parte del gate ejecutado: no marcar esa casilla del
   template como aprobada si no se ejecutó. Los Javadoc fuente se verifican por Checkstyle.
