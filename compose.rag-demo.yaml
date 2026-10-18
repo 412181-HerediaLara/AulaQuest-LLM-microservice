@@ -1,0 +1,52 @@
+# Demo local del monitoreo de ingesta RAG (labs/angular/RAG-interfaz, HU #4008): materiales indexados,
+# cola de ingesta, reporte de calidad, activación de versiones y reintento de trabajos.
+#
+# Uso: scripts/up.sh local rag-demo   →   gateway en http://localhost:8094
+#      cd labs/angular/RAG-interfaz && npm start   →   http://localhost:4200, cohorte
+#      22222222-2222-2222-2222-222222222222
+#
+# Servicios que agrega sobre compose.yaml:
+#   rag-gateway    nginx que hace de API Gateway simulado para /api/llm/rag/** (identidad inyectada:
+#                  practice-service + llm.rag.query, docente delegado 11111111-...).
+#   courses-mock   MockServer con labs/infra/courses/expectations.json: la membresía docente de la
+#                  cohorte la resuelve courses-service y sin este mock /rag/** responde 503.
+#   rag-demo-seed  si la cohorte no tiene material activo, sube el documento de muestra del propio
+#                  servicio (POST /rag/documents/sample) para que el tablero tenga datos al abrir.
+# Usa el proveedor fake de compose.yaml para los embeddings: no gasta tokens.
+services:
+  rag-gateway:
+    image: nginx:1.25-alpine
+    # Solo loopback: este borde inyecta una identidad de servicio sin autenticar.
+    ports: ["127.0.0.1:8094:8080"]
+    volumes:
+      - ./labs/infra/rag-gateway/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+    depends_on:
+      llm-service:
+        condition: service_healthy
+
+  courses-mock:
+    image: mockserver/mockserver:mockserver-5.15.0
+    environment:
+      MOCKSERVER_INITIALIZATION_JSON_PATH: /config/expectations.json
+      MOCKSERVER_LOG_LEVEL: WARN
+    volumes:
+      - ./labs/infra/courses/expectations.json:/config/expectations.json:ro
+
+  rag-demo-seed:
+    image: curlimages/curl:8.11.1
+    restart: "no"
+    # Siembra solo si la cohorte no tiene material activo (labs/infra/rag-gateway/seed.sh).
+    entrypoint: ["sh", "/seed/seed.sh"]
+    volumes:
+      - ./labs/infra/rag-gateway/seed.sh:/seed/seed.sh:ro
+    depends_on:
+      rag-gateway:
+        condition: service_started
+
+  llm-service:
+    environment:
+      LLM_COURSES_BASE_URL: http://courses-mock:1080
+      LLM_COURSES_SERVICE_TOKEN: local-gateway-m2m-token
+    depends_on:
+      courses-mock:
+        condition: service_started

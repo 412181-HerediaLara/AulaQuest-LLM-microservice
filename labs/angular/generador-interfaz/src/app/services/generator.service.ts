@@ -51,7 +51,7 @@ export class GeneratorService {
         `${GeneratorService.ADMIN_PREFIX}${GeneratorService.API_BASE}/model-assignments/generator`,
       )
       .pipe(
-        map(res => !!res && !!res.modelDeploymentId),
+        map(res => !!res && !!res.model_deployment_id),
         catchError(() => throwError(() => false)),
       );
   }
@@ -69,25 +69,22 @@ export class GeneratorService {
     // 1. Obtiene o crea credencial
     return this.http.get<{ items: ProviderCredentialItem[] }>(`${adminUrl}/admin/provider-credentials`).pipe(
       switchMap(creds => {
-        const fake = (creds.items || []).find(c => c.providerKey === 'fake' && c.state === 'ACTIVE');
+        const fake = (creds.items || []).find(c => c.provider_key === 'fake' && c.state === 'ACTIVE');
         if (fake) {
-          const credId = fake.id || fake.identity?.id;
-          return this.setupDeploymentAndAssignment(adminUrl, credId!, idKey);
+          return this.setupDeploymentAndAssignment(adminUrl, fake.id, idKey);
         }
 
         return this.http
           .post<ProviderCredentialItem>(`${adminUrl}/admin/provider-credentials`, {
-            providerKey: 'fake',
-            displayName: 'Fake generador (demo)',
+            provider_key: 'fake',
+            display_name: 'Fake generador (demo)',
           })
           .pipe(
-            switchMap(created => {
-              const credId = created.id || created.identity?.id;
-              return this.setupDeploymentAndAssignment(adminUrl, credId!, idKey);
-            }),
+            switchMap(created => this.setupDeploymentAndAssignment(adminUrl, created.id, idKey)),
           );
       }),
-      catchError(err => this.handleError(err)),
+      // Los HttpErrorResponse se normalizan; un ProblemDetail propio (sin slot libre) pasa tal cual.
+      catchError(err => (err instanceof HttpErrorResponse ? this.handleError(err) : throwError(() => err))),
     );
   }
 
@@ -95,17 +92,25 @@ export class GeneratorService {
     return this.http.get<{ items: EvaluatorModelDeploymentItem[] }>(`${adminUrl}/admin/evaluator-models`).pipe(
       switchMap(deps => {
         const items = deps.items || [];
-        const existing = items.find(d => d.modelId === 'fake-generator');
+        const existing = items.find(d => d.model_id === 'fake-generator');
         if (existing) {
           return this.assignModel(adminUrl, existing.id, idKey);
         }
 
-        const usedSlots = items.map(d => d.candidateSlot).filter((s): s is number => s != null);
-        const freeSlot = [1, 2, 3].find(s => !usedSlots.includes(s)) ?? 1;
+        const usedSlots = items.map(d => d.candidate_slot).filter((s): s is number => s != null);
+        const freeSlot = [1, 2, 3].find(s => !usedSlots.includes(s));
+        if (freeSlot === undefined) {
+          const noSlot: ProblemDetail = {
+            status: 409,
+            title: 'Sin slot de candidato libre',
+            detail: 'No hay slot de candidato libre (1–3) para registrar fake-generator.',
+          };
+          return throwError(() => noSlot);
+        }
 
         return this.http
           .post<EvaluatorModelDeploymentItem>(`${adminUrl}/admin/provider-credentials/${credId}/deployments`, {
-            modelId: 'fake-generator',
+            model_id: 'fake-generator',
             slot: freeSlot,
           })
           .pipe(switchMap(dep => this.assignModel(adminUrl, dep.id, idKey)));
@@ -118,7 +123,7 @@ export class GeneratorService {
     return this.http
       .put<ModelAssignmentResponse>(
         `${adminUrl}/model-assignments/generator`,
-        { modelDeploymentId: depId },
+        { model_deployment_id: depId },
         { headers },
       )
       .pipe(map(() => depId));

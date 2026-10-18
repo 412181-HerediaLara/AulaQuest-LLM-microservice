@@ -14,6 +14,7 @@
 #   evaluador-demo  + compose.evaluador-demo.yaml (demo del evaluador en http://localhost:8091)
 #   generador-demo  + compose.generador-demo.yaml (demo del generador en http://localhost:8092)
 #   consumo-ia-demo + compose.consumo-ia-demo.yaml (demo del consumo de IA, con datos sembrados, en http://localhost:8093)
+#   rag-demo    + compose.rag-demo.yaml (gateway de la demo RAG-interfaz en http://localhost:8094, con material sembrado)
 #
 # Perfiles de despliegue en la mesh Tailscale (excluyentes entre sí, cada uno su propio stack):
 #   mesh        compose.mesh.yaml (build local, se une a la mesh)
@@ -28,6 +29,7 @@
 #   scripts/up.sh local evaluador-demo
 #   scripts/up.sh local generador-demo
 #   scripts/up.sh local consumo-ia-demo
+#   scripts/up.sh local rag-demo
 #   scripts/up.sh mesh
 #   scripts/up.sh shadow -- -d
 set -euo pipefail
@@ -97,6 +99,10 @@ for p in "${profiles[@]}"; do
       has_local=true
       local_files+=("compose.consumo-ia-demo.yaml")
       ;;
+    rag-demo)
+      has_local=true
+      local_files+=("compose.rag-demo.yaml")
+      ;;
     mesh|server|shadow)
       if [[ -n "$mesh_profile" ]]; then
         echo "Error: '$p' no se puede combinar con '$mesh_profile' (son stacks completos separados, no overlays)." >&2
@@ -112,8 +118,27 @@ for p in "${profiles[@]}"; do
   esac
 done
 
+# Cada overlay que redefine de dónde sale Cursos (LLM_COURSES_BASE_URL y el mock que monta) es
+# excluyente con los demás: el último -f ganaría en silencio y las membresías dejarían de coincidir.
+courses_source=""
+courses_owner=""
+for p in "${profiles[@]}"; do
+  case "$p" in
+    workbench) source="fake-gateway + platform-fixtures" ;;
+    evaluador-demo|generador-demo|rag-demo) source="courses-mock (labs/infra/courses)" ;;
+    consumo-ia-demo) source="courses-mock (labs/html/consumo-ia-demo)" ;;
+    *) continue ;;
+  esac
+  if [[ -n "$courses_source" && "$courses_source" != "$source" ]]; then
+    echo "Error: '$courses_owner' y '$p' usan fuentes de Cursos distintas ($courses_source / $source); levantalos por separado." >&2
+    exit 1
+  fi
+  courses_source="$source"
+  courses_owner="$p"
+done
+
 if $has_local && [[ -n "$mesh_profile" ]]; then
-  echo "Error: los perfiles locales (local/workbench/debug/groq/moderacion/tutor-demo/evaluador-demo/generador-demo/consumo-ia-demo) no se combinan con '$mesh_profile'." >&2
+  echo "Error: los perfiles locales (local/workbench/debug/groq/moderacion/tutor-demo/evaluador-demo/generador-demo/consumo-ia-demo/rag-demo) no se combinan con '$mesh_profile'." >&2
   exit 1
 fi
 

@@ -69,7 +69,7 @@ export class GeneratorDashboardComponent implements OnInit {
   readonly setupLogs = signal<SetupLogEntry[]>([]);
 
   // Cohorte y solicitudes
-  readonly currentCohortId = signal('22222222-2222-2222-2222-222222222222');
+  readonly currentCohortId = signal('77777777-7777-7777-7777-777777777777');
   readonly isSubmitting = signal(false);
   readonly activeProblem = signal<ProblemDetail | string | null>(null);
   readonly currentStatus = signal<GenerationRequestStatusView | null>(null);

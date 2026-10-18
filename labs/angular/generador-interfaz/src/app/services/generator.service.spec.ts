@@ -65,6 +65,89 @@ describe('GeneratorService', () => {
     );
   });
 
+  describe('setupFakeGenerator', () => {
+    const ADMIN = '/demo/admin/api/llm';
+
+    it('crea credencial y despliegue con el contrato snake_case y asigna el modelo', () => {
+      let assigned: string | undefined;
+      service.setupFakeGenerator().subscribe(depId => (assigned = depId));
+
+      httpMock.expectOne(`${ADMIN}/admin/provider-credentials`).flush({ items: [] });
+
+      const createCred = httpMock.expectOne(
+        req => req.method === 'POST' && req.url === `${ADMIN}/admin/provider-credentials`,
+      );
+      expect(createCred.request.body).toEqual({ provider_key: 'fake', display_name: 'Fake generador (demo)' });
+      createCred.flush({ id: 'cred-1', provider_key: 'fake', display_name: 'Fake generador (demo)', state: 'ACTIVE' });
+
+      httpMock
+        .expectOne(`${ADMIN}/admin/evaluator-models`)
+        .flush({ items: [{ id: 'dep-x', model_id: 'otro', candidate_slot: 1 }] });
+
+      const createDep = httpMock.expectOne(`${ADMIN}/admin/provider-credentials/cred-1/deployments`);
+      expect(createDep.request.body).toEqual({ model_id: 'fake-generator', slot: 2 });
+      createDep.flush({ id: 'dep-2', model_id: 'fake-generator', candidate_slot: 2 });
+
+      const assign = httpMock.expectOne(`${ADMIN}/model-assignments/generator`);
+      expect(assign.request.method).toBe('PUT');
+      expect(assign.request.body).toEqual({ model_deployment_id: 'dep-2' });
+      expect(assign.request.headers.has('Idempotency-Key')).toBe(true);
+      assign.flush({ model_deployment_id: 'dep-2' });
+
+      expect(assigned).toBe('dep-2');
+    });
+
+    it('reutiliza la credencial y el despliegue fake existentes', () => {
+      let assigned: string | undefined;
+      service.setupFakeGenerator().subscribe(depId => (assigned = depId));
+
+      httpMock.expectOne(`${ADMIN}/admin/provider-credentials`).flush({
+        items: [{ id: 'cred-1', provider_key: 'fake', display_name: 'Fake', state: 'ACTIVE' }],
+      });
+      httpMock
+        .expectOne(`${ADMIN}/admin/evaluator-models`)
+        .flush({ items: [{ id: 'dep-9', model_id: 'fake-generator', candidate_slot: 3 }] });
+      httpMock.expectOne(`${ADMIN}/model-assignments/generator`).flush({ model_deployment_id: 'dep-9' });
+
+      expect(assigned).toBe('dep-9');
+    });
+
+    it('sin slot libre devuelve un ProblemDetail 409 y no registra el despliegue', () => {
+      let problem: any;
+      service.setupFakeGenerator().subscribe({ error: err => (problem = err) });
+
+      httpMock.expectOne(`${ADMIN}/admin/provider-credentials`).flush({
+        items: [{ id: 'cred-1', provider_key: 'fake', display_name: 'Fake', state: 'ACTIVE' }],
+      });
+      httpMock.expectOne(`${ADMIN}/admin/evaluator-models`).flush({
+        items: [1, 2, 3].map(slot => ({ id: `dep-${slot}`, model_id: `m-${slot}`, candidate_slot: slot })),
+      });
+      httpMock.expectNone(`${ADMIN}/admin/provider-credentials/cred-1/deployments`);
+
+      expect(problem.status).toBe(409);
+      expect(GeneratorService.formatProblem(problem)).toContain('No hay slot de candidato libre');
+    });
+
+    it('normaliza a ProblemDetail un error HTTP del backend', () => {
+      let problem: any;
+      service.setupFakeGenerator().subscribe({ error: err => (problem = err) });
+
+      httpMock
+        .expectOne(`${ADMIN}/admin/provider-credentials`)
+        .flush({ status: 503, title: 'Service Unavailable' }, { status: 503, statusText: 'Service Unavailable' });
+
+      expect(problem.status).toBe(503);
+      expect(problem.title).toBe('Service Unavailable');
+    });
+  });
+
+  it('checkModelAssignment lee model_deployment_id', () => {
+    let assigned: boolean | undefined;
+    service.checkModelAssignment().subscribe(res => (assigned = res));
+    httpMock.expectOne('/demo/admin/api/llm/model-assignments/generator').flush({ model_deployment_id: 'dep-1' });
+    expect(assigned).toBe(true);
+  });
+
   it('maneja errores 429 con retry_after', () => {
     service.createGenerationRequest('cohort-1', {} as any).subscribe({
       next: () => expect.fail('Debería haber fallado'),

@@ -308,30 +308,30 @@ async function assignGenerator() {
   $("#assign-status").textContent = "asignando…";
   try {
     const creds = await call(API + "/admin/provider-credentials", { profile: "admin" });
-    let fake = ((creds.json && creds.json.items) || []).find(c => c.providerKey === "fake" && c.state === "ACTIVE");
+    let fake = ((creds.json && creds.json.items) || []).find(c => c.provider_key === "fake" && c.state === "ACTIVE");
     if (fake) {
-      setupLog("Credencial fake activa encontrada (" + fake.displayName + ").", "ok");
+      setupLog("Credencial fake activa encontrada (" + fake.display_name + ").", "ok");
     } else {
       const created = await call(API + "/admin/provider-credentials", { profile: "admin", method: "POST",
-        body: { providerKey: "fake", displayName: "Fake generador (demo)" } });
+        body: { provider_key: "fake", display_name: "Fake generador (demo)" } });
       if (created.status !== 200) { setupLog("No se pudo crear la credencial fake: " + problemText(created), "fail"); return; }
       fake = created.json;
       setupLog("Credencial fake creada (" + (fake && fake.id) + ").", "ok");
     }
-    const credId = fake && (fake.id || (fake.identity && fake.identity.id));
+    const credId = fake && fake.id;
     if (!credId) { setupLog("La credencial no trajo id; no se puede continuar.", "fail"); return; }
 
     const deps = await call(API + "/admin/evaluator-models", { profile: "admin" });
     const items = (deps.json && deps.json.items) || [];
-    let dep = items.find(d => d.modelId === GENERATOR_MODEL);
+    let dep = items.find(d => d.model_id === GENERATOR_MODEL);
     if (dep) {
       setupLog("Despliegue " + GENERATOR_MODEL + " ya registrado (" + dep.id + ").", "ok");
     } else {
-      const used = items.map(d => d.candidateSlot).filter(s => s != null);
+      const used = items.map(d => d.candidate_slot).filter(s => s != null);
       const slot = [1, 2, 3].find(s => !used.includes(s));
       if (!slot) { setupLog("No hay slot de candidato libre (1–3) para el despliegue.", "fail"); return; }
       const made = await call(API + "/admin/provider-credentials/" + credId + "/deployments", { profile: "admin", method: "POST",
-        body: { modelId: GENERATOR_MODEL, slot } });
+        body: { model_id: GENERATOR_MODEL, slot } });
       if (made.status !== 200) { setupLog("No se pudo registrar el despliegue: " + problemText(made), "fail"); return; }
       dep = made.json;
       setupLog("Despliegue " + GENERATOR_MODEL + " registrado en el slot " + slot + " (" + (dep && dep.id) + ").", "ok");
@@ -340,10 +340,10 @@ async function assignGenerator() {
     if (!depId) { setupLog("El despliegue no trajo id; no se puede asignar.", "fail"); return; }
 
     const put = await call(API + "/model-assignments/" + GENERATOR_FN, { profile: "admin", method: "PUT", key: uuid(),
-      body: { modelDeploymentId: depId } });
+      body: { model_deployment_id: depId } });
     if (put.status !== 200) { setupLog("No se pudo asignar el modelo: " + problemText(put), "fail"); return; }
     const verify = await call(API + "/model-assignments/" + GENERATOR_FN, { profile: "admin" });
-    const assigned = verify.json && verify.json.modelDeploymentId === depId;
+    const assigned = verify.json && verify.json.model_deployment_id === depId;
     setupLog("Asignación verificada: " + (assigned ? "generator → " + GENERATOR_MODEL : "no coincide (revisar)"), assigned ? "ok" : "fail");
     setAssignPill(assigned, assigned ? "generator → " + GENERATOR_MODEL : "asignación a revisar");
     $("#assign-status").textContent = assigned ? "listo" : "revisar el log";

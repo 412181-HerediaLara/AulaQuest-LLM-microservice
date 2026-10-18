@@ -7,7 +7,7 @@ Reemplaza la demo monolítica de `labs/html/generador-demo/index.html` con compo
 
 - **Angular 22** (Standalone components, Signals, `OnPush`, zoneless).
 - **`@2026-p4-fe/ui`** — librería oficial de componentes del TPI 2026 (GitHub Packages).
-- Consume `llm-service` a través del API Gateway (`/api/llm/**` y `/demo/**`). En desarrollo, `proxy.conf.json` redirige las llamadas al Gateway local de la demo (`http://localhost:8080`).
+- Consume `llm-service` a través del API Gateway (`/api/llm/**` y `/demo/**`). En desarrollo, `proxy.conf.json` redirige `/api/llm/**` y `/demo/**` al Gateway simulado de la demo del generador (`http://localhost:8092`, `compose.generador-demo.yaml`).
 
 ## Convivencia con la demo anterior
 El archivo `labs/html/generador-demo/index.html` se mantiene temporalmente activo en el repositorio durante la etapa de revisión para permitir la comparación funcional directa con UX y evaluadores. Se retirará formalmente una vez que esta versión Angular esté consolidada en `develop`.
@@ -25,6 +25,24 @@ npm install
 ```
 
 O configurá `~/.npmrc` manualmente. El archivo `.npmrc` del repositorio usa `${NPM_TOKEN}`, asegurando que ningún secreto se commitee.
+
+## Levantar el backend de la demo
+
+La app no trae backend propio: usa el Gateway simulado de `compose.generador-demo.yaml` (Nginx en
+`127.0.0.1:8092`), que inyecta las identidades de servicio (`/demo/admin/**` para aprovisionar el modelo y
+`/demo/generador/**` para pedir y revisar) y reenvía a `llm-service` con el proveedor fake, el material de
+ejemplo y el `courses-mock`. Desde la raíz del repo:
+
+```bash
+scripts/up.sh local generador-demo -- -d --build
+```
+
+Cuando `http://localhost:8092/api/llm/public/ping` responde, arrancá la app (sección siguiente) y abrí
+`http://localhost:4200`. La cohorte por defecto (`77777777-7777-7777-7777-777777777777`) es la del material de
+ejemplo (`labs/html/generador-demo/material.json`) y en el `courses-mock` el usuario delegado es `PROFESSOR`,
+el único rol que opera el generador. El aprovisionamiento asigna `fake-generator` a la función `generator`.
+
+Para bajar todo: `scripts/down.sh local generador-demo`.
 
 ## Ejecutar
 

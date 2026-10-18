@@ -17,7 +17,7 @@ import { DocumentReference, GenerationRequestPayload } from '../../models/genera
 })
 export class GenerationRequestFormComponent {
   /** Cohorte de curso por defecto (predefinida en el entorno de pruebas/lab). */
-  readonly defaultCohortId = input<string>('22222222-2222-2222-2222-222222222222');
+  readonly defaultCohortId = input<string>('77777777-7777-7777-7777-777777777777');
 
   /** Indica si hay un pedido en curso de envío (deshabilita botones). */
   readonly loading = input<boolean>(false);
@@ -29,7 +29,7 @@ export class GenerationRequestFormComponent {
   readonly submitInvalid = output<{ cohortId: string }>();
 
   // Estado reactivo del formulario basado en signals
-  readonly cohortId = signal<string>('22222222-2222-2222-2222-222222222222');
+  readonly cohortId = signal<string>('77777777-7777-7777-7777-777777777777');
   readonly totalQuestions = signal<number>(5);
   readonly focusTopic = signal<string>('');
 

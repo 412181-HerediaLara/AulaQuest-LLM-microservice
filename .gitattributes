@@ -6,6 +6,10 @@ scripts/validate-rag-alerts.sh text eol=lf
 
 # La configuración de Garage se monta en un contenedor Linux.
 labs/infra/garage/*.toml text eol=lf
+# vault-init ejecuta init.sh con el sh de Linux: con CRLF falla en `set` ("illegal option -").
+labs/infra/vault/* text eol=lf
+# Scripts que corren con el sh de Linux dentro de contenedores del laboratorio.
+labs/infra/**/*.sh text eol=lf
 
 # El fixture contiene una tabla xref PDF con espacios de relleno significativos.
 app/src/test/resources/rag/fixtures/*.pdf binary

@@ -42,16 +42,13 @@ build/
 .env.*
 !.env.example
 *.bak
-labs/angular/llm-workbench/node_modules/
-labs/angular/llm-workbench/dist/
-labs/angular/llm-workbench/.angular/
-labs/angular/llm-workbench/out-tsc/
-labs/angular/llm-workbench/test-results/
-labs/angular/llm-workbench/playwright-report/
-labs/angular/llm-workbench/coverage/
 labs/**/node_modules/
 labs/**/dist/
 labs/**/.angular/
+labs/**/out-tsc/
+labs/**/test-results/
+labs/**/playwright-report/
+labs/**/coverage/
 /.angular/
 
 # plantilla local de tpi-system-compose (se re-trae fresca con up.sh, no se versiona)

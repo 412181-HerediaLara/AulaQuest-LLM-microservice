@@ -19,9 +19,9 @@ Las **rutas HTTP no cambian** con esta organización: `/api/llm/**`, `/demo/**`,
 | Carpeta | Qué es | Cómo se levanta |
 |---|---|---|
 | [`llm-workbench/`](angular/llm-workbench/README.md) | Workbench docente de referencia (sesión de laboratorio, rúbricas, presets, golden sets, calibración) | `scripts/up.sh workbench` + `npm start` → `http://localhost:4200` |
-| [`evaluador-interfaz/`](angular/evaluador-interfaz/README.md) | Demo del evaluador con componentes `@2026-p4-fe/ui` (US #7084) | `scripts/up.sh local evaluador-demo` + `npm start` |
-| [`generador-interfaz/`](angular/generador-interfaz/README.md) | Demo del generador con componentes `@2026-p4-fe/ui` (HU #7085) | `scripts/up.sh local generador-demo` + `npm start` |
-| [`RAG-interfaz/`](angular/RAG-interfaz/README.md) | Monitoreo de ingesta docente del RAG (HU #4008) | backend local + `npm start` |
+| [`evaluador-interfaz/`](angular/evaluador-interfaz/README.md) | Demo del evaluador con componentes `@2026-p4-fe/ui` (US #7084) | `scripts/up.sh local evaluador-demo` (gateway `:8091`) + `npm start` |
+| [`generador-interfaz/`](angular/generador-interfaz/README.md) | Demo del generador con componentes `@2026-p4-fe/ui` (HU #7085) | `scripts/up.sh local generador-demo` (gateway `:8092`) + `npm start` |
+| [`RAG-interfaz/`](angular/RAG-interfaz/README.md) | Monitoreo de ingesta docente del RAG (HU #4008) | `scripts/up.sh local rag-demo` (gateway `:8094`, material sembrado) + `npm start` |
 | [`moderacion-demo/`](angular/moderacion-demo/README.md) | Consola del moderador de chat (EP-08) | `scripts/up.sh moderacion` + `npm start` |
 | [`ai-gateway-failover-demo/`](angular/ai-gateway-failover-demo/README.md) | Routing, failover y recuperación del AI Gateway (incluye su proveedor fake en Node) | `compose.failover-demo.yaml` + `npm run fake` + `npm start` |
 
@@ -49,7 +49,8 @@ versión Angular en `angular/`; las HTML se mantienen hasta cerrar la revisión 
 | [`vault/`](infra/vault/) | Política y bootstrap del Vault de desarrollo | `compose.yaml`, `VaultSecretStoreIT` |
 | [`garage/`](infra/garage/) | Config de Garage (S3 local) | `compose.yaml` |
 | [`gateway/`](infra/gateway/) | `nginx.conf` del gateway de la consola de moderación | `compose.moderacion.yaml` |
-| [`courses/`](infra/courses/) | Expectativas de MockServer para cursos | `compose.evaluador-demo.yaml`, `compose.generador-demo.yaml` |
+| [`courses/`](infra/courses/) | Expectativas de MockServer para cursos | `compose.evaluador-demo.yaml`, `compose.generador-demo.yaml`, `compose.rag-demo.yaml` |
+| [`rag-gateway/`](infra/rag-gateway/default.conf.template) | Gateway Nginx de la demo RAG: inyecta `practice-service` + `llm.rag.query` y docente delegado | `compose.rag-demo.yaml` |
 
 `fake-gateway` y `platform-fixtures` son módulos del reactor Maven raíz (`pom.xml`), así que
 `./mvnw verify` los compila y prueba junto con `app`.

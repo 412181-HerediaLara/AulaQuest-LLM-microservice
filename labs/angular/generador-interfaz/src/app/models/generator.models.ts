@@ -126,22 +126,18 @@ export interface ProblemDetail {
 }
 
 export interface ProviderCredentialItem {
-  id?: string;
-  providerKey: string;
-  displayName: string;
+  id: string;
+  provider_key: string;
+  display_name: string;
   state: 'ACTIVE' | 'DISABLED';
-  identity?: {
-    id: string;
-  };
 }
 
 export interface EvaluatorModelDeploymentItem {
   id: string;
-  modelId: string;
-  candidateSlot?: number;
+  model_id: string;
+  candidate_slot?: number;
 }
 
 export interface ModelAssignmentResponse {
-  modelDeploymentId: string;
-  functionName: string;
+  model_deployment_id: string;
 }
