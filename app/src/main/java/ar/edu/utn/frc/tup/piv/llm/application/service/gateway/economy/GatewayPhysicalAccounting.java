@@ -228,8 +228,8 @@ public final class GatewayPhysicalAccounting {
      * @param input tokens de entrada conocidos
      * @param output tokens de salida conocidos */
     public synchronized void reported(Integer input, Integer output) {
-      usage = input == null && output == null ? TokenUsage.unknown()
-          : new TokenUsage(input, output, TokenUsage.Quality.REPORTED);
+      usage = usage.refine(input == null && output == null ? TokenUsage.unknown()
+          : new TokenUsage(input, output, TokenUsage.Quality.REPORTED));
       var outcome = callerFinished ? PhysicalEvidence.Outcome.TIMEOUT : PhysicalEvidence.Outcome.UNKNOWN;
       write(outcome);
       observe(outcome);
@@ -245,6 +245,7 @@ public final class GatewayPhysicalAccounting {
     }
 
     private Boolean courseMode() {
+      // Snapshot por intento: no congelar toda la cadena si el modo cambia en failover.
       UUID course = operation.attribution().courseCohortId();
       if (course == null || courseModes == null) {
         return null;
@@ -266,6 +267,7 @@ public final class GatewayPhysicalAccounting {
       callerFinished = true;
       if (prepared != null) {
         write(outcome);
+        observe(outcome);
         if (logical != null && outcome == PhysicalEvidence.Outcome.VALID) {
           logical.valid(id);
         }

@@ -13,6 +13,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PriceSnapshot;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.TokenUsage;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
@@ -24,6 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.slf4j.MDC;
 import org.springframework.dao.DataAccessResourceFailureException;
 
@@ -111,6 +114,44 @@ class GatewayPhysicalAccountingTest {
     assertThat(dispatched).isFalse();
     verify(physical, times(1)).prepare(any());
     verify(physical, never()).record(any(), any());
+  }
+
+  @Test
+  void emptyAndPartialUsageReportsPreserveKnownEvidenceInMemory() {
+    GatewayPhysicalScope.operation(() -> observer.execute(ModelFunction.SOCIAL_MODERATION,
+        AiCallAttribution.NONE, Duration.ofSeconds(5), session -> {
+          session.prepare(target);
+          session.reported(7, null);
+          session.reported(null, null);
+          session.reported(null, 3);
+          session.finish(PhysicalEvidence.Outcome.VALID);
+          return null;
+        }));
+    var evidence = ArgumentCaptor.forClass(PhysicalEvidence.class);
+    verify(physical, times(4)).record(any(), evidence.capture());
+    assertThat(evidence.getAllValues().get(1).usage()).isEqualTo(new TokenUsage(7, null, TokenUsage.Quality.REPORTED));
+    assertThat(evidence.getValue().usage()).isEqualTo(new TokenUsage(7, 3, TokenUsage.Quality.REPORTED));
+    assertThat(meters.get("llm.gateway.economy.physical.observations").counter().count()).isEqualTo(1);
+  }
+
+  @Test
+  void finishWithoutAUsageCallbackEmitsOnceButAnUnpreparedSessionEmitsNothing() {
+    GatewayPhysicalScope.operation(() -> observer.execute(ModelFunction.TUTOR, AiCallAttribution.NONE,
+        Duration.ofSeconds(5), session -> {
+          session.finish(PhysicalEvidence.Outcome.UNKNOWN);
+          return null;
+        }));
+    verifyNoInteractions(physical);
+    assertThat(meters.find("llm.gateway.economy.physical.observations").counter()).isNull();
+    GatewayPhysicalScope.operation(() -> observer.execute(ModelFunction.TUTOR, AiCallAttribution.NONE,
+        Duration.ofSeconds(5), session -> {
+          session.prepare(target);
+          session.finish(PhysicalEvidence.Outcome.VALID);
+          session.finish(PhysicalEvidence.Outcome.VALID);
+          return null;
+        }));
+    assertThat(meters.get("llm.gateway.economy.physical.observations").counter().count()).isEqualTo(1);
+    verify(physical, times(2)).record(any(), any());
   }
 
   @Test
