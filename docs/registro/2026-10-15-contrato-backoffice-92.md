@@ -15,7 +15,7 @@ Se responde la issue #92 con cambios acotados y sin migración de base de datos.
 ## Eventos (AsyncAPI 9.9.0, aditivo)
 
 Se agregan los shapes todavía `proposed` sin publicador: `CALIBRATION_RUN_FAILED` (key `course_id`;
-`run_id`, `course_id`, `reason`, `failed_at`), `LLM_BUDGET_ALERT` (key `llm-budget`; `percentage`,
+`calibration_run_id`, `course_id`, `reason`, `failed_at`), `LLM_BUDGET_ALERT` (key `llm-budget`; `percentage`,
 `threshold`, `remaining_usd`, `monthly_cap_usd`, `date`) y el payload entrante de `MODEL_CHANGED`
 desde `administration.events` (`deployment_id`, `provider_key`, `model_id`, `activated_at`).
 

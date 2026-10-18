@@ -66,7 +66,7 @@ public class CalibrationResultOutboxAdapter implements CalibrationResultEventPor
         insert into llm.event_outbox
           (event_id, topic, message_key, event_type, producer, occurred_at, payload, request_id, traceparent)
         values (?, ?, ?, ?, 'tema-07-llm-service', ?,
-          jsonb_build_object('run_id', ?::text, 'course_id', ?::text, 'reason', ?::text,
+          jsonb_build_object('calibration_run_id', ?::text, 'course_id', ?::text, 'reason', ?::text,
             'failed_at', ?::text),
           ?, ?)
         on conflict (event_id) do nothing

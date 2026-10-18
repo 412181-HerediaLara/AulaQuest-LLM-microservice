@@ -72,7 +72,8 @@ class RequestIdAsyncApiContractTest {
     assertThat(((Map<?, ?>) operations.get("publishLlmBudgetAlert")).get("x-message-key"))
         .isEqualTo("llm-budget");
     Map<?, ?> failedProperties = payloadProperties(schemas, "CalibrationRunFailedEvent");
-    assertThat(failedProperties.containsKey("run_id")).isTrue();
+    assertThat(failedProperties.containsKey("calibration_run_id")).isTrue();
+    assertThat(failedProperties.containsKey("run_id")).isFalse();
     assertThat(failedProperties.containsKey("course_id")).isTrue();
     assertThat(failedProperties.containsKey("reason")).isTrue();
     assertThat(failedProperties.containsKey("failed_at")).isTrue();

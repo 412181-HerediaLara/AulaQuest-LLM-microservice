@@ -230,7 +230,7 @@ del mensaje es `course_id` (la cohorte) en todos los eventos de calibración (As
 |---|---|---|
 | `CALIBRATION_APPROVED` | `calibration_run_id`, `course_id`, `deviation_metric`, `dimension_deviations`, `occurred_at` | Una corrida cumplió PAR-14. **No** habilita la cohorte: falta que el grupo de 3 corridas quede estable y que el docente la active. |
 | `CALIBRATION_OUT_OF_TOLERANCE` | igual que `CALIBRATION_APPROVED` | Una corrida no cumplió PAR-14. |
-| `CALIBRATION_RUN_FAILED` | `run_id`, `course_id`, `reason` (código estable), `failed_at` | Una corrida no pudo ejecutarse (falla técnica, no de tolerancia). |
+| `CALIBRATION_RUN_FAILED` | `calibration_run_id`, `course_id`, `reason` (código estable), `failed_at` | Una corrida no pudo ejecutarse (falla técnica, no de tolerancia). |
 | `CALIBRATION_ACTIVATED` | `activation_id`, `course_id`, `scope`, `calibration_run_id`, `occurred_at` | La cohorte tiene una calibración activa: **esto es "calibrada"**. |
 | `CALIBRATION_SUSPENDED` | `activation_id`, `course_id`, `scope`, `reason_code`, `occurred_at` | La calibración activa dejó de valer (por ejemplo, una rúbrica o Golden Set nuevo): hay que recalibrar. |
 

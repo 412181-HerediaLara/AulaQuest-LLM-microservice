@@ -757,9 +757,9 @@ components:
             payload:
               type: object
               additionalProperties: false
-              required: [run_id, course_id, reason, failed_at]
+              required: [calibration_run_id, course_id, reason, failed_at]
               properties:
-                run_id: { type: string, format: uuid }
+                calibration_run_id: { type: string, format: uuid }
                 course_id: { type: string, format: uuid }
                 reason: { type: string }
                 failed_at: { type: string, format: date-time }
@@ -1078,7 +1078,7 @@ components:
 #   (MAE absoluto del score final), `dimension_deviations` (mayor desvío absoluto entre casos, por
 #   dimensión) y `occurred_at`; cada corrida publica exactamente uno y el `event_id` es determinista
 #   por corrida y tipo. También queda implementado `CALIBRATION_RUN_FAILED` en `llm.events` (Key
-#   `course_id`; `run_id`, `course_id`, `reason` con el código estable de la falla, `failed_at`), que
+#   `course_id`; `calibration_run_id`, `course_id`, `reason` con el código estable de la falla, `failed_at`), que
 #   publica una corrida que no pudo ejecutarse. Se agregan los shapes todavía `proposed`, sin publicador,
 #   acordados con el Backoffice (Tema 12): `LLM_BUDGET_ALERT` (Key `llm-budget`; `percentage`,
 #   `threshold`, `remaining_usd`, `monthly_cap_usd`, `date`) y el payload entrante de `MODEL_CHANGED`

@@ -144,8 +144,10 @@ class CalibrationResultOutboxIT extends AbstractIntegrationIT {
     assertThat(row.get("event_type")).isEqualTo(CalibrationResultEventPort.RUN_FAILED);
     assertThat(row.get("message_key")).isEqualTo(course.toString());
     assertThat(row.get("payload").toString())
-        .contains("run_id", "course_id", "reason", "failed_at", "PROVIDER_RATE_LIMIT")
-        .doesNotContain("runId", "failedAt");
+        .contains("\"calibration_run_id\": \"" + runId + "\"", "course_id", "reason", "failed_at",
+            "PROVIDER_RATE_LIMIT")
+        // Mismo nombre que en CALIBRATION_APPROVED/OUT_OF_TOLERANCE para la misma corrida.
+        .doesNotContain("\"run_id\"", "runId", "failedAt");
     assertPayloadMatchesAsyncApi(row, "CalibrationRunFailedEvent");
     assertThat(countByEvent(eventId)).isEqualTo(1);
   }
