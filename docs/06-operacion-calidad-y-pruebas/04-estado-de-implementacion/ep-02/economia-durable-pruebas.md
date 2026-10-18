@@ -51,8 +51,29 @@ el gate integral. La regresión focal de Groq y la frontera física aprobó 48 u
 fallos/errores/omisiones (1 min 21 s). Logs `g03-consumos-quality-repair*.log` y
 `g03-consumos-groq-repair.log`.
 
-Pendiente de ejecución hasta completar código, pruebas, revisión y documentación. No se
-declara cobertura ni preparación de publicación usando los porcentajes anteriores de #211.
+Segundo intento sobre `588057ca6e4f1f0d1b6794a67a6c047cbd4f5ad7`: clean compile aprobado
+(50,336 s); clean verify FALLÓ tras 24 min 01 s. Checkstyle (cero violaciones) y PMD aprobaron.
+App: 6.182 unitarias sin fallos/errores y nueve omisiones; 1.151 IT con un fallo, sin errores
+y dos omisiones. CalibrationVerificationFlowIT.successfulFlowLifecycle esperaba
+FAILED_TOLERANCE y observó RUNNING. Los módulos de laboratorio no llegaron a ejecutarse.
+El mismo caso había aprobado en el primer intento; worker, test y fixture eran idénticos
+a develop. El scheduler de verificación (5 s) competía con el worker manual del IT.
+
+Con autorización explícita del usuario se añadió únicamente
+`llm.calibrations.verification-poll-ms=3600000` a AbstractIntegrationIT, siguiendo el
+aislamiento existente de otros workers. Sin cambios de aserciones ni código productivo.
+CalibrationVerificationFlowIT y PeriodicVerificationWindowConcurrencyIT aprobaron sus
+ocho IT PostgreSQL, sin fallos/errores/omisiones (3 min 10 s).
+Logs `g03-consumos-final-2-*.log` y `g03-consumos-calibration-isolation.log`.
+
+JaCoCo diagnóstico posterior al segundo intento aprobó report/check (93,941403 % de
+instrucciones, 94,057337 % de líneas y 82,916635 % de ramas de app); no convierte el verify
+fallido en verde ni acredita el estado posterior al aislamiento. El script de Promtool
+ejecutado directamente mediante Git Bash aprobó; el JUnit omitido en Windows sigue
+identificado como omisión, no como aprobado por esa ejecución alternativa.
+
+Repetición final pendiente sobre el commit de aislamiento. No se declara preparación
+de publicación con un verify fallido ni usando los porcentajes anteriores de #211.
 Comandos oficiales, secuenciales desde raíz, sin Maven simultáneos sobre el mismo target:
 
 ```powershell
