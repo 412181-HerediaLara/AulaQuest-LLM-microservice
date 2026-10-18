@@ -221,8 +221,8 @@ pero requieren confirmación de consumidores antes de considerarse acordados.
 |---|---|---|---|
 | `llm.events` | `SCORE_CALCULATED` | `attempt_id`, `course_cohort_id`, `learner_id`, `rubric_version_id`, `rubric_kind` (`DEFAULT_INSTITUTIONAL` \| `MODULAR_CUSTOM`), `score`, `dimensions` (mapa de enteros 0-100 para N dimensiones) y `evaluator`. Implementado (US #368). | `practice-service`. |
 | `llm.events` | `SCORE_DEFERRED` | `attempt_id`, `course_cohort_id`, `learner_id`, `reason`, `retry_from`. Implementado. | Practice y servicio que controla cierre. |
-| `llm.events` | `CALIBRATION_APPROVED` | Propuesto: cohorte, corrida, rúbrica, Golden Set, métricas y fecha. | Courses y Admin. |
-| `llm.events` | `CALIBRATION_OUT_OF_TOLERANCE` | Propuesto: mismos IDs, código de fallo, métricas y fecha. | Courses y Admin. |
+| `llm.events` | `CALIBRATION_APPROVED` | Implementado: `calibration_run_id`, `course_id`, `deviation_metric` (MAE absoluto), `dimension_deviations` (mayor desvío absoluto por dimensión) y `occurred_at`. | Courses y Admin. |
+| `llm.events` | `CALIBRATION_OUT_OF_TOLERANCE` | Implementado: mismo payload; el `event_type` distingue que la corrida no cumple PAR-14. | Courses y Admin. |
 | `llm.events` | `JAILBREAK_INCIDENT_DETECTED` | Propuesto: incidente, intento, desafío, cohorte, alumno, función y severidad. | Admin y Seguridad. |
 
 ### 3.2 Eventos que LLM consume — REQUISITOS PENDIENTES

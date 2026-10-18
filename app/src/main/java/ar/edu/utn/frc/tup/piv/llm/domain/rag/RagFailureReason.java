@@ -46,6 +46,7 @@ public enum RagFailureReason {
     return switch (details) {
       case "INVALID_SOURCE" -> CORRUPTED_DOCUMENT;
       case "TRANSCRIPT_UNAVAILABLE",
+              "TRANSCRIPT_BLOCKED",
               "SOURCE_UNREACHABLE",
               "SOURCE_REJECTED",
               "GATEWAY_UNREACHABLE",

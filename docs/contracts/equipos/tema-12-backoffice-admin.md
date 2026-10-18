@@ -210,16 +210,16 @@ endpoints/eventos, Tema 12 no tiene forma de demostrar una calibración de punta
 
 | # | Punto | Estado |
 |---|---|---|
-| 1 | Payload de `MODEL_CHANGED` (alcance plataforma vs. curso). | 🔴 Sin acordar |
-| 2 | Payload de `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE`. | 🔴 Sin acordar |
-| 3 | Evento distinto para "corrida no pudo ejecutarse" vs. "corrida no pasó PAR-14". | 🟡 A confirmar |
+| 1 | Payload de `MODEL_CHANGED` (alcance plataforma vs. curso). | 🟡 Payload entrante definido (AsyncAPI 9.9.0); sin consumidor ni emisor |
+| 2 | Payload de `CALIBRATION_APPROVED` / `CALIBRATION_OUT_OF_TOLERANCE`. | 🟢 Acordado e implementado (AsyncAPI 9.9.0) |
+| 3 | Evento distinto para "corrida no pudo ejecutarse" vs. "corrida no pasó PAR-14". | 🟢 Implementado: `CALIBRATION_RUN_FAILED` (AsyncAPI 9.9.0); `reason` lleva el código estable de la falla |
 | 4 | Endpoints de Skills y calibración jerárquica. | 🟡 Propuestos, no en OpenAPI |
 | 5 | Quién es dueño de la pantalla de límites de uso de IA por alumno (tensión con la privacidad del panel agregado de costos). | 🟡 Propuesto, sin resolver |
 | 6 | Tópicos: `administration.events` (entrada, ya existe) y `llm.events` (salida, asignado en `contratos-kafka`, falta que Notificaciones lo cree). | 🔴 Pendiente de Notificaciones, no de Tema 12 |
 
 ## 7. Alineación de auditoría Kafka (2026-09-26)
 
-`MODEL_CHANGED`, `CALIBRATION_APPROVED`, `CALIBRATION_OUT_OF_TOLERANCE` y `JAILBREAK_INCIDENT_DETECTED` son operaciones **proposed** en AsyncAPI: no existe listener o publicador que las implemente. Los seis campos del envelope (con `event_version: 1`) y los headers `traceparent` / `X-Request-Id` siguen siendo obligatorios por contrato; las brechas de validación y propagación identificadas por la auditoría requieren una corrección de código y pruebas posterior.
+`MODEL_CHANGED`, `LLM_BUDGET_ALERT` y `JAILBREAK_INCIDENT_DETECTED` son operaciones **proposed** en AsyncAPI (v9.9.0): no existe listener o publicador que las implemente. `CALIBRATION_APPROVED`, `CALIBRATION_OUT_OF_TOLERANCE` y `CALIBRATION_RUN_FAILED` ya están implementados (v9.9.0). Los seis campos del envelope (con `event_version: 1`) y los headers `traceparent` / `X-Request-Id` siguen siendo obligatorios por contrato; las brechas de validación y propagación identificadas por la auditoría requieren una corrección de código y pruebas posterior.
 
 ## 8. Cómo seguir
 

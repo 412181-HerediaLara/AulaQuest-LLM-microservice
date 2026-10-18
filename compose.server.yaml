@@ -168,12 +168,17 @@ services:
       LLM_TUTOR_RETRIEVAL_TIMEOUT_MS: "${LLM_TUTOR_RETRIEVAL_TIMEOUT_MS:-3000}"
       # Imágenes del material (PNG, JPG, WEBP) y páginas escaneadas: OCR con el Tesseract de la imagen.
       LLM_RAG_OCR_ENABLED: "${LLM_RAG_OCR_ENABLED:-true}"
-      # Orígenes de material además de FILE (contrato bilateral v1.4.0). LINK y VIDEO siguen propuestos:
-      # con el flag en false el listener los manda a dead-letter (comportamiento por defecto). VIDEO es un
-      # link de YouTube y su transcripción se obtiene de los captions; hay que abrir egress a youtube.com
-      # y youtu.be desde el contenedor. LINK depende de que la extracción HTML del modo SIN IA devuelva texto.
-      LLM_RAG_SOURCES_LINK_ENABLED: "${LLM_RAG_SOURCES_LINK_ENABLED:-false}"
-      LLM_RAG_SOURCES_VIDEO_ENABLED: "${LLM_RAG_SOURCES_VIDEO_ENABLED:-false}"
+      # Orígenes de material además de FILE (contrato bilateral v1.4.0). LINK y VIDEO están
+      # implementados y habilitados por defecto; ponerlos en false manda LINK/VIDEO a dead-letter.
+      # VIDEO es un link de YouTube y su transcripción se obtiene de los captions; requiere egress a
+      # youtube.com/youtu.be desde el contenedor.
+      LLM_RAG_SOURCES_LINK_ENABLED: "${LLM_RAG_SOURCES_LINK_ENABLED:-true}"
+      LLM_RAG_SOURCES_VIDEO_ENABLED: "${LLM_RAG_SOURCES_VIDEO_ENABLED:-true}"
+      # Cliente innertube (HU 4477): la transcripción se obtiene de los captions del player con el
+      # cliente ANDROID. La version es configurable por si YouTube la rota; la key queda vacía salvo
+      # que se fije a mano (el cliente la relee de la página watch).
+      LLM_RAG_VIDEO_INNERTUBE_API_KEY: "${LLM_RAG_VIDEO_INNERTUBE_API_KEY:-}"
+      LLM_RAG_VIDEO_CLIENT_VERSION: "${LLM_RAG_VIDEO_CLIENT_VERSION:-20.10.38}"
       # Copia del material bajada al recibir el evento, antes de que venza la URL de Cursos (30 min).
       # Si se cambia, el volumen llm-rag-staging tiene que montarse en la misma ruta.
       LLM_RAG_STAGING_DIR: "${LLM_RAG_STAGING_DIR:-/var/lib/llm/rag-staging}"

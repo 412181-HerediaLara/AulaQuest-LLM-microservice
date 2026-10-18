@@ -323,14 +323,16 @@ public class RagIngestionJobRepository
       OffsetDateTime windowStart, OffsetDateTime terminalBefore) {
     ResultTotals totals = jdbc.queryForObject(
         "select count(*) as results, count(*) filter (where state in ('FAILED', 'DEAD_LETTER'))"
-            + " as failures from llm.rag_ingestion_jobs where media_type is not null"
+            + " as failures from llm.rag_ingestion_jobs where"
+            + " (media_type is not null or source_type in ('LINK', 'VIDEO'))"
             + " and state in ('SUCCEEDED', 'FAILED', 'DEAD_LETTER')"
             + " and (last_error is null or last_error not in (?, ?))"
             + " and updated_at >= ? and updated_at < ?",
         (rs, rowNum) -> new ResultTotals(rs.getLong("results"), rs.getLong("failures")),
         MATERIAL_REMOVED, COURSE_RETIRED, windowStart, terminalBefore);
     List<RagIngestionJob> missing = jdbc.query(
-        SELECT_COLUMNS + " from llm.rag_ingestion_jobs j where media_type is not null"
+        SELECT_COLUMNS + " from llm.rag_ingestion_jobs j where"
+            + " (media_type is not null or source_type in ('LINK', 'VIDEO'))"
             + " and state in ('SUCCEEDED', 'FAILED', 'DEAD_LETTER')"
             + " and (last_error is null or last_error not in (?, ?))"
             + " and updated_at >= ? and updated_at < ?"

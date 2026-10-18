@@ -9,7 +9,10 @@ Todo HTTP pasa por API Gateway. Errores: RFC 7807.
 | Backoffice → LLM | `Authorization: Bearer <JWT>`; `X-Request-Id` cuando la operación lo declara; `traceparent` opcional; `Idempotency-Key: <UUID>` en cada escritura que lo declara. | Principal humano: `X-Principal-Type`, `X-User-Id`, `X-User-Roles`. M2M: `X-Principal-Type`, `X-Service-Id`, `X-Service-Scopes`. |
 | Kafka | — | `traceparent` y `X-Request-Id` obligatorios; envelope v1. |
 
-`X-Delegated-User` no se usa ni se acepta: API Gateway no lo contempla ni lo inyecta.
+`X-Delegated-User` es la identidad delegada del ADMIN: el API Gateway no lo agrega, lo manda el
+servicio confiable (`backoffice-service`) con el UUID del administrador que originó la acción.
+`llm-service` lo acepta solo en las rutas que exigen ADMIN explícito, junto con el `X-Service-Id`
+confiable y el scope del grupo.
 
 ## Contratos
 
@@ -20,8 +23,8 @@ Todo HTTP pasa por API Gateway. Errores: RFC 7807.
 | HTTP `/api/llm/courses/{courseId}/golden-sets/**` | Gestionar Golden Sets, casos, importaciones y evidencia para calibrar. |
 | HTTP `/api/llm/courses/{courseId}/calibrations/**` | Crear corridas, consultar estado, previsualizar y activar una calibración. |
 | HTTP de auditoría, skills, rubric packs y shadow runs | Operar y auditar configuración pedagógica y de modelos. |
-| Kafka `administration.events` → `MODEL_CHANGED` | Declarado para notificar cambios de modelo al LLM. **Propuesto; sin listener implementado.** |
-| Kafka `llm.events` → `CALIBRATION_APPROVED`, `CALIBRATION_OUT_OF_TOLERANCE`, `JAILBREAK_INCIDENT_DETECTED` | Declarados para comunicar resultados e incidentes. **Propuestos; sin publicador ni payload cerrado.** |
+| Kafka `administration.events` → `MODEL_CHANGED` | Declarado para notificar cambios de modelo al LLM. **Payload entrante definido (v9.9.0); sin consumidor implementado.** |
+| Kafka `llm.events` → `CALIBRATION_APPROVED`, `CALIBRATION_OUT_OF_TOLERANCE`, `CALIBRATION_RUN_FAILED`, `LLM_BUDGET_ALERT`, `JAILBREAK_INCIDENT_DETECTED` | `CALIBRATION_APPROVED`/`CALIBRATION_OUT_OF_TOLERANCE` están **implementados** (v9.9.0): `calibration_run_id`, `course_id`, `deviation_metric`, `dimension_deviations`, `occurred_at`. `CALIBRATION_RUN_FAILED` también está **implementado** (`calibration_run_id`, `course_id`, `reason` con el código estable de la falla, `failed_at`). `LLM_BUDGET_ALERT` queda **propuesto** con payload definido (v9.9.0). `JAILBREAK_INCIDENT_DETECTED` sigue **propuesto**. |
 
 La API ejecutable exige principal humano (`ADMIN` o docente autorizado según recurso); no un M2M de `backoffice-service`.
 

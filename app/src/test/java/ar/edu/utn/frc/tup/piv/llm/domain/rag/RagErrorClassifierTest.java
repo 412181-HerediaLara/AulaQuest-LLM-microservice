@@ -22,6 +22,12 @@ class RagErrorClassifierTest {
   }
 
   @Test
+  void aBlockedTranscriptIsTransient() {
+    // El proveedor limitó o bloqueó la petición (cuerpo vacío, 429): se reintenta.
+    assertThat(classifier.isTransient(new TranscriptBlockedException("track vacío"))).isTrue();
+  }
+
+  @Test
   void httpClientErrorsArePermanent() {
     assertThat(classifier.isTransient(new HtmlExtractionException("http://x", 404))).isFalse();
     assertThat(classifier.isTransient(new HtmlExtractionException("http://x", 403))).isFalse();

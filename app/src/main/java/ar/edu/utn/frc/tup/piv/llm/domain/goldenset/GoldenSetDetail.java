@@ -24,5 +24,21 @@ public record GoldenSetDetail(
         null, List.of());
   }
 
-  public record CaseItem(UUID id, int order, JsonNode transcript, JsonNode referenceScores) { }
+  // Caso de una versión con todo lo que se edita en él. Los campos que
+  // siguen a referenceScores quedan nulos en las lecturas que no los traen.
+  public record CaseItem(UUID id, int order, JsonNode transcript, JsonNode referenceScores,
+      JsonNode challengeContext, JsonNode metadata, String author, String reviewState,
+      JsonNode scoreJustifications) {
+
+    /** Compatibilidad: lecturas que solo necesitan la conversación y los puntajes.
+     * @param idParam caso
+     * @param orderParam posición en la versión
+     * @param transcriptParam conversación anonimizada
+     * @param referenceScoresParam puntaje humano por dimensión */
+    public CaseItem(UUID idParam, int orderParam, JsonNode transcriptParam,
+        JsonNode referenceScoresParam) {
+      this(idParam, orderParam, transcriptParam, referenceScoresParam, null, null, null, null,
+          null);
+    }
+  }
 }
