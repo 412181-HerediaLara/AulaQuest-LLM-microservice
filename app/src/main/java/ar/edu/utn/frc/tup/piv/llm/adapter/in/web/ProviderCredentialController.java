@@ -10,19 +10,24 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderInvocationGateway;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -165,7 +170,7 @@ public class ProviderCredentialController {
 
   /** Admin humano con su regla; los servicios conservan la de develop.
    * @return la identidad resuelta del llamador. */
-  private ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity authorize() {
+  private CallerIdentity authorize() {
     return authorization.isHumanCaller()
         ? authorization.requireHumanAdmin()
         : authorization.require();
@@ -202,11 +207,11 @@ public class ProviderCredentialController {
         request.configuration() == null ? Map.of() : Map.copyOf(request.configuration());
     Map<String, String> secrets =
         request.secrets() == null ? Map.of() : Map.copyOf(request.secrets());
-    var material = new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial(
+    var material = new ProviderCredentialMaterial(
         adapter.descriptor().key(), configuration, secrets);
     try {
       adapter.validate(material);
-    } catch (ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException failure) {
+    } catch (ProviderException failure) {
       throw ProviderInvocationGateway.redacted(failure, material);
     }
     var saved =
@@ -398,36 +403,30 @@ public class ProviderCredentialController {
             .deployment(id)
             .orElseThrow(() -> new ResourceNotFoundException("El modelo no existe"));
     var emitter = new SseEmitter(STREAM_CHAT_EMITTER_TIMEOUT_MS);
-    Thread.ofVirtual()
-        .start(
-            () -> {
-              try {
-                var reply =
-                    viaGateway(
-                        deployment.providerKey(),
-                        deployment.modelId(),
-                        request.message().trim(),
-                        STREAM_CHAT_TIMEOUT_LABEL_SECONDS,
-                        () ->
-                            gateway.stream(
-                                id,
-                                credential(deployment.credentialId()),
-                                new ProviderInvocationGateway.StreamInvocation(
-                                    deployment.modelId(),
-                                    request.message().trim(),
-                                    defaults(),
-                                    Duration.ofSeconds(CHAT_TIMEOUT_SECONDS)),
-                                delta -> send(emitter, "delta", delta)));
-                repository.recordUsage(id, "ADMIN_TEST", reply.inputTokens(), reply.outputTokens());
-                repository.markChatVerified(id);
-                emitter.send(SseEmitter.event().name("done").data(""));
-                emitter.complete();
-              } catch (Exception exception) {
-                send(emitter, "error", "No se pudo completar la respuesta del proveedor.");
-                emitter.complete();
-              }
-            });
+    var contextual = AiCallScope.propagate(
+        () -> {
+          streamChat(id, deployment, request, emitter);
+          return null;
+        });
+    Thread.ofVirtual().start(contextual::get);
     return emitter;
+  }
+
+  private void streamChat(UUID id, ProviderCredentialRepository.Deployment deployment,
+      ChatRequest request, SseEmitter emitter) {
+    try {
+      var reply = viaGateway(deployment.providerKey(), deployment.modelId(), request.message().trim(),
+          STREAM_CHAT_TIMEOUT_LABEL_SECONDS, () -> gateway.stream(id, credential(deployment.credentialId()),
+              new ProviderInvocationGateway.StreamInvocation(deployment.modelId(), request.message().trim(),
+                  defaults(), Duration.ofSeconds(CHAT_TIMEOUT_SECONDS)), delta -> send(emitter, "delta", delta)));
+      repository.recordUsage(id, "ADMIN_TEST", reply.inputTokens(), reply.outputTokens());
+      repository.markChatVerified(id);
+      emitter.send(SseEmitter.event().name("done").data(""));
+      emitter.complete();
+    } catch (Exception exception) {
+      send(emitter, "error", "No se pudo completar la respuesta del proveedor.");
+      emitter.complete();
+    }
   }
 
   /** Activa un modelo candidato como el evaluador vigente y notifica el cambio
@@ -528,7 +527,7 @@ public class ProviderCredentialController {
   private void send(SseEmitter emitter, String event, String data) {
     try {
       emitter.send(SseEmitter.event().name(event).data(data));
-    } catch (java.io.IOException exception) {
+    } catch (IOException exception) {
       throw new IllegalStateException("El cliente cerró el chat", exception);
     }
   }

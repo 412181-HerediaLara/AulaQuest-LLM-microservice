@@ -135,6 +135,57 @@ class EconomicLedgerIT {
   }
 
   @Test
+  void logicalAuthorizationReplayPreservesOriginalModeButRejectsAChangedAttempt() {
+    var held = reserve();
+    var target = attempt(1, "A", price());
+    var original = new Attempt(target.id(), target.ordinal(), target.target(), target.price(), Boolean.TRUE);
+    assertTrue(first.authorize(held.claim(), original));
+
+    // La cohorte pasa de AI_ENABLED a NO_AI y después a UNKNOWN; no es otro despacho.
+    assertFalse(second.authorize(held.claim(),
+        new Attempt(original.id(), 1, original.target(), original.price(), Boolean.FALSE)));
+    assertFalse(second.authorize(held.claim(),
+        new Attempt(original.id(), 1, original.target(), original.price(), null)));
+    assertEquals(Boolean.TRUE,
+        jdbc.queryForObject("select course_ai_enabled from llm.ai_call_log where id = ?", Boolean.class, original.id()));
+    for (var changed : List.of(
+        new Attempt(original.id(), 2, original.target(), original.price(), Boolean.FALSE),
+        new Attempt(original.id(), 1, new Target("B", "other-model", UUID.randomUUID()), original.price(), Boolean.FALSE),
+        new Attempt(original.id(), 1, new Target(original.target().provider(), original.target().model(),
+            original.target().deploymentId(), new EconomicLedgerPort.CredentialAttribution(UUID.randomUUID(), "GLOBAL")),
+            original.price(), Boolean.FALSE),
+        new Attempt(original.id(), 1, original.target(), null, Boolean.FALSE))) {
+      assertReason(EconomicFailure.Reason.IDEMPOTENCY_CONFLICT, () -> second.authorize(held.claim(), changed));
+    }
+    assertEquals(1, countAttempts(held.operationId()));
+    assertEquals(1, jdbc.queryForObject("select count(*) from llm.gateway_economic_events"
+        + " where operation_id = ? and event_type = 'DISPATCH_AUTHORIZED'", Integer.class, held.operationId()));
+    assertEquals("EXPOSED", state(held.operationId()));
+  }
+
+  @Test
+  void standaloneReplayPreservesDisabledSnapshotAndStillChecksRequestIdentity() {
+    var operation = new PhysicalAttemptPort.Operation(UUID.randomUUID(), ModelFunction.EVALUATOR,
+        new AiCallAttribution(AiCallDomain.EVALUATOR, course, student),
+        new LogicalOperation.Trace("synthetic-request", "synthetic-trace"));
+    var target = attempt(1, "A", price());
+    var original = new Attempt(target.id(), 1, target.target(), target.price(), Boolean.FALSE);
+    var request = new PhysicalAttemptPort.Request(operation, original, Instant.now().plusSeconds(30));
+    assertTrue(first.prepare(request));
+    var changedMode = new Attempt(original.id(), 1, original.target(), original.price(), Boolean.TRUE);
+    assertFalse(second.prepare(new PhysicalAttemptPort.Request(operation, changedMode, request.deadline())));
+    assertEquals(Boolean.FALSE,
+        jdbc.queryForObject("select course_ai_enabled from llm.ai_call_log where id = ?", Boolean.class, original.id()));
+    assertReason(EconomicFailure.Reason.IDEMPOTENCY_CONFLICT,
+        () -> second.prepare(new PhysicalAttemptPort.Request(operation, changedMode, request.deadline().plusSeconds(1))));
+    var otherOperation = new PhysicalAttemptPort.Operation(operation.id(), ModelFunction.TUTOR,
+        operation.attribution(), operation.trace());
+    assertReason(EconomicFailure.Reason.IDEMPOTENCY_CONFLICT,
+        () -> second.prepare(new PhysicalAttemptPort.Request(otherOperation, changedMode, request.deadline())));
+    assertEquals(1, jdbc.queryForObject("select count(*) from llm.ai_call_log where id = ?", Integer.class, original.id()));
+  }
+
+  @Test
   void authorizationIsCommittedOnceAndRejectsAnOverlappingAttempt() throws Exception {
     var reservation = reserve();
     var attempt = attempt(1, "A", price());
@@ -626,8 +677,111 @@ class EconomicLedgerIT {
         Integer.class, operationId, type);
   }
 
+  @Test
+  void fullHttpRequestIdentitySurvivesLogicalAndPhysicalPersistence() {
+    var base = operation(UUID.randomUUID(), BigDecimal.ONE);
+    var command = new LogicalOperation(base.key(), base.account(), base.terms(),
+        new LogicalOperation.Trace("r".repeat(200), "synthetic-trace"), base.attribution());
+    var reservation = first.reserve(command, Duration.ofMinutes(1));
+    var physical = attempt(1, "synthetic", null);
+    assertTrue(first.authorize(reservation.claim(), physical));
+    assertEquals("r".repeat(200), jdbc.queryForObject(
+        "select request_id from llm.gateway_economic_operations where id = ?", String.class, reservation.operationId()));
+    assertEquals("r".repeat(200), jdbc.queryForObject(
+        "select request_id from llm.ai_call_log where id = ?", String.class, physical.id()));
+  }
+
+  @Test
+  void logicalFloorsUseTheCanonicalLedgerAndNeverMultiplyHistoricalDebits() {
+    var floors = new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.JdbcLogicalBalanceFloorAdapter(jdbc);
+    assertThrows(IllegalStateException.class, () -> floors.students(course));
+    assertThrows(IllegalStateException.class, () -> floors.course(course));
+    var one = first.reserve(operation(UUID.randomUUID(), new BigDecimal("0.25")), Duration.ofMinutes(1));
+    var two = first.reserve(operation(UUID.randomUUID(), new BigDecimal("0.25")), Duration.ofMinutes(1));
+    first.release(two.claim());
+    var payer = new EconomicAccount(EconomicAccount.Kind.COURSE, course, null);
+    first.open(new AccountOpening(payer, Instant.EPOCH, new BigDecimal("0.20"), "synthetic-course-opening"));
+    first.reserve(operationFor(payer, UUID.randomUUID(), new BigDecimal("0.30")), Duration.ofMinutes(1));
+    first.reserve(operationFor(payer, UUID.randomUUID(), new BigDecimal("0.40")), Duration.ofMinutes(1));
+    var transactions = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+    transactions.executeWithoutResult(status -> {
+      new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseBudgetRepository(jdbc).lockCourse(course);
+      assertEquals(0, floors.students(course).get(student).compareTo(new BigDecimal("0.25")));
+      assertEquals(0, floors.course(course).compareTo(new BigDecimal("0.90")));
+    });
+    first.authorize(one.claim(), attempt(1, "synthetic", null));
+    expire(one.operationId());
+    first.recover(100);
+    transactions.executeWithoutResult(status ->
+        assertEquals(0, floors.students(course).get(student).compareTo(new BigDecimal("0.25"))));
+  }
+
+  @Test
+  void administrativeReductionAndReservationSerializeOnTheSameCourseLock() throws Exception {
+    var command = operation(UUID.randomUUID(), BigDecimal.ONE);
+    var results = race(() -> reserveOrReason(first, command), () -> {
+      var transactions = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+      return transactions.execute(status -> {
+        var budgets = new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseBudgetRepository(jdbc);
+        budgets.lockCourse(course);
+        var floors = new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.JdbcLogicalBalanceFloorAdapter(jdbc);
+        if (floors.students(course).getOrDefault(student, BigDecimal.ZERO).signum() > 0) {
+          return "PROTECTED";
+        }
+        jdbc.update("insert into llm.student_ai_allocation"
+            + "(course_cohort_id,student_id,allocated_usd,source,idempotency_key,created_by,created_at)"
+            + " values (?,?,0,'ADMIN_POOL',?,?,clock_timestamp())", course, student, UUID.randomUUID(), TEACHER);
+        return "REDUCED";
+      });
+    });
+    assertTrue(results.equals(List.of("RESERVED", "PROTECTED"))
+        || results.equals(List.of("INSUFFICIENT_BALANCE", "REDUCED")));
+  }
+
   private JdbcEconomicLedgerAdapter adapter(JdbcTemplate template) {
     return new JdbcEconomicLedgerAdapter(template, new DataSourceTransactionManager(template.getDataSource()));
+  }
+
+  @Test
+  void technicallyValidResponseWithUnknownUsageAndPriceConfirmsOnlyExplicitLogicalTerms() {
+    var reservation = reserve();
+    var attempt = attempt(1, "synthetic", null);
+    first.authorize(reservation.claim(), attempt);
+    first.record(attempt.id(), evidence(PhysicalEvidence.Outcome.VALID, TokenUsage.unknown()));
+    first.confirm(reservation.claim(), attempt.id());
+    second.confirm(reservation.claim(), attempt.id());
+    assertEquals("CONFIRMED", state(reservation.operationId()));
+    assertNull(jdbc.queryForObject("select cost_usd from llm.ai_call_log where id = ?", BigDecimal.class, attempt.id()));
+    assertEquals("UNKNOWN", jdbc.queryForObject("select usage_quality from llm.ai_call_log where id = ?", String.class, attempt.id()));
+    assertEquals(1, countAttempts(reservation.operationId()));
+    assertEquals(1, jdbc.queryForObject("select count(*) from llm.gateway_economic_events"
+        + " where operation_id = ? and event_type = 'CONFIRMED'", Integer.class, reservation.operationId()));
+  }
+
+  @Test
+  void restartedConcurrentRecoveryWorkersReleaseHeldOnlyAndNeverResendOrDoubleAudit() throws Exception {
+    var held = first.reserve(operation(UUID.randomUUID(), new BigDecimal("0.25")), Duration.ofMinutes(1));
+    var exposedCommand = operation(UUID.randomUUID(), new BigDecimal("0.25"));
+    var exposed = first.reserve(exposedCommand, Duration.ofMinutes(1));
+    var attempt = attempt(1, "synthetic", null);
+    first.authorize(exposed.claim(), attempt);
+    expire(held.operationId());
+    expire(exposed.operationId());
+    var meters = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+    try {
+      var one = new ar.edu.utn.frc.tup.piv.llm.application.worker.GatewayEconomicRecoveryWorker(first, first, meters, 100, 1000);
+      var two = new ar.edu.utn.frc.tup.piv.llm.application.worker.GatewayEconomicRecoveryWorker(second, second, meters, 100, 1000);
+      race(() -> { one.tick(); return "ok"; }, () -> { two.tick(); return "ok"; });
+      new ar.edu.utn.frc.tup.piv.llm.application.worker.GatewayEconomicRecoveryWorker(second, second, meters, 100, 1000).tick();
+    } finally {
+      meters.close();
+    }
+    assertEquals("RELEASED", state(held.operationId()));
+    assertEquals("EXPOSED", state(exposed.operationId()));
+    assertEquals(1, countAttempts(exposed.operationId()));
+    assertEquals(1, jdbc.queryForObject("select count(*) from llm.gateway_economic_events"
+        + " where operation_id = ? and event_type = 'RECOVERY_UNCERTAIN'", Integer.class, exposed.operationId()));
+    assertNull(second.reserve(exposedCommand, Duration.ofMinutes(1)).claim());
   }
 
   private Reservation reserve() {

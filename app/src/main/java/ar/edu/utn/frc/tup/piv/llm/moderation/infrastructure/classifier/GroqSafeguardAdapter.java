@@ -31,7 +31,7 @@ import org.springframework.web.client.RestClient;
  * score 0 o 1, severidad por categoría (H03-03). Otra respuesta es fallo y el
  * Round Robin prueba el siguiente. Id de proveedor y variables LLAMA_GUARD_*
  * intactos. Sin API key no se registra (GroqSafeguardMissingKeyWarning).
- * TODO(MOD-H08): llama directo a Groq, excepción a AGENTS §3.3 hasta M1. */
+ * La fábrica M1 aporta resiliencia y sesión física al transporte. */
 @Component
 @Profile("!demo")
 @ConditionalOnExpression(
@@ -168,7 +168,7 @@ public class GroqSafeguardAdapter implements MeteredClassifier {
             REASONING_EFFORT);
     ChatResponse response =
         ClassifierHttp.call(
-            PROVIDER,
+            PROVIDER, model,
             () ->
                 restClient
                     .post()
@@ -176,15 +176,14 @@ public class GroqSafeguardAdapter implements MeteredClassifier {
                     .body(body)
                     .retrieve()
                     .body(ChatResponse.class));
-
-    String verdict =
-        response == null
-                || response.choices() == null
-                || response.choices().isEmpty()
-                || response.choices().get(0).message() == null
-            ? null
-            : response.choices().get(0).message().content();
-    return new Metered(parse(verdict), Optional.ofNullable(response).map(ChatResponse::tokens).orElse(null));
+    if (response == null) {
+      ClassifierHttp.usage(null, null);
+    } else {
+      response.observe();
+    }
+    String verdict = response == null ? null : response.verdict();
+    return new Metered(ClassifierHttp.parsed(() -> parse(verdict)),
+        Optional.ofNullable(response).map(ChatResponse::tokens).orElse(null));
   }
 
   /** No pensado para extensión.
@@ -287,9 +286,21 @@ public class GroqSafeguardAdapter implements MeteredClassifier {
   @JsonIgnoreProperties(ignoreUnknown = true)
   record ChatResponse(
       @JsonProperty("choices") List<Choice> choices, @JsonProperty("usage") TokenUsage usage) {
+    /** Persiste los contadores crudos antes del parser funcional. */
+    void observe() {
+      ClassifierHttp.usage(usage == null ? null : usage.promptTokens(), usage == null ? null : usage.completionTokens());
+    }
+
+    /** @return contenido existente, sin reinterpretar una respuesta incompleta */
+    String verdict() {
+      return choices == null || choices.isEmpty() || choices.get(0).message() == null
+          ? null : choices.get(0).message().content();
+    }
+
     /** @return tokens que informó Groq, o null si no los informa */
     Usage tokens() {
-      return usage == null ? null : new Usage(usage.promptTokens(), usage.completionTokens());
+      return usage == null ? null : new Usage(usage.promptTokens() == null ? 0 : usage.promptTokens(),
+          usage.completionTokens() == null ? 0 : usage.completionTokens());
     }
   }
 
@@ -297,8 +308,8 @@ public class GroqSafeguardAdapter implements MeteredClassifier {
    * @param completionTokens tokens de salida (incluye el razonamiento) */
   @JsonIgnoreProperties(ignoreUnknown = true)
   record TokenUsage(
-      @JsonProperty("prompt_tokens") int promptTokens,
-      @JsonProperty("completion_tokens") int completionTokens) { }
+      @JsonProperty("prompt_tokens") Integer promptTokens,
+      @JsonProperty("completion_tokens") Integer completionTokens) { }
 
   /** @param message mensaje de la respuesta */
   @JsonIgnoreProperties(ignoreUnknown = true)

@@ -38,7 +38,7 @@ public class GatewayUsageLog {
   /** Logger de fallos al persistir; nunca incluye contenido de pedidos ni respuestas. */
   private static final Logger LOG = LoggerFactory.getLogger(GatewayUsageLog.class);
   /** Largo de la columna {@code request_id} de {@code ai_call_log}. */
-  private static final int MAX_STORED_REQUEST_ID = 128;
+  private static final int MAX_STORED_REQUEST_ID = 200;
   /** Clave del tag Micrometer para la función de IA. */
   private static final String TAG_FUNCTION = "function";
   /** Buffer circular en memoria de las últimas {@link #CAPACITY} llamadas. */

@@ -1,5 +1,12 @@
 # 14 — API keys en el Vault y modelos por curso
 
+> Lectura vigente del cierre Sprint 3: las secciones originales conservan el corte del diseño
+> del 14/10. #182/#205 ya integraron Vault, multikey, USER y configuración por curso; no se
+> reimplementan aquí. El estado comprobable y la separación costo/fondos/presupuesto/cargo
+> están en [arquitectura 15](15-ai-gateway-y-economia-durable.md). #206 se integró en 72c9ea364.
+> La conexión económica preserva esas identidades; no introduce nuevas reglas de selección,
+> fondos ni Vault, y no constituye aprobación de una política comercial.
+
 > **Estado: diseño propuesto (2026-10-14).** Decisión: [ADR-027](../00-gobierno-y-evolucion/adr/ADR-027-api-keys-en-vault-y-configuracion-por-curso.md).
 > Pasos: [Plan de implementación](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-02/plan-api-keys-vault-y-por-curso.md).
 > Front: `docs/llm-api-keys/README.md` en `2026-PIV-TPI-FE`.

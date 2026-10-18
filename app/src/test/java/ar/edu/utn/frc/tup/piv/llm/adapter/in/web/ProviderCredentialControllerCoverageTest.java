@@ -484,6 +484,45 @@ class ProviderCredentialControllerCoverageTest {
   }
 
   @Test
+  void streamingWorkerPreservesAttributionPhysicalOperationAndCorrelation() {
+    var h = Harness.build();
+    UUID id = UUID.randomUUID();
+    var credential = activeCredential();
+    when(h.repository().deployment(id)).thenReturn(Optional.of(activeDeployment(credential.id())));
+    when(h.repository().get(credential.id())).thenReturn(Optional.of(credential));
+    var captured = new java.util.concurrent.atomic.AtomicReference<List<Object>>();
+    doAnswer(invocation -> {
+      captured.set(List.of(
+          ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.current(),
+          ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope.currentOperation().id(),
+          org.slf4j.MDC.get("requestId"), org.slf4j.MDC.get("traceparent")));
+      return new ProviderReply("resp", 10, 20, "fp");
+    }).when(h.gateway()).stream(eq(id), any(), any(), any());
+    var attribution = new ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution(
+        ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain.PLATFORM, UUID.randomUUID(), UUID.randomUUID());
+    var previous = org.slf4j.MDC.getCopyOfContextMap();
+    try {
+      org.slf4j.MDC.put("requestId", "stream-request");
+      org.slf4j.MDC.put("traceparent", "stream-trace");
+      ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.with(attribution, () ->
+          ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope.operation(() -> {
+            UUID operation = ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope
+                .currentOperation().id();
+            h.controller().streamChat(id, new ChatRequest("hola"));
+            verify(h.repository(), timeout(2000)).markChatVerified(id);
+            assertThat(captured.get()).containsExactly(attribution, operation, "stream-request", "stream-trace");
+            return null;
+          }));
+    } finally {
+      if (previous == null) {
+        org.slf4j.MDC.clear();
+      } else {
+        org.slf4j.MDC.setContextMap(previous);
+      }
+    }
+  }
+
+  @Test
   void activateDemotesThenPromotesAndNotifies() {
     var h = Harness.build();
     UUID id = UUID.randomUUID();

@@ -8,6 +8,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /** Bolsa por curso y asignaciones por alumno. Solo se agregan filas. */
@@ -33,6 +34,14 @@ public interface CourseBudgetPort {
   /** @param courseCohortId curso-cohorte
    * @return el total vigente asignado a cada alumno que tiene alguno */
   Map<UUID, BigDecimal> latestAllocations(UUID courseCohortId);
+
+  /** Evidencia de destino para replays históricos sin cohorte en su fingerprint.
+   * @param author actor del reparto
+   * @param key clave original
+   * @return cohortes persistidas; vacío nunca autoriza un replay histórico */
+  default Set<UUID> allocationCourses(UUID author, UUID key) {
+    return Set.of();
+  }
 
   /** @param source origen: PROFESSOR_ASSIGNMENT o ADMIN_POOL
    * @param allocations asignaciones a agregar, una por alumno */

@@ -24,6 +24,8 @@ import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
       // spring.task.scheduling.enabled no apaga @Scheduled: espaciamos los workers para que no le
       // roben corridas/evaluaciones en cola a los tests que las manejan a mano.
       "llm.calibrations.dispatch-delay-ms=3600000",
+      // Los IT de verificación reclaman y completan ventanas con su worker manual.
+      "llm.calibrations.verification-poll-ms=3600000",
       "llm.evaluations.resume-delay-ms=3600000",
       // El reintento de intentos diferidos (US #369) lo maneja a mano su IT.
       "llm.evaluation.deferred-retry.delay-ms=3600000",

@@ -65,6 +65,43 @@ class CourseBudgetServiceTest {
   }
 
   @Test
+  void logicalCommitmentsProtectAllocationsWithoutAddingThePhysicalCostAgain() {
+    var floors = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.LogicalBalanceFloorPort.class);
+    var settings = new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayEconomicSettings(true, true, "");
+    service = new CourseBudgetService(budgets, queries, memberships, bookkeeping,
+        new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalBalanceGuard(floors, settings));
+    when(floors.students(COURSE)).thenReturn(Map.of(STUDENT, new BigDecimal("0.80")));
+    when(floors.course(COURSE)).thenReturn(BigDecimal.ZERO);
+    when(queries.consumedByUser(COURSE, true)).thenReturn(Map.of(STUDENT, new BigDecimal("0.50")));
+    when(budgets.latestBudget(COURSE)).thenReturn(Optional.of(new CourseBudgetEntry(
+        UUID.randomUUID(), COURSE, 1, BigDecimal.ONE, TEACHER, null)));
+    assertThatThrownBy(() -> service.assign(command(List.of(STUDENT), "0.79")))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.consumption.AmountBelowMinimumException.class);
+    assertThat(service.assign(command(List.of(STUDENT), "0.80")).pool().allocatedUsd()).isEqualByComparingTo("0.80");
+  }
+
+  @Test
+  void courseCommitmentsCannotBeReassignedOrRemovedAndOffDoesNotReadFloors() {
+    var floors = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.LogicalBalanceFloorPort.class);
+    var guard = new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalBalanceGuard(floors,
+        new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayEconomicSettings(true, false, ""));
+    assertThat(guard.students(COURSE)).isEmpty();
+    assertThat(guard.course(COURSE)).isZero();
+    org.mockito.Mockito.verifyNoInteractions(floors);
+    guard = new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalBalanceGuard(floors,
+        new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayEconomicSettings(true, true, ""));
+    service = new CourseBudgetService(budgets, queries, memberships, bookkeeping, guard);
+    when(floors.students(COURSE)).thenReturn(Map.of());
+    when(floors.course(COURSE)).thenReturn(new BigDecimal("0.75"));
+    when(budgets.latestBudget(COURSE)).thenReturn(Optional.of(new CourseBudgetEntry(
+        UUID.randomUUID(), COURSE, 1, BigDecimal.ONE, TEACHER, null)));
+    assertThatThrownBy(() -> service.fixTotal(COURSE, "0.74", "synthetic", ACTOR))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.consumption.AmountBelowMinimumException.class);
+    assertThatThrownBy(() -> service.assign(command(List.of(STUDENT), "0.26")))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.consumption.BudgetExceededException.class);
+  }
+
+  @Test
   void aBulkOfMoreThan500StudentsIsRejectedBeforeAnyWork() {
     var ids = new ArrayList<UUID>();
     for (int i = 0; i < 501; i++) {
