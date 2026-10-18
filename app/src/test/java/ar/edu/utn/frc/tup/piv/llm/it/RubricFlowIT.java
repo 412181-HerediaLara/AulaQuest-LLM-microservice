@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -59,6 +60,37 @@ class RubricFlowIT extends AbstractIntegrationIT {
             mvc.perform(asHumanTeacher(post(base + "/" + id + "/next-version"), course))
                 .andExpect(status().isCreated()));
     assertThat(next.path("version").asInt()).isEqualTo(2);
+  }
+
+  @Test
+  void retryingNextVersionWithTheSameIdempotencyKeyReturnsTheSameDraft() throws Exception {
+    UUID course = UUID.randomUUID();
+    String base = "/api/llm/courses/" + course + "/rubrics";
+    String published =
+        body(mvc.perform(asHumanTeacher(post(base), course)
+                .content("{\"template_version_id\":\"" + SEEDED_TEMPLATE + "\",\"name\":\"Rúbrica\"}"))
+            .andExpect(status().isCreated()))
+            .path("id").asText();
+    mvc.perform(asHumanTeacher(post(base + "/" + published + "/publish"), course))
+        .andExpect(status().isNoContent());
+    String key = UUID.randomUUID().toString();
+
+    var first = body(mvc.perform(asHumanTeacher(post(base + "/" + published + "/next-version"), course)
+            .header("Idempotency-Key", key))
+        .andExpect(status().isCreated()));
+    var retry = body(mvc.perform(asHumanTeacher(post(base + "/" + published + "/next-version"), course)
+            .header("Idempotency-Key", key))
+        .andExpect(status().isCreated())
+        .andExpect(header().string("Location", base + "/" + first.path("id").asText())));
+
+    assertThat(retry).isEqualTo(first);
+    assertThat(first.path("dimensions")).isNotEmpty();
+    var list = body(mvc.perform(asHumanTeacher(get(base), course)).andExpect(status().isOk()));
+    assertThat(list.path("items")).hasSize(2);
+    // La misma clave para partir de otra versión es otro pedido: 422 sin crear nada.
+    mvc.perform(asHumanTeacher(post(base + "/" + first.path("id").asText() + "/next-version"), course)
+            .header("Idempotency-Key", key))
+        .andExpect(status().isUnprocessableEntity());
   }
 
   @Test

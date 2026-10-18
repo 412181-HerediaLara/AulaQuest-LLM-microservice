@@ -49,6 +49,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetView;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetDetail;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -56,7 +57,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -408,7 +408,7 @@ class AdminControllersCoverageTest {
   void rubricListAndGet() {
     var drafts = mock(RubricDraftService.class);
     var controller =
-        new RubricController(mock(RubricPublicationService.class), drafts, auth(), courseAuth());
+        rubricController(mock(RubricPublicationService.class), drafts, auth(), courseAuth());
     when(drafts.list(any(UUID.class))).thenReturn(List.of(version()));
     when(drafts.get(any(UUID.class), any(UUID.class))).thenReturn(version());
 
@@ -423,7 +423,7 @@ class AdminControllersCoverageTest {
   void rubricCreateFromTemplateReturnsCreated() {
     var drafts = mock(RubricDraftService.class);
     var controller =
-        new RubricController(mock(RubricPublicationService.class), drafts, auth(), courseAuth());
+        rubricController(mock(RubricPublicationService.class), drafts, auth(), courseAuth());
     when(drafts.createFromTemplate(
             any(UUID.class), any(UUID.class), any(String.class), any(CallerIdentity.class)))
         .thenReturn(version());
@@ -440,7 +440,7 @@ class AdminControllersCoverageTest {
   void rubricAutosaveReturnsTheSavedVersion() {
     var drafts = mock(RubricDraftService.class);
     var controller =
-        new RubricController(mock(RubricPublicationService.class), drafts, auth(), courseAuth());
+        rubricController(mock(RubricPublicationService.class), drafts, auth(), courseAuth());
     when(drafts.autosave(
             any(UUID.class),
             any(UUID.class),
@@ -463,11 +463,11 @@ class AdminControllersCoverageTest {
   void rubricCreateNextVersionAndPublish() {
     var drafts = mock(RubricDraftService.class);
     var publications = mock(RubricPublicationService.class);
-    var controller = new RubricController(publications, drafts, auth(), courseAuth());
+    var controller = rubricController(publications, drafts, auth(), courseAuth());
     when(drafts.createNextVersion(any(UUID.class), any(UUID.class), any(CallerIdentity.class)))
         .thenReturn(version());
 
-    var response = controller.createNextVersion(UUID.randomUUID(), UUID.randomUUID());
+    var response = controller.createNextVersion(UUID.randomUUID(), UUID.randomUUID(), null);
     var published = controller.publish(UUID.randomUUID(), UUID.randomUUID());
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
@@ -696,6 +696,13 @@ class AdminControllersCoverageTest {
   private static CourseGoldenSetController goldenSetController(
       CourseGoldenSetService service, GoldenSetAuthorization identity, CourseAuthorization courses) {
     return new CourseGoldenSetController(service, identity, courses,
+        mock(VerificationIdempotencyPort.class), new ObjectMapper());
+  }
+
+  private static RubricController rubricController(
+      RubricPublicationService publications, RubricDraftService drafts,
+      GoldenSetAuthorization identity, CourseAuthorization courses) {
+    return new RubricController(publications, drafts, identity, courses,
         mock(VerificationIdempotencyPort.class), new ObjectMapper());
   }
 }
