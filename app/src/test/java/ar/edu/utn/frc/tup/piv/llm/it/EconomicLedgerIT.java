@@ -691,6 +691,48 @@ class EconomicLedgerIT {
     return new JdbcEconomicLedgerAdapter(template, new DataSourceTransactionManager(template.getDataSource()));
   }
 
+  @Test
+  void technicallyValidResponseWithUnknownUsageAndPriceConfirmsOnlyExplicitLogicalTerms() {
+    var reservation = reserve();
+    var attempt = attempt(1, "synthetic", null);
+    first.authorize(reservation.claim(), attempt);
+    first.record(attempt.id(), evidence(PhysicalEvidence.Outcome.VALID, TokenUsage.unknown()));
+    first.confirm(reservation.claim(), attempt.id());
+    second.confirm(reservation.claim(), attempt.id());
+    assertEquals("CONFIRMED", state(reservation.operationId()));
+    assertNull(jdbc.queryForObject("select cost_usd from llm.ai_call_log where id = ?", BigDecimal.class, attempt.id()));
+    assertEquals("UNKNOWN", jdbc.queryForObject("select usage_quality from llm.ai_call_log where id = ?", String.class, attempt.id()));
+    assertEquals(1, countAttempts(reservation.operationId()));
+    assertEquals(1, jdbc.queryForObject("select count(*) from llm.gateway_economic_events"
+        + " where operation_id = ? and event_type = 'CONFIRMED'", Integer.class, reservation.operationId()));
+  }
+
+  @Test
+  void restartedConcurrentRecoveryWorkersReleaseHeldOnlyAndNeverResendOrDoubleAudit() throws Exception {
+    var held = first.reserve(operation(UUID.randomUUID(), new BigDecimal("0.25")), Duration.ofMinutes(1));
+    var exposedCommand = operation(UUID.randomUUID(), new BigDecimal("0.25"));
+    var exposed = first.reserve(exposedCommand, Duration.ofMinutes(1));
+    var attempt = attempt(1, "synthetic", null);
+    first.authorize(exposed.claim(), attempt);
+    expire(held.operationId());
+    expire(exposed.operationId());
+    var meters = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+    try {
+      var one = new ar.edu.utn.frc.tup.piv.llm.application.worker.GatewayEconomicRecoveryWorker(first, first, meters, 100, 1000);
+      var two = new ar.edu.utn.frc.tup.piv.llm.application.worker.GatewayEconomicRecoveryWorker(second, second, meters, 100, 1000);
+      race(() -> { one.tick(); return "ok"; }, () -> { two.tick(); return "ok"; });
+      new ar.edu.utn.frc.tup.piv.llm.application.worker.GatewayEconomicRecoveryWorker(second, second, meters, 100, 1000).tick();
+    } finally {
+      meters.close();
+    }
+    assertEquals("RELEASED", state(held.operationId()));
+    assertEquals("EXPOSED", state(exposed.operationId()));
+    assertEquals(1, countAttempts(exposed.operationId()));
+    assertEquals(1, jdbc.queryForObject("select count(*) from llm.gateway_economic_events"
+        + " where operation_id = ? and event_type = 'RECOVERY_UNCERTAIN'", Integer.class, exposed.operationId()));
+    assertNull(second.reserve(exposedCommand, Duration.ofMinutes(1)).claim());
+  }
+
   private Reservation reserve() {
     return first.reserve(operation(UUID.randomUUID(), BigDecimal.ONE), Duration.ofMinutes(1));
   }
