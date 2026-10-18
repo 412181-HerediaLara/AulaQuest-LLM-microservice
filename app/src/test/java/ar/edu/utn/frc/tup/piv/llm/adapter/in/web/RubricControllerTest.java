@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricVersionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService;
@@ -90,20 +91,41 @@ class RubricControllerTest {
   }
 
   @Test
-  void aRetryWithTheSameKeyReturnsTheStoredDraftWithoutCreatingAnother() {
+  void aRetryWithTheSameKeyReturnsTheCurrentDraftWithoutCreatingAnother() {
     UUID course = UUID.randomUUID(), version = UUID.randomUUID(), key = UUID.randomUUID();
-    var stored = RubricVersionResponse.from(draft());
+    // Autoguardado después del primer pedido: el reintento trae la revisión vigente.
+    var current = new RubricVersion(
+        UUID.randomUUID(), UUID.randomUUID(), 2, "Rúbrica", "DRAFT", 3L, null, List.of());
     when(identityAuthorization.requireHumanTeacherOrService()).thenReturn(TEACHER);
     when(idempotency.replay(eq(NEXT_VERSION), eq(TEACHER), eq(key), any()))
-        .thenReturn(Optional.of(mapper.valueToTree(stored)));
+        .thenReturn(Optional.of(mapper.createObjectNode().put("id", current.id().toString())));
+    when(drafts.get(course, current.id())).thenReturn(current);
 
     var response = controller.createNextVersion(course, version, key);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
-    assertThat(response.getBody()).isEqualTo(stored);
+    assertThat(response.getBody()).isEqualTo(RubricVersionResponse.from(current));
+    assertThat(response.getBody().revision()).isEqualTo(3L);
     assertThat(response.getHeaders().getLocation())
-        .hasToString("/api/llm/courses/" + course + "/rubrics/" + stored.id());
+        .hasToString("/api/llm/courses/" + course + "/rubrics/" + current.id());
     verify(drafts, never()).createNextVersion(any(), any(), any());
+  }
+
+  @Test
+  void aRetryWhoseDraftNoLongerExistsCreatesANewOne() {
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID(), key = UUID.randomUUID();
+    UUID gone = UUID.randomUUID();
+    var fresh = draft();
+    when(identityAuthorization.requireHumanTeacherOrService()).thenReturn(TEACHER);
+    when(idempotency.replay(eq(NEXT_VERSION), eq(TEACHER), eq(key), any()))
+        .thenReturn(Optional.of(mapper.createObjectNode().put("id", gone.toString())));
+    when(drafts.get(course, gone)).thenThrow(new ResourceNotFoundException("no existe"));
+    when(drafts.createNextVersion(course, version, TEACHER)).thenReturn(fresh);
+
+    var response = controller.createNextVersion(course, version, key);
+
+    assertThat(response.getBody()).isEqualTo(RubricVersionResponse.from(fresh));
+    verify(idempotency).complete(eq(NEXT_VERSION), eq(TEACHER), eq(key), eq(fresh.id()), any());
   }
 
   @Test

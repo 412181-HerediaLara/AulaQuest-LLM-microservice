@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricInputRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricVersionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.IdempotentDraftCreation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService;
@@ -14,6 +15,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -130,8 +132,8 @@ public class RubricController {
   }
 
   // Con Idempotency-Key, repetir el pedido (un reintento del front tras perder la
-  // respuesta) devuelve el mismo borrador en lugar de crear otro; sin el header se
-  // comporta como antes.
+  // respuesta) devuelve el mismo borrador, en su estado actual, en lugar de crear
+  // otro; sin el header se comporta como antes.
   /** Crea un nuevo borrador de rúbrica a partir de una versión publicada.
    * @param courseId curso propietario de la rúbrica.
    * @param versionId versión publicada de la que se parte.
@@ -153,13 +155,21 @@ public class RubricController {
 
   private RubricVersionResponse createNextVersionOnce(
       UUID courseId, UUID versionId, UUID idempotencyKey, CallerIdentity actor) {
-    // Las versiones de rúbrica no se borran: la respuesta guardada sigue vigente.
     return idempotentDrafts.createOnce(
         new IdempotentDraftCreation.Request(NEXT_VERSION_OPERATION, actor, idempotencyKey,
             IdempotentDraftCreation.fingerprint(courseId, versionId)),
-        RubricVersionResponse.class, draftId -> true,
+        draftId -> currentDraft(courseId, draftId),
         () -> RubricVersionResponse.from(
-            draftService.createNextVersion(courseId, versionId, actor)));
+            draftService.createNextVersion(courseId, versionId, actor)),
+        RubricVersionResponse::id);
+  }
+
+  private Optional<RubricVersionResponse> currentDraft(UUID courseId, UUID draftId) {
+    try {
+      return Optional.of(RubricVersionResponse.from(draftService.get(courseId, draftId)));
+    } catch (ResourceNotFoundException deleted) {
+      return Optional.empty();
+    }
   }
 
   /** Publica una versión de rúbrica del curso como la vigente.

@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetDetail;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetBatchLimits;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
@@ -230,10 +231,10 @@ public class CourseGoldenSetService {
 
   /** @param courseId id del curso/cohorte
    * @param versionId id de la versión de golden set
-   * @return si la versión existe en el curso y no fue borrada */
+   * @return la versión en su estado actual, si existe en el curso y no fue borrada */
   @Transactional(readOnly = true)
-  public boolean exists(UUID courseId, UUID versionId) {
-    return !details.findDetails(courseId, List.of(versionId)).isEmpty();
+  public Optional<CourseGoldenSetVersion> findVersion(UUID courseId, UUID versionId) {
+    return goldenSets.findVersion(courseId, versionId);
   }
 
   /** Obtiene varios detalles publicados del curso mediante una lectura agregada.

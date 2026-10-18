@@ -48,9 +48,11 @@ public class IdempotencyRepository implements VerificationIdempotencyPort {
     if (inserted > 0) {
       return Optional.empty();
     }
+    // "for update": dentro de una transacción, un pedido concurrente con la misma
+    // clave espera a que este confirme en lugar de leer la respuesta anterior.
     return jdbc.query(
         "select request_hash, response_body from llm.idempotency_requests where operation = ? and"
-            + " caller_service = ? and delegated_user_id = ? and idempotency_key = ?",
+            + " caller_service = ? and delegated_user_id = ? and idempotency_key = ? for update",
         rs -> {
           if (!rs.next()) {
             throw new DuplicateKeyException("La Idempotency-Key existe pero no se pudo leer");

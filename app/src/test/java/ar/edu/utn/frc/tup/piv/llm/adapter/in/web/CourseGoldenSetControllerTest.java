@@ -25,9 +25,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetDetail;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Optional;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -170,25 +171,25 @@ class CourseGoldenSetControllerTest {
   }
 
   @Test
-  void aRetryWithTheSameKeyReturnsTheStoredDraftWithoutCreatingAnother() {
+  void aRetryWithTheSameKeyReturnsTheCurrentDraftWithoutCreatingAnother() {
     var service = mock(CourseGoldenSetService.class);
     var idempotency = mock(VerificationIdempotencyPort.class);
-    var mapper = new ObjectMapper();
     var controller = new CourseGoldenSetController(
         service, identityOf(TEACHER), writerTeacher(), creation(idempotency));
     UUID course = UUID.randomUUID(), version = UUID.randomUUID(), key = UUID.randomUUID();
-    var stored = CourseGoldenSetVersionResponse.from(
-        new CourseGoldenSetVersion(UUID.randomUUID(), UUID.randomUUID(), 2, "DRAFT", version));
+    // Publicado después del primer pedido: el reintento lo muestra como está ahora.
+    var current =
+        new CourseGoldenSetVersion(UUID.randomUUID(), UUID.randomUUID(), 2, "PUBLISHED", version);
     when(idempotency.replay(eq(NEXT_VERSION), eq(TEACHER), eq(key), any()))
-        .thenReturn(Optional.of(mapper.valueToTree(stored)));
-    when(service.exists(course, stored.id())).thenReturn(true);
+        .thenReturn(Optional.of(storedId(current.id())));
+    when(service.findVersion(course, current.id())).thenReturn(Optional.of(current));
 
     var response = controller.createNextVersion(course, version, key);
 
     assertThat(response.getStatusCode().value()).isEqualTo(201);
-    assertThat(response.getBody()).isEqualTo(stored);
+    assertThat(response.getBody()).isEqualTo(CourseGoldenSetVersionResponse.from(current));
     assertThat(response.getHeaders().getLocation()).hasToString(
-        "/api/llm/courses/" + course + "/golden-sets/" + stored.id());
+        "/api/llm/courses/" + course + "/golden-sets/" + current.id());
     verify(service, never()).createNextVersion(any(), any(), any());
   }
 
@@ -196,17 +197,15 @@ class CourseGoldenSetControllerTest {
   void aRetryAfterTheDraftWasDeletedCreatesANewOne() {
     var service = mock(CourseGoldenSetService.class);
     var idempotency = mock(VerificationIdempotencyPort.class);
-    var mapper = new ObjectMapper();
     var controller = new CourseGoldenSetController(
         service, identityOf(TEACHER), writerTeacher(), creation(idempotency));
     UUID course = UUID.randomUUID(), version = UUID.randomUUID(), key = UUID.randomUUID();
-    var deleted = CourseGoldenSetVersionResponse.from(
-        new CourseGoldenSetVersion(UUID.randomUUID(), UUID.randomUUID(), 2, "DRAFT", version));
+    UUID deleted = UUID.randomUUID();
     CourseGoldenSetVersion fresh =
         new CourseGoldenSetVersion(UUID.randomUUID(), UUID.randomUUID(), 2, "DRAFT", version);
     when(idempotency.replay(eq(NEXT_VERSION), eq(TEACHER), eq(key), any()))
-        .thenReturn(Optional.of(mapper.valueToTree(deleted)));
-    when(service.exists(course, deleted.id())).thenReturn(false);
+        .thenReturn(Optional.of(storedId(deleted)));
+    when(service.findVersion(course, deleted)).thenReturn(Optional.empty());
     when(service.createNextVersion(course, version, TEACHER)).thenReturn(fresh);
 
     var response = controller.createNextVersion(course, version, key);
@@ -413,6 +412,11 @@ class CourseGoldenSetControllerTest {
     when(identity.requireHumanTeacherOrService()).thenReturn(actor);
     return identity;
   }
+
+  private static JsonNode storedId(UUID id) {
+    return new ObjectMapper().createObjectNode().put("id", id.toString());
+  }
+
   private static CourseGoldenSetController goldenSetController(
       CourseGoldenSetService service, GoldenSetAuthorization identity, CourseAuthorization courses) {
     return new CourseGoldenSetController(service, identity, courses,

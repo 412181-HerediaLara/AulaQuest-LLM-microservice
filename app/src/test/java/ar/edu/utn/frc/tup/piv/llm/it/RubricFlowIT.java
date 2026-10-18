@@ -94,6 +94,39 @@ class RubricFlowIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void retryingNextVersionAfterAnAutosaveReturnsTheCurrentRevision() throws Exception {
+    UUID course = UUID.randomUUID();
+    String base = "/api/llm/courses/" + course + "/rubrics";
+    String published =
+        body(mvc.perform(asHumanTeacher(post(base), course)
+                .content("{\"template_version_id\":\"" + SEEDED_TEMPLATE + "\",\"name\":\"Rúbrica\"}"))
+            .andExpect(status().isCreated()))
+            .path("id").asText();
+    mvc.perform(asHumanTeacher(post(base + "/" + published + "/publish"), course))
+        .andExpect(status().isNoContent());
+    String key = UUID.randomUUID().toString();
+    String nextVersion = base + "/" + published + "/next-version";
+    var first = body(mvc.perform(asHumanTeacher(post(nextVersion), course)
+            .header("Idempotency-Key", key))
+        .andExpect(status().isCreated()));
+    ObjectNode input = json.createObjectNode().put("name", "Rúbrica editada");
+    input.set("dimensions", first.path("dimensions"));
+    var saved = body(mvc.perform(asHumanTeacher(patch(base + "/" + first.path("id").asText()), course)
+            .header("If-Match", first.path("revision").asLong())
+            .content(input.toString()))
+        .andExpect(status().isOk()));
+
+    var retry = body(mvc.perform(asHumanTeacher(post(nextVersion), course)
+            .header("Idempotency-Key", key))
+        .andExpect(status().isCreated()));
+
+    assertThat(retry.path("id")).isEqualTo(first.path("id"));
+    assertThat(retry.path("revision").asLong()).isEqualTo(saved.path("revision").asLong())
+        .isGreaterThan(first.path("revision").asLong());
+    assertThat(retry.path("name").asText()).isEqualTo("Rúbrica editada");
+  }
+
+  @Test
   void adminTemplateLifecycle() throws Exception {
     UUID course = UUID.randomUUID();
     var seeded =

@@ -96,6 +96,29 @@ class GoldenSetFlowIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void retryingAfterTheDraftWasPublishedReturnsItAsItIsNow() throws Exception {
+    UUID course = UUID.randomUUID();
+    String base = "/api/llm/courses/" + course + "/golden-sets";
+    String published = draftWithCases(course, 3);
+    mvc.perform(asHumanTeacher(post(base + "/" + published + "/publish"), course))
+        .andExpect(status().isOk());
+    String key = UUID.randomUUID().toString();
+    String nextVersion = base + "/" + published + "/next-version";
+    String draft = body(mvc.perform(asHumanTeacher(post(nextVersion), course)
+            .header("Idempotency-Key", key))
+        .andExpect(status().isCreated())).path("id").asText();
+    mvc.perform(asHumanTeacher(post(base + "/" + draft + "/publish"), course))
+        .andExpect(status().isOk());
+
+    var retry = body(mvc.perform(asHumanTeacher(post(nextVersion), course)
+            .header("Idempotency-Key", key))
+        .andExpect(status().isCreated()));
+
+    assertThat(retry.path("id").asText()).isEqualTo(draft);
+    assertThat(retry.path("state").asText()).isEqualTo("PUBLISHED");
+  }
+
+  @Test
   void retryingAfterTheDraftWasDeletedCreatesANewDraftForTheSameKey() throws Exception {
     UUID course = UUID.randomUUID();
     String base = "/api/llm/courses/" + course + "/golden-sets";

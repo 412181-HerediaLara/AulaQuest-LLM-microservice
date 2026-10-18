@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric;
 
-import ar.edu.utn.frc.tup.piv.llm.application.service.IdempotentDraftCreation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
@@ -15,7 +14,7 @@ public record RubricVersionResponse(
     String state,
     long revision,
     @JsonProperty("template_origin_version_id") UUID templateOriginVersionId,
-    List<RubricDimensionDto> dimensions) implements IdempotentDraftCreation.Draft {
+    List<RubricDimensionDto> dimensions) {
 
   /** @param version versión interna a exponer
    * @return el DTO de frontera */

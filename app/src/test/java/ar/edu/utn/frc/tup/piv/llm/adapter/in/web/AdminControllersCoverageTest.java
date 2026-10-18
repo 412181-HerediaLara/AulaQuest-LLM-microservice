@@ -693,6 +693,7 @@ class AdminControllersCoverageTest {
   private static Dimension anyDimension() {
     return Dimension.AUTONOMY;
   }
+
   private static CourseGoldenSetController goldenSetController(
       CourseGoldenSetService service, GoldenSetAuthorization identity, CourseAuthorization courses) {
     return new CourseGoldenSetController(service, identity, courses,

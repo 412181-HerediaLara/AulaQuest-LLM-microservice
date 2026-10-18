@@ -10,8 +10,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.GoldenSetDetailsB
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.application.service.IdempotentDraftCreation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.IdempotentDraftCreation;
 import java.net.URI;
 import java.util.List;
 import java.util.UUID;
@@ -194,8 +194,8 @@ public class CourseGoldenSetController {
   }
 
   // Con Idempotency-Key, repetir el pedido (un reintento del front tras perder la
-  // respuesta) devuelve el mismo borrador en lugar de crear otro; sin el header se
-  // comporta como antes.
+  // respuesta) devuelve el mismo borrador, en su estado actual, en lugar de crear
+  // otro; sin el header se comporta como antes.
   /** Crea un nuevo borrador de golden set a partir de una versión publicada.
    * @param courseId curso propietario del golden set.
    * @param versionId versión publicada de la que se parte.
@@ -221,10 +221,10 @@ public class CourseGoldenSetController {
     return idempotentDrafts.createOnce(
         new IdempotentDraftCreation.Request(NEXT_VERSION_OPERATION, actor, idempotencyKey,
             IdempotentDraftCreation.fingerprint(courseId, versionId)),
-        CourseGoldenSetVersionResponse.class,
-        draftId -> service.exists(courseId, draftId),
+        draftId -> service.findVersion(courseId, draftId).map(CourseGoldenSetVersionResponse::from),
         () -> CourseGoldenSetVersionResponse.from(
-            service.createNextVersion(courseId, versionId, actor)));
+            service.createNextVersion(courseId, versionId, actor)),
+        CourseGoldenSetVersionResponse::id);
   }
 
   /** Elimina un borrador de golden set que aún no fue usado en ninguna

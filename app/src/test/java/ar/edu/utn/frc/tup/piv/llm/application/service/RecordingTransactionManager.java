@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
@@ -16,8 +15,7 @@ public final class RecordingTransactionManager extends AbstractPlatformTransacti
   /** @param idempotency puerto (normalmente un mock)
    * @return creación idempotente sobre transacciones en memoria */
   public static IdempotentDraftCreation creation(VerificationIdempotencyPort idempotency) {
-    return new IdempotentDraftCreation(
-        idempotency, new ObjectMapper(), new RecordingTransactionManager());
+    return new IdempotentDraftCreation(idempotency, new RecordingTransactionManager());
   }
 
   /** @return transacciones confirmadas */

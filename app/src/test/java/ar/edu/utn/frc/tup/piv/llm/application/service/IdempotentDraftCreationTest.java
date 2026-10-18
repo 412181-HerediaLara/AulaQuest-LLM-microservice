@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPo
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -26,59 +27,71 @@ class IdempotentDraftCreationTest {
   private static final CallerIdentity ACTOR =
       new CallerIdentity("gateway", UUID.randomUUID(), null, null);
 
-  record Draft(UUID id, BigDecimal weight) implements IdempotentDraftCreation.Draft { }
+  record Draft(UUID id, BigDecimal weight) { }
 
   private final VerificationIdempotencyPort idempotency = mock(VerificationIdempotencyPort.class);
   private final RecordingTransactionManager transactions = new RecordingTransactionManager();
   private final ObjectMapper mapper = new ObjectMapper();
   private final IdempotentDraftCreation creation =
-      new IdempotentDraftCreation(idempotency, mapper, transactions);
+      new IdempotentDraftCreation(idempotency, transactions);
   private final UUID key = UUID.randomUUID();
   private final IdempotentDraftCreation.Request request =
       new IdempotentDraftCreation.Request(OPERATION, ACTOR, key, "hash");
   private final AtomicInteger created = new AtomicInteger();
 
-  private Draft create(UUID existing, boolean stillExists, Draft fresh) {
-    return creation.createOnce(request, Draft.class,
-        id -> stillExists && id.equals(existing), () -> {
-          created.incrementAndGet();
-          return fresh;
-        });
+  private Draft create(Map<UUID, Draft> current, Draft fresh) {
+    return creation.createOnce(request, id -> Optional.ofNullable(current.get(id)), () -> {
+      created.incrementAndGet();
+      return fresh;
+    }, Draft::id);
+  }
+
+  private JsonNode storedId(UUID id) {
+    return mapper.createObjectNode().put("id", id.toString());
   }
 
   @Test
-  void theFirstRequestCreatesAndStoresTheResponseKeepingDecimalScale() {
+  void theFirstRequestCreatesAndStoresOnlyTheDraftId() {
     var fresh = new Draft(UUID.randomUUID(), new BigDecimal("30.0"));
     when(idempotency.replay(OPERATION, ACTOR, key, "hash")).thenReturn(Optional.empty());
 
-    assertThat(create(null, false, fresh)).isEqualTo(fresh);
+    assertThat(create(Map.of(), fresh)).isEqualTo(fresh);
 
     var stored = ArgumentCaptor.forClass(JsonNode.class);
     verify(idempotency).complete(eq(OPERATION), eq(ACTOR), eq(key), eq(fresh.id()), stored.capture());
-    assertThat(stored.getValue().toString()).contains("\"weight\":30.0");
+    assertThat(stored.getValue()).isEqualTo(storedId(fresh.id()));
     assertThat(transactions.commits()).isEqualTo(1);
   }
 
   @Test
-  void aRetryReturnsTheStoredDraftWhileItStillExists() {
-    var stored = new Draft(UUID.randomUUID(), new BigDecimal("30.0"));
-    when(idempotency.replay(OPERATION, ACTOR, key, "hash"))
-        .thenReturn(Optional.of(mapper.valueToTree(stored)));
+  void aRetryReturnsTheCurrentStateOfTheStoredDraft() {
+    UUID id = UUID.randomUUID();
+    var edited = new Draft(id, new BigDecimal("45.0"));
+    when(idempotency.replay(OPERATION, ACTOR, key, "hash")).thenReturn(Optional.of(storedId(id)));
 
-    assertThat(create(stored.id(), true, new Draft(UUID.randomUUID(), BigDecimal.ONE)).id())
-        .isEqualTo(stored.id());
+    assertThat(create(Map.of(id, edited), new Draft(UUID.randomUUID(), BigDecimal.ONE)))
+        .isEqualTo(edited);
     assertThat(created).hasValue(0);
     verify(idempotency, never()).complete(any(), any(), any(), any(), any());
   }
 
   @Test
+  void aRowStoredWithTheWholeResponseIsStillReplayedById() {
+    var old = new Draft(UUID.randomUUID(), new BigDecimal("30.0"));
+    when(idempotency.replay(OPERATION, ACTOR, key, "hash"))
+        .thenReturn(Optional.of(mapper.valueToTree(old)));
+
+    assertThat(create(Map.of(old.id(), old), null)).isEqualTo(old);
+    assertThat(created).hasValue(0);
+  }
+
+  @Test
   void aRetryAfterTheStoredDraftWasDeletedCreatesAnotherAndRebindsTheKey() {
-    var deleted = new Draft(UUID.randomUUID(), BigDecimal.ONE);
     var fresh = new Draft(UUID.randomUUID(), BigDecimal.TEN);
     when(idempotency.replay(OPERATION, ACTOR, key, "hash"))
-        .thenReturn(Optional.of(mapper.valueToTree(deleted)));
+        .thenReturn(Optional.of(storedId(UUID.randomUUID())));
 
-    assertThat(create(deleted.id(), false, fresh)).isEqualTo(fresh);
+    assertThat(create(Map.of(), fresh)).isEqualTo(fresh);
     assertThat(created).hasValue(1);
     verify(idempotency).complete(eq(OPERATION), eq(ACTOR), eq(key), eq(fresh.id()), any());
   }
@@ -87,10 +100,9 @@ class IdempotentDraftCreationTest {
   void aFailedCreationRollsBackTheReservationInsteadOfReleasingIt() {
     when(idempotency.replay(OPERATION, ACTOR, key, "hash")).thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> creation.createOnce(request, Draft.class,
-            id -> true, () -> {
-              throw new IllegalStateException("no publicada");
-            }))
+    assertThatThrownBy(() -> creation.createOnce(request, id -> Optional.<Draft>empty(), () -> {
+          throw new IllegalStateException("no publicada");
+        }, Draft::id))
         .isInstanceOf(IllegalStateException.class);
     assertThat(transactions.rollbacks()).isEqualTo(1);
     assertThat(transactions.commits()).isZero();
@@ -103,7 +115,7 @@ class IdempotentDraftCreationTest {
     doThrow(new IllegalStateException("jsonb"))
         .when(idempotency).complete(any(), any(), any(), any(), any());
 
-    assertThatThrownBy(() -> create(null, false, new Draft(UUID.randomUUID(), BigDecimal.ONE)))
+    assertThatThrownBy(() -> create(Map.of(), new Draft(UUID.randomUUID(), BigDecimal.ONE)))
         .isInstanceOf(IllegalStateException.class);
     assertThat(created).hasValue(1);
     assertThat(transactions.rollbacks()).isEqualTo(1);
@@ -116,7 +128,7 @@ class IdempotentDraftCreationTest {
     when(idempotency.replay(OPERATION, ACTOR, key, "hash"))
         .thenReturn(Optional.of(mapper.createObjectNode().put("id", "no-es-uuid")));
 
-    assertThatThrownBy(() -> create(null, true, null)).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> create(Map.of(), null)).isInstanceOf(IllegalStateException.class);
   }
 
   @Test
