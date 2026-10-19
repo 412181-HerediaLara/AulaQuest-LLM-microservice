@@ -18,11 +18,12 @@ import org.springframework.test.context.TestPropertySource;
 /**
  * LLM-EP12-H02 · plazo: todo el camino con IA corre dentro de un plazo. El juez usa lo que dejó la
  * similitud y, si no alcanza para su mínimo, no se lo llama: queda el resultado sin IA con
- * needs_review. Plazo corto para la prueba (3 s, con 2 s de mínimo para el juez).
+ * needs_review. Para la prueba: 10 s de plazo, con 8 s de mínimo para el juez, y una similitud
+ * que tarda 3 s. Los márgenes son amplios para que un CI cargado no cambie el resultado.
  */
 @TestPropertySource(properties = {
-  "llm.open-answer.ai.deadline=3s",
-  "llm.open-answer.ai.judge-min-time=2s"
+  "llm.open-answer.ai.deadline=10s",
+  "llm.open-answer.ai.judge-min-time=8s"
 })
 class OpenAnswerAiDeadlineIT extends AbstractOpenAnswerGraderIT {
 
@@ -34,7 +35,7 @@ class OpenAnswerAiDeadlineIT extends AbstractOpenAnswerGraderIT {
     var seen = new AtomicReference<Duration>();
     when(similarity.similarity(anyString(), anyList(), any())).thenAnswer(invocation -> {
       seen.set(invocation.<OperationDeadline>getArgument(2).remaining());
-      Thread.sleep(Duration.ofMillis(1_500));
+      Thread.sleep(Duration.ofSeconds(3));
       return GRAY;
     });
 
@@ -45,7 +46,7 @@ class OpenAnswerAiDeadlineIT extends AbstractOpenAnswerGraderIT {
         .andExpect(jsonPath("$.review_reason").value("PARTIAL_COVERAGE"))
         .andExpect(jsonPath("$.correction_path").value("NO_AI"));
 
-    assertThat(seen.get()).isLessThanOrEqualTo(Duration.ofSeconds(3)).isPositive();
+    assertThat(seen.get()).isLessThanOrEqualTo(Duration.ofSeconds(10)).isPositive();
     assertThat(graderCalls(GRADER_FUNCTION)).as("el juez no se llamó").isZero();
   }
 

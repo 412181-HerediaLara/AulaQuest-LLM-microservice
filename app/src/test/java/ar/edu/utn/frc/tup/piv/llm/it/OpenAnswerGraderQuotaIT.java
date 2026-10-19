@@ -10,8 +10,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudgetRestorer;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.time.Instant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,6 +30,7 @@ class OpenAnswerGraderQuotaIT extends AbstractOpenAnswerGraderIT {
   private static final String GRADER_FUNCTION = "OPEN_ANSWER_GRADER";
 
   @Autowired private GatewayBudget budget;
+  @Autowired private GatewayBudgetRestorer restorer;
 
   /** Límite de la función antes de cada prueba, para dejarlo como estaba. */
   private GatewayBudget.Limit original;
@@ -74,6 +78,29 @@ class OpenAnswerGraderQuotaIT extends AbstractOpenAnswerGraderIT {
     assertThat(graderCalls(GRADER_FUNCTION, "OK")).isZero();
     assertThatCode(() -> budget.check(ModelFunction.EVALUATOR)).doesNotThrowAnyException();
     assertThat(budget.snapshot(ModelFunction.EVALUATOR).calls()).isEqualTo(evaluatorCalls);
+  }
+
+  // Un reinicio rearma el contador desde ai_call_log: el juez sigue agotado y el evaluador no.
+  @Test
+  void aRestartRebuildsTheGraderCounterFromTheCallLog() throws Exception {
+    jdbc.update(
+        "insert into llm.ai_call_log (occurred_at, function_key, provider, model, domain,"
+            + " course_cohort_id, course_ai_enabled, input_tokens, output_tokens, cost_usd,"
+            + " latency_ms, outcome, attempts) values (?, 'OPEN_ANSWER_GRADER', 'fake', 'fake',"
+            + " 'open_answer_grader', ?, true, 10, 10, 0, 5, 'OK', 1)",
+        Timestamp.from(Instant.now()), COHORT);
+    restorer.run(null);
+    int restored = budget.snapshot(ModelFunction.OPEN_ANSWER_GRADER).calls();
+    budget.setLimit(ModelFunction.OPEN_ANSWER_GRADER, new GatewayBudget.Limit(restored, BigDecimal.TEN));
+
+    mvc.perform(correction(PARAPHRASE))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.correction_path").value("NO_AI"))
+        .andExpect(jsonPath("$.needs_review").value(true));
+
+    assertThat(restored).isPositive();
+    assertThat(graderCalls(GRADER_FUNCTION, "BUDGET_EXCEEDED")).isEqualTo(1);
+    assertThatCode(() -> budget.check(ModelFunction.EVALUATOR)).doesNotThrowAnyException();
   }
 
   // El contador es del día y compartido por el contexto: el límite queda justo en lo ya gastado.

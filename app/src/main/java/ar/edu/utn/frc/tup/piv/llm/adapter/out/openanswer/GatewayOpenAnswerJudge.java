@@ -26,16 +26,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-// T5: cuenta en el presupuesto propio del corrector (OPEN_ANSWER_GRADER), no
-// en el del evaluador, aunque use su modelo.
 // Plazo: espera a lo sumo lo que dejó la similitud; el Gateway acota cada
 // intento y el proveedor recibe el mismo plazo, como en la cadena del tutor.
 /**
- * Modelo juez de la zona gris (LLM-EP12-H02). Usa el modelo asignado a la
- * función {@code evaluator} por el {@link GatewayExecutor} (presupuesto,
- * breaker, timeout, reintentos y uso), como el generador, sin tocar el
- * Gateway. Valida acá la salida estructurada porque ModelResponseSchema no
- * conoce este formato. La respuesta del alumno y el material viajan como
+ * Modelo juez de la zona gris (LLM-EP12-H02), por el {@link GatewayExecutor}.
+ * Usa el modelo asignado a {@code evaluator}, pero gasta del presupuesto propio
+ * del corrector ({@link ModelFunction#OPEN_ANSWER_GRADER}), no del evaluador.
+ * Valida acá la salida estructurada porque ModelResponseSchema no conoce este
+ * formato. La respuesta del alumno y el material viajan como
  * dato etiquetado; el prompt prohíbe repetir la solución.
  */
 public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
@@ -155,7 +153,8 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
                 },
                 result -> parse(result.text()))),
         new GatewayExecutor.FailurePolicy(
-            "El modelo juez superó el timeout de " + timeout.toMillis() + "ms",
+            "El modelo juez superó el tiempo disponible (tope por intento: "
+                + timeout.toMillis() + "ms, dentro del plazo del camino con IA)",
             "Fallo al invocar el modelo juez",
             ModelTimeoutException::new,
             true),

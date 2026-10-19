@@ -73,10 +73,9 @@ final class LegacyGatewayExecution {
         timedOut = false;
         last = failure;
       }
-      if (attempt >= maxAttempts || !canWait(deadline)) {
+      if (attempt >= maxAttempts || !waitForRetry(deadline)) {
         break;
       }
-      pause();
     }
     throw failAfterRetries(spec, ctx, timedOut, last, attempt);
   }
@@ -98,9 +97,14 @@ final class LegacyGatewayExecution {
     return left.compareTo(spec.timeout()) < 0 ? spec.withTimeout(left) : spec;
   }
 
-  // Otro intento solo si el plazo deja tiempo después del backoff.
-  private boolean canWait(OperationDeadline deadline) {
-    return deadline == null || deadline.remaining().compareTo(policy.backoff().plusMillis(1)) >= 0;
+  // Otro intento solo si el plazo deja tiempo para el backoff y, después de
+  // esperarlo, todavía queda algo: un backoff que se pasó no llama sin tiempo.
+  private boolean waitForRetry(OperationDeadline deadline) {
+    if (deadline != null && deadline.remaining().compareTo(policy.backoff().plusMillis(1)) < 0) {
+      return false;
+    }
+    pause();
+    return deadline == null || !deadline.remaining().isZero();
   }
 
   private RuntimeException failAfterRetries(Spec<?> spec, CallContext ctx,

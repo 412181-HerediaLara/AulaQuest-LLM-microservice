@@ -192,20 +192,29 @@ public class EmbeddingInvocationService {
       java.util.function.Supplier<T> call,
       java.util.function.Function<T, int[]> usage,
       java.util.function.Consumer<T> validator) {
-    Duration timeout = window.timeout();
     GatewayExecutor.Spec<T> spec =
         new GatewayExecutor.Spec<>(
             new GatewayExecutor.Target(ModelFunction.EMBEDDING, config.provider(), config.modelId(),
                 deployments.credentialOf(config.id()).orElse(null)),
             new GatewayExecutor.Execution<>(
-                tokens, timeout, new GatewayExecutor.Callbacks<>(call, usage, validator)),
+                tokens, window.timeout(), new GatewayExecutor.Callbacks<>(call, usage, validator)),
             new GatewayExecutor.FailurePolicy(
-                "El adaptador de embeddings superó el timeout de " + timeout.toMillis() + "ms",
+                timeoutMessage(window),
                 "Fallo al invocar el adaptador de embeddings",
                 EmbeddingTimeoutException::new,
                 true),
             attribution);
     return window.deadline() == null ? executor.run(spec) : executor.run(spec, window.deadline());
+  }
+
+  // Con plazo, el intento pudo cortarse antes de su timeout: el mensaje no lo
+  // atribuye al timeout configurado.
+  private static String timeoutMessage(Window window) {
+    String configured = window.timeout().toMillis() + "ms";
+    return window.deadline() == null
+        ? "El adaptador de embeddings superó el timeout de " + configured
+        : "El adaptador de embeddings superó el tiempo disponible (tope por intento: "
+            + configured + ", dentro del plazo de la operación)";
   }
 
   /** Un vector nulo o vacío dentro del lote es un chunk que no se pudo

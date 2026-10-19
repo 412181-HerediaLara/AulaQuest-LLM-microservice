@@ -8,6 +8,9 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 /** LLM-EP12-H02: el plazo del camino con IA y su validación al arrancar. */
 class OpenAnswerAiDeadlineTest {
@@ -20,11 +23,35 @@ class OpenAnswerAiDeadlineTest {
         enabled, 0.85, 0.6, 0.8, TIMEOUT, deadline, judgeMinTime, null);
   }
 
-  @Test
-  void theDefaultsOfTheApplicationYmlAreValid() {
-    var valid = properties(true, Duration.ofSeconds(15), Duration.ofSeconds(2));
+  @EnableConfigurationProperties(OpenAnswerAiProperties.class)
+  static class Props { }
 
-    assertThat(valid.deadline()).isLessThan(OpenAnswerAiProperties.API_GATEWAY_CUT);
+  private static ApplicationContextRunner fromTheApplicationYml() {
+    return new ApplicationContextRunner()
+        .withInitializer(new ConfigDataApplicationContextInitializer())
+        .withUserConfiguration(Props.class);
+  }
+
+  // Lee el application.yml real: los valores por defecto, y que con el camino encendido arranca.
+  @Test
+  void theApplicationYmlBindsValidDefaults() {
+    fromTheApplicationYml()
+        .withPropertyValues("llm.open-answer.ai.enabled=true")
+        .run(context -> {
+          var bound = context.getBean(OpenAnswerAiProperties.class);
+
+          assertThat(bound.deadline()).isEqualTo(Duration.ofSeconds(15));
+          assertThat(bound.judgeMinTime()).isEqualTo(Duration.ofSeconds(2));
+          assertThat(bound.deadline()).isLessThan(OpenAnswerAiProperties.API_GATEWAY_CUT);
+        });
+  }
+
+  // Con el camino encendido, un plazo de 25 s en la configuración impide arrancar.
+  @Test
+  void aDeadlineAtTheGatewayCutInTheConfigurationStopsStartup() {
+    fromTheApplicationYml()
+        .withPropertyValues("llm.open-answer.ai.enabled=true", "llm.open-answer.ai.deadline=25s")
+        .run(context -> assertThat(context).hasFailed());
   }
 
   // Tiene que quedar por debajo de los 25 s del API Gateway: igual o más, no arranca.

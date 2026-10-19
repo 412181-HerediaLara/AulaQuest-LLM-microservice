@@ -294,21 +294,26 @@ class GatewayOpenAnswerJudgeTest {
   }
 
   // Plazo: un proveedor lento se corta con lo que queda del plazo, no con el timeout por llamada.
+  // El tope por intento es de 10 s y el plazo de 100 ms: el margen es amplio a propósito.
   @Test
   void aSlowProviderIsCutWhenTheDeadlineEnds() {
-    var judge = judge(enabled(), Optional.of(DEPLOYMENT), port(invocation -> {
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(eq(ModelFunction.EVALUATOR), any())).thenReturn(enabled());
+    var deployments = mock(ModelDeploymentRepository.class);
+    when(deployments.byId(any())).thenReturn(Optional.of(DEPLOYMENT));
+    var judge = new GatewayOpenAnswerJudge(configs, deployments, port(invocation -> {
       try {
-        Thread.sleep(Duration.ofSeconds(2));
+        Thread.sleep(Duration.ofSeconds(10));
       } catch (InterruptedException interrupted) {
         Thread.currentThread().interrupt();
       }
       return new ModelInvocationResult(VERDICT, "fake", "x-ai/grok");
-    }));
+    }), GatewayExecutor.disabled(), new ObjectMapper(), Duration.ofSeconds(10));
     long started = System.nanoTime();
 
     assertThatThrownBy(() -> judge.judge("s", List.of("r"), "a", () -> Duration.ofMillis(100)))
         .isInstanceOf(AiCorrectionUnavailableException.class)
         .hasMessageContaining("ModelTimeoutException");
-    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(1500));
+    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
   }
 }

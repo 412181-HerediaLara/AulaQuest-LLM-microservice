@@ -61,7 +61,8 @@ class GatewayDeadlineRunTest {
     assertThatThrownBy(() -> executor.run(spec(GatewayDeadlineRunTest::slow), remaining(
             Duration.ofMillis(100), Duration.ZERO)))
         .isInstanceOf(ModelTimeoutException.class);
-    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(1500));
+    // Sin el plazo esperaría el timeout por llamada (5 s): el margen es amplio a propósito.
+    assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(4));
     assertThat(calls).hasValue(1);
   }
 
@@ -70,6 +71,16 @@ class GatewayDeadlineRunTest {
   void itDoesNotRetryWhenTheDeadlineDoesNotReachTheBackoff() {
     assertThatThrownBy(() -> executor.run(spec(GatewayDeadlineRunTest::failing), remaining(
             Duration.ofSeconds(10), Duration.ofSeconds(10), Duration.ofMillis(50))))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("failure");
+    assertThat(calls).hasValue(1);
+  }
+
+  // Si el backoff se pasa del margen y el plazo vence mientras espera, no se reintenta.
+  @Test
+  void aDeadlineThatEndsDuringTheBackoffStopsTheRetry() {
+    assertThatThrownBy(() -> executor.run(spec(GatewayDeadlineRunTest::failing), remaining(
+            Duration.ofSeconds(10), Duration.ofSeconds(10), Duration.ofSeconds(10), Duration.ZERO)))
         .isInstanceOf(IllegalStateException.class)
         .hasMessage("failure");
     assertThat(calls).hasValue(1);
@@ -98,7 +109,7 @@ class GatewayDeadlineRunTest {
 
   private static String slow() {
     try {
-      Thread.sleep(Duration.ofSeconds(2));
+      Thread.sleep(PER_CALL);
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
     }
