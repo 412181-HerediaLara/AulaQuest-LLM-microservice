@@ -5,13 +5,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrTimeoutException;
 import java.awt.image.BufferedImage;
 import java.time.Duration;
 import java.util.Optional;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-import java.util.function.Supplier;
 import net.sourceforge.tess4j.Tesseract;
 import net.sourceforge.tess4j.TesseractException;
 import org.apache.pdfbox.Loader;
@@ -45,22 +38,16 @@ public final class Tess4jOcrAdapter implements OcrPort {
   /** Rotación de página de tres cuartos de vuelta: también intercambia ancho y alto. */
   private static final int ROTATION_THREE_QUARTER_TURN = 270;
 
-  /** Hilos de OCR simultáneos. Tesseract es una llamada nativa que no se puede
-   * interrumpir: tras un timeout el hilo sigue hasta que la librería termina, así
-   * que el pool limita la cantidad de hilos para que los colgados no se acumulen.
-   * La cola no tiene tope: las páginas que no consiguen hilo esperan en ella y,
-   * al vencer su presupuesto, se retiran de la cola (ver {@code abandon}). */
-  private static final int OCR_MAX_THREADS = 2;
-
-  /** Ejecutor daemon de hilos limitados para el render + OCR por presupuesto (B2). */
-  private static final ThreadPoolExecutor OCR_EXECUTOR = newOcrExecutor();
-
   /** Interruptor del OCR. */
   private final boolean enabled;
   /** Idiomas de Tesseract (p.ej. "spa" o "spa+eng"). */
   private final String language;
-  /** Ruta a tessdata, o vacío para la del sistema. */
+  /** Ruta a tessdata resuelta al construir (configurada, {@code TESSDATA_PREFIX}
+   * o una estándar), o {@code null} si no hay ninguna. */
   private final String dataPath;
+  /** Motivo de indisponibilidad, calculado una vez al construir: tessdata no
+   * cambia en runtime y así no se revisa el filesystem en cada OCR. */
+  private final String availabilityIssue;
   /** Píxeles máximos de una página renderizada; en páginas grandes se baja el
    * DPI en vez de dibujarlas a resolución completa. */
   private final long maxPixels;
@@ -78,7 +65,8 @@ public final class Tess4jOcrAdapter implements OcrPort {
       @Value("${llm.rag.ocr.max-pixels:25000000}") long maxPixelsParam) {
     this.enabled = enabledParam;
     this.language = languageParam;
-    this.dataPath = dataPathParam;
+    this.dataPath = TessdataAvailability.resolve(dataPathParam);
+    this.availabilityIssue = TessdataAvailability.reason(this.dataPath, languageParam);
     this.maxPixels = maxPixelsParam;
     this.images = new BoundedImageReader(maxPixelsParam);
   }
@@ -88,8 +76,10 @@ public final class Tess4jOcrAdapter implements OcrPort {
     if (!enabled || pdfBytes == null || pdfBytes.length == 0 || pageNumber < 1) {
       return Optional.empty();
     }
-    return withinBudget(
-        () -> recognizeNow(pdfBytes, pageNumber), budget, "la página " + pageNumber,
+    return OcrBudget.run(
+        () -> recognizeNow(pdfBytes, pageNumber),
+        budget,
+        "la página " + pageNumber,
         Optional::empty);
   }
 
@@ -98,9 +88,13 @@ public final class Tess4jOcrAdapter implements OcrPort {
     if (!enabled || imageBytes == null || imageBytes.length == 0) {
       return Optional.empty();
     }
-    return withinBudget(() -> recognizeImageNow(imageBytes), budget, "la imagen", () -> {
-      throw new OcrTimeoutException("El OCR de la imagen excedió su presupuesto");
-    });
+    return OcrBudget.run(
+        () -> recognizeImageNow(imageBytes),
+        budget,
+        "la imagen",
+        () -> {
+          throw new OcrTimeoutException("El OCR de la imagen excedió su presupuesto");
+        });
   }
 
   @Override
@@ -108,36 +102,14 @@ public final class Tess4jOcrAdapter implements OcrPort {
     return enabled;
   }
 
-  /** OCR en un hilo aparte, cancelable al vencer el presupuesto (B2).
-   * @param ocr trabajo de render + Tesseract, que ya degrada sus fallos a vacío
-   * @param budget presupuesto máximo, o {@code null} sin tope (corre acá)
-   * @param target qué se reconoce, para los mensajes
-   * @param onTimeout resultado al vencer: vacío (página) o excepción (imagen)
-   * @return el texto reconocido, o vacío si falla */
-  private static Optional<String> withinBudget(
-      Supplier<Optional<String>> ocr, Duration budget, String target,
-      Supplier<Optional<String>> onTimeout) {
-    if (budget == null || budget.isZero() || budget.isNegative()) {
-      return ocr.get();
-    }
-    Future<Optional<String>> task = OCR_EXECUTOR.submit(ocr::get);
-    try {
-      return task.get(budget.toNanos(), TimeUnit.NANOSECONDS);
-    } catch (TimeoutException timeout) {
-      abandon(task);
-      LOG.warn("OCR excedió el presupuesto de {} ms en {}", budget.toMillis(), target);
-      return onTimeout.get();
-    } catch (InterruptedException interrupted) {
-      abandon(task);
-      Thread.currentThread().interrupt();
-      return Optional.empty();
-    } catch (ExecutionException failed) {
-      if (failed.getCause() instanceof Error error) {
-        rethrowIfFatal(error);
-      }
-      LOG.warn("OCR falló en {}: {}", target, failed.getMessage());
-      return Optional.empty();
-    }
+  @Override
+  public boolean available() {
+    return availabilityIssue == null;
+  }
+
+  @Override
+  public String unavailableReason() {
+    return availabilityIssue;
   }
 
   private Optional<String> recognizeImageNow(byte[] imageBytes) {
@@ -152,7 +124,7 @@ public final class Tess4jOcrAdapter implements OcrPort {
       LOG.warn("OCR no disponible para la imagen: {}", notAvailable.getMessage());
       return Optional.empty();
     } catch (Error nativeFailure) {
-      rethrowIfFatal(nativeFailure);
+      OcrBudget.rethrowIfFatal(nativeFailure);
       LOG.warn("OCR falló por error nativo en la imagen: {}", nativeFailure.getMessage());
       return Optional.empty();
     }
@@ -162,6 +134,12 @@ public final class Tess4jOcrAdapter implements OcrPort {
    * @return el texto reconocido, o vacío si no hay texto
    * @throws TesseractException si Tesseract falla */
   private Optional<String> ocr(BufferedImage image) throws TesseractException {
+    if (!available()) {
+      // Sin tessdata válido, Tesseract hace SIGSEGV en recog_all_words y mata la
+      // JVM (no es una excepción atrapable). Se degrada a "sin texto" sin
+      // invocar el nativo (RNF1).
+      return Optional.empty();
+    }
     Tesseract tesseract = new Tesseract();
     if (dataPath != null && !dataPath.isBlank()) {
       tesseract.setDatapath(dataPath);
@@ -187,42 +165,12 @@ public final class Tess4jOcrAdapter implements OcrPort {
     } catch (Error nativeFailure) {
       // JNA lanza java.lang.Error ("Invalid memory access") cuando tessdata o la
       // librería están a medias; los errores que comprometen la JVM se propagan.
-      rethrowIfFatal(nativeFailure);
+      OcrBudget.rethrowIfFatal(nativeFailure);
       LOG.warn(
           "OCR falló por error nativo en la página {}: {}",
           pageNumber,
           nativeFailure.getMessage());
       return Optional.empty();
-    }
-  }
-
-  private static ThreadPoolExecutor newOcrExecutor() {
-    return new ThreadPoolExecutor(
-            OCR_MAX_THREADS,
-            OCR_MAX_THREADS,
-            0L,
-            TimeUnit.MILLISECONDS,
-            new LinkedBlockingQueue<>(),
-            runnable -> {
-              Thread thread = new Thread(runnable, "rag-ocr");
-              thread.setDaemon(true);
-              return thread;
-            });
-  }
-
-  /** Cancela la página y la saca de la cola si todavía no empezó, para que una
-   * página vencida no ocupe lugar ni corra después.
-   * @param task tarea de OCR a cancelar */
-  private static void abandon(Future<Optional<String>> task) {
-    task.cancel(true);
-    OCR_EXECUTOR.remove((Runnable) task);
-  }
-
-  /** @param failure error capturado durante el OCR
-   * @throws VirtualMachineError si el error compromete la JVM */
-  private static void rethrowIfFatal(Error failure) {
-    if (failure instanceof VirtualMachineError) {
-      throw failure;
     }
   }
 

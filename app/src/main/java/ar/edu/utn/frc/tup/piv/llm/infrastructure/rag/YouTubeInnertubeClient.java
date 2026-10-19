@@ -10,6 +10,7 @@ import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
@@ -39,6 +40,16 @@ public class YouTubeInnertubeClient {
 
   /** Ruta de la página del video: se usa para releer la API key. */
   private static final String WATCH_PATH = "/watch?v=";
+
+  /** Redirects que se siguen al releer la API key del watch. YouTube manda
+   * {@code www} a {@code m.youtube.com} con el cliente móvil. */
+  private static final int DEFAULT_MAX_REDIRECTS = 2;
+
+  /** Motivo de un fallo por key de innertube rechazada. */
+  private static final String REASON_KEY_REJECTED = "api key de innertube rechazada";
+
+  /** Motivo de un fallo por video bloqueado por el proveedor. */
+  private static final String REASON_VIDEO_BLOCKED = "video bloqueado por el proveedor";
 
   /** User-Agent del cliente móvil ANDROID de YouTube. */
   private static final String ANDROID_UA =
@@ -81,6 +92,9 @@ public class YouTubeInnertubeClient {
   /** Destinos admitidos para las peticiones salientes. */
   private final OutboundUrlGuard.DestinationPolicy destinationPolicy;
 
+  /** Descarga la página watch siguiendo sus redirects. */
+  private final WatchPageFetcher watchFetcher;
+
   /** Key leída del watch, cacheada para no repetir la petición por cada job. */
   private volatile String cachedApiKey;
 
@@ -91,20 +105,23 @@ public class YouTubeInnertubeClient {
    * @param baseUrlParam base del proveedor (por defecto YouTube)
    * @param apiKeyParam clave de innertube, o vacío
    * @param clientVersionParam versión del cliente ANDROID
-   * @param timeoutMsParam timeout de red en milisegundos */
+   * @param timeoutMsParam timeout de red en milisegundos
+   * @param maxRedirectsParam redirects máximos al releer la key del watch */
   @Autowired
   public YouTubeInnertubeClient(
       ObjectMapper mapperParam,
       @Value("${llm.rag.video.innertube-base-url:https://www.youtube.com}") String baseUrlParam,
       @Value("${llm.rag.video.innertube-api-key:}") String apiKeyParam,
       @Value("${llm.rag.video.client-version:20.10.38}") String clientVersionParam,
-      @Value("${llm.rag.video.player-timeout-ms:10000}") int timeoutMsParam) {
+      @Value("${llm.rag.video.player-timeout-ms:10000}") int timeoutMsParam,
+      @Value("${llm.rag.video.max-redirects:2}") int maxRedirectsParam) {
     this(
         mapperParam,
         baseUrlParam,
         apiKeyParam,
         clientVersionParam,
         timeoutMsParam,
+        maxRedirectsParam,
         OutboundUrlGuard.DestinationPolicy.PUBLIC_ONLY);
   }
 
@@ -121,12 +138,31 @@ public class YouTubeInnertubeClient {
       String clientVersionParam,
       int timeoutMsParam,
       OutboundUrlGuard.DestinationPolicy destinationPolicyParam) {
+    this(
+        mapperParam,
+        baseUrlParam,
+        apiKeyParam,
+        clientVersionParam,
+        timeoutMsParam,
+        DEFAULT_MAX_REDIRECTS,
+        destinationPolicyParam);
+  }
+
+  YouTubeInnertubeClient(
+      ObjectMapper mapperParam,
+      String baseUrlParam,
+      String apiKeyParam,
+      String clientVersionParam,
+      int timeoutMsParam,
+      int maxRedirectsParam,
+      OutboundUrlGuard.DestinationPolicy destinationPolicyParam) {
     this.mapper = mapperParam;
     this.baseUrl = baseUrlParam;
     this.apiKey = apiKeyParam;
     this.clientVersion = clientVersionParam;
     this.destinationPolicy = destinationPolicyParam;
     this.client = RestClient.builder().requestFactory(noRedirects(timeoutMsParam)).build();
+    this.watchFetcher = new WatchPageFetcher(this.client, maxRedirectsParam, destinationPolicyParam);
   }
 
   /** @param videoId id de 11 caracteres
@@ -135,7 +171,9 @@ public class YouTubeInnertubeClient {
    * @throws TranscriptNotFoundException si el video no está disponible
    * @throws TranscriptBlockedException si el proveedor limita o bloquea */
   public JsonNode fetchCaptionTracks(String videoId, String language) {
-    YouTubePlayerResponse response = player(videoId, language, firstKey(videoId));
+    // Sin key no se aborta: el player también responde sin ella. Solo un fallo
+    // del player se clasifica (RF2/RF3).
+    YouTubePlayerResponse response = player(videoId, language, firstKey(videoId).orElse(null));
     if (response.keyRejected()) {
       // La key configurada/cacheada puede haber rotado: se invalida y se relee
       // del watch sin caché antes de reintentar.
@@ -148,7 +186,7 @@ public class YouTubeInnertubeClient {
     if (response.keyRejected()) {
       // La key está mal o rotó: problema de plataforma, no del video. Se
       // clasifica transitorio para reintentar en vez de quedar INVALID_FILE.
-      throw new TranscriptBlockedException("api key de innertube rechazada");
+      throw new TranscriptBlockedException(REASON_KEY_REJECTED);
     }
     return switch (response.playability()) {
       case OK -> {
@@ -157,23 +195,18 @@ public class YouTubeInnertubeClient {
         }
         yield response.tracks();
       }
-      case BLOCKED -> throw new TranscriptBlockedException("video bloqueado por el proveedor");
+      case BLOCKED -> throw new TranscriptBlockedException(REASON_VIDEO_BLOCKED);
       case UNAVAILABLE -> throw new TranscriptNotFoundException("video " + videoId);
     };
   }
 
   /** @param videoId id del video
-   * @return la clave configurada o la leída del watch
-   * @throws TranscriptBlockedException si no hay ninguna clave disponible */
-  private String firstKey(String videoId) {
+   * @return la clave configurada o la leída del watch; vacío si no hay ninguna */
+  private Optional<String> firstKey(String videoId) {
     if (apiKey != null && !apiKey.isBlank()) {
-      return apiKey;
+      return Optional.of(apiKey);
     }
-    String watchKey = apiKeyFromWatch(videoId, false);
-    if (watchKey == null || watchKey.isBlank()) {
-      throw new TranscriptBlockedException("sin api key de innertube");
-    }
-    return watchKey;
+    return Optional.ofNullable(apiKeyFromWatch(videoId, false)).filter(key -> !key.isBlank());
   }
 
   /** @param videoId id del video
@@ -183,12 +216,11 @@ public class YouTubeInnertubeClient {
    * @throws TranscriptBlockedException si limita (429/5xx) o la red falla */
   private YouTubePlayerResponse player(String videoId, String language, String key) {
     try {
-      String uri =
-          UriComponentsBuilder.fromUriString(baseUrl)
-              .path(PLAYER_PATH)
-              .queryParam("key", key)
-              .build()
-              .toUriString();
+      UriComponentsBuilder builder = UriComponentsBuilder.fromUriString(baseUrl).path(PLAYER_PATH);
+      if (key != null && !key.isBlank()) {
+        builder.queryParam("key", key);
+      }
+      String uri = builder.build().toUriString();
       OutboundUrlGuard.requirePublicHttpUrl(uri, destinationPolicy);
       String body =
           client
@@ -236,9 +268,11 @@ public class YouTubeInnertubeClient {
     return Map.of("context", Map.of("client", clientContext), "videoId", videoId);
   }
 
-  /** @param videoId id del video
+  /** Lee la API key de la página watch siguiendo sus redirects (YouTube manda
+   * {@code www} a {@code m.youtube.com} con el cliente móvil).
+   * @param videoId id del video
    * @param forceRefresh si {@code true}, ignora la caché y la actualiza
-   * @return la API key de la página watch, o {@code null} */
+   * @return la API key de la página watch, o {@code null} si no hay ninguna */
   private String apiKeyFromWatch(String videoId, boolean forceRefresh) {
     if (!forceRefresh) {
       String cached = cachedApiKey;
@@ -247,31 +281,28 @@ public class YouTubeInnertubeClient {
       }
     }
     try {
-      String uri =
-          UriComponentsBuilder.fromUriString(baseUrl)
-              .path(WATCH_PATH + videoId)
-              .build()
-              .toUriString();
-      OutboundUrlGuard.requirePublicHttpUrl(uri, destinationPolicy);
-      String page =
-          client
-              .get()
-              .uri(uri)
-              .header("User-Agent", ANDROID_UA)
-              .accept(MediaType.TEXT_HTML)
-              .retrieve()
-              .body(String.class);
-      Matcher matcher = WATCH_API_KEY.matcher(page == null ? "" : page);
-      if (matcher.find()) {
-        cachedApiKey = matcher.group(1);
-        cachedApiKeyExpiresAt = System.currentTimeMillis() + API_KEY_CACHE_TTL_MILLIS;
-        return cachedApiKey;
-      }
-      return null;
+      String startUrl =
+          UriComponentsBuilder.fromUriString(baseUrl).path(WATCH_PATH + videoId).build().toUriString();
+      // El GET /watch con UA móvil responde 302 a m.youtube.com; el fetcher sigue
+      // el redirect a mano validando cada destino con el guard de SSRF. Sin key,
+      // el llamador igual invoca el player (RF2).
+      return cacheKeyFrom(watchFetcher.fetch(startUrl, ANDROID_UA));
     } catch (Exception watchFailure) {
       LOG.debug("No se pudo releer la API key de innertube del watch", watchFailure);
       return null;
     }
+  }
+
+  /** @param page cuerpo de la página watch ya resuelta
+   * @return la key cacheada, o {@code null} si la página no la trae */
+  private String cacheKeyFrom(String page) {
+    Matcher matcher = WATCH_API_KEY.matcher(page == null ? "" : page);
+    if (matcher.find()) {
+      cachedApiKey = matcher.group(1);
+      cachedApiKeyExpiresAt = System.currentTimeMillis() + API_KEY_CACHE_TTL_MILLIS;
+      return cachedApiKey;
+    }
+    return null;
   }
 
   /** Invalida la key cacheada: vence la entrada para forzar la relectura. */

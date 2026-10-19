@@ -168,6 +168,11 @@ services:
       LLM_TUTOR_RETRIEVAL_TIMEOUT_MS: "${LLM_TUTOR_RETRIEVAL_TIMEOUT_MS:-3000}"
       # Imágenes del material (PNG, JPG, WEBP) y páginas escaneadas: OCR con el Tesseract de la imagen.
       LLM_RAG_OCR_ENABLED: "${LLM_RAG_OCR_ENABLED:-true}"
+      # tessdata de Tesseract en la imagen: sin esto el OCR busca en el CWD, no carga
+      # idiomas y el binario nativo hace SIGSEGV matando la JVM. fail-fast aborta el
+      # arranque si el OCR está habilitado y el data-path no es válido.
+      LLM_RAG_OCR_DATA_PATH: "${LLM_RAG_OCR_DATA_PATH:-/usr/share/tesseract-ocr/5/tessdata}"
+      LLM_RAG_OCR_FAIL_FAST: "${LLM_RAG_OCR_FAIL_FAST:-true}"
       # Orígenes de material además de FILE (contrato bilateral v1.4.0). LINK y VIDEO están
       # implementados y habilitados por defecto; ponerlos en false manda LINK/VIDEO a dead-letter.
       # VIDEO es un link de YouTube y su transcripción se obtiene de los captions; requiere egress a

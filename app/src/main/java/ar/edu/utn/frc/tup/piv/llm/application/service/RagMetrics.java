@@ -88,6 +88,14 @@ public final class RagMetrics {
   /** Páginas escaneadas omitidas por agotar el presupuesto de OCR (HU #3989, B1). */
   static final String INGESTION_OCR_TRUNCATED = "llm.rag.ingestion.ocr.truncated";
 
+  /** OCR habilitado pero sin tessdata o idiomas disponibles (no se invoca el nativo). */
+  static final String OCR_UNAVAILABLE = "llm.rag.ocr.unavailable";
+
+  /** Valor del tag {@code failure_reason} de un resultado exitoso: mantiene el
+   * mismo set de tags que las series de fallo, para que Prometheus no rechace
+   * la métrica por etiquetas inconsistentes. */
+  static final String MATERIAL_RESULT_NO_FAILURE = "none";
+
   /** Bloqueos del proveedor de captions al extraer la transcripción de un
    * VIDEO (HU 4477): cuenta los fallos transitorios que se reintentan. */
   static final String VIDEO_TRANSCRIPT_BLOCKED = "llm.rag.video.transcript.blocked";
@@ -394,6 +402,15 @@ public final class RagMetrics {
     }
   }
 
+  /** Registra que el OCR está habilitado pero su tessdata no está disponible
+   * (HU OCR): cardinalidad cerrada por {@code reason}, sin rutas ni datos.
+   * @param reason motivo cerrado de la indisponibilidad */
+  public void recordOcrUnavailable(String reason) {
+    if (meters != null && reason != null) {
+      meters.counter(OCR_UNAVAILABLE, TAG_REASON, reason).increment();
+    }
+  }
+
   /** Registra un bloqueo del proveedor al extraer la transcripción de un VIDEO
    * (HU 4477). El fallo es transitorio: se reintenta con backoff. */
   public void recordVideoTranscriptBlocked() {
@@ -537,11 +554,14 @@ public final class RagMetrics {
     if (meters == null || outcome == null) {
       return;
     }
-    if (failureReason == null) {
-      meters.counter(MATERIAL_RESULTS, "outcome", outcome).increment();
-    } else {
-      meters.counter(MATERIAL_RESULTS, "outcome", outcome, "failure_reason", failureReason).increment();
-    }
+    // El tag failure_reason va siempre, con "none" cuando no hay fallo: así
+    // todas las series del meter tienen el mismo set de etiquetas (Prometheus
+    // rechaza la métrica si una serie omite una etiqueta que otra declara).
+    String reason =
+        failureReason == null || failureReason.isBlank()
+            ? MATERIAL_RESULT_NO_FAILURE
+            : failureReason;
+    meters.counter(MATERIAL_RESULTS, "outcome", outcome, "failure_reason", reason).increment();
   }
 
   /** Actualiza gauges del monitor sin etiquetas de material.
