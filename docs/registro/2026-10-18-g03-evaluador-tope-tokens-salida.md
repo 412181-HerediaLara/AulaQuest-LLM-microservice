@@ -21,6 +21,9 @@ JSON del evaluador llega truncado. Con `qwen/qwen3.8-27b` (293 tokens) funcionó
 
 - EVALUATOR usa `llm.evaluation.max-output-tokens` (`LLM_EVALUATION_MAX_OUTPUT_TOKENS`, default
   **2048**). Un valor no positivo impide arrancar el servicio.
+- **La calibración usa el mismo tope**: `CalibrationInferencePolicy` lee la misma propiedad, para que
+  un modelo de razonamiento no repruebe la calibración por truncarse antes que en uso real. Un test de
+  consistencia (`EvaluationOutputCapConsistencyTest`) verifica que ambos bindean la misma propiedad.
 - TUTOR y GENERATOR conservan 512 (no se tocan en este cambio).
 - No se envía `reasoning_effort`: Groq lo admite para gpt-oss (`low`/`medium`/`high`) pero con
   valores distintos por modelo, y mandarlo a un modelo que no lo soporta rompería la llamada.
@@ -36,6 +39,8 @@ JSON del evaluador llega truncado. Con `qwen/qwen3.8-27b` (293 tokens) funcionó
 
 - `LangChain4jModelAdapterTest`: EVALUATOR envía el tope configurado; TUTOR y GENERATOR, 512; tope 0
   rechazado.
+- `CalibrationInferencePolicyTest` y `EvaluationOutputCapConsistencyTest`: la calibración usa el mismo
+  tope que el evaluador (misma propiedad).
 - `OpenAiCompatibleRequestFactoryTest`: el tope viaja como `max_tokens` y no se agrega
   `reasoning_effort`.
 - Gate (2026-10-18): `git diff --check` limpio, `./mvnw clean compile` OK y `./mvnw verify`

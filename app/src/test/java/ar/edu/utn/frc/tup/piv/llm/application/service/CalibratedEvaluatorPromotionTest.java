@@ -16,12 +16,15 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.support.TransactionOperations;
 
 class CalibratedEvaluatorPromotionTest {
   private final CalibrationCredentialPort deployments = mock(CalibrationCredentialPort.class);
   private final ModelAssignmentService assignments = mock(ModelAssignmentService.class);
+  private final EvaluationMetrics metrics = mock(EvaluationMetrics.class);
   private final CalibratedEvaluatorPromotion promotion =
-      new CalibratedEvaluatorPromotion(deployments, assignments, true);
+      new CalibratedEvaluatorPromotion(deployments, assignments,
+          TransactionOperations.withoutTransaction(), metrics, true);
 
   @Test
   void verifiesActivatesAndAssignsTheEvaluatorInThatOrder() {
@@ -50,12 +53,28 @@ class CalibratedEvaluatorPromotionTest {
     verify(assignments, never()).replaceSingle(any(), any(), any());
   }
 
+  // Si la reasignación falla, la activación ya quedó confirmada y el fallo deja
+  // un rastro (métrica + log): no se propaga ni deshace la activación.
+  @Test
+  void anAssignmentFailureKeepsTheActivationAndRecordsTheFailure() {
+    UUID deployment = UUID.randomUUID();
+    doThrow(new IllegalArgumentException("El modelo no existe"))
+        .when(assignments).replaceSingle(any(), any(), any());
+
+    promotion.promote(deployment, UUID.randomUUID());
+
+    verify(deployments).markVerifiedByCalibration(deployment);
+    verify(deployments).activate(deployment);
+    verify(metrics).recordPromotionFailure();
+  }
+
   // Con el interruptor apagado (default) la corrida aprobada verifica y activa,
   // pero no toca la asignación de EVALUATOR de la plataforma.
   @Test
   void withTheSwitchOffThePassedRunActivatesWithoutReassigningTheEvaluator() {
     UUID deployment = UUID.randomUUID();
-    var disabled = new CalibratedEvaluatorPromotion(deployments, assignments, false);
+    var disabled = new CalibratedEvaluatorPromotion(deployments, assignments,
+        TransactionOperations.withoutTransaction(), metrics, false);
 
     disabled.promote(deployment, UUID.randomUUID());
 
@@ -63,5 +82,6 @@ class CalibratedEvaluatorPromotionTest {
     order.verify(deployments).markVerifiedByCalibration(deployment);
     order.verify(deployments).activate(deployment);
     verify(assignments, never()).replaceSingle(any(), any(), any());
+    verify(metrics, never()).recordPromotionFailure();
   }
 }

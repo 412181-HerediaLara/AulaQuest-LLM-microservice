@@ -158,7 +158,7 @@ class RealCalibrationExecutorTest {
       GatewayBudgetPort budget) {
     CalibrationRunExecutionPort port = runPort(runs);
     return new RealCalibrationExecutor(port, credentialPort(usage), gateway,
-        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(), skills, budget),
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048), skills, budget),
         new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion);
   }
 
@@ -279,13 +279,13 @@ class RealCalibrationExecutorTest {
         new CorrelationFactory());
 
     assertThatThrownBy(() -> new RealCalibrationExecutor(port, credentialPort(usage), null,
-        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(),
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
             mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class)), publisher,
         promotion))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("provider es obligatorio");
     assertThatThrownBy(() -> new RealCalibrationExecutor(port, credentialPort(usage), gateway,
-        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(),
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
             mock(CalibrationEvaluatorSkillsPort.class), null), publisher, promotion))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("budget es obligatorio");
@@ -298,7 +298,7 @@ class RealCalibrationExecutorTest {
 
     assertThatThrownBy(() -> new RealCalibrationExecutor(port,
         credentialPort(mock(ProviderCredentialRepository.class)), provider(),
-        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(),
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
             mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class)), publisher, null))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("promotion es obligatorio");

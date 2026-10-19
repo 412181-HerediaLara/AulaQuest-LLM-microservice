@@ -43,6 +43,9 @@ public class EvaluationMetrics {
   /** Nombre del contador de motores elegidos, etiquetado por modo y motor. */
   public static final String ENGINE_COUNTER = "llm.evaluator.engine";
 
+  /** Nombre del contador de reasignaciones de EVALUATOR que fallaron. */
+  public static final String PROMOTION_FAILURE_COUNTER = "llm.evaluator.promotion.failures";
+
   /** Registro Micrometer efectivo; nunca nulo. */
   private final MeterRegistry meters;
   /** Histograma de latencia de evaluación. */
@@ -129,6 +132,13 @@ public class EvaluationMetrics {
             "mode", mode.name().toLowerCase(Locale.ROOT),
             "engine", engine.name().toLowerCase(Locale.ROOT))
         .increment();
+  }
+
+  /** Cuenta una calibración institucional aprobada cuya reasignación global de
+   * EVALUATOR falló. El deployment queda activo y verificado, pero el evaluador
+   * de la plataforma no cambió. */
+  public void recordPromotionFailure() {
+    meters.counter(PROMOTION_FAILURE_COUNTER).increment();
   }
 
   /** Actualiza los gauges de cola con los conteos actuales.

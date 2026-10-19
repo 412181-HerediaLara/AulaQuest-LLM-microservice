@@ -23,12 +23,11 @@ por `PUT /model-assignments/evaluator`).
 
 ## Regla vigente
 
-- Una corrida institucional `PASSED` llama a `CalibratedEvaluatorPromotion.promote`, que en **una sola
-  transacción**: marca `chat_verified_at` si faltaba (la calibración aprobada ya prueba que el modelo
-- Una corrida institucional `PASSED` llama a `CalibratedEvaluatorPromotion.promote`, que en **una sola
-  transacción**: marca `chat_verified_at` si faltaba (la calibración aprobada ya prueba que el modelo
-  responde), activa el deployment y —con el interruptor encendido— le asigna EVALUATOR con
-  `ModelAssignmentService.replaceSingle`. El `CallerIdentity` que recibe `replaceSingle` es de sistema
+- Una corrida institucional `PASSED` llama a `CalibratedEvaluatorPromotion.promote`: marca
+  `chat_verified_at` si faltaba (la calibración aprobada ya prueba que el modelo responde) y activa el
+  deployment **en una transacción**; se confirman primero, así que una reasignación que falla no las
+  deshace. Con el interruptor encendido, le asigna EVALUATOR con `ModelAssignmentService.replaceSingle`
+  en un paso aparte. El `CallerIdentity` que recibe `replaceSingle` es de sistema
   (`serviceId = llm-service`, `request_id = institutional-calibration-<runId>`), pero
   `function_model_config` solo persiste `updated_by_user_id` (nulo en este caso): ni ese `request_id`
   ni el `serviceId` quedan guardados en una auditoría propia.
@@ -36,6 +35,12 @@ por `PUT /model-assignments/evaluator`).
   (`LLM_CALIBRATIONS_PROMOTE_EVALUATOR_ENABLED`), **apagado por defecto**. Apagado, la corrida aprobada
   marca `chat_verified_at` y activa el deployment, pero no toca la asignación de la plataforma. Se
   enciende solo donde se acordó, porque cambia el evaluador de todos los cursos sin asignación propia.
+- **Si la reasignación falla** (modelo de curso, lock, timeout), la corrida sigue `PASSED` y el
+  deployment queda activo y verificado; el fallo deja un rastro consultable: la métrica
+  `llm.evaluator.promotion.failures` y un log con el `deploymentId` y el `runId`. No se reintenta solo.
+- **El seed demo y la promoción no pueden estar encendidos a la vez**: `DemoCalibrationPromotionGuard`
+  impide el arranque (los dos flags de `.env`/`compose`), porque el Golden Set demo lo generó el propio
+  modelo y no certifica.
 - La cuota de la corrida se liquida **antes** de promover, y cada paso es independiente: una
   promoción que falla no deja la reserva tomada, y una liquidación que falla no impide promover. La
   causa de cualquiera de los dos queda completa en el log de la corrida.
