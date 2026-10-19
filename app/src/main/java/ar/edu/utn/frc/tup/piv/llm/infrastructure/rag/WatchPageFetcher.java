@@ -34,7 +34,9 @@ final class WatchPageFetcher {
   WatchPageFetcher(
       RestClient clientParam, int maxRedirectsParam, OutboundUrlGuard.DestinationPolicy policyParam) {
     this.client = clientParam;
-    this.maxRedirects = maxRedirectsParam;
+    // Un tope negativo dejaría el for sin iterar y el watch sin pedir; se
+    // normaliza a 0 (una única petición, sin seguir redirects).
+    this.maxRedirects = Math.max(0, maxRedirectsParam);
     this.policy = policyParam;
   }
 

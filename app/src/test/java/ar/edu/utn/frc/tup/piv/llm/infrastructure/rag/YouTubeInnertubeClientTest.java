@@ -347,6 +347,23 @@ class YouTubeInnertubeClientTest {
   }
 
   @Test
+  void aNegativeNumberOfRedirectsBehavesAsZero() {
+    YouTubeInnertubeClient withoutKey = clientWithRedirects(wireMock.baseUrl(), "", -1);
+    wireMock.stubFor(
+        get(urlPathEqualTo(WATCH_PATH))
+            .willReturn(
+                aResponse()
+                    .withStatus(302)
+                    .withHeader("Location", WATCH_PATH + "?v=" + VIDEO_ID)));
+    stubPlayer(200, TRACKS);
+
+    assertThat(withoutKey.fetchCaptionTracks(VIDEO_ID, "es").isArray()).isTrue();
+    // El tope negativo se normaliza a 0: una sola petición, sin seguir el redirect.
+    wireMock.verify(1, getRequestedFor(urlPathEqualTo(WATCH_PATH)));
+    wireMock.verify(postRequestedFor(urlPathEqualTo(PLAYER_PATH)).withoutQueryParam("key"));
+  }
+
+  @Test
   void aRedirectWithoutLocationIsIgnoredAndThePlayerRunsWithoutAKey() {
     YouTubeInnertubeClient withoutKey =
         clientWith(wireMock.baseUrl(), "", OutboundUrlGuard.DestinationPolicy.ANY);
