@@ -48,13 +48,22 @@ La configuración y las guardas de la Fase 1 ya están en el repo:
 
 Guardas de código:
 
-- `Tess4jOcrAdapter` comprueba **antes de invocar el nativo** que el data-path exista y que cada
-  idioma de `llm.rag.ocr.language` tenga su `<lang>.traineddata`. Sin eso, devuelve "sin texto" y
-  nunca toca Tesseract (evita el `SIGSEGV`).
+- `Tess4jOcrAdapter` resuelve el data-path **una sola vez** al construir (configurado →
+  `TESSDATA_PREFIX` → rutas estándar del sistema `/usr/share/tesseract-ocr/*/tessdata` y
+  `/usr/share/tessdata`) y comprueba **antes de invocar el nativo** que exista y que cada idioma de
+  `llm.rag.ocr.language` tenga su `<lang>.traineddata`. Sin eso, devuelve "sin texto" y nunca toca
+  Tesseract (evita el `SIGSEGV`).
 - `ImageTextExtractor.ensureAvailable()` rechaza la imagen con `UNSUPPORTED_MEDIA_TYPE` si el OCR está
   apagado o no disponible.
+- `RagVisualIndexer.appendOcrChunks` reporta la indisponibilidad (métrica + log acotado) cuando el
+  OCR está habilitado pero sin tessdata y omitiría las páginas escaneadas de un PDF.
 - `OcrStartupValidator` valida al arrancar: con `fail-fast=true` (default) el servicio **no
   arranca** si el OCR está habilitado sin tessdata válido; con `fail-fast=false` queda degradado.
+
+> **Cambio de comportamiento (PR #228):** antes, con `data-path` vacío Tess4J buscaba en el CWD
+> (`./`) y fallaba con `SIGSEGV`. Ahora, si no hay `data-path` ni `TESSDATA_PREFIX`, se usa la ruta
+> estándar del sistema si existe; si no existe ninguna, el OCR queda no disponible (y con
+> `fail-fast=true` el arranque no procede).
 
 ## Verificación
 
@@ -68,8 +77,13 @@ Guardas de código:
 ## Métrica
 
 `llm_rag_ocr_unavailable_total{reason=...}` — `data_path_missing` o `language_missing`. Se registra
-una sola vez al detectar la indisponibilidad (no por request). Si aparece, revisar
+al detectar la indisponibilidad en el arranque y una vez por documento cuando `RagVisualIndexer`
+omite páginas escaneadas de un PDF por OCR no disponible (no por request). Si aparece, revisar
 `LLM_RAG_OCR_DATA_PATH`/`TESSDATA_PREFIX` antes de habilitar el OCR.
+
+> **Cambio observable:** `llm_rag_ingestion_material_results` ahora incluye siempre el tag
+> `failure_reason`, con valor `none` en los resultados exitosos. Las alertas y el dashboard filtran
+> por `outcome="failed"`, así que no se ven afectados.
 
 ## Fuera de alcance (fase 2, pendiente)
 

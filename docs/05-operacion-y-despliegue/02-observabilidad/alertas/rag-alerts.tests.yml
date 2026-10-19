@@ -38,6 +38,17 @@ tests:
               summary: "Material terminal sin resultado de ingesta"
               description: "Un material por referencia quedó terminal y no tiene MATERIAL_INDEXED ni MATERIAL_INDEXING_FAILED en el outbox después del período de gracia.\n"
 
+  # Un resultado exitoso lleva failure_reason="none" (series con etiquetas
+  # homogéneas) y no debe disparar la alerta de fallo terminal.
+  - interval: 1m
+    input_series:
+      - series: 'llm_rag_ingestion_material_results_total{outcome="indexed",failure_reason="none"}'
+        values: '0+1x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: RagMaterialIndexingFailed
+        exp_alerts: []
+
   # El detalle por material saturado dispara la alerta de capacidad.
   - interval: 1m
     input_series:
