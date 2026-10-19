@@ -45,6 +45,78 @@ La conformidad técnica final de Back Office y las ocho operaciones están en el
 La compatibilidad FE informada no sustituye comprobar SHA/imagen, Flyway, Gateway/Nginx,
 ADMIN/auditoría y flag global del entorno candidato, que puede ser posterior a esta rama.
 
+### Gate de cierre de PR #237 — 2026-10-19
+
+PR #237 comprobada OPEN, no Draft, sobre `49acd5da0` antes de las correcciones. Se conserva
+su rama `feature/s03/llm-s03-h9844-decision-vista-usuarios-demo` y su worktree aislado.
+Base develop: `58714beccc6d36d4a1b9564f939ab5eca33cd95e`. Correcciones locales trazables:
+`d20cd3fd1` (fuente/alcance de decisión y comentario de identidad) y `890909704`
+(conformidad final y checklist). Sin cambios productivos, contratos, reglas ni defaults.
+
+**Gate integral APROBADO sobre `89090970426718082a6098d8d5fc61a9f3b882cb`, árbol limpio.**
+El commit posterior incorpora únicamente esta evidencia documental, sin cambios Java ni merge
+de develop posterior al gate. El resultado focal histórico no se utiliza como sustituto.
+
+| Comando desde la raíz | Resultado |
+|---|---|
+| git diff --check | PASS; repetido al cerrar |
+| .\mvnw.cmd -B clean compile | BUILD SUCCESS, 10 módulos, 1 min 05 s |
+| .\mvnw.cmd -B clean verify '-Dintegration=true' | BUILD SUCCESS, 10 módulos, 36 min 37 s; fin 01:37:06 ART |
+| Checkstyle / PMD del ciclo oficial | PASS; cero violaciones Checkstyle; reglas y exclusiones intactas |
+| .\mvnw.cmd -B jacoco:report | BUILD SUCCESS, 18.500 s |
+| .\mvnw.cmd -B -pl app jacoco:check@check | BUILD SUCCESS, 7.520 s; mínimo vigente 90 % de instrucciones satisfecho |
+| Instrucciones app | 179791 / 188237 = **95.513103 %** |
+| Líneas app | 34570 / 36214 = **95.460319 %** |
+| Ramas app | 11486 / 13591 = **84.511809 %**; no confundir con el umbral de instrucciones |
+
+Recuento XML de **todos los módulos del pom**, incluidos labs/infra/fake-gateway y
+labs/infra/platform-fixtures: **6575 unitarias + 1263 IT**, cero fallos/errores.
+Son 7838 casos reportados, **7824 ejecutados y 14 omitidos** (11 unitarios, 3 IT).
+App: 6470 unitarios/1237 IT; provider-fake 26 unitarios; provider-onnx-local 16 unitarios;
+fake-gateway 40 unitarios; platform-fixtures 23 unitarios/26 IT. No hay filtros de selección
+en el gate integral. No se agregó ni modificó ninguna exclusión o anotación Disabled.
+
+| Omisión existente | Casos | Motivo comprobado |
+|---|---|---|
+| RagAlertsPromtoolTest.alertRulesFireForANewFailureCodeAndForAMissingResult | 1 unitario | El bash utilizado no ve promtool ni Docker; salida 77, no se declara prueba real aprobada |
+| ModerationCorpusGateTest.providerMeetsTheGoldenSetTargets [1]/[2] | 2 unitarios | Sin respuestas grabadas de los proveedores |
+| ModerationCorpusReportTest.writesThePerProviderReportFromTheRecordedAnswers | 1 unitario | Sin respuestas grabadas |
+| ModerationProviderRecorderTest.recordSafeguard / recordOmni | 2 unitarios | Variables de claves de prueba ausentes; no se solicitan secretos |
+| ModerationReplayGeneratorTest.generate | 1 unitario | MODERATION_REPLAY_GENERATE ausente |
+| ModerationSeverityCalibrationGateTest.configuredSeverityIsTheCalibratedOne [1]/[2] | 2 unitarios | Sin respuestas grabadas |
+| OnnxTextEmbedderRealModelTest.aThreadCapDoesNotChangeTheVectors / producesSemanticallyUsefulVectorsOf768Dimensions | 2 unitarios | LLM_ONNX_LOCAL_MODEL_PATH ausente |
+| RagQualityCalibrationIT.calibratesTheAbstentionThreshold / writesTheReportOfTheLastRun | 2 IT | LLM_ONNX_LOCAL_MODEL_PATH ausente |
+| VersionedSkillRepositoryIT.removeFavoriteDeletesApiCreatedFavoriteWithHistory | 1 IT | Disabled ya presente en develop por bug de FK ON DELETE RESTRICT del historial V104; no es una omisión de entorno ni se corrige en este alcance |
+
+Las suites pertinentes quedaron aprobadas dentro del gate: UserConsumptionServiceTest 6/6,
+UserConsumptionControllerIT 13/13 y GatewayIdentityRealHttpIT 18/18, sin omisiones. Se preserva
+la evidencia de auditoría ADMIN humano/M2M, actor_user_id, request_id y traceparent.
+actor_service es VARCHAR(120) (V1); AuditRepository almacena CallerIdentity.serviceId y
+CallerIdentity.ofUser utiliza el UUID humano como string. El comentario del IT explica esa
+semántica histórica sin renombrar columnas ni debilitar aserciones.
+
+Flyway/PostgreSQL: esquema limpio con 131 migraciones hasta V161 y upgrades históricos
+aprobados. No se editaron migraciones ni se operó una base persistente. V161 es el final
+observado en esta rama, no un requisito de versión impuesto al servidor: comparar siempre
+el historial con las migraciones de la imagen candidata real.
+
+El ancla §10.7 se comprobó en el HTML renderizado por GitHub (Contents API, media type html,
+archivo de integración en `49acd5da09f68121d5b58190f0803336871fe65c`): existe exactamente
+id `user-content-107-vista-por-usuario-integracióndemo-del-tpi` con su href nativo
+`#107-vista-por-usuario-integracióndemo-del-tpi`. El encabezado no cambió; se conserva el enlace.
+
+Logs locales `review237-{compile,verify,jacoco-report,jacoco-check}.log` en el directorio
+padre administrativo del worktree, fuera del contenido versionado. Java 21.0.9, Windows y
+Docker 29.7.2; PostgreSQL/Kafka efímeros. No se ejecutó el generador Javadoc ni E2E real.
+
+**Bloqueo remoto externo observado:** el check check-pr-naming-convention del run
+39195767336 no llegó a iniciar (cero steps): la anotación de GitHub informa pagos recientes
+fallidos/límite de gasto de la cuenta. La rama y destino cumplen el regex versionado; no es
+un fallo de nombre ni se cambian reglas para eludirlo. El responsable de la cuenta debe
+resolverlo y reintentar el job; el gate local no sobreescribe checks ni protecciones remotos.
+La PR mantiene REVIEW_REQUIRED. Publicación manual de los commits y revisión/CI siguen
+pendientes; no hubo push, merge, cambios en Taiga, .env, credenciales ni servidores.
+
 ## Cierre económico Sprint 3: operación desactivada
 
 - Defaults: observation-enabled=false, charging-enabled=false, enabled-functions vacío
