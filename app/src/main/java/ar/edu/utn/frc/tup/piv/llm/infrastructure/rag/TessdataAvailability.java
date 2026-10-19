@@ -89,20 +89,28 @@ final class TessdataAvailability {
     }
   }
 
-  /** @return las rutas estándar candidatas, en orden; solo las que existen */
-  private static List<String> standardDataPaths() {
+  /** @return las rutas estándar candidatas, en orden, de la imagen del sistema */
+  static List<String> standardDataPaths() {
+    return standardDataPaths(SYSTEM_TESSDATA_PARENT);
+  }
+
+  /** Seam para tests: candidatos a partir de un directorio padre dado.
+   * @param versionsParent directorio que contiene las versiones de Tesseract
+   * @return las rutas candidatas, con la versión más nueva primero */
+  static List<String> standardDataPaths(Path versionsParent) {
     List<String> candidates = new ArrayList<>();
-    for (Path versioned : versionedTessdataDirs()) {
+    for (Path versioned : versionedTessdataDirs(versionsParent)) {
       candidates.add(versioned.toString());
     }
     candidates.add(SYSTEM_TESSDATA.toString());
     return candidates;
   }
 
-  /** @return los directorios tessdata versionados existentes en el sistema */
-  private static List<Path> versionedTessdataDirs() {
+  /** @param parent directorio que contiene las versiones de Tesseract
+   * @return los directorios tessdata versionados existentes, más nuevos primero */
+  private static List<Path> versionedTessdataDirs(Path parent) {
     List<Path> dirs = new ArrayList<>();
-    File[] versions = SYSTEM_TESSDATA_PARENT.toFile().listFiles(File::isDirectory);
+    File[] versions = parent.toFile().listFiles(File::isDirectory);
     if (versions == null) {
       return dirs;
     }
@@ -112,7 +120,8 @@ final class TessdataAvailability {
         dirs.add(tessdata);
       }
     }
-    dirs.sort(Comparator.naturalOrder());
+    // La versión más nueva primero: si conviven 4.00 y 5, se elige 5.
+    dirs.sort(Comparator.reverseOrder());
     return dirs;
   }
 }

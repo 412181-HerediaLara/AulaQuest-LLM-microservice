@@ -38,6 +38,16 @@ class TessdataAvailabilityTest {
   }
 
   @Test
+  void standardDataPathsPreferTheNewestVersion(@TempDir Path root) throws IOException {
+    Files.createDirectories(root.resolve("4.00/tessdata"));
+    Files.createDirectories(root.resolve("5/tessdata"));
+
+    List<String> candidates = TessdataAvailability.standardDataPaths(root);
+
+    assertThat(candidates).first().isEqualTo(root.resolve("5/tessdata").toString());
+  }
+
+  @Test
   void aMissingFallbackResolvesToNull() {
     assertThat(TessdataAvailability.resolve("", "", List.of("/no/existe"))).isNull();
   }
