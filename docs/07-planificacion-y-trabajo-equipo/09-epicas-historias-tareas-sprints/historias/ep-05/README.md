@@ -18,12 +18,14 @@
 |---|---|---|---|---|---|
 | [LLM-EP05-H01](h01.md) | Recibir una respuesta socrática del tutor, filtrada por los dos guardarraíles *(ex-S05-H01)* | **HU** de valor | P3+P2 | `LLM-EP02-H01` | 🟢 Construida — camino síncrono completo; streaming fuera de alcance (documentado, no es hueco) |
 | [LLM-EP05-H02](h02.md) | Retomar una conversación anterior con el tutor *(ex-S05-H02)* | **HU** de valor | P3+P2 | `LLM-EP05-H01` | 🟢 Construida — repositorios sin cobertura de integración real todavía (bloqueo de Docker/Testcontainers) |
-| [LLM-EP05-H03](h03.md) | Retomar el hilo de una consulta con el tutor sin perder el contexto *(ex-S05-H03)* | **HU** de valor | P3 | `LLM-EP05-H01`, `LLM-EP05-H02` | ⚪ Borrador |
-| [LLM-EP05-H04](h04.md) *(propuesta)* | Aviso claro al alumno cuando supera su cuota de consultas al tutor | **HU** de valor | P3+P2 | `LLM-EP05-H01`, `EP-07·H02`/`H03` | ⚪ Propuesta — sin alta en `35` |
+| [LLM-EP05-H03](h03.md) | Retomar el hilo de una consulta con el tutor sin perder el contexto *(ex-S05-H03)* | **HU** de valor | P3 | `LLM-EP05-H01`, `LLM-EP05-H02` | 🟢 Construida — auditoría y retención en PostgreSQL completa |
+| [LLM-EP05-H04](h04.md) | Aviso claro al alumno cuando supera su cuota de consultas al tutor | **HU** de valor | P3+P2 | `LLM-EP05-H01`, `EP-07·H02`/`H03` | 🟢 Construida — cuota diaria y tope de 15 mensajes por desafío con `429 Retry-After` |
+| [LLM-EP05-H05](h05.md) | Adaptación multilingüe del tutor, mimetismo lingüístico y síntesis cross-lingual con RAG | **HU** de valor | P3+P2 | `LLM-EP05-H01`, `LLM-EP05-H03`, `LLM-EP09-H04` | 🟢 Construida — `Accept-Language`, mimetismo `es`/`en` y síntesis cross-lingual verificados E2E |
 
-> **H04 es una propuesta, no backlog confirmado.** Cierra el KPI de épica de cuota por alumno,
-> que hoy ninguna ficha de EP-05 cubre — reutiliza el mecanismo de cuota de EP-07, no lo duplica.
+> **H04 y H05 cierran los compromisos de cuota y soporte multilingüe de EP-05.** H04 implementa el
+> KPI de cuota por alumno con `TutorQuotaPolicy` y `QuotaRegistry`; H05 incorpora el soporte
+> multilingüe de plataforma (`Accept-Language`), mimetismo lingüístico y síntesis cross-lingual con
+> RAG (PR #193).
 >
-> Las fichas H01–H03 están **escritas a posteriori**: documentan código ya construido, no
-> planificación a futuro. Los puntos Fibonacci siguen sin asignar — se fijan en Refinamiento
-> igual que cualquier otra historia, aunque ya esté hecha, para que Taiga tenga el número.
+> Las fichas H01–H05 documentan código construido y verificado contra el contrato OpenAPI
+> ejecutable.
