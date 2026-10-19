@@ -22,7 +22,7 @@ pedido, de la respuesta, soluciones ni material secreto de credenciales.
 | Columna | Obligatoria | Nota |
 |---|---|---|
 | `occurred_at` | Sí | Legacy: momento de escritura; durable: preparación anterior al adapter, UTC |
-| `function_key` | Sí | `TUTOR`, `EVALUATOR`, `MODERATOR`, `GENERATOR`, `EMBEDDING`, `SOCIAL_MODERATION`, `SOCIAL_MODERATION_QUEUE`, `SOCIAL_MODERATION_BATCH` |
+| `function_key` | Sí | `TUTOR`, `EVALUATOR`, `MODERATOR`, `GENERATOR`, `EMBEDDING`, `SOCIAL_MODERATION`, `SOCIAL_MODERATION_QUEUE`, `SOCIAL_MODERATION_BATCH`, `OPEN_ANSWER_GRADER` |
 | `provider`, `model` | Sí | `unknown` si no se conocen |
 | `domain` | Sí | Lista cerrada; por defecto `unattributed` |
 | `course_cohort_id`, `user_id` | No | Sin curso la llamada se muestra como `PLATFORM` en las consultas |

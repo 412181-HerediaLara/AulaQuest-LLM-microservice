@@ -293,9 +293,18 @@ inventada** (HU91 · CA3).
 - Desarrollo local: con el perfil del laboratorio de Tema 07 y el material de demo del generador.
 - El camino sin IA no consume tokens ni embeddings, así que no gasta bolsa ni cupo.
 - El camino con IA tiene su propio interruptor (`llm.open-answer.ai.enabled`, apagado). Usa el
-  modelo asignado a la función `embedding` y, para el juez, el de la función `evaluator`, con el
-  presupuesto del AI Gateway. Sus umbrales son provisorios hasta calibrarlos con respuestas
-  corregidas a mano por la cátedra.
+  modelo asignado a la función `embedding` y, para el juez, el de la función `evaluator`, todo por
+  el AI Gateway. Sus umbrales son provisorios hasta calibrarlos con respuestas corregidas a mano por
+  la cátedra.
+- **Cuota propia del juez (LLM-EP12-H02 · T5):** el juez gasta de un presupuesto diario propio del
+  AI Gateway (`OPEN_ANSWER_GRADER`), separado del evaluador. Agotado, el corrector cae al resultado
+  sin IA con `needs_review: true`, igual que ante una caída del proveedor, y el evaluador no se
+  entera. Los embeddings siguen en el presupuesto de la función `embedding`. Variables de Tema 07:
+
+  | Variable | Por defecto | Qué fija |
+  |---|---|---|
+  | `LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_CALLS` | `2000` | Llamadas del juez por día (UTC) |
+  | `LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_COST_USD` | `5` | Costo del juez por día (UTC), en USD |
 
 ---
 

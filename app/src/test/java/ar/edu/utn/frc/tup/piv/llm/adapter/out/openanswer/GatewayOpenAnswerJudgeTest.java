@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.openanswer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -12,7 +13,10 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentReposit
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayPolicy;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
@@ -21,6 +25,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiCorrectionUnavailableException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -66,6 +71,14 @@ class GatewayOpenAnswerJudgeTest {
       Optional<FunctionModelConfigRepository.Config> config,
       Optional<ModelDeploymentSummary> deployment,
       ModelInvocationPort port) {
+    return judge(config, deployment, port, GatewayExecutor.disabled());
+  }
+
+  private GatewayOpenAnswerJudge judge(
+      Optional<FunctionModelConfigRepository.Config> config,
+      Optional<ModelDeploymentSummary> deployment,
+      ModelInvocationPort port,
+      GatewayExecutor executor) {
     var configs = mock(FunctionModelConfigRepository.class);
     when(configs.find(eq(ModelFunction.EVALUATOR), any())).thenReturn(config);
     var deployments = mock(ModelDeploymentRepository.class);
@@ -74,9 +87,17 @@ class GatewayOpenAnswerJudgeTest {
         configs,
         deployments,
         port,
-        GatewayExecutor.disabled(),
+        executor,
         new ObjectMapper(),
         Duration.ofSeconds(2));
+  }
+
+  private GatewayOpenAnswerJudge judgeCountingIn(GatewayBudget budget) {
+    return judge(
+        enabled(),
+        Optional.of(DEPLOYMENT),
+        port(invocation -> new ModelInvocationResult(VERDICT, "fake", "x-ai/grok", 10, 5)),
+        new GatewayExecutor(GatewayPolicy.disabled(), budget, new GatewayUsageLog()));
   }
 
   private GatewayOpenAnswerJudge replying(String text) {
@@ -220,5 +241,32 @@ class GatewayOpenAnswerJudgeTest {
             port(invocation -> new ModelInvocationResult(VERDICT, "f", "m")));
 
     assertThat(judge.judge("s", List.of("r"), "a").correct()).isTrue();
+  }
+
+  // T5: el juez usa el modelo del evaluador, pero gasta del presupuesto propio del corrector.
+  @Test
+  void theJudgeSpendsFromItsOwnBudgetAndNotFromTheEvaluators() {
+    var budget = new GatewayBudget();
+
+    judgeCountingIn(budget).judge("s", List.of("r"), "a");
+
+    assertThat(budget.snapshot(ModelFunction.OPEN_ANSWER_GRADER).calls()).isEqualTo(1);
+    assertThat(budget.snapshot(ModelFunction.EVALUATOR).calls()).isZero();
+    assertThat(received.get(0).request().function()).isEqualTo(ModelFunction.EVALUATOR);
+  }
+
+  // T5: con su presupuesto agotado no se llama al modelo, y el evaluador sigue con el suyo.
+  @Test
+  void anExhaustedGraderBudgetMeansTheAiIsUnavailableAndTheEvaluatorKeepsItsOwn() {
+    var budget = new GatewayBudget();
+    budget.setLimit(ModelFunction.OPEN_ANSWER_GRADER, new GatewayBudget.Limit(1, BigDecimal.TEN));
+    budget.record(ModelFunction.OPEN_ANSWER_GRADER, BigDecimal.ZERO);
+    var judge = judgeCountingIn(budget);
+
+    assertThatThrownBy(() -> judge.judge("s", List.of("r"), "a"))
+        .isInstanceOf(AiCorrectionUnavailableException.class)
+        .hasMessageContaining("BudgetExceededException");
+    assertThat(received).isEmpty();
+    assertThatCode(() -> budget.check(ModelFunction.EVALUATOR)).doesNotThrowAnyException();
   }
 }

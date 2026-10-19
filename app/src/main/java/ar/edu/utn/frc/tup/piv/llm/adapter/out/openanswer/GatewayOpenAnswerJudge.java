@@ -25,6 +25,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
+// T5: cuenta en el presupuesto propio del corrector (OPEN_ANSWER_GRADER), no
+// en el del evaluador, aunque use su modelo.
 /**
  * Modelo juez de la zona gris (LLM-EP12-H02). Usa el modelo asignado a la
  * función {@code evaluator} por el {@link GatewayExecutor} (presupuesto,
@@ -132,7 +134,7 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
         GatewayUsageLog.estimateTokens(SYSTEM_PROMPT) + GatewayUsageLog.estimateTokens(userPrompt);
     var spec = new GatewayExecutor.Spec<>(
         new GatewayExecutor.Target(
-            ModelFunction.EVALUATOR,
+            ModelFunction.OPEN_ANSWER_GRADER,
             deployment.provider() == null ? "" : deployment.provider().toLowerCase(Locale.ROOT),
             deployment.modelId()),
         new GatewayExecutor.Execution<>(
