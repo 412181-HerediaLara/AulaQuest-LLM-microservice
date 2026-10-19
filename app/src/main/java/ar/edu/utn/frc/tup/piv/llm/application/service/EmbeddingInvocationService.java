@@ -83,23 +83,25 @@ public class EmbeddingInvocationService {
    * @param attribution dominio, curso y usuario de la llamada
    * @return resultado con el vector ya validado */
   public EmbeddingResult embed(String text, Duration timeout, AiCallAttribution attribution) {
-    return embed(text, timeout, attribution, null);
+    return embed(text, timeout, attribution, null, ModelFunction.EMBEDDING);
   }
 
   // Como embed con atribución, dentro del plazo de una operación que encadena
-  // varias llamadas (ver GatewayExecutor#run(Spec, OperationDeadline)).
+  // varias llamadas (ver GatewayExecutor#run(Spec, OperationDeadline)) y con el
+  // presupuesto de quien llama: el modelo sigue siendo el de embedding.
   /** @param text texto a vectorizar
    * @param timeout timeout de cada intento
    * @param attribution dominio, curso y usuario de la llamada
    * @param deadline tiempo restante de la operación, o {@code null} si no hay
+   * @param budget función del Gateway en cuyo presupuesto cuenta la llamada
    * @return resultado con el vector ya validado */
-  public EmbeddingResult embed(
-      String text, Duration timeout, AiCallAttribution attribution, OperationDeadline deadline) {
+  public EmbeddingResult embed(String text, Duration timeout, AiCallAttribution attribution,
+      OperationDeadline deadline, ModelFunction budget) {
     var config = requireEnabled();
     return run(
         config,
         GatewayUsageLog.estimateTokens(text),
-        new Window(timeout, deadline),
+        new Window(timeout, deadline, budget),
         attribution,
         () -> adapter.embedQuery(config, text),
         result -> reportedUsage(result == null ? 0 : result.inputTokens()),
@@ -124,18 +126,19 @@ public class EmbeddingInvocationService {
    * @return un resultado por texto, en el mismo orden */
   public List<EmbeddingResult> embedBatch(
       List<String> texts, Duration timeout, AiCallAttribution attribution) {
-    return embedBatch(texts, timeout, attribution, null);
+    return embedBatch(texts, timeout, attribution, null, ModelFunction.EMBEDDING);
   }
 
   // Como embedBatch con atribución, dentro del plazo de una operación que
-  // encadena varias llamadas.
+  // encadena varias llamadas y con el presupuesto de quien llama.
   /** @param texts textos a vectorizar en lote
    * @param timeout timeout de cada intento
    * @param attribution dominio, curso y usuario de la llamada
    * @param deadline tiempo restante de la operación, o {@code null} si no hay
+   * @param budget función del Gateway en cuyo presupuesto cuenta la llamada
    * @return un resultado por texto, en el mismo orden */
   public List<EmbeddingResult> embedBatch(List<String> texts, Duration timeout,
-      AiCallAttribution attribution, OperationDeadline deadline) {
+      AiCallAttribution attribution, OperationDeadline deadline, ModelFunction budget) {
     if (texts == null || texts.isEmpty()) {
       return List.of();
     }
@@ -144,7 +147,7 @@ public class EmbeddingInvocationService {
     return run(
         config,
         tokens,
-        new Window(timeout, deadline),
+        new Window(timeout, deadline, budget),
         attribution,
         () -> adapter.embedDocuments(config, texts),
         batch ->
@@ -181,8 +184,9 @@ public class EmbeddingInvocationService {
             .or(() -> configs.findConfiguration(ModelFunction.EMBEDDING));
   }
 
-  // Espera de cada intento y plazo de la operación, si lo hay.
-  private record Window(Duration timeout, OperationDeadline deadline) { }
+  // Espera de cada intento, plazo de la operación (si lo hay) y función en
+  // cuyo presupuesto cuenta la llamada.
+  private record Window(Duration timeout, OperationDeadline deadline, ModelFunction budget) { }
 
   private <T> T run(
       ModelDeploymentSummary config,
@@ -194,7 +198,7 @@ public class EmbeddingInvocationService {
       java.util.function.Consumer<T> validator) {
     GatewayExecutor.Spec<T> spec =
         new GatewayExecutor.Spec<>(
-            new GatewayExecutor.Target(ModelFunction.EMBEDDING, config.provider(), config.modelId(),
+            new GatewayExecutor.Target(window.budget(), config.provider(), config.modelId(),
                 deployments.credentialOf(config.id()).orElse(null)),
             new GatewayExecutor.Execution<>(
                 tokens, window.timeout(), new GatewayExecutor.Callbacks<>(call, usage, validator)),

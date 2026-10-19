@@ -171,10 +171,11 @@ llm:
         social-moderation-batch:
           max-calls: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_BATCH_MAX_CALLS:5000}
           max-cost-usd: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_BATCH_MAX_COST_USD:5}
-        # LLM-EP12-H02 · T5: juez del corrector de preguntas abiertas, aparte del evaluador. Agotado,
-        # el corrector cae al resultado sin IA con needs_review y el evaluador sigue con el suyo.
+        # LLM-EP12-H02 · T5 y #240: corrector de preguntas abiertas, aparte del evaluador y del RAG.
+        # Cuenta sus dos embeddings y el juez (hasta 3 llamadas por corrección): 6000 llamadas son unas
+        # 2000 correcciones con juez. Agotado, cae al resultado sin IA con needs_review.
         open-answer-grader:
-          max-calls: ${LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_CALLS:2000}
+          max-calls: ${LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_CALLS:6000}
           max-cost-usd: ${LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_COST_USD:5}
     # Servicio confiable de la API administrativa (rúbricas, golden sets, calibración, credenciales,
     # modelos): Back Office (Tema 12). El generador y el resto de los dominios tienen el suyo.

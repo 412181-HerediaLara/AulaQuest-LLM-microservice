@@ -16,7 +16,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPo
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayPolicy;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
@@ -224,10 +229,10 @@ class EmbeddingInvocationServiceTest {
     var service = new EmbeddingInvocationService(configs, deployments, adapter);
     OperationDeadline spent = () -> Duration.ZERO;
 
-    assertThatThrownBy(() -> service.embed("hola", Duration.ofSeconds(1), AiCallAttribution.NONE, spent))
+    assertThatThrownBy(() -> service.embed("hola", Duration.ofSeconds(1), AiCallAttribution.NONE, spent, ModelFunction.EMBEDDING))
         .isInstanceOf(EmbeddingTimeoutException.class);
     assertThatThrownBy(() -> service.embedBatch(
-            List.of("a"), Duration.ofSeconds(1), AiCallAttribution.NONE, spent))
+            List.of("a"), Duration.ofSeconds(1), AiCallAttribution.NONE, spent, ModelFunction.EMBEDDING))
         .isInstanceOf(EmbeddingTimeoutException.class);
     verifyNoInteractions(adapter);
   }
@@ -247,12 +252,57 @@ class EmbeddingInvocationServiceTest {
     var service = new EmbeddingInvocationService(configs, deployments, adapter);
     OperationDeadline plenty = () -> Duration.ofSeconds(10);
 
-    assertThat(service.embed("hola", Duration.ofSeconds(1), AiCallAttribution.NONE, plenty).vector())
+    assertThat(service.embed("hola", Duration.ofSeconds(1), AiCallAttribution.NONE, plenty, ModelFunction.EMBEDDING).vector())
         .hasSize(768);
-    assertThat(service.embedBatch(List.of("a"), Duration.ofSeconds(1), AiCallAttribution.NONE, plenty))
+    assertThat(service.embedBatch(List.of("a"), Duration.ofSeconds(1), AiCallAttribution.NONE, plenty, ModelFunction.EMBEDDING))
         .hasSize(1);
-    assertThat(service.embedBatch(List.of(), Duration.ofSeconds(1), AiCallAttribution.NONE, plenty))
+    assertThat(service.embedBatch(List.of(), Duration.ofSeconds(1), AiCallAttribution.NONE, plenty, ModelFunction.EMBEDDING))
         .isEmpty();
+  }
+
+  // #240: quien llama elige el presupuesto (el corrector, OPEN_ANSWER_GRADER); el modelo sigue
+  // siendo el de embedding y las firmas del RAG siguen contando en EMBEDDING.
+  @Test
+  void theCallerChoosesTheBudgetAndTheRagKeepsEmbedding() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    when(adapter.embed(any()))
+        .thenReturn(new EmbeddingResult(new float[768], "fake", "fake-embedding-768"));
+    var budget = new GatewayBudget();
+    var service = new EmbeddingInvocationService(configs, deployments, adapter,
+        new GatewayExecutor(GatewayPolicy.disabled(), budget, new GatewayUsageLog()));
+
+    service.embed("corrector", Duration.ofSeconds(1), AiCallAttribution.NONE,
+        () -> Duration.ofSeconds(10), ModelFunction.OPEN_ANSWER_GRADER);
+    service.embed("rag", Duration.ofSeconds(1));
+
+    assertThat(budget.snapshot(ModelFunction.OPEN_ANSWER_GRADER).calls()).isEqualTo(1);
+    assertThat(budget.snapshot(ModelFunction.EMBEDDING).calls()).isEqualTo(1);
+  }
+
+  // Con el presupuesto del corrector agotado no se llama al adaptador; el del RAG no se toca.
+  @Test
+  void anExhaustedCallerBudgetDoesNotCallTheAdapter() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    var budget = new GatewayBudget();
+    budget.setLimit(ModelFunction.OPEN_ANSWER_GRADER,
+        new GatewayBudget.Limit(1, java.math.BigDecimal.TEN));
+    budget.record(ModelFunction.OPEN_ANSWER_GRADER, java.math.BigDecimal.ZERO);
+    var service = new EmbeddingInvocationService(configs, deployments, adapter,
+        new GatewayExecutor(GatewayPolicy.disabled(), budget, new GatewayUsageLog()));
+
+    assertThatThrownBy(() -> service.embedBatch(List.of("a"), Duration.ofSeconds(1),
+            AiCallAttribution.NONE, () -> Duration.ofSeconds(10), ModelFunction.OPEN_ANSWER_GRADER))
+        .isInstanceOf(BudgetExceededException.class);
+    verifyNoInteractions(adapter);
+    assertThat(budget.snapshot(ModelFunction.EMBEDDING).calls()).isZero();
   }
 
   /** Mock que conserva los métodos {@code default} del puerto: el servicio llama
