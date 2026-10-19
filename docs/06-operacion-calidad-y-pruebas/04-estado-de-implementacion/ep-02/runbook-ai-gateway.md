@@ -10,7 +10,8 @@ definen alcance, configuración persistente y casos E2E. El default global sigue
 `LLM_CONSUMPTION_USER_VIEW_ENABLED=true` se aplica al iniciar/recrear el contenedor por
 un operador autorizado. Se conservan ADMIN y auditoría obligatoria; no habilita cobros.
 
-Verificación local del 2026-10-19 sobre base develop `58714beccc6d36d4a1b9564f939ab5eca33cd95e`:
+Verificación focal histórica de `49acd5da0`, del 2026-10-19, sobre base develop
+`58714beccc6d36d4a1b9564f939ab5eca33cd95e`:
 
 | Control focal existente | Resultado |
 |---|---|
@@ -33,9 +34,16 @@ Comando focal reproducible desde la raíz, con Docker local disponible (Java 21)
 .\mvnw.cmd -B -pl app -am test-compile surefire:test failsafe:integration-test failsafe:verify '-Dtest=UserConsumptionServiceTest' '-Dsurefire.failIfNoSpecifiedTests=false' '-Dit.test=UserConsumptionControllerIT,GatewayIdentityRealHttpIT#userReportRemainsHiddenWithTheProductionPrivacyDefault' '-Dfailsafe.failIfNoSpecifiedTests=false'
 ```
 
-No se ejecutó el verify integral, Checkstyle/PMD global ni un reporte completo de cobertura en
-este cambio documental/de tests, conforme al alcance solicitado sin cambios productivos.
-Esta selección focal no se presenta como gate integral ni acredita el servidor desplegado.
+En ese corte no se ejecutó verify integral, Checkstyle/PMD global ni reporte completo de cobertura.
+La revisión de PR #237 aclaró que AGENTS §6.D exige el gate incluso con este alcance documental/
+de tests: la selección focal no fue una excepción aceptada ni habilita declarar listo el merge.
+Se conserva como evidencia histórica; el gate de cierre se registra debajo con su HEAD propio.
+Ningún resultado local acredita por sí mismo el servidor desplegado o la E2E real.
+
+La conformidad técnica final de Back Office y las ocho operaciones están en el
+[checklist operativo canónico](../../../contracts/equipos/tema-12-consumo-ia-pantallas.md#101-precondiciones-y-responsabilidades).
+La compatibilidad FE informada no sustituye comprobar SHA/imagen, Flyway, Gateway/Nginx,
+ADMIN/auditoría y flag global del entorno candidato, que puede ser posterior a esta rama.
 
 ## Cierre económico Sprint 3: operación desactivada
 

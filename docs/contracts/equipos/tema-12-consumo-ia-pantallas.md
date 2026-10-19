@@ -398,13 +398,41 @@ institucional para datos reales. El default global sigue OFF; consultar el
 [registro de decisión](../../registro/2026-10-10-decision-vista-por-usuario-consumo-ia.md)
 y el procedimiento acotado de §10.7 antes de configurar el entorno.
 
-La confirmación de Back Office mantiene sus seis pantallas existentes y el transporte
-FE → API Gateway → llm-service por /api/llm. S1 (usage/calls), C1 (campos nuevos), reporte
-frontend por credencial GLOBAL y Kafka para consumos fueron descartados de esta integración.
-Las referencias históricas a esas propuestas no son prerrequisitos ni bloqueos de la demo.
+**Conformidad técnica final de Back Office, registrada el 2026-10-19:** según la confirmación
+definitiva recibida y comunicada por el solicitante del equipo LLM, Back Office verificó los
+DTO/parámetros de su frontend y declaró compatibles sus seis pantallas con las ocho operaciones
+de abajo. No tiene cambios de código frontend pendientes para este alcance. No se aportó aquí
+un enlace externo a su acta/hilo: se registra la comunicación recibida sin inventar referencias,
+firmas ni una inspección independiente del repositorio FE.
 
-1. **LLM/Franco:** SHA desplegado que contenga #215/#220, acceso al diagnóstico sin secretos,
-   flags observación/cobro/protección/recuperación registrados. Cobro comercial permanece OFF.
+El transporte acordado es FE → API Gateway → llm-service por /api/llm. No se requieren nuevos
+endpoints ni cambios OpenAPI. S1 (usage/calls), C1 (campos nuevos), reporte financiero frontend
+por credencial GLOBAL y Kafka para este panel quedan fuera del acuerdo. Fondos y presupuestos
+conservan su semántica informativa; la vista individual forma parte de la demo con controles
+ADMIN/auditoría y el alcance de datos documentado en §10.7.
+
+| Operación acordada, prefijo /api/llm | Condición de contrato preservada |
+|---|---|
+| GET /admin/consumption/summary | Resumen mensual, saldo informativo y advertencias existentes |
+| GET /admin/consumption/providers | Acumulado por proveedor, no suma adicional de fondos por key |
+| PUT /admin/consumption/providers/{provider_key}/funds | amount_usd total vigente, reason e Idempotency-Key UUID |
+| GET /admin/consumption/domains | Agregados físicos por dominio, filtros del contrato |
+| GET /admin/consumption/domains/{domain} | Detalle/modelos, no contenido de llamadas |
+| GET /admin/consumption/timeseries | granularity obligatorio y fechas UTC |
+| GET /admin/consumption/users | role obligatorio, paginación, flag global, ADMIN y auditoría |
+| PUT /admin/courses/{course_cohort_id}/ai-budget | total_usd/reason, informativo/versionado; no exige Idempotency-Key |
+
+Esta conformidad acredita **compatibilidad de código declarada por Back Office**, no E2E real,
+despliegue, disponibilidad del servidor, datos autorizados ni configuración aplicada. No existe
+un bloqueo de implementación FE declarado para estas ocho operaciones. Los reportes por key,
+usage/calls y otros escenarios históricos de este documento no son requisitos de aceptación
+de las seis pantallas; no hay que desarrollarlos ni probarlos para cerrar este acuerdo.
+
+1. **LLM/Franco:** confirmar el SHA e imagen realmente desplegados y su contrato/migraciones;
+   una versión posterior compatible es válida. No se exige desplegar un SHA histórico de
+   este registro ni la misma historia Git si la versión candidata preserva las ocho rutas,
+   DTO, autorización y flag. Acceso al diagnóstico sin secretos y flags observación/cobro/
+   protección/recuperación registrados. Cobro comercial permanece OFF.
    Observación OFF no impide consultar hechos existentes; ON requiere coordinación de entorno.
 2. **Lucho/Back Office:** sesión ADMIN y otra STUDENT/PROFESSOR, slice
    features/admin/slices/17-ai-consumption, proxy /api/llm, menú/capability confirmados.
@@ -412,8 +440,8 @@ Las referencias históricas a esas propuestas no son prerrequisitos ni bloqueos 
 3. **Infra:** URL HTTPS del Gateway y URL del proxy aprobadas; token válido para ese entorno,
    allowlist/ruta LLM, headers sanitizados, puerto LLM privado, CORS/cookies según cliente.
    Registrar versiones del Gateway y FE: no inventar host, claim ni scope humano.
-4. **Datos:** cohorte dedicada reconocida por Courses, UUID de sus miembros, dos keys ficticias
-   o de prueba del mismo proveedor autorizadas por Picco; no solicitar sus secretos.
+4. **Datos:** cohorte dedicada reconocida por Courses, usuarios/proveedores y consumos sintéticos
+   preparados. No exigir reporte por key ni varias credenciales para este panel; no solicitar secretos.
    Para consultas pueden utilizarse hechos existentes identificados por request_id.
 5. **Persistencia:** confirmar cadena de Flyway del entorno en solo lectura. El servidor de Picco
    que aplicó históricamente V146–V149 diferentes **no tiene compatibilidad acreditada**.
@@ -422,6 +450,32 @@ Las referencias históricas a esas propuestas no son prerrequisitos ni bloqueos 
    No invocar proveedores pagos en esta preparación. No sembrar SQL en bases persistentes.
    Escrituras administrativas mañana solo en entorno/datos de prueba y con acuerdo del operador;
    no bajar bolsas existentes para “limpiar”.
+
+**Checklist mínimo para la primera ejecución real** (a completar, no ejecutado desde esta PR):
+
+- [ ] LLM/operador registran SHA e imagen realmente desplegados; comparan los contratos y la
+  lista de migraciones de esa versión candidata, incluso si es posterior al HEAD de este registro.
+- [ ] Operador verifica disponibilidad del servicio e historial Flyway compatible con esa imagen,
+  incluidos checksums/errores pendientes. No inferir compatibilidad de un servidor por el merge
+  de código, no forzar un número de versión viejo y no usar repair/outOfOrder.
+- [ ] Gateway/Infra verifican ruta /api/llm/** por Gateway/Nginx y proxy, JWT válido, identidad
+  ADMIN y sanitización de headers aportados por clientes; puerto privado no expuesto.
+- [ ] LLM/operador confirman dataset sintético aislado o autorización expresa de los datos y
+  que el flag global no permita devolver personas/consumos reales fuera de ese alcance.
+- [ ] Operador aplica en configuración persistente autorizada
+  LLM_CONSUMPTION_USER_VIEW_ENABLED=true, recrea cuando corresponda y comprueba el valor
+  efectivo y HTTP. Sin cambios de .env o despliegue ejecutados por esta PR.
+- [ ] LLM comprueba auditoría obligatoria de users con request_id/traceparent; se prueban ADMIN
+  200 y no ADMIN 403. La caída de auditoría se valida localmente, no provocando fallos del servidor.
+- [ ] Back Office envía Idempotency-Key UUID en fondos; repetir misma clave/cuerpo no duplica,
+  cambiar cuerpo con esa clave produce conflicto. El PUT de bolsa no exige ese header.
+- [ ] LLM/Back Office validan total_usd/reason y presupuesto INFORMATIVE, sin activar cargos,
+  tarifas, aperturas o una nueva autoridad presupuestaria.
+- [ ] Back Office y LLM registran resultado de cada una de las **seis pantallas** y las ocho
+  operaciones (incluidos errores y parámetros), con sus nombres reales del FE, HTTP,
+  correlación y evidencia sanitizada. No se inventan nombres de pantallas desde LLM.
+- [ ] Se adjunta esa evidencia integrada y se distinguen NO EJECUTADO/BLOQUEADO/PASS/FAIL;
+  la conformidad de DTO no se marca como E2E aprobado.
 
 ### 10.2 Comandos seguros de consulta (PowerShell 7)
 
