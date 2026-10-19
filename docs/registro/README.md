@@ -10,6 +10,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-10-17 | [g03-corrector-caida-bolsa-agotada](2026-10-17-g03-corrector-caida-bolsa-agotada.md) | L7: con la bolsa del curso agotada el corrector de abiertas no llama a ningún modelo y cae al camino sin IA con `needs_review: true` (interruptor propio `llm.open-answer.ai.course-budget.enabled`, apagado); los embeddings del corrector pasan a registrarse con su dominio y curso, así cuentan para la bolsa. Sin contrato ni migración |
 | 2026-10-17 | [g03-evaluador-motor-segun-modo-curso](2026-10-17-g03-evaluador-motor-segun-modo-curso.md) | El evaluador elige el motor por el modo de IA que informa Cursos: con IA o sin dato, modelo; sin IA, el intento espera estacionado al motor de reglas sin llamar a ningún modelo. Sin respaldo entre motores, métrica `llm.evaluator.engine`; sin migración ni contrato |
 | 2026-10-17 | [tutor-prueba-en-servidor](2026-10-17-tutor-prueba-en-servidor.md) | La prueba registra un plazo agotado y cuatro HTTP 429 del proveedor; fundamenta la contingencia por reglas y distingue esa ayuda de la corrección de plazos y capacidad |
 | 2026-10-17 | [tutor-material-sin-cohorte](2026-10-17-tutor-material-sin-cohorte.md) | La métrica de material del tutor separa `no_material` (la búsqueda no trajo ningún fragmento de la cohorte) de `insufficient` (hay material sin respaldo), con log del id de cohorte; el contexto RAG suma `materialFound` |

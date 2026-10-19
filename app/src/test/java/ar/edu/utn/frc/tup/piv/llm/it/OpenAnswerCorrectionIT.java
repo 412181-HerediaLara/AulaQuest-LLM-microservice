@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.generator.SampleCourseMaterial;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialDocument;
@@ -18,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.SourceFragment;
 import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -52,6 +54,7 @@ class OpenAnswerCorrectionIT extends AbstractGenerationIT {
           + " operaciones son apilar y desapilar.";
 
   @Autowired private GenerationDraftStore draftStore;
+  @Autowired private AiConsumptionQueryPort consumption;
 
   // Escenario 1: respuesta con los términos del material, uno con typo (CA1, CA2, CA6).
   @Test
@@ -160,6 +163,25 @@ class OpenAnswerCorrectionIT extends AbstractGenerationIT {
     assertThat(stored).isEqualTo(1);
   }
 
+  // L7 · CA6: con el camino con IA apagado, lo dudoso queda para el docente sin llamadas ni consumo.
+  @Test
+  void withTheAiPathOffNothingIsCalledNorSpent() throws Exception {
+    String origin = approvedOrigin(SampleCourseMaterial.NOTES);
+    BigDecimal before = consumption.consumedInCourse(COHORT, true);
+    Integer graderCallsBefore = graderCalls();
+
+    mvc.perform(correction(
+            body("La pila guarda elementos y el ultimo en entrar sale primero.", origin),
+            UUID.randomUUID()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.review_reason").value("PARTIAL_COVERAGE"))
+        .andExpect(jsonPath("$.correction_path").value("NO_AI"))
+        .andExpect(jsonPath("$.needs_review").value(true));
+
+    assertThat(graderCalls()).isEqualTo(graderCallsBefore);
+    assertThat(consumption.consumedInCourse(COHORT, true)).isEqualByComparingTo(before);
+  }
+
   @Test
   void theSameKeyWithAnotherBodyIsRejected() throws Exception {
     UUID key = UUID.randomUUID();
@@ -201,6 +223,13 @@ class OpenAnswerCorrectionIT extends AbstractGenerationIT {
             .contentType(MediaType.APPLICATION_JSON)
             .content(body(COVERED_WITH_TYPO, null)))
         .andExpect(status().isUnauthorized());
+  }
+
+  private Integer graderCalls() {
+    return jdbc.queryForObject(
+        "select count(*) from llm.ai_call_log where course_cohort_id = ?"
+            + " and domain = 'open_answer_grader'",
+        Integer.class, COHORT);
   }
 
   private MockHttpServletRequestBuilder correction(String json, UUID key) {

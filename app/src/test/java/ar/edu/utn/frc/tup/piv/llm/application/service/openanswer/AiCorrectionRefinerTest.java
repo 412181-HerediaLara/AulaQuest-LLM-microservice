@@ -5,14 +5,19 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.CourseBudgetEntry;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerJudgePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerSimilarityPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseBudgetGate;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.AiCorrectionRefiner.AiQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
@@ -22,8 +27,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiCorrectionUnavailableExcep
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionVerdict;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.JudgeVerdict;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReviewReason;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,6 +53,7 @@ class AiCorrectionRefinerTest {
   private final CourseAiModePort modes = mock(CourseAiModePort.class);
   private final OpenAnswerSimilarityPort similarity = mock(OpenAnswerSimilarityPort.class);
   private final OpenAnswerJudgePort judge = mock(OpenAnswerJudgePort.class);
+  private final CourseBudgetGate budget = mock(CourseBudgetGate.class);
   private final AiCorrectionRefiner refiner = refiner(true);
 
   @BeforeEach
@@ -212,17 +220,101 @@ class AiCorrectionRefinerTest {
     verify(modes).modeOf(COURSE);
   }
 
+  // L7 · CA1: con la bolsa del curso agotada no se llama a ningún modelo y queda el resultado sin IA.
+  @Test
+  void anExhaustedCourseBudgetFallsBackWithoutCallingTheModels() {
+    when(budget.exhausted(COURSE)).thenReturn(true);
+
+    assertThat(refiner.refine(question(false), PARTIAL)).isEmpty();
+    verifyNoInteractions(similarity, judge);
+  }
+
+  // L7 · CA2: con saldo se usa IA; la bolsa se consulta antes de invocar.
+  @Test
+  void aCourseWithBudgetLeftUsesTheModels() {
+    when(budget.exhausted(COURSE)).thenReturn(false);
+    when(similarity.similarity(ANSWER, List.of(FRAGMENT))).thenReturn(0.9);
+
+    assertThat(refiner.refine(question(false), PARTIAL)).isPresent();
+    var order = inOrder(budget, similarity);
+    order.verify(budget).exhausted(COURSE);
+    order.verify(similarity).similarity(ANSWER, List.of(FRAGMENT));
+  }
+
+  // L7 · CA4, CA5: sin IA o sin dato de modo ni siquiera se suma el consumo del curso.
+  @ParameterizedTest
+  @EnumSource(value = CourseAiMode.class, names = {"NO_AI", "UNKNOWN"})
+  void aCourseWithoutAiDoesNotReadTheBudget(CourseAiMode mode) {
+    when(modes.modeOf(COURSE)).thenReturn(mode);
+
+    assertThat(refiner.refine(question(false), PARTIAL)).isEmpty();
+    verifyNoInteractions(budget, similarity, judge);
+  }
+
+  // L7 · CA6: con el camino con IA apagado no se lee la bolsa ni se llama a un modelo.
+  @Test
+  void withTheAiPathOffTheBudgetIsNotRead() {
+    assertThat(refiner(false).refine(question(false), PARTIAL)).isEmpty();
+    verifyNoInteractions(budget, similarity, judge);
+  }
+
+  // Lo que ya está resuelto o es sospechoso no llega a la bolsa.
+  @Test
+  void aDecidedOrSuspectAnswerDoesNotReadTheBudget() {
+    var full = new CorrectionVerdict(true, true, ReviewReason.FULL_COVERAGE, 1.0, List.of(), List.of());
+
+    assertThat(refiner.refine(question(false), full)).isEmpty();
+    assertThat(refiner.refine(question(true), PARTIAL)).isEmpty();
+    verifyNoInteractions(budget);
+  }
+
+  // L7: el corte tiene su propio interruptor; encendido, la bolsa gastada del curso frena la IA.
+  @Test
+  void withItsOwnSwitchOnASpentCourseBudgetStopsTheAi() {
+    var budgets = mock(CourseBudgetPort.class);
+    var consumption = mock(AiConsumptionQueryPort.class);
+    when(budgets.latestBudget(COURSE)).thenReturn(Optional.of(
+        new CourseBudgetEntry(null, COURSE, 1, new BigDecimal("0.01"), null, null)));
+    when(consumption.consumedInCourse(COURSE, true)).thenReturn(new BigDecimal("0.01"));
+
+    assertThat(springRefiner(budgets, consumption, true).refine(question(false), PARTIAL)).isEmpty();
+    verifyNoInteractions(similarity, judge);
+  }
+
+  // L7: con su interruptor apagado (por defecto) ni se lee la bolsa, aunque el evaluador corte.
+  @Test
+  void withItsOwnSwitchOffTheBudgetIsNotRead() {
+    var budgets = mock(CourseBudgetPort.class);
+    var consumption = mock(AiConsumptionQueryPort.class);
+    when(similarity.similarity(ANSWER, List.of(FRAGMENT))).thenReturn(0.9);
+
+    assertThat(springRefiner(budgets, consumption, false).refine(question(false), PARTIAL))
+        .isPresent();
+    verifyNoInteractions(budgets, consumption);
+    assertThat(new OpenAnswerAiProperties(true, 0.85, 0.6, 0.8, Duration.ofSeconds(1), null)
+        .courseBudgetEnabled()).as("sin dato, apagado").isFalse();
+  }
+
   @Test
   void incoherentThresholdsFailAtStartup() {
-    var properties = new OpenAnswerAiProperties(true, 0.5, 0.7, 0.8, Duration.ofSeconds(1));
+    var properties = new OpenAnswerAiProperties(true, 0.5, 0.7, 0.8, Duration.ofSeconds(1), null);
 
     assertThatIllegalArgumentException().isThrownBy(
-        () -> new AiCorrectionRefiner(modes, provider(similarity), provider(judge), properties));
+        () -> new AiCorrectionRefiner(
+            modes, provider(similarity), provider(judge), properties, budget));
   }
 
   private AiCorrectionRefiner refiner(boolean enabled) {
     return new AiCorrectionRefiner(modes, provider(similarity), provider(judge),
-        new OpenAnswerAiProperties(enabled, 0.85, 0.6, 0.8, Duration.ofSeconds(1)));
+        new OpenAnswerAiProperties(enabled, 0.85, 0.6, 0.8, Duration.ofSeconds(1), null), budget);
+  }
+
+  private AiCorrectionRefiner springRefiner(
+      CourseBudgetPort budgets, AiConsumptionQueryPort consumption, boolean budgetEnabled) {
+    return new AiCorrectionRefiner(modes, provider(similarity), provider(judge),
+        new OpenAnswerAiProperties(true, 0.85, 0.6, 0.8, Duration.ofSeconds(1),
+            new OpenAnswerAiProperties.CourseBudget(budgetEnabled)),
+        budgets, consumption);
   }
 
   private static AiQuestion question(boolean suspect) {

@@ -1,0 +1,57 @@
+package ar.edu.utn.frc.tup.piv.llm.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
+import java.math.BigDecimal;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+/**
+ * L7 · L7.3 (G03): en un curso con IA y saldo, el camino con IA del corrector descuenta de la bolsa
+ * del curso. No hay un descuento aparte: lo gastado es la suma del registro de llamadas, y cada
+ * llamada queda ahí con el dominio del corrector y el curso.
+ */
+class OpenAnswerCorrectionBudgetIT extends AbstractOpenAnswerBudgetIT {
+
+  // CA2 · Escenario 2: usa IA, la bolsa baja en el costo registrado y queda atribuido al curso.
+  @Test
+  void withBudgetLeftTheAiPathSpendsFromTheCourseAndIsRecorded() throws Exception {
+    fixTotal("5.0000");
+    spend("0.0100");
+    BigDecimal before = consumed();
+
+    mvc.perform(correction(PARAPHRASE))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.correction_path").value("AI"));
+
+    assertThat(graderCalls()).as("la similitud pasó por el AI Gateway").isPositive();
+    assertThat(graderCost()).as("cada llamada tiene costo").isPositive();
+    assertThat(consumed()).isEqualByComparingTo(before.add(graderCost()));
+    Map<String, Object> call = jdbc.queryForList(
+        "select * from llm.ai_call_log where course_cohort_id = ? and domain = ?",
+        COHORT, GRADER).get(0);
+    assertThat(call.get("function_key")).isEqualTo("EMBEDDING");
+    assertThat(call.get("course_ai_enabled")).isEqualTo(true);
+    assertThat(call.get("request_id")).isEqualTo("req-open-answer-budget-it");
+  }
+
+  // CA4 · Escenario 3: en un curso sin IA no hay llamada al modelo, ni descuento, ni registro.
+  @Test
+  void aCourseWithoutAiNeitherCallsNorSpends() throws Exception {
+    when(modes.modeOf(COHORT)).thenReturn(CourseAiMode.NO_AI);
+    fixTotal("5.0000");
+    BigDecimal before = consumed();
+
+    mvc.perform(correction(PARAPHRASE))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.correction_path").value("NO_AI"))
+        .andExpect(jsonPath("$.needs_review").value(true));
+
+    assertThat(graderCalls()).isZero();
+    assertThat(consumed()).isEqualByComparingTo(before);
+  }
+}

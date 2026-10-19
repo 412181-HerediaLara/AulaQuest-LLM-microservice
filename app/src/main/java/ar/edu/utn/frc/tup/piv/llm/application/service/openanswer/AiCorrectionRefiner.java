@@ -1,8 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.openanswer;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerJudgePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerSimilarityPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseBudgetGate;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
@@ -17,13 +20,16 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
  * Camino con IA del corrector (LLM-EP12-H02): solo lo que las reglas sin IA
  * dejaron en duda, en un curso con IA, pasa a similitud por embeddings y, en
  * la zona gris, al modelo juez. Ante cualquier falla devuelve vacío y queda
- * el resultado sin IA, que ya sale marcado para el docente.
+ * el resultado sin IA, que ya sale marcado para el docente. Con la bolsa del
+ * curso agotada (L7) tampoco se llama a ningún modelo: cae al camino sin IA.
+ * Ese corte tiene su propio interruptor, independiente del del evaluador.
  */
 @Service
 @OpenAnswerCorrectionEnabled
@@ -44,6 +50,10 @@ public class AiCorrectionRefiner {
   /** Interruptor y confianza mínima del juez. */
   private final OpenAnswerAiProperties properties;
 
+  /** Bolsa de IA del curso, con el interruptor del corrector; agotada, no se
+   * invoca ningún modelo. */
+  private final CourseBudgetGate budget;
+
   /** Umbrales de un camino apagado: nunca se consultan. */
   private static final SimilarityBands UNUSED_BANDS = new SimilarityBands(1, 0);
 
@@ -53,16 +63,38 @@ public class AiCorrectionRefiner {
   /** @param modesParam modo de IA del curso
    * @param similarityParam similitud por embeddings
    * @param judgeParam modelo juez
-   * @param propertiesParam configuración del camino con IA */
+   * @param propertiesParam configuración del camino con IA
+   * @param budgetsParam total vigente de la bolsa del curso
+   * @param consumptionParam consumo acumulado del curso */
+  @Autowired
   public AiCorrectionRefiner(
       CourseAiModePort modesParam,
       ObjectProvider<OpenAnswerSimilarityPort> similarityParam,
       ObjectProvider<OpenAnswerJudgePort> judgeParam,
-      OpenAnswerAiProperties propertiesParam) {
+      OpenAnswerAiProperties propertiesParam,
+      CourseBudgetPort budgetsParam,
+      AiConsumptionQueryPort consumptionParam) {
+    // La misma compuerta del evaluador (US #7901), con el interruptor del corrector.
+    this(modesParam, similarityParam, judgeParam, propertiesParam, new CourseBudgetGate(
+        modesParam, budgetsParam, consumptionParam, propertiesParam.courseBudgetEnabled()));
+  }
+
+  /** @param modesParam modo de IA del curso
+   * @param similarityParam similitud por embeddings
+   * @param judgeParam modelo juez
+   * @param propertiesParam configuración del camino con IA
+   * @param budgetParam bolsa de IA del curso */
+  AiCorrectionRefiner(
+      CourseAiModePort modesParam,
+      ObjectProvider<OpenAnswerSimilarityPort> similarityParam,
+      ObjectProvider<OpenAnswerJudgePort> judgeParam,
+      OpenAnswerAiProperties propertiesParam,
+      CourseBudgetGate budgetParam) {
     this.modes = modesParam;
     this.similarity = similarityParam;
     this.judge = judgeParam;
     this.properties = propertiesParam;
+    this.budget = budgetParam;
     this.bands = propertiesParam.enabled()
         ? new SimilarityBands(propertiesParam.acceptSimilarity(), propertiesParam.rejectSimilarity())
         : UNUSED_BANDS;
@@ -77,7 +109,10 @@ public class AiCorrectionRefiner {
         || question.references().isEmpty()
         || question.suspectAnswer()
         || !isUndecided(base)
-        || !modes.modeOf(question.courseCohortId()).allowsAiSpend()) {
+        || !modes.modeOf(question.courseCohortId()).allowsAiSpend()
+        || budget.exhausted(question.courseCohortId())) {
+      // La bolsa va última: solo se suma el consumo del curso cuando de
+      // verdad se iba a gastar.
       return Optional.empty();
     }
     try {

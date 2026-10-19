@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.openanswer;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerSimilarityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiCorrectionUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.VectorCosine;
@@ -12,7 +13,9 @@ import java.util.List;
  * Similitud por embeddings (LLM-EP12-H02): vectoriza la respuesta como
  * consulta y el material como documentos con la función {@code embedding}
  * del AI Gateway (presupuesto, breaker y uso incluidos) y devuelve el coseno
- * con el fragmento más cercano. No toca el RAG ni guarda vectores.
+ * con el fragmento más cercano. No toca el RAG ni guarda vectores. Cada
+ * llamada queda en el registro con la atribución del corrector y el curso, y
+ * así cuenta para la bolsa del curso (L7).
  */
 public final class EmbeddingOpenAnswerSimilarity implements OpenAnswerSimilarityPort {
 
@@ -34,9 +37,11 @@ public final class EmbeddingOpenAnswerSimilarity implements OpenAnswerSimilarity
   @Override
   public double similarity(String studentAnswer, List<String> references) {
     try {
-      float[] answer = embeddings.embed(studentAnswer, timeout).vector();
+      var attribution = AiCallScope.current();
+      float[] answer = embeddings.embed(studentAnswer, timeout, attribution).vector();
       double best = -1;
-      for (EmbeddingResult reference : embeddings.embedBatch(references, timeout)) {
+      for (EmbeddingResult reference
+          : embeddings.embedBatch(references, timeout, attribution)) {
         if (reference != null && reference.vector() != null && reference.vector().length > 0) {
           best = Math.max(best, VectorCosine.between(answer, reference.vector()));
         }
