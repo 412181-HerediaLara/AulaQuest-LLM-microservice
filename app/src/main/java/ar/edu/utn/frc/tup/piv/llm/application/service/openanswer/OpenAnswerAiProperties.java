@@ -11,10 +11,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 // - acceptSimilarity / rejectSimilarity: umbrales para aceptar o rechazar sin
 //   el juez.
 // - judgeMinConfidence: confianza mínima del juez para decidir solo.
-// - timeout: espera máxima de cada intento al Gateway.
+// - timeout: espera máxima de cada intento al Gateway; no mayor que el plazo,
+//   que es el que manda sobre el total.
 // - deadline: plazo de todo el camino (similitud y juez), debajo del corte del
 //   API Gateway.
-// - judgeMinTime: lo mínimo que tiene que quedar del plazo para llamar al juez.
+// - judgeMinTime: lo mínimo (positivo) que tiene que quedar del plazo para
+//   llamar al juez.
 // - courseBudget: corte por bolsa agotada del curso (L7); sin dato, apagado.
 @ConfigurationProperties(prefix = "llm.open-answer.ai")
 public record OpenAnswerAiProperties(
@@ -30,21 +32,34 @@ public record OpenAnswerAiProperties(
   /** Corte del API Gateway de la plataforma: el plazo tiene que quedar abajo. */
   static final Duration API_GATEWAY_CUT = Duration.ofSeconds(25);
 
-  /** Con el camino encendido, el plazo es positivo y menor que el corte del
-   * API Gateway, y el mínimo del juez entra en él: si no, no arranca. */
+  /** Con el camino encendido, el plazo queda debajo del corte del API Gateway,
+   * el tope por intento entra en el plazo y el mínimo del juez también: si no,
+   * no arranca. */
   public OpenAnswerAiProperties {
     if (enabled) {
-      if (deadline == null || deadline.isNegative() || deadline.isZero()
-          || deadline.compareTo(API_GATEWAY_CUT) >= 0) {
+      if (!positiveWithin(deadline, API_GATEWAY_CUT, false)) {
         throw new IllegalArgumentException(
             "llm.open-answer.ai.deadline debe ser positivo y menor que " + API_GATEWAY_CUT.toSeconds()
                 + " s");
       }
-      if (judgeMinTime == null || judgeMinTime.isNegative() || judgeMinTime.compareTo(deadline) >= 0) {
+      if (!positiveWithin(timeout, deadline, true)) {
         throw new IllegalArgumentException(
-            "llm.open-answer.ai.judge-min-time debe ser cero o más y menor que el plazo");
+            "llm.open-answer.ai.timeout debe ser positivo y no mayor que el plazo");
+      }
+      if (!positiveWithin(judgeMinTime, deadline, false)) {
+        throw new IllegalArgumentException(
+            "llm.open-answer.ai.judge-min-time debe ser positivo y menor que el plazo");
       }
     }
+  }
+
+  // Positivo y debajo del límite (o igual, si se admite).
+  private static boolean positiveWithin(Duration value, Duration limit, boolean orEqual) {
+    if (value == null || value.isNegative() || value.isZero()) {
+      return false;
+    }
+    int compared = value.compareTo(limit);
+    return compared < 0 || orEqual && compared == 0;
   }
 
   /** @return si el corrector corta con la bolsa del curso agotada */

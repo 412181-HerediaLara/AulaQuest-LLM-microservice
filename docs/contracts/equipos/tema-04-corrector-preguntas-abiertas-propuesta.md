@@ -315,8 +315,8 @@ inventada** (HU91 · CA3).
   | Variable | Por defecto | Qué fija |
   |---|---|---|
   | `LLM_OPEN_ANSWER_AI_DEADLINE` | `15s` | Plazo de todo el camino con IA; menor que 25 s |
-  | `LLM_OPEN_ANSWER_AI_JUDGE_MIN_TIME` | `2s` | Tiempo mínimo que tiene que quedar para llamar al juez |
-  | `LLM_OPEN_ANSWER_AI_TIMEOUT` | `20s` | Tope de cada intento, dentro del plazo (ya existía) |
+  | `LLM_OPEN_ANSWER_AI_JUDGE_MIN_TIME` | `2s` | Tiempo mínimo (positivo) que tiene que quedar para llamar al juez |
+  | `LLM_OPEN_ANSWER_AI_TIMEOUT` | `8s` | Tope de cada intento; no mayor que el plazo, que manda sobre el total (antes 20 s) |
 
 ---
 

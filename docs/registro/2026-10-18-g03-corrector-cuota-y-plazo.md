@@ -46,10 +46,10 @@ reintentos y demora.
 | Tema | Regla vigente |
 |---|---|
 | Plazo | `llm.open-answer.ai.deadline` (`LLM_OPEN_ANSWER_AI_DEADLINE`, 15 s por defecto) para todo el camino: similitud y juez, con sus reintentos. Corre desde que la corrección entra al camino con IA. |
-| Validación | Con el camino encendido, el plazo tiene que ser positivo y **menor que 25 s** (el corte del API Gateway), y `judge-min-time` menor que el plazo. Si no, el servicio no arranca. |
+| Validación | Con el camino encendido, el plazo tiene que ser positivo y **menor que 25 s** (el corte del API Gateway), `timeout` positivo y **no mayor que el plazo**, y `judge-min-time` **positivo** y menor que el plazo. Si no, el servicio no arranca. |
 | Juez | Recibe lo que dejó la similitud. Si queda menos que `llm.open-answer.ai.judge-min-time` (`LLM_OPEN_ANSWER_AI_JUDGE_MIN_TIME`, 2 s por defecto), no se lo llama: un juez que no llega a responder igual gasta. Queda el resultado sin IA con `needs_review: true`. |
-| Timeout por llamada | `llm.open-answer.ai.timeout` sigue siendo el tope de cada intento; con el plazo, cada intento espera lo que sea menor entre ese tope y lo que queda. |
-| AI Gateway | `GatewayExecutor.run(spec, deadline)` es aditivo: acota cada intento a lo que queda, no reintenta si el plazo no alcanza para el backoff ni si vence mientras se espera (un backoff que se pasa de su margen no llama al proveedor sin tiempo) y, sin tiempo al empezar, no llama al proveedor (registra un `TIMEOUT` sin intentos). Con plazo, el mensaje de timeout dice «superó el tiempo disponible» y no atribuye el corte al timeout configurado. `run(spec)` no cambia, así que el evaluador, el RAG, el generador y la moderación siguen igual. |
+| Timeout por intento | `llm.open-answer.ai.timeout` (`LLM_OPEN_ANSWER_AI_TIMEOUT`) es el tope de cada intento y **baja de 20 s a 8 s** por defecto: con 20 s y un plazo de 15 s, el tope nunca tenía efecto. El plazo manda sobre el total; cada intento espera lo que sea menor entre el tope y lo que queda. Un `LLM_OPEN_ANSWER_AI_TIMEOUT=20s` heredado, con el camino encendido, ahora impide arrancar. |
+| AI Gateway | `GatewayExecutor.run(spec, deadline)` es aditivo: acota cada intento a lo que queda, no reintenta si el plazo no alcanza para el backoff ni si vence mientras se espera (un backoff que se pasa de su margen no llama al proveedor sin tiempo) y, sin tiempo al empezar, no llama al proveedor ni deja fila en el registro de uso (no hubo llamada que contar). Un intento **acortado por el plazo** que vence libera el permiso del circuit breaker en lugar de contar como falla, como hace el tutor (`Availability.IGNORE`): el breaker es por proveedor y credencial, y el juez comparte el del evaluador, así que un pico de correcciones en zona gris no lo abre sin que el proveedor esté caído. Un timeout con el tope completo y las fallas del proveedor siguen contando igual. La fila `TIMEOUT` de ese intento sí queda, porque hubo una llamada real. Con plazo, el mensaje de timeout dice «superó el tiempo disponible» y no atribuye el corte al timeout configurado. `run(spec)` no cambia, así que el evaluador, el RAG, el generador y la moderación siguen igual. |
 | Reuso | El plazo cumple el puerto `OperationDeadline` del plazo de la cadena del tutor (EP-02). El juez lo pasa como `operation` de `ResolvedModelInvocation`, así que el adaptador del proveedor también lo respeta, como en el tutor. El perfil de ejecución del tutor (`runTutor`/`TutorOperation`) no se reusa: solo admite la función `TUTOR` y lleva contadores de candidatos que el corrector no tiene. |
 | Embeddings | `EmbeddingInvocationService` suma `embed` y `embedBatch` con plazo; las firmas sin plazo, que usan el RAG y el tutor, no cambian. |
 | Contrato | No cambia: el corte por plazo sale como cualquier caída de la IA (`correction_path: NO_AI`, `needs_review: true`). |
@@ -73,17 +73,21 @@ límite, y porque Checkstyle no cuenta un import usado solo en `@throws`, los pu
   evaluador no se mueve.
 - `GatewayBudgetRestoreTest` y `OpenAnswerGraderQuotaIT`: un reinicio rearma el contador de
   `OPEN_ANSWER_GRADER` desde `ai_call_log`; el juez sigue agotado y el evaluador no hereda su consumo.
-- `GatewayDeadlineRunTest`: sin tiempo no se llama al proveedor ni se gasta presupuesto; cada intento espera
+- `GatewayDeadlineRunTest`: sin tiempo no se llama al proveedor, no se gasta presupuesto ni queda fila en el
+  registro; un corte del plazo no suma falla al breaker, pero un timeout con el tope completo o una falla del
+  proveedor dentro del plazo sí lo abren; cada intento espera
   lo que queda (un proveedor lento se corta antes de su timeout); sin tiempo para el backoff, o si el plazo
   vence durante el backoff, no se reintenta;
   con tiempo de sobra conserva los reintentos; sin plazo es la ruta de siempre.
 - `AiCorrectionRefinerTest`: la similitud arranca con todo el plazo y el juez recibe lo que ella dejó; con
   menos que el mínimo no se llama al juez y queda sin IA; con justo el mínimo, sí.
 - `OpenAnswerAiDeadlineTest`: el `application.yml` real enlaza 15 s y 2 s y arranca con el camino encendido;
-  un plazo de 25 s o más, cero, negativo o ausente no arranca; el mínimo del juez
-  tiene que entrar en el plazo; con el camino apagado no se valida; el reloj nunca da negativo.
+  un plazo de 25 s o más, cero, negativo o ausente no arranca; un tope por intento mayor que el plazo (como
+  los 20 s anteriores) no arranca; el mínimo del juez tiene que ser positivo y entrar en el plazo; con el camino apagado no se valida; el reloj nunca da negativo.
 - `GatewayOpenAnswerJudgeTest`, `EmbeddingOpenAnswerSimilarityTest`, `EmbeddingInvocationServiceTest`: el plazo
-  llega al Gateway y al proveedor; sin tiempo, ni el juez ni los embeddings llaman al adaptador.
+  llega al Gateway y al proveedor; sin tiempo, ni el juez ni los embeddings llaman al adaptador. Con el servicio
+  y el Gateway reales, si la consulta se come el plazo, el lote no llama al adaptador ni deja fila en el
+  registro de `EMBEDDING`.
 - `OpenAnswerAiDeadlineIT`, contra PostgreSQL real con el juez real: con una similitud que deja menos que el
   mínimo, la respuesta es `NO_AI` con `needs_review: true` y el juez no queda en `ai_call_log`; con tiempo, sí
   se llama.

@@ -15,12 +15,18 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 /** LLM-EP12-H02: el plazo del camino con IA y su validación al arrancar. */
 class OpenAnswerAiDeadlineTest {
 
-  private static final Duration TIMEOUT = Duration.ofSeconds(20);
+  private static final Duration TIMEOUT = Duration.ofSeconds(5);
+  private static final Duration DEADLINE = Duration.ofSeconds(15);
 
   private static OpenAnswerAiProperties properties(
       boolean enabled, Duration deadline, Duration judgeMinTime) {
+    return withTimeout(TIMEOUT, deadline, judgeMinTime, enabled);
+  }
+
+  private static OpenAnswerAiProperties withTimeout(
+      Duration timeout, Duration deadline, Duration judgeMinTime, boolean enabled) {
     return new OpenAnswerAiProperties(
-        enabled, 0.85, 0.6, 0.8, TIMEOUT, deadline, judgeMinTime, null);
+        enabled, 0.85, 0.6, 0.8, timeout, deadline, judgeMinTime, null);
   }
 
   @EnableConfigurationProperties(OpenAnswerAiProperties.class)
@@ -41,6 +47,7 @@ class OpenAnswerAiDeadlineTest {
           var bound = context.getBean(OpenAnswerAiProperties.class);
 
           assertThat(bound.deadline()).isEqualTo(Duration.ofSeconds(15));
+          assertThat(bound.timeout()).isEqualTo(Duration.ofSeconds(8));
           assertThat(bound.judgeMinTime()).isEqualTo(Duration.ofSeconds(2));
           assertThat(bound.deadline()).isLessThan(OpenAnswerAiProperties.API_GATEWAY_CUT);
         });
@@ -59,26 +66,46 @@ class OpenAnswerAiDeadlineTest {
   @ValueSource(longs = {25_000, 30_000, 0, -1})
   void aDeadlineOutsideTheGatewayCutStopsStartup(long millis) {
     assertThatIllegalArgumentException()
-        .isThrownBy(() -> properties(true, Duration.ofMillis(millis), Duration.ZERO))
+        .isThrownBy(() -> properties(true, Duration.ofMillis(millis), Duration.ofSeconds(1)))
         .withMessageContaining("deadline");
   }
 
   @Test
   void aMissingDeadlineStopsStartup() {
-    assertThatIllegalArgumentException().isThrownBy(() -> properties(true, null, Duration.ZERO));
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> properties(true, null, Duration.ofSeconds(1)));
   }
 
-  // El mínimo del juez entra en el plazo; cero significa "mientras quede algo".
+  // El mínimo del juez es positivo y entra en el plazo: con cero se lo llamaría sin tiempo.
   @Test
-  void theJudgeMinimumMustFitInTheDeadline() {
-    Duration deadline = Duration.ofSeconds(15);
+  void theJudgeMinimumMustBePositiveAndFitInTheDeadline() {
+    assertThat(properties(true, DEADLINE, Duration.ofMillis(1)).judgeMinTime())
+        .isEqualTo(Duration.ofMillis(1));
+    for (Duration invalid : new Duration[] {Duration.ZERO, Duration.ofMillis(-1), DEADLINE, null}) {
+      assertThatIllegalArgumentException()
+          .isThrownBy(() -> properties(true, DEADLINE, invalid))
+          .withMessageContaining("judge-min-time");
+    }
+  }
 
-    assertThat(properties(true, deadline, Duration.ZERO).judgeMinTime()).isZero();
-    assertThatIllegalArgumentException().isThrownBy(() -> properties(true, deadline, deadline))
-        .withMessageContaining("judge-min-time");
-    assertThatIllegalArgumentException()
-        .isThrownBy(() -> properties(true, deadline, Duration.ofMillis(-1)));
-    assertThatIllegalArgumentException().isThrownBy(() -> properties(true, deadline, null));
+  // El tope por intento no supera el plazo, que es el que manda sobre el total.
+  @Test
+  void thePerAttemptTimeoutMustFitInTheDeadline() {
+    assertThat(withTimeout(DEADLINE, DEADLINE, Duration.ofSeconds(2), true).timeout())
+        .isEqualTo(DEADLINE);
+    for (Duration invalid : new Duration[] {DEADLINE.plusMillis(1), Duration.ZERO, null}) {
+      assertThatIllegalArgumentException()
+          .isThrownBy(() -> withTimeout(invalid, DEADLINE, Duration.ofSeconds(2), true))
+          .withMessageContaining("timeout");
+    }
+  }
+
+  // El valor anterior por defecto (20 s, con un plazo de 15 s) ya no arranca.
+  @Test
+  void theFormerDefaultTimeoutStopsStartupInTheConfiguration() {
+    fromTheApplicationYml()
+        .withPropertyValues("llm.open-answer.ai.enabled=true", "llm.open-answer.ai.timeout=20s")
+        .run(context -> assertThat(context).hasFailed());
   }
 
   // Con el camino apagado no se valida: el plazo no se usa.

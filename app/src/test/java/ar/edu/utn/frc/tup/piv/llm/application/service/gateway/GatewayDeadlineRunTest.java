@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -22,15 +23,24 @@ class GatewayDeadlineRunTest {
   private static final GatewayPolicy RETRYING =
       new GatewayPolicy(3, Duration.ofMillis(50), Integer.MAX_VALUE, 100, Duration.ofSeconds(1));
 
+  // Un intento y un breaker que abre con la primera falla: deja ver qué cuenta como falla.
+  private static final GatewayPolicy BREAKING =
+      new GatewayPolicy(1, Duration.ZERO, 1, 50, Duration.ofMinutes(5));
+  private static final String PROVIDER = "synthetic";
+
   private final GatewayBudget budget = new GatewayBudget();
-  private final GatewayExecutor executor =
-      new GatewayExecutor(RETRYING, budget, new GatewayUsageLog());
+  private final GatewayUsageLog usageLog = new GatewayUsageLog();
+  private final GatewayExecutor executor = new GatewayExecutor(RETRYING, budget, usageLog);
   private final AtomicInteger calls = new AtomicInteger();
 
   private GatewayExecutor.Spec<String> spec(Supplier<String> call) {
+    return spec(call, PER_CALL);
+  }
+
+  private GatewayExecutor.Spec<String> spec(Supplier<String> call, Duration timeout) {
     return new GatewayExecutor.Spec<>(
-        new GatewayExecutor.Target(ModelFunction.OPEN_ANSWER_GRADER, "synthetic", "model"),
-        new GatewayExecutor.Execution<>(1, PER_CALL, new GatewayExecutor.Callbacks<>(() -> {
+        new GatewayExecutor.Target(ModelFunction.OPEN_ANSWER_GRADER, PROVIDER, "model"),
+        new GatewayExecutor.Execution<>(1, timeout, new GatewayExecutor.Callbacks<>(() -> {
           calls.incrementAndGet();
           return call.get();
         }, null, ignored -> { })),
@@ -44,6 +54,45 @@ class GatewayDeadlineRunTest {
         .isInstanceOf(ModelTimeoutException.class);
     assertThat(calls).hasValue(0);
     assertThat(budget.snapshot(ModelFunction.OPEN_ANSWER_GRADER).calls()).isZero();
+    assertThat(usageLog.recent(10)).as("no hubo llamada que registrar").isEmpty();
+  }
+
+  // Un intento acortado por el plazo que vence no prueba que el proveedor esté caído: no abre el
+  // breaker que comparte con el evaluador.
+  @Test
+  void aCutByTheDeadlineDoesNotCountAsAProviderFailure() {
+    var breaking = new GatewayExecutor(BREAKING, budget, usageLog);
+
+    assertThatThrownBy(() -> breaking.run(spec(GatewayDeadlineRunTest::slow), () -> Duration.ofMillis(100)))
+        .isInstanceOf(ModelTimeoutException.class);
+
+    assertThat(breaking.breakerState(PROVIDER)).contains(CircuitBreaker.State.CLOSED);
+    assertThat(usageLog.recent(10)).singleElement()
+        .satisfies(call -> assertThat(call.outcome()).isEqualTo(GatewayUsageLog.Outcome.TIMEOUT));
+  }
+
+  // Un timeout con el tope por intento completo sí cuenta, igual que sin plazo.
+  @Test
+  void aTimeoutWithTheFullPerAttemptTopStillCountsAsAFailure() {
+    var breaking = new GatewayExecutor(BREAKING, budget, usageLog);
+
+    assertThatThrownBy(() -> breaking.run(spec(GatewayDeadlineRunTest::slow, Duration.ofMillis(100)),
+            () -> Duration.ofSeconds(10)))
+        .isInstanceOf(ModelTimeoutException.class);
+
+    assertThat(breaking.breakerState(PROVIDER)).contains(CircuitBreaker.State.OPEN);
+  }
+
+  // Una falla del proveedor dentro del plazo también cuenta: solo se perdona el corte del plazo.
+  @Test
+  void aProviderFailureWithinTheDeadlineStillCounts() {
+    var breaking = new GatewayExecutor(BREAKING, budget, usageLog);
+
+    assertThatThrownBy(() -> breaking.run(spec(GatewayDeadlineRunTest::failing),
+            () -> Duration.ofSeconds(10)))
+        .isInstanceOf(IllegalStateException.class);
+
+    assertThat(breaking.breakerState(PROVIDER)).contains(CircuitBreaker.State.OPEN);
   }
 
   // Con tiempo responde igual que sin plazo y cuenta en su presupuesto.

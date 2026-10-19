@@ -346,11 +346,13 @@ llm:
       accept-similarity: ${LLM_OPEN_ANSWER_AI_ACCEPT_SIMILARITY:0.85}
       reject-similarity: ${LLM_OPEN_ANSWER_AI_REJECT_SIMILARITY:0.6}
       judge-min-confidence: ${LLM_OPEN_ANSWER_AI_JUDGE_MIN_CONFIDENCE:0.8}
-      timeout: ${LLM_OPEN_ANSWER_AI_TIMEOUT:20s}
+      # Tope de cada intento al AI Gateway. No puede superar el plazo (deadline), que es el que manda
+      # sobre el total: con un timeout mayor, el servicio no arranca.
+      timeout: ${LLM_OPEN_ANSWER_AI_TIMEOUT:8s}
       # LLM-EP12-H02: plazo de todo el camino con IA (similitud y juez, con sus reintentos). Tiene que
       # quedar por debajo de los 25 s del API Gateway: si no, el servicio no arranca. El juez usa lo
-      # que dejó la similitud y no se lo llama si queda menos que judge-min-time; en ese caso queda el
-      # resultado sin IA, con needs_review.
+      # que dejó la similitud y no se lo llama si queda menos que judge-min-time (positivo); en ese caso
+      # queda el resultado sin IA, con needs_review.
       deadline: ${LLM_OPEN_ANSWER_AI_DEADLINE:15s}
       judge-min-time: ${LLM_OPEN_ANSWER_AI_JUDGE_MIN_TIME:2s}
   tutor:

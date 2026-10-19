@@ -47,20 +47,24 @@ final class LegacyGatewayExecution {
     var ctx = new CallContext(policy.breakerEnabled() ? breakers.of(spec.target().breakerKey()) : null,
         new GatewayExecutor.Endpoint(provider, spec.credentialId()), spec.function(), System.nanoTime(),
         new AtomicBoolean(), spec.attribution());
-    requireTimeLeft(spec, ctx, deadline);
+    requireTimeLeft(spec, deadline);
     executor.checkBudget(spec, ctx);
     executor.checkBreaker(spec, ctx);
 
     int maxAttempts = spec.retry() ? policy.maxAttempts() : 1;
     RuntimeException last = null;
     boolean timedOut = false;
+    boolean cutByDeadline = false;
     int attempt = 0;
     while (attempt < maxAttempts) {
       attempt++;
+      Spec<T> attemptSpec = bounded(spec, deadline);
       try {
-        return executor.attemptOnce(bounded(spec, deadline), ctx, attempt);
+        return executor.attemptOnce(attemptSpec, ctx, attempt);
       } catch (Timeout timeout) {
         timedOut = true;
+        // El intento se acortó por el plazo: no prueba que el proveedor esté caído.
+        cutByDeadline = attemptSpec.timeout().compareTo(spec.timeout()) < 0;
         last = timeout;
       } catch (NonTransient failure) {
         RuntimeException cause = failure.getCause();
@@ -77,16 +81,20 @@ final class LegacyGatewayExecution {
         break;
       }
     }
-    throw failAfterRetries(spec, ctx, timedOut, last, attempt);
+    throw failAfterRetries(spec, ctx, new Ending(timedOut, cutByDeadline, last), attempt);
   }
 
-  // Sin tiempo no se pide permiso al breaker ni se llama al proveedor.
-  private void requireTimeLeft(Spec<?> spec, CallContext ctx, OperationDeadline deadline) {
+  // Sin tiempo no se pide permiso al breaker, no se llama al proveedor y no
+  // queda fila en el registro: no hubo llamada que contar.
+  private static void requireTimeLeft(Spec<?> spec, OperationDeadline deadline) {
     if (deadline != null && deadline.remaining().isZero()) {
-      executor.recordOutcome(ctx, spec.model(), 0, Outcome.TIMEOUT, spec.inputTokens(), 0, 0);
       throw spec.timeoutFactory().apply(spec.timeoutMessage());
     }
   }
+
+  // Cómo terminaron los intentos: timeout o falla, si el último se acortó por el
+  // plazo, y la última falla.
+  private record Ending(boolean timedOut, boolean cutByDeadline, RuntimeException last) { }
 
   // Cada intento espera a lo sumo lo que queda del plazo.
   private static <T> Spec<T> bounded(Spec<T> spec, OperationDeadline deadline) {
@@ -107,13 +115,16 @@ final class LegacyGatewayExecution {
     return deadline == null || !deadline.remaining().isZero();
   }
 
-  private RuntimeException failAfterRetries(Spec<?> spec, CallContext ctx,
-      boolean timedOut, RuntimeException last, int attempt) {
+  private RuntimeException failAfterRetries(Spec<?> spec, CallContext ctx, Ending ending,
+      int attempt) {
+    boolean timedOut = ending.timedOut();
     if (ctx.breaker() != null) {
-      if (ctx.endpoint().dispatch().preparing()) {
+      // Un corte del plazo de la operación tampoco cuenta como falla del
+      // proveedor, como en el tutor: el breaker es compartido entre funciones.
+      if (ctx.endpoint().dispatch().preparing() || timedOut && ending.cutByDeadline()) {
         ctx.breaker().releasePermission();
       } else {
-        ctx.breaker().onError(executor.elapsed(ctx.started()), TimeUnit.MILLISECONDS, last);
+        ctx.breaker().onError(executor.elapsed(ctx.started()), TimeUnit.MILLISECONDS, ending.last());
       }
     }
     executor.recordOutcome(ctx, spec.model(), executor.elapsed(ctx.started()),
@@ -121,7 +132,7 @@ final class LegacyGatewayExecution {
     if (timedOut) {
       return spec.timeoutFactory().apply(spec.timeoutMessage());
     }
-    return new IllegalStateException(spec.failureMessage(), last);
+    return new IllegalStateException(spec.failureMessage(), ending.last());
   }
 
   private void releasePermission(CallContext ctx) {
