@@ -171,13 +171,10 @@ class Tess4jOcrAdapterTest {
   }
 
   @Test
-  void anEmptyOrMissingDataPathMeansTheOcrIsUnavailable() {
-    Tess4jOcrAdapter withoutPath = new Tess4jOcrAdapter(true, "spa", "", 25_000_000L);
+  void aMissingDataPathMeansTheOcrIsUnavailable() {
     Tess4jOcrAdapter wrongPath =
         new Tess4jOcrAdapter(true, "spa", "/no/existe/tessdata", 25_000_000L);
 
-    assertThat(withoutPath.available()).isFalse();
-    assertThat(withoutPath.unavailableReason()).isEqualTo("data_path_missing");
     assertThat(wrongPath.available()).isFalse();
     assertThat(wrongPath.unavailableReason()).isEqualTo("data_path_missing");
   }
@@ -207,9 +204,19 @@ class Tess4jOcrAdapterTest {
   @Test
   void anUnavailableOcrDoesNotInvokeTheNative() throws Exception {
     // Sin tessdata válido no debe tocarse Tesseract: el nativo haría SIGSEGV.
-    Tess4jOcrAdapter adapter = new Tess4jOcrAdapter(true, "spa", "", 25_000_000L);
+    Tess4jOcrAdapter adapter = new Tess4jOcrAdapter(true, "spa", "/no/existe/tessdata", 25_000_000L);
 
     assertThat(adapter.recognizeImage(image("png", 8, 8))).isEmpty();
+  }
+
+  @Test
+  void aBlankLanguageIsReportedAsAMissingLanguage(@TempDir Path tessdata) throws IOException {
+    Files.createFile(tessdata.resolve("spa.traineddata"));
+
+    Tess4jOcrAdapter adapter = new Tess4jOcrAdapter(true, "", tessdata.toString(), 25_000_000L);
+
+    assertThat(adapter.available()).isFalse();
+    assertThat(adapter.unavailableReason()).isEqualTo("language_missing");
   }
 
   @Test

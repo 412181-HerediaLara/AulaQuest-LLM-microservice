@@ -1,8 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
+import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 
 /** Comprueba, <b>sin invocar el nativo</b>, que Tesseract tenga tessdata
  * utilizable: el data-path existe y cada idioma configurado tiene su
@@ -10,17 +14,41 @@ import java.nio.file.Path;
  * (que no es una excepción atrapable) cuando falta el data-path (HU OCR). */
 final class TessdataAvailability {
 
+  /** Directorio padre de las versiones de Tesseract en la imagen/paquetes. */
+  private static final Path SYSTEM_TESSDATA_PARENT = Path.of("/usr/share/tesseract-ocr");
+
+  /** Directorio tessdata "plano" de algunos paquetes. */
+  private static final Path SYSTEM_TESSDATA = Path.of("/usr/share/tessdata");
+
   private TessdataAvailability() {
     // Utilidad de reglas: no instanciable.
   }
 
-  /** @param dataPath ruta configurada, o vacío para caer a {@code TESSDATA_PREFIX}
-   * @return la ruta efectiva, o {@code null} si no hay ninguna */
+  /** @param dataPath ruta configurada, o vacío
+   * @return la ruta efectiva (configurada, {@code TESSDATA_PREFIX} o una de las
+   *     estándar), o {@code null} si no hay ninguna */
   static String resolve(String dataPath) {
+    return resolve(dataPath, System.getenv("TESSDATA_PREFIX"), standardDataPaths());
+  }
+
+  /** Seam para tests: resuelve sin depender del entorno del proceso.
+   * @param dataPath ruta configurada, o vacío
+   * @param envPrefix valor de {@code TESSDATA_PREFIX}, o vacío
+   * @param fallbacks rutas estándar candidatas, en orden
+   * @return la ruta efectiva, o {@code null} si ninguna existe */
+  static String resolve(String dataPath, String envPrefix, List<String> fallbacks) {
     if (dataPath != null && !dataPath.isBlank()) {
       return dataPath;
     }
-    return System.getenv("TESSDATA_PREFIX");
+    if (envPrefix != null && !envPrefix.isBlank()) {
+      return envPrefix;
+    }
+    for (String candidate : fallbacks) {
+      if (candidate != null && !candidate.isBlank() && Files.isDirectory(Path.of(candidate))) {
+        return candidate;
+      }
+    }
+    return null;
   }
 
   /** @param dataPath ruta configurada, o vacío
@@ -38,6 +66,11 @@ final class TessdataAvailability {
     if (path == null || path.isBlank()) {
       return OcrPort.UNAVAILABLE_DATA_PATH_MISSING;
     }
+    // Un idioma nulo o vacío es un problema de idioma, no del data-path: sin este
+    // chequeo, el split lanzaría una NPE y se reportaría como data_path_missing.
+    if (language == null || language.isBlank()) {
+      return OcrPort.UNAVAILABLE_LANGUAGE_MISSING;
+    }
     try {
       Path dir = Path.of(path);
       if (!Files.isDirectory(dir)) {
@@ -54,5 +87,32 @@ final class TessdataAvailability {
       // Una ruta con caracteres inválidos equivale a "sin data-path": no es un crash.
       return OcrPort.UNAVAILABLE_DATA_PATH_MISSING;
     }
+  }
+
+  /** @return las rutas estándar candidatas, en orden; solo las que existen */
+  private static List<String> standardDataPaths() {
+    List<String> candidates = new ArrayList<>();
+    for (Path versioned : versionedTessdataDirs()) {
+      candidates.add(versioned.toString());
+    }
+    candidates.add(SYSTEM_TESSDATA.toString());
+    return candidates;
+  }
+
+  /** @return los directorios tessdata versionados existentes en el sistema */
+  private static List<Path> versionedTessdataDirs() {
+    List<Path> dirs = new ArrayList<>();
+    File[] versions = SYSTEM_TESSDATA_PARENT.toFile().listFiles(File::isDirectory);
+    if (versions == null) {
+      return dirs;
+    }
+    for (File version : versions) {
+      Path tessdata = version.toPath().resolve("tessdata");
+      if (Files.isDirectory(tessdata)) {
+        dirs.add(tessdata);
+      }
+    }
+    dirs.sort(Comparator.naturalOrder());
+    return dirs;
   }
 }

@@ -42,8 +42,12 @@ public final class Tess4jOcrAdapter implements OcrPort {
   private final boolean enabled;
   /** Idiomas de Tesseract (p.ej. "spa" o "spa+eng"). */
   private final String language;
-  /** Ruta a tessdata configurada, o vacío para caer a {@code TESSDATA_PREFIX}. */
+  /** Ruta a tessdata resuelta al construir (configurada, {@code TESSDATA_PREFIX}
+   * o una estándar), o {@code null} si no hay ninguna. */
   private final String dataPath;
+  /** Motivo de indisponibilidad, calculado una vez al construir: tessdata no
+   * cambia en runtime y así no se revisa el filesystem en cada OCR. */
+  private final String availabilityIssue;
   /** Píxeles máximos de una página renderizada; en páginas grandes se baja el
    * DPI en vez de dibujarlas a resolución completa. */
   private final long maxPixels;
@@ -61,7 +65,8 @@ public final class Tess4jOcrAdapter implements OcrPort {
       @Value("${llm.rag.ocr.max-pixels:25000000}") long maxPixelsParam) {
     this.enabled = enabledParam;
     this.language = languageParam;
-    this.dataPath = dataPathParam;
+    this.dataPath = TessdataAvailability.resolve(dataPathParam);
+    this.availabilityIssue = TessdataAvailability.reason(this.dataPath, languageParam);
     this.maxPixels = maxPixelsParam;
     this.images = new BoundedImageReader(maxPixelsParam);
   }
@@ -99,12 +104,12 @@ public final class Tess4jOcrAdapter implements OcrPort {
 
   @Override
   public boolean available() {
-    return TessdataAvailability.available(dataPath, language);
+    return availabilityIssue == null;
   }
 
   @Override
   public String unavailableReason() {
-    return TessdataAvailability.reason(dataPath, language);
+    return availabilityIssue;
   }
 
   private Optional<String> recognizeImageNow(byte[] imageBytes) {
