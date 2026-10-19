@@ -133,8 +133,9 @@ public class RealCalibrationExecutor {
   private void handleFailure(UUID runId, CalibrationRunExecution execution,
       UUID reservationId, boolean executionCompleted, Exception failure) {
     if (executionCompleted) {
-      LOG.error("Falló la liquidación posterior a la corrida {}: {}", runId,
-          failure.getClass().getSimpleName());
+      // La corrida ya quedó publicada y no hay reintento: dejar la causa completa
+      // para poder diagnosticar, por ejemplo, una promoción que no pudo activar.
+      LOG.error("Falló la liquidación posterior a la corrida {}", runId, failure);
       return;
     }
     if (reservationId != null) {

@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
 /** Implementación del puerto runtime delegada al registro Strategy de proveedores. */
 @Component
 public class LangChain4jModelAdapter implements ModelInvocationPort {
-  /** Tokens de salida máximos por defecto para invocaciones de runtime. */
+  /** Tope de salida de TUTOR y GENERATOR; EVALUATOR usa el propio. */
   private static final int DEFAULT_MAX_OUTPUT_TOKENS = 512;
 
   /** Tope mínimo admitido para la propiedad del evaluador. */
