@@ -17,6 +17,9 @@ class CourseMembershipDraftCohortTest {
     "GESTOR, DRAFT, true, true",
     "PROFESSOR_READ_ONLY, DRAFT, true, false",
     "PROFESSOR, ACTIVE, true, true",
+    "PROFESSOR, ACTIVO, true, true",
+    "PROFESSOR, draft, true, true",
+    "PROFESSOR, , false, false",
     "PROFESSOR, ARCHIVED, false, false",
     "GESTOR, ARCHIVED, false, false",
   })
