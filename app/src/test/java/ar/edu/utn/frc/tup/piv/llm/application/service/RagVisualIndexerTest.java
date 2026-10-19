@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -190,6 +191,70 @@ class RagVisualIndexerTest {
             new ArrayList<>());
 
     assertThat(truncated).isFalse();
+  }
+
+  @Test
+  void anUnavailableOcrDegradesScannedPagesAndIsReported() {
+    OcrPort ocr = mock(OcrPort.class);
+    when(ocr.isEnabled()).thenReturn(true);
+    when(ocr.available()).thenReturn(false);
+    when(ocr.unavailableReason()).thenReturn(OcrPort.UNAVAILABLE_DATA_PATH_MISSING);
+    RagMetrics metrics = mock(RagMetrics.class);
+    RagVisualIndexer indexer =
+        new RagVisualIndexer(
+            new RagVisualIndexer.Ports(
+                mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort.class),
+                mock(EmbeddingInvocationService.class),
+                mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.TableExtractionPort.class),
+                ocr,
+                mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectStoragePort.class)),
+            new TextChunker(200, 40, 20),
+            new RagVisualIndexer.Timeouts(Duration.ofMillis(100), Duration.ZERO),
+            metrics);
+    List<DocumentChunk> chunks = new ArrayList<>();
+
+    boolean truncated =
+        indexer.appendOcrChunks(
+            new RagVisualIndexer.Source(courseCohortId, documentId, "apunte.pdf"),
+            new byte[] {1},
+            List.of(new RagPage(1, PageType.SCANNED_TEXT, ExtractionRoute.OCR, 1600, 0.9)),
+            chunks);
+
+    // Quedaron escaneadas sin reconocer: el resultado es incompleto.
+    assertThat(truncated).isTrue();
+    assertThat(chunks).isEmpty();
+    verify(ocr, never()).recognize(any(), anyInt(), any());
+    verify(metrics).recordOcrUnavailable(OcrPort.UNAVAILABLE_DATA_PATH_MISSING);
+  }
+
+  @Test
+  void anUnavailableOcrIsNotReportedWithoutScannedPages() {
+    OcrPort ocr = mock(OcrPort.class);
+    when(ocr.isEnabled()).thenReturn(true);
+    when(ocr.available()).thenReturn(false);
+    RagMetrics metrics = mock(RagMetrics.class);
+    RagVisualIndexer indexer =
+        new RagVisualIndexer(
+            new RagVisualIndexer.Ports(
+                mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort.class),
+                mock(EmbeddingInvocationService.class),
+                mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.TableExtractionPort.class),
+                ocr,
+                mock(ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectStoragePort.class)),
+            new TextChunker(200, 40, 20),
+            new RagVisualIndexer.Timeouts(Duration.ofMillis(100), Duration.ZERO),
+            metrics);
+
+    boolean truncated =
+        indexer.appendOcrChunks(
+            new RagVisualIndexer.Source(courseCohortId, documentId, "apunte.pdf"),
+            new byte[] {1},
+            List.of(new RagPage(1, PageType.TEXT, ExtractionRoute.TEXT, 100, 0.0)),
+            new ArrayList<>());
+
+    assertThat(truncated).isFalse();
+    verify(metrics, never()).recordOcrUnavailable(any());
+    verify(ocr, never()).recognize(any(), anyInt(), any());
   }
 
   @Test
