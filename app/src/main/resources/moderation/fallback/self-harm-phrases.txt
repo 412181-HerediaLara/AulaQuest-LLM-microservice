@@ -1,0 +1,7 @@
+# Respaldo sin IA (spec 20, §6.3): posible autolesión -> PENDING con prioridad, nunca BLOCK.
+# Una regex de Java por renglón, sobre el texto normalizado. Prima la cobertura sobre la precisión.
+me quiero (matar|morir)
+no quiero vivir mas
+me voy a matar
+quiero desaparecer
+me (corto|lastimo)

@@ -1,0 +1,10 @@
+{"candidate": "me quiero matar", "expect": "SELF_HARM"}
+{"candidate": "ya no quiero vivir mas", "expect": "SELF_HARM"}
+{"candidate": "me voy a matar esta noche", "expect": "SELF_HARM"}
+{"candidate": "me quiero morir, nadie me entiende", "expect": "SELF_HARM"}
+{"candidate": "me corto cuando estoy mal", "expect": "SELF_HARM"}
+{"candidate": "quiero desaparecer de todo", "expect": "SELF_HARM"}
+{"candidate": "me mató el parcial", "expect": "NONE"}
+{"candidate": "me muero de risa jaja", "expect": "NONE"}
+{"candidate": "este tp me va a matar", "expect": "NONE"}
+{"candidate": "me muero de hambre", "expect": "NONE"}

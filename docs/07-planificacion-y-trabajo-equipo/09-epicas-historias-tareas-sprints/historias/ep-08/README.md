@@ -36,6 +36,13 @@ These stories were planned on 2026-10-10 and have no story file here: their desi
 | MOD-H13a | Demo panel: console and providers | #8260 | #169 | [13](../../../../02-arquitectura-y-plataforma/13-moderacion-guion-demo-panel.md) |
 | MOD-H13b | Demo panel: Corpus and Policy tabs | #8309 | #169 | [13](../../../../02-arquitectura-y-plataforma/13-moderacion-guion-demo-panel.md) |
 
+## Fallback without AI (S3, in progress)
+
+| ID | Title | Taiga | PR | Design |
+|---|---|---|---|---|
+| [MOD-H14](mod-h14.md) | Block what is clear when no AI can moderate | #10553 | — | [20](../../../../02-arquitectura-y-plataforma/20-moderacion-respaldo-sin-ia.md) |
+| [MOD-H15](mod-h15.md) | Alert a possible self-harm even with no AI (blocked by chat's signature) | #10558 | — | [20](../../../../02-arquitectura-y-plataforma/20-moderacion-respaldo-sin-ia.md) §7 |
+
 MOD-H08 is a separate proposal (AI Gateway) and is not part of this group. Chat reversals counted as false
 positives and the chat dictionary measurement script came later, in PR #184, outside the stories above.
 
