@@ -1,0 +1,9 @@
+# Respaldo sin IA (spec 20, §6.2): destinatario hasta 3 palabras antes del insulto.
+sos
+sos un
+sos una
+te
+vos
+ustedes son
+son unos
+son unas

@@ -1,0 +1,25 @@
+# Respaldo sin IA (spec 20, §6.2): buena onda o autodirección; anulan el insulto.
+# Las entradas sin letras (emojis) se buscan en el texto original.
+# La risa de cualquier largo («jajaja», «JEJEJE») la reconoce el motor con un patrón.
+jaja
+gracias
+me salvaste
+sos lo mas
+sos el mejor
+sos la mejor
+dale
+soy un
+soy una
+me siento un
+me siento una
+genio
+capo
+crack
+maestro
+idolo
+groso
+te quiero
+😂
+🤣
+❤️
+😍

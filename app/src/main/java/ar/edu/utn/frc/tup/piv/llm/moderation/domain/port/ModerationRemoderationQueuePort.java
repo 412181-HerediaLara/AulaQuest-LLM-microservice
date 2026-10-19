@@ -8,9 +8,18 @@ import java.util.Optional;
  * reclamo atómico, así dos workers nunca toman el mismo trabajo. */
 public interface ModerationRemoderationQueuePort {
 
-  /** Encola un candidato pendiente (idempotente por message_id).
+  /** Encola un candidato pendiente con prioridad 0 (idempotente por message_id).
    * @param item trabajo a encolar */
-  void enqueue(RemoderationWorkItem item);
+  default void enqueue(RemoderationWorkItem item) {
+    enqueue(item, 0);
+  }
+
+  /** Encola un candidato pendiente (idempotente por message_id). Se reclama
+   * primero la prioridad más alta; a igual prioridad, lo más viejo (y el id
+   * menor si llegaron juntos).
+   * @param item trabajo a encolar
+   * @param priority 0 normal; 1 posible autolesión (MOD-H14) */
+  void enqueue(RemoderationWorkItem item, int priority);
 
   /** Reclama hasta {@code limit} trabajos PENDING listos para reintentar.
    * @param limit cantidad máxima de trabajos
