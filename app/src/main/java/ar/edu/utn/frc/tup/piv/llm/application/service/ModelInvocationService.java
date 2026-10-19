@@ -569,7 +569,7 @@ public class ModelInvocationService {
    * @param function función de IA invocada
    * @return si el gateway puede reintentar fallas transitorias */
   private static boolean retries(ModelFunction function) {
-    return function != ModelFunction.TUTOR && function != ModelFunction.MODERATOR;
+    return FallbackInvocationExecutor.retries(function);
   }
 
   /** @param function función de IA invocada
