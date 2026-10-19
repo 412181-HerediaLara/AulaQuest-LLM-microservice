@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -17,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerJudgePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerSimilarityPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseBudgetGate;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.AiCorrectionRefiner.AiQuestion;
@@ -32,6 +34,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -46,6 +49,8 @@ class AiCorrectionRefinerTest {
   private static final String FRAGMENT =
       "El aislamiento garantiza que una transacción no ve los cambios intermedios de otras.";
   private static final String ANSWER = "Cada operación trabaja como si estuviera sola.";
+  private static final Duration DEADLINE = Duration.ofSeconds(15);
+  private static final Duration JUDGE_MIN_TIME = Duration.ofSeconds(2);
   private static final CorrectionVerdict PARTIAL = new CorrectionVerdict(
       false, true, ReviewReason.PARTIAL_COVERAGE, 0.5, List.of("aislamiento"),
       List.of("transaccion"));
@@ -54,6 +59,8 @@ class AiCorrectionRefinerTest {
   private final OpenAnswerSimilarityPort similarity = mock(OpenAnswerSimilarityPort.class);
   private final OpenAnswerJudgePort judge = mock(OpenAnswerJudgePort.class);
   private final CourseBudgetGate budget = mock(CourseBudgetGate.class);
+  /** Reloj del plazo, en nanos: cada prueba lo adelanta a mano. */
+  private final AtomicLong clock = new AtomicLong();
   private final AiCorrectionRefiner refiner = refiner(true);
 
   @BeforeEach
@@ -64,7 +71,7 @@ class AiCorrectionRefinerTest {
   // CA1: una paráfrasis que supera el umbral se acepta sin llamar al modelo; el docente confirma.
   @Test
   void aParaphraseAboveTheAcceptThresholdIsAcceptedWithoutTheJudge() {
-    when(similarity.similarity(ANSWER, List.of(FRAGMENT))).thenReturn(0.9);
+    when(similarity.similarity(eq(ANSWER), eq(List.of(FRAGMENT)), any())).thenReturn(0.9);
 
     var verdict = refiner.refine(question(false), PARTIAL).orElseThrow();
 
@@ -79,7 +86,7 @@ class AiCorrectionRefinerTest {
   // CA2: una respuesta claramente distinta se rechaza sin llamar al modelo; el docente confirma.
   @Test
   void aClearlyDifferentAnswerIsRejectedWithoutTheJudge() {
-    when(similarity.similarity(ANSWER, List.of(FRAGMENT))).thenReturn(0.3);
+    when(similarity.similarity(eq(ANSWER), eq(List.of(FRAGMENT)), any())).thenReturn(0.3);
 
     var verdict = refiner.refine(question(false), PARTIAL).orElseThrow();
 
@@ -92,8 +99,8 @@ class AiCorrectionRefinerTest {
   // CA3: en la zona gris decide el modelo juez.
   @Test
   void theJudgeDecidesTheGrayZone() {
-    when(similarity.similarity(ANSWER, List.of(FRAGMENT))).thenReturn(0.7);
-    when(judge.judge(STATEMENT, List.of(FRAGMENT), ANSWER)).thenReturn(new JudgeVerdict(true, 0.9));
+    when(similarity.similarity(eq(ANSWER), eq(List.of(FRAGMENT)), any())).thenReturn(0.7);
+    when(judge.judge(eq(STATEMENT), eq(List.of(FRAGMENT)), eq(ANSWER), any())).thenReturn(new JudgeVerdict(true, 0.9));
 
     var verdict = refiner.refine(question(false), PARTIAL).orElseThrow();
 
@@ -104,8 +111,8 @@ class AiCorrectionRefinerTest {
 
   @Test
   void aConfidentJudgeCanAlsoRejectTheAnswer() {
-    when(similarity.similarity(ANSWER, List.of(FRAGMENT))).thenReturn(0.7);
-    when(judge.judge(STATEMENT, List.of(FRAGMENT), ANSWER)).thenReturn(new JudgeVerdict(false, 0.95));
+    when(similarity.similarity(eq(ANSWER), eq(List.of(FRAGMENT)), any())).thenReturn(0.7);
+    when(judge.judge(eq(STATEMENT), eq(List.of(FRAGMENT)), eq(ANSWER), any())).thenReturn(new JudgeVerdict(false, 0.95));
 
     var verdict = refiner.refine(question(false), PARTIAL).orElseThrow();
 
@@ -116,8 +123,8 @@ class AiCorrectionRefinerTest {
   // CA4: con confianza baja sale incorrecta y para revisión, aunque el juez diga que está bien.
   @Test
   void aLowConfidenceJudgeLeavesItIncorrectForTheTeacher() {
-    when(similarity.similarity(ANSWER, List.of(FRAGMENT))).thenReturn(0.7);
-    when(judge.judge(STATEMENT, List.of(FRAGMENT), ANSWER)).thenReturn(new JudgeVerdict(true, 0.4));
+    when(similarity.similarity(eq(ANSWER), eq(List.of(FRAGMENT)), any())).thenReturn(0.7);
+    when(judge.judge(eq(STATEMENT), eq(List.of(FRAGMENT)), eq(ANSWER), any())).thenReturn(new JudgeVerdict(true, 0.4));
 
     var verdict = refiner.refine(question(false), PARTIAL).orElseThrow();
 
@@ -146,7 +153,7 @@ class AiCorrectionRefinerTest {
   // CA7: si el proveedor no responde, queda el resultado sin IA.
   @Test
   void anUnavailableEmbeddingKeepsTheResultWithoutAi() {
-    when(similarity.similarity(anyString(), anyList()))
+    when(similarity.similarity(anyString(), anyList(), any()))
         .thenThrow(new AiCorrectionUnavailableException("caído", new IllegalStateException()));
 
     assertThat(refiner.refine(question(false), PARTIAL)).isEmpty();
@@ -155,8 +162,8 @@ class AiCorrectionRefinerTest {
 
   @Test
   void anUnavailableJudgeKeepsTheResultWithoutAi() {
-    when(similarity.similarity(ANSWER, List.of(FRAGMENT))).thenReturn(0.7);
-    when(judge.judge(any(), anyList(), any()))
+    when(similarity.similarity(eq(ANSWER), eq(List.of(FRAGMENT)), any())).thenReturn(0.7);
+    when(judge.judge(any(), anyList(), any(), any()))
         .thenThrow(new AiCorrectionUnavailableException("caído", new IllegalStateException()));
 
     assertThat(refiner.refine(question(false), PARTIAL)).isEmpty();
@@ -165,7 +172,7 @@ class AiCorrectionRefinerTest {
   // Una falla que el adaptador no envolvió tampoco llega como 500.
   @Test
   void anUnexpectedFailureAlsoKeepsTheResultWithoutAi() {
-    when(similarity.similarity(anyString(), anyList()))
+    when(similarity.similarity(anyString(), anyList(), any()))
         .thenThrow(new IllegalStateException("bug"));
 
     assertThat(refiner.refine(question(false), PARTIAL)).isEmpty();
@@ -184,7 +191,7 @@ class AiCorrectionRefinerTest {
   @Test
   void anUncoveredAnswerAlsoGoesToAi() {
     var none = new CorrectionVerdict(false, true, ReviewReason.NO_COVERAGE, 0.1, List.of(), List.of());
-    when(similarity.similarity(ANSWER, List.of(FRAGMENT))).thenReturn(0.9);
+    when(similarity.similarity(eq(ANSWER), eq(List.of(FRAGMENT)), any())).thenReturn(0.9);
 
     assertThat(refiner.refine(question(false), none)).isPresent();
   }
@@ -207,7 +214,7 @@ class AiCorrectionRefinerTest {
   @Test
   void theCallsAreAttributedToTheGraderAndTheCourse() {
     var seen = new AtomicReference<AiCallAttribution>();
-    when(similarity.similarity(ANSWER, List.of(FRAGMENT))).thenAnswer(invocation -> {
+    when(similarity.similarity(eq(ANSWER), eq(List.of(FRAGMENT)), any())).thenAnswer(invocation -> {
       seen.set(AiCallScope.current());
       return 0.9;
     });
@@ -233,12 +240,12 @@ class AiCorrectionRefinerTest {
   @Test
   void aCourseWithBudgetLeftUsesTheModels() {
     when(budget.exhausted(COURSE)).thenReturn(false);
-    when(similarity.similarity(ANSWER, List.of(FRAGMENT))).thenReturn(0.9);
+    when(similarity.similarity(eq(ANSWER), eq(List.of(FRAGMENT)), any())).thenReturn(0.9);
 
     assertThat(refiner.refine(question(false), PARTIAL)).isPresent();
     var order = inOrder(budget, similarity);
     order.verify(budget).exhausted(COURSE);
-    order.verify(similarity).similarity(ANSWER, List.of(FRAGMENT));
+    order.verify(similarity).similarity(eq(ANSWER), eq(List.of(FRAGMENT)), any());
   }
 
   // L7 · CA4, CA5: sin IA o sin dato de modo ni siquiera se suma el consumo del curso.
@@ -286,34 +293,79 @@ class AiCorrectionRefinerTest {
   void withItsOwnSwitchOffTheBudgetIsNotRead() {
     var budgets = mock(CourseBudgetPort.class);
     var consumption = mock(AiConsumptionQueryPort.class);
-    when(similarity.similarity(ANSWER, List.of(FRAGMENT))).thenReturn(0.9);
+    when(similarity.similarity(eq(ANSWER), eq(List.of(FRAGMENT)), any())).thenReturn(0.9);
 
     assertThat(springRefiner(budgets, consumption, false).refine(question(false), PARTIAL))
         .isPresent();
     verifyNoInteractions(budgets, consumption);
-    assertThat(new OpenAnswerAiProperties(true, 0.85, 0.6, 0.8, Duration.ofSeconds(1), null)
+    assertThat(new OpenAnswerAiProperties(true, 0.85, 0.6, 0.8, Duration.ofSeconds(1), DEADLINE, JUDGE_MIN_TIME, null)
         .courseBudgetEnabled()).as("sin dato, apagado").isFalse();
+  }
+
+  // Plazo: la similitud arranca con todo el plazo y el juez recibe lo que ella dejó.
+  @Test
+  void theJudgeGetsWhatTheSimilarityLeftOfTheDeadline() {
+    var atSimilarity = new AtomicReference<Duration>();
+    var atJudge = new AtomicReference<Duration>();
+    when(similarity.similarity(eq(ANSWER), eq(List.of(FRAGMENT)), any())).thenAnswer(invocation -> {
+      atSimilarity.set(invocation.<OperationDeadline>getArgument(2).remaining());
+      clock.addAndGet(Duration.ofSeconds(10).toNanos());
+      return 0.7;
+    });
+    when(judge.judge(any(), anyList(), any(), any())).thenAnswer(invocation -> {
+      atJudge.set(invocation.<OperationDeadline>getArgument(3).remaining());
+      return new JudgeVerdict(true, 0.9);
+    });
+
+    assertThat(refiner.refine(question(false), PARTIAL)).isPresent();
+    assertThat(atSimilarity.get()).isEqualTo(DEADLINE);
+    assertThat(atJudge.get()).isEqualTo(Duration.ofSeconds(5));
+  }
+
+  // Plazo: si la similitud dejó menos que el mínimo del juez, no se lo llama y queda sin IA.
+  @Test
+  void whenTheDeadlineDoesNotReachTheJudgeItIsNotCalled() {
+    when(similarity.similarity(eq(ANSWER), eq(List.of(FRAGMENT)), any())).thenAnswer(invocation -> {
+      clock.addAndGet(DEADLINE.minus(JUDGE_MIN_TIME).plusMillis(1).toNanos());
+      return 0.7;
+    });
+
+    assertThat(refiner.refine(question(false), PARTIAL)).isEmpty();
+    verifyNoInteractions(judge);
+  }
+
+  // Con justo el mínimo todavía se lo llama.
+  @Test
+  void withExactlyTheMinimumTimeTheJudgeIsStillCalled() {
+    when(similarity.similarity(eq(ANSWER), eq(List.of(FRAGMENT)), any())).thenAnswer(invocation -> {
+      clock.addAndGet(DEADLINE.minus(JUDGE_MIN_TIME).toNanos());
+      return 0.7;
+    });
+    when(judge.judge(any(), anyList(), any(), any())).thenReturn(new JudgeVerdict(true, 0.9));
+
+    assertThat(refiner.refine(question(false), PARTIAL)).isPresent();
   }
 
   @Test
   void incoherentThresholdsFailAtStartup() {
-    var properties = new OpenAnswerAiProperties(true, 0.5, 0.7, 0.8, Duration.ofSeconds(1), null);
+    var properties = new OpenAnswerAiProperties(true, 0.5, 0.7, 0.8, Duration.ofSeconds(1), DEADLINE, JUDGE_MIN_TIME, null);
 
     assertThatIllegalArgumentException().isThrownBy(
         () -> new AiCorrectionRefiner(
-            modes, provider(similarity), provider(judge), properties, budget));
+            modes, provider(similarity), provider(judge), properties, budget, clock::get));
   }
 
   private AiCorrectionRefiner refiner(boolean enabled) {
     return new AiCorrectionRefiner(modes, provider(similarity), provider(judge),
-        new OpenAnswerAiProperties(enabled, 0.85, 0.6, 0.8, Duration.ofSeconds(1), null), budget);
+        new OpenAnswerAiProperties(enabled, 0.85, 0.6, 0.8, Duration.ofSeconds(1), DEADLINE,
+            JUDGE_MIN_TIME, null), budget, clock::get);
   }
 
   private AiCorrectionRefiner springRefiner(
       CourseBudgetPort budgets, AiConsumptionQueryPort consumption, boolean budgetEnabled) {
     return new AiCorrectionRefiner(modes, provider(similarity), provider(judge),
-        new OpenAnswerAiProperties(true, 0.85, 0.6, 0.8, Duration.ofSeconds(1),
-            new OpenAnswerAiProperties.CourseBudget(budgetEnabled)),
+        new OpenAnswerAiProperties(true, 0.85, 0.6, 0.8, Duration.ofSeconds(1), DEADLINE,
+            JUDGE_MIN_TIME, new OpenAnswerAiProperties.CourseBudget(budgetEnabled)),
         budgets, consumption);
   }
 

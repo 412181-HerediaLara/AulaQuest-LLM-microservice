@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.CallContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.NonTransient;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.Spec;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.Timeout;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.Transient;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog.Outcome;
+import java.time.Duration;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -33,10 +35,19 @@ final class LegacyGatewayExecution {
    * @param spec llamada legacy
    * @return resultado validado */
   <T> T run(Spec<T> spec) {
+    return run(spec, null);
+  }
+
+  /** @param <T> tipo del resultado
+   * @param spec llamada legacy
+   * @param deadline tiempo restante de la operación, o {@code null} si no hay
+   * @return resultado validado */
+  <T> T run(Spec<T> spec, OperationDeadline deadline) {
     String provider = spec.provider() == null ? "" : spec.provider().toLowerCase(Locale.ROOT);
     var ctx = new CallContext(policy.breakerEnabled() ? breakers.of(spec.target().breakerKey()) : null,
         new GatewayExecutor.Endpoint(provider, spec.credentialId()), spec.function(), System.nanoTime(),
         new AtomicBoolean(), spec.attribution());
+    requireTimeLeft(spec, ctx, deadline);
     executor.checkBudget(spec, ctx);
     executor.checkBreaker(spec, ctx);
 
@@ -47,7 +58,7 @@ final class LegacyGatewayExecution {
     while (attempt < maxAttempts) {
       attempt++;
       try {
-        return executor.attemptOnce(spec, ctx, attempt);
+        return executor.attemptOnce(bounded(spec, deadline), ctx, attempt);
       } catch (Timeout timeout) {
         timedOut = true;
         last = timeout;
@@ -62,11 +73,34 @@ final class LegacyGatewayExecution {
         timedOut = false;
         last = failure;
       }
-      if (attempt < maxAttempts) {
-        pause();
+      if (attempt >= maxAttempts || !canWait(deadline)) {
+        break;
       }
+      pause();
     }
     throw failAfterRetries(spec, ctx, timedOut, last, attempt);
+  }
+
+  // Sin tiempo no se pide permiso al breaker ni se llama al proveedor.
+  private void requireTimeLeft(Spec<?> spec, CallContext ctx, OperationDeadline deadline) {
+    if (deadline != null && deadline.remaining().isZero()) {
+      executor.recordOutcome(ctx, spec.model(), 0, Outcome.TIMEOUT, spec.inputTokens(), 0, 0);
+      throw spec.timeoutFactory().apply(spec.timeoutMessage());
+    }
+  }
+
+  // Cada intento espera a lo sumo lo que queda del plazo.
+  private static <T> Spec<T> bounded(Spec<T> spec, OperationDeadline deadline) {
+    if (deadline == null) {
+      return spec;
+    }
+    Duration left = deadline.remaining();
+    return left.compareTo(spec.timeout()) < 0 ? spec.withTimeout(left) : spec;
+  }
+
+  // Otro intento solo si el plazo deja tiempo después del backoff.
+  private boolean canWait(OperationDeadline deadline) {
+    return deadline == null || deadline.remaining().compareTo(policy.backoff().plusMillis(1)) >= 0;
   }
 
   private RuntimeException failAfterRetries(Spec<?> spec, CallContext ctx,

@@ -5,12 +5,17 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 // Camino con IA del corrector (llm.open-answer.ai.*), apagado por defecto.
 // Los umbrales son provisorios hasta calibrarlos con respuestas reales (H02 T2).
-/** @param enabled si el camino con IA está encendido
- * @param acceptSimilarity similitud desde la que se acepta sin el juez
- * @param rejectSimilarity similitud debajo de la cual se rechaza sin el juez
- * @param judgeMinConfidence confianza mínima del juez para decidir solo
- * @param timeout espera máxima de cada llamada al Gateway
- * @param courseBudget corte por bolsa agotada del curso (L7); sin dato, apagado */
+// `//` y no Javadoc: Checkstyle exige @param por componente y PMD CommentSize
+// topa el Javadoc en 6 líneas para records con muchos componentes.
+// - enabled: si el camino con IA está encendido.
+// - acceptSimilarity / rejectSimilarity: umbrales para aceptar o rechazar sin
+//   el juez.
+// - judgeMinConfidence: confianza mínima del juez para decidir solo.
+// - timeout: espera máxima de cada intento al Gateway.
+// - deadline: plazo de todo el camino (similitud y juez), debajo del corte del
+//   API Gateway.
+// - judgeMinTime: lo mínimo que tiene que quedar del plazo para llamar al juez.
+// - courseBudget: corte por bolsa agotada del curso (L7); sin dato, apagado.
 @ConfigurationProperties(prefix = "llm.open-answer.ai")
 public record OpenAnswerAiProperties(
     boolean enabled,
@@ -18,7 +23,29 @@ public record OpenAnswerAiProperties(
     double rejectSimilarity,
     double judgeMinConfidence,
     Duration timeout,
+    Duration deadline,
+    Duration judgeMinTime,
     CourseBudget courseBudget) {
+
+  /** Corte del API Gateway de la plataforma: el plazo tiene que quedar abajo. */
+  static final Duration API_GATEWAY_CUT = Duration.ofSeconds(25);
+
+  /** Con el camino encendido, el plazo es positivo y menor que el corte del
+   * API Gateway, y el mínimo del juez entra en él: si no, no arranca. */
+  public OpenAnswerAiProperties {
+    if (enabled) {
+      if (deadline == null || deadline.isNegative() || deadline.isZero()
+          || deadline.compareTo(API_GATEWAY_CUT) >= 0) {
+        throw new IllegalArgumentException(
+            "llm.open-answer.ai.deadline debe ser positivo y menor que " + API_GATEWAY_CUT.toSeconds()
+                + " s");
+      }
+      if (judgeMinTime == null || judgeMinTime.isNegative() || judgeMinTime.compareTo(deadline) >= 0) {
+        throw new IllegalArgumentException(
+            "llm.open-answer.ai.judge-min-time debe ser cero o más y menor que el plazo");
+      }
+    }
+  }
 
   /** @return si el corrector corta con la bolsa del curso agotada */
   public boolean courseBudgetEnabled() {

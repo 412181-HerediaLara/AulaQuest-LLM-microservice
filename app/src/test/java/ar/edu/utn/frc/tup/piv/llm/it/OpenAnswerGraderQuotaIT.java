@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
@@ -32,7 +33,7 @@ class OpenAnswerGraderQuotaIT extends AbstractOpenAnswerGraderIT {
 
   @BeforeEach
   void theAnswerFallsInTheGrayZone() {
-    when(similarity.similarity(anyString(), anyList())).thenReturn(GRAY);
+    when(similarity.similarity(anyString(), anyList(), any())).thenReturn(GRAY);
     original = budget.snapshot(ModelFunction.OPEN_ANSWER_GRADER).limit();
   }
 

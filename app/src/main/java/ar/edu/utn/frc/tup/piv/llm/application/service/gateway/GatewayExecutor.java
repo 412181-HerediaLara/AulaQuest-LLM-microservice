@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog.Outcome;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Decision;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
@@ -205,6 +206,13 @@ public class GatewayExecutor {
       }
     }
 
+    /** @param timeoutParam espera de este intento
+     * @return la misma llamada con otra espera */
+    Spec<T> withTimeout(Duration timeoutParam) {
+      return new Spec<>(target, new Execution<>(execution.inputTokens(), timeoutParam,
+          execution.callbacks(), execution.timedCall()), failure, attribution);
+    }
+
     /** @return función solicitada */
     public ModelFunction function() {
       return target.function();
@@ -271,6 +279,19 @@ public class GatewayExecutor {
    * @return resultado de la llamada, ya validado */
   public <T> T run(Spec<T> spec) {
     return GatewayPhysicalScope.operation(() -> new LegacyGatewayExecution(this, policy, breakers).run(spec));
+  }
+
+  // Como run(spec), dentro del plazo de una operación que encadena varias
+  // llamadas: cada intento espera a lo sumo lo que queda y no se reintenta si
+  // el plazo no alcanza para el backoff. Sin tiempo al empezar, no se llama al
+  // proveedor.
+  /** @param <T> tipo del resultado de la llamada
+   * @param spec especificación de la llamada a ejecutar
+   * @param deadline tiempo restante de la operación, o {@code null} si no hay
+   * @return resultado de la llamada, ya validado */
+  public <T> T run(Spec<T> spec, OperationDeadline deadline) {
+    return GatewayPhysicalScope.operation(
+        () -> new LegacyGatewayExecution(this, policy, breakers).run(spec, deadline));
   }
 
   /** Observación segura del fallo original y su intención, sin causa técnica.

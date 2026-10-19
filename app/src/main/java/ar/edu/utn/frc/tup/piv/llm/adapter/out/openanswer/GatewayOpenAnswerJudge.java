@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRep
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerJudgePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
@@ -27,6 +28,8 @@ import java.util.regex.Pattern;
 
 // T5: cuenta en el presupuesto propio del corrector (OPEN_ANSWER_GRADER), no
 // en el del evaluador, aunque use su modelo.
+// Plazo: espera a lo sumo lo que dejó la similitud; el Gateway acota cada
+// intento y el proveedor recibe el mismo plazo, como en la cadena del tutor.
 /**
  * Modelo juez de la zona gris (LLM-EP12-H02). Usa el modelo asignado a la
  * función {@code evaluator} por el {@link GatewayExecutor} (presupuesto,
@@ -108,16 +111,17 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
 
   /** {@inheritDoc} */
   @Override
-  public JudgeVerdict judge(String statement, List<String> references, String studentAnswer) {
+  public JudgeVerdict judge(String statement, List<String> references, String studentAnswer,
+      OperationDeadline deadline) {
     try {
-      return parse(ask(userPrompt(statement, references, studentAnswer)).text());
+      return parse(ask(userPrompt(statement, references, studentAnswer), deadline).text());
     } catch (RuntimeException failure) {
       throw new AiCorrectionUnavailableException(
           "Modelo juez no disponible (" + failure.getClass().getSimpleName() + ")", failure);
     }
   }
 
-  private ModelInvocationResult ask(String userPrompt) {
+  private ModelInvocationResult ask(String userPrompt, OperationDeadline deadline) {
     // ADR-027: el evaluador que eligió el curso, si lo tiene activo; si no, el global.
     var config = configs.find(ModelFunction.EVALUATOR, AiCallScope.current().courseCohortId())
         .orElseThrow(() -> new IllegalStateException("La función evaluator no tiene modelo asignado"));
@@ -129,7 +133,8 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
     var invocation = new ResolvedModelInvocation(
         new ModelInvocationRequest(
             ModelFunction.EVALUATOR, SYSTEM_PROMPT, userPrompt, timeout, deployment.modelId()),
-        deployment);
+        deployment,
+        deadline);
     int estimatedIn =
         GatewayUsageLog.estimateTokens(SYSTEM_PROMPT) + GatewayUsageLog.estimateTokens(userPrompt);
     var spec = new GatewayExecutor.Spec<>(
@@ -155,7 +160,7 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
             ModelTimeoutException::new,
             true),
         AiCallScope.current());
-    return executor.run(spec);
+    return executor.run(spec, deadline);
   }
 
   /** El veredicto exige un booleano y una confianza numérica entre 0 y 1.

@@ -71,7 +71,7 @@ abstract class AbstractOpenAnswerBudgetIT extends AbstractGenerationIT {
   @BeforeEach
   void courseWithAi() {
     when(modes.modeOf(any())).thenReturn(CourseAiMode.AI_ENABLED);
-    when(judge.judge(anyString(), anyList(), anyString())).thenReturn(new JudgeVerdict(true, 0.95));
+    when(judge.judge(anyString(), anyList(), anyString(), any())).thenReturn(new JudgeVerdict(true, 0.95));
     cleanTheCourse();
   }
 

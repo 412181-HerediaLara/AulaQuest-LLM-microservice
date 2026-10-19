@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
@@ -25,6 +26,8 @@ class EmbeddingOpenAnswerSimilarityTest {
 
   private static final Duration TIMEOUT = Duration.ofSeconds(3);
   private static final AiCallAttribution NONE = AiCallAttribution.NONE;
+  // El plazo del camino con IA viaja tal cual a las dos llamadas.
+  private static final OperationDeadline DEADLINE = () -> Duration.ofSeconds(9);
 
   private final EmbeddingInvocationService embeddings = mock(EmbeddingInvocationService.class);
   private final EmbeddingOpenAnswerSimilarity similarity =
@@ -32,41 +35,41 @@ class EmbeddingOpenAnswerSimilarityTest {
 
   @Test
   void returnsTheCosineWithTheClosestFragment() {
-    when(embeddings.embed("respuesta", TIMEOUT, NONE)).thenReturn(vector(1, 0));
-    when(embeddings.embedBatch(List.of("lejos", "cerca"), TIMEOUT, NONE))
+    when(embeddings.embed("respuesta", TIMEOUT, NONE, DEADLINE)).thenReturn(vector(1, 0));
+    when(embeddings.embedBatch(List.of("lejos", "cerca"), TIMEOUT, NONE, DEADLINE))
         .thenReturn(List.of(vector(0, 1), vector(1, 0.1f)));
 
-    double measured = similarity.similarity("respuesta", List.of("lejos", "cerca"));
+    double measured = similarity.similarity("respuesta", List.of("lejos", "cerca"), DEADLINE);
 
     assertThat(measured).isCloseTo(0.995, within(0.001));
   }
 
   @Test
   void skipsFragmentsThatCouldNotBeVectorized() {
-    when(embeddings.embed("respuesta", TIMEOUT, NONE)).thenReturn(vector(1, 0));
-    when(embeddings.embedBatch(any(), any(), any()))
+    when(embeddings.embed("respuesta", TIMEOUT, NONE, DEADLINE)).thenReturn(vector(1, 0));
+    when(embeddings.embedBatch(any(), any(), any(), any()))
         .thenReturn(Arrays.asList(null, new EmbeddingResult(new float[0], "onnx", "e5"),
             vector(1, 0)));
 
-    assertThat(similarity.similarity("respuesta", List.of("a", "b", "c")))
+    assertThat(similarity.similarity("respuesta", List.of("a", "b", "c"), DEADLINE))
         .isCloseTo(1.0, within(1e-6));
   }
 
   @Test
   void withoutAnyVectorizedFragmentTheAiIsUnavailable() {
-    when(embeddings.embed("respuesta", TIMEOUT, NONE)).thenReturn(vector(1, 0));
-    when(embeddings.embedBatch(any(), any(), any())).thenReturn(Arrays.asList((EmbeddingResult) null));
+    when(embeddings.embed("respuesta", TIMEOUT, NONE, DEADLINE)).thenReturn(vector(1, 0));
+    when(embeddings.embedBatch(any(), any(), any(), any())).thenReturn(Arrays.asList((EmbeddingResult) null));
 
-    assertThatThrownBy(() -> similarity.similarity("respuesta", List.of("a")))
+    assertThatThrownBy(() -> similarity.similarity("respuesta", List.of("a"), DEADLINE))
         .isInstanceOf(AiCorrectionUnavailableException.class);
   }
 
   @Test
   void aGatewayFailureMeansTheAiIsUnavailable() {
-    when(embeddings.embed(anyString(), any(), any()))
+    when(embeddings.embed(anyString(), any(), any(), any()))
         .thenThrow(new EmbeddingTimeoutException("timeout"));
 
-    assertThatThrownBy(() -> similarity.similarity("respuesta", List.of("a")))
+    assertThatThrownBy(() -> similarity.similarity("respuesta", List.of("a"), DEADLINE))
         .isInstanceOf(AiCorrectionUnavailableException.class)
         .hasMessageContaining("EmbeddingTimeoutException");
   }
@@ -75,11 +78,11 @@ class EmbeddingOpenAnswerSimilarityTest {
   @Test
   void bothCallsCarryTheGraderAndTheCourse() {
     var grader = new AiCallAttribution(AiCallDomain.OPEN_ANSWER_GRADER, UUID.randomUUID(), null);
-    when(embeddings.embed("respuesta", TIMEOUT, grader)).thenReturn(vector(1, 0));
-    when(embeddings.embedBatch(List.of("a"), TIMEOUT, grader)).thenReturn(List.of(vector(1, 0)));
+    when(embeddings.embed("respuesta", TIMEOUT, grader, DEADLINE)).thenReturn(vector(1, 0));
+    when(embeddings.embedBatch(List.of("a"), TIMEOUT, grader, DEADLINE)).thenReturn(List.of(vector(1, 0)));
 
     double measured =
-        AiCallScope.with(grader, () -> similarity.similarity("respuesta", List.of("a")));
+        AiCallScope.with(grader, () -> similarity.similarity("respuesta", List.of("a"), DEADLINE));
 
     assertThat(measured).isCloseTo(1.0, within(1e-6));
   }

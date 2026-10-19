@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.openanswer;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerSimilarityPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
@@ -22,7 +23,7 @@ public final class EmbeddingOpenAnswerSimilarity implements OpenAnswerSimilarity
   /** Vectorización por el AI Gateway. */
   private final EmbeddingInvocationService embeddings;
 
-  /** Espera máxima de cada llamada. */
+  /** Espera máxima de cada intento, dentro del plazo. */
   private final Duration timeout;
 
   /** @param embeddingsParam vectorización por el AI Gateway
@@ -33,15 +34,18 @@ public final class EmbeddingOpenAnswerSimilarity implements OpenAnswerSimilarity
     this.timeout = timeoutParam;
   }
 
+  // Las dos llamadas comparten el plazo del camino con IA: cada intento
+  // espera a lo sumo lo que queda.
   /** {@inheritDoc} */
   @Override
-  public double similarity(String studentAnswer, List<String> references) {
+  public double similarity(
+      String studentAnswer, List<String> references, OperationDeadline deadline) {
     try {
       var attribution = AiCallScope.current();
-      float[] answer = embeddings.embed(studentAnswer, timeout, attribution).vector();
+      float[] answer = embeddings.embed(studentAnswer, timeout, attribution, deadline).vector();
       double best = -1;
       for (EmbeddingResult reference
-          : embeddings.embedBatch(references, timeout, attribution)) {
+          : embeddings.embedBatch(references, timeout, attribution, deadline)) {
         if (reference != null && reference.vector() != null && reference.vector().length > 0) {
           best = Math.max(best, VectorCosine.between(answer, reference.vector()));
         }
