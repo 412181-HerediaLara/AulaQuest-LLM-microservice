@@ -165,12 +165,13 @@ atrás.
 
 ### Modelo de respaldo
 
-El tutor admite una cadena de hasta 3 candidatos, pero **cada uno tiene que ser de un proveedor
-distinto**. Probado en local:
+El tutor admite una cadena de hasta 3 candidatos, pero **cada uno tiene que usar una credencial
+distinta** (ADR-027: proveedor = credencial). El mensaje de error dice «providers», pero lo que se
+compara es la credencial. Probado en local:
 
 | Cadena | Resultado |
 |---|---|
-| `gpt-oss-120b` y `gpt-oss-20b`, los dos en Groq | `422`: «Los candidatos TUTOR deben usar providers distintos» |
+| `gpt-oss-120b` y `gpt-oss-20b`, los dos con la misma key de Groq | `422`: «Los candidatos TUTOR deben usar providers distintos» |
 | `gpt-oss-120b` en Groq y un modelo de otro proveedor | `200`; la cadena queda guardada |
 
 ```bash
@@ -180,9 +181,10 @@ curl -s -X PUT "$LLM/model-assignments/tutor/candidates" \
   -d '{"principal_model_deployment_id":"<id del principal>","backups":[{"model_deployment_id":"<id del respaldo>","priority":1}]}'
 ```
 
-Consecuencia: la recomendación de usar `gpt-oss-20b` como respaldo no se puede aplicar tal cual.
-Las opciones son un respaldo en otro proveedor (Gemini o Anthropic, que necesitan su propia clave) o
-salir sin respaldo. Ver «Decisiones pendientes».
+Consecuencia: la recomendación de usar `gpt-oss-20b` como respaldo no se puede aplicar con la misma
+key. Las opciones son un respaldo con la key de otra cuenta de Groq, uno en otro proveedor (Gemini o
+Anthropic, que necesitan su propia clave) o salir sin respaldo. Ver «Decisiones pendientes» y la
+decisión de [segunda cuenta de Groq](../../../registro/2026-10-18-tutor-capacidad-groq.md).
 
 Ojo: `PUT /model-assignments/tutor` (el del principio del paso) reemplaza la cadena entera y borra
 los respaldos.

@@ -153,17 +153,23 @@ No existe sondeo infinito.
 
 La conmutación y recuperación del principal solo aplican a TUTOR. EVALUATOR conserva un único
 deployment y no hace failover ni recovery entre deployments. El límite de una sola sonda
-`HALF_OPEN` pertenece al breaker compartido por provider y también ordena las llamadas legacy de
-ese provider; si una sonda no finaliza, el breaker vuelve a `OPEN` al vencer la misma ventana de
+`HALF_OPEN` pertenece al breaker de esa credencial y también ordena las llamadas legacy que usan
+ese breaker; si una sonda no finaliza, el breaker vuelve a `OPEN` al vencer la misma ventana de
 recuperación.
 
 ### Granularidad y réplicas
 
-El breaker está indexado por `providerKey`, no por deployment. Dos deployments del mismo provider
-comparten breaker dentro del mismo proceso, por lo que un provider `OPEN` afecta ambos y un respaldo
-útil requiere otro provider. La configuración administrativa TUTOR exige providers distintos entre
-principal y respaldos; esa validación se conserva y complementa esta granularidad técnica, no la
-reemplaza.
+El breaker está indexado por credencial (HU 10086): su clave es `providerKey:credentialId`
+(`GatewayExecutor.Target.breakerKey`). Solo una llamada sin credencial conocida usa un breaker por
+`providerKey`. Dos deployments de la misma credencial comparten breaker; dos credenciales del mismo
+provider tienen breakers independientes.
+
+La configuración administrativa TUTOR exige **credenciales distintas** entre principal y respaldos
+(`ModelAssignmentService`, ADR-027: proveedor = credencial). Dos cuentas del mismo provider, por
+ejemplo dos cuentas de Groq, son candidatos válidos y sirven de respaldo ante un límite de
+capacidad por cuenta (`CAPACITY_LIMITED`). Ante una caída general del provider las dos fallan, así
+que para ese caso el respaldo útil es otro provider. El mensaje de error de esa validación todavía
+dice «providers distintos», pero lo que compara es la credencial.
 
 El estado es in-memory y local a cada `GatewayExecutor`/réplica. Con tres réplicas, una puede tener
 A `OPEN` mientras otra conserva A `CLOSED`; por eso failover y recovery pueden verse en momentos
@@ -180,7 +186,7 @@ No se inspeccionan mensajes para adivinar transporte ni causas específicas de 4
 ### Contratos del selector y límite global
 
 - `RETRY_SAME` está reservado para perfiles futuros; TUTOR nunca lo produce y sigue con `retry=false`.
-- La administración persiste para TUTOR un principal y hasta dos respaldos, ordenados y de providers distintos.
+- La administración persiste para TUTOR un principal y hasta dos respaldos, ordenados y de credenciales distintas.
 - `Access` y `Decision.allowsNext` gobiernan el selector productivo. `ACCESS_DENIED` produce
   `INDEPENDENT_ACCESS`: exige provider distinto y referencias de credencial distintas/no nulas.
 - `DEADLINE_EXHAUSTED` indica que terminó el plazo monotónico de la operación TUTOR.
@@ -276,7 +282,7 @@ de deployment, provider/modelo, prioridades, duración, resultado y hechos norma
 | Decisión | Motivo materializado |
 |---|---|
 | EVALUATOR no hace failover | D-88 protege la comparabilidad: los scores se producen con un único deployment; ante indisponibilidad se conserva el flujo diferido en lugar de cambiar modelo. |
-| Breaker por provider | Un provider caído no debe arrastrar a otro; por ello los respaldos TUTOR deben usar providers distintos. |
+| Breaker por credencial (HU 10086) | Una key rota o limitada no debe arrastrar a otra: por eso los respaldos TUTOR usan credenciales distintas. Ante una caída general del provider, el respaldo útil es otro provider. |
 | El principal no se reemplaza en base | La contingencia es temporal: conserva la prioridad administrativa y evita que una falla efímera reconfigure el servicio. |
 | Sin polling de recuperación | Una request real que obtiene el permiso `HALF_OPEN` funciona como probe; no se agregan tráfico, scheduler ni estado persistido. |
 | Deadline global | Evita que timeout, failover y retries se acumulen como latencia ilimitada; el selector comparte un único presupuesto temporal. |

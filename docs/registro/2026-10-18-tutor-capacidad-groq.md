@@ -20,8 +20,7 @@ Sin código nuevo (ver el [runbook del AI Gateway](../06-operacion-calidad-y-pru
 
 - El tutor (`ModelFunction.TUTOR`) prueba hasta **3 candidatos en orden** (A → B → C), dentro de
   un único plazo total (`llm.gateway.tutor.max-candidates` y `max-attempts`).
-- Un `429` queda como `CAPACITY_LIMITED` y produce `NEXT_CANDIDATE`, sin abrir el breaker del
-  proveedor.
+- Un `429` queda como `CAPACITY_LIMITED` y produce `NEXT_CANDIDATE`, sin abrir el breaker.
 - La lista se consulta y se reemplaza con `GET`/`PUT /api/llm/model-assignments/TUTOR/candidates`,
   sin reiniciar el servicio.
 - Los candidatos tienen que usar **credenciales distintas** (`ModelAssignmentService`, ADR-027),
@@ -57,6 +56,8 @@ mismo modelo del candidato A. El candidato A sigue siendo el principal.
 ## Límites
 
 - Si las dos cuentas llegan al tope al mismo tiempo, vuelve el «no disponible».
+- Cada cuenta tiene su propio breaker (HU 10086), pero ante una caída general de Groq fallan las
+  dos. Para ese caso el respaldo útil es otro proveedor (la opción del candidato C).
 - No corrige la falla por plazo agotado del clasificador (F1 de la prueba); eso va en la US
   #10761.
 - El clasificador del tutor (capa 4) no usa esta lista de candidatos. Si también recibe `429`, se
