@@ -30,7 +30,12 @@ class ProviderChatIT extends AbstractIntegrationIT {
   void start() throws Exception {
     server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext(
-        "/v1/models", ex -> reply(ex, 200, "{\"data\":[{\"id\":\"m1\"},{\"id\":\"m2\"}]}"));
+        "/v1/models",
+        ex ->
+            reply(
+                ex,
+                200,
+                "{\"data\":[{\"id\":\"openai/gpt-oss-120b\"},{\"id\":\"openai/gpt-oss-20b\"}]}"));
     server.createContext(
         "/v1/chat/completions",
         ex -> {
@@ -102,7 +107,7 @@ class ProviderChatIT extends AbstractIntegrationIT {
                     asTeacher(
                             post(ADMIN + "/provider-credentials/" + credentialId + "/test-model"),
                             course)
-                        .content("{\"model_id\":\"m1\"}"))
+                        .content("{\"model_id\":\"openai/gpt-oss-120b\"}"))
                 .andExpect(status().isOk()));
     assertThat(tested.path("text").asText()).isEqualTo("hola");
 
