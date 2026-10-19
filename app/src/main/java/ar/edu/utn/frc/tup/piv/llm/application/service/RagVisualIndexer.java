@@ -155,18 +155,26 @@ final class RagVisualIndexer {
    * @param bytes contenido del PDF
    * @param classified páginas clasificadas del documento
    * @param chunks lista a la que se agregan los textos OCR
-   * @return {@code true} si el presupuesto de OCR se agotó y quedaron
-   *     escaneadas sin reconocer */
+   * @return {@code true} si quedaron páginas escaneadas sin reconocer (por
+   *     presupuesto agotado o por OCR no disponible) */
   boolean appendOcrChunks(
       Source source, byte[] bytes, List<RagPage> classified, List<DocumentChunk> chunks) {
+    // Sin páginas escaneadas el OCR no aporta nada: ni se invoca ni se reporta su
+    // indisponibilidad (un PDF 100 % texto nativo no debe contar).
+    boolean hasScannedPages =
+        classified.stream().anyMatch(page -> page.pageType() == PageType.SCANNED_TEXT);
+    if (!hasScannedPages) {
+      return false;
+    }
     if (ocr.isEnabled() && !ocr.available()) {
-      // OCR habilitado pero sin tessdata: las escaneadas quedarían sin texto en
-      // silencio. Se reporta una vez por documento sin invocar el nativo.
+      // OCR habilitado pero sin tessdata: las escaneadas quedan sin texto. Se
+      // reporta una vez por documento y se marca el resultado incompleto, sin
+      // invocar el nativo.
       metrics.recordOcrUnavailable(ocr.unavailableReason());
       LOG.warn(
           "OCR habilitado pero no disponible; se omiten las escaneadas [documentId={}]",
           source.documentId());
-      return false;
+      return true;
     }
     long start = System.nanoTime();
     boolean truncated = false;
