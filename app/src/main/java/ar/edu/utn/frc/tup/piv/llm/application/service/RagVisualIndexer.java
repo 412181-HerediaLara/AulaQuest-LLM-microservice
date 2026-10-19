@@ -159,6 +159,15 @@ final class RagVisualIndexer {
    *     escaneadas sin reconocer */
   boolean appendOcrChunks(
       Source source, byte[] bytes, List<RagPage> classified, List<DocumentChunk> chunks) {
+    if (ocr.isEnabled() && !ocr.available()) {
+      // OCR habilitado pero sin tessdata: las escaneadas quedarían sin texto en
+      // silencio. Se reporta una vez por documento sin invocar el nativo.
+      metrics.recordOcrUnavailable(ocr.unavailableReason());
+      LOG.warn(
+          "OCR habilitado pero no disponible; se omiten las escaneadas [documentId={}]",
+          source.documentId());
+      return false;
+    }
     long start = System.nanoTime();
     boolean truncated = false;
     for (RagPage page : classified) {
