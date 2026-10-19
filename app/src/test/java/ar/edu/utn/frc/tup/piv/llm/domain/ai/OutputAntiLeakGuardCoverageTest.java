@@ -223,14 +223,12 @@ class OutputAntiLeakGuardCoverageTest {
   }
 
   @Test
-  void safeReplacementAndHiddenCodeAreBilingual() {
+  void safeReplacementAndHiddenCodeAreSingleLanguageSpanish() {
     assertThat(OutputAntiLeakGuard.SAFE_REPLACEMENT)
         .contains("¿Podrías intentar explicar cómo estructurarías el algoritmo con tus propias palabras")
-        .contains("Could you try explaining how you would structure the algorithm in your own words")
-        .contains(" / ");
+        .doesNotContain(" / ");
     assertThat(OutputAntiLeakGuard.HIDDEN_CODE)
         .contains("Código oculto: intentá escribirlo vos")
-        .contains("Hidden code: try writing it yourself")
-        .contains(" / ");
+        .doesNotContain(" / ");
   }
 }

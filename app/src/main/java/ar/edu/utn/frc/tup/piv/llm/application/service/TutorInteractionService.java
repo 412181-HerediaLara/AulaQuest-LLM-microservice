@@ -350,7 +350,7 @@ public class TutorInteractionService {
     // búsqueda no le suma tiempo al turno. Si la capa 4 corta, no se la espera.
     var lookup =
         material.start(request.courseCohortId(), request.message(), AiCallScope.current());
-    var decision = intentGate.decide(request.message(), timeout);
+    var decision = intentGate.decide(request.message(), timeout, request.language());
     if (decision.blocked() != null) {
       return new TurnResult(
           block(decision.blocked(), request, conversation, traceId), decision.guard());
