@@ -8,12 +8,15 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
@@ -208,6 +211,48 @@ class EmbeddingInvocationServiceTest {
     var service = new EmbeddingInvocationService(configs, deployments, adapter);
 
     assertThat(service.embedBatch(List.of("", "x", "y"), Duration.ofSeconds(1))).hasSize(3);
+  }
+
+  // LLM-EP12-H02: con el plazo del corrector agotado, ni la consulta ni el lote llaman al adaptador.
+  @Test
+  void withoutTimeLeftInTheDeadlineTheAdapterIsNotCalled() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    var service = new EmbeddingInvocationService(configs, deployments, adapter);
+    OperationDeadline spent = () -> Duration.ZERO;
+
+    assertThatThrownBy(() -> service.embed("hola", Duration.ofSeconds(1), AiCallAttribution.NONE, spent))
+        .isInstanceOf(EmbeddingTimeoutException.class);
+    assertThatThrownBy(() -> service.embedBatch(
+            List.of("a"), Duration.ofSeconds(1), AiCallAttribution.NONE, spent))
+        .isInstanceOf(EmbeddingTimeoutException.class);
+    verifyNoInteractions(adapter);
+  }
+
+  // Con tiempo, el plazo no cambia el resultado; un lote vacío no consulta nada.
+  @Test
+  void withTimeLeftTheDeadlineDoesNotChangeTheResult() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    when(adapter.embed("hola"))
+        .thenReturn(new EmbeddingResult(new float[768], "fake", "fake-embedding-768"));
+    when(adapter.embedBatch(any()))
+        .thenReturn(List.of(new EmbeddingResult(new float[768], "fake", "fake-embedding-768")));
+    var service = new EmbeddingInvocationService(configs, deployments, adapter);
+    OperationDeadline plenty = () -> Duration.ofSeconds(10);
+
+    assertThat(service.embed("hola", Duration.ofSeconds(1), AiCallAttribution.NONE, plenty).vector())
+        .hasSize(768);
+    assertThat(service.embedBatch(List.of("a"), Duration.ofSeconds(1), AiCallAttribution.NONE, plenty))
+        .hasSize(1);
+    assertThat(service.embedBatch(List.of(), Duration.ofSeconds(1), AiCallAttribution.NONE, plenty))
+        .isEmpty();
   }
 
   /** Mock que conserva los métodos {@code default} del puerto: el servicio llama

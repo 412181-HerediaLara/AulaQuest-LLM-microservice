@@ -86,4 +86,19 @@ class GatewayBudgetPropertiesTest {
           assertThat(budget.snapshot(ModelFunction.SOCIAL_MODERATION_BATCH).limit().maxCalls()).isEqualTo(5_000);
         });
   }
+
+  // LLM-EP12-H02 · T5: el corrector declara su presupuesto con su clave propia.
+  @Test
+  void theApplicationYmlDeclaresTheOpenAnswerGraderBudget() {
+    new ApplicationContextRunner()
+        .withInitializer(new ConfigDataApplicationContextInitializer())
+        .withUserConfiguration(Props.class)
+        .run(context -> {
+          GatewayBudget budget = new GatewayBudget(context.getBean(GatewayBudgetProperties.class));
+
+          var limit = budget.snapshot(ModelFunction.OPEN_ANSWER_GRADER).limit();
+          assertThat(limit.maxCalls()).isEqualTo(2_000);
+          assertThat(limit.maxCostUsd()).isEqualByComparingTo("5");
+        });
+  }
 }

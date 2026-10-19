@@ -28,13 +28,18 @@ public enum ModelFunction {
   SOCIAL_MODERATION_QUEUE,
   /** Moderación social en lote (calibración, vista previa y grabación del
    * corpus): presupuesto aparte para que un lote no agote el del chat. */
-  SOCIAL_MODERATION_BATCH;
+  SOCIAL_MODERATION_BATCH,
+  /** Modelo juez del corrector de preguntas abiertas (LLM-EP12-H02 · T5).
+   * Usa el modelo asignado a {@link #EVALUATOR}, pero cuenta en un presupuesto
+   * propio: agotarlo deja al corrector sin IA y no al evaluador, ni al revés. */
+  OPEN_ANSWER_GRADER;
 
   /** La moderación social no tiene modelo asignable: la rutea su propio
-   * Round Robin y no figura en el CHECK de function_model_config.
+   * Round Robin y no figura en el CHECK de function_model_config. El juez del
+   * corrector tampoco: toma el modelo de {@link #EVALUATOR}.
    * @return true si la función admite un modelo asignado */
   public boolean assignable() {
     return this != SOCIAL_MODERATION && this != SOCIAL_MODERATION_QUEUE
-        && this != SOCIAL_MODERATION_BATCH;
+        && this != SOCIAL_MODERATION_BATCH && this != OPEN_ANSWER_GRADER;
   }
 }

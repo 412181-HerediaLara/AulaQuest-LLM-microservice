@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRep
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerJudgePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
@@ -23,14 +24,17 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
+// Plazo: espera a lo sumo lo que dejó la similitud; el Gateway acota cada
+// intento y el proveedor recibe solo el tiempo de ese intento, como el tutor.
 /**
- * Modelo juez de la zona gris (LLM-EP12-H02). Usa el modelo asignado a la
- * función {@code evaluator} por el {@link GatewayExecutor} (presupuesto,
- * breaker, timeout, reintentos y uso), como el generador, sin tocar el
- * Gateway. Valida acá la salida estructurada porque ModelResponseSchema no
- * conoce este formato. La respuesta del alumno y el material viajan como
+ * Modelo juez de la zona gris (LLM-EP12-H02), por el {@link GatewayExecutor}.
+ * Usa el modelo asignado a {@code evaluator}, pero gasta del presupuesto propio
+ * del corrector ({@link ModelFunction#OPEN_ANSWER_GRADER}), no del evaluador.
+ * Valida acá la salida estructurada porque ModelResponseSchema no conoce este
+ * formato. La respuesta del alumno y el material viajan como
  * dato etiquetado; el prompt prohíbe repetir la solución.
  */
 public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
@@ -106,16 +110,17 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
 
   /** {@inheritDoc} */
   @Override
-  public JudgeVerdict judge(String statement, List<String> references, String studentAnswer) {
+  public JudgeVerdict judge(String statement, List<String> references, String studentAnswer,
+      OperationDeadline deadline) {
     try {
-      return parse(ask(userPrompt(statement, references, studentAnswer)).text());
+      return parse(ask(userPrompt(statement, references, studentAnswer), deadline).text());
     } catch (RuntimeException failure) {
       throw new AiCorrectionUnavailableException(
           "Modelo juez no disponible (" + failure.getClass().getSimpleName() + ")", failure);
     }
   }
 
-  private ModelInvocationResult ask(String userPrompt) {
+  private ModelInvocationResult ask(String userPrompt, OperationDeadline deadline) {
     // ADR-027: el evaluador que eligió el curso, si lo tiene activo; si no, el global.
     var config = configs.find(ModelFunction.EVALUATOR, AiCallScope.current().courseCohortId())
         .orElseThrow(() -> new IllegalStateException("La función evaluator no tiene modelo asignado"));
@@ -128,11 +133,16 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
         new ModelInvocationRequest(
             ModelFunction.EVALUATOR, SYSTEM_PROMPT, userPrompt, timeout, deployment.modelId()),
         deployment);
+    // Con plazo, el proveedor recibe solo el tiempo del intento y sin
+    // reintentos propios, como en el tutor: un intento cortado no queda vivo.
+    Function<Duration, ModelInvocationResult> timedCall = effective -> adapter.invoke(
+        new ResolvedModelInvocation(new ModelInvocationRequest(ModelFunction.EVALUATOR,
+            SYSTEM_PROMPT, userPrompt, effective, deployment.modelId(), false), deployment));
     int estimatedIn =
         GatewayUsageLog.estimateTokens(SYSTEM_PROMPT) + GatewayUsageLog.estimateTokens(userPrompt);
     var spec = new GatewayExecutor.Spec<>(
         new GatewayExecutor.Target(
-            ModelFunction.EVALUATOR,
+            ModelFunction.OPEN_ANSWER_GRADER,
             deployment.provider() == null ? "" : deployment.provider().toLowerCase(Locale.ROOT),
             deployment.modelId()),
         new GatewayExecutor.Execution<>(
@@ -146,14 +156,16 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
                       ? result.outputTokens()
                       : GatewayUsageLog.estimateTokens(result.text())
                 },
-                result -> parse(result.text()))),
+                result -> parse(result.text())),
+            timedCall),
         new GatewayExecutor.FailurePolicy(
-            "El modelo juez superó el timeout de " + timeout.toMillis() + "ms",
+            "El modelo juez superó el tiempo disponible (tope por intento: "
+                + timeout.toMillis() + "ms, dentro del plazo del camino con IA)",
             "Fallo al invocar el modelo juez",
             ModelTimeoutException::new,
             true),
         AiCallScope.current());
-    return executor.run(spec);
+    return executor.run(spec, deadline);
   }
 
   /** El veredicto exige un booleano y una confianza numérica entre 0 y 1.

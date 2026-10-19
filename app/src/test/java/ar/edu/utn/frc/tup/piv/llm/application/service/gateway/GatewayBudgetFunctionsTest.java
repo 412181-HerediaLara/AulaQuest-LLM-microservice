@@ -2,7 +2,9 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
@@ -35,5 +37,19 @@ class GatewayBudgetFunctionsTest {
     assertThat(budget.snapshot(ModelFunction.SOCIAL_MODERATION).calls()).isEqualTo(1);
     assertThat(budget.snapshot(ModelFunction.SOCIAL_MODERATION_BATCH).calls()).isZero();
     assertThat(budget.snapshot(ModelFunction.MODERATOR).calls()).isZero();
+  }
+
+  // LLM-EP12-H02 · T5: el juez del corrector y el evaluador no comparten contador.
+  @Test
+  void theOpenAnswerGraderHasItsOwnBudgetSeparateFromTheEvaluator() {
+    GatewayBudget budget = new GatewayBudget();
+    budget.setLimit(ModelFunction.OPEN_ANSWER_GRADER, new GatewayBudget.Limit(1, BigDecimal.TEN));
+
+    budget.record(ModelFunction.OPEN_ANSWER_GRADER, BigDecimal.ONE);
+
+    assertThatThrownBy(() -> budget.check(ModelFunction.OPEN_ANSWER_GRADER))
+        .isInstanceOf(BudgetExceededException.class);
+    assertThatCode(() -> budget.check(ModelFunction.EVALUATOR)).doesNotThrowAnyException();
+    assertThat(budget.snapshot(ModelFunction.EVALUATOR).calls()).isZero();
   }
 }
