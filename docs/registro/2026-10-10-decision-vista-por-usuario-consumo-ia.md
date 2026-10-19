@@ -1,12 +1,51 @@
 # Decisión: vista de consumo por profesor y por alumno (HU E, tarea E1)
 
-> **Estado: PROPUESTO. Nada de esto está firmado.** Este documento deja por escrito qué muestra la vista
-> de consumo por usuario, quién la ve y qué datos personales toca, para que producto y el responsable de
-> datos personales la confirmen o la corrijan antes de publicarla. Tarea E1 (Taiga ref 7851) de la HU E
+> **Estado al 2026-10-19: decisión funcional del equipo LLM para integración y demo del TPI,
+> con datos de prueba.** No constituye aprobación institucional para uso con datos reales.
+> Se conserva el default OFF y el historial de la propuesta original. Tarea E1 (Taiga ref 7851) de la HU E
 > (ref 7837). Complementa [`2026-10-10-decisiones-consumo-ia-fase-1.md`](2026-10-10-decisiones-consumo-ia-fase-1.md)
 > (A1: qué se guarda por llamada) y el contrato de las pantallas
 > [`tema-12-consumo-ia-pantallas.md`](../contracts/equipos/tema-12-consumo-ia-pantallas.md).
 > No agrega migraciones: lee `llm.ai_call_log` y `llm.student_ai_allocation`, que ya existen.
+
+## Decisión del equipo LLM — 2026-10-19
+
+El equipo LLM acordó habilitar para ADMIN la visualización individual de consumos de IA de
+estudiantes y profesores dentro del TPI. Se registra el acuerdo comunicado para esta actualización,
+sin atribuir nombres, firmas ni conformidades institucionales que no constan.
+
+- **Alcance habilitable:** entorno no productivo de integración/demo, identidades y consumos
+  sintéticos de prueba. El acuerdo no habilita por sí mismo una operación sobre un servidor.
+  El flag es global a la instancia: no anonimiza ni restringe por cohorte. No activarlo bajo
+  este acuerdo en una instancia que pueda devolver datos reales; un filtro del frontend no
+  sustituye ese aislamiento.
+- **Controles preservados:** autorización ADMIN, consulta auditada antes de leer los datos,
+  filtros/paginación y ausencia de nombres, prompts, respuestas o soluciones en la vista.
+  Si falla la auditoría, no se entrega información. Back Office accede por el API Gateway.
+- **Configuración reversible:** `LLM_CONSUMPTION_USER_VIEW_ENABLED=true` solo en ese entorno,
+  aplicada al iniciar/recrear el contenedor por su operador autorizado. El valor global por
+  defecto sigue en false; OFF devuelve 404 para una consulta ADMIN válida.
+- **Revisión académica:** si los profesores solicitan cambios, se puede desactivar la vista
+  con la misma variable en false y recrear el contenedor. Desactivar no borra consumo ni auditoría.
+- **Datos reales:** requerirán la aprobación institucional y de protección de datos que
+  corresponda, incluyendo finalidad, acceso, auditoría y retención. No se presume concedida
+  por este acuerdo del equipo ni por la existencia de la pantalla en Back Office.
+- Se conserva la clasificación de rol derivada que se describe abajo, con sus limitaciones;
+  no se convierte en padrón de personas ni se agrega un nuevo campo o contrato.
+
+No se habilitan cobros comerciales ni se cambian tarifas, presupuestos o seguridad.
+El [procedimiento operativo](../contracts/equipos/tema-12-consumo-ia-pantallas.md#107-vista-por-usuario-integracióndemo-del-tpi)
+detalla configuración persistente, verificación y desactivación; debe ejecutarlo un operador
+con autorización específica para el entorno, no como efecto automático de este registro.
+
+## Historial y justificación del flag
+
+El 2026-10-10 el estado original era **«PROPUESTO. Nada de esto está firmado»**: se documentaron
+los datos personales, controles y riesgos antes de publicar la vista. Por eso se incorporó
+un flag OFF por defecto, además de ADMIN y auditoría. El acuerdo acotado del 2026-10-19
+permite preparar la demo con datos de prueba, pero no elimina esa protección ni sustituye
+las aprobaciones pendientes para datos reales. Se mantienen debajo las reglas y riesgos
+originales; las referencias a confirmación de Producto se leen con esta distinción de alcance.
 
 ## Qué se muestra
 
@@ -67,6 +106,8 @@ decisión de producto.
 
 ## Qué queda fuera de esta etapa
 
+Antecedente de la propuesta original del 2026-10-10, no verificación actual de estados de Taiga:
+
 La HU E dice que la vista "cruza los topes de usos y tokens" de las historias de límite de cuota versionado
 (ref 371) y de tokens por alumno (ref 6765). **Ambas están en estado Nueva y no existen en el código**, así
 que no hay tope contra el cual cruzar. La vista muestra asignado, consumido y restante en USD y los tokens
@@ -74,16 +115,18 @@ consumidos; el cruce se agrega cuando esas historias existan.
 
 ## Datos personales
 
-El `user_id` es dato personal. Mitigaciones propuestas: acceso solo ADMIN, auditoría de cada consulta,
-sin contenido ni nombres, y retención del detalle según A1 (13 meses propuestos; aún **sin proceso que borre
-las filas vencidas**).
+El `user_id` es dato personal. Controles implementados: acceso solo ADMIN, auditoría de cada consulta
+y ausencia de contenido/nombres. La retención del detalle según A1 sigue en 13 meses propuestos,
+aún **sin proceso que borre las filas vencidas**. La retención no es una garantía operativa ni una aprobación
+institucional. Para integración/demo se utilizan exclusivamente identidades y consumos de prueba.
 
 ## Qué debe confirmar quién
 
 | Punto | Estado | Quién confirma |
 |---|---|---|
-| Que el ADMIN vea consumo por usuario, como excepción acotada | Propuesto | Producto y responsable de datos personales |
-| Contenido de la auditoría y su retención | Propuesto | Responsable de datos personales |
-| Regla de rol derivada por dominio, con sus riesgos | Propuesto | Producto |
+| Que el ADMIN vea consumo por usuario en integración/demo del TPI con datos de prueba | Acordado por el equipo LLM el 2026-10-19; activación operativa no ejecutada | Equipo LLM; operador autorizado configura el entorno |
+| Uso con datos reales / aprobación institucional | No consta aprobación | Producto, institución y responsable de datos personales según corresponda |
+| Contenido de la auditoría y su retención | Auditoría obligatoria implementada; aprobación/retención de datos reales pendiente | Responsable de datos personales |
+| Regla de rol derivada por dominio, con sus riesgos | Conservada para datos sintéticos; confirmación de Producto para datos reales pendiente | Producto |
 | Alternativa de columna `user_role` (migración) | No se hace sin decisión | Producto |
 | Dejar fuera el cruce con las historias ref 371 y 6765 | Propuesto | Producto |

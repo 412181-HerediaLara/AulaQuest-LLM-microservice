@@ -1,5 +1,42 @@
 # Runbook — AI Gateway (llm-service)
 
+## Vista individual de consumo: acuerdo TPI para integración/demo
+
+Actualización 2026-10-19: el equipo LLM acordó la vista ADMIN con datos sintéticos en un
+entorno de prueba. No constituye aprobación institucional para datos reales ni autorización
+operativa para desplegar. La [decisión e historial del flag](../../../registro/2026-10-10-decision-vista-por-usuario-consumo-ia.md)
+y el [procedimiento canónico de habilitación/desactivación](../../../contracts/equipos/tema-12-consumo-ia-pantallas.md#107-vista-por-usuario-integracióndemo-del-tpi)
+definen alcance, configuración persistente y casos E2E. El default global sigue OFF.
+`LLM_CONSUMPTION_USER_VIEW_ENABLED=true` se aplica al iniciar/recrear el contenedor por
+un operador autorizado. Se conservan ADMIN y auditoría obligatoria; no habilita cobros.
+
+Verificación local del 2026-10-19 sobre base develop `58714beccc6d36d4a1b9564f939ab5eca33cd95e`:
+
+| Control focal existente | Resultado |
+|---|---|
+| UserConsumptionServiceTest | 6/6 PASS: OFF 404, auditoría anterior a la lectura, fallo de auditoría sin datos |
+| UserConsumptionControllerIT | 13/13 PASS: filtros, paginación, contrato, no ADMIN rechazado; test de auditoría ampliado a ADMIN humano/M2M con actor y trazabilidad |
+| GatewayIdentityRealHttpIT#userReportRemainsHiddenWithTheProductionPrivacyDefault | 1/1 PASS: solicitud ADMIN válida, flag OFF, 404 sobre HTTP real |
+| git diff --check y enlaces locales nuevos | PASS |
+
+No se duplicaron suites ni se modificó código productivo, configuración, seguridad u OpenAPI
+(API 3.21.0). El perfil test habilita la vista solo en su fixture; no cambia el default global.
+El primer intento aprobó las seis unitarias, pero Docker local estaba apagado: un caso HTTP
+omitido y los IT de controlador no pudieron inicializarse. Tras iniciar el runtime local se
+repitieron solo los IT: BUILD SUCCESS en 4 min 01 s, 14/14, cero fallos/errores/omisiones.
+No se excluyó ningún caso para pasar ni se ejecutó el compose del proyecto/servidor.
+La validación es local/efímera; el E2E real y la activación del entorno siguen NO EJECUTADOS.
+
+Comando focal reproducible desde la raíz, con Docker local disponible (Java 21):
+
+```powershell
+.\mvnw.cmd -B -pl app -am test-compile surefire:test failsafe:integration-test failsafe:verify '-Dtest=UserConsumptionServiceTest' '-Dsurefire.failIfNoSpecifiedTests=false' '-Dit.test=UserConsumptionControllerIT,GatewayIdentityRealHttpIT#userReportRemainsHiddenWithTheProductionPrivacyDefault' '-Dfailsafe.failIfNoSpecifiedTests=false'
+```
+
+No se ejecutó el verify integral, Checkstyle/PMD global ni un reporte completo de cobertura en
+este cambio documental/de tests, conforme al alcance solicitado sin cambios productivos.
+Esta selección focal no se presenta como gate integral ni acredita el servidor desplegado.
+
 ## Cierre económico Sprint 3: operación desactivada
 
 - Defaults: observation-enabled=false, charging-enabled=false, enabled-functions vacío

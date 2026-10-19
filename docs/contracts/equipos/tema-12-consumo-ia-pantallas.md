@@ -355,7 +355,7 @@ Identidades:
 | GET /api/llm/admin/consumption/domains | A o MA | from, to, include_non_ai | DomainsResponse | SQL por dominio, orden costo desc; calls = intentos físicos (también fallidos) | Ninguno | 200; 422 fecha/filtro | Datos/rango UTC |
 | GET /api/llm/admin/consumption/domains/{domain} | A o MA | from, to, include_non_ai | DomainDetailResponse | SQL por modelo/proveedor, percentiles, errores y subtotales | Ninguno | 200 vacío válido; dominio inexistente 404 | Dominio del contrato |
 | GET /api/llm/admin/consumption/timeseries | A o MA | granularity=day/week/month obligatorio; domain, from, to, include_non_ai | TimeseriesResponse | SQL persistido; huecos temporales se completan sin inventar hechos | Ninguno | 200; 422 granularidad/rango >12 meses; 404 dominio | Fechas UTC |
-| GET /api/llm/admin/consumption/users | A o MA | role=PROFESSOR/STUDENT obligatorio; course_cohort_id; page=0, size=20 (1..100); include_non_ai | UsersResponse | SQL: UUID, asignaciones vigentes y consumo físico; rol inferido, no padrón de Identidad | user-view-enabled=false → 404 | 404 esperado OFF; 200 paginado/auditado ON; 422 filtro; 403 no ADMIN | Aprobación privacidad + resolución nombres en FE |
+| GET /api/llm/admin/consumption/users | A o MA | role=PROFESSOR/STUDENT obligatorio; course_cohort_id; page=0, size=20 (1..100); include_non_ai | UsersResponse | SQL: UUID, asignaciones vigentes y consumo físico; rol inferido, no padrón de Identidad | user-view-enabled=false → 404 | 404 esperado OFF; 200 paginado/auditado ON; 422 filtro; 403 no ADMIN | Demo sintética acordada por LLM 2026-10-19; activación operativa §10.7; datos reales requieren aprobación específica |
 | GET /api/llm/admin/consumption/credentials | A o MA | include_non_ai | CredentialsResponse / CredentialItem | GLOBAL ACTIVE; costo por credential_id, fondos declarados por key; no lista COURSE/USER | Ninguno | 200, dos keys mismo proveedor separadas; 422 filtro | Configuración Picco, sin secretos |
 | PUT /api/llm/admin/consumption/credentials/{credential_id}/funds | A o MA | amount_usd, reason; Idempotency-Key UUID | CredentialItem | Mismo libro de fondos con credential_id: no sumar esta bolsa a la del proveedor | Ninguno | 200/replay; 409 cambio; 404 key no GLOBAL/activa; 422 monto/clave | Key GLOBAL de prueba |
 | PUT /api/llm/admin/courses/{course_cohort_id}/ai-budget | A o MA | total_usd, reason; sin Idempotency-Key | CourseBudgetResponse | course_ai_budget versionado; repetir total no crea versión; mínimo asignado/comprometido, no cargo | Protección compromisos opt-in OFF; no cambia permiso | 200; 422 UUID/total inválido/inferior al mínimo | Usar cohorte dedicada real: este PUT no consulta su existencia en Courses |
@@ -391,6 +391,17 @@ No afectan a summary/providers/domains/timeseries/credentials ni al PUT de bolsa
 ## 10. Guía E2E con Franco y Lucho
 
 ### 10.1 Precondiciones y responsabilidades
+
+**Actualización 2026-10-19:** el equipo LLM acordó habilitar la vista individual para ADMIN
+en integración/demo del TPI con datos de prueba. No es autorización de despliegue ni aprobación
+institucional para datos reales. El default global sigue OFF; consultar el
+[registro de decisión](../../registro/2026-10-10-decision-vista-por-usuario-consumo-ia.md)
+y el procedimiento acotado de §10.7 antes de configurar el entorno.
+
+La confirmación de Back Office mantiene sus seis pantallas existentes y el transporte
+FE → API Gateway → llm-service por /api/llm. S1 (usage/calls), C1 (campos nuevos), reporte
+frontend por credencial GLOBAL y Kafka para consumos fueron descartados de esta integración.
+Las referencias históricas a esas propuestas no son prerrequisitos ni bloqueos de la demo.
 
 1. **LLM/Franco:** SHA desplegado que contenga #215/#220, acceso al diagnóstico sin secretos,
    flags observación/cobro/protección/recuperación registrados. Cobro comercial permanece OFF.
@@ -475,7 +486,7 @@ Las firmas/claims y la limpieza de headers no pueden certificarse con MockMvc/Te
 | 8 | PUT bolsa dedicada con total/reason aprobados; repetir mismo total | 200, versión no duplicada; no hay GET administrativo equivalente | Franco | Local cubierto; escritura integrada requiere permiso |
 | 9 | Monto inválido y total inferior a asignaciones, cohorte ajena | 422/403 según ruta; sin escritura parcial | Franco | Local cubierto, no provocar cambios sobre datos reales |
 | 10 | Reparto idempotente/mismo UUID en otra cohorte y carrera por bolsa | Replay legítimo sin duplicado; conflicto cruzado; nunca sobreasignación | LLM + Courses | PostgreSQL local; no necesario forzar carrera en servidor |
-| 11 | users con flag OFF; luego ON solo si aprobado | 404 OFF; 200 auditado/paginado ON; alumno nunca obtiene vista | Franco + responsable privacidad | Ambos escenarios locales cubiertos |
+| 11 | users OFF; ON en demo sintética acordada con activación operativa autorizada | 404 OFF; 200 auditado/paginado ON; alumno nunca obtiene vista | LLM + operador del entorno de prueba | Datos reales fuera del acuerdo; ambos modos cubiertos localmente |
 | 12 | usage/calls con ADMIN humano | 401 actual; dependencia S1 registrada, no bug nuevo del panel agregado | Lucho | Local cubierto; no habilitar S1 |
 | 13 | usage/calls M2M legítimo, limit 0/201 | 200; clamp 1/200; buffer de una JVM, no reporte persistido | Infra + Franco | Local cubierto; token M2M real externo |
 | 14 | Fechas invertidas, granularity ausente, size>100 | 422 ProblemDetail; no usar 500 como validación | Lucho | Tests existentes + UI integrada pendiente |
@@ -562,6 +573,86 @@ Incidencia, frontera y dueño:
 Al finalizar la sesión actual **todos los pasos con Gateway/FE real permanecen NO EJECUTADOS**.
 Completar mañana con Franco/Lucho/Infra; ningún verde local sustituye esa evidencia.
 
+### 10.7 Vista por usuario: integración/demo del TPI
+
+Este procedimiento se documenta, **no se ejecuta desde esta tarea**. Solo un operador con
+autorización específica para el entorno no productivo puede aplicarlo. No modifica el default
+global ni publica datos reales. Fuente: acuerdo del equipo LLM del 2026-10-19 registrado arriba.
+
+**Precondiciones:** imagen/commit desplegado identificados, Gateway validando la sesión e
+inyectando ADMIN, puerto LLM privado, auditoría PostgreSQL disponible y cohorte/identidades/
+consumos sintéticos. No enviar X-User-Roles ni X-Service-Id desde el navegador. El rol del
+reporte se deriva de actividad/asignaciones; un usuario de prueba con solo RAG no aparece.
+El flag habilita la vista en toda la instancia: no limita por cohorte ni anonimiza. Como la
+consulta admite omitir course_cohort_id, no alcanza con un filtro de FE para aislar datos.
+No aplicar este acuerdo a una instancia cuya vista pueda devolver personas/consumos reales;
+usar un entorno/dataset sintético aislado o resolver antes la aprobación de datos reales.
+
+**Configuración persistente por el operador:**
+
+1. En el archivo de variables o configuración persistente que ya utilice ese despliegue,
+   fijar `LLM_CONSUMPTION_USER_VIEW_ENABLED=true`. No crear otro archivo de secretos ni
+   versionar el archivo real. Una variable temporal en una consola no asegura persistencia
+   para la próxima recreación. En esta tarea no se modifica ningún .env.
+2. La cadena ya existe: compose.server.yaml transmite esa variable a llm-service;
+   application.yml la resuelve como `llm.consumption.user-view-enabled`; el servicio la
+   captura al construir su bean. Si no se informa, ambos defaults son false.
+3. Recrear únicamente llm-service con el mismo proyecto, imagen fijada y archivos/opciones
+   del despliegue aprobado. Un `docker restart` no incorpora un cambio de environment.
+   No usar `down`, borrar volúmenes, cambiar imágenes ni habilitar otros flags para esta prueba.
+
+Ejemplo PowerShell para el operador, **solo después de su autorización operativa**, desde el
+checkout desplegado. Indicar el archivo real ya utilizado (su contenido no se imprime).
+Si hay project-name/overrides adicionales en ese despliegue, conservarlos en ambos comandos.
+No ejecutar contra un servidor cuya cadena Flyway no tenga compatibilidad acreditada.
+
+```powershell
+$deploymentEnvFile = Read-Host 'Ruta del archivo persistente ya usado en el entorno de prueba'
+docker compose --env-file "$deploymentEnvFile" -f compose.server.yaml up -d --no-deps --force-recreate llm-service
+if ($LASTEXITCODE -ne 0) { throw 'No se pudo recrear llm-service; revisar con el operador' }
+docker compose --env-file "$deploymentEnvFile" -f compose.server.yaml exec -T llm-service printenv LLM_CONSUMPTION_USER_VIEW_ENABLED
+```
+
+El segundo comando imprime **solo este flag**, esperado `true`. No usar `docker inspect` o
+`docker compose config` sin filtrado para una evidencia: pueden mostrar secretos. Revisar
+también posibles overrides de configuración de mayor prioridad y comprobar el comportamiento
+HTTP; la variable presente en el contenedor por sí sola no prueba autorización ni auditoría.
+Si la imagen no dispone de printenv, usar la consulta HTTP como comprobación funcional y un
+método aprobado que lea exclusivamente esta variable, nunca un volcado completo del entorno.
+
+**Confirmación funcional por el Gateway real**, con la identidad y trazabilidad de §10.2:
+
+| Caso | Esperado |
+|---|---|
+| Flag ON, ADMIN, `GET /api/llm/admin/consumption/users?role=STUDENT&page=0&size=1&course_cohort_id=<UUID de prueba>` | 200; items/course_pools/page, dinero string; puede estar vacío si no hay hechos atribuibles |
+| Misma consulta `role=PROFESSOR` | 200; profesores deducidos de datos sintéticos del curso |
+| Page 0 y 1 con suficiente fixture; filtros de curso/include_non_ai | Páginas coherentes, sin mezcla de cohortes; size máximo 100 |
+| STUDENT o PROFESSOR no ADMIN, con flag ON | 403, sin datos ni nueva auditoría de consulta autorizada |
+| Sin identidad confiable | Rechazo 401; el Gateway valida JWT/sanitiza headers, no lo acredita un fixture local |
+| Parámetros inválidos (role ausente, size=101, UUID inválido) | 422; no devolver filas |
+| Fallo al escribir auditoría | Sin información; probado por inyección de fallo local, no se provoca caída de BD en el servidor |
+| Tras desactivar, misma solicitud ADMIN válida | 404: vista deshabilitada, no endpoint inexistente |
+
+Cada consulta autorizada y válida con flag ON se audita **antes** de leer los datos mediante
+`consumption.users.queried`, con actor, filtros y request_id/traceparent; nunca guarda el resultado.
+El operador puede comprobar solo lectura con un request_id de prueba, sin copiar UUID reales:
+
+```sql
+SELECT action, actor_user_id, request_id, traceparent
+FROM llm.audit_events
+WHERE action = 'consumption.users.queried' AND request_id = :request_id;
+```
+
+Registrar entorno, commit/imagen, flag y HTTP con la plantilla de §10.6, sin token ni datos
+personales reales. La prueba HTTP sobre Gateway/FE real sigue pendiente hasta ejecutarla allí.
+
+**Desactivación reversible:** el operador fija `LLM_CONSUMPTION_USER_VIEW_ENABLED=false` en
+la misma configuración persistente, recrea solo llm-service y verifica `false` y 404 con ADMIN.
+No basta con recargar la pantalla ni reiniciar una JVM que conserva el environment anterior.
+No se borran consumos ni auditorías, no cambia ADMIN y las pantallas agregadas siguen disponibles.
+Si los profesores piden cambios, desactivar primero y revisar el acuerdo; no extenderlo a datos
+reales por inferencia. Los flags económicos/cobros no se activan para habilitar esta vista.
+
 ## 11. Fixtures y cobertura reproducible local
 
 No existe un endpoint de seed ni se crea uno. Se amplían suites existentes, con PostgreSQL/Kafka
@@ -612,16 +703,18 @@ los estados vigentes son HELD/EXPOSED/CONFIRMED/RELEASED y la correlación ampli
 
 - **Franco/Lucho:** confirmar versión del cliente/slice, capability y tarjeta; qué GET concretos
   fallan y con qué request-id; usar strings monetarios y distinguir período de summary.
-  ¿Se aprobó privacidad por usuario? Si no, 404 es esperado.
+  La demo sintética de usuarios ya fue acordada por LLM (2026-10-19); confirmar con el operador
+  su activación específica. Con el flag OFF, 404 sigue siendo esperado. Datos reales requieren
+  otra aprobación; no se infiere de esta demo.
 - **Seguridad/Infra:** ¿se garantiza puerto privado, JWT validado y X-* sanitizados también en proxy?
-  ¿Qué versiones/ruta/base del Gateway están desplegadas? S1 necesita aprobación explícita;
-  no bloquea el panel agregado ya autorizado.
+  ¿Qué versiones/ruta/base del Gateway están desplegadas? S1 no se utiliza en la integración
+  acordada; reabrirla en el futuro requeriría otra aprobación explícita.
 - **Picco:** identificar keys GLOBAL de prueba sin compartir secretos y evidencia de cadena Flyway
   del entorno. Sus fondos declarados no son créditos verificados en vivo.
 - **Producto/Facu/F5:** pagador, tarifa, unidad, agotamiento, aperturas y autoridad siguen pendientes;
   no son requisitos para probar reportes físicos.
-- **Franco/Lucho (C1 futuro):** acordar propuesta aditiva de calidad/NULL y resumen lógico separado.
-  No cambia el DTO de esta entrega.
+- **Franco/Lucho:** C1 fue descartada de esta integración; se conservan las advertencias y DTO
+  existentes. Una propuesta futura de calidad/NULL o resumen lógico requeriría otro acuerdo.
 - **Otros módulos:** LLM_BUDGET_ALERT no tiene consumidor confirmado; score events y calibración
   institucional/por curso, cliente #194 y consumer Kafka OFF deben coordinarse en sus incrementos.
   No desarrollar pantallas, alertas ni contratos académicos desde este bloque.
