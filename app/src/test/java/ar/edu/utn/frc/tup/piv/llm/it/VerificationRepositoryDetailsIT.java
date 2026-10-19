@@ -157,26 +157,7 @@ class VerificationRepositoryDetailsIT extends AbstractIntegrationIT {
   }
 
   private UUID calibrationRun() {
-    UUID rubricFamily = UUID.randomUUID();
-    UUID rubric = UUID.randomUUID();
-    jdbc.update("insert into llm.rubric_families (id, scope, course_id, name, created_by_user_id)"
-        + " values (?, 'COURSE', ?, ?, ?)", rubricFamily, course, "RF-" + rubricFamily, TEACHER);
-    jdbc.update("insert into llm.rubric_version_v2 (id, family_id, version_no, state,"
-        + " created_by_user_id, published_at, name) values (?,?,1,'PUBLISHED',?, now(), ?)",
-        rubric, rubricFamily, TEACHER, "R-" + rubric);
-    UUID goldenFamily = UUID.randomUUID();
-    UUID golden = UUID.randomUUID();
-    jdbc.update("insert into llm.golden_set_families (id, scope, course_id, name,"
-        + " created_by_user_id) values (?, 'COURSE', ?, ?, ?)",
-        goldenFamily, course, "GF-" + goldenFamily, TEACHER);
-    jdbc.update("insert into llm.golden_set_versions (id, family_id, version_no, state,"
-        + " created_by_user_id, published_at) values (?,?,1,'PUBLISHED',?, now())",
-        golden, goldenFamily, TEACHER);
-    UUID run = UUID.randomUUID();
-    jdbc.update("insert into llm.calibration_runs (id, course_id, rubric_version_id,"
-        + " golden_set_version_id, model_deployment_id, state, reason, created_by_user_id,"
-        + " finished_at) values (?,?,?,?,?,cast('PASSED' as llm.calibration_state), 'MANUAL', ?,"
-        + " now())", run, course, rubric, golden, fakeDeployment("evaluator"), TEACHER);
-    return run;
+    return CalibrationRunFixture.insert(jdbc, course, "PASSED", fakeDeployment("evaluator"),
+        TEACHER);
   }
 }

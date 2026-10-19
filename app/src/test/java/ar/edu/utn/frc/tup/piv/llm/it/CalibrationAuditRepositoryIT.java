@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort.Audi
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort.AuditScope;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -40,18 +41,24 @@ class CalibrationAuditRepositoryIT extends AbstractIntegrationIT {
     UUID course = UUID.randomUUID();
     UUID challenge = UUID.randomUUID();
     UUID run = UUID.randomUUID();
+    // audit_events es compartida y append-only: las acciones llevan un sufijo propio de la corrida
+    // para que la consulta global devuelva exactamente los eventos de este test.
+    String suffix = "_IT_" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+    String created = "CALIBRATION_DRAFT_CREATED" + suffix;
+    String queued = "CALIBRATION_RUN_QUEUED" + suffix;
     Instant base = Instant.now().minus(1, ChronoUnit.HOURS).truncatedTo(ChronoUnit.MILLIS);
-    AuditEvent courseEvent = event(new AuditScope(course, null, null), "CALIBRATION_DRAFT_CREATED",
-        base, Map.of("draftId", "d-1"));
+    AuditEvent courseEvent = event(new AuditScope(course, null, null), created, base,
+        Map.of("draftId", "d-1"));
     AuditEvent challengeEvent = event(new AuditScope(course, challenge, null),
-        "CALIBRATION_DRAFT_UPDATED", base.plusSeconds(60), Map.of());
-    AuditEvent runEvent = event(new AuditScope(course, challenge, run), "CALIBRATION_RUN_QUEUED",
+        "CALIBRATION_DRAFT_UPDATED" + suffix, base.plusSeconds(60), Map.of());
+    AuditEvent runEvent = event(new AuditScope(course, challenge, run), queued,
         base.plusSeconds(120), Map.of("runId", run.toString()));
     audit.append(courseEvent);
     audit.append(challengeEvent);
     audit.append(runEvent);
-    audit.append(event(new AuditScope(UUID.randomUUID(), null, null), "CALIBRATION_RUN_QUEUED",
-        base, Map.of()));
+    AuditEvent otherCourseEvent =
+        event(new AuditScope(UUID.randomUUID(), null, null), queued, base, Map.of());
+    audit.append(otherCourseEvent);
 
     AuditPage all = audit.findByCourse(course, new AuditQuery(null, null, null, 0, 10));
     assertThat(all.totalElements()).isEqualTo(3);
@@ -70,13 +77,16 @@ class CalibrationAuditRepositoryIT extends AbstractIntegrationIT {
     assertThat(ranged.events()).containsExactly(challengeEvent);
 
     AuditPage byAction = audit.findByCourse(course,
-        new AuditQuery(base, null, "CALIBRATION_RUN_QUEUED", 0, 10));
+        new AuditQuery(base, null, queued, 0, 10));
     assertThat(byAction.events()).containsExactly(runEvent);
 
-    AuditPage global = audit.findAll(
-        new AuditQuery(base, base.plusSeconds(121), "CALIBRATION_RUN_QUEUED", 0, 50));
-    assertThat(global.events()).contains(runEvent);
-    assertThat(global.totalElements()).isGreaterThanOrEqualTo(2);
+    AuditPage global = audit.findAll(new AuditQuery(base, base.plusSeconds(121), queued, 0, 50));
+    assertThat(global.totalElements()).isEqualTo(2);
+    assertThat(global.events()).containsExactly(runEvent, otherCourseEvent);
+    assertThat(audit.findAll(new AuditQuery(base.plusSeconds(1), null, queued, 0, 50)).events())
+        .containsExactly(runEvent);
+    assertThat(audit.findAll(new AuditQuery(null, null, created, 0, 50)).events())
+        .containsExactly(courseEvent);
   }
 
   private UUID resourceOf(AuditEvent event) {

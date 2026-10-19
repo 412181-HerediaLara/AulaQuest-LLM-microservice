@@ -30,8 +30,12 @@ import org.springframework.dao.InvalidDataAccessApiUsageException;
 /**
  * IT de los borradores privados de calibración (revisión optimista, selección fijada de recursos y
  * skills) y de las políticas de límites versionadas en el tiempo (V112), contra PostgreSQL real.
+ * Las skills seleccionadas son propias del test (prefijo {@code it-cdr-}) y se borran al final,
+ * para no depender del seed ni de lo que dejen otros IT en el Postgres compartido.
  */
 class CalibrationDraftRepositoryIT extends AbstractIntegrationIT {
+
+  private static final String SKILL_PREFIX = "it-cdr-";
 
   @Autowired CalibrationDraftRepository drafts;
   @Autowired CalibrationLimitPolicyRepository policies;
@@ -41,12 +45,16 @@ class CalibrationDraftRepositoryIT extends AbstractIntegrationIT {
 
   @Test
   void createsReadsAndPagesDraftsWithTheirPinnedSelection() {
-    List<UUID> skills = seededSkillVersions();
+    List<UUID> skills = ownSkillVersions();
     UUID rubric = UUID.randomUUID();
     UUID golden = UUID.randomUUID();
     UUID challenge = UUID.randomUUID();
+    long before = drafts.countAll();
+    // created_at en el futuro: el borrador queda primero en la página ordenada por created_at desc,
+    // sin importar cuántos borradores hayan dejado otros IT.
+    Instant newest = Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MILLIS);
     CalibrationDraft created = drafts.create(
-        draft(UUID.randomUUID(), challenge, TargetType.CHALLENGE),
+        draft(UUID.randomUUID(), challenge, TargetType.CHALLENGE, newest),
         new ResourceSelection(rubric, golden, challenge, skills));
 
     assertThat(created.revision()).isZero();
@@ -60,9 +68,8 @@ class CalibrationDraftRepositoryIT extends AbstractIntegrationIT {
     assertThat(drafts.findResourceSelection(created.draftId()))
         .contains(new ResourceSelection(rubric, golden, challenge, skills));
     assertThat(drafts.findResourceSelection(UUID.randomUUID())).isEmpty();
-    assertThat(drafts.countAll()).isPositive();
-    assertThat(drafts.findPage(0, 100)).extracting(CalibrationDraft::draftId)
-        .contains(created.draftId());
+    assertThat(drafts.countAll()).isEqualTo(before + 1);
+    assertThat(drafts.findPage(0, 1)).containsExactly(created);
   }
 
   @Test
@@ -93,7 +100,7 @@ class CalibrationDraftRepositoryIT extends AbstractIntegrationIT {
 
   @Test
   void updateReplacesTheSelectionAndBumpsTheRevisionOptimistically() {
-    List<UUID> skills = seededSkillVersions();
+    List<UUID> skills = ownSkillVersions();
     CalibrationDraft created = drafts.create(draft(UUID.randomUUID(), null, TargetType.COURSE),
         new ResourceSelection(UUID.randomUUID(), null, null, skills));
     UUID golden = UUID.randomUUID();
@@ -214,22 +221,49 @@ class CalibrationDraftRepositoryIT extends AbstractIntegrationIT {
     for (UUID course : policyCourses) {
       jdbc.update("delete from llm.calibration_policies where course_id=?", course);
     }
+    String versions = "select v.skill_version_id from llm.evaluator_skill_versions v"
+        + " join llm.evaluator_skill_artifacts a on a.artifact_id=v.artifact_id"
+        + " where a.skill_key like '" + SKILL_PREFIX + "%'";
+    jdbc.update("delete from llm.calibration_draft_skills where skill_version_id in ("
+        + versions + ")");
+    jdbc.update("delete from llm.evaluator_skill_versions where skill_version_id in ("
+        + versions + ")");
+    jdbc.update("delete from llm.evaluator_skill_artifacts where skill_key like '"
+        + SKILL_PREFIX + "%'");
+    jdbc.update("delete from llm.evaluator_skills where skill_key like '" + SKILL_PREFIX + "%'");
   }
 
-  private List<UUID> seededSkillVersions() {
-    List<UUID> ids = jdbc.queryForList("select skill_version_id from llm.evaluator_skill_versions"
-        + " order by skill_version_id limit 2", UUID.class);
-    assertThat(ids).hasSize(2);
-    return ids;
+  /** Dos versiones de skill propias del test, en orden de ejecución. */
+  private List<UUID> ownSkillVersions() {
+    return List.of(newSkillVersion(), newSkillVersion());
+  }
+
+  private UUID newSkillVersion() {
+    String key = SKILL_PREFIX + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
+    jdbc.update("insert into llm.evaluator_skills"
+        + " (skill_key,name,description,tool_type,system_instruction,enabled_by_default)"
+        + " values (?,?,?,'STATIC_ANALYSIS','# it',false)", key, "IT draft", "IT draft");
+    UUID artifact = UUID.randomUUID();
+    jdbc.update("insert into llm.evaluator_skill_artifacts (artifact_id,skill_key,artifact_type)"
+        + " values (?,?,'MARKDOWN')", artifact, key);
+    UUID version = UUID.randomUUID();
+    jdbc.update("insert into llm.evaluator_skill_versions (skill_version_id,artifact_id,"
+        + "version_number,content_markdown,content_hash,state,created_by_user_id)"
+        + " values (?,?,1,'# it',?,'AVAILABLE',?)", version, artifact, "d".repeat(64), TEACHER);
+    return version;
   }
 
   private CalibrationDraft draft(UUID id, UUID challenge, TargetType target) {
+    return draft(id, challenge, target,
+        Instant.now().minus(5, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.MILLIS));
+  }
+
+  private CalibrationDraft draft(UUID id, UUID challenge, TargetType target, Instant at) {
     createdDrafts.add(id);
-    Instant now = Instant.now().minus(5, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.MILLIS);
     return new CalibrationDraft(
         new DraftIdentity(id, new DraftScope(UUID.randomUUID(), challenge), target, TEACHER),
         new DraftProgress(0, CalibrationDraftState.DRAFT, "{}"),
-        new DraftTimestamps(now, now, null));
+        new DraftTimestamps(at, at, null));
   }
 
   private static CalibrationDraft withProgress(CalibrationDraft draft, long revision,
