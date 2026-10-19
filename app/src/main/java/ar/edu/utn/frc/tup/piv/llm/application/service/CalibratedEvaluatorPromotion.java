@@ -1,8 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,6 +26,12 @@ public class CalibratedEvaluatorPromotion {
    * persiste `updated_by_user_id` (nulo = sin usuario), así que el `serviceId` y
    * el `request_id` no se guardan en una auditoría propia. */
   private static final String SERVICE_ID = "llm-service";
+  /** Actor de sistema de la auditoría: `audit_events.actor_user_id` es NOT NULL. */
+  private static final UUID SYSTEM_ACTOR = UUID.fromString("00000000-0000-0000-0000-000000000000");
+  /** Acción auditada cuando la reasignación se aplica. */
+  private static final String PROMOTED_ACTION = "EVALUATOR_PROMOTED";
+  /** Acción auditada cuando la reasignación falla. */
+  private static final String PROMOTION_FAILED_ACTION = "EVALUATOR_PROMOTION_FAILED";
 
   /** Estado de los deployments candidatos. */
   private final CalibrationCredentialPort deployments;
@@ -33,6 +42,9 @@ public class CalibratedEvaluatorPromotion {
   /** Verifica y activa el deployment en una transacción propia. */
   private final TransactionOperations transactions;
 
+  /** Bitácora append-only de la calibración; deja la corrida que cambió EVALUATOR. */
+  private final CalibrationAuditPort audit;
+
   /** Métrica de reasignaciones que fallaron (rastro consultable). */
   private final EvaluationMetrics metrics;
 
@@ -42,17 +54,20 @@ public class CalibratedEvaluatorPromotion {
   /** @param deploymentsParam estado de los deployments candidatos
    * @param assignmentsParam asignaciones de modelo por función
    * @param transactionsParam transacción de verificación y activación
+   * @param auditParam bitácora de auditoría de calibración
    * @param metricsParam métrica del evaluador
    * @param assignEvaluatorParam si la corrida aprobada reasigna EVALUATOR */
   public CalibratedEvaluatorPromotion(
       CalibrationCredentialPort deploymentsParam,
       ModelAssignmentService assignmentsParam,
       TransactionOperations transactionsParam,
+      CalibrationAuditPort auditParam,
       EvaluationMetrics metricsParam,
       @Value("${llm.calibrations.promote-evaluator.enabled:false}") boolean assignEvaluatorParam) {
     this.deployments = deploymentsParam;
     this.assignments = assignmentsParam;
     this.transactions = transactionsParam;
+    this.audit = auditParam;
     this.metrics = metricsParam;
     this.assignEvaluator = assignEvaluatorParam;
   }
@@ -75,10 +90,47 @@ public class CalibratedEvaluatorPromotion {
       assignments.replaceSingle(ModelFunction.EVALUATOR, deploymentId, actor);
     } catch (RuntimeException failure) {
       metrics.recordPromotionFailure();
+      auditFailure(deploymentId, runId, failure);
       LOG.error(
           "No se pudo reasignar EVALUATOR al deployment {} de la corrida {}: queda activo y"
               + " verificado, pero la asignación global no cambió",
           deploymentId, runId, failure);
+      return;
     }
+    auditSuccess(deploymentId, runId);
+  }
+
+  /** Audita la reasignación aplicada. Un fallo de auditoría no revierte la
+   * asignación ya hecha, solo se registra.
+   * @param deploymentId deployment asignado
+   * @param runId corrida que lo aprobó */
+  private void auditSuccess(UUID deploymentId, UUID runId) {
+    try {
+      recordAudit(PROMOTED_ACTION, deploymentId, runId, null);
+    } catch (RuntimeException auditFailure) {
+      LOG.error("No se pudo auditar la reasignación de EVALUATOR de la corrida {}", runId,
+          auditFailure);
+    }
+  }
+
+  private void auditFailure(UUID deploymentId, UUID runId, RuntimeException failure) {
+    try {
+      recordAudit(PROMOTION_FAILED_ACTION, deploymentId, runId, failure.getClass().getSimpleName());
+    } catch (RuntimeException auditFailure) {
+      LOG.error("No se pudo auditar el fallo de reasignación de EVALUATOR de la corrida {}", runId,
+          auditFailure);
+    }
+  }
+
+  private void recordAudit(String action, UUID deploymentId, UUID runId, String reasonCode) {
+    audit.append(new CalibrationAuditPort.AuditEvent(UUID.randomUUID(),
+        new CalibrationAuditPort.AuditMetadata(
+            new CalibrationAuditPort.AuditScope(null, null, runId),
+            new CalibrationAuditPort.AuditActor(SYSTEM_ACTOR, "SYSTEM"),
+            new CalibrationAuditPort.AuditAction(action, reasonCode),
+            new CalibrationAuditPort.AuditCorrelation("institutional-calibration-" + runId, null),
+            new CalibrationAuditPort.AuditEvidence(
+                new CalibrationAuditPort.AuditIntegrity(CalibrationAuditPort.MIN_EVENT_VERSION, null),
+                Map.of("deploymentId", deploymentId.toString()), Instant.now()))));
   }
 }

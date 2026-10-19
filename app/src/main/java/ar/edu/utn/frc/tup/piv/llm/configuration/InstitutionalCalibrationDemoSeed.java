@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.configuration;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.InstitutionalGoldenSetSeedRepository;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.LinkedHashMap;
@@ -11,7 +12,6 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,19 +39,20 @@ public class InstitutionalCalibrationDemoSeed implements ApplicationRunner {
   private static final int PARTIAL_CLARITY = 60;
   /** Clave que serializa la siembra entre instancias que arrancan a la vez. */
   private static final String LOCK_KEY = "llm.demo.institutional-calibration.seed";
-  /** Acceso directo: no hay servicio que cree Golden Sets de plataforma. */
-  private final JdbcTemplate jdbc;
+  /** Persistencia de la siembra, con su propio SQL y sus tests. */
+  private final InstitutionalGoldenSetSeedRepository goldenSets;
   /** Perfil institucional, con su validación de alcance y publicación. */
   private final CalibrationRunRepository runs;
   /** Serializa transcripciones, contexto y referencias. */
   private final ObjectMapper json;
 
-  /** @param jdbcParam acceso JDBC a la base del servicio
+  /** @param goldenSetsParam persistencia de la siembra
    * @param runsParam repositorio del perfil institucional
    * @param jsonParam serializador JSON */
   public InstitutionalCalibrationDemoSeed(
-      JdbcTemplate jdbcParam, CalibrationRunRepository runsParam, ObjectMapper jsonParam) {
-    this.jdbc = jdbcParam;
+      InstitutionalGoldenSetSeedRepository goldenSetsParam, CalibrationRunRepository runsParam,
+      ObjectMapper jsonParam) {
+    this.goldenSets = goldenSetsParam;
     this.runs = runsParam;
     this.json = jsonParam;
   }
@@ -64,37 +65,21 @@ public class InstitutionalCalibrationDemoSeed implements ApplicationRunner {
   public void run(ApplicationArguments args) {
     // La familia PLATFORM no tiene índice único: el lock evita duplicarla si dos
     // instancias arrancan a la vez y ambas ven la tabla vacía.
-    jdbc.queryForList("select pg_advisory_xact_lock(hashtext(?))", LOCK_KEY);
-    Integer existing = jdbc.queryForObject(
-        "select count(*) from llm.golden_set_families where scope='PLATFORM' and name=?",
-        Integer.class, FAMILY_NAME);
-    if (existing != null && existing > 0) {
+    goldenSets.lockSeeding(LOCK_KEY);
+    if (goldenSets.platformFamilyExists(FAMILY_NAME)) {
       return;
     }
-    UUID version = seedGoldenSet();
+    UUID version = goldenSets.createPublishedPlatformFamily(FAMILY_NAME, ACTOR, seedCases());
     if (runs.profile().isEmpty()) {
       runs.profile(version, RUBRIC, ACTOR);
     }
   }
 
-  private UUID seedGoldenSet() {
-    UUID family = UUID.randomUUID();
-    UUID version = UUID.randomUUID();
-    jdbc.update("insert into llm.golden_set_families (id, scope, course_id, name, created_by_user_id)"
-        + " values (?, 'PLATFORM', null, ?, ?)", family, FAMILY_NAME, ACTOR);
-    jdbc.update("insert into llm.golden_set_versions (id, family_id, version_no, state, revision,"
-        + " created_by_user_id, published_at) values (?, ?, 1, 'PUBLISHED', 1, ?, now())",
-        version, family, ACTOR);
-    var cases = DemoCases.all();
-    for (int order = 0; order < cases.size(); order++) {
-      var item = cases.get(order);
-      jdbc.update("insert into llm.golden_set_cases (id, golden_set_version_id, case_order,"
-          + " review_state, transcript, challenge_context, author, reference_scores) values"
-          + " (?, ?, ?, 'REVIEWED', cast(? as jsonb), cast(? as jsonb), 'DEMO', cast(? as jsonb))",
-          UUID.randomUUID(), version, order, write(item.transcript()), write(DemoCases.CONTEXT),
-          write(item.scores()));
-    }
-    return version;
+  private List<InstitutionalGoldenSetSeedRepository.SeedCase> seedCases() {
+    return DemoCases.all().stream()
+        .map(item -> new InstitutionalGoldenSetSeedRepository.SeedCase(
+            write(item.transcript()), write(DemoCases.CONTEXT), write(item.scores())))
+        .toList();
   }
 
   private String write(Object value) {

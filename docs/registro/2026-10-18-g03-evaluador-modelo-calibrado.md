@@ -36,8 +36,11 @@ por `PUT /model-assignments/evaluator`).
   marca `chat_verified_at` y activa el deployment, pero no toca la asignación de la plataforma. Se
   enciende solo donde se acordó, porque cambia el evaluador de todos los cursos sin asignación propia.
 - **Si la reasignación falla** (modelo de curso, lock, timeout), la corrida sigue `PASSED` y el
-  deployment queda activo y verificado; el fallo deja un rastro consultable: la métrica
-  `llm.evaluator.promotion.failures` y un log con el `deploymentId` y el `runId`. No se reintenta solo.
+  deployment queda activo y verificado; no se reintenta solo.
+- **Cada reasignación (aplicada o fallida) queda auditada** en `llm.audit_events` con
+  `calibration_run_id`, `actor_service = llm-service` y acción `EVALUATOR_PROMOTED` /
+  `EVALUATOR_PROMOTION_FAILED`: se puede rastrear qué corrida cambió EVALUATOR. Un fallo además suma
+  la métrica `llm.evaluator.promotion.failures` y un log con el `deploymentId` y el `runId`.
 - **El seed demo y la promoción no pueden estar encendidos a la vez**: `DemoCalibrationPromotionGuard`
   impide el arranque (los dos flags de `.env`/`compose`), porque el Golden Set demo lo generó el propio
   modelo y no certifica.
@@ -63,7 +66,9 @@ de calibrar».
 
 - Es idempotente: si ya existe la familia «DEMO · Golden Set institucional (no certifica)», no hace
   nada. Un lock de PostgreSQL (`pg_advisory_xact_lock`) serializa el arranque entre instancias.
-- Crea esa familia `PLATFORM` publicada con 5 casos, por JDBC y sin migración.
+- Escribe por `InstitutionalGoldenSetSeedRepository` (adaptador de persistencia con su propio test);
+  el seed solo orquesta el caso demo y no carga SQL.
+- Crea esa familia `PLATFORM` publicada con 5 casos, sin migración.
 - Configura el perfil institucional con la plantilla V14 **solo si no hay perfil**: nunca pisa uno
   real.
 

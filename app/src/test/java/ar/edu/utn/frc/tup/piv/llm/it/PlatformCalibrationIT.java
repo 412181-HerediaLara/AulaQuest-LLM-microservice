@@ -222,7 +222,9 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
   @Test
   void theDemoSeedLeavesAnInstitutionalGoldenSetTheProfileAccepts() {
     var seed = new ar.edu.utn.frc.tup.piv.llm.configuration.InstitutionalCalibrationDemoSeed(
-        jdbc, runs, new com.fasterxml.jackson.databind.ObjectMapper());
+        new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.InstitutionalGoldenSetSeedRepository(
+            jdbc),
+        runs, new com.fasterxml.jackson.databind.ObjectMapper());
     seed.run(null);
     seed.run(null);
 

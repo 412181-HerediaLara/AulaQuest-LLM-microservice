@@ -11,6 +11,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.UUID;
@@ -21,10 +22,11 @@ import org.springframework.transaction.support.TransactionOperations;
 class CalibratedEvaluatorPromotionTest {
   private final CalibrationCredentialPort deployments = mock(CalibrationCredentialPort.class);
   private final ModelAssignmentService assignments = mock(ModelAssignmentService.class);
+  private final CalibrationAuditPort audit = mock(CalibrationAuditPort.class);
   private final EvaluationMetrics metrics = mock(EvaluationMetrics.class);
   private final CalibratedEvaluatorPromotion promotion =
       new CalibratedEvaluatorPromotion(deployments, assignments,
-          TransactionOperations.withoutTransaction(), metrics, true);
+          TransactionOperations.withoutTransaction(), audit, metrics, true);
 
   @Test
   void verifiesActivatesAndAssignsTheEvaluatorInThatOrder() {
@@ -41,6 +43,7 @@ class CalibratedEvaluatorPromotionTest {
     assertThat(actor.getValue().serviceId()).isEqualTo("llm-service");
     assertThat(actor.getValue().delegatedUserId()).isNull();
     assertThat(actor.getValue().requestId()).isEqualTo("institutional-calibration-" + run);
+    assertThat(auditedAction(audit)).isEqualTo("EVALUATOR_PROMOTED");
   }
 
   @Test
@@ -51,10 +54,11 @@ class CalibratedEvaluatorPromotionTest {
     assertThatThrownBy(() -> promotion.promote(deployment, UUID.randomUUID()))
         .isInstanceOf(IllegalStateException.class);
     verify(assignments, never()).replaceSingle(any(), any(), any());
+    verify(audit, never()).append(any());
   }
 
   // Si la reasignación falla, la activación ya quedó confirmada y el fallo deja
-  // un rastro (métrica + log): no se propaga ni deshace la activación.
+  // un rastro (auditoría + métrica + log): no se propaga ni deshace la activación.
   @Test
   void anAssignmentFailureKeepsTheActivationAndRecordsTheFailure() {
     UUID deployment = UUID.randomUUID();
@@ -66,15 +70,16 @@ class CalibratedEvaluatorPromotionTest {
     verify(deployments).markVerifiedByCalibration(deployment);
     verify(deployments).activate(deployment);
     verify(metrics).recordPromotionFailure();
+    assertThat(auditedAction(audit)).isEqualTo("EVALUATOR_PROMOTION_FAILED");
   }
 
   // Con el interruptor apagado (default) la corrida aprobada verifica y activa,
-  // pero no toca la asignación de EVALUATOR de la plataforma.
+  // pero no toca la asignación de EVALUATOR de la plataforma ni audita una reasignación.
   @Test
   void withTheSwitchOffThePassedRunActivatesWithoutReassigningTheEvaluator() {
     UUID deployment = UUID.randomUUID();
     var disabled = new CalibratedEvaluatorPromotion(deployments, assignments,
-        TransactionOperations.withoutTransaction(), metrics, false);
+        TransactionOperations.withoutTransaction(), audit, metrics, false);
 
     disabled.promote(deployment, UUID.randomUUID());
 
@@ -83,5 +88,12 @@ class CalibratedEvaluatorPromotionTest {
     order.verify(deployments).activate(deployment);
     verify(assignments, never()).replaceSingle(any(), any(), any());
     verify(metrics, never()).recordPromotionFailure();
+    verify(audit, never()).append(any());
+  }
+
+  private static String auditedAction(CalibrationAuditPort audit) {
+    var event = ArgumentCaptor.forClass(CalibrationAuditPort.AuditEvent.class);
+    verify(audit).append(event.capture());
+    return event.getValue().metadata().action().action();
   }
 }
