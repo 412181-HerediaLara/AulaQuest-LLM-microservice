@@ -238,6 +238,10 @@ llm:
     rubric-version-id: ${LLM_EVALUATION_RUBRIC_VERSION_ID:10000000-0000-0000-0000-000000000002}
     timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:8000}
     retry-after-minutes: ${LLM_EVALUATION_RETRY_AFTER_MINUTES:30}
+    # Tope de tokens de salida del evaluador. Los modelos de razonamiento (gpt-oss) gastan parte
+    # del tope en razonar: con 512 el JSON llegaba truncado (INVALID_MODEL_RESPONSE). Tutor y
+    # generador siguen con 512.
+    max-output-tokens: ${LLM_EVALUATION_MAX_OUTPUT_TOKENS:2048}
     # US #4423: el alumno consulta su nota por practice-service; el scope lo habilita el API Gateway.
     read:
       trusted-service: ${LLM_EVALUATION_READ_TRUSTED_SERVICE:practice-service}
