@@ -334,6 +334,20 @@ class AiCorrectionRefinerTest {
     verifyNoInteractions(judge);
   }
 
+  // Plazo: corre desde que empieza la corrección con IA, así que una consulta lenta del modo del
+  // curso también descuenta y puede dejar al juez sin tiempo.
+  @Test
+  void aSlowCourseModeLookupAlsoCountsAgainstTheDeadline() {
+    when(modes.modeOf(COURSE)).thenAnswer(invocation -> {
+      clock.addAndGet(DEADLINE.minus(JUDGE_MIN_TIME).plusMillis(1).toNanos());
+      return CourseAiMode.AI_ENABLED;
+    });
+    when(similarity.similarity(eq(ANSWER), eq(List.of(FRAGMENT)), any())).thenReturn(0.7);
+
+    assertThat(refiner.refine(question(false), PARTIAL)).isEmpty();
+    verifyNoInteractions(judge);
+  }
+
   // Con justo el mínimo todavía se lo llama.
   @Test
   void withExactlyTheMinimumTimeTheJudgeIsStillCalled() {

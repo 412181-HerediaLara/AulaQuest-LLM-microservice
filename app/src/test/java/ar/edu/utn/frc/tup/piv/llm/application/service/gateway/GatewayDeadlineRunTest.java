@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.time.Duration;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -26,6 +27,9 @@ class GatewayDeadlineRunTest {
   // Un intento y un breaker que abre con la primera falla: deja ver qué cuenta como falla.
   private static final GatewayPolicy BREAKING =
       new GatewayPolicy(1, Duration.ZERO, 1, 50, Duration.ofMinutes(5));
+  // Igual, con un reintento sin backoff.
+  private static final GatewayPolicy BREAKING_WITH_RETRY =
+      new GatewayPolicy(2, Duration.ZERO, 1, 50, Duration.ofMinutes(5));
   private static final String PROVIDER = "synthetic";
 
   private final GatewayBudget budget = new GatewayBudget();
@@ -81,6 +85,44 @@ class GatewayDeadlineRunTest {
         .isInstanceOf(ModelTimeoutException.class);
 
     assertThat(breaking.breakerState(PROVIDER)).contains(CircuitBreaker.State.OPEN);
+  }
+
+  // Un timeout real con el tope completo cuenta aunque después el plazo corte el reintento: el
+  // último intento cortado no tapa la falla del primero.
+  @Test
+  void aFullTimeoutStillCountsWhenALaterRetryIsCutByTheDeadline() {
+    var breaking = new GatewayExecutor(BREAKING_WITH_RETRY, budget, usageLog);
+
+    assertThatThrownBy(() -> breaking.run(spec(GatewayDeadlineRunTest::slow, Duration.ofMillis(100)),
+            remaining(Duration.ofSeconds(10), Duration.ofSeconds(10), Duration.ofSeconds(10),
+                Duration.ofSeconds(10), Duration.ofMillis(50))))
+        .isInstanceOf(ModelTimeoutException.class);
+
+    assertThat(calls).hasValue(2);
+    assertThat(breaking.breakerState(PROVIDER)).contains(CircuitBreaker.State.OPEN);
+  }
+
+  // Con timedCall (el juez), el proveedor recibe el tiempo del intento: lo que queda del plazo o el
+  // tope, lo que sea menor. La llamada sin tiempo no se usa.
+  @Test
+  void withATimedCallTheProviderGetsTheTimeOfTheAttempt() {
+    var received = new ArrayList<Duration>();
+    var timed = new GatewayExecutor.Spec<>(
+        new GatewayExecutor.Target(ModelFunction.OPEN_ANSWER_GRADER, PROVIDER, "model"),
+        new GatewayExecutor.Execution<>(1, PER_CALL, new GatewayExecutor.Callbacks<>(() -> {
+          calls.incrementAndGet();
+          return "legacy";
+        }, null, ignored -> { }), effective -> {
+          received.add(effective);
+          return "timed";
+        }),
+        new GatewayExecutor.FailurePolicy("timeout", "failure", ModelTimeoutException::new, true));
+
+    assertThat(executor.run(timed, () -> Duration.ofSeconds(2))).isEqualTo("timed");
+    assertThat(executor.run(timed, () -> Duration.ofSeconds(10))).isEqualTo("timed");
+
+    assertThat(received).containsExactly(Duration.ofSeconds(2), PER_CALL);
+    assertThat(calls).hasValue(0);
   }
 
   // Una falla del proveedor dentro del plazo también cuenta: solo se perdona el corte del plazo.

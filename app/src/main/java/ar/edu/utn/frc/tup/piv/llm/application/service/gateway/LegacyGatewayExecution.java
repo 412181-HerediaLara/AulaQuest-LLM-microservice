@@ -55,16 +55,20 @@ final class LegacyGatewayExecution {
     RuntimeException last = null;
     boolean timedOut = false;
     boolean cutByDeadline = false;
+    boolean fullTimeout = false;
     int attempt = 0;
     while (attempt < maxAttempts) {
       attempt++;
-      Spec<T> attemptSpec = bounded(spec, deadline);
+      Duration left = attemptTimeout(spec, deadline);
       try {
-        return executor.attemptOnce(attemptSpec, ctx, attempt);
+        return attempt(spec, ctx, attempt, left);
       } catch (Timeout timeout) {
         timedOut = true;
         // El intento se acortó por el plazo: no prueba que el proveedor esté caído.
-        cutByDeadline = attemptSpec.timeout().compareTo(spec.timeout()) < 0;
+        cutByDeadline = shortened(spec, left);
+        // Uno que venció con el tope completo sí lo prueba, aunque después otro
+        // lo haya cortado el plazo.
+        fullTimeout |= !cutByDeadline;
         last = timeout;
       } catch (NonTransient failure) {
         RuntimeException cause = failure.getCause();
@@ -81,7 +85,8 @@ final class LegacyGatewayExecution {
         break;
       }
     }
-    throw failAfterRetries(spec, ctx, new Ending(timedOut, cutByDeadline, last), attempt);
+    throw failAfterRetries(
+        spec, ctx, new Ending(timedOut, cutByDeadline && !fullTimeout, last), attempt);
   }
 
   // Sin tiempo no se pide permiso al breaker, no se llama al proveedor y no
@@ -92,17 +97,34 @@ final class LegacyGatewayExecution {
     }
   }
 
-  // Cómo terminaron los intentos: timeout o falla, si el último se acortó por el
-  // plazo, y la última falla.
+  // Cómo terminaron los intentos: timeout o falla, si solo los cortó el plazo
+  // (ninguno venció con el tope completo), y la última falla.
   private record Ending(boolean timedOut, boolean cutByDeadline, RuntimeException last) { }
 
-  // Cada intento espera a lo sumo lo que queda del plazo.
-  private static <T> Spec<T> bounded(Spec<T> spec, OperationDeadline deadline) {
+  // Cada intento espera a lo sumo lo que queda del plazo; sin plazo, null.
+  private static Duration attemptTimeout(Spec<?> spec, OperationDeadline deadline) {
     if (deadline == null) {
-      return spec;
+      return null;
     }
     Duration left = deadline.remaining();
-    return left.compareTo(spec.timeout()) < 0 ? spec.withTimeout(left) : spec;
+    return left.compareTo(spec.timeout()) < 0 ? left : spec.timeout();
+  }
+
+  // Si el plazo dejó al intento menos que su tope.
+  private static boolean shortened(Spec<?> spec, Duration left) {
+    return left != null && left.compareTo(spec.timeout()) < 0;
+  }
+
+  // Con timedCall, el proveedor recibe el tiempo del intento, como en el
+  // tutor; sin él (embeddings), se acota solo la espera del Gateway.
+  private <T> T attempt(Spec<T> spec, CallContext ctx, int attempt, Duration left) {
+    if (left == null) {
+      return executor.attemptOnce(spec, ctx, attempt);
+    }
+    if (spec.timedCall() != null) {
+      return executor.attemptOnce(spec, ctx, attempt, left);
+    }
+    return executor.attemptOnce(shortened(spec, left) ? spec.withTimeout(left) : spec, ctx, attempt);
   }
 
   // Otro intento solo si el plazo deja tiempo para el backoff y, después de
