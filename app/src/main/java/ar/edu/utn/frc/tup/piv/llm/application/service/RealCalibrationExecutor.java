@@ -119,11 +119,22 @@ public class RealCalibrationExecutor {
 
       CalibrationResult result = executeRubric(runId, execution, credential, settings);
       executionCompleted = true;
-      settlePlatformOutcome(execution, result.passed());
+      // El gasto ya ocurrió: se liquida antes de promover, así una promoción
+      // que falla no deja la reserva tomada ni el consumo sin registrar. Una
+      // liquidación que falla tampoco impide promover al modelo aprobado.
+      RuntimeException billingFailure = null;
       if (reservationId != null) {
-        quota.consume(
-            reservationId,
-            new GatewayBudgetPort.Usage(result.calls(), result.tokens(), result.costUsd()));
+        try {
+          quota.consume(
+              reservationId,
+              new GatewayBudgetPort.Usage(result.calls(), result.tokens(), result.costUsd()));
+        } catch (RuntimeException failure) {
+          billingFailure = failure;
+        }
+      }
+      settlePlatformOutcome(execution, result.passed());
+      if (billingFailure != null) {
+        throw billingFailure;
       }
     } catch (Exception failure) {
       handleFailure(runId, execution, reservationId, executionCompleted, failure);

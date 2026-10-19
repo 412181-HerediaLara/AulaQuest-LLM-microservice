@@ -77,6 +77,11 @@ llm:
     rate-limit:
       max-retries: ${LLM_CALIBRATIONS_RATE_LIMIT_MAX_RETRIES:3}
       first-wait-ms: ${LLM_CALIBRATIONS_RATE_LIMIT_FIRST_WAIT_MS:15000}
+    # Una calibración institucional aprobada reasigna EVALUATOR de toda la plataforma a ese modelo.
+    # Apagado: la corrida aprobada solo verifica y activa el deployment, como antes. Encenderlo donde
+    # se acordó con quienes prueban contra el evaluador (Tema 05 en el servidor compartido).
+    promote-evaluator:
+      enabled: ${LLM_CALIBRATIONS_PROMOTE_EVALUATOR_ENABLED:false}
   providers:
     allow-private-endpoints: ${LLM_PROVIDERS_ALLOW_PRIVATE_ENDPOINTS:false}
     # "Probar conexión" por usuario y por minuto (HU 10087); 0 lo apaga.

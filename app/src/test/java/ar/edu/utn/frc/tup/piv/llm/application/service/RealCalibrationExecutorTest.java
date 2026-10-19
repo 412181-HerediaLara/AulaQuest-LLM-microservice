@@ -340,6 +340,11 @@ class RealCalibrationExecutorTest {
 
   private CalibrationRunRepository.Execution runPlatform(
       UUID runId, ProviderCredentialRepository usage, int score) {
+    return runPlatform(runId, usage, score, null);
+  }
+
+  private CalibrationRunRepository.Execution runPlatform(
+      UUID runId, ProviderCredentialRepository usage, int score, GatewayBudgetPort budgetParam) {
     var runs = mock(CalibrationRunRepository.class);
     var gateway = provider();
     var execution = execution(runId, 42L, "PLATFORM");
@@ -349,9 +354,43 @@ class RealCalibrationExecutorTest {
     when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
         any(CalibrationProviderInvocation.class)))
         .thenReturn(new CalibrationProviderReply(scoresJson(score), 10, 5, "fp"));
+    var budget = budgetParam != null ? budgetParam : budgetFor(execution.courseId());
 
-    executorWithBudget(runs, usage, gateway, budgetFor(execution.courseId())).execute(runId);
+    executorWithBudget(runs, usage, gateway, budget).execute(runId);
     return execution;
+  }
+
+  // Una promoción que falla después del PASSED no deja la reserva tomada: el
+  // consumo ya se liquidó.
+  @Test
+  void aFailedPromotionStillConsumesTheQuotaOfThePassedRun() {
+    var usage = mock(ProviderCredentialRepository.class);
+    var budget = mock(GatewayBudgetPort.class);
+    var reservation = heldReservation(UUID.randomUUID(), null);
+    when(budget.reserve(any())).thenReturn(reservation);
+    org.mockito.Mockito.doThrow(new IllegalArgumentException("El modelo no existe"))
+        .when(promotion).promote(any(), any());
+
+    runPlatform(UUID.randomUUID(), usage, 85, budget);
+
+    verify(budget).consume(eq(reservation.reservationId()), any());
+    verify(budget, never()).release(any());
+  }
+
+  // Al revés: si la liquidación falla, el modelo aprobado se promueve igual.
+  @Test
+  void aBillingFailureStillPromotesThePassedPlatformRun() {
+    var usage = mock(ProviderCredentialRepository.class);
+    var budget = mock(GatewayBudgetPort.class);
+    when(budget.reserve(any())).thenReturn(heldReservation(UUID.randomUUID(), null));
+    org.mockito.Mockito.doThrow(new IllegalStateException("billing unavailable"))
+        .when(budget).consume(any(), any());
+    UUID runId = UUID.randomUUID();
+
+    var execution = runPlatform(runId, usage, 85, budget);
+
+    verify(promotion).promote(execution.deployment().id(), runId);
+    verify(budget, never()).release(any());
   }
 
   @Test
