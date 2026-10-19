@@ -427,7 +427,9 @@ llamadas o USD 5 por día, separado del tutor). Se le asigna un modelo igual que
 
 **Tiempo.** El clasificador tiene un tope propio de 1 segundo (`llm.tutor.intent-classifier.timeout-ms`),
 con un solo intento, y lo que tarda se descuenta de los 2,5 segundos del tutor
-(`llm.tutor.invocation-timeout-ms`). Medido con `gpt-oss-20b`: mediana 639 ms y p90 1.046 ms. Eso
+(`llm.tutor.invocation-timeout-ms`). Si la función `moderator` tiene respaldos globales, comparten
+ese mismo segundo: un respaldo solo recibe lo que quedó del tope (ver
+[el registro del plazo del clasificador](../../../registro/2026-10-19-tutor-clasificador-un-intento.md)). Medido con `gpt-oss-20b`: mediana 639 ms y p90 1.046 ms. Eso
 significa que al modelo del tutor le quedan, en el caso típico, unos 1,8 segundos, y que cerca de 1
 de cada 10 mensajes agota el tope del clasificador y pasa sin clasificar, con 1,5 segundos para el
 tutor. El riesgo es que suban las respuestas `unavailable` del tutor. Medición local del 2026-10-05, con
