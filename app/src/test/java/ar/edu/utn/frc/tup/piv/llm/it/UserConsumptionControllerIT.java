@@ -293,6 +293,8 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
                 + " from llm.audit_events where action = 'consumption.users.queried'"
                 + " order by occurred_at desc limit 1");
     assertThat(audit.get("actor_user_id")).isEqualTo(TEACHER);
+    // actor_service stores CallerIdentity.serviceId: historically a UUID for humans.
+    // actor_user_id keeps the administrator UUID; both assertions are intentional.
     assertThat(audit.get("actor_service")).isEqualTo(human ? TEACHER.toString() : "backoffice-service");
     assertThat(audit.get("request_id")).isEqualTo(requestId);
     assertThat(audit.get("traceparent")).isEqualTo(trace);

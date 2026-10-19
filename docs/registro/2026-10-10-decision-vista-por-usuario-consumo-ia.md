@@ -14,6 +14,15 @@ El equipo LLM acordó habilitar para ADMIN la visualización individual de consu
 estudiantes y profesores dentro del TPI. Se registra el acuerdo comunicado para esta actualización,
 sin atribuir nombres, firmas ni conformidades institucionales que no constan.
 
+**Trazabilidad disponible:** el acuerdo interno y su fecha/alcance fueron comunicados por el
+solicitante del equipo LLM para registrarlos el 2026-10-19. No se aportó acta, ticket ni hilo
+verificable del acuerdo; no se inventa un enlace o una firma. La
+[PR #237](https://github.com/2026-P4-BE/tpi-llm/pull/237) permite seguir el registro versionado
+y su revisión, pero no sustituye esa fuente primaria ni constituye aprobación institucional.
+Si se aporta una referencia verificable posteriormente, se incorporará aquí sin reescribir
+el alcance histórico. Este documento registra una decisión interna de demo, no una
+autorización irrestricta de exposición de datos personales.
+
 - **Alcance habilitable:** entorno no productivo de integración/demo, identidades y consumos
   sintéticos de prueba. El acuerdo no habilita por sí mismo una operación sobre un servidor.
   El flag es global a la instancia: no anonimiza ni restringe por cohorte. No activarlo bajo
@@ -30,6 +39,8 @@ sin atribuir nombres, firmas ni conformidades institucionales que no constan.
 - **Datos reales:** requerirán la aprobación institucional y de protección de datos que
   corresponda, incluyendo finalidad, acceso, auditoría y retención. No se presume concedida
   por este acuerdo del equipo ni por la existencia de la pantalla en Back Office.
+  Cualquier dato no sintético debe estar expresamente autorizado para el entorno/finalidad
+  concretos antes de habilitar la vista; no consta tal autorización adicional en este registro.
 - Se conserva la clasificación de rol derivada que se describe abajo, con sus limitaciones;
   no se convierte en padrón de personas ni se agrega un nuevo campo o contrato.
 
