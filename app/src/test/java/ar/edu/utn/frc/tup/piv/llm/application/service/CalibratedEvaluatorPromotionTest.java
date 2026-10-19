@@ -1,0 +1,52 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+class CalibratedEvaluatorPromotionTest {
+  private final CalibrationCredentialPort deployments = mock(CalibrationCredentialPort.class);
+  private final ModelAssignmentService assignments = mock(ModelAssignmentService.class);
+  private final CalibratedEvaluatorPromotion promotion =
+      new CalibratedEvaluatorPromotion(deployments, assignments);
+
+  @Test
+  void verifiesActivatesAndAssignsTheEvaluatorInThatOrder() {
+    UUID deployment = UUID.randomUUID();
+    UUID run = UUID.randomUUID();
+
+    promotion.promote(deployment, run);
+
+    var order = inOrder(deployments, assignments);
+    order.verify(deployments).markVerifiedByCalibration(deployment);
+    order.verify(deployments).activate(deployment);
+    var actor = ArgumentCaptor.forClass(CallerIdentity.class);
+    order.verify(assignments).replaceSingle(eq(ModelFunction.EVALUATOR), eq(deployment), actor.capture());
+    assertThat(actor.getValue().serviceId()).isEqualTo("llm-service");
+    assertThat(actor.getValue().delegatedUserId()).isNull();
+    assertThat(actor.getValue().requestId()).isEqualTo("institutional-calibration-" + run);
+  }
+
+  @Test
+  void aCandidateThatCannotBeActivatedKeepsTheCurrentEvaluator() {
+    UUID deployment = UUID.randomUUID();
+    doThrow(new IllegalStateException("no activable")).when(deployments).activate(deployment);
+
+    assertThatThrownBy(() -> promotion.promote(deployment, UUID.randomUUID()))
+        .isInstanceOf(IllegalStateException.class);
+    verify(assignments, never()).replaceSingle(any(), any(), any());
+  }
+}

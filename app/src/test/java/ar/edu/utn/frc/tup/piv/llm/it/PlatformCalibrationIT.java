@@ -31,11 +31,21 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
   static final String BAD =
       "{\\\"AUTONOMY\\\":5,\\\"CLARITY\\\":5,\\\"PROGRESSION\\\":5,\\\"COMPLIANCE\\\":5,\\\"EFFICIENCY\\\":5}";
 
+  /** Respuesta del evaluador de intentos (no de calibración): nota y justificación por dimensión. */
+  static final String ATTEMPT_REPLY = "{\\\"autonomy\\\":80,\\\"clarity\\\":80,\\\"progression\\\":80,"
+      + "\\\"compliance\\\":80,\\\"efficiency\\\":80,\\\"confidence\\\":0.8,\\\"justification\\\":{"
+      + "\\\"autonomy\\\":\\\"Intenta solo\\\",\\\"clarity\\\":\\\"Se entiende\\\","
+      + "\\\"progression\\\":\\\"Avanza\\\",\\\"compliance\\\":\\\"Respeta la consigna\\\","
+      + "\\\"efficiency\\\":\\\"Pocas vueltas\\\"}}";
+
   @Autowired ProviderCredentialRepository models;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService attempts;
   @Autowired EncryptedSecretService crypto;
   @Autowired CalibrationRunWorker worker;
   @Autowired CalibrationRunRepository runs;
   HttpServer server;
+  /** Candidato que calibra el test. */
+  UUID candidate;
 
   @BeforeEach
   void drainCalibrationQueue() {
@@ -91,13 +101,19 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
   }
 
   private void provider(int status, String content) throws Exception {
+    provider(status, content, true);
+  }
+
+  private void provider(int status, String content, boolean chatVerified) throws Exception {
     server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext(
         "/v1/chat/completions",
         ex -> {
           String request = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
           String responseContent = content;
-          if (status == 200) {
+          if (status == 200 && !request.contains("profileHash")) {
+            responseContent = ATTEMPT_REPLY;
+          } else if (status == 200) {
             var flat = flatScoresOf(content);
             if (flat != null) {
               var match = java.util.regex.Pattern.compile("profileHash.*?([a-f0-9]{64})")
@@ -133,8 +149,107 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
             new ProviderCredentialRepository.NewCredential("openai-compatible", "local-platform", java.util.Map.of(
                 "baseUrl", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1"), crypto.encrypt("{\"apiKey\":\"sk-local-1234567\"}"), "sk-4567"), TEACHER);
     var dep = models.createCandidate(cred.id(), descriptorDeModelo("modelo-local-platform"), 3);
-    models.markChatVerified(dep.id());
+    if (chatVerified) {
+      models.markChatVerified(dep.id());
+    }
     models.selectForCalibration(dep.id());
+    candidate = dep.id();
+  }
+
+  private UUID evaluatorAssignment() {
+    return jdbc.queryForObject(
+        "select model_deployment_id from llm.function_model_config where function='evaluator'",
+        UUID.class);
+  }
+
+  private String runInstitutionalCalibration() throws Exception {
+    UUID rid = UUID.fromString("10000000-0000-0000-0000-000000000002");
+    UUID gid = seedPlatformGoldenSet();
+    mvc.perform(
+            asHumanAdmin(post("/api/llm/admin/institutional-calibration/profile"))
+                .content(
+                    "{\"rubric_version_id\":\"" + rid + "\",\"golden_set_version_id\":\"" + gid + "\"}"))
+        .andExpect(status().isOk());
+    String runId =
+        body(mvc.perform(
+                    asHumanAdmin(post("/api/llm/admin/institutional-calibration/runs"))
+                        .header("Idempotency-Key", UUID.randomUUID().toString()))
+                .andExpect(status().isAccepted()))
+            .path("id")
+            .asText();
+    dispatchUntilFinished(runId);
+    return runs.byId(UUID.fromString(runId)).orElseThrow().state();
+  }
+
+  @Test
+  void passedInstitutionalCalibrationAssignsTheCandidateToEvaluator() throws Exception {
+    provider(200, PERFECT);
+    assertThat(evaluatorAssignment()).isNotEqualTo(candidate);
+
+    assertThat(runInstitutionalCalibration()).isEqualTo("PASSED");
+
+    assertThat(evaluatorAssignment()).isEqualTo(candidate);
+    assertThat(jdbc.queryForObject(
+        "select enabled from llm.function_model_config where function='evaluator'", Boolean.class))
+        .isTrue();
+  }
+
+  @Test
+  void anAttemptClosedAfterThePassedCalibrationIsScoredByTheCalibratedModel() throws Exception {
+    provider(200, PERFECT);
+    assertThat(runInstitutionalCalibration()).isEqualTo("PASSED");
+    UUID attemptId = UUID.randomUUID();
+    var transcript = new com.fasterxml.jackson.databind.ObjectMapper().createArrayNode();
+    transcript.addObject().put("role", "student").put("content", "no entiendo mi recursión");
+
+    attempts.evaluate(new ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService
+        .ClosedAttempt(attemptId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), transcript));
+
+    await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> assertThat(jdbc.queryForObject(
+        "select count(*) from llm.event_outbox where event_type='SCORE_CALCULATED' and message_key=?",
+        Integer.class, attemptId.toString())).isEqualTo(1));
+    assertThat(jdbc.queryForObject(
+        "select count(*) from llm.ai_call_log where function_key='EVALUATOR' and model=?",
+        Integer.class, "modelo-local-platform")).isPositive();
+  }
+
+  @Test
+  void theDemoSeedLeavesAnInstitutionalGoldenSetTheProfileAccepts() {
+    var seed = new ar.edu.utn.frc.tup.piv.llm.configuration.InstitutionalCalibrationDemoSeed(
+        jdbc, runs, new com.fasterxml.jackson.databind.ObjectMapper());
+    seed.run(null);
+    seed.run(null);
+
+    UUID version = jdbc.queryForObject("select v.id from llm.golden_set_versions v join"
+        + " llm.golden_set_families f on f.id=v.family_id where f.scope='PLATFORM' and f.name like 'DEMO%'",
+        UUID.class);
+    assertThat(jdbc.queryForObject("select count(*) from llm.golden_set_cases where golden_set_version_id=?",
+        Integer.class, version)).isEqualTo(5);
+    runs.profile(version, UUID.fromString("10000000-0000-0000-0000-000000000002"), TEACHER);
+    assertThat(runs.profile().orElseThrow().goldenSetVersionId()).isEqualTo(version);
+  }
+
+  @Test
+  void failedInstitutionalCalibrationKeepsTheCurrentEvaluator() throws Exception {
+    provider(200, BAD);
+    UUID before = evaluatorAssignment();
+
+    assertThat(runInstitutionalCalibration()).isEqualTo("FAILED");
+
+    assertThat(evaluatorAssignment()).isEqualTo(before);
+  }
+
+  @Test
+  void passedCalibrationCountsAsChatVerificationForAnUntestedCandidate() throws Exception {
+    provider(200, PERFECT, false);
+
+    assertThat(runInstitutionalCalibration()).isEqualTo("PASSED");
+
+    assertThat(evaluatorAssignment()).isEqualTo(candidate);
+    assertThat(jdbc.queryForObject(
+        "select chat_verified_at is not null and evaluator_state='ACTIVE' from llm.model_deployments"
+            + " where id=?", Boolean.class, candidate))
+        .isTrue();
   }
 
   private static final String PLATFORM_TRANSCRIPT =

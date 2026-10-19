@@ -329,6 +329,16 @@ class ProviderCredentialRepositoryTest {
   }
 
   @Test
+  void calibrationVerificationKeepsAnEarlierChatVerification() {
+    var jdbc = mock(JdbcTemplate.class);
+    UUID id = UUID.randomUUID();
+
+    new ProviderCredentialRepository(jdbc, new ObjectMapper()).markVerifiedByCalibration(id);
+
+    verify(jdbc).update(contains("chat_verified_at=coalesce(chat_verified_at,now())"), eq(id));
+  }
+
+  @Test
   void markChatVerifiedAndRecordUsagePersist() {
     var jdbc = mock(JdbcTemplate.class);
     var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper());

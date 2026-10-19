@@ -18,6 +18,11 @@ public interface CalibrationCredentialPort {
    * @param outputTokens output token count
    */
   void recordUsage(UUID deploymentId, String operation, int inputTokens, int outputTokens);
+  /** Marks the deployment as chat-verified when it was not, since a passed
+   * institutional calibration already proves it answers.
+   * @param deploymentId deployment identifier
+   */
+  void markVerifiedByCalibration(UUID deploymentId);
   /** Activates a deployment credential.
    * @param deploymentId deployment identifier
    */

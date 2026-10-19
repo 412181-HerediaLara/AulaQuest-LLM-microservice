@@ -634,6 +634,12 @@ llm:
     # ids, no la transcripción), así que esos intentos quedarían sin score. Resolverlo requiere una
     # tarea aparte (misma raíz que #761).
     calibration-gate-enabled: ${LLM_EVALUATIONS_CALIBRATION_GATE_ENABLED:false}
+  demo:
+    # Siembra un Golden Set institucional marcado DEMO y, si no hay uno, el perfil institucional, para
+    # poder calibrar el evaluador de plataforma en una demo. Las referencias salen del propio modelo
+    # (qwen/qwen3.8-27b medido en local): prueban el circuito, no certifican nada. Apagado por defecto.
+    institutional-calibration:
+      enabled: ${LLM_DEMO_INSTITUTIONAL_CALIBRATION_ENABLED:false}
   notifications:
     # F5: habilitar solo tras acordar el directorio Gateway y el topic con Notificaciones.
     enabled: ${LLM_NOTIFICATIONS_ENABLED:false}

@@ -62,13 +62,17 @@ public class RealCalibrationExecutor {
   private final CalibrationQuotaReservation quota;
   /** Cierra la corrida y publica su resultado PAR-14 en el outbox. */
   private final CalibrationResultPublisher publisher;
+  /** Asigna EVALUATOR al modelo que aprueba la calibración institucional. */
+  private final CalibratedEvaluatorPromotion promotion;
 
   RealCalibrationExecutor(
       CalibrationRunExecutionPort runsParam,
       CalibrationCredentialPort usageParam,
       CalibrationProviderPort providerParam,
       CalibrationExecutorDependencies dependenciesParam,
-      CalibrationResultPublisher publisherParam) {
+      CalibrationResultPublisher publisherParam,
+      CalibratedEvaluatorPromotion promotionParam) {
+    this.promotion = Objects.requireNonNull(promotionParam, "promotion es obligatorio");
     this.runs = Objects.requireNonNull(runsParam, "runs es obligatorio");
     this.usage = Objects.requireNonNull(usageParam, "usage es obligatorio");
     this.provider = Objects.requireNonNull(providerParam, "provider es obligatorio");
@@ -343,14 +347,14 @@ public class RealCalibrationExecutor {
     return new MalformedCaseResponseException(caseNumber, total, cause);
   }
 
-  /** T-658: una corrida institucional habilita (o vuelve a dejar en candidato)
-   * el deployment.
+  /** T-658: una corrida institucional aprobada pasa a ser el modelo de
+   * EVALUATOR; desaprobada, sale del target de calibración.
    * @param execution corrida ya ejecutada
    * @param passed true si la corrida pasó los umbrales de PAR-14 */
   private void settlePlatformOutcome(CalibrationRunExecution execution, boolean passed) {
     if (STAGE_PLATFORM.equals(execution.run().identity().stage())) {
       if (passed) {
-        usage.activate(execution.run().deployment().id());
+        promotion.promote(execution.run().deployment().id(), execution.run().identity().id());
       } else {
         usage.excludeFromCalibrationTarget(execution.run().deployment().id());
       }

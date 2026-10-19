@@ -322,6 +322,16 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         id);
   }
 
+  /** Una calibración institucional aprobada cuenta como verificación del chat:
+   * marca la fecha solo si faltaba.
+   * @param id modelo candidato que pasó la calibración. */
+  public void markVerifiedByCalibration(UUID id) {
+    jdbc.update(
+        "update llm.model_deployments set chat_verified_at=coalesce(chat_verified_at,now())"
+            + " where id=? and candidate_archived_at is null",
+        id);
+  }
+
   /** Archiva un modelo candidato, liberando su slot y desactivándolo si estaba
    * activo.
    * @param id modelo candidato a archivar.

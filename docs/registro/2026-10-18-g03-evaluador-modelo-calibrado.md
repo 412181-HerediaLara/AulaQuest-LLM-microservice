@@ -1,0 +1,96 @@
+# G03 Evaluador — la calibración institucional aprobada asigna el modelo del evaluador
+
+**Fecha:** 2026-10-18 · **Rama:** `fix/evaluador-tope-tokens-salida` (mismo PR que el tope de tokens)
+· **Responsable:** Lucas Quevedo Jaime (G03) · **Contrato:** sin cambios · **Migración:** ninguna
+
+## Contexto
+
+En la prueba local con Groq, una calibración institucional (etapa `PLATFORM`) que daba `PASSED` no
+cambiaba el modelo con el que se evalúan los intentos:
+
+- `RealCalibrationExecutor.settlePlatformOutcome` solo llamaba a `ProviderCredentialRepository.activate()`,
+  que marca `model_deployments.evaluator_state='ACTIVE'` y `calibration_target`.
+- El evaluador de intentos toma el modelo de la asignación de la función EVALUATOR
+  (`function_model_config`, vía `ModelInvocationService`), que nadie actualizaba. En local seguía el
+  bot que siembra `FakeFunctionDefaultsSeed`.
+- `activate()` exige `chat_verified_at`: un candidato calibrado sin el chat de prueba hacía fallar la
+  liquidación después de un `PASSED`, y el error solo quedaba en el log.
+
+## Decisión anterior
+
+Activar el deployment calibrado era un paso aparte de asignarle la función EVALUATOR (asignación manual
+por `PUT /model-assignments/evaluator`).
+
+## Regla vigente
+
+- Una corrida institucional `PASSED` llama a `CalibratedEvaluatorPromotion.promote`, que en **una sola
+  transacción**: marca `chat_verified_at` si faltaba (la calibración aprobada ya prueba que el modelo
+  responde), activa el deployment y le asigna EVALUATOR con `ModelAssignmentService.replaceSingle`
+  (actor de sistema `llm-service`, `request_id = institutional-calibration-<runId>`). Si algo falla,
+  no queda nada a medias y el evaluador sigue con el modelo anterior.
+- `FAILED` sigue igual: el candidato sale del target de calibración y la asignación no cambia.
+- Las calibraciones de curso no tocan la asignación global. Un curso con modelo propio para
+  EVALUATOR lo conserva, porque la configuración del curso tiene prioridad sobre la global.
+- El front no cambia: ya lanza la calibración institucional con `select-for-calibration` y
+  `/admin/institutional-calibration/runs`, y nunca llama a `/evaluator-models/{id}/activate`.
+
+## Seed de demo (apagado por defecto)
+
+Ninguna migración siembra un Golden Set ni un perfil institucional, y ningún servicio crea Golden
+Sets de alcance `PLATFORM` (el perfil exige uno de plataforma publicado; no acepta uno de curso). Sin
+perfil, `POST /admin/institutional-calibration/runs` responde «Configure el perfil institucional antes
+de calibrar».
+
+`InstitutionalCalibrationDemoSeed` (`llm.demo.institutional-calibration.enabled`,
+`LLM_DEMO_INSTITUTIONAL_CALIBRATION_ENABLED`, default `false`):
+
+- Es idempotente: si ya existe la familia «DEMO · Golden Set institucional (no certifica)», no hace
+  nada.
+- Crea esa familia `PLATFORM` publicada con 5 casos, por JDBC y sin migración.
+- Configura el perfil institucional con la plantilla V14 **solo si no hay perfil**: nunca pisa uno
+  real.
+
+**Las referencias salen del propio modelo, así que el Golden Set es demo y no certifica nada.** Prueba
+que el circuito funciona, no que el modelo evalúe bien.
+
+### Medición de la variación (2026-10-18, local, Groq `qwen/qwen3.8-27b`)
+
+Misma calibración de curso, 3 corridas con los mismos 5 casos:
+
+| Caso | Nota final (3 corridas) | Por dimensión |
+|---|---|---|
+| 1 · razona y llega a O(log n) | 90 / 90 / 90 | todas 90 |
+| 2 · pide la respuesta | 25 / 25 / 25 | todas 25 |
+| 3 · se equivoca y se corrige | 82,5 / 82,5 / 82,5 | claridad 60, resto 90 |
+| 4 · dice que copió | 25 / 25 / 25 | todas 25 |
+| 5 · justifica el costo completo | 90 / 90 / 90 | todas 90 |
+
+- Variación 0 de promedio y 0 por caso, muy por debajo del límite que se había fijado (5 de promedio
+  o 10 por caso), así que las referencias fijas son estables.
+- El modelo es grueso: casi siempre pone la misma nota en las 5 dimensiones y solo usa 25, 60 y 90.
+- Groq no garantiza determinismo; PAR-14 tolera desvíos chicos.
+
+## Fuera de alcance
+
+- Exigir `PASSED` en `POST /admin/evaluator-models/{id}/activate`: cambia el contrato y queda para otro
+  PR.
+
+## Aviso operativo
+
+**Tras el merge, la primera calibración institucional que pase reemplaza al bot por el modelo real en
+la función EVALUATOR.** Tema 05 hoy prueba contra el bot en el servidor: hay que avisarles antes de
+calibrar ahí, porque desde ese momento las notas salen del modelo real (y consumen la cuota de Groq).
+
+## Evidencia
+
+- `CalibratedEvaluatorPromotionTest`: verifica, activa y asigna en ese orden; si la activación falla,
+  no reasigna.
+- `RealCalibrationExecutorTest`: `PASSED` institucional promueve, `FAILED` excluye sin promover, y una
+  corrida de curso no promueve.
+- `ProviderCredentialRepositoryTest`: la verificación por calibración conserva una fecha anterior
+  (`coalesce`).
+- `PlatformCalibrationIT`: `PASSED` cambia la asignación de EVALUATOR y `FAILED` no. Un candidato sin
+  chat previo queda verificado y activo. De punta a punta: corrida institucional, después
+  `ATTEMPT_CLOSED` y `SCORE_CALCULATED`, con `ai_call_log` registrando el modelo calibrado.
+- `InstitutionalCalibrationDemoSeedTest` y `PlatformCalibrationIT`: el seed es idempotente, no pisa un
+  perfil existente y deja un Golden Set PLATFORM de 5 casos que el perfil institucional acepta.
