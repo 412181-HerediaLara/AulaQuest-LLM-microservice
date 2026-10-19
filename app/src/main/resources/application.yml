@@ -77,6 +77,11 @@ llm:
     rate-limit:
       max-retries: ${LLM_CALIBRATIONS_RATE_LIMIT_MAX_RETRIES:3}
       first-wait-ms: ${LLM_CALIBRATIONS_RATE_LIMIT_FIRST_WAIT_MS:15000}
+    # Una calibración institucional aprobada reasigna EVALUATOR de toda la plataforma a ese modelo.
+    # Apagado: la corrida aprobada solo verifica y activa el deployment, como antes. Encenderlo donde
+    # se acordó con quienes prueban contra el evaluador (Tema 05 en el servidor compartido).
+    promote-evaluator:
+      enabled: ${LLM_CALIBRATIONS_PROMOTE_EVALUATOR_ENABLED:false}
   providers:
     allow-private-endpoints: ${LLM_PROVIDERS_ALLOW_PRIVATE_ENDPOINTS:false}
     # "Probar conexión" por usuario y por minuto (HU 10087); 0 lo apaga.
@@ -244,6 +249,10 @@ llm:
     rubric-version-id: ${LLM_EVALUATION_RUBRIC_VERSION_ID:10000000-0000-0000-0000-000000000002}
     timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:8000}
     retry-after-minutes: ${LLM_EVALUATION_RETRY_AFTER_MINUTES:30}
+    # Tope de tokens de salida del evaluador. Los modelos de razonamiento (gpt-oss) gastan parte
+    # del tope en razonar: con 512 el JSON llegaba truncado (INVALID_MODEL_RESPONSE). Tutor y
+    # generador siguen con 512.
+    max-output-tokens: ${LLM_EVALUATION_MAX_OUTPUT_TOKENS:2048}
     # US #4423: el alumno consulta su nota por practice-service; el scope lo habilita el API Gateway.
     read:
       trusted-service: ${LLM_EVALUATION_READ_TRUSTED_SERVICE:practice-service}
@@ -653,6 +662,14 @@ llm:
     # ids, no la transcripción), así que esos intentos quedarían sin score. Resolverlo requiere una
     # tarea aparte (misma raíz que #761).
     calibration-gate-enabled: ${LLM_EVALUATIONS_CALIBRATION_GATE_ENABLED:false}
+  demo:
+    # Siembra un Golden Set institucional marcado DEMO y, si no hay uno, el perfil institucional, para
+    # poder calibrar el evaluador de plataforma en una demo. Las referencias salen del propio modelo
+    # (qwen/qwen3.8-27b medido en local): prueban el circuito, no certifican nada. Apagado por defecto.
+    # Solo se carga con perfil dev o test (ver InstitutionalCalibrationDemoSeed): sus referencias no
+    # deben habilitar una promoción global del evaluador fuera de un entorno de prueba.
+    institutional-calibration:
+      enabled: ${LLM_DEMO_INSTITUTIONAL_CALIBRATION_ENABLED:false}
   notifications:
     # F5: habilitar solo tras acordar el directorio Gateway y el topic con Notificaciones.
     enabled: ${LLM_NOTIFICATIONS_ENABLED:false}

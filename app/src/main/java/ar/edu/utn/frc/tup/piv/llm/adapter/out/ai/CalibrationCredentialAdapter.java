@@ -34,6 +34,11 @@ public final class CalibrationCredentialAdapter implements CalibrationCredential
   }
 
   @Override
+  public void markVerifiedByCalibration(UUID deploymentId) {
+    credentials.markVerifiedByCalibration(deploymentId);
+  }
+
+  @Override
   public void activate(UUID deploymentId) {
     credentials.activate(deploymentId);
   }
