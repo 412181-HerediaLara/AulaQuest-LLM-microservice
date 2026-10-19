@@ -72,7 +72,7 @@ public class ModerationRemoderationQueueJdbcRepository implements ModerationRemo
         FROM (
             SELECT id FROM llm.moderation_remoderation_queue
             WHERE status = 'PENDING' AND next_attempt_at <= now()
-            ORDER BY priority DESC, enqueued_at
+            ORDER BY priority DESC, enqueued_at, id
             FOR UPDATE SKIP LOCKED
             LIMIT ?
         ) due

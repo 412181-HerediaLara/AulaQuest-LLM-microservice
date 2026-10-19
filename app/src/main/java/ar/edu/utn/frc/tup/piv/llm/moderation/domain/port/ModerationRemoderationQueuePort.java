@@ -15,7 +15,8 @@ public interface ModerationRemoderationQueuePort {
   }
 
   /** Encola un candidato pendiente (idempotente por message_id). Se reclama
-   * primero la prioridad más alta y, a igual prioridad, lo más viejo.
+   * primero la prioridad más alta; a igual prioridad, lo más viejo (y el id
+   * menor si llegaron juntos).
    * @param item trabajo a encolar
    * @param priority 0 normal; 1 posible autolesión (MOD-H14) */
   void enqueue(RemoderationWorkItem item, int priority);

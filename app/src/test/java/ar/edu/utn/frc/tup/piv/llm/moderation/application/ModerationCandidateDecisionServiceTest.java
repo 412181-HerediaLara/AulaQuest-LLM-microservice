@@ -220,7 +220,7 @@ class ModerationCandidateDecisionServiceTest {
 
         // H06-03: además de persistir el PENDING, encola el candidato para re-moderar.
         var workCaptor = org.mockito.ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.moderation.domain.RemoderationWorkItem.class);
-        verify(queue).enqueue(workCaptor.capture());
+        verify(queue).enqueue(workCaptor.capture(), eq(0));
         assertThat(workCaptor.getValue().messageId()).isEqualTo("msg-1");
         assertThat(workCaptor.getValue().candidate()).isEqualTo("sos un pelotudo");
     }
@@ -237,7 +237,7 @@ class ModerationCandidateDecisionServiceTest {
         var decision = service.decideCandidate(command("hola"));
 
         assertThat(decision).isSameAs(verdictFromOtherThread);
-        verify(queue, never()).enqueue(any());
+        verify(queue, never()).enqueue(any(), anyInt());
     }
 
     /** Un fallo del router (no un timeout) también degrada a PENDING, nunca ALLOW. */
@@ -249,7 +249,7 @@ class ModerationCandidateDecisionServiceTest {
         var decision = service.decideCandidate(command("hola"));
 
         assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING);
-        verify(queue).enqueue(any());
+        verify(queue).enqueue(any(), eq(0));
     }
 
     /** Al vencer el límite se interrumpe la clasificación para no seguir gastando cuota. */
@@ -356,7 +356,7 @@ class ModerationCandidateDecisionServiceTest {
 
         assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING);
         verify(repository).replaceLatest(any(), any(), any(), any());
-        verify(queue).enqueue(any());
+        verify(queue).enqueue(any(), eq(0));
     }
 
     /**
@@ -425,7 +425,6 @@ class ModerationCandidateDecisionServiceTest {
         assertThat(decision.getSeverity()).isEqualTo("ALTA");
         assertThat(decision.getCategory()).isEqualTo("THREAT");
         assertThat(decision.getClassifierUsed()).isEqualTo("deterministic");
-        verify(queue, never()).enqueue(any());
         verify(queue, never()).enqueue(any(), anyInt());
     }
 
@@ -471,7 +470,7 @@ class ModerationCandidateDecisionServiceTest {
 
         assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING);
         assertThat(decision.getCategory()).isNull();
-        verify(queue).enqueue(any());
+        verify(queue).enqueue(any(), eq(0));
     }
 
     @Test

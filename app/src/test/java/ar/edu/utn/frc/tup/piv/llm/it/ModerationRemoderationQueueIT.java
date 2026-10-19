@@ -158,6 +158,25 @@ class ModerationRemoderationQueueIT extends AbstractIntegrationIT {
     assertThat(repository.claimNext(1)).extracting(RemoderationWorkItem::messageId).containsExactly(first);
   }
 
+  /**
+   * MOD-H14 (revisión #229): con igual prioridad y el mismo enqueued_at, el id desempata. La fila del id
+   * menor se reescribe para que quede después en el heap: sin desempate, Postgres la devolvería segunda.
+   */
+  @Test
+  void sameArrivalIsBrokenByIdNotByStorageOrder() {
+    drainDueJobs();
+    String first = "it-tie-first-" + System.nanoTime();
+    String second = "it-tie-second-" + System.nanoTime();
+    repository.enqueue(new RemoderationWorkItem(0, first, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "hola", List.of(), 0));
+    repository.enqueue(new RemoderationWorkItem(0, second, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "chau", List.of(), 0));
+    jdbc.update("UPDATE llm.moderation_remoderation_queue SET enqueued_at = '2020-01-01T00:00:00Z' WHERE message_id IN (?, ?)",
+        first, second);
+    jdbc.update("UPDATE llm.moderation_remoderation_queue SET id = (SELECT min(id) - 1000 FROM llm.moderation_remoderation_queue)"
+        + " WHERE message_id = ?", second);
+
+    assertThat(repository.claimNext(1)).extracting(RemoderationWorkItem::messageId).containsExactly(second);
+  }
+
   /** Reclama lo que dejaron otros tests: queda con lease y deja de estar vencido. */
   private void drainDueJobs() {
     repository.claimNext(10_000);

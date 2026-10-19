@@ -350,11 +350,7 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
                     command.candidate(),
                     command.context(),
                     0);
-            if (how.priority() == 0) {
-              remoderationQueue.enqueue(item);
-            } else {
-              remoderationQueue.enqueue(item, how.priority());
-            }
+            remoderationQueue.enqueue(item, how.priority());
           }
           return persisted;
         });
