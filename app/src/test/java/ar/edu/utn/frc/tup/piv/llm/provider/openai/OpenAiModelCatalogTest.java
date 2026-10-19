@@ -84,6 +84,26 @@ class OpenAiModelCatalogTest {
     assertThat(OpenAiModelCatalog.isAllowed(null)).isFalse();
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"https://api.groq.com/openai/v1", "https://API.GROQ.COM/openai/v1",
+      " https://api.groq.com "})
+  void recognizesGroqByHost(String baseUrl) {
+    assertThat(OpenAiModelCatalog.isGroq(baseUrl)).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"https://api.openai.com/v1", "https://openrouter.ai/api/v1",
+      "https://api.groq.com.evil.example/v1", "https://proxy.example/api.groq.com",
+      "no es una url", "https://exa mple.com", ""})
+  void anyOtherHostIsNotGroq(String baseUrl) {
+    assertThat(OpenAiModelCatalog.isGroq(baseUrl)).isFalse();
+  }
+
+  @Test
+  void aMissingBaseUrlIsNotGroq() {
+    assertThat(OpenAiModelCatalog.isGroq(null)).isFalse();
+  }
+
   @Test
   void regularModelsKeepTheProviderCapabilities() {
     assertThat(OpenAiModelCatalog.capabilitiesFor("gpt-4o", BASE)).isEqualTo(BASE);
