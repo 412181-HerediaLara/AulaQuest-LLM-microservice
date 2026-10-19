@@ -438,7 +438,13 @@ llm:
     ocr:
       enabled: ${LLM_RAG_OCR_ENABLED:false}
       language: ${LLM_RAG_OCR_LANGUAGE:spa+eng}
+      # Ruta al directorio tessdata con los <lang>.traineddata. Si queda vacía, el
+      # adaptador cae a TESSDATA_PREFIX. Un data-path inválido con OCR habilitado no
+      # debe invocar el nativo (SIGSEGV): fail-fast lo detecta al arrancar.
       data-path: ${LLM_RAG_OCR_DATA_PATH:}
+      # Si es true (default), un OCR habilitado sin tessdata válido aborta el arranque;
+      # si es false, el OCR queda degradado y las imágenes se rechazan sin crash.
+      fail-fast: ${LLM_RAG_OCR_FAIL_FAST:true}
       # Píxeles máximos por página renderizada: en páginas muy grandes (planos
       # A0, etc.) se baja el DPI para no agotar la memoria del contenedor.
       max-pixels: ${LLM_RAG_OCR_MAX_PIXELS:25000000}
@@ -470,6 +476,9 @@ llm:
       innertube-api-key: ${LLM_RAG_VIDEO_INNERTUBE_API_KEY:}
       client-version: ${LLM_RAG_VIDEO_CLIENT_VERSION:20.10.38}
       player-timeout-ms: ${LLM_RAG_VIDEO_PLAYER_TIMEOUT_MS:10000}
+      # Redirects que se siguen al releer la API key de la página watch: con el
+      # UA móvil, YouTube responde 302 de www.youtube.com a m.youtube.com.
+      max-redirects: ${LLM_RAG_VIDEO_MAX_REDIRECTS:2}
     # Contrato de material v1.4.0: LINK y VIDEO están implementados. Los flags quedan en true por
     # defecto: el listener encola el material externo y el worker extrae su texto (VIDEO desde los
     # captions de YouTube). Ponerlos en false manda LINK/VIDEO a dead-letter.
@@ -541,6 +550,13 @@ llm:
         timeout-ms: ${LLM_MODERATION_LLAMA_GUARD_HTTP_TIMEOUT_MS:5000}  # techo HTTP; ver omni
     offensive:
       default-threshold: 0.70
+    # Respaldo sin IA (docs/02-arquitectura-y-plataforma/20-moderacion-respaldo-sin-ia.md): solo actúa si ningún
+    # proveedor respondió. Bloquea amenazas explícitas (HIGH) e insultos dirigidos (MEDIUM); nunca aprueba.
+    fallback:
+      deterministic:
+        enabled: ${LLM_MODERATION_FALLBACK_ENABLED:true}
+        # PENDING con category SELF_HARM: encender solo con el contrato firmado por chat (spec §7).
+        self-harm-alert: ${LLM_MODERATION_FALLBACK_SELF_HARM_ALERT:false}
     # EP-08 (H03-02, H05-05): umbrales BAJA/MEDIA/ALTA por proveedor. omni-moderation y el mapa del safeguard
     # salen del calibrador de moderación (SeverityThresholdCalibrator) sobre calibration-set.jsonl, nunca del
     # golden set: ModerationSeverityCalibrationGateTest falla si no coinciden con lo calibrado. omni quedó en

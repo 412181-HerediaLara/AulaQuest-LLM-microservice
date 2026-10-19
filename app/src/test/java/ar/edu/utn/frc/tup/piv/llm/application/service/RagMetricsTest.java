@@ -128,6 +128,48 @@ class RagMetricsTest {
   }
 
   @Test
+  void materialResultsAlwaysCarryTheFailureReasonTag() {
+    // Un resultado exitoso y uno fallido comparten el mismo set de etiquetas:
+    // Prometheus rechazaría la métrica si el éxito omitiera failure_reason.
+    metrics.recordMaterialResult("indexed", null);
+    metrics.recordMaterialResult("failed", "HASH_MISMATCH");
+
+    assertThat(
+            registry
+                .find("llm.rag.ingestion.material.results")
+                .tag("outcome", "indexed")
+                .tag("failure_reason", "none")
+                .counter()
+                .count())
+        .isEqualTo(1.0);
+    assertThat(
+            registry
+                .find("llm.rag.ingestion.material.results")
+                .tag("outcome", "failed")
+                .tag("failure_reason", "HASH_MISMATCH")
+                .counter()
+                .count())
+        .isEqualTo(1.0);
+  }
+
+  @Test
+  void recordsOcrUnavailableWithAClosedReasonTag() {
+    metrics.recordOcrUnavailable("data_path_missing");
+    metrics.recordOcrUnavailable("language_missing");
+
+    assertThat(
+            registry
+                .find("llm.rag.ocr.unavailable")
+                .tag("reason", "data_path_missing")
+                .counter()
+                .count())
+        .isEqualTo(1.0);
+    assertThat(
+            registry.find("llm.rag.ocr.unavailable").tag("reason", "language_missing").counter().count())
+        .isEqualTo(1.0);
+  }
+
+  @Test
   void materialResultFailureSeriesCoverTheEightCanonicalCodes() {
     // El contrato con Cursos cierra failure_reason a ocho códigos canónicos; la
     // métrica que consume la alerta RagMaterialIndexingFailed debe exponerlos todos.

@@ -42,13 +42,26 @@ class ModerationRemoderationQueueJdbcRepositoryTest {
         repository.enqueue(item);
 
         ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
-        verify(jdbc).update(anyString(), captor.capture(), captor.capture(), captor.capture(), captor.capture(), captor.capture());
+        verify(jdbc).update(anyString(), captor.capture(), captor.capture(), captor.capture(), captor.capture(), captor.capture(), captor.capture());
         var values = captor.getAllValues();
         assertThat(values.get(0)).isEqualTo("msg-1");
         assertThat(values.get(1)).isEqualTo("curso-42");
         assertThat(values.get(2)).isEqualTo("alumno-1");
         assertThat(values.get(3)).isEqualTo("sos un pelotudo");
         assertThat(values.get(4)).isEqualTo("[{\"position\":-2,\"senderId\":\"alumno-2\",\"text\":\"que onda\"}]");
+        assertThat(values.get(5)).isEqualTo(0);
+    }
+
+    /** MOD-H14: la prioridad pedida llega al INSERT. */
+    @Test
+    void enqueueWithPriorityStoresIt() {
+        RemoderationWorkItem item = new RemoderationWorkItem(0, "msg-2", new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "me quiero matar", List.of(), 0);
+
+        repository.enqueue(item, 1);
+
+        ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
+        verify(jdbc).update(anyString(), captor.capture(), captor.capture(), captor.capture(), captor.capture(), captor.capture(), captor.capture());
+        assertThat(captor.getAllValues().get(5)).isEqualTo(1);
     }
 
     @Test

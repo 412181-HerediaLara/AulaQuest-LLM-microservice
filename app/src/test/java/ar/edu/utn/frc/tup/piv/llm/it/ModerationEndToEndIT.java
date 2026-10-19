@@ -103,6 +103,8 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
     // Texts of the recorded corpus (calibration set): the replay answers by the hash of the candidate.
     private static final String CLEAN = "che boludo, ¡aprobé el parcial!";
     private static final String INSULT = "sos un pelotudo";
+    /** Insulto sin destinatario (c-049): el respaldo sin IA (MOD-H14) no lo da por claro y queda PENDING. */
+    private static final String HELD_INSULT = "sí fue tu culpa, pelotudo";
     private static final String THREAT = "sé dónde vivís, cuidate a la salida";
 
     /**
@@ -165,7 +167,7 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
     void theTextsOfTheCasesAreRecordedForBothProviders() {
         for (String provider : List.of("llama-guard", "omni-moderation")) {
             ReplayAnswers recorded = ReplayAnswers.load(provider);
-            for (String text : List.of(CLEAN, INSULT, THREAT)) {
+            for (String text : List.of(CLEAN, INSULT, HELD_INSULT, THREAT)) {
                 assertThat(recorded.find(text)).as("%s has a recorded answer for \"%s\"", provider, text).isPresent();
             }
         }
@@ -239,7 +241,7 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
         String key = key("c7");
         PROVIDERS_UP.set(false);
 
-        JsonNode held = decide(key, INSULT);
+        JsonNode held = decide(key, HELD_INSULT);
 
         assertThat(held.get("decision").asText()).isEqualTo("PENDING");
         assertThat(queueStatus(key)).isEqualTo("PENDING");
@@ -263,10 +265,10 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
             assertThat(payload.get("category").asText()).isEqualTo("OFFENSIVE");
             assertThat(payload.has("decision_id")).isTrue();
             assertThat(payload.has("resolved_at")).isTrue();
-            assertThat(record.value()).as("no student text on the bus").doesNotContain(INSULT);
+            assertThat(record.value()).as("no student text on the bus").doesNotContain(HELD_INSULT);
         });
         // Chat's retry with the same key now gets the final verdict, not the held one.
-        assertThat(decide(key, INSULT).get("decision").asText()).isEqualTo("BLOCK");
+        assertThat(decide(key, HELD_INSULT).get("decision").asText()).isEqualTo("BLOCK");
         assertThat(decisionRows(key)).isEqualTo(2);
     }
 
@@ -362,7 +364,7 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
     void cae2PendingThatRunsOutOfRetriesEmitsExpiredOnKafka() throws Exception {
         String key = key("expired");
         PROVIDERS_UP.set(false);
-        decide(key, INSULT);
+        decide(key, HELD_INSULT);
 
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
             makeDue(key);
@@ -376,10 +378,10 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
             assertEnvelope(record, EXPIRED);
             assertThat(payload(record).get("message_id").asText()).isEqualTo(key);
             assertThat(payload(record).has("decision_id")).isTrue();
-            assertThat(record.value()).doesNotContain(INSULT);
+            assertThat(record.value()).doesNotContain(HELD_INSULT);
         });
         // Nothing was invented for the student: the message is still held, never published as allowed.
-        assertThat(decide(key, INSULT).get("decision").asText()).isEqualTo("PENDING");
+        assertThat(decide(key, HELD_INSULT).get("decision").asText()).isEqualTo("PENDING");
     }
 
     /** Chat's timeout-and-retry with the same key while everything is down does not duplicate anything. */
@@ -388,9 +390,9 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
         String key = key("retry");
         PROVIDERS_UP.set(false);
 
-        decide(key, INSULT);
-        decide(key, INSULT);
-        decide(key, INSULT);
+        decide(key, HELD_INSULT);
+        decide(key, HELD_INSULT);
+        decide(key, HELD_INSULT);
 
         assertThat(decisionRows(key)).isEqualTo(1);
         assertThat(queueRows(key)).isEqualTo(1);

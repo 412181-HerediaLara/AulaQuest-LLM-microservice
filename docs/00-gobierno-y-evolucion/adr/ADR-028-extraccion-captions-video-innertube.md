@@ -27,7 +27,11 @@ descargar la pista elegida como `json3`:
    parámetro `fmt=` y descargar `json3`.
 3. La **API key** no vive en el repositorio: se toma de una variable de entorno opcional
    (`LLM_RAG_VIDEO_INNERTUBE_API_KEY`) y, si está vacía o el player la rechaza, se relee de la página
-   `watch` (`"INNERTUBE_API_KEY"`).
+   `watch` (`"INNERTUBE_API_KEY"`). Con el UA móvil, `www.youtube.com/watch` **redirige** a
+   `m.youtube.com/watch`, así que el cliente **sigue el redirect a mano**, valida cada salto con el
+   guard de SSRF (`OutboundUrlGuard.requirePublicHttpUrl`) y lo acota con
+   `LLM_RAG_VIDEO_MAX_REDIRECTS` (default 2). Si aun así no obtiene key, **invoca el player igual**
+   (responde sin key) y solo clasifica el fallo si el player falla.
 
 ## Alternativas consideradas
 
@@ -45,7 +49,14 @@ descargar la pista elegida como `json3`:
   captación de captions. Se asume el riesgo mientras no haya una API estable.
 - **Clasificación de fallos:** un bloqueo del proveedor (429/5xx, cuerpo vacío o `playabilityStatus`
   distinto de `OK`) es **transitorio** y se reintenta con backoff; un video sin captions
-  (`playabilityStatus=OK` sin pistas) es **permanente**.
+  (`playabilityStatus=OK` sin pistas) es **permanente**. Un bloqueo de captions que agota los
+  reintentos se publica como `EMBEDDING_UNAVAILABLE` (republicable), no `INVALID_FILE`; el contrato no
+  cambia y la causa fina (key ausente/rechazada, video bloqueado, 429/5xx) queda en `last_error` y en
+  los motivos internos de la excepción.
+- **Resiliencia al redirect (2026-10-18):** el GET `watch` con UA ANDROID responde `302` a
+  `m.youtube.com`; no seguirlo dejaba al cliente sin key y abortaba la ingesta con
+  `TRANSCRIPT_BLOCKED` **antes** de llamar al player. Ahora se sigue el redirect validando cada hop
+  con el guard de SSRF y, sin key, el player se invoca igual.
 - **Sin dependencias ni migraciones nuevas.** No expone material del docente a terceros: el material ya
   es un link público de YouTube.
 

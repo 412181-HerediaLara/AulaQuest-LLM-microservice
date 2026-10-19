@@ -134,6 +134,54 @@ class ModerationRemoderationQueueIT extends AbstractIntegrationIT {
         .isEqualTo("cuidate");
   }
 
+  /** MOD-H14: la posible autolesión (prioridad 1) se re-modera antes que lo encolado antes con prioridad 0. */
+  @Test
+  void claimsHigherPriorityFirst() {
+    drainDueJobs();
+    String normal = "it-prio-normal-" + System.nanoTime();
+    String urgent = "it-prio-urgent-" + System.nanoTime();
+    repository.enqueue(new RemoderationWorkItem(0, normal, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "hola", List.of(), 0));
+    repository.enqueue(new RemoderationWorkItem(0, urgent, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "me quiero matar", List.of(), 0), 1);
+
+    assertThat(repository.claimNext(1)).extracting(RemoderationWorkItem::messageId).containsExactly(urgent);
+  }
+
+  /** MOD-H14: a igual prioridad se mantiene el orden de llegada (lo más viejo primero). */
+  @Test
+  void samePriorityKeepsArrivalOrder() {
+    drainDueJobs();
+    String first = "it-prio-first-" + System.nanoTime();
+    String second = "it-prio-second-" + System.nanoTime();
+    repository.enqueue(new RemoderationWorkItem(0, first, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "hola", List.of(), 0));
+    repository.enqueue(new RemoderationWorkItem(0, second, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "chau", List.of(), 0));
+
+    assertThat(repository.claimNext(1)).extracting(RemoderationWorkItem::messageId).containsExactly(first);
+  }
+
+  /**
+   * MOD-H14 (revisión #229): con igual prioridad y el mismo enqueued_at, el id desempata. La fila del id
+   * menor se reescribe para que quede después en el heap: sin desempate, Postgres la devolvería segunda.
+   */
+  @Test
+  void sameArrivalIsBrokenByIdNotByStorageOrder() {
+    drainDueJobs();
+    String first = "it-tie-first-" + System.nanoTime();
+    String second = "it-tie-second-" + System.nanoTime();
+    repository.enqueue(new RemoderationWorkItem(0, first, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "hola", List.of(), 0));
+    repository.enqueue(new RemoderationWorkItem(0, second, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "chau", List.of(), 0));
+    jdbc.update("UPDATE llm.moderation_remoderation_queue SET enqueued_at = '2020-01-01T00:00:00Z' WHERE message_id IN (?, ?)",
+        first, second);
+    jdbc.update("UPDATE llm.moderation_remoderation_queue SET id = (SELECT min(id) - 1000 FROM llm.moderation_remoderation_queue)"
+        + " WHERE message_id = ?", second);
+
+    assertThat(repository.claimNext(1)).extracting(RemoderationWorkItem::messageId).containsExactly(second);
+  }
+
+  /** Reclama lo que dejaron otros tests: queda con lease y deja de estar vencido. */
+  private void drainDueJobs() {
+    repository.claimNext(10_000);
+  }
+
   private long countFor(String key) {
     Long count = jdbc.queryForObject(
         "SELECT count(*) FROM llm.moderation_remoderation_queue WHERE message_id = ?", Long.class, key);

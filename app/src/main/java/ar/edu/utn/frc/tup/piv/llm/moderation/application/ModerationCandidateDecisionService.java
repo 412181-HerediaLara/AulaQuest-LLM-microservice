@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ProviderVerdict;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RemoderationWorkItem;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.FallbackModerationPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationDecisionRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQueuePort;
 import jakarta.annotation.PreDestroy;
@@ -48,6 +49,10 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       LoggerFactory.getLogger(ModerationCandidateDecisionService.class);
   /** Límite por defecto hacia notificaciones, en ms (contrato 1.2.0). */
   private static final long DEFAULT_TIMEOUT_MS = 800;
+  /** classifier_used de los BLOCK del respaldo sin IA (texto opaco, contrato §3.3). */
+  private static final String FALLBACK_CLASSIFIER = "deterministic";
+  /** Prioridad en la cola de la posible autolesión (MOD-H14). */
+  private static final int SELF_HARM_PRIORITY = 1;
 
   /** Un hilo virtual por clasificación: el pool común de Java tiene núcleos - 1
    * hilos y, con llamadas HTTP bloqueantes, encolaría los candidatos hasta
@@ -63,27 +68,53 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
   private final long timeoutMs;
   /** Transacción corta que envuelve guardar el PENDING y encolarlo. */
   private final TransactionOperations transaction;
+  /** MOD-H14: respaldo sin IA; nunca aprueba. */
+  private final FallbackModerationPort fallback;
 
   /** @param repositoryParam decisiones append-only
    * @param queueParam cola de re-moderación
    * @param routerParam Round Robin de proveedores
    * @param timeoutMsParam límite de la clasificación, en ms
-   * @param transactionParam transacción corta de guardar y encolar el PENDING */
+   * @param transactionParam transacción corta de guardar y encolar el PENDING
+   * @param fallbackParam respaldo sin IA, solo si ningún proveedor respondió */
   @Autowired
   public ModerationCandidateDecisionService(
       ModerationDecisionRepositoryPort repositoryParam,
       ModerationRemoderationQueuePort queueParam,
       RoundRobinModerationRouter routerParam,
       @Value("${llm.moderation.timeout-ms:800}") long timeoutMsParam,
-      TransactionOperations transactionParam) {
+      TransactionOperations transactionParam,
+      FallbackModerationPort fallbackParam) {
     this.repository = repositoryParam;
     this.remoderationQueue = queueParam;
     this.router = routerParam;
     this.timeoutMs = Math.max(1, timeoutMsParam);
     this.transaction = transactionParam;
+    this.fallback = fallbackParam;
   }
 
   /** Sin transacción real (pruebas con puertos simulados).
+   * @param repositoryParam decisiones append-only
+   * @param queueParam cola de re-moderación
+   * @param routerParam Round Robin de proveedores
+   * @param timeoutMsParam límite de la clasificación, en ms
+   * @param fallbackParam respaldo sin IA */
+  public ModerationCandidateDecisionService(
+      ModerationDecisionRepositoryPort repositoryParam,
+      ModerationRemoderationQueuePort queueParam,
+      RoundRobinModerationRouter routerParam,
+      long timeoutMsParam,
+      FallbackModerationPort fallbackParam) {
+    this(
+        repositoryParam,
+        queueParam,
+        routerParam,
+        timeoutMsParam,
+        TransactionOperations.withoutTransaction(),
+        fallbackParam);
+  }
+
+  /** Sin transacción real ni respaldo (pruebas con puertos simulados).
    * @param repositoryParam decisiones append-only
    * @param queueParam cola de re-moderación
    * @param routerParam Round Robin de proveedores
@@ -93,12 +124,7 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       ModerationRemoderationQueuePort queueParam,
       RoundRobinModerationRouter routerParam,
       long timeoutMsParam) {
-    this(
-        repositoryParam,
-        queueParam,
-        routerParam,
-        timeoutMsParam,
-        TransactionOperations.withoutTransaction());
+    this(repositoryParam, queueParam, routerParam, timeoutMsParam, FallbackModerationPort.NONE);
   }
 
   /** Con el límite por defecto de 800 ms.
@@ -141,8 +167,7 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
     long start = System.currentTimeMillis();
     Optional<ProviderVerdict> result = classify(command, loggedKey);
     if (result.isEmpty()) {
-      return degradeToPendingAndEnqueue(
-          key, command, System.currentTimeMillis() - start, replaceLegacy);
+      return decideWithoutProvider(command, System.currentTimeMillis() - start, replaceLegacy);
     }
 
     ProviderVerdict verdict = result.get();
@@ -252,33 +277,80 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
     }
   }
 
-  /** H06-03: guarda el PENDING y lo encola si sigue PENDING (tx corta).
-   * @param key clave de idempotencia
-   * @param command candidato y contexto
+  /** MOD-H14: sin proveedor, el respaldo bloquea lo claro; nunca ALLOW (H-1).
+   * @param command candidato, contexto y clave de idempotencia
    * @param latency latencia hasta la degradación, en ms
    * @param replaceLegacy true si reemplaza un ALLOW v1.1 sin severidad
+   * @return el BLOCK del respaldo o el PENDING vigente */
+  private ModerationDecision decideWithoutProvider(
+      ModerationDecisionCommand command, long latency, boolean replaceLegacy) {
+    return switch (fallback.evaluate(command.candidate())) {
+      case THREAT -> persist(
+          fallbackBlock(command, latency, ModerationSeverity.ALTA, ModerationCategory.THREAT),
+          command, replaceLegacy);
+      case INSULT -> persist(
+          fallbackBlock(command, latency, ModerationSeverity.MEDIA, ModerationCategory.OFFENSIVE),
+          command, replaceLegacy);
+      case SELF_HARM -> degradeToPendingAndEnqueue(
+          command, latency, replaceLegacy,
+          new Pending(SELF_HARM_PRIORITY,
+              fallback.alertsSelfHarm() ? ModerationCategory.SELF_HARM.name() : null));
+      case NONE -> degradeToPendingAndEnqueue(
+          command, latency, replaceLegacy, new Pending(0, null));
+    };
+  }
+
+  private static ModerationDecision fallbackBlock(
+      ModerationDecisionCommand command,
+      long latency,
+      ModerationSeverity severity,
+      ModerationCategory category) {
+    String key = command.messageId();
+    LOG.info("Sin proveedor: el respaldo sin IA bloquea idempotency_key='{}' con {} {}.",
+        LogSafe.value(key), severity, category);
+    return ModerationDecision.verdict(
+        key, FALLBACK_CLASSIFIER, latency, ContentHash.sha256(command.candidate()),
+        new ModerationDecision.Outcome(severity, category));
+  }
+
+  /** Prioridad en la cola y categoría que lleva el PENDING.
+   * @param priority 0 normal; 1 posible autolesión
+   * @param category categoría del PENDING, o {@code null} */
+  private record Pending(int priority, String category) { }
+
+  /** H06-03: guarda el PENDING y lo encola si sigue PENDING (tx corta).
+   * @param command candidato, contexto y clave de idempotencia
+   * @param latency latencia hasta la degradación, en ms
+   * @param replaceLegacy true si reemplaza un ALLOW v1.1 sin severidad
+   * @param how prioridad en la cola y categoría del PENDING
    * @return el PENDING vigente */
   private ModerationDecision degradeToPendingAndEnqueue(
-      String key, ModerationDecisionCommand command, long latency, boolean replaceLegacy) {
-    ModerationDecision pending =
+      ModerationDecisionCommand command,
+      long latency,
+      boolean replaceLegacy,
+      Pending how) {
+    String key = command.messageId();
+    ModerationDecision base =
         ModerationDecision.pending(
             key,
             new ModerationDecision.ClassifierRun(
                 ModerationReasonCode.ENGINE_UNAVAILABLE, "none", latency),
             ContentHash.sha256(command.candidate()),
             ModerationReasonCode.CONTEXTUAL_UNAVAILABLE);
+    ModerationDecision pending = how.category() == null ? base : base.withCategory(how.category());
     return transaction.execute(
         txStatus -> {
           ModerationDecision persisted = persist(pending, command, replaceLegacy);
           if (persisted.getDecision() == ModerationDecisionEnum.PENDING) {
-            remoderationQueue.enqueue(
+            RemoderationWorkItem item =
                 new RemoderationWorkItem(
                     0L,
                     key,
                     new RemoderationWorkItem.Origin(command.courseId(), command.senderId()),
                     command.candidate(),
                     command.context(),
-                    0));
+                    0);
+            remoderationQueue.enqueue(item, how.priority());
           }
           return persisted;
         });

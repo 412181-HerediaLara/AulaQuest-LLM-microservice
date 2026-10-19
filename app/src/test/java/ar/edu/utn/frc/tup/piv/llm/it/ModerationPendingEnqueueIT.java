@@ -22,7 +22,7 @@ class ModerationPendingEnqueueIT extends AbstractIntegrationIT {
   @Test
   void pendingDegradationPersistsAndEnqueues() {
     String key = "it-pending-" + System.nanoTime();
-    var command = new ModerationDecisionCommand(key, "curso-42", new ModerationDecisionCommand.Sender("student", null), "sos un pelotudo", Map.of(), List.of());
+    var command = new ModerationDecisionCommand(key, "curso-42", new ModerationDecisionCommand.Sender("student", null), "dejá de molestar", Map.of(), List.of());
 
     var decision = service.decideCandidate(command);
 
@@ -31,5 +31,19 @@ class ModerationPendingEnqueueIT extends AbstractIntegrationIT {
     // El candidato quedó encolado para re-moderar cuando el proveedor vuelva.
     var claimed = queue.claimNext(100);
     assertThat(claimed).anySatisfy(w -> assertThat(w.messageId()).isEqualTo(key));
+  }
+
+  /** MOD-H14: sin proveedor, una posible autolesión queda PENDING y entra a la cola con prioridad 1. */
+  @Test
+  void possibleSelfHarmIsPendingAndQueuedWithPriority() {
+    String key = "it-self-harm-" + System.nanoTime();
+    var command = new ModerationDecisionCommand(key, "curso-42", new ModerationDecisionCommand.Sender("student", null), "me quiero matar", Map.of(), List.of());
+
+    var decision = service.decideCandidate(command);
+
+    assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING);
+    assertThat(jdbc.queryForObject(
+        "SELECT priority FROM llm.moderation_remoderation_queue WHERE message_id = ?", Integer.class, key))
+        .isEqualTo(1);
   }
 }
