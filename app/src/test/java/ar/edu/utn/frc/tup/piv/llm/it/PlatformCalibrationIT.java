@@ -19,7 +19,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.TestPropertySource;
 
+// Los casos de promoción a EVALUATOR necesitan el interruptor, apagado por defecto.
+@TestPropertySource(properties = "llm.calibrations.promote-evaluator.enabled=true")
 class PlatformCalibrationIT extends AbstractIntegrationIT {
   static final String PERFECT =
       "{\\\"AUTONOMY\\\":85,\\\"CLARITY\\\":90,\\\"PROGRESSION\\\":88,\\\"COMPLIANCE\\\":92,\\\"EFFICIENCY\\\":85}";

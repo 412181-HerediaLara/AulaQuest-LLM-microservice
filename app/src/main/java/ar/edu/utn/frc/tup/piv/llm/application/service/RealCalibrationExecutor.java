@@ -29,7 +29,6 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionOperations;
 
 /** Executes a claimed run against the provider through the sole internal AI
  * gateway. */
@@ -65,8 +64,6 @@ public class RealCalibrationExecutor {
   private final CalibrationResultPublisher publisher;
   /** Asigna EVALUATOR al modelo que aprueba la calibración institucional. */
   private final CalibratedEvaluatorPromotion promotion;
-  /** Cierra la corrida y promueve el modelo en una sola transacción. */
-  private final TransactionOperations transactions;
 
   RealCalibrationExecutor(
       CalibrationRunExecutionPort runsParam,
@@ -74,10 +71,8 @@ public class RealCalibrationExecutor {
       CalibrationProviderPort providerParam,
       CalibrationExecutorDependencies dependenciesParam,
       CalibrationResultPublisher publisherParam,
-      CalibratedEvaluatorPromotion promotionParam,
-      TransactionOperations transactionsParam) {
+      CalibratedEvaluatorPromotion promotionParam) {
     this.promotion = Objects.requireNonNull(promotionParam, "promotion es obligatorio");
-    this.transactions = Objects.requireNonNull(transactionsParam, "transactions es obligatorio");
     this.runs = Objects.requireNonNull(runsParam, "runs es obligatorio");
     this.usage = Objects.requireNonNull(usageParam, "usage es obligatorio");
     this.provider = Objects.requireNonNull(providerParam, "provider es obligatorio");
@@ -124,10 +119,22 @@ public class RealCalibrationExecutor {
 
       CalibrationResult result = executeRubric(runId, execution, credential, settings);
       executionCompleted = true;
+      // El gasto ya ocurrió: se liquida antes de promover, así una promoción
+      // que falla no deja la reserva tomada ni el consumo sin registrar. Una
+      // liquidación que falla tampoco impide promover al modelo aprobado.
+      RuntimeException billingFailure = null;
       if (reservationId != null) {
-        quota.consume(
-            reservationId,
-            new GatewayBudgetPort.Usage(result.calls(), result.tokens(), result.costUsd()));
+        try {
+          quota.consume(
+              reservationId,
+              new GatewayBudgetPort.Usage(result.calls(), result.tokens(), result.costUsd()));
+        } catch (RuntimeException failure) {
+          billingFailure = failure;
+        }
+      }
+      settlePlatformOutcome(execution, result.passed());
+      if (billingFailure != null) {
+        throw billingFailure;
       }
     } catch (Exception failure) {
       handleFailure(runId, execution, reservationId, executionCompleted, failure);
@@ -137,9 +144,8 @@ public class RealCalibrationExecutor {
   private void handleFailure(UUID runId, CalibrationRunExecution execution,
       UUID reservationId, boolean executionCompleted, Exception failure) {
     if (executionCompleted) {
-      // La corrida ya quedó cerrada (y, si era institucional, promovida) en la
-      // misma transacción; lo único posterior es el consumo de cuota. Dejar la
-      // causa completa: este camino solo toca persistencia, sin payloads.
+      // La corrida ya quedó cerrada; lo que falla después es la liquidación de
+      // la cuota o la promoción. No hay reintento, así que se registra la causa.
       LOG.error("Falló la liquidación posterior a la corrida {}", runId, failure);
       return;
     }
@@ -208,7 +214,8 @@ public class RealCalibrationExecutor {
     }
     var metrics = CalibrationMetrics.assess(all, execution.scoring().weights());
     runs.recordInference(runId, json.writeValueAsString(settings.auditView()), fingerprint);
-    settleAndPublish(runId, execution, metrics, CalibrationDeviations.maxPerDimension(all));
+    publisher.completeAndPublish(runId, execution.courseId(), metrics,
+        CalibrationDeviations.maxPerDimension(all));
     recordVerdict(
         runId,
         execution.run().deployment().modelId(),
@@ -290,7 +297,7 @@ public class RealCalibrationExecutor {
       runs.finish(runId, metrics.passed(), metrics.maeFinal(), metrics.maxIndividualError());
       runs.expire(runId, "SKILLS_CHANGED");
     } else {
-      settleAndPublish(runId, execution, metrics,
+      publisher.completeAndPublish(runId, execution.courseId(), metrics,
           CalibrationDeviations.maxPerDimension(allHuman, allModel));
     }
     recordVerdict(runId, execution.run().deployment().modelId(), metrics, allHuman, allModel);
@@ -350,23 +357,6 @@ public class RealCalibrationExecutor {
         total,
         ResponseShape.describe(json, raw));
     return new MalformedCaseResponseException(caseNumber, total, cause);
-  }
-
-  /** Cierra la corrida y, si es institucional, promueve el modelo en la misma
-   * transacción (todo o nada).
-   * @param runId corrida que terminó
-   * @param execution corrida ya ejecutada
-   * @param metrics métricas PAR-14 calculadas
-   * @param deviations desvío máximo absoluto por dimensión */
-  private void settleAndPublish(
-      UUID runId,
-      CalibrationRunExecution execution,
-      CalibrationMetrics.Result metrics,
-      Map<String, java.math.BigDecimal> deviations) {
-    transactions.executeWithoutResult(status -> {
-      settlePlatformOutcome(execution, metrics.passed());
-      publisher.completeAndPublish(runId, execution.courseId(), metrics, deviations);
-    });
   }
 
   /** T-658: una corrida institucional aprobada pasa a ser el modelo de

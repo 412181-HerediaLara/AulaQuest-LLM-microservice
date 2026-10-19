@@ -38,7 +38,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   public LangChain4jModelAdapter(
       ProviderCredentialRepository deploymentsParam,
       ProviderInvocationGateway gatewayParam,
-      @Value("${llm.evaluation.max-output-tokens}") int evaluatorTokensParam) {
+      @Value("${llm.evaluation.max-output-tokens:2048}") int evaluatorTokensParam) {
     if (evaluatorTokensParam < MIN_OUTPUT_TOKENS) {
       throw new IllegalArgumentException("llm.evaluation.max-output-tokens debe ser positivo");
     }

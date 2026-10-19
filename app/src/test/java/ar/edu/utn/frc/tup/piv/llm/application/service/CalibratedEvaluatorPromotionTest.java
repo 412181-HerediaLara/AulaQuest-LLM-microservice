@@ -21,7 +21,7 @@ class CalibratedEvaluatorPromotionTest {
   private final CalibrationCredentialPort deployments = mock(CalibrationCredentialPort.class);
   private final ModelAssignmentService assignments = mock(ModelAssignmentService.class);
   private final CalibratedEvaluatorPromotion promotion =
-      new CalibratedEvaluatorPromotion(deployments, assignments);
+      new CalibratedEvaluatorPromotion(deployments, assignments, true);
 
   @Test
   void verifiesActivatesAndAssignsTheEvaluatorInThatOrder() {
@@ -47,6 +47,21 @@ class CalibratedEvaluatorPromotionTest {
 
     assertThatThrownBy(() -> promotion.promote(deployment, UUID.randomUUID()))
         .isInstanceOf(IllegalStateException.class);
+    verify(assignments, never()).replaceSingle(any(), any(), any());
+  }
+
+  // Con el interruptor apagado (default) la corrida aprobada verifica y activa,
+  // pero no toca la asignación de EVALUATOR de la plataforma.
+  @Test
+  void withTheSwitchOffThePassedRunActivatesWithoutReassigningTheEvaluator() {
+    UUID deployment = UUID.randomUUID();
+    var disabled = new CalibratedEvaluatorPromotion(deployments, assignments, false);
+
+    disabled.promote(deployment, UUID.randomUUID());
+
+    var order = inOrder(deployments);
+    order.verify(deployments).markVerifiedByCalibration(deployment);
+    order.verify(deployments).activate(deployment);
     verify(assignments, never()).replaceSingle(any(), any(), any());
   }
 }

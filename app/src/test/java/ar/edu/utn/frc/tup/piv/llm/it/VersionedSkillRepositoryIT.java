@@ -124,7 +124,7 @@ class VersionedSkillRepositoryIT extends AbstractIntegrationIT {
     assertThat(jdbc.queryForList("select reason_code from llm.evaluator_skill_version_state_history"
             + " where skill_version_id=? order by changed_at, state_change_id", String.class,
         skill.version()))
-        .containsExactlyInAnyOrder("incidente_de_seguridad_", "UNSPECIFIED", "R".repeat(64));
+        .containsExactly("incidente_de_seguridad_", "UNSPECIFIED", "R".repeat(64));
     assertThat(repository.transition(new TransitionData(UUID.randomUUID(), SkillState.ARCHIVED,
         TEACHER, "x", null, null))).isEmpty();
   }
@@ -217,8 +217,18 @@ class VersionedSkillRepositoryIT extends AbstractIntegrationIT {
     repository.addFavorite(withoutHistory, skill.version(), false);
     assertThat(countWhere("llm.evaluator_skill_version_favorites", skill.version())).isEqualTo(3);
     repository.removeFavorite(withoutHistory, skill.version());
-    repository.addFavorite(UUID.randomUUID(), UUID.randomUUID(), false, "req", "trace");
     assertThat(countWhere("llm.evaluator_skill_version_favorites", skill.version())).isEqualTo(2);
+  }
+
+  @Test
+  void favoritingAnUnknownVersionInsertsNeitherFavoriteNorHistory() {
+    UUID user = UUID.randomUUID();
+
+    repository.addFavorite(user, UUID.randomUUID(), false, "req", "trace");
+
+    assertThat(jdbc.queryForObject("select count(*) from llm.evaluator_skill_version_favorites"
+        + " where user_id=?", Integer.class, user)).isZero();
+    assertThat(favoriteHistory(user)).isEmpty();
   }
 
   @Test
@@ -398,27 +408,9 @@ class VersionedSkillRepositoryIT extends AbstractIntegrationIT {
   }
 
   private UUID calibrationRun(UUID course) {
-    UUID rubricFamily = UUID.randomUUID();
-    UUID rubric = UUID.randomUUID();
-    jdbc.update("insert into llm.rubric_families (id, scope, course_id, name, created_by_user_id)"
-        + " values (?, 'COURSE', ?, ?, ?)", rubricFamily, course, "RF-" + rubricFamily, TEACHER);
-    jdbc.update("insert into llm.rubric_version_v2 (id, family_id, version_no, state,"
-        + " created_by_user_id, published_at, name) values (?,?,1,'PUBLISHED',?, now(), ?)",
-        rubric, rubricFamily, TEACHER, "R-" + rubric);
-    UUID goldenFamily = UUID.randomUUID();
-    UUID golden = UUID.randomUUID();
-    jdbc.update("insert into llm.golden_set_families (id, scope, course_id, name,"
-        + " created_by_user_id) values (?, 'COURSE', ?, ?, ?)",
-        goldenFamily, course, "GF-" + goldenFamily, TEACHER);
-    jdbc.update("insert into llm.golden_set_versions (id, family_id, version_no, state,"
-        + " created_by_user_id, published_at) values (?,?,1,'PUBLISHED',?, now())",
-        golden, goldenFamily, TEACHER);
-    UUID run = UUID.randomUUID();
+    UUID run = CalibrationRunFixture.insert(jdbc, course, "FAILED", fakeDeployment("evaluator"),
+        TEACHER);
     createdRuns.add(run);
-    jdbc.update("insert into llm.calibration_runs (id, course_id, rubric_version_id,"
-        + " golden_set_version_id, model_deployment_id, state, reason, created_by_user_id,"
-        + " finished_at) values (?,?,?,?,?,cast('FAILED' as llm.calibration_state), 'MANUAL', ?,"
-        + " now())", run, course, rubric, golden, fakeDeployment("evaluator"), TEACHER);
     return run;
   }
 

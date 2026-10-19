@@ -3,12 +3,10 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
@@ -47,7 +45,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.springframework.transaction.support.TransactionOperations;
 
 class RealCalibrationExecutorTest {
   private final ObjectMapper json = new ObjectMapper();
@@ -100,7 +97,11 @@ class RealCalibrationExecutorTest {
 
   private CalibrationRunRepository.Execution execution(UUID runId, Long seed, String stage) {
     // PLATFORM exige course_id NULL (V19); COURSE lleva el curso-cohorte.
-    UUID courseId = "PLATFORM".equals(stage) ? null : UUID.randomUUID();
+    return execution(runId, seed, stage, "PLATFORM".equals(stage) ? null : UUID.randomUUID());
+  }
+
+  private CalibrationRunRepository.Execution execution(
+      UUID runId, Long seed, String stage, UUID courseId) {
     var run =
         new CalibrationRunRepository.Run(
             new CalibrationRunRepository.RunIdentity(runId, courseId, stage),
@@ -158,8 +159,7 @@ class RealCalibrationExecutorTest {
     CalibrationRunExecutionPort port = runPort(runs);
     return new RealCalibrationExecutor(port, credentialPort(usage), gateway,
         new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(), skills, budget),
-        new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion,
-        TransactionOperations.withoutTransaction());
+        new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion);
   }
 
   private CalibrationCredentialPort credentialPort(ProviderCredentialRepository repository) {
@@ -281,13 +281,12 @@ class RealCalibrationExecutorTest {
     assertThatThrownBy(() -> new RealCalibrationExecutor(port, credentialPort(usage), null,
         new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(),
             mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class)), publisher,
-        promotion, TransactionOperations.withoutTransaction()))
+        promotion))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("provider es obligatorio");
     assertThatThrownBy(() -> new RealCalibrationExecutor(port, credentialPort(usage), gateway,
         new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(),
-            mock(CalibrationEvaluatorSkillsPort.class), null), publisher, promotion,
-        TransactionOperations.withoutTransaction()))
+            mock(CalibrationEvaluatorSkillsPort.class), null), publisher, promotion))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("budget es obligatorio");
   }
@@ -300,8 +299,7 @@ class RealCalibrationExecutorTest {
     assertThatThrownBy(() -> new RealCalibrationExecutor(port,
         credentialPort(mock(ProviderCredentialRepository.class)), provider(),
         new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(),
-            mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class)), publisher, null,
-        TransactionOperations.withoutTransaction()))
+            mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class)), publisher, null))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("promotion es obligatorio");
   }
@@ -327,27 +325,6 @@ class RealCalibrationExecutorTest {
   }
 
   @Test
-  void aFailedPromotionFailsTheRunInsteadOfPublishingItApproved() {
-    var runs = mock(CalibrationRunRepository.class);
-    var usage = mock(ProviderCredentialRepository.class);
-    var gateway = provider();
-    UUID runId = UUID.randomUUID();
-    var execution = execution(runId, 42L, "PLATFORM");
-    when(runs.execution(runId)).thenReturn(execution);
-    when(usage.get(execution.deployment().credentialId()))
-        .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
-    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
-        any(CalibrationProviderInvocation.class)))
-        .thenReturn(new CalibrationProviderReply(scoresJson(85), 10, 5, "fp"));
-    doThrow(new IllegalStateException("no se pudo activar")).when(promotion).promote(any(), any());
-
-    executorWithBudget(runs, usage, gateway, budgetFor(execution.courseId())).execute(runId);
-
-    verify(runs, never()).finish(eq(runId), anyBoolean(), any(), anyInt());
-    verify(runs).fail(eq(runId), anyString(), anyString());
-  }
-
-  @Test
   void passedCourseRunDoesNotTouchTheEvaluatorAssignment() {
     var runs = mock(CalibrationRunRepository.class);
     var usage = mock(ProviderCredentialRepository.class);
@@ -368,18 +345,60 @@ class RealCalibrationExecutorTest {
 
   private CalibrationRunRepository.Execution runPlatform(
       UUID runId, ProviderCredentialRepository usage, int score) {
+    return runPlatform(runId, usage, score, null);
+  }
+
+  private CalibrationRunRepository.Execution runPlatform(
+      UUID runId, ProviderCredentialRepository usage, int score, GatewayBudgetPort budgetParam) {
     var runs = mock(CalibrationRunRepository.class);
     var gateway = provider();
-    var execution = execution(runId, 42L, "PLATFORM");
+    // Corrida PLATFORM con cohorte sintético: en producción PLATFORM no usa la bolsa por curso,
+    // pero estos tests ejercitan el orden entre la liquidación de la bolsa y la promoción; con
+    // course_id nulo no se reservaría nada.
+    var execution = execution(runId, 42L, "PLATFORM", UUID.randomUUID());
     when(runs.execution(runId)).thenReturn(execution);
     when(usage.get(execution.deployment().credentialId()))
         .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
     when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
         any(CalibrationProviderInvocation.class)))
         .thenReturn(new CalibrationProviderReply(scoresJson(score), 10, 5, "fp"));
+    var budget = budgetParam != null ? budgetParam : budgetFor(execution.courseId());
 
-    executorWithBudget(runs, usage, gateway, budgetFor(execution.courseId())).execute(runId);
+    executorWithBudget(runs, usage, gateway, budget).execute(runId);
     return execution;
+  }
+
+  // Una promoción que falla después del PASSED no deja la reserva tomada: el
+  // consumo ya se liquidó.
+  @Test
+  void aFailedPromotionStillConsumesTheQuotaOfThePassedRun() {
+    var usage = mock(ProviderCredentialRepository.class);
+    var budget = mock(GatewayBudgetPort.class);
+    var reservation = heldReservation(UUID.randomUUID(), null);
+    when(budget.reserve(any())).thenReturn(reservation);
+    org.mockito.Mockito.doThrow(new IllegalArgumentException("El modelo no existe"))
+        .when(promotion).promote(any(), any());
+
+    runPlatform(UUID.randomUUID(), usage, 85, budget);
+
+    verify(budget).consume(eq(reservation.reservationId()), any());
+    verify(budget, never()).release(any());
+  }
+
+  // Al revés: si la liquidación falla, el modelo aprobado se promueve igual.
+  @Test
+  void aBillingFailureStillPromotesThePassedPlatformRun() {
+    var usage = mock(ProviderCredentialRepository.class);
+    var budget = mock(GatewayBudgetPort.class);
+    when(budget.reserve(any())).thenReturn(heldReservation(UUID.randomUUID(), null));
+    org.mockito.Mockito.doThrow(new IllegalStateException("billing unavailable"))
+        .when(budget).consume(any(), any());
+    UUID runId = UUID.randomUUID();
+
+    var execution = runPlatform(runId, usage, 85, budget);
+
+    verify(promotion).promote(execution.deployment().id(), runId);
+    verify(budget, never()).release(any());
   }
 
   @Test

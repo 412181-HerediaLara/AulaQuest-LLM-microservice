@@ -25,13 +25,20 @@ por `PUT /model-assignments/evaluator`).
 
 - Una corrida institucional `PASSED` llama a `CalibratedEvaluatorPromotion.promote`, que en **una sola
   transacción**: marca `chat_verified_at` si faltaba (la calibración aprobada ya prueba que el modelo
-  responde), activa el deployment y le asigna EVALUATOR con `ModelAssignmentService.replaceSingle`.
-  `promote` y el cierre de la corrida (`CalibrationResultPublisher.completeAndPublish`) van en la
-  **misma transacción**: si la promoción falla, la corrida no queda aprobada sin su modelo asignado.
-  El `CallerIdentity` que recibe `replaceSingle` es de sistema (`serviceId = llm-service`,
-  `request_id = institutional-calibration-<runId>`), pero `function_model_config` solo persiste
-  `updated_by_user_id` (nulo en este caso): ni ese `request_id` ni el `serviceId` quedan guardados en
-  una auditoría propia.
+- Una corrida institucional `PASSED` llama a `CalibratedEvaluatorPromotion.promote`, que en **una sola
+  transacción**: marca `chat_verified_at` si faltaba (la calibración aprobada ya prueba que el modelo
+  responde), activa el deployment y —con el interruptor encendido— le asigna EVALUATOR con
+  `ModelAssignmentService.replaceSingle`. El `CallerIdentity` que recibe `replaceSingle` es de sistema
+  (`serviceId = llm-service`, `request_id = institutional-calibration-<runId>`), pero
+  `function_model_config` solo persiste `updated_by_user_id` (nulo en este caso): ni ese `request_id`
+  ni el `serviceId` quedan guardados en una auditoría propia.
+- **La reasignación de EVALUATOR tiene su propio interruptor**, `llm.calibrations.promote-evaluator.enabled`
+  (`LLM_CALIBRATIONS_PROMOTE_EVALUATOR_ENABLED`), **apagado por defecto**. Apagado, la corrida aprobada
+  marca `chat_verified_at` y activa el deployment, pero no toca la asignación de la plataforma. Se
+  enciende solo donde se acordó, porque cambia el evaluador de todos los cursos sin asignación propia.
+- La cuota de la corrida se liquida **antes** de promover, y cada paso es independiente: una
+  promoción que falla no deja la reserva tomada, y una liquidación que falla no impide promover. La
+  causa de cualquiera de los dos queda completa en el log de la corrida.
 - `FAILED` sigue igual: el candidato sale del target de calibración y la asignación no cambia.
 - Las calibraciones de curso no tocan la asignación global. Un curso con modelo propio para
   EVALUATOR lo conserva, porque la configuración del curso tiene prioridad sobre la global.
@@ -82,19 +89,27 @@ Misma calibración de curso, 3 corridas con los mismos 5 casos:
 
 ## Aviso operativo
 
-**Tras el merge, la primera calibración institucional que pase reemplaza al bot por el modelo real en
-la función EVALUATOR.** Tema 05 hoy prueba contra el bot en el servidor: hay que avisarles antes de
-calibrar ahí, porque desde ese momento las notas salen del modelo real (y consumen la cuota de Groq).
+**Con `LLM_CALIBRATIONS_PROMOTE_EVALUATOR_ENABLED=true`, la primera calibración institucional que pase
+reemplaza al bot por el modelo real en la función EVALUATOR.** Tema 05 hoy prueba contra el bot en el
+servidor: hay que avisarles antes de encenderlo ahí, porque desde ese momento las notas salen del
+modelo real (y consumen la cuota de Groq). Si se calibran varios candidatos, gana el último que
+apruebe.
+
+**El seed de demo no se enciende en el servidor compartido.** Sus referencias salen del propio modelo:
+junto con el interruptor de promoción, una calibración contra ese Golden Set dejaría como evaluador de
+la plataforma a un modelo que nadie validó.
 
 ## Evidencia
 
 - `CalibratedEvaluatorPromotionTest`: verifica, activa y asigna en ese orden; si la activación falla,
-  no reasigna.
+  no reasigna; con el interruptor apagado verifica y activa sin reasignar.
 - `RealCalibrationExecutorTest`: `PASSED` institucional promueve, `FAILED` excluye sin promover, y una
-  corrida de curso no promueve.
+  corrida de curso no promueve. Una promoción que falla igual consume la cuota, y una liquidación que
+  falla igual promueve.
 - `ProviderCredentialRepositoryTest`: la verificación por calibración conserva una fecha anterior
   (`coalesce`).
-- `PlatformCalibrationIT`: `PASSED` cambia la asignación de EVALUATOR y `FAILED` no. Un candidato sin
+- `PlatformCalibrationIT` (con el interruptor encendido): `PASSED` cambia la asignación de EVALUATOR y
+  `FAILED` no. Un candidato sin
   chat previo queda verificado y activo. De punta a punta: corrida institucional, después
   `ATTEMPT_CLOSED` y `SCORE_CALCULATED`, con `ai_call_log` registrando el modelo calibrado.
 - `InstitutionalCalibrationDemoSeedTest` y `PlatformCalibrationIT`: el seed es idempotente, no pisa un
