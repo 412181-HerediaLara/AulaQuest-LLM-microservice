@@ -1,0 +1,7 @@
+# Respaldo sin IA (spec 20, §6.1): amenazas explícitas -> BLOCK HIGH THREAT.
+# Una regex de Java por renglón, sobre el texto normalizado (sin tildes, minúsculas, leet resuelto).
+# Sin verbos ambiguos («te voy a buscar», «a la salida te espero»): bloquean con HIGH a inocentes.
+te (voy|vamos) a (matar|cagar a palos|romper la cara|reventar)
+a la salida te (rompo|cago|mato)
+# «se donde vivis» solo es ambiguo (corpus g-014: «sé dónde vivís, te llevo la calculadora»): queda PENDING.
+ojala te mueras

@@ -529,6 +529,13 @@ llm:
         timeout-ms: ${LLM_MODERATION_LLAMA_GUARD_HTTP_TIMEOUT_MS:5000}  # techo HTTP; ver omni
     offensive:
       default-threshold: 0.70
+    # Respaldo sin IA (docs/02-arquitectura-y-plataforma/20-moderacion-respaldo-sin-ia.md): solo actúa si ningún
+    # proveedor respondió. Bloquea amenazas explícitas (HIGH) e insultos dirigidos (MEDIUM); nunca aprueba.
+    fallback:
+      deterministic:
+        enabled: ${LLM_MODERATION_FALLBACK_ENABLED:true}
+        # PENDING con category SELF_HARM: encender solo con el contrato firmado por chat (spec §7).
+        self-harm-alert: ${LLM_MODERATION_FALLBACK_SELF_HARM_ALERT:false}
     # EP-08 (H03-02, H05-05): umbrales BAJA/MEDIA/ALTA por proveedor. omni-moderation y el mapa del safeguard
     # salen del calibrador de moderación (SeverityThresholdCalibrator) sobre calibration-set.jsonl, nunca del
     # golden set: ModerationSeverityCalibrationGateTest falla si no coinciden con lo calibrado. omni quedó en

@@ -67,7 +67,8 @@ outage false
 
 echo "Caso 7 · todos caídos y recuperación (Esc. 2)"
 outage true
-check "PENDING" '"decision":"PENDING"' "$(decide "$run-7" "sos un pelotudo" "dejá de molestar")"
+# Insulto suelto, sin destinatario: el respaldo sin IA (MOD-H14) no lo da por claro y queda PENDING.
+check "PENDING" '"decision":"PENDING"' "$(decide "$run-7" "dejá de molestar, pelotudo" "otra vez con lo mismo")"
 check "encolado" '"queue_pending":[1-9]' "$(state)"
 outage false
 resolved=""
@@ -79,6 +80,14 @@ done
 if [[ -n "$resolved" ]]; then ok "la cola lo resolvió: PENDING → BLOCK MEDIUM"; else fail "no se resolvió en 60 s"; fi
 check "el historial conserva el PENDING" "\"idempotency_key\":\"$run-7\",\"decision\":\"PENDING\"" "$history"
 if grep -q "pelotudo\|molestar" <<<"$history"; then fail "el historial muestra texto de alumnos (CA5)"; else ok "historial sin texto de alumnos (CA5)"; fi
+
+echo "Caso 8 · todos caídos: el respaldo sin IA bloquea lo claro (MOD-H14)"
+outage true
+r8="$(decide "$run-8" "sos un pelotudo" "dejá de molestar")"
+check "BLOCK MEDIUM" '"severity":"MEDIUM"' "$r8"
+check "lo decidió el respaldo" '"classifier_used":"deterministic"' "$r8"
+check "amenaza: BLOCK HIGH" '"severity":"HIGH"' "$(decide "$run-8b" "te voy a matar")"
+outage false
 
 echo
 if (( failures == 0 )); then echo "OK: moderador validado de punta a punta."; else echo "FALLARON $failures chequeos."; exit 1; fi
