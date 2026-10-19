@@ -329,7 +329,7 @@ class ProviderCredentialRepositoryTest {
   }
 
   @Test
-  void calibrationVerificationKeepsAnEarlierChatVerification() {
+  void calibrationVerificationSqlUsesCoalesceToKeepAnEarlierDate() {
     var jdbc = mock(JdbcTemplate.class);
     UUID id = UUID.randomUUID();
 

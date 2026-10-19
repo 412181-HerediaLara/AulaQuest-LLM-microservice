@@ -10,14 +10,18 @@ import java.util.UUID;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Demo opcional: Golden Set institucional y perfil para poder calibrar el
- * evaluador de plataforma. Las referencias salen de qwen/qwen3.8-27b medido
- * en local, así que prueban el circuito y no certifican al modelo. */
+/** Demo opcional: Golden Set institucional y perfil para calibrar el evaluador
+ * de plataforma. Las referencias salen de qwen/qwen3.8-27b medido en local:
+ * prueban el circuito y no certifican al modelo. Solo se carga en los perfiles
+ * {@code dev} y {@code test}, para no habilitar una promoción global fuera de
+ * un entorno de prueba. */
 @Component
+@Profile({"dev", "test"})
 @ConditionalOnProperty(prefix = "llm.demo.institutional-calibration", name = "enabled",
     havingValue = "true")
 public class InstitutionalCalibrationDemoSeed implements ApplicationRunner {

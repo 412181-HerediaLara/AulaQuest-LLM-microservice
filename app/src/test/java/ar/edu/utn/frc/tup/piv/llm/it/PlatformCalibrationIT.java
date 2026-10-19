@@ -111,6 +111,9 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
         ex -> {
           String request = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
           String responseContent = content;
+          // Discriminador de fixture: el prompt de calibración exige devolver el `profileHash` del
+          // perfil activo; el del intento (que usa el evaluador real) no lo lleva. Si el prompt del
+          // intento empezara a incluirlo, este test serviría el fixture de calibración por error.
           if (status == 200 && !request.contains("profileHash")) {
             responseContent = ATTEMPT_REPLY;
           } else if (status == 200) {

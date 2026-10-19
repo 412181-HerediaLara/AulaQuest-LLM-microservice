@@ -3,10 +3,12 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
@@ -45,6 +47,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionOperations;
 
 class RealCalibrationExecutorTest {
   private final ObjectMapper json = new ObjectMapper();
@@ -96,7 +99,8 @@ class RealCalibrationExecutorTest {
   }
 
   private CalibrationRunRepository.Execution execution(UUID runId, Long seed, String stage) {
-    UUID courseId = UUID.randomUUID();
+    // PLATFORM exige course_id NULL (V19); COURSE lleva el curso-cohorte.
+    UUID courseId = "PLATFORM".equals(stage) ? null : UUID.randomUUID();
     var run =
         new CalibrationRunRepository.Run(
             new CalibrationRunRepository.RunIdentity(runId, courseId, stage),
@@ -154,7 +158,8 @@ class RealCalibrationExecutorTest {
     CalibrationRunExecutionPort port = runPort(runs);
     return new RealCalibrationExecutor(port, credentialPort(usage), gateway,
         new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(), skills, budget),
-        new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion);
+        new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion,
+        TransactionOperations.withoutTransaction());
   }
 
   private CalibrationCredentialPort credentialPort(ProviderCredentialRepository repository) {
@@ -276,12 +281,13 @@ class RealCalibrationExecutorTest {
     assertThatThrownBy(() -> new RealCalibrationExecutor(port, credentialPort(usage), null,
         new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(),
             mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class)), publisher,
-        promotion))
+        promotion, TransactionOperations.withoutTransaction()))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("provider es obligatorio");
     assertThatThrownBy(() -> new RealCalibrationExecutor(port, credentialPort(usage), gateway,
         new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(),
-            mock(CalibrationEvaluatorSkillsPort.class), null), publisher, promotion))
+            mock(CalibrationEvaluatorSkillsPort.class), null), publisher, promotion,
+        TransactionOperations.withoutTransaction()))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("budget es obligatorio");
   }
@@ -294,7 +300,8 @@ class RealCalibrationExecutorTest {
     assertThatThrownBy(() -> new RealCalibrationExecutor(port,
         credentialPort(mock(ProviderCredentialRepository.class)), provider(),
         new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(),
-            mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class)), publisher, null))
+            mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class)), publisher, null,
+        TransactionOperations.withoutTransaction()))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("promotion es obligatorio");
   }
@@ -317,6 +324,27 @@ class RealCalibrationExecutorTest {
 
     verify(promotion, never()).promote(any(), any());
     verify(usage).excludeFromCalibrationTarget(execution.deployment().id());
+  }
+
+  @Test
+  void aFailedPromotionFailsTheRunInsteadOfPublishingItApproved() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    UUID runId = UUID.randomUUID();
+    var execution = execution(runId, 42L, "PLATFORM");
+    when(runs.execution(runId)).thenReturn(execution);
+    when(usage.get(execution.deployment().credentialId()))
+        .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenReturn(new CalibrationProviderReply(scoresJson(85), 10, 5, "fp"));
+    doThrow(new IllegalStateException("no se pudo activar")).when(promotion).promote(any(), any());
+
+    executorWithBudget(runs, usage, gateway, budgetFor(execution.courseId())).execute(runId);
+
+    verify(runs, never()).finish(eq(runId), anyBoolean(), any(), anyInt());
+    verify(runs).fail(eq(runId), anyString(), anyString());
   }
 
   @Test

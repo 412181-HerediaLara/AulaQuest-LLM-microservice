@@ -25,9 +25,13 @@ por `PUT /model-assignments/evaluator`).
 
 - Una corrida institucional `PASSED` llama a `CalibratedEvaluatorPromotion.promote`, que en **una sola
   transacción**: marca `chat_verified_at` si faltaba (la calibración aprobada ya prueba que el modelo
-  responde), activa el deployment y le asigna EVALUATOR con `ModelAssignmentService.replaceSingle`
-  (actor de sistema `llm-service`, `request_id = institutional-calibration-<runId>`). Si algo falla,
-  no queda nada a medias y el evaluador sigue con el modelo anterior.
+  responde), activa el deployment y le asigna EVALUATOR con `ModelAssignmentService.replaceSingle`.
+  `promote` y el cierre de la corrida (`CalibrationResultPublisher.completeAndPublish`) van en la
+  **misma transacción**: si la promoción falla, la corrida no queda aprobada sin su modelo asignado.
+  El `CallerIdentity` que recibe `replaceSingle` es de sistema (`serviceId = llm-service`,
+  `request_id = institutional-calibration-<runId>`), pero `function_model_config` solo persiste
+  `updated_by_user_id` (nulo en este caso): ni ese `request_id` ni el `serviceId` quedan guardados en
+  una auditoría propia.
 - `FAILED` sigue igual: el candidato sale del target de calibración y la asignación no cambia.
 - Las calibraciones de curso no tocan la asignación global. Un curso con modelo propio para
   EVALUATOR lo conserva, porque la configuración del curso tiene prioridad sobre la global.
@@ -42,10 +46,11 @@ perfil, `POST /admin/institutional-calibration/runs` responde «Configure el per
 de calibrar».
 
 `InstitutionalCalibrationDemoSeed` (`llm.demo.institutional-calibration.enabled`,
-`LLM_DEMO_INSTITUTIONAL_CALIBRATION_ENABLED`, default `false`):
+`LLM_DEMO_INSTITUTIONAL_CALIBRATION_ENABLED`, default `false`; **solo se carga con perfil `dev` o
+`test`**, ver `@Profile`):
 
 - Es idempotente: si ya existe la familia «DEMO · Golden Set institucional (no certifica)», no hace
-  nada.
+  nada. Un lock de PostgreSQL (`pg_advisory_xact_lock`) serializa el arranque entre instancias.
 - Crea esa familia `PLATFORM` publicada con 5 casos, por JDBC y sin migración.
 - Configura el perfil institucional con la plantilla V14 **solo si no hay perfil**: nunca pisa uno
   real.

@@ -12,7 +12,9 @@ import org.springframework.transaction.annotation.Transactional;
  * seguía con la asignación anterior. */
 @Service
 public class CalibratedEvaluatorPromotion {
-  /** Servicio que firma la reasignación en la auditoría de la función. */
+  /** Actor de sistema que se pasa a la asignación. `function_model_config` solo
+   * persiste `updated_by_user_id` (nulo = sin usuario), así que el `serviceId` y
+   * el `request_id` no se guardan en una auditoría propia. */
   private static final String SERVICE_ID = "llm-service";
 
   /** Estado de los deployments candidatos. */
