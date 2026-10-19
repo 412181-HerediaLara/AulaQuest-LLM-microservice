@@ -151,13 +151,27 @@
                   <includes>
                     <!-- Reglas de dominio puras (H06·T1) -->
                     <include>ar.edu.utn.frc.tup.piv.llm.domain</include>
-                    <include>ar.edu.utn.frc.tup.piv.llm.domain.rag</include>
                   </includes>
                   <limits>
                     <limit>
                       <counter>INSTRUCTION</counter>
                       <value>COVEREDRATIO</value>
                       <minimum>0.90</minimum>
+                    </limit>
+                  </limits>
+                </rule>
+                <rule>
+                  <!-- Piso propio del dominio RAG, más alto que el mínimo
+                       general de dominio (decisión de plataforma; ver Doc 24). -->
+                  <element>PACKAGE</element>
+                  <includes>
+                    <include>ar.edu.utn.frc.tup.piv.llm.domain.rag</include>
+                  </includes>
+                  <limits>
+                    <limit>
+                      <counter>INSTRUCTION</counter>
+                      <value>COVEREDRATIO</value>
+                      <minimum>0.97</minimum>
                     </limit>
                   </limits>
                 </rule>

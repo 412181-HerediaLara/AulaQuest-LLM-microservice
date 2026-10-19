@@ -60,6 +60,7 @@ stateDiagram-v2
     RUNNING --> QUEUED: reintento transitorio (backoff)
     RUNNING --> DEAD_LETTER: error permanente o reintentos agotados
     FAILED --> QUEUED: docente reintenta (POST /jobs/{id}/retry)
+    DEAD_LETTER --> QUEUED: docente reintenta WORKER_INTERRUPTED (POST /jobs/{id}/retry)
     DEAD_LETTER --> [*]
     SUCCEEDED --> [*]
 ```
@@ -134,7 +135,7 @@ Para corregirlo:
 | GET | `/api/llm/rag/jobs?course_cohort_id=` | Listar trabajos de ingesta |
 | GET | `/api/llm/rag/documents/{id}/quality-report` | Ver reporte de calidad |
 | POST | `/api/llm/rag/documents/{id}/activate` | Activar versión (Shadow Indexing) |
-| POST | `/api/llm/rag/jobs/{id}/retry` | Reintentar un trabajo `FAILED` |
+| POST | `/api/llm/rag/jobs/{id}/retry` | Reintentar un trabajo `FAILED` o `DEAD_LETTER` por `WORKER_INTERRUPTED` |
 
 Todos requieren rol docente sobre la cohorte; un acceso a material de otra cohorte responde 404
 (sin revelar existencia).

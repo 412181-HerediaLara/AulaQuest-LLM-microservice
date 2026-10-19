@@ -21,7 +21,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationServic
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
@@ -309,9 +308,10 @@ public class RagController {
         .toList();
   }
 
-  /** Reintenta un trabajo de ingesta en estado FAILED (HU #4008).
+  /** Reintenta un trabajo de ingesta en estado FAILED, o en DEAD_LETTER cuando
+   * la causa fue una interrupción del worker (WORKER_INTERRUPTED).
    * @param id identificador del trabajo.
-   * @return 200 OK con el trabajo reencolado, o 409 si no está en estado FAILED */
+   * @return 200 OK con el trabajo reencolado, o 409 si no es reintentable */
   @PostMapping("/jobs/{id}/retry")
   public ResponseEntity<RagIngestionJobResponse> retryJob(@PathVariable UUID id) {
     CallerIdentity actor = authorization.require();
@@ -327,10 +327,11 @@ public class RagController {
       throw new ResponseStatusException(
           HttpStatus.NOT_FOUND, "Trabajo de ingesta no encontrado: " + id, forbidden);
     }
-    if (job.state() != RagJobState.FAILED) {
+    if (!RagIngestionJobService.canRetry(job)) {
       throw new ResponseStatusException(
           HttpStatus.CONFLICT,
-          "Solo se pueden reintentar trabajos en estado FAILED (estado actual: " + job.state() + ")");
+          "Solo se pueden reintentar trabajos en FAILED o en DEAD_LETTER por WORKER_INTERRUPTED"
+              + " (estado actual: " + job.state() + ")");
     }
     boolean retried = jobs.retryFailed(id);
     if (!retried) {

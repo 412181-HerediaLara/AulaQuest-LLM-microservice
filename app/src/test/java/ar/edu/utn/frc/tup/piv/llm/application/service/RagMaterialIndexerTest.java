@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialDocumentPort.MaterialMetadata;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
@@ -87,6 +88,52 @@ class RagMaterialIndexerTest {
     verify(documents, never()).saveMaterial(any(), any(), any());
     verify(vectorStore, never()).indexChunks(any(), anyList(), anyList());
     verify(embeddings, never()).embedBatch(anyList(), any());
+  }
+
+  @Test
+  void reusingIdenticalContentUpdatesTheMaterialsUnitAndTopic() {
+    // Híbrido A+C: el hash evita re-vectorizar, pero la unidad/tema de la nueva
+    // subida quedan en el enlace del material, no en el archivo canónico si está
+    // compartido.
+    RagIngestionJob job = jobWithMetadata("Pradera.pdf", "Unidad I", "Pradera");
+    byte[] bytes = "%PDF-1.7 mismo contenido".getBytes(StandardCharsets.UTF_8);
+    String hash = sha256(bytes);
+    RagDocument alreadyIndexed = existing(job, 2);
+    when(documents.activeVersion(job.courseCohortId(), job.contentId()))
+        .thenReturn(Optional.empty());
+    when(documents.findNotRetiredByCourseAndHash(job.courseCohortId(), hash))
+        .thenReturn(Optional.of(alreadyIndexed));
+
+    indexer.ingestText(job, List.of(new ExtractedPage(1, "texto")), bytes);
+
+    verify(documents)
+        .switchActiveDocument(
+            job.courseCohortId(),
+            job.contentId(),
+            alreadyIndexed.id(),
+            new MaterialMetadata("Pradera.pdf", "Unidad I", "Pradera"));
+    verify(embeddings, never()).embedBatch(anyList(), any());
+  }
+
+  private RagIngestionJob jobWithMetadata(String fileName, String unit, String topic) {
+    return new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
+        new RagIngestionJob.Source(
+            "cnt-1",
+            SourceType.FILE,
+            "http://example.com/f.pdf",
+            null,
+            2,
+            null,
+            null,
+            null,
+            null,
+            fileName,
+            null,
+            unit,
+            topic,
+            null),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
   }
 
   @Test

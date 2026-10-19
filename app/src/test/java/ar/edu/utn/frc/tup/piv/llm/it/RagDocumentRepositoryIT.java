@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PgVectorStoreAdapter;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialDocumentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentActivationException;
@@ -199,6 +200,69 @@ class RagDocumentRepositoryIT extends AbstractIntegrationIT {
     assertThat(repository.activeLinks(doc.id())).isEqualTo(1L);
     repository.removeLinksForCourse(cohort);
     assertThat(repository.activeLinks(doc.id())).isZero();
+  }
+
+  /** La unidad es del material: un documento compartido conserva la unidad de
+   * cada enlace y no pisa la del canónico con la última subida. */
+  @Test
+  void sharedLinksKeepTheirOwnUnitAndTopicWithoutOverwritingTheCanonicalDocument() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument shared = document(cohort, "shared.pdf", true);
+    repository.saveMaterial(shared, source("cnt-a"), "hash-shared");
+
+    repository.linkMaterial(
+        cohort, "cnt-a", shared.id(), true,
+        new RagMaterialDocumentPort.MaterialMetadata("a.pdf", "Unidad I", "Pradera"));
+    repository.linkMaterial(
+        cohort, "cnt-b", shared.id(), true,
+        new RagMaterialDocumentPort.MaterialMetadata("b.pdf", "Unidad II", "Piratas"));
+
+    assertThat(linkMetadata(cohort, "cnt-a", shared.id()))
+        .containsExactly("a.pdf", "Unidad I", "Pradera");
+    assertThat(linkMetadata(cohort, "cnt-b", shared.id()))
+        .containsExactly("b.pdf", "Unidad II", "Piratas");
+    // Compartido: el canónico mantiene la metadata del primer enlace.
+    assertThat(documentMetadata(shared.id()))
+        .containsExactly("a.pdf", "Unidad I", "Pradera");
+  }
+
+  /** Con un único material, el canónico se sincroniza para consumidores legacy. */
+  @Test
+  void theCanonicalDocumentFollowsTheSoleMaterialMetadata() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument doc = document(cohort, "old.pdf", true);
+    repository.saveMaterial(doc, source("cnt-a"), "hash-sole");
+
+    repository.linkMaterial(
+        cohort, "cnt-a", doc.id(), true,
+        new RagMaterialDocumentPort.MaterialMetadata("nueva.pdf", "Unidad III", "Robots"));
+
+    assertThat(documentMetadata(doc.id()))
+        .containsExactly("nueva.pdf", "Unidad III", "Robots");
+  }
+
+  private List<String> linkMetadata(UUID cohort, String contentId, UUID documentId) {
+    Map<String, Object> row =
+        jdbc.queryForMap(
+            "select file_name, unit, topic from llm.rag_material_documents"
+                + " where course_cohort_id = ? and content_id = ? and document_id = ?",
+            cohort,
+            contentId,
+            documentId);
+    return List.of(
+        String.valueOf(row.get("file_name")),
+        String.valueOf(row.get("unit")),
+        String.valueOf(row.get("topic")));
+  }
+
+  private List<String> documentMetadata(UUID documentId) {
+    Map<String, Object> row =
+        jdbc.queryForMap(
+            "select file_name, unit, topic from llm.rag_documents where id = ?", documentId);
+    return List.of(
+        String.valueOf(row.get("file_name")),
+        String.valueOf(row.get("unit")),
+        String.valueOf(row.get("topic")));
   }
 
   /** B2(a): el switch de versión del dueño no desactiva un doc compartido. */

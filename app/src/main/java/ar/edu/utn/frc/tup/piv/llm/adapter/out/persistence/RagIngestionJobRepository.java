@@ -14,6 +14,8 @@ import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventOutboxRepository;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -154,15 +156,32 @@ public class RagIngestionJobRepository
     return Optional.of(withState(claimed, RagJobState.RUNNING));
   }
 
+  /** Renueva el lease de los trabajos que esta instancia sigue procesando. Un
+   * heartbeat cada minuto evita que un job largo sea reclamado como huérfano por
+   * otra instancia. Solo toca jobs {@code RUNNING} de esta instancia: si la
+   * instancia muere, deja de latir y la recuperación normal se encarga.
+   * @param ids trabajos RUNNING reclamados por esta instancia */
+  @Override
+  public void touchRunning(Collection<UUID> ids) {
+    if (ids == null || ids.isEmpty()) {
+      return;
+    }
+    String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+    jdbc.update(
+        "update llm.rag_ingestion_jobs set updated_at = now()"
+            + " where state = 'RUNNING' and id in (" + placeholders + ")",
+        ids.toArray());
+  }
+
   /** Recupera los RUNNING huérfanos: sin intentos van a DLQ (se devuelven para
    * avisar a Tema 02 y quedan en event_dead_letter, CA2); el resto, a la cola.
    * @param staleBefore instante anterior al cual un RUNNING es huérfano
    * @param maxAttempts intentos máximos antes de descartar
    * @param retryDelay espera antes del siguiente intento de los reencolados
-   * @return los trabajos descartados por haber agotado sus intentos */
+   * @return los trabajos descartados y los reencolados */
   @Transactional
   @Override
-  public List<RagIngestionJob> recoverStaleRunning(
+  public RagIngestionFailurePort.RecoveredJobs recoverStaleRunning(
       OffsetDateTime staleBefore, int maxAttempts, Duration retryDelay) {
     List<RagIngestionJob> discarded =
         jdbc.query(
@@ -174,29 +193,45 @@ public class RagIngestionJobRepository
             staleBefore,
             maxAttempts);
     for (RagIngestionJob job : discarded) {
+      logInterrupted(job, "descartado a DLQ");
       logDeadLetter(job.id(), WORKER_INTERRUPTED);
     }
     // El retraso importa: con next_attempt_at = now() el tick siguiente reclama el
     // huérfano en el mismo ciclo y el backoff configurado nunca llega a aplicarse.
     // Es justo el caso que más lo necesita, porque el trabajo anterior se perdió
     // por un worker que murió.
-    int requeued =
-        jdbc.update(
+    List<RagIngestionJob> requeued =
+        jdbc.query(
             "update llm.rag_ingestion_jobs set state = 'QUEUED', attempts = attempts + 1,"
                 + " last_error = ?, next_attempt_at = now() + (? * interval '1 millisecond'),"
                 + " updated_at = now()"
-                + " where state = 'RUNNING' and updated_at < ? and attempts < ?",
+                + " where state = 'RUNNING' and updated_at < ? and attempts < ? returning "
+                + COLUMNS,
+            (rs, rowNum) -> mapRow(rs),
             WORKER_INTERRUPTED,
             retryDelay.toMillis(),
             staleBefore,
             maxAttempts);
-    if (requeued > 0) {
-      LOG.warn(
-          "{} trabajos RUNNING huérfanos reencolados para reintento en {}",
-          requeued,
-          retryDelay);
+    for (RagIngestionJob job : requeued) {
+      logInterrupted(job, "reencolado para reintento en " + retryDelay);
     }
-    return discarded;
+    return new RagIngestionFailurePort.RecoveredJobs(discarded, requeued);
+  }
+
+  /** Registra el diagnóstico completo de un trabajo interrumpido, sin URL ni
+   * secretos, para poder rastrearlo por job, material y request.
+   * @param job trabajo recuperado
+   * @param outcome qué se hizo con el trabajo */
+  private static void logInterrupted(RagIngestionJob job, String outcome) {
+    LOG.warn(
+        "Ingesta RAG interrumpida: {} [jobId={}, contentId={}, version={}, attempts={},"
+            + " requestId={}]",
+        outcome,
+        job.id(),
+        job.contentId(),
+        job.version(),
+        job.attempts(),
+        job.requestId());
   }
 
   /** Marca un trabajo como indexado exitosamente.
@@ -257,18 +292,20 @@ public class RagIngestionJobRepository
         > 0;
   }
 
-  /** Devuelve a la cola un trabajo en FAILED para reintentarlo. Los trabajos
-   * sin URL (FILE por referencia, ya purgada) no se reintentan: requieren que
-   * Cursos republique el evento con una URL prefirmada fresca.
+  /** Reencola un FAILED reintentable o un DEAD_LETTER por WORKER_INTERRUPTED.
+   * Los FAILED sin URL exigen que Cursos republique el material.
    * @param id trabajo a reintentar
-   * @return {@code true} si el trabajo estaba en FAILED y se reencoló */
+   * @return si el trabajo era reintentable y se reencoló */
   @Override
   public boolean retryFailed(UUID id) {
     return jdbc.update(
             "update llm.rag_ingestion_jobs set state = 'QUEUED', attempts = 0,"
-                + " next_attempt_at = now(), last_error = null, updated_at = now()"
-                + " where id = ? and state = 'FAILED' and url is not null",
-            id)
+                + " next_attempt_at = now(), last_error = null, document_id = null,"
+                + " updated_at = now()"
+                + " where id = ? and ((state = 'FAILED' and url is not null)"
+                + " or (state = 'DEAD_LETTER' and last_error = ?))",
+            id,
+            WORKER_INTERRUPTED)
         > 0;
   }
 
