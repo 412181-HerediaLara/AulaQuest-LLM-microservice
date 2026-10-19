@@ -16,6 +16,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -266,21 +268,34 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
         Integer.class);
   }
 
-  @Test
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
   @DisplayName("CA4: cada consulta deja quien, cuando y con que filtros; nunca el resultado")
-  void everyQueryIsAuditedWithItsFiltersButNotItsResult() throws Exception {
+  void everyQueryIsAuditedWithItsFiltersButNotItsResult(boolean human) throws Exception {
     int before = auditRows();
-
-    query("role", "STUDENT", "course_cohort_id", id(C1), "include_non_ai", "true", "size", "5");
+    var request = get(USERS).param("role", "STUDENT").param("course_cohort_id", id(C1))
+        .param("include_non_ai", "true").param("size", "5");
+    if (human) {
+      request.header("X-Principal-Type", "user").header("X-User-Id", TEACHER.toString())
+          .header("X-User-Roles", "ADMIN");
+    } else {
+      request = admin(request);
+    }
+    String requestId = UUID.randomUUID().toString();
+    String trace = "00-12345678901234567890123456789012-1234567890123456-01";
+    mvc.perform(request.header("X-Request-Id", requestId).header("traceparent", trace))
+        .andExpect(status().isOk());
 
     assertThat(auditRows()).isEqualTo(before + 1);
     var audit =
         jdbc.queryForMap(
-            "select actor_user_id, actor_service, resource_type, details::text as details"
+            "select actor_user_id, actor_service, resource_type, request_id, traceparent, details::text as details"
                 + " from llm.audit_events where action = 'consumption.users.queried'"
                 + " order by occurred_at desc limit 1");
     assertThat(audit.get("actor_user_id")).isEqualTo(TEACHER);
-    assertThat(audit.get("actor_service")).isEqualTo("backoffice-service");
+    assertThat(audit.get("actor_service")).isEqualTo(human ? TEACHER.toString() : "backoffice-service");
+    assertThat(audit.get("request_id")).isEqualTo(requestId);
+    assertThat(audit.get("traceparent")).isEqualTo(trace);
     assertThat(audit.get("resource_type")).isEqualTo("ai-consumption-users");
     var details = json.readTree(audit.get("details").toString());
     assertThat(details.get("role").asText()).isEqualTo("STUDENT");
@@ -332,18 +347,28 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
             .header("X-Actor-Id", TEACHER.toString())
             .header("X-User-Roles", "ADMIN");
     var anonymous = get(USERS).param("role", "STUDENT");
+    var humanStudent = get(USERS).param("role", "STUDENT")
+        .header("X-Principal-Type", "user").header("X-User-Id", S1.toString())
+        .header("X-User-Roles", "STUDENT");
+    var humanProfessor = get(USERS).param("role", "STUDENT")
+        .header("X-Principal-Type", "user").header("X-User-Id", PROFESSOR.toString())
+        .header("X-User-Roles", "PROFESSOR");
 
     var rejected =
         List.of(
             mvc.perform(teacher).andReturn().getResponse(),
             mvc.perform(learner).andReturn().getResponse(),
             mvc.perform(noScope).andReturn().getResponse(),
-            mvc.perform(anonymous).andReturn().getResponse());
+            mvc.perform(anonymous).andReturn().getResponse(),
+            mvc.perform(humanStudent).andReturn().getResponse(),
+            mvc.perform(humanProfessor).andReturn().getResponse());
 
     assertThat(rejected.get(0).getStatus()).isEqualTo(403);
     assertThat(rejected.get(1).getStatus()).isEqualTo(403);
     assertThat(rejected.get(2).getStatus()).isIn(401, 403);
     assertThat(rejected.get(3).getStatus()).isEqualTo(401);
+    assertThat(rejected.get(4).getStatus()).isEqualTo(403);
+    assertThat(rejected.get(5).getStatus()).isEqualTo(403);
     for (var response : rejected) {
       assertThat(response.getContentType()).startsWith(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
       assertThat(response.getContentAsString())
