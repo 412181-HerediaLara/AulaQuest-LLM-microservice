@@ -65,6 +65,25 @@ class OpenAiModelCatalogTest {
     assertThat(caps.providerFingerprint()).isTrue();
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b",
+      " OpenAI/GPT-OSS-120B "})
+  void allowsOnlyTheModelsThePlatformUses(String id) {
+    assertThat(OpenAiModelCatalog.isAllowed(id)).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"llama-3.3-70b-versatile", "llama-3.1-8b-instant", "gpt-4o",
+      "openai/gpt-oss-safeguard-20b", "gpt-oss-120b", "  ", ""})
+  void hidesEveryOtherModel(String id) {
+    assertThat(OpenAiModelCatalog.isAllowed(id)).isFalse();
+  }
+
+  @Test
+  void hidesNullIds() {
+    assertThat(OpenAiModelCatalog.isAllowed(null)).isFalse();
+  }
+
   @Test
   void regularModelsKeepTheProviderCapabilities() {
     assertThat(OpenAiModelCatalog.capabilitiesFor("gpt-4o", BASE)).isEqualTo(BASE);

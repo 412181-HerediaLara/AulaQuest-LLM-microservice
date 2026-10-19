@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.provider.openai;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /** Decide qué modelos del catálogo {@code /models} sirven para evaluar y con qué
@@ -17,6 +18,11 @@ public final class OpenAiModelCatalog {
           "moderation", "realtime", "audio", "speech", "guard", "rerank", "davinci", "babbage",
           "sora", "image", "vision-preview", "search-preview", "codex");
 
+  /** Modelos que ofrece el descubrimiento: los que la plataforma usa hoy
+   * (tutor, clasificador de intención y candidato a evaluador). */
+  private static final Set<String> ALLOWED =
+      Set.of("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b");
+
   /** Familias de razonamiento: o1, o3, o4-mini, gpt-5, gpt-5-mini, gpt-5.1, etc. */
   private static final Pattern REASONING =
       Pattern.compile("^(o\\d+(-.*)?|gpt-5([.-].*)?)$");
@@ -28,6 +34,12 @@ public final class OpenAiModelCatalog {
   public static boolean isChatModel(String modelId) {
     String id = normalized(modelId);
     return !id.isBlank() && NON_CHAT_MARKERS.stream().noneMatch(id::contains);
+  }
+
+  /** @param modelId id tal como lo lista {@code /models}
+   * @return {@code true} si el modelo está entre los que la plataforma ofrece */
+  public static boolean isAllowed(String modelId) {
+    return ALLOWED.contains(normalized(modelId));
   }
 
   /** @param modelId id del modelo
