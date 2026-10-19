@@ -66,6 +66,7 @@ class InstitutionalCalibrationDemoSeedTest {
 
     seed().run(null);
 
+    verify(jdbc).queryForList(contains("pg_advisory_xact_lock"), anyString());
     verify(jdbc, never()).update(anyString(), any(Object[].class));
     verify(runs, never()).profile();
   }

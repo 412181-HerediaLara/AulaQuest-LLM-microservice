@@ -33,6 +33,8 @@ public class InstitutionalCalibrationDemoSeed implements ApplicationRunner {
   private static final int LOW = 25;
   /** Claridad del caso que se corrige solo. */
   private static final int PARTIAL_CLARITY = 60;
+  /** Clave que serializa la siembra entre instancias que arrancan a la vez. */
+  private static final String LOCK_KEY = "llm.demo.institutional-calibration.seed";
   /** Acceso directo: no hay servicio que cree Golden Sets de plataforma. */
   private final JdbcTemplate jdbc;
   /** Perfil institucional, con su validación de alcance y publicación. */
@@ -56,6 +58,9 @@ public class InstitutionalCalibrationDemoSeed implements ApplicationRunner {
   @Override
   @Transactional
   public void run(ApplicationArguments args) {
+    // La familia PLATFORM no tiene índice único: el lock evita duplicarla si dos
+    // instancias arrancan a la vez y ambas ven la tabla vacía.
+    jdbc.queryForList("select pg_advisory_xact_lock(hashtext(?))", LOCK_KEY);
     Integer existing = jdbc.queryForObject(
         "select count(*) from llm.golden_set_families where scope='PLATFORM' and name=?",
         Integer.class, FAMILY_NAME);
