@@ -11,11 +11,17 @@ import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
-// Un solo punto para las seis rutas de "Probar conexión" (global, del curso y
-// mis keys, con y sin key guardada), en lugar de repetir el tope en cada una.
-/** Aplica el tope de "Probar conexión" antes de llegar al controller. */
+// Un solo punto para las tres rutas de "Probar conexión" con key nueva (global,
+// del curso y mis keys), en lugar de repetir el tope en cada una. Son las que
+// pueden usarse para golpear a un proveedor o probar keys ajenas; las de una
+// credencial guardada ({id}/connection-test) no cuentan: las cubre el caché por
+// credencial de ConnectionTestResults.
+/** Aplica el tope de "Probar conexión" con key nueva antes de llegar al controller. */
 @Configuration
 public class ConnectionTestRateLimitConfiguration implements WebMvcConfigurer {
+  /** Sufijo de la prueba con key nueva (sin id de credencial). */
+  private static final String NEW_KEY_TEST = "/provider-credentials/connection-test";
+
   /** Tope por usuario; ausente en los tests de controllers (@WebMvcTest). */
   private final ObjectProvider<ConnectionTestRateLimiter> limiters;
 
@@ -34,7 +40,7 @@ public class ConnectionTestRateLimitConfiguration implements WebMvcConfigurer {
     registry.addInterceptor(new HandlerInterceptor() {
       @Override
       public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-        if ("POST".equals(request.getMethod()) && request.getRequestURI().endsWith("/connection-test")) {
+        if ("POST".equals(request.getMethod()) && request.getRequestURI().endsWith(NEW_KEY_TEST)) {
           Authentication auth = SecurityContextHolder.getContext().getAuthentication();
           // Sin identidad no hay a quién contarle: el controller lo
           // rechaza igual.

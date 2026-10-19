@@ -9,6 +9,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -34,7 +35,9 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -59,8 +62,13 @@ class ProviderCredentialAdminServiceTest {
 
   @BeforeEach
   void setUp() {
-    service = new ProviderCredentialAdminService(
-        repository, admin, new ProviderCredentialService(repository, admin, secrets, registry), secrets, registry);
+    service = service(List.of());
+  }
+
+  private ProviderCredentialAdminService service(List<String> allowedModels) {
+    return new ProviderCredentialAdminService(
+        repository, admin, new ProviderCredentialService(repository, admin, secrets, registry), secrets, registry,
+        new ConnectionTestResults(allowedModels, Clock.fixed(Instant.parse("2026-10-19T12:00:00Z"), ZoneOffset.UTC)));
   }
 
   /** Anthropic: URL fija, solo API key (no asumimos OpenAI). */
@@ -194,6 +202,44 @@ class ProviderCredentialAdminServiceTest {
 
     verify(adapter).discoverModels(org.mockito.ArgumentMatchers.argThat(
         material -> "sk-ant-actual".equals(material.secrets().get("apiKey"))));
+  }
+
+  @Test
+  void aStoredProviderIsProbedOncePerMinuteUntilItsKeyOrConfigurationChanges() {
+    anthropic();
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    when(adapter.discoverModels(any())).thenReturn(List.of());
+    when(secrets.store(any(), any())).thenReturn(new VaultSecret(CURRENT.path(), 4));
+
+    for (int i = 0; i < 20; i++) {
+      service.testConnection(null, ID);
+    }
+    verify(adapter, times(1)).discoverModels(any());
+
+    service.rotate(null, ID, Map.of("apiKey", "sk-ant-api03-nueva9Zz1"), ACTOR);
+    service.testConnection(null, ID);
+    verify(adapter, times(3)).discoverModels(any());
+
+    service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit("Otro nombre", null), ACTOR);
+    service.testConnection(null, ID);
+    verify(adapter, times(4)).discoverModels(any());
+  }
+
+  @Test
+  void discoveryOffersOnlyTheAllowedModels() {
+    when(registry.required("openai-compatible")).thenReturn(adapter);
+    when(adapter.descriptor()).thenReturn(new ProviderDescriptor("openai-compatible", "OpenAI compatible", "1",
+        List.of(new CredentialField("apiKey", "API key", true, true, null)), CAPS));
+    when(adapter.discoverModels(any())).thenReturn(List.of(
+        new ModelDescriptor("openai/gpt-oss-120b:free", "gpt-oss-120b", null, CAPS, Map.of()),
+        new ModelDescriptor("models/gemini-2.5-flash", "Gemini 2.5 Flash", null, CAPS, Map.of()),
+        new ModelDescriptor("anthropic/claude-3-opus", "Claude", null, CAPS, Map.of())));
+
+    var result = service(List.of("openai/gpt-oss-120b", "gemini-2.5-flash"))
+        .testConnection("openai-compatible", Map.of(), Map.of("apiKey", "sk-or-ejemplo"));
+
+    assertThat(result.models()).extracting(ProviderCredentialAdminService.DiscoveredModel::modelId)
+        .containsExactly("openai/gpt-oss-120b:free", "models/gemini-2.5-flash");
   }
 
   @Test

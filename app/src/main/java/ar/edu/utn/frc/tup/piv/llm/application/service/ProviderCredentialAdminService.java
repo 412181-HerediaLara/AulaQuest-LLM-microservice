@@ -45,19 +45,25 @@ public class ProviderCredentialAdminService {
   /** Protocolos instalados. */
   private final ProviderCatalogPort registry;
 
+  /** Caché de pruebas de credenciales guardadas y lista de modelos permitidos. */
+  private final ConnectionTestResults results;
+
   /** @param repositoryParam credenciales y modelos
    * @param adminParam unicidad, edición, rotación y usos
    * @param credentialsParam reglas compartidas con el alta
    * @param secretsParam almacén de API keys
-   * @param registryParam protocolos instalados */
+   * @param registryParam protocolos instalados
+   * @param resultsParam caché de pruebas y modelos permitidos */
   public ProviderCredentialAdminService(
       ProviderCredentialPort repositoryParam, ProviderCredentialAdminPort adminParam,
-      ProviderCredentialService credentialsParam, ProviderSecretStorePort secretsParam, ProviderCatalogPort registryParam) {
+      ProviderCredentialService credentialsParam, ProviderSecretStorePort secretsParam, ProviderCatalogPort registryParam,
+      ConnectionTestResults resultsParam) {
     this.repository = repositoryParam;
     this.admin = adminParam;
     this.credentials = credentialsParam;
     this.secrets = secretsParam;
     this.registry = registryParam;
+    this.results = resultsParam;
   }
 
   /** Edita nombre y configuración (por ejemplo la URL) sin tocar la key.
@@ -81,6 +87,7 @@ public class ProviderCredentialAdminService {
         current.providerKey(), config, secrets.resolve(current.secretHandle())));
     credentials.ensureUnique(scope, name, id);
     admin.updateDetails(id, name, config, actor);
+    results.invalidate(id);
     return view(active(scope, id));
   }
 
@@ -102,6 +109,7 @@ public class ProviderCredentialAdminService {
     adapter.discoverModels(material);
     var stored = secrets.store(new SecretSlot(id, current.courseCohortId(), current.ownerUserId()), newSecrets);
     admin.rotate(id, stored, ProviderCredentialService.mask(adapter.descriptor(), newSecrets), actor);
+    results.invalidate(id);
     return view(active(scope, id));
   }
 
@@ -146,6 +154,7 @@ public class ProviderCredentialAdminService {
   }
 
   /** "Probar conexión" de un proveedor ya cargado, con su key del Vault.
+   * Repetida dentro del minuto devuelve el último resultado sin llamar al proveedor.
    * @param course curso del alcance, o {@code null} si es global
    * @param id proveedor activo del alcance
    * @return latencia y modelos que ofrece el proveedor */
@@ -155,8 +164,8 @@ public class ProviderCredentialAdminService {
 
   private ConnectionResult testConnection(CredentialScope scope, UUID id) {
     Credential current = active(scope, id);
-    return probe(new ProviderCredentialMaterial(
-        current.providerKey(), current.configuration(), secrets.resolve(current.secretHandle())));
+    return results.cached(id, () -> probe(new ProviderCredentialMaterial(
+        current.providerKey(), current.configuration(), secrets.resolve(current.secretHandle()))));
   }
 
   /** Registra un modelo del proveedor para poder asignarlo; hasta 3 por proveedor.
@@ -300,6 +309,7 @@ public class ProviderCredentialAdminService {
     var models = adapter.discoverModels(material);
     long latency = (System.nanoTime() - start) / NANOS_PER_MILLI;
     return new ConnectionResult(latency, models.stream()
+        .filter(m -> results.allowed(m.modelId()))
         .map(m -> new DiscoveredModel(m.modelId(), m.displayName(), kindOf(m.modelId(), null))).toList());
   }
 

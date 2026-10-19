@@ -1,0 +1,96 @@
+package ar.edu.utn.frc.tup.piv.llm.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Backoffice → IA → Modelos LLM: el Tutor y el Evaluador muestran el modelo que
+ * el Gateway invoca aunque esté archivado como candidato o sin
+ * {@code evaluator_state='ACTIVE'}. Transaccional para no cambiar asignaciones de otros ITs. */
+@Transactional
+class LlmModelsScreenIT extends AbstractIntegrationIT {
+  private static final String BASE = "/api/llm/admin";
+
+  private static final UUID ADMIN = UUID.randomUUID();
+
+  private static MockHttpServletRequestBuilder admin(MockHttpServletRequestBuilder request) {
+    return request.header("X-Principal-Type", "user").header("X-User-Id", ADMIN.toString())
+        .header("X-User-Roles", "ADMIN").contentType(MediaType.APPLICATION_JSON);
+  }
+
+  private JsonNode body(MockHttpServletRequestBuilder request) throws Exception {
+    String content = mvc.perform(admin(request)).andExpect(status().isOk()).andReturn().getResponse()
+        .getContentAsString();
+    return content.isEmpty() ? json.nullNode() : json.readTree(content);
+  }
+
+  private UUID modelOfANewCredential(String modelId) throws Exception {
+    String credential = body(post(BASE + "/provider-credentials").content(
+        "{\"provider_key\":\"fake\",\"display_name\":\"Modelos " + UUID.randomUUID()
+            + "\",\"configuration\":{},\"secrets\":{\"apiKey\":\"gsk_abcdefghij1234a91F\"}}")).get("id").asText();
+    return UUID.fromString(body(post(BASE + "/provider-credentials/" + credential + "/models")
+        .content("{\"model_id\":\"" + modelId + "\"}")).get("id").asText());
+  }
+
+  private List<String> listedModels() throws Exception {
+    List<String> ids = new ArrayList<>();
+    body(get(BASE + "/provider-credentials")).path("items")
+        .forEach(card -> card.path("models").forEach(model -> ids.add(model.path("id").asText())));
+    return ids;
+  }
+
+  private void assign(String function, UUID deployment) {
+    jdbc.update("insert into llm.function_model_config(function,model_deployment_id,enabled,updated_at)"
+        + " values(?,?,true,now()) on conflict(function) do update set"
+        + " model_deployment_id=excluded.model_deployment_id,enabled=true", function, deployment);
+  }
+
+  private void archiveAsCandidate(UUID deployment) {
+    jdbc.update("update llm.model_deployments set candidate_archived_at=now() where id=?", deployment);
+  }
+
+  @Test
+  void aModelArchivedAsCandidateStaysListedWhileAFunctionUsesIt() throws Exception {
+    UUID tutor = modelOfANewCredential("fake-tutor-valid");
+    UUID unused = modelOfANewCredential("fake-tutor-valid");
+    assign("tutor", tutor);
+
+    archiveAsCandidate(tutor);
+    archiveAsCandidate(unused);
+
+    assertThat(listedModels()).contains(tutor.toString()).doesNotContain(unused.toString());
+  }
+
+  @Test
+  void withoutAnActiveEvaluatorTheConfiguredOneIsShown() throws Exception {
+    UUID evaluator = modelOfANewCredential("fake-evaluator");
+    jdbc.update("update llm.model_deployments set evaluator_state='CANDIDATE' where evaluator_state='ACTIVE'");
+    assign("evaluator", evaluator);
+
+    assertThat(body(get(BASE + "/evaluator-models/active")).path("id").asText()).isEqualTo(evaluator.toString());
+
+    jdbc.update("update llm.function_model_config set enabled=false where function='evaluator'");
+    assertThat(body(get(BASE + "/evaluator-models/active")).isNull()).isTrue();
+  }
+
+  @Test
+  void anActiveEvaluatorStillWinsOverTheConfiguration() throws Exception {
+    UUID active = modelOfANewCredential("fake-evaluator");
+    UUID configured = modelOfANewCredential("fake-evaluator");
+    jdbc.update("update llm.model_deployments set evaluator_state='CANDIDATE' where evaluator_state='ACTIVE'");
+    jdbc.update("update llm.model_deployments set evaluator_state='ACTIVE' where id=?", active);
+    assign("evaluator", configured);
+
+    assertThat(body(get(BASE + "/evaluator-models/active")).path("id").asText()).isEqualTo(active.toString());
+  }
+}

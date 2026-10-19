@@ -8,25 +8,35 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-/** HU 10087: "Probar conexión" tiene un tope por usuario y por minuto. */
-@TestPropertySource(properties = "llm.providers.connection-test.max-per-minute=2")
+/** HU 10087: "Probar conexión" con key nueva tiene un tope por usuario y por minuto;
+ * la de una credencial guardada no, porque la cubre el caché por credencial. */
+@TestPropertySource(properties = "llm.providers.connection-test.max-per-minute=10")
 class ConnectionTestRateLimitIT extends AbstractIntegrationIT {
   private static final String TEST = "/api/llm/me/provider-credentials/connection-test";
 
-  private MockHttpServletResponse probe(UUID teacher) throws Exception {
-    return mvc.perform(post(TEST).header("X-Principal-Type", "user").header("X-User-Id", teacher.toString())
-            .header("X-User-Roles", "PROFESSOR").contentType(MediaType.APPLICATION_JSON)
-            .content("{\"provider_key\":\"fake\",\"configuration\":{},\"secrets\":{}}"))
+  private static final String KEYS = "/api/llm/me/provider-credentials";
+
+  private static final String FAKE_KEY = "{\"provider_key\":\"fake\",\"configuration\":{},\"secrets\":{}}";
+
+  private MockHttpServletResponse as(UUID teacher, MockHttpServletRequestBuilder request) throws Exception {
+    return mvc.perform(request.header("X-Principal-Type", "user").header("X-User-Id", teacher.toString())
+            .header("X-User-Roles", "PROFESSOR").contentType(MediaType.APPLICATION_JSON))
         .andReturn().getResponse();
+  }
+
+  private MockHttpServletResponse probe(UUID teacher) throws Exception {
+    return as(teacher, post(TEST).content(FAKE_KEY));
   }
 
   @Test
   void afterTheLimitTheTeacherWaitsAndOthersAreNotAffected() throws Exception {
     UUID ana = UUID.randomUUID();
 
-    assertThat(probe(ana).getStatus()).isEqualTo(200);
-    assertThat(probe(ana).getStatus()).isEqualTo(200);
+    for (int i = 0; i < 10; i++) {
+      assertThat(probe(ana).getStatus()).isEqualTo(200);
+    }
     var limited = probe(ana);
 
     assertThat(limited.getStatus()).isEqualTo(429);
@@ -34,5 +44,19 @@ class ConnectionTestRateLimitIT extends AbstractIntegrationIT {
     assertThat(json.readTree(limited.getContentAsString()).get("error").asText()).isEqualTo("rate_limited");
     assertThat(Integer.parseInt(limited.getHeader("Retry-After"))).isBetween(1, 60);
     assertThat(probe(UUID.randomUUID()).getStatus()).isEqualTo(200);
+  }
+
+  @Test
+  void savedCredentialsAreNotLimitedEvenInABurst() throws Exception {
+    UUID ana = UUID.randomUUID();
+    String saved = json.readTree(as(ana, post(KEYS).content(
+            "{\"provider_key\":\"fake\",\"display_name\":\"Ráfaga " + UUID.randomUUID()
+                + "\",\"configuration\":{},\"secrets\":{}}")).getContentAsString())
+        .get("id").asText();
+
+    for (int i = 0; i < 20; i++) {
+      assertThat(as(ana, post(KEYS + "/" + saved + "/connection-test")).getStatus()).isEqualTo(200);
+    }
+    assertThat(probe(ana).getStatus()).isEqualTo(200);
   }
 }

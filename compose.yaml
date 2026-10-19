@@ -88,6 +88,8 @@ services:
       # hay que reasignar con PUT /api/llm/model-assignments/{function} o arrancar con el volumen borrado.
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
       LLM_PROVIDER_FAKE_ENABLED: ${LLM_PROVIDER_FAKE_ENABLED:-true}
+      # Modelos que ofrece "Probar conexión", separados por coma; vacío ofrece el catálogo entero.
+      LLM_PROVIDERS_DISCOVERY_ALLOWED_MODELS: "${LLM_PROVIDERS_DISCOVERY_ALLOWED_MODELS:-}"
       # The base stack has no Courses mock. These defaults make configuration
       # explicit so Spring can start; deployments must override both values.
       LLM_COURSES_BASE_URL: ${LLM_COURSES_BASE_URL:-http://host.docker.internal:4300}

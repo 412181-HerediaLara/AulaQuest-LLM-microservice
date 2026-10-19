@@ -124,6 +124,8 @@ services:
       # Mientras Tema 05 prueba contra el bot, en el .env: SPRING_PROFILES_ACTIVE=dev y LLM_PROVIDER_FAKE_ENABLED=true.
       SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-default}"
       LLM_PROVIDER_FAKE_ENABLED: "${LLM_PROVIDER_FAKE_ENABLED:-false}"
+      # Modelos que ofrece "Probar conexión", separados por coma; vacío ofrece el catálogo entero.
+      LLM_PROVIDERS_DISCOVERY_ALLOWED_MODELS: "${LLM_PROVIDERS_DISCOVERY_ALLOWED_MODELS:-}"
       # Seed de demo del evaluador institucional (solo perfiles dev/test): siembra un Golden Set
       # marcado DEMO con referencias del propio modelo y, si no hay, el perfil institucional.
       LLM_DEMO_INSTITUTIONAL_CALIBRATION_ENABLED: "${LLM_DEMO_INSTITUTIONAL_CALIBRATION_ENABLED:-false}"
