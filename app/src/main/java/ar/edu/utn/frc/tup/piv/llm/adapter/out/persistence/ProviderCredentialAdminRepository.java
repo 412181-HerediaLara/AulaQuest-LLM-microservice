@@ -145,15 +145,22 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
             + " union all select upper(b.function),'respaldo '||b.priority,b.priority,d.id,d.model_id,"
             + "b.course_cohort_id from llm.course_function_model_backups b"
             + " join llm.model_deployments d on d.id=b.model_deployment_id where d.credential_id=?"
+            // El evaluador anterior rige mientras el nuevo del curso espera calibración:
+            // quitar su credencial dejaría al curso sin evaluador.
+            + " union all select upper(f.function),'anterior',8,d.id,d.model_id,f.course_cohort_id"
+            + " from llm.course_function_model_config f join llm.model_deployments d"
+            + " on d.id=f.previous_model_deployment_id"
+            + " where d.credential_id=? and f.activation_state<>'ACTIVE'"
             + " order by course nulls first,fn,prio",
         (rs, row) -> new Usage(
             rs.getString("fn"), rs.getString("role"), rs.getObject("id", UUID.class), rs.getString("model_id"),
             rs.getObject("course", UUID.class)),
-        credentialId, credentialId, credentialId, credentialId, credentialId);
+        credentialId, credentialId, credentialId, credentialId, credentialId, credentialId);
   }
 
   /** @param deploymentId modelo registrado
-   * @return funciones que lo usan como principal o respaldo */
+   * @return funciones que lo usan: principal, respaldo o anterior
+   *     de un curso en calibración */
   @Override
   public List<String> deploymentUsages(UUID deploymentId) {
     return jdbc.queryForList(
@@ -163,17 +170,44 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
             + " union all select upper(function)||' · principal · curso '||course_cohort_id"
             + " from llm.course_function_model_config where model_deployment_id=?"
             + " union all select upper(function)||' · respaldo '||priority||' · curso '||course_cohort_id"
-            + " from llm.course_function_model_backups where model_deployment_id=? order by 1",
-        String.class, deploymentId, deploymentId, deploymentId, deploymentId);
+            + " from llm.course_function_model_backups where model_deployment_id=?"
+            // Con un evaluador nuevo pendiente de calibración rige el anterior
+            // (FunctionModelConfigRepository): quitarlo dejaría al curso sin el que usa.
+            + " union all select upper(function)||' · anterior · curso '||course_cohort_id"
+            + " from llm.course_function_model_config where previous_model_deployment_id=?"
+            + " and activation_state<>'ACTIVE' order by 1",
+        String.class, deploymentId, deploymentId, deploymentId, deploymentId, deploymentId);
   }
 
   /** @param credentialId credencial
-   * @return modelos registrados (no archivados), del más viejo al más nuevo */
+   * @return modelos registrados (no archivados, o archivados como candidato pero
+   *     asignados a una función), del más viejo al más nuevo */
   @Override
   public List<Model> models(UUID credentialId) {
+    // Archivar un candidato a evaluador no lo saca de la función que lo usa: el
+    // runtime lo sigue invocando, así que la tarjeta tiene que mostrarlo. Con un
+    // evaluador de curso pendiente de calibración rige el anterior
+    // (FunctionModelConfigRepository), que también está en uso.
+    return modelsWhere(" and (d.candidate_archived_at is null or d.id in ("
+        + "select model_deployment_id from llm.function_model_config"
+        + " union select model_deployment_id from llm.function_model_backups"
+        + " union select model_deployment_id from llm.course_function_model_config"
+        + " union select previous_model_deployment_id from llm.course_function_model_config"
+        + " where activation_state<>'ACTIVE' and previous_model_deployment_id is not null"
+        + " union select model_deployment_id from llm.course_function_model_backups))", credentialId);
+  }
+
+  /** @param credentialId credencial
+   * @return modelos no archivados, del más viejo al más nuevo */
+  @Override
+  public List<Model> liveModels(UUID credentialId) {
+    return modelsWhere(" and d.candidate_archived_at is null", credentialId);
+  }
+
+  private List<Model> modelsWhere(String filter, UUID credentialId) {
     return jdbc.query(
-        "select id,model_id,coalesce(capabilities->>'kind','chat') kind from llm.model_deployments"
-            + " where credential_id=? and candidate_archived_at is null order by created_at,model_id",
+        "select d.id,d.model_id,coalesce(d.capabilities->>'kind','chat') kind from llm.model_deployments d"
+            + " where credential_id=?" + filter + " order by d.created_at,d.model_id",
         (rs, row) -> new Model(rs.getObject("id", UUID.class), rs.getString("model_id"), rs.getString("kind")),
         credentialId);
   }
@@ -195,11 +229,13 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
   }
 
   /** @param deploymentId modelo registrado
-   * @return la credencial dueña, o {@code null} si no existe o está archivado */
+   * @return la credencial dueña, aunque esté archivado, o {@code null} si no existe */
   @Override
   public UUID credentialOf(UUID deploymentId) {
+    // Incluye los archivados: uno que una función todavía usa se lista en la
+    // tarjeta y quitarlo tiene que responder con sus usos, no "no existe".
     return jdbc.query(
-            "select credential_id from llm.model_deployments where id=? and candidate_archived_at is null",
+            "select credential_id from llm.model_deployments where id=?",
             (rs, row) -> rs.getObject("credential_id", UUID.class), deploymentId)
         .stream().findFirst().orElse(null);
   }

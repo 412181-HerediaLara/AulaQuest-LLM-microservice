@@ -151,8 +151,9 @@ class RagBenchmarkServiceAiDisabledTest {
     assertThat(run).isNotNull();
     assertThat(run.totalCases()).isEqualTo(1);
     assertThat(run.successfulCases()).isEqualTo(1);
-    assertThat(observedCohort.get()).isEqualTo(cohort);
-    assertThat(observedDomain.get()).isEqualTo(AiCallDomain.RAG);
+    // El embedding de la medición es de plataforma (sin curso): no descuenta de la bolsa del curso.
+    assertThat(observedCohort.get()).isNull();
+    assertThat(observedDomain.get()).isEqualTo(AiCallDomain.PLATFORM);
     assertThat(AiCallScope.current()).isEqualTo(AiCallAttribution.NONE);
     verify(embeddings).embed(anyString(), any());
   }

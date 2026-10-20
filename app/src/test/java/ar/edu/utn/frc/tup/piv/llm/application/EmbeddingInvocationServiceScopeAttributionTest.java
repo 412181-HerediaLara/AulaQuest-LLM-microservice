@@ -61,7 +61,7 @@ class EmbeddingInvocationServiceScopeAttributionTest {
         .thenReturn(
             List.of(new EmbeddingResult(new float[768], "test-provider", "test-model")));
 
-    when(executor.run(any()))
+    when(executor.run(any(), any()))
         .thenAnswer(
             invocation -> {
               GatewayExecutor.Spec<?> spec = invocation.getArgument(0);
@@ -86,7 +86,7 @@ class EmbeddingInvocationServiceScopeAttributionTest {
     @SuppressWarnings("unchecked")
     ArgumentCaptor<GatewayExecutor.Spec<List<EmbeddingResult>>> captor =
         ArgumentCaptor.forClass(GatewayExecutor.Spec.class);
-    verify(executor).run(captor.capture());
+    verify(executor).run(captor.capture(), any());
 
     var actualAttribution = captor.getValue().attribution();
     assertThat(actualAttribution.courseCohortId()).isEqualTo(COHORT_ID);
@@ -110,7 +110,7 @@ class EmbeddingInvocationServiceScopeAttributionTest {
     @SuppressWarnings("unchecked")
     ArgumentCaptor<GatewayExecutor.Spec<List<EmbeddingResult>>> captor =
         ArgumentCaptor.forClass(GatewayExecutor.Spec.class);
-    verify(executor).run(captor.capture());
+    verify(executor).run(captor.capture(), any());
 
     var actualAttribution = captor.getValue().attribution();
     assertThat(actualAttribution.courseCohortId()).isEqualTo(COHORT_ID);
@@ -132,7 +132,7 @@ class EmbeddingInvocationServiceScopeAttributionTest {
     @SuppressWarnings("unchecked")
     ArgumentCaptor<GatewayExecutor.Spec<List<EmbeddingResult>>> captor =
         ArgumentCaptor.forClass(GatewayExecutor.Spec.class);
-    verify(executor).run(captor.capture());
+    verify(executor).run(captor.capture(), any());
 
     var actualAttribution = captor.getValue().attribution();
     assertThat(actualAttribution.courseCohortId()).isEqualTo(COHORT_ID);
@@ -156,7 +156,7 @@ class EmbeddingInvocationServiceScopeAttributionTest {
     @SuppressWarnings("unchecked")
     ArgumentCaptor<GatewayExecutor.Spec<List<EmbeddingResult>>> captor =
         ArgumentCaptor.forClass(GatewayExecutor.Spec.class);
-    verify(executor).run(captor.capture());
+    verify(executor).run(captor.capture(), any());
 
     var actualAttribution = captor.getValue().attribution();
     assertThat(actualAttribution.courseCohortId()).isEqualTo(otherCohort);
@@ -178,7 +178,7 @@ class EmbeddingInvocationServiceScopeAttributionTest {
     @SuppressWarnings("unchecked")
     ArgumentCaptor<GatewayExecutor.Spec<EmbeddingResult>> captor =
         ArgumentCaptor.forClass(GatewayExecutor.Spec.class);
-    verify(executor).run(captor.capture());
+    verify(executor).run(captor.capture(), any());
 
     var actualAttribution = captor.getValue().attribution();
     assertThat(actualAttribution.courseCohortId()).isEqualTo(COHORT_ID);
@@ -193,7 +193,7 @@ class EmbeddingInvocationServiceScopeAttributionTest {
     @SuppressWarnings("unchecked")
     ArgumentCaptor<GatewayExecutor.Spec<List<EmbeddingResult>>> captor =
         ArgumentCaptor.forClass(GatewayExecutor.Spec.class);
-    verify(executor).run(captor.capture());
+    verify(executor).run(captor.capture(), any());
 
     var actualAttribution = captor.getValue().attribution();
     assertThat(actualAttribution.courseCohortId()).isNull();

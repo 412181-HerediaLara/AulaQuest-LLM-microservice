@@ -13,6 +13,9 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
@@ -67,6 +70,31 @@ class RagMaterialIndexerTest {
         new RagDocument.Identity(UUID.randomUUID(), job.courseCohortId(), OffsetDateTime.now()),
         new RagDocument.Metadata("m.pdf", 10, 1, chunkCount, "preview"),
         new RagDocument.Lifecycle(false));
+  }
+
+  @Test
+  void embeddingEachMaterialUsesItsCourseWithoutInheritingTheCallersStudent() {
+    var caller = new AiCallAttribution(AiCallDomain.TUTOR, UUID.randomUUID(), UUID.randomUUID());
+    var materials = List.of(job(SourceType.LINK, "http://example.com/one", 1),
+        job(SourceType.LINK, "http://example.com/two", 1));
+    for (RagIngestionJob material : materials) {
+      stubFullIngestion(material, false);
+    }
+    var courses = materials.stream().map(RagIngestionJob::courseCohortId).iterator();
+    when(embeddings.embedBatch(anyList(), any())).thenAnswer(invocation -> {
+      assertThat(AiCallScope.current())
+          .isEqualTo(new AiCallAttribution(AiCallDomain.RAG, courses.next(), null));
+      return List.of(new EmbeddingResult(new float[768], "m", "d"));
+    });
+    for (RagIngestionJob material : materials) {
+      AiCallScope.with(caller, () -> {
+        indexer.ingestText(material, List.of(new ExtractedPage(1, "contenido del curso")));
+        assertThat(AiCallScope.current()).isEqualTo(caller);
+        return null;
+      });
+      assertThat(AiCallScope.current()).isEqualTo(AiCallAttribution.NONE);
+    }
+    assertThat(courses.hasNext()).isFalse();
   }
 
   @Test

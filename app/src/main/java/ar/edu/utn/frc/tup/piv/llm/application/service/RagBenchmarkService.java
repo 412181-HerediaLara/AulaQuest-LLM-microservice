@@ -315,7 +315,11 @@ public class RagBenchmarkService {
     }
     float[] vector;
     try {
-      vector = embeddings.embed(queryText, embeddingTimeout).vector();
+      // Medición de plataforma: sin curso, para no descontar de la
+      // bolsa del curso medido.
+      vector = AiCallScope.with(
+          new AiCallAttribution(AiCallDomain.PLATFORM, null, null),
+          () -> embeddings.embed(queryText, embeddingTimeout)).vector();
     } catch (EmbeddingTimeoutException | InvalidEmbeddingException | IllegalStateException exception) {
       LOG.error(
           "Benchmark RAG abortado: fallo de vectorización [courseCohortId={}]: {}",

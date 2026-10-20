@@ -14,6 +14,9 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -63,6 +66,32 @@ class ShadowEvaluationRunnerTest {
         List.of(source),
         mapper,
         new ShadowEvaluationRunner.Thresholds(1000, 5, 3, 0.2));
+  }
+
+  // La sombra es de plataforma: ninguna de sus llamadas va a un curso ni a un alumno.
+  @Test
+  void everyEvaluatorCallRunsAsPlatformConsumptionWithoutCourseOrUser() throws Exception {
+    var runner = runner();
+    when(source.load(run)).thenReturn(List.of(sample("c1")));
+    var seen = new java.util.ArrayList<AiCallAttribution>();
+    when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any()))
+        .thenAnswer(
+            invocation -> {
+              seen.add(AiCallScope.current());
+              return new ModelInvocationResult(SCORES, "fake", "m");
+            });
+
+    runner.execute(run.id());
+
+    assertThat(seen).hasSize(2);
+    assertThat(seen)
+        .allSatisfy(
+            attribution -> {
+              assertThat(attribution.domain()).isEqualTo(AiCallDomain.PLATFORM);
+              assertThat(attribution.courseCohortId()).isNull();
+              assertThat(attribution.userId()).isNull();
+            });
+    assertThat(AiCallScope.current()).isEqualTo(AiCallAttribution.NONE);
   }
 
   @Test

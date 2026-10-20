@@ -381,7 +381,10 @@ public class RagIngestionService {
     // la fila igual se escribe y materializa el tsvector.
     List<EmbeddingResult> chunkEmbeddings =
         RagEmbeddingPolicy.whenEnabled(
-            materialIndex.vectorsEnabled(), () -> embedInLots(chunkTexts, documentId, actor));
+            materialIndex.vectorsEnabled(),
+            () -> AiCallScope.with(
+                new AiCallAttribution(AiCallDomain.RAG, courseCohortId, null),
+                () -> embedInLots(chunkTexts, documentId, actor)));
     Set<UUID> suspects = instructionSuspects(chunks);
     try {
       if (suspects.isEmpty()) {

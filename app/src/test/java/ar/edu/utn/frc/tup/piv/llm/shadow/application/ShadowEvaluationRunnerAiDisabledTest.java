@@ -138,8 +138,10 @@ class ShadowEvaluationRunnerAiDisabledTest {
 
     verify(store, never()).fail(run.id(), "AI_DISABLED");
     verify(store).complete(eq(run.id()), any());
-    assertThat(scopeCourseSeen.get()).isEqualTo(courseId);
-    assertThat(scopeDomainSeen.get()).isEqualTo(AiCallDomain.EVALUATOR);
+    // La guarda del curso corta antes; cada llamada al modelo es de plataforma (sin curso),
+    // para no descontar de la bolsa del curso medido.
+    assertThat(scopeCourseSeen.get()).isNull();
+    assertThat(scopeDomainSeen.get()).isEqualTo(AiCallDomain.PLATFORM);
   }
 
   private ShadowSampleSource.Sample sample(String ref) {

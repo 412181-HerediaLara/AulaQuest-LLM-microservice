@@ -45,19 +45,29 @@ public class ProviderCredentialAdminService {
   /** Protocolos instalados. */
   private final ProviderCatalogPort registry;
 
+  /** Caché de pruebas de credenciales guardadas. */
+  private final ConnectionTestResults results;
+
+  /** Modelos que el servidor permite descubrir y registrar. */
+  private final DiscoveryAllowlist allowlist;
+
   /** @param repositoryParam credenciales y modelos
    * @param adminParam unicidad, edición, rotación y usos
    * @param credentialsParam reglas compartidas con el alta
    * @param secretsParam almacén de API keys
-   * @param registryParam protocolos instalados */
+   * @param registryParam protocolos instalados
+   * @param discoveryParam caché de pruebas guardadas y modelos permitidos */
   public ProviderCredentialAdminService(
       ProviderCredentialPort repositoryParam, ProviderCredentialAdminPort adminParam,
-      ProviderCredentialService credentialsParam, ProviderSecretStorePort secretsParam, ProviderCatalogPort registryParam) {
+      ProviderCredentialService credentialsParam, ProviderSecretStorePort secretsParam, ProviderCatalogPort registryParam,
+      ProviderDiscovery discoveryParam) {
     this.repository = repositoryParam;
     this.admin = adminParam;
     this.credentials = credentialsParam;
     this.secrets = secretsParam;
     this.registry = registryParam;
+    this.results = discoveryParam.results();
+    this.allowlist = discoveryParam.allowlist();
   }
 
   /** Edita nombre y configuración (por ejemplo la URL) sin tocar la key.
@@ -81,6 +91,7 @@ public class ProviderCredentialAdminService {
         current.providerKey(), config, secrets.resolve(current.secretHandle())));
     credentials.ensureUnique(scope, name, id);
     admin.updateDetails(id, name, config, actor);
+    results.invalidate(id);
     return view(active(scope, id));
   }
 
@@ -102,6 +113,7 @@ public class ProviderCredentialAdminService {
     adapter.discoverModels(material);
     var stored = secrets.store(new SecretSlot(id, current.courseCohortId(), current.ownerUserId()), newSecrets);
     admin.rotate(id, stored, ProviderCredentialService.mask(adapter.descriptor(), newSecrets), actor);
+    results.invalidate(id);
     return view(active(scope, id));
   }
 
@@ -132,6 +144,7 @@ public class ProviderCredentialAdminService {
     }
     admin.archiveModelsOf(id);
     repository.disable(id);
+    results.invalidate(id);
   }
 
   /** Prueba una key antes de guardarla (paso "Probar conexión" del alta).
@@ -145,7 +158,14 @@ public class ProviderCredentialAdminService {
         configuration, secretsToTry));
   }
 
+  /** @param modelId id que publica el proveedor
+   * @return {@code true} si el servidor permite descubrirlo y registrarlo */
+  public boolean discoverable(String modelId) {
+    return allowlist.allowed(modelId);
+  }
+
   /** "Probar conexión" de un proveedor ya cargado, con su key del Vault.
+   * Repetida dentro del minuto devuelve el último resultado sin llamar al proveedor.
    * @param course curso del alcance, o {@code null} si es global
    * @param id proveedor activo del alcance
    * @return latencia y modelos que ofrece el proveedor */
@@ -155,11 +175,11 @@ public class ProviderCredentialAdminService {
 
   private ConnectionResult testConnection(CredentialScope scope, UUID id) {
     Credential current = active(scope, id);
-    return probe(new ProviderCredentialMaterial(
-        current.providerKey(), current.configuration(), secrets.resolve(current.secretHandle())));
+    return results.cached(id, () -> probe(new ProviderCredentialMaterial(
+        current.providerKey(), current.configuration(), secrets.resolve(current.secretHandle()))));
   }
 
-  /** Registra un modelo del proveedor para poder asignarlo; hasta 3 por proveedor.
+  /** Registra un modelo permitido para poder asignarlo; hasta 3 por proveedor.
    * @param course curso del alcance, o {@code null} si es global
    * @param id proveedor activo del alcance
    * @param modelId modelo del proveedor
@@ -172,13 +192,19 @@ public class ProviderCredentialAdminService {
   private RegisteredModel registerModel(CredentialScope scope, UUID id, String modelId, String kind) {
     Credential current = active(scope, id);
     String model = modelId.trim();
-    var existing = admin.models(id);
+    // Los archivados que una función todavía usa se muestran, pero no ocupan
+    // lugar ni se devuelven como el modelo registrado.
+    var existing = admin.liveModels(id);
     var same = existing.stream().filter(m -> m.modelId().equals(model)).findFirst();
     if (same.isPresent()) {
       return new RegisteredModel(same.get().id(), same.get().modelId(), same.get().kind());
     }
+    if (!allowlist.allowed(model)) {
+      throw new IllegalArgumentException("El modelo " + model + " no está habilitado en este servidor.");
+    }
     if (existing.size() >= MAX_MODELS_PER_PROVIDER) {
-      throw new ModelLimitException("Este proveedor ya tiene 3 modelos. Quitá uno para agregar otro.");
+      throw new ModelLimitException("Este proveedor ya tiene 3 modelos activos (los archivados que una función usa no cuentan)."
+          + " Quitá uno para agregar otro.");
     }
     var saved = admin.register(id, current.providerKey(), model, kindOf(model, kind));
     return new RegisteredModel(saved.id(), saved.modelId(), saved.kind());
@@ -201,6 +227,10 @@ public class ProviderCredentialAdminService {
     var usages = admin.deploymentUsages(deploymentId);
     if (!usages.isEmpty()) {
       throw new CredentialInUseException("No se puede quitar un modelo que una función usa.", usages);
+    }
+    // Archivado y sin usos: ya no se muestra, así que para el que lo pide no existe.
+    if (admin.liveModels(credential).stream().noneMatch(m -> m.id().equals(deploymentId))) {
+      throw new ResourceNotFoundException("El modelo no existe");
     }
     repository.archiveCandidate(deploymentId);
   }
@@ -300,6 +330,7 @@ public class ProviderCredentialAdminService {
     var models = adapter.discoverModels(material);
     long latency = (System.nanoTime() - start) / NANOS_PER_MILLI;
     return new ConnectionResult(latency, models.stream()
+        .filter(m -> allowlist.allowed(m.modelId()))
         .map(m -> new DiscoveredModel(m.modelId(), m.displayName(), kindOf(m.modelId(), null))).toList());
   }
 

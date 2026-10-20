@@ -299,15 +299,16 @@ inventada** (HU91 · CA3).
   modelo asignado a la función `embedding` y, para el juez, el de la función `evaluator`, todo por
   el AI Gateway. Sus umbrales son provisorios hasta calibrarlos con respuestas corregidas a mano por
   la cátedra.
-- **Cuota propia del juez (LLM-EP12-H02 · T5):** el juez gasta de un presupuesto diario propio del
-  AI Gateway (`OPEN_ANSWER_GRADER`), separado del evaluador. Agotado, el corrector cae al resultado
-  sin IA con `needs_review: true`, igual que ante una caída del proveedor, y el evaluador no se
-  entera. Los embeddings siguen en el presupuesto de la función `embedding`. Variables de Tema 07:
+- **Cuota propia del corrector (LLM-EP12-H02 · T5 y #240):** todo el camino con IA (los dos
+  embeddings y el juez) gasta de un presupuesto diario propio del AI Gateway (`OPEN_ANSWER_GRADER`),
+  separado del evaluador y del RAG. Usa los modelos asignados a `embedding` y a `evaluator`. Agotado,
+  el corrector cae al resultado sin IA con `needs_review: true`, igual que ante una caída del
+  proveedor, y ni el evaluador ni el RAG se enteran. Variables de Tema 07:
 
   | Variable | Por defecto | Qué fija |
   |---|---|---|
-  | `LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_CALLS` | `2000` | Llamadas del juez por día (UTC) |
-  | `LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_COST_USD` | `5` | Costo del juez por día (UTC), en USD |
+  | `LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_CALLS` | `6000` | Llamadas del corrector por día (UTC): hasta 3 por corrección, unas 2000 correcciones con juez |
+  | `LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_COST_USD` | `5` | Costo del corrector por día (UTC), en USD |
 - **Plazo del camino con IA (LLM-EP12-H02):** la similitud y el juez comparten un plazo total. El juez
   usa lo que dejó la similitud y, si queda menos que su mínimo, no se lo llama: la respuesta sale sin IA
   con `needs_review: true`. Con un plazo de 25 s o más, Tema 07 no arranca. Variables de Tema 07:
