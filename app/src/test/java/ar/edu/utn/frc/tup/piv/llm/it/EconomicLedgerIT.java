@@ -893,6 +893,12 @@ class EconomicLedgerIT {
     assertFalse(first.authorize(admission.claim(), physical, BigDecimal.ONE));
     assertReason(EconomicFailure.Reason.OPERATION_CLOSED,
         () -> first.authorize(admission.claim(), costAttempt(UUID.randomUUID(), 1), BigDecimal.ONE));
+    jdbc.update("insert into llm.course_ai_budget(course_cohort_id,version,total_usd,created_by) values (?,2,1.3,?)", course, TEACHER);
+    first.topUp(topUp(student, UUID.randomUUID(), new BigDecimal("0.3")));
+    assertEquals(0, first.balance(account).availableUsd().signum());
+    assertEquals(0, first.balance(new EconomicAccount(EconomicAccount.Kind.COURSE, course, null)).availableUsd().signum());
+    assertThrows(BudgetExceededException.class,
+        () -> first.topUp(topUp(student, UUID.randomUUID(), new BigDecimal("0.01"))));
   }
 
   @Test
