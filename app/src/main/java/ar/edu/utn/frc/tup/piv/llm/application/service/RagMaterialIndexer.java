@@ -1,12 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialDocumentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialDocumentPort.MaterialMetadata;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialIndexerQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.RagActiveVersionCollision;
-import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
@@ -45,9 +43,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** Indexa el texto ya extraído de un material del curso con chunking,
  * embeddings y pgvector, con Shadow Indexing atómico al reemplazar versión.
  *
- * <p>Riesgo aceptado: sin heartbeat, un job que tarde más que el umbral de 15
- * minutos se recupera como huérfano. Con fuentes largas, agregarlo antes que
- * subir el umbral. */
+ * <p>El worker que lo invoca mantiene un heartbeat sobre {@code updated_at}
+ * mientras el job está en curso, para que un procesamiento largo no sea
+ * recuperado como huérfano por otra instancia. */
 @Service
 public class RagMaterialIndexer {
   /** Diagnóstico de lotes de embeddings fallidos. */
@@ -175,13 +173,16 @@ public class RagMaterialIndexer {
     if (pages == null || pages.isEmpty()) {
       throw new IllegalArgumentException("El texto extraído es obligatorio");
     }
+    String fileName = materialName(job.source(), contentId);
+    MaterialMetadata metadata =
+        new MaterialMetadata(fileName, job.source().unit(), job.source().topic());
     Optional<Integer> activeVersion = documents.activeVersion(courseCohortId, contentId);
     if (activeVersion.filter(indexed -> indexed >= version).isPresent()) {
       // Evento fuera de orden o reentrega: la versión activa ya es igual o más
       // nueva, así que el job quedó superado. Se reporta la versión activa (la
       // que sí está indexada), no la del job.
       RagDocument active = documents.findActiveByContent(courseCohortId, contentId).get(0);
-      documents.linkMaterial(courseCohortId, contentId, active.id(), true);
+      documents.linkMaterial(courseCohortId, contentId, active.id(), true, metadata);
       return new Indexed(active, active.version());
     }
 
@@ -205,11 +206,11 @@ public class RagMaterialIndexer {
       // liberando las compartidas) bajo el candado del contenido, para no correr
       // contra un retiro (C3).
       documents.lockContent(courseCohortId, contentHash);
-      documents.switchActiveDocument(courseCohortId, contentId, alreadyIndexed.get().id());
+      documents.switchActiveDocument(
+          courseCohortId, contentId, alreadyIndexed.get().id(), metadata);
       return new Indexed(alreadyIndexed.get(), version);
     }
 
-    String fileName = materialName(job.source(), contentId);
     UUID documentId = UUID.randomUUID();
     List<DocumentChunk> chunks =
         new ArrayList<>(chunker.createChunks(courseCohortId, documentId, fileName, pages));
@@ -236,11 +237,8 @@ public class RagMaterialIndexer {
     // un lote fallido deja sus fragmentos sin vector, sin abortar todo el job. En
     // modo léxico no se invoca al proveedor (LLM-EP09-H10, CA2).
     List<EmbeddingResult> chunkEmbeddings =
-        RagEmbeddingPolicy.whenEnabled(
-            materialIndex.vectorsEnabled(),
-            () -> AiCallScope.with(
-                new AiCallAttribution(AiCallDomain.RAG, courseCohortId, null),
-                () -> embedInLots(chunkTexts)));
+        RagEmbeddingPolicy.whenEnabledForCourse(
+            materialIndex.vectorsEnabled(), courseCohortId, () -> embedInLots(chunkTexts));
 
     boolean replacing = !documents.findActiveByContent(courseCohortId, contentId).isEmpty();
     RagDocument document =
@@ -271,7 +269,7 @@ public class RagMaterialIndexer {
           // #7608: si otro proceso del mismo material ya escribió, se aborta.
           documents.lockAndRequireNotIndexed(courseCohortId, contentId, contentHash);
           documents.saveMaterial(toWrite, job.source(), contentHash);
-          documents.linkMaterial(courseCohortId, contentId, documentId, toWrite.active());
+          documents.linkMaterial(courseCohortId, contentId, documentId, toWrite.active(), metadata);
           pageClassification.persist(documentId, classified);
           List<ExtractedPage> indexed =
               IngestionQualityEvaluator.withIndexedText(classifiedPages, chunks);
@@ -285,17 +283,18 @@ public class RagMaterialIndexer {
           auditIndexed(toWrite, contentId, version);
           return toWrite;
         });
-    return writeOrYield(write, document);
+    return writeOrYield(write, document, metadata);
   }
 
-  /** Escribe la versión; si otra entró activa mientras se vectorizaba (V75),
-   * rehace la escritura con los mismos embeddings. El índice de dedup (V157)
-   * es backstop: el candado por {@code cohort:hash} serializa a los escritores.
+  /** Escribe la versión o la rehace si otra entró activa (V75).
    * @param write escritura transaccional de la versión
    * @param document versión a escribir
-   * @return la versión escrita con la versión a reportar a Cursos */
+   * @param metadata metadata propia del material
+   * @return la versión escrita con la versión a reportar */
   private Indexed writeOrYield(
-      Function<RagDocument, RagDocument> write, RagDocument document) {
+      Function<RagDocument, RagDocument> write,
+      RagDocument document,
+      MaterialMetadata metadata) {
     UUID courseCohortId = document.courseCohortId();
     String contentId = document.contentId();
     int version = document.version();
@@ -304,7 +303,8 @@ public class RagMaterialIndexer {
       // contenido del job queda indexado y se reporta su versión.
       RagDocument written =
           MaterialAlreadyIndexedException.orExisting(() -> write.apply(document));
-      documents.linkMaterial(courseCohortId, contentId, written.id(), written.active());
+      documents.linkMaterial(
+          courseCohortId, contentId, written.id(), written.active(), metadata);
       return new Indexed(written, version);
     } catch (DuplicateKeyException collision) {
       if (!RagActiveVersionCollision.causedByActiveVersion(collision)) {
@@ -322,7 +322,7 @@ public class RagMaterialIndexer {
           .filter(active -> active >= version)
           .isPresent()) {
         RagDocument active = documents.findActiveByContent(courseCohortId, contentId).get(0);
-        documents.linkMaterial(courseCohortId, contentId, active.id(), true);
+        documents.linkMaterial(courseCohortId, contentId, active.id(), true, metadata);
         return new Indexed(active, active.version());
       }
       RagDocument passive =
@@ -330,7 +330,8 @@ public class RagMaterialIndexer {
               document.identity(), document.metadata(), new RagDocument.Lifecycle(false));
       RagDocument replayed =
           MaterialAlreadyIndexedException.orExisting(() -> write.apply(passive));
-      documents.linkMaterial(courseCohortId, contentId, replayed.id(), replayed.active());
+      documents.linkMaterial(
+          courseCohortId, contentId, replayed.id(), replayed.active(), metadata);
       return new Indexed(replayed, version);
     }
   }
@@ -417,6 +418,9 @@ public class RagMaterialIndexer {
           results.add(i < embedded.size() ? embedded.get(i) : null);
         }
       } catch (RuntimeException failure) {
+        // Configuración inválida o vector de dimensión incorrecta: no se
+        // resuelve reintentando ni con el reindex, así que el job debe fallar.
+        RagEmbeddingPolicy.rethrowIfPermanent(failure);
         LOG.warn(
             "Lote de embeddings fallido, fragmentos pendientes [desde={}, hasta={}, motivo={}]",
             from,

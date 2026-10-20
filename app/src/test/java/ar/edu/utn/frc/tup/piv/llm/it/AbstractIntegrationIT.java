@@ -42,6 +42,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
       "llm.shadow.dispatch-delay-ms=3600000",
       // El worker de ingesta RAG tampoco debe levantar los jobs que cada IT arma a mano.
       "llm.rag.worker-delay-ms=3600000",
+      // El heartbeat no debe renovar jobs RUNNING que los IT de recuperación fuerzan como viejos.
+      "llm.rag.worker-heartbeat-ms=3600000",
       // fixedDelay no evita la primera pasada al arrancar el contexto: sin esto el scheduler le roba
       // el job a los ITs que manejan el worker a mano (RagIngestionRetryFlowIT).
       "llm.rag.worker-initial-delay-ms=3600000",

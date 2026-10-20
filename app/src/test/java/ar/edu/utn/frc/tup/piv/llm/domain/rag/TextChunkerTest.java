@@ -200,6 +200,28 @@ class TextChunkerTest {
     assertThat(chunks.get(1).contentText()).startsWith(expectedOverlap);
   }
 
+  @Test
+  void aLineWithoutLettersIsNotASectionHeading() {
+    String page = "12345\n" + PAGE_TEXT_OVER_MIN_SIZE;
+    List<DocumentChunk> chunks =
+        chunker.createChunks(
+            courseCohortId, documentId, "doc.pdf", List.of(new ExtractedPage(1, page)));
+
+    assertThat(chunks).isNotEmpty();
+    assertThat(chunks).allSatisfy(chunk -> assertThat(chunk.sectionTitle()).isNull());
+  }
+
+  @Test
+  void aLongRunWithoutBoundariesFallsBackToTheHardCut() {
+    String page = "a".repeat(2500);
+    List<DocumentChunk> chunks =
+        chunker.createChunks(
+            courseCohortId, documentId, "doc.pdf", List.of(new ExtractedPage(1, page)));
+
+    assertThat(chunks).isNotEmpty();
+    assertThat(chunks.get(0).contentText()).hasSize(1000);
+  }
+
   private int overlapBetween(String previous, String current) {
     int maxOverlap = Math.min(previous.length(), current.length());
     int overlap = 0;

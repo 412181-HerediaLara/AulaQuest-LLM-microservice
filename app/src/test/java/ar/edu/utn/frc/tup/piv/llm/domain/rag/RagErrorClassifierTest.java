@@ -3,7 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
@@ -82,6 +84,20 @@ class RagErrorClassifierTest {
   void embeddingTimeoutIsTransient() {
     assertThat(classifier.isTransient(new EmbeddingTimeoutException("el proveedor no responde")))
         .isTrue();
+  }
+
+  @Test
+  void anEmbeddingConfigurationFailureIsPermanent() {
+    assertThat(
+            classifier.isTransient(
+                new EmbeddingConfigurationException("La función embedding está deshabilitada")))
+        .isFalse();
+  }
+
+  @Test
+  void anInvalidEmbeddingVectorIsPermanent() {
+    assertThat(classifier.isTransient(new InvalidEmbeddingException("384 dimensiones")))
+        .isFalse();
   }
 
   @Test

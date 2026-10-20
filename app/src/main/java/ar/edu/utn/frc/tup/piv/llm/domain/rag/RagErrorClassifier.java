@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
@@ -69,6 +71,10 @@ public final class RagErrorClassifier {
       // El proveedor no respondió a tiempo: es saturación, no un fallo del material.
       case SocketTimeoutException ignored -> Boolean.TRUE;
       case EmbeddingTimeoutException ignored -> Boolean.TRUE;
+      // Configuración inválida del modelo de embeddings o vector de dimensión
+      // incorrecta: reintentar devuelve lo mismo hasta corregir la configuración.
+      case EmbeddingConfigurationException ignored -> Boolean.FALSE;
+      case InvalidEmbeddingException ignored -> Boolean.FALSE;
       case OcrTimeoutException ignored -> Boolean.TRUE;
       // El AI Gateway (M1) ya distinguió caída del proveedor y timeout de modelo.
       // ProviderException es final y estas dos no la extienden, así que sin este

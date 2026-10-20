@@ -97,7 +97,8 @@ class RagIngestionJobWorkerNoAiTest {
     RagIngestionJobWorker.Options options =
         new RagIngestionJobWorker.Options(
             true, 25L * 1024 * 1024, clock, List.of(Duration.ofSeconds(30)), Duration.ofSeconds(30));
-    return new RagIngestionJobWorker(dependencies, options, activeGuard);
+    return new RagIngestionJobWorker(
+        dependencies, options, activeGuard, Duration.ofMinutes(15), 4);
   }
 
   @ParameterizedTest
