@@ -52,9 +52,9 @@ cada dominio decide su camino (§4)
 | `404` (cohorte inexistente o dada de baja) | Sin dato y se descarta lo cacheado: nunca se asume «con IA». |
 | `401` / `403` / `5xx` / timeout | Se usa el último valor cacheado; si no hay, sin dato. Primer fallo en `WARN`, los siguientes en `DEBUG`. |
 
-«Sin dato» llega a los dominios como `UNKNOWN`, que no habilita gasto. Excepción: el evaluador
-trata `UNKNOWN` como con IA y evalúa con modelo, para no dejar sin nota a un curso por una falla de
-Courses (decisión de G03, ver §4). En el registro de consumo,
+«Sin dato» llega a los dominios como `UNKNOWN`, que no habilita gasto en ningún dominio,
+incluido el evaluador (D1: fail-closed ante caída o 404 de Courses; revierte la excepción de G03
+para asegurar cero consumo de LLM, ver §4). En el registro de consumo,
 en cambio, se graba `course_ai_enabled = true` para no ocultar consumo real (ver
 [08 §ai_enabled](08-registro-de-consumo-de-ia.md)). Cuando el dato llega, una cohorte con
 `ai_enabled = false` queda fuera del resumen de consumo por defecto (`include_non_ai=false`); con
@@ -126,30 +126,34 @@ bien el cliente de Vault que llm-service ya tiene para las credenciales de prove
 | Dominio (`AiCallDomain`) | Debería, sin IA | Hoy | Hueco |
 |---|---|---|---|
 | Corrector de abiertas (`open_answer_grader`, EP-12) | Solo el camino sin IA, siempre con `needs_review: true` | ✅ `AiCorrectionRefiner` llama al juez y a embeddings solo con `AI_ENABLED` | — |
-| Evaluador (`evaluator`) | Motor de reglas sin modelo, nota provisoria | ⚠️ `EvaluationEngineSelector` elige el motor: con `NO_AI` el intento no llama a ningún modelo y queda estacionado (`RULES_ENGINE_PENDING`) **sin nota** hasta que el [motor de reglas](../registro/2026-10-17-g03-evaluador-motor-reglas-sin-ia.md) la publique; con `AI_ENABLED` o `UNKNOWN`, modelo ([registro](../registro/2026-10-17-g03-evaluador-motor-segun-modo-curso.md)) | P1 |
-| Tutor (`tutor`) | Búsqueda léxica en el material, sin modelo (LLM-EP05-H06) y selector con caída al camino sin IA (H07) | ❌ No consulta el modo: siempre usa el modelo | P2 |
-| RAG (`rag`) | Índice y búsqueda léxicos, síntesis extractiva ([ADR-025](../00-gobierno-y-evolucion/adr/ADR-025-arquitectura-doble-implementacion-rag.md)) | ⚠️ Los dos modos existen pero se eligen **para todo el servicio** (`LLM_RAG_MODALITY`, `LLM_RAG_INDEX_MODE`), no por cohorte | P3 |
-| Generador (`generator`) | Sin generación; ofrecer solo el banco existente | ❌ No consulta el modo | P4 |
-| Agente y desafío personalizado (`agent`, `personalized_challenge`) | Apagados | ❌ No consultan el modo | P4 |
-| Calibración | No se calibra: una cohorte sin IA se activa sin calibración | ➖ No necesita consultar. La relación va al revés: Courses pide calibración para encender la IA | P5 |
-| Moderación (`moderation`) | **Sigue activa.** La seguridad no depende del modo; 4 de sus 6 categorías ya se resuelven sin IA ([02](02-funciones-de-ia.md)) | ➖ No consulta, y está bien | — |
+| Evaluador (`evaluator`) | Motor de reglas sin modelo, nota provisoria (o cierre neutro por plazo) | ✅ `EvaluationEngine.forCourse` asigna `RULES` tanto con `NO_AI` como con `UNKNOWN` (D1, fail-closed). El intento queda `RULES_ENGINE_PENDING` sin evento. Desafíos avisa a Motor (`ANNOUNCEMENT`) sin nota; Motor cierra en neutro (ajuste 0 %, XP base) al vencer el plazo del práctico (24 h por defecto). Si el curso no tuvo chat con IA (el tutor sin IA no guarda turnos), el chequeo de evidencia publica `SCORE_NOT_EVALUATED NO_CHAT` y Motor cierra en neutro enseguida. Caso raro: chat con IA y la IA se apaga antes del cierre → espera hasta que vuelva la IA o el neutro por plazo. Tableros y alertas de diferidos deben excluir `RULES_ENGINE_PENDING` y `COURSE_BUDGET_EXHAUSTED` (no son caídas) | P1 |
+| Tutor (`tutor`) | Búsqueda léxica en el material, sin modelo (LLM-EP05-H06) y selector con caída al camino sin IA (H07) | ✅ Responde 200 con `state: unavailable`, `origin: unavailable`, `incident_reason: ai_disabled` y mensaje fijo «El tutor con IA no está habilitado para este curso.», sin descontar cuota, sin `ai_call_log` y sin guardar turnos con IA (FR-010) | P2 |
+| RAG (`rag`) | Índice y búsqueda léxicos, síntesis extractiva ([ADR-025](../00-gobierno-y-evolucion/adr/ADR-025-arquitectura-doble-implementacion-rag.md)) | ✅ Consulta devuelve contexto vacío sin embedder; `POST /rag/chat` responde 409 `AI_DISABLED`; ingesta queda `DEFERRED_NO_AI` (sin descarga, OCR ni embeddings) y emite `MATERIAL_INDEXED {chunk_count: 0}`; al encenderse la IA se indexa solo sin segundo evento (FR-020 a FR-025) | P3 |
+| Generador (`generator`) | Sin generación; ofrecer solo el banco existente | ✅ Creación y regeneración responden 409 `AI_DISABLED` (`code: AI_DISABLED`, `error: ai_disabled`); jobs encolados de cursos que perdieron la IA terminan `FAILED` con motivo `ai_disabled` sin llamar al modelo (FR-040, FR-041) | — |
+| Agente y desafío personalizado (`agent`, `personalized_challenge`) | Apagados | ✅ Mención @agente responde 204 sin RAG ni modelo (FR-011); red del AI Gateway corta llamadas no autorizadas antes del proveedor (FR-003) | — |
+| Calibración | No se calibra: una cohorte sin IA se activa sin calibración | ⚠️ Endpoints de calibración de curso (y subcalibraciones/verificaciones con curso) responden 409 `AI_DISABLED` y el worker no ejecuta (FR-050). **Hueco Q1:** Un curso que nació sin IA no puede llegar a `APPROVED` y por ende no puede encender la IA (FR-051) | P5 |
+| Moderación (`moderation`) | **Sigue activa.** La seguridad no depende del modo; detectores deterministas resuelven sin modelo | ✅ Con cohorte sin IA, `ModerationCandidateDecisionService` usa solo detectores deterministas (`FallbackModerationPort`): THREAT/INSULT → `BLOCK`, SELF_HARM → `PENDING` (revisión docente sin modelo). Lo no resuelto (`NONE`) se aprueba (`ALLOW deterministic`) con marca interna de auditoría en log/métrica (excepción a H-1, Clarification Q2, FR-060 a FR-062) | — |
 | Registro de consumo | Etiqueta cada llamada con `course_ai_enabled` | ✅ `GatewayUsageLog` | — |
 
 ## 5. Huecos (pedidos aparte)
 
 Ninguno se implementa en este documento. Cada uno se carga y prioriza por separado.
 
-- **P1 · Evaluador sin IA.** La elección del motor según `CourseAiModePort` ya está (C2). Falta
-  publicar la nota con proveedor `rules` (C6): tomar de a uno los intentos `RULES_ENGINE_PENDING`
-  y publicar la nota por intento. Hasta entonces una cohorte sin IA no consume modelo, pero sus
-  intentos esperan sin nota.
-- **P2 · Tutor sin IA.** Cargar y hacer LLM-EP05-H06 y H07, que esperan la decisión de ADR-025.
-- **P3 · RAG por cohorte.** Que la modalidad salga de `CourseAiModePort` y no solo de la variable
-  global. La variable puede seguir como tope del servicio.
-- **P4 · Generador, agente y desafío personalizado.** Definir qué ve un curso sin IA y cortar la
-  llamada al modelo.
-- **P5 · Calibración al encender la IA.** Contrato para que Courses pida una calibración cuando una
-  cohorte activa pasa a `ai_enabled = true` ([tpi-llm#158](https://github.com/2026-P4-BE/tpi-llm/issues/158)).
+- **P1 · Evaluador sin IA.** La elección del motor según `CourseAiModePort` asigna `RULES`
+  tanto con `NO_AI` como con `UNKNOWN` (D1). Los intentos esperan `RULES_ENGINE_PENDING` sin evento.
+  Aguas abajo, Motor cierra en neutro por plazo (24 h por defecto) o enseguida por `NO_CHAT` si no hubo
+  turnos de tutor. Publicar la nota por reglas antes del plazo (C6) queda como mejora opcional.
+- **P2 · Tutor sin IA.** Cerrado para corte de consumo: el tutor responde «no habilitado» (`incident_reason: ai_disabled`,
+  mensaje fijo) sin usar modelo ni descontar cuota. Búsqueda léxica en el material (LLM-EP05-H06/H07) sigue abierta para cuando se priorice.
+- **P3 · RAG por cohorte.** Cerrado para corte de consumo: consultas con contexto vacío, `/rag/chat` con 409
+  `AI_DISABLED` e ingesta diferida (`DEFERRED_NO_AI`) con `chunk_count: 0`. RAG léxico por cohorte (US #8350) sigue pendiente aparte.
+- **P4 · Generador, agente y desafío personalizado.** Cerrado: generador responde 409 `AI_DISABLED`, agente
+  responde 204 y la red del AI Gateway corta llamadas con cohorte sin IA antes del proveedor.
+- **P5 · Calibración al encender la IA y Hueco de Q1.** Documentado (Clarifications Q1, FR-051): un curso
+  sin IA no puede calibrar con IA (409 `AI_DISABLED`), por lo que no puede alcanzar `calibration_status = APPROVED`
+  en Courses; pero Courses exige `APPROVED` para encender la IA (`ai_enabled = true`). Por lo tanto, un curso
+  que nació sin IA hoy no puede encender la IA. Este hueco queda documentado para coordinar una solución bilateral
+  con Tema 02 ([tpi-llm#158](https://github.com/2026-P4-BE/tpi-llm/issues/158)).
 - **P6 · Backoffice.** El informe «Pantallas de backoffice para los servicios de IA» (2026-10-16)
   no muestra el modo. Proponer: aviso «Este curso no usa IA» arriba de la pestaña IA del curso, con
   Proveedores, Golden set y Presupuesto deshabilitados; y en Consumo, marcar el gasto de cohortes

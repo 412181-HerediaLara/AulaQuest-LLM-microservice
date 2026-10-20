@@ -205,6 +205,13 @@ allá de `classifier_used`. **No existe `BLOCK` con severidad `LOW`** ni `ALLOW`
 Un candidato que un proveedor marca con puntaje bajo (por debajo de nuestro umbral `MEDIUM`) termina en
 `ALLOW`/`LOW`. La decisión la manda la severidad que calculamos nosotros, no la marca del proveedor.
 
+> **Excepción a H-1 ("nunca ALLOW sin verificar") para cursos sin IA (2026-10-20):** En una cohorte
+> sin IA (`NO_AI` o `UNKNOWN`), la moderación no usa modelos y opera solo con detectores deterministas
+> (`FallbackModerationPort`). Lo que los detectores no resuelven se publica (`ALLOW deterministic`), por
+> decisión del 2026-10-19 (Clarification Q2). `chat-service` no tiene que cambiar nada: sigue el flujo
+> estándar al recibir `ALLOW`. La marca "no verificado por IA" se preserva internamente en `llm-service`
+> para auditoría.
+
 ### 3.4 Errores
 
 Formato RFC 7807 (`application/problem+json`) con `error` (código corto) y `request_id`.

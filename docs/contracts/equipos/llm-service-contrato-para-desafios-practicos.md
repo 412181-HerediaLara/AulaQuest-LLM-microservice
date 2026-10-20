@@ -326,6 +326,7 @@ Los campos desconocidos se ignoran.
 | Respuesta reemplazada por coincidir con el `expected_solution` | `guardrail_output` | `fuga_solucion` |
 | El modelo no pudo responder y el tutor sin IA está apagado | `unavailable` | `provider_unavailable` |
 | El modelo no pudo responder y respondió el tutor sin IA (desde el 3.20.0) | `rules` | `provider_unavailable` |
+| El curso no usa IA (o no se pudo confirmar; desde el 3.22.0) | `unavailable` | `ai_disabled` |
 
 Una respuesta reemplazada por el guardarraíl de salida se ve así:
 
@@ -351,6 +352,18 @@ Una respuesta del tutor sin IA se ve así (`state: completed`, porque el alumno 
 }
 ```
 
+Una respuesta cuando el curso no tiene habilitada la IA se ve así (`state: unavailable`, `incident_reason: ai_disabled`):
+
+```json
+{
+  "message": "El tutor con IA no está habilitado para este curso.",
+  "state": "unavailable",
+  "conversacion_id": "b1e2c3d4-0005-4a00-8000-000000000006",
+  "origin": "unavailable",
+  "incident_reason": "ai_disabled"
+}
+```
+
 - **`state` no cambia de significado**: una intervención sigue siendo `completed`.
 - **Los errores (`400`, `401`, `403`, `404`, `409`, `422`, `429`) no llevan estos campos.**
 - **Repetir la misma `Idempotency-Key` devuelve los mismos valores**, sin llamar al modelo.
@@ -358,6 +371,10 @@ Una respuesta del tutor sin IA se ve así (`state: completed`, porque el alumno 
   como una intervención sin clasificar, sin rechazar la respuesta. No agregamos un origen ni un motivo sin
   avisarles antes. `rules` se acordó con ustedes el 2026-10-15: súmenlo a su lista antes de que lo
   encendamos.
+- **`ai_disabled` (con `origin: unavailable`):** incorporado en el contrato 3.22.0 cuando el curso no tiene
+  habilitada la IA (`ai_enabled = false` en Courses) o Courses no responde (`UNKNOWN`). No descuenta cuota, no
+  registra `ai_call_log` y devuelve mensaje fijo («El tutor con IA no está habilitado para este curso.» o
+  «The AI tutor is not enabled for this course.»).
 - **`codigo_reemplazado` existe desde el 3.9.0.** Antes ese caso se guardaba como `fuga_solucion`. Los
   mensajes anteriores no se reclasifican.
 - Estos campos dicen qué control actuó. No prueban que la solución no se haya filtrado: la detección es
@@ -1127,7 +1144,7 @@ components:
           description: "Opcional. De dónde salió el texto de message: model (lo generó el modelo, aunque se le haya ocultado código); guardrail_input (aviso fijo: el mensaje del alumno se cortó antes de llegar al modelo); guardrail_output (texto de reemplazo: la respuesta del modelo se descartó); unavailable (aviso fijo: el modelo no pudo responder); rules (pregunta guía elegida por reglas de un catálogo porque el modelo no pudo responder; desde la 3.20.0). Ausente en respuestas repetidas con una Idempotency-Key completada antes de la versión 3.9.0."
         incident_reason:
           type: string
-          description: "Opcional. Motivo cuando hubo una intervención o una caída; ausente en una respuesta normal. Valores: jailbreak, intent_asks_solution, intent_manipulation, intent_off_topic, intent_offensive (con origin guardrail_input); codigo_reemplazado, fuga_solucion (con origin guardrail_output); codigo_oculto (con origin model); provider_unavailable (con origin unavailable). Puede sumar valores: un cliente debe tratar uno desconocido como una intervención sin clasificar."
+          description: "Opcional. Motivo cuando hubo una intervención o una caída; ausente en una respuesta normal. Valores: jailbreak, intent_asks_solution, intent_manipulation, intent_off_topic, intent_offensive (con origin guardrail_input); codigo_reemplazado, fuga_solucion (con origin guardrail_output); codigo_oculto (con origin model); provider_unavailable (con origin unavailable); ai_disabled (con origin unavailable). Puede sumar valores: un cliente debe tratar uno desconocido como una intervención sin clasificar."
     Problem:
       type: object
       description: RFC 7807. `codigo` (código estable de error) está reservado y hoy
