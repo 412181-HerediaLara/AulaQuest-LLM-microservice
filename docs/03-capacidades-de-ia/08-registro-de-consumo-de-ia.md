@@ -125,6 +125,9 @@ separado de la función técnica: embeddings del Tutor pueden consumir su cuenta
 
 El primer flujo conectado es Tutor. Seguridad/moderación institucional, evaluación,
 calibración, ingesta, shadow y mantenimiento no pasan a cobrar alumnos por esta ampliación.
+La recuperación de cohorte conserva dominio y usuario del contexto de esa misma cohorte,
+incluido Tutor; sin contexto mantiene AGENT sin usuario. Nunca hereda un alumno de otra
+cohorte. El embedding del retrieval no pierde su atribución al cambiar al worker.
 RAG directo/agente y disponibilidad económica compartida se integrarán en una segunda PR.
 Costo conocido o estimado sustentado se liquida con ocho decimales; evidencia posterior
 ajusta por delta. Uso parcial deja retención, ausencia de precio/uso no produce débito cero.

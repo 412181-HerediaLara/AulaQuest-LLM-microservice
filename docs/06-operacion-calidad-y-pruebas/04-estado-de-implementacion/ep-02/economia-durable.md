@@ -44,6 +44,12 @@ modalidad FIXED. No se modifica V146–V161 ni se ocupa el hueco V155.
 - Rechazos financieros son ProblemDetail 429/409/503, no respuestas pedagógicas exitosas.
   El replay del Tutor conserva el rechazo original; después de recargar se usa una clave nueva.
 
+`TutorEconomicGate` separa esa frontera de la conversación y sus guardarraíles. Las agrupaciones
+internas de autoría, saldo y activación son inmutables; JsonUnwrapped mantiene el JSON plano
+de OpenAPI. `llm.gateway.economy.http.rejections{reason}` cuenta respuestas HTTP rechazadas,
+incluidos replays: no representa intentos físicos, admisiones nuevas ni débitos. No sumar
+esa métrica con contadores financieros para inferir gasto.
+
 ### Activación no productiva: precondiciones y configuración
 
 1. Validar SHA candidato y cadena Flyway completa, incluido el upgrade desde V161. El servidor

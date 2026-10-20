@@ -54,6 +54,31 @@ argumentos explícitos (admisión OFF, protección ON), sin cambiar el comportam
 La compilación preliminar pasó; se repite limpia porque se detectaron estas correcciones
 antes de ejecutar verify. No se atribuye un verify completo a esa comprobación preliminar.
 
+### Correcciones del primer gate y cobertura ampliada
+
+El primer verify sobre `e1b7c14b750c9802cd3b3289cf0ae044ee0f93f7` falló en unitarias:
+6632 casos app, un fallo, un error y 14 omisiones existentes. No alcanzó los IT del ciclo.
+Se corrigieron la lectura de settings opcionales nulos en invocación legacy y el registro de
+la configuración completa en el slice de arranque. La aserción ahora comprueba el motivo
+exacto de fail-fast, no cualquier error de contexto. Ninguna prueba fue eliminada/excluida.
+
+PMD detectó problemas del código nuevo; se resolvieron agrupando tipos inmutables, separando
+la frontera económica del Tutor y acortando documentación repetida. No se modificaron reglas,
+supresiones ni umbrales. El fixture del modo fijo usa construcción explícita en vez de
+reflexión sobre un campo que dejó de existir; conserva las mismas aserciones de idempotencia.
+
+La ampliación focal posterior acredita **106 unitarias + 73 IT PASS** (49 ledger, 23 API,
+1 Tutor), sin fallos, errores ni omisiones. El Tutor ahora usa retrieval real sobre una fuente
+sintética y embedding HTTP local: tres intentos/liquidaciones por turno, replay y 429 sin
+otros envíos, dos embeddings y cuatro chats en dos turnos; saldo final `0.99950000`.
+Las rutas JSON se conservaron planas y Checkstyle pasó sin violaciones. Ese comando terminó
+fallando únicamente por un constructor innecesario señalado por PMD, corregido después;
+no equivale todavía al gate completo. Tarifas/modelos/credenciales del fixture son sintéticos.
+
+La consulta RAG de cohorte preserva el contexto Tutor/alumno de esa cohorte; el test de
+aislamiento verifica que otra cohorte no hereda ese alumno. No se cambian búsquedas, scores,
+umbrales de respaldo ni permisos de RAG. La versión desplegada/Gateway real sigue pendiente.
+
 ### Demo posterior autorizada
 
 1. Revisar versión desplegada/cadena Flyway y configuración siguiendo el runbook económico.
