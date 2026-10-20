@@ -1,5 +1,34 @@
 # Economía durable — matriz y evidencia de validación
 
+## PR #252 — integración final de #245 y cadena V163/V164/V165
+
+Base incorporada: `9feac7f2bc8abe694db796cfa3811002ae0914a8`. #245 se integró mientras
+se ejecutaba el gate de la base anterior. Por eso aquel resultado se conserva abajo, pero
+no sustituye la validación de esta integración.
+
+- #245 publica su metadata RAG como **V164**, no como la V162 candidata anterior. Se conserva
+  su SQL intacto y se renumera únicamente nuestra migración económica a **V165**, libre en
+  develop y las demás PR abiertas consultadas. Su SQL funcional es idéntico al anterior.
+- Se resuelve el conflicto del upgrade conservando las aserciones de versiones exactas y
+  checksums. Se prueba también el baseline V164: solo debe aplicar V165; la metadata del
+  enlace material/documento y PROVIDER_COST deben coexistir. No se usa outOfOrder/repair.
+- Se preservan los cambios RAG y la herencia de AiCallScope incorporados por #245. OpenAPI
+  mantiene nuestra ampliación 4.1.0 sobre la 4.0.0 de develop y la descripción de retry RAG.
+- Se hereda sin edición manual el POM de develop, incluido el piso RAG 97 % aprobado en #245.
+  No se cambian reglas, supresiones ni umbrales para validar esta rama.
+
+Focos de este árbol: **51 unitarias + 10 IT PASS**, sin fallos, errores ni omisiones,
+6 min 49 s. Incluye atribución/ejecución de embeddings, indexado de materiales, coherencia
+de contrato, siete upgrades y tres casos Tutor económico (consumo/replay/bloqueo y NO_AI/UNKNOWN).
+
+```powershell
+.\mvnw.cmd -B -pl app -am test '-Dtest=EmbeddingInvocationServiceTest,EmbeddingInvocationServiceScopeAttributionTest,ContractCoherenceTest,RagMaterialIndexerTest' '-Dsurefire.failIfNoSpecifiedTests=false' test-compile failsafe:integration-test failsafe:verify '-Dit.test=GatewayEconomicUpgradeIT,TutorEconomicBudgetIT' '-Dfailsafe.failIfNoSpecifiedTests=false'
+```
+
+Se eliminó únicamente la copia generada obsoleta del SQL económico V164 en `app/target/classes`
+antes de copiar recursos; no se modificó ningún SQL de RAG ni ninguna base persistente.
+Gate completo de este último árbol: **pendiente de registrar**.
+
 ## PR #252 — actualización posterior a #247, #253 y #254
 
 Base incorporada: `6bca0f21f5ab7d762643fb05926813d0b9869e32`. El gate sobre `29b09665a`
@@ -23,7 +52,12 @@ Comando desde la raíz:
 .\mvnw.cmd -B -pl app -am test '-Dtest=ContractCoherenceTest,ContractSnakeCaseAnalyzerTest,RequestIdAsyncApiContractTest,ProviderCredentialAdminServiceTest,GenerationSpecLegacyFingerprintTest,QuestionTypeTest,IndividualBudgetInvocationTest' '-Dsurefire.failIfNoSpecifiedTests=false'
 ```
 
-Gate completo sobre esta base: **pendiente de registrar**.
+Gate intermedio sobre `7e966d26b3ee5547a56730563a1a5c7af8dd20b3`: compilación, verify,
+Checkstyle, PMD y control de cobertura **BUILD SUCCESS**; verify duró 40 min 15 s. `app`
+contabilizó 6.949 unitarias (9 omitidas) y 1.315 IT (3 omitidas), sin fallos ni errores.
+Se registró un mensaje de cierre forzado de la JVM de Failsafe 30 s después de System.exit(0);
+el reactor y el check de cobertura terminaron con exit 0. No se modifica el timeout del runner.
+Logs `g03-pr252-develop-6bca-*` en el directorio temporal. Este gate ya es histórico por #245.
 No hubo push, despliegue, activación de flags ni operaciones en bases persistentes.
 
 ## PR #252 — integración de develop y resolución de conflictos

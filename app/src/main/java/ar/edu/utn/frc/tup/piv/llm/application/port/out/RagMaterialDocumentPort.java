@@ -8,6 +8,14 @@ import java.util.UUID;
 
 /** Document version operations used by the material indexer. */
 public interface RagMaterialDocumentPort {
+  /** Metadata pedagógica que pertenece al material (no al archivo canónico).
+   * Un valor nulo conserva el existente en el vínculo; para borrarlo hay que
+   * enviar cadena vacía.
+   * @param fileName nombre visible de la subida
+   * @param unit unidad del material, o {@code null}
+   * @param topic tema del material, o {@code null} */
+  record MaterialMetadata(String fileName, String unit, String topic) { }
+
   /** @param courseCohortId owning cohort
    * @param contentId material identifier
    * @return active version when present */
@@ -37,14 +45,44 @@ public interface RagMaterialDocumentPort {
    * @param contentId material identifier
    * @param documentId documento canónico
    * @param active si el material sirve ese documento */
-  void linkMaterial(UUID courseCohortId, String contentId, UUID documentId, boolean active);
+  default void linkMaterial(
+      UUID courseCohortId, String contentId, UUID documentId, boolean active) {
+    linkMaterial(courseCohortId, contentId, documentId, active, null);
+  }
+
+  /** Persiste el vínculo y su metadata.
+   * @param courseCohortId owning cohort
+   * @param contentId material identifier
+   * @param documentId documento canónico
+   * @param active si el material sirve ese documento
+   * @param metadata metadata de la subida, o {@code null} */
+  void linkMaterial(
+      UUID courseCohortId,
+      String contentId,
+      UUID documentId,
+      boolean active,
+      MaterialMetadata metadata);
 
   /** Cambia la versión servida de un material a un documento existente (dedup):
    * desactiva las anteriores (liberando las compartidas) y enlaza al nuevo.
    * @param courseCohortId owning cohort
    * @param contentId material identifier
    * @param documentId documento que pasa a servirse */
-  void switchActiveDocument(UUID courseCohortId, String contentId, UUID documentId);
+  default void switchActiveDocument(
+      UUID courseCohortId, String contentId, UUID documentId) {
+    switchActiveDocument(courseCohortId, contentId, documentId, null);
+  }
+
+  /** Cambia la versión servida conservando la metadata del material entrante.
+   * @param courseCohortId owning cohort
+   * @param contentId material identifier
+   * @param documentId documento que pasa a servirse
+   * @param metadata metadata de la subida, o {@code null} para conservarla */
+  void switchActiveDocument(
+      UUID courseCohortId,
+      String contentId,
+      UUID documentId,
+      MaterialMetadata metadata);
 
   /** Toma el candado del contenido por huella (mismo que el retiro), para
    * serializar dedup/indexación y retiro sobre el mismo contenido.

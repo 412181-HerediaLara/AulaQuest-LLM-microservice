@@ -22,11 +22,12 @@ import org.testcontainers.utility.DockerImageName;
 class GatewayEconomicUpgradeIT {
   @ParameterizedTest
   @CsvSource({
-      "152,153;154;156;157;158;159;160;161;163;164",
-      "154,156;157;158;159;160;161;163;164",
-      "156,157;158;159;160;161;163;164",
-      "161,163;164",
-      "163,164"})
+      "152,153;154;156;157;158;159;160;161;163;164;165",
+      "154,156;157;158;159;160;161;163;164;165",
+      "156,157;158;159;160;161;163;164;165",
+      "161,163;164;165",
+      "163,164;165",
+      "164,165"})
   void upgradeFromIntegratedBaselinesPreservesHistoryAndAddsProviderCostMode(String baselineVersion, String expectedVersions) {
     try (var database = new PostgreSQLContainer<>(DockerImageName.parse("pgvector/pgvector:pg16")
         .asCompatibleSubstituteFor("postgres"))) {
@@ -53,12 +54,14 @@ class GatewayEconomicUpgradeIT {
       assertEquals(expected, Arrays.stream(combined.info().pending()).map(info -> info.getVersion().toString()).toList());
       assertEquals(expected.size(), combined.migrate().migrationsExecuted);
       combined.validate();
-      assertEquals("164", combined.info().current().getVersion().toString());
+      assertEquals("165", combined.info().current().getVersion().toString());
       assertEquals(expected, jdbc.queryForList("select version from llm.flyway_schema_history"
           + " where installed_rank > ? order by installed_rank", String.class, lastRank));
       assertEquals(0, jdbc.queryForObject("select count(*) from llm.gateway_economic_entries", Integer.class));
       assertEquals(1, jdbc.queryForObject("select count(*) from information_schema.columns where table_schema = 'llm'"
           + " and table_name = 'gateway_economic_operations' and column_name = 'settlement_mode'", Integer.class));
+      assertEquals(3, jdbc.queryForObject("select count(*) from information_schema.columns where table_schema = 'llm'"
+          + " and table_name = 'rag_material_documents' and column_name in ('file_name','unit','topic')", Integer.class));
       assertEquals(history, jdbc.queryForList("select version,checksum from llm.flyway_schema_history"
           + " where installed_rank <= ? order by installed_rank", lastRank));
       assertEquals(java.util.List.of("153", "154", "156", "157", "158", "159", "160"), jdbc.queryForList(
@@ -116,9 +119,9 @@ class GatewayEconomicUpgradeIT {
           .schemas("llm").defaultSchema("llm").load();
       // V146-V148 (economía durable), V149-V152 (keys por curso, #205), V153-V154 (auditoría RAG EP-09),
       // V156 (origen rules del tutor sin IA, #209), V157 (capacidad de request_id), V158-V160 (dedup RAG)
-      // V161 (prioridad de re-moderación), V163 (DEFERRED_NO_AI) y V164 (costo por intento).
+      // V161 (prioridad de re-moderación), V163 (DEFERRED_NO_AI), V164 (metadata RAG) y V165 (costo por intento).
       List<String> expectedVersions = List.of("146", "147", "148", "149", "150", "151", "152", "153", "154",
-          "156", "157", "158", "159", "160", "161", "163", "164");
+          "156", "157", "158", "159", "160", "161", "163", "164", "165");
       assertEquals(expectedVersions, Arrays.stream(combined.info().pending()).map(info -> info.getVersion().toString()).toList());
       assertEquals(expectedVersions.size(), combined.migrate().migrationsExecuted);
       combined.validate();

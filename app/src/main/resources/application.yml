@@ -526,6 +526,12 @@ llm:
       link-enabled: ${LLM_RAG_SOURCES_LINK_ENABLED:true}
       video-enabled: ${LLM_RAG_SOURCES_VIDEO_ENABLED:true}
     worker-delay-ms: ${LLM_RAG_WORKER_DELAY_MS:5000}
+    # Heartbeat del job en ejecución: renueva updated_at para que un job largo no
+    # sea tratado como huérfano. El umbral de huérfano y los intentos máximos son
+    # configurables para no hardcodear la política de recuperación.
+    worker-heartbeat-ms: ${LLM_RAG_WORKER_HEARTBEAT_MS:60000}
+    worker-stale-after: ${LLM_RAG_WORKER_STALE_AFTER:PT15M}
+    worker-max-attempts: ${LLM_RAG_WORKER_MAX_ATTEMPTS:4}
     observability:
       material-metrics:
         max-pairs: ${LLM_RAG_MATERIAL_METRICS_MAX_PAIRS:1000}

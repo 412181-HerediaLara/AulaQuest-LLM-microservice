@@ -2125,15 +2125,15 @@ paths:
         '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
   /rag/jobs/{id}/retry:
     post:
-      summary: Reintenta un trabajo de ingesta en estado FAILED
-      description: Reencola un trabajo marcado FAILED (error recuperable) y lo devuelve a QUEUED. Requiere rol docente sobre la cohorte del trabajo.
+      summary: Reintenta un trabajo de ingesta fallido o interrumpido
+      description: Reencola un trabajo marcado FAILED (error recuperable) o en DEAD_LETTER cuya causa sea WORKER_INTERRUPTED (fallo de plataforma) y lo devuelve a QUEUED. Requiere rol docente sobre la cohorte del trabajo.
       operationId: retryRagIngestionJob
       security: [{gatewayService: []}]
       parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
       responses:
         '200': {description: Trabajo reencolado, content: {application/json: {schema: {$ref: '#/components/schemas/RagIngestionJob'}}}}
         '404': {description: 'Trabajo de ingesta inexistente, de otra cohorte o sin rol docente sobre ella (no se distingue para no filtrar su existencia)', content: {application/problem+json: {schema: {type: object}}}}
-        '409': {description: El trabajo no está en estado FAILED, content: {application/problem+json: {schema: {type: object}}}}
+        '409': {description: El trabajo no está en FAILED ni en DEAD_LETTER por WORKER_INTERRUPTED, content: {application/problem+json: {schema: {type: object}}}}
   /admin/rag/support-policy:
     get:
       summary: Get the RAG support policy (similarity threshold, top-k, minimum chunks)

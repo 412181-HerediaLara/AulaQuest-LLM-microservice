@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionFailurePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionFailurePort.RecoveredJobs;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionWorkerQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialMetricContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
@@ -201,15 +202,18 @@ public class RagIngestionFailureReporter {
   @Transactional
   public List<RagIngestionJob> recoverAndReport(
       OffsetDateTime staleBefore, int maxAttempts, Duration retryDelay, String details) {
-    List<RagIngestionJob> discarded =
-        jobs.recoverStaleRunning(staleBefore, maxAttempts, retryDelay);
-    for (RagIngestionJob job : discarded) {
+    RecoveredJobs recovered = jobs.recoverStaleRunning(staleBefore, maxAttempts, retryDelay);
+    for (RagIngestionJob job : recovered.requeued()) {
+      RagMaterialMetricContext context = RagMaterialMetricContext.from(job).orElse(null);
+      metrics.recordJobStateTransition(context, RagJobState.QUEUED);
+    }
+    for (RagIngestionJob job : recovered.discarded()) {
       RagMaterialMetricContext context = RagMaterialMetricContext.from(job).orElse(null);
       metrics.recordIngestionFailure(context, job.sourceType().name(), RagFailureReason.fromDetails(details));
       metrics.recordJobStateTransition(context, RagJobState.DEAD_LETTER);
       publish(job, details);
     }
-    return discarded;
+    return recovered.discarded();
   }
 
   /** @param job trabajo fallido

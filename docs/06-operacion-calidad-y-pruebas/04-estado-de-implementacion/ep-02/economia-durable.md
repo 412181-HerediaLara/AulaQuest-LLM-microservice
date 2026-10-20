@@ -20,16 +20,18 @@ inicial usa la bolsa existente; puede quedar PENDING_POOL. Una asignación anter
 cero, impide un segundo importe inicial. No se recobran filas históricas de `ai_call_log`.
 Los débitos históricos conciliados existentes se conservan.
 
-La migración económica nueva es **V164**. Inicialmente se publicó como V163 en esta rama;
-al integrar develop `7802790b1809281821cfd9b4ff2a8437b5d4ad24`, esa versión ya pertenece
-a RAG (`DEFERRED_NO_AI`). Se mueve únicamente nuestro SQL, sin cambios funcionales;
-V163 RAG queda intacta. V162 sigue en #245 y requiere coordinación antes del despliegue
-de esta cadena. No usar outOfOrder, repair ni modificar SQL ya aplicado. Los datos anteriores
-conservan modalidad FIXED y no se ocupa el hueco V155. Las pruebas previas que citan V163
-económica son históricas; no acreditan V164 ni este merge.
+La migración económica nueva es **V165**. Inicialmente se publicó como V163 en esta rama;
+al integrar develop `7802790b1809281821cfd9b4ff2a8437b5d4ad24`, se trasladó a V164 por
+la V163 de RAG (`DEFERRED_NO_AI`). Después se integró #245 en develop
+`9feac7f2bc8abe694db796cfa3811002ae0914a8`, con su metadata RAG en **V164**, no en la
+V162 candidata que había anunciado antes del merge. Se mueve únicamente nuestro SQL a V165,
+sin cambios funcionales; V163/V164 RAG quedan intactas. #245 ya no es una dependencia de merge
+pendiente. No usar outOfOrder, repair ni modificar SQL ya aplicado. Los datos anteriores
+conservan modalidad FIXED y no se ocupan los huecos V155/V162. Las pruebas previas que citan
+V163/V164 económicas son históricas; no acreditan V165 ni esta integración.
 
-No existe evidencia de despliegue persistente de nuestra antigua V163 económica: esta sesión
-solo la aplicó a contenedores efímeros. Si alguien desplegó ese HEAD fuera de esas pruebas,
+No existe evidencia de despliegue persistente de nuestras antiguas V163/V164 económicas:
+esta sesión solo las aplicó a contenedores efímeros. Si alguien desplegó esos HEAD fuera de esas pruebas,
 su entorno requiere verificar la cadena y coordinar compatibilidad antes de actualizar;
 la renumeración del código no corrige ni acredita automáticamente esa base.
 

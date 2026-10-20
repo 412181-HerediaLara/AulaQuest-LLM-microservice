@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -118,6 +119,25 @@ class RagDomainRecordsTest {
     assertThat(img.size().height()).isEqualTo(600);
     assertThat(img.format()).isEqualTo("PNG");
     assertThat(img.titleHint()).isEqualTo("Hint");
+  }
+
+  @Test
+  void aPageWithoutSignalsFallsBackToTheNeutralValue() {
+    var page = new ExtractedPage(2, "texto", null);
+    assertThat(page.signals()).isEqualTo(PageSignals.NONE);
+  }
+
+  @Test
+  void anExtractedTableValidatesItsInvariants() {
+    assertThatThrownBy(() -> new ExtractedTable(0, List.of(List.of("a")), "| a |"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("pageNumber");
+    assertThatThrownBy(() -> new ExtractedTable(1, List.of(List.of("a")), null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("markdown");
+
+    var table = new ExtractedTable(1, List.of(List.of("a", "b"), List.of("c", "d")), "| a | b |");
+    assertThat(table.columnCount()).isEqualTo(2);
   }
 
   @Test

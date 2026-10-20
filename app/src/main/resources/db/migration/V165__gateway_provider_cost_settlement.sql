@@ -1,5 +1,5 @@
 -- Approved G03 individual-budget plan: prospective provider-cost settlement.
--- V162 belongs to RAG PR #245; V163 is integrated RAG DEFERRED_NO_AI. Historical SQL is unchanged.
+-- V163 and V164 are integrated RAG migrations. Historical SQL is unchanged.
 ALTER TABLE llm.gateway_economic_operations
   ADD COLUMN settlement_mode VARCHAR(16) NOT NULL DEFAULT 'FIXED'
     CHECK (settlement_mode IN ('FIXED', 'PROVIDER_COST')),

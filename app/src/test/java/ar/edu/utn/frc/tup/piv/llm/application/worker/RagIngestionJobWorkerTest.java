@@ -17,7 +17,9 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
@@ -50,6 +52,8 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -117,7 +121,9 @@ class RagIngestionJobWorkerTest {
             failures,
             new RagMetrics()),
         new RagIngestionJobWorker.Options(
-            videoEnabled, 25L * 1024 * 1024, clock, backoff, Duration.ofSeconds(30)));
+            videoEnabled, 25L * 1024 * 1024, clock, backoff, Duration.ofSeconds(30)),
+        Duration.ofMinutes(15),
+        4);
   }
 
   @Test
@@ -807,6 +813,45 @@ class RagIngestionJobWorkerTest {
     verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
   }
 
+  @Test
+  void aPermanentEmbeddingConfigurationFailureLeavesTheJobFailed() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto principal");
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenThrow(
+            new EmbeddingConfigurationException("La función embedding está deshabilitada"));
+
+    worker.processNext();
+
+    verify(jobs, never()).requeue(any(), anyInt(), any(), any());
+    verify(failures)
+        .reportFailed(
+            eq(job),
+            eq(1),
+            eq("EMBEDDING_CONFIG_ERROR"),
+            eq(RagIngestionJobWorker.PROCESSING_ERROR));
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+  }
+
+  @Test
+  void anInvalidEmbeddingVectorLeavesTheJobFailed() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto principal");
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenThrow(new InvalidEmbeddingException("384 dimensiones"));
+
+    worker.processNext();
+
+    verify(failures)
+        .reportFailed(
+            eq(job),
+            eq(1),
+            eq("INVALID_EMBEDDING"),
+            eq(RagIngestionJobWorker.PROCESSING_ERROR));
+  }
+
   /** @param attempts intentos ya consumidos, para simular el reintento en curso */
   private void givenATransientFailureAfterAttempts(int attempts) {
     RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1, attempts);
@@ -861,8 +906,38 @@ class RagIngestionJobWorkerTest {
   }
 
   @Test
-  void recoversOrphanedRunningJobsOnEveryTick() {
-    when(jobs.claimNextQueued()).thenReturn(Optional.empty());
+  void heartbeatRenewsTheLeaseOfTheJobBeingProcessed() throws Exception {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    CountDownLatch started = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    when(jobs.claimNextQueued()).thenReturn(Optional.of(job), Optional.empty());
+    when(urlExtraction.extractMainText("https://x"))
+        .thenAnswer(
+            invocation -> {
+              started.countDown();
+              try {
+                release.await();
+              } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(interrupted);
+              }
+              return "texto";
+            });
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+
+    Thread processing = Thread.ofPlatform().start(worker::processNext);
+    assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+
+    worker.heartbeatRunningJobs();
+
+    verify(jobs).touchRunning(org.mockito.ArgumentMatchers.argThat(ids -> ids.contains(job.id())));
+    release.countDown();
+    processing.join(5000);
+  }
+
+  @Test
+  void recoversOrphanedRunningJobsOnEveryTick() {    when(jobs.claimNextQueued()).thenReturn(Optional.empty());
 
     worker.processNext();
 

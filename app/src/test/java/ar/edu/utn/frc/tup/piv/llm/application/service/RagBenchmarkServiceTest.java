@@ -109,6 +109,31 @@ class RagBenchmarkServiceTest {
     verify(repository).saveRun(run, null);
   }
 
+  @Test
+  void theBenchmarkAttributesTheQueryEmbeddingToThePlatformScope() {
+    RagBenchmarkCase item = answerCase();
+    UUID documentId = UUID.randomUUID();
+    RagBenchmarkCase named =
+        new RagBenchmarkCase(
+            item.id(), COHORT, item.queryText(), documentId, null, null, false, true);
+    when(repository.findActiveCases(COHORT)).thenReturn(List.of(named));
+    when(vectorStore.searchTopK(eq(COHORT), anyList(), any(), anyInt()))
+        .thenReturn(List.of(chunkAt(documentId, 1)));
+    var seen = new java.util.concurrent.atomic.AtomicReference<AiCallAttribution>();
+    when(embeddings.embed(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              seen.set(AiCallScope.current());
+              return new EmbeddingResult(new float[] {1f, 0f}, "fake", "fake-embedding");
+            });
+
+    service.execute(COHORT, null);
+
+    // Medición de plataforma: no descuenta de la bolsa del curso medido.
+    assertThat(seen.get().domain()).isEqualTo(AiCallDomain.PLATFORM);
+    assertThat(seen.get().courseCohortId()).isNull();
+  }
+
   private static RagBenchmarkRun persistedRun() {
     return new RagBenchmarkRun(
         UUID.randomUUID(),

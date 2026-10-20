@@ -415,4 +415,49 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
                 documentId))
         .isNull();
   }
+
+  /**
+   * Problema 1 del relevamiento: el top-K debe calcularse sobre el universo
+   * autorizado. Se fuerza el índice HNSW (secuencial off) y se llena otra
+   * cohorte con cientos de vecinos más cercanos; el filtro post-HNSW dejaba el
+   * resultado vacío. Con el CTE MATERIALIZED la búsqueda exacta devuelve los
+   * fragmentos de la cohorte pedida.
+   */
+  @Test
+  @Tag(RagRegressionIT.TAG)
+  void searchTopKReturnsAuthorizedChunksEvenWhenCloserChunksBelongToAnotherCohort() {
+    UUID cohortA = UUID.randomUUID();
+    UUID relevant = setupDocument(cohortA, true);
+    List<DocumentChunk> relevantChunks = new ArrayList<>();
+    List<EmbeddingResult> relevantEmbeddings = new ArrayList<>();
+    for (int index = 0; index < 297; index++) {
+      relevantChunks.add(
+          DocumentChunk.nuevo(
+              cohortA, relevant, "relevante.pdf", index + 1, index, "fragmento válido " + index));
+      relevantEmbeddings.add(embedding(axisVector(1)));
+    }
+    vectorStore.indexChunks(relevant, relevantChunks, relevantEmbeddings);
+
+    UUID cohortB = UUID.randomUUID();
+    UUID distractor = setupDocument(cohortB, true);
+    List<DocumentChunk> distractorChunks = new ArrayList<>();
+    List<EmbeddingResult> distractorEmbeddings = new ArrayList<>();
+    for (int index = 0; index < 500; index++) {
+      distractorChunks.add(
+          DocumentChunk.nuevo(
+              cohortB, distractor, "distractor.pdf", index + 1, index, "distractor " + index));
+      distractorEmbeddings.add(embedding(axisVector(0)));
+    }
+    vectorStore.indexChunks(distractor, distractorChunks, distractorEmbeddings);
+
+    jdbc.execute("set enable_seqscan = off");
+    try {
+      var results = vectorStore.searchTopK(cohortA, List.of(relevant), axisVector(0), 4);
+
+      assertThat(results).hasSize(4);
+      assertThat(results).extracting(DocumentChunk::documentId).containsOnly(relevant);
+    } finally {
+      jdbc.execute("set enable_seqscan = on");
+    }
+  }
 }

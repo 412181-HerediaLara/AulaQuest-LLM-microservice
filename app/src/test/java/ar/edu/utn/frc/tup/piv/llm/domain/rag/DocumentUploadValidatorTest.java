@@ -90,6 +90,16 @@ class DocumentUploadValidatorTest {
         .hasMessageContaining("no es un documento válido");
   }
 
+  @Test
+  void aMissingOrBlankFileNameIsDescribedGenerically() {
+    assertThatThrownBy(() -> validator.validateDeclaredSize(0, null))
+        .isInstanceOf(InvalidDocumentSourceException.class)
+        .hasMessageContaining("El archivo está vacío");
+    assertThatThrownBy(() -> validator.validateDeclaredSize(0, "   "))
+        .isInstanceOf(InvalidDocumentSourceException.class)
+        .hasMessageContaining("El archivo está vacío");
+  }
+
   private static byte[] oversizedPdf() {
     byte[] big = new byte[(int) MAX + 1];
     big[0] = '%';

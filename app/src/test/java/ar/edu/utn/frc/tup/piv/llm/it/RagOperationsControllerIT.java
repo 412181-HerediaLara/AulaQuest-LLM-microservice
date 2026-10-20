@@ -176,6 +176,25 @@ class RagOperationsControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void retryMovesAWorkerInterruptedDeadLetterBackToQueued() throws Exception {
+    UUID cohort = UUID.randomUUID();
+    RagIngestionJob job = seedJob(cohort, "c-1");
+    jobs.claimNextQueued();
+    jdbc.update(
+        "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', attempts = 4,"
+            + " last_error = 'WORKER_INTERRUPTED' where id = ?",
+        job.id());
+
+    JsonNode view =
+        body(
+            mvc.perform(asRagTeacher(post(RAG + "/jobs/" + job.id() + "/retry"), cohort))
+                .andExpect(status().isOk()));
+
+    assertThat(view.get("state").asText()).isEqualTo("QUEUED");
+    assertThat(jobs.findById(job.id()).orElseThrow().state()).isEqualTo(RagJobState.QUEUED);
+  }
+
+  @Test
   void retryOnANonFailedJobIs409() throws Exception {
     UUID cohort = UUID.randomUUID();
     RagIngestionJob job = seedJob(cohort, "c-1");

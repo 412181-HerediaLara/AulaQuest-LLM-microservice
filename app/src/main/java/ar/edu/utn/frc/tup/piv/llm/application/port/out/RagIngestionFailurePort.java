@@ -28,11 +28,22 @@ public interface RagIngestionFailurePort {
    */
   boolean markDeadLetter(UUID id, int attempts, String reason);
 
-  /** @param staleBefore threshold for orphaned running jobs
-   * @param maxAttempts attempts before discard
-   * @param retryDelay delay before requeueing
-   * @return jobs discarded after exhausting their attempts
-   */
-  List<RagIngestionJob> recoverStaleRunning(
+  /** Recupera los trabajos RUNNING huérfanos.
+   * @param staleBefore umbral de antigüedad
+   * @param maxAttempts intentos antes de descartar
+   * @param retryDelay espera antes de reencolar
+   * @return descartados y reencolados, con su diagnóstico */
+  RecoveredJobs recoverStaleRunning(
       OffsetDateTime staleBefore, int maxAttempts, Duration retryDelay);
+
+  /** Resultado de recuperar trabajos huérfanos.
+   * @param discarded trabajos que agotaron intentos y quedaron en Dead-Letter
+   * @param requeued trabajos que volvieron a la cola para otro intento */
+  record RecoveredJobs(List<RagIngestionJob> discarded, List<RagIngestionJob> requeued) {
+
+    /** @return si no hubo ningún trabajo huérfano recuperado */
+    public boolean isEmpty() {
+      return discarded.isEmpty() && requeued.isEmpty();
+    }
+  }
 }
