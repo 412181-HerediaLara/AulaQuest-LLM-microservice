@@ -23,6 +23,13 @@ VALUES
   ('gemini', 'gemini-embedding-001', 0.000150, 0.000000, '2026-10-13T00:00:00Z')
 ON CONFLICT (provider, model, effective_from) DO NOTHING;
 
+-- Los chats de anthropic y gemini se eligen en runtime (descubrimiento del proveedor), así que su
+-- precio no puede venir del repo. Esta consulta lista los desplegados, para cargar su precio oficial:
+SELECT provider_key, model_id, state
+FROM llm.model_deployments
+WHERE provider_key IN ('anthropic', 'gemini')
+ORDER BY 1, 2;
+
 -- Control: modelos usados que siguen sin precio (deben quedar solo fake y onnx-local).
 SELECT DISTINCT l.provider, l.model
 FROM llm.ai_call_log l
