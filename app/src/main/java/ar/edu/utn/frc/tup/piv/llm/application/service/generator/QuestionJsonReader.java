@@ -67,8 +67,8 @@ public final class QuestionJsonReader {
         switch (slot.type()) {
           case MULTIPLE_CHOICE -> readChoice(root, errors);
           case TRUE_FALSE -> readTrueFalse(root, errors);
-          case SINGLE_WORD -> readSingleWord(root, errors);
-          case ESSAY -> readEssay(root, errors);
+          case SHORT_ANSWER -> readSingleWord(root, errors);
+          case OPEN_ANSWER -> readEssay(root, errors);
         };
     if (!errors.isEmpty()) {
       throw new InvalidQuestionException(errors);

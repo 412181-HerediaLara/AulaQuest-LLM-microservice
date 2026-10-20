@@ -3,7 +3,7 @@
  * Reflejan los contratos de OpenAPI de llm-service (docs/contracts/llm-service.openapi.yaml).
  */
 
-export type QuestionType = 'MULTIPLE_CHOICE' | 'TRUE_FALSE' | 'SINGLE_WORD' | 'ESSAY';
+export type QuestionType = 'MULTIPLE_CHOICE' | 'TRUE_FALSE' | 'SHORT_ANSWER' | 'OPEN_ANSWER';
 
 export type QuestionDifficulty = 'EASY' | 'MEDIUM' | 'HARD';
 

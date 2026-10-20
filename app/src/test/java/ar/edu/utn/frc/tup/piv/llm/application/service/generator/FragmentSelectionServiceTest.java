@@ -69,8 +69,8 @@ class FragmentSelectionServiceTest {
                     Map.of(
                         QuestionType.MULTIPLE_CHOICE, 40,
                         QuestionType.TRUE_FALSE, 20,
-                        QuestionType.SINGLE_WORD, 20,
-                        QuestionType.ESSAY, 20),
+                        QuestionType.SHORT_ANSWER, 20,
+                        QuestionType.OPEN_ANSWER, 20),
                     Map.of(Difficulty.MEDIUM, 100)));
 
     var result =
@@ -84,8 +84,8 @@ class FragmentSelectionServiceTest {
     assertThat(result.stream().collect(Collectors.groupingBy(a -> a.slot().type(), Collectors.counting())))
         .containsEntry(QuestionType.MULTIPLE_CHOICE, 6L)
         .containsEntry(QuestionType.TRUE_FALSE, 3L)
-        .containsEntry(QuestionType.SINGLE_WORD, 3L)
-        .containsEntry(QuestionType.ESSAY, 3L);
+        .containsEntry(QuestionType.SHORT_ANSWER, 3L)
+        .containsEntry(QuestionType.OPEN_ANSWER, 3L);
     assertThat(picked(result)).extracting(SourceFragment::id).doesNotHaveDuplicates();
     assertThat(picked(result))
         .allSatisfy(

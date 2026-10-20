@@ -36,8 +36,8 @@ export class GenerationRequestFormComponent {
   // Proporción por tipo de pregunta (%)
   readonly typeMultipleChoice = signal<number>(100);
   readonly typeTrueFalse = signal<number>(0);
-  readonly typeSingleWord = signal<number>(0);
-  readonly typeEssay = signal<number>(0);
+  readonly typeShortAnswer = signal<number>(0);
+  readonly typeOpenAnswer = signal<number>(0);
 
   // Proporción por dificultad (%)
   readonly diffEasy = signal<number>(0);
@@ -50,7 +50,7 @@ export class GenerationRequestFormComponent {
 
   // Cálculos reactivos de validación
   readonly typeSum = computed(() =>
-    this.typeMultipleChoice() + this.typeTrueFalse() + this.typeSingleWord() + this.typeEssay(),
+    this.typeMultipleChoice() + this.typeTrueFalse() + this.typeShortAnswer() + this.typeOpenAnswer(),
   );
 
   readonly isTypeSumValid = computed(() => this.typeSum() === 100);
@@ -99,8 +99,8 @@ export class GenerationRequestFormComponent {
       type_percent: {
         MULTIPLE_CHOICE: Number(this.typeMultipleChoice()),
         TRUE_FALSE: Number(this.typeTrueFalse()),
-        SINGLE_WORD: Number(this.typeSingleWord()),
-        ESSAY: Number(this.typeEssay()),
+        SHORT_ANSWER: Number(this.typeShortAnswer()),
+        OPEN_ANSWER: Number(this.typeOpenAnswer()),
       },
       difficulty_percent: {
         EASY: Number(this.diffEasy()),

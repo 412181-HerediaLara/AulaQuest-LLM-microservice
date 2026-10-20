@@ -25,9 +25,24 @@ public record GenerationSpec(
    * @return SHA-256 en hexadecimal
    */
   public String fingerprint() {
+    return fingerprint(false);
+  }
+
+  /**
+   * Huella con los nombres anteriores al renombre ({@code SINGLE_WORD} y
+   * {@code ESSAY}). Un pedido guardado antes la tiene; el replay la acepta
+   * para no responder {@code idempotency_key_reused} a la misma clave.
+   *
+   * @return SHA-256 en hexadecimal, calculado con los nombres anteriores
+   */
+  public String legacyFingerprint() {
+    return fingerprint(true);
+  }
+
+  private String fingerprint(boolean legacyNames) {
     StringBuilder canonical = new StringBuilder(kind.name()).append('|').append(plan.total());
-    appendPercents(canonical, new TreeMap<>(plan.typePercent()));
-    appendPercents(canonical, new TreeMap<>(plan.difficultyPercent()));
+    appendPercents(canonical, new TreeMap<>(plan.typePercent()), legacyNames);
+    appendPercents(canonical, new TreeMap<>(plan.difficultyPercent()), legacyNames);
     for (DocumentRange range : scope.documents()) {
       canonical
           .append("|doc:")
@@ -45,9 +60,23 @@ public record GenerationSpec(
     return sha256(canonical.toString());
   }
 
-  private static void appendPercents(StringBuilder canonical, Map<? extends Enum<?>, Integer> percents) {
+  private static void appendPercents(
+      StringBuilder canonical, Map<? extends Enum<?>, Integer> percents, boolean legacyNames) {
     canonical.append('|');
-    percents.forEach((key, value) -> canonical.append(key.name()).append('=').append(value).append(','));
+    percents.forEach(
+        (key, value) ->
+            canonical
+                .append(nameOf(key, legacyNames))
+                .append('=')
+                .append(value)
+                .append(','));
+  }
+
+  private static String nameOf(Enum<?> key, boolean legacyNames) {
+    if (legacyNames && key instanceof QuestionType type) {
+      return type.legacyName();
+    }
+    return key.name();
   }
 
   private static String sha256(String text) {

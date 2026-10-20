@@ -38,7 +38,7 @@
     },
     {
       "question_id": "b1e2c3d4-0103-4a00-8000-000000000103",
-      "type": "SINGLE_WORD",
+      "type": "SHORT_ANSWER",
       "statement": "¿Cómo se llama la situación en que dos claves caen en la misma posición de una tabla hash?",
       "correct_answer": "colisión",
       "difficulty": "MEDIUM",
@@ -52,7 +52,7 @@
     },
     {
       "question_id": "b1e2c3d4-0104-4a00-8000-000000000104",
-      "type": "ESSAY",
+      "type": "OPEN_ANSWER",
       "statement": "Explicá cómo el encadenamiento resuelve las colisiones en una tabla hash.",
       "expected_answer": "Debe decir que cada posición guarda una lista con todas las claves que comparten el mismo valor hash.",
       "difficulty": "HARD",

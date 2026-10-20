@@ -425,8 +425,8 @@ public class DraftReviewService {
         model.put("correctOptionIndex", command.correctOptionIndex());
       }
       case TRUE_FALSE -> model.put("correctAnswer", command.correctAnswer());
-      case SINGLE_WORD -> model.put("correctAnswer", command.expectedAnswer());
-      case ESSAY -> model.put("expectedAnswer", command.expectedAnswer());
+      case SHORT_ANSWER -> model.put("correctAnswer", command.expectedAnswer());
+      case OPEN_ANSWER -> model.put("expectedAnswer", command.expectedAnswer());
       default -> throw new IllegalStateException("Tipo de pregunta desconocido: " + type);
     }
     try {

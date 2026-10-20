@@ -1,11 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.23.0
+  version: 4.0.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
+    ## Cambios de la 4.0.0 (breaking)
+
+    El generador de preguntas usa los nombres de tipo del banco de teóricos: `SINGLE_WORD` pasa a `SHORT_ANSWER` y `ESSAY` pasa a `OPEN_ANSWER`, en `type`, `type_percent` (en mayúscula y en snake_case) y en las respuestas de borrador. No hay alias: un pedido con `single_word` o `essay` responde 400. Los borradores guardados con los nombres viejos siguen legibles. Detalle en `docs/contracts/adendas/unificacion-tipos-generador.md`.
     ## Cambios de la 3.23.0 (aditivo)
 
     `GET /admin/moderation/providers` (ADMIN, solo lectura): proveedores de la moderación del chat en el orden del ruteo, con su modelo, si deciden en operación normal, si están registrados, el estado del breaker y el timeout propio. Sus modelos no se asignan por API: salen de la configuración del servicio. No expone claves ni URLs. Aditivo.
@@ -1586,7 +1589,7 @@ paths:
             example:
               kind: THEORY
               total_questions: 10
-              type_percent: { MULTIPLE_CHOICE: 60, TRUE_FALSE: 20, SINGLE_WORD: 0, ESSAY: 20 }
+              type_percent: { MULTIPLE_CHOICE: 60, TRUE_FALSE: 20, SHORT_ANSWER: 0, OPEN_ANSWER: 20 }
               difficulty_percent: { EASY: 0, MEDIUM: 100, HARD: 0 }
               documents: [{ document_id: 11111111-1111-1111-1111-111111111111, page_from: 1, page_to: 12 }]
               focus_topic: normalización
@@ -4828,7 +4831,7 @@ components:
       properties:
         kind: { type: string, enum: [THEORY, PRACTICAL], description: "El generador real de cada tipo llega con su historia; el simulado procesa ambos." }
         total_questions: { type: integer, minimum: 1, maximum: 30, description: "Tope configurable (llm.generator.max-questions)." }
-        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta; suma 100. La clave se acepta en mayúscula (`MULTIPLE_CHOICE`) o en snake_case (`multiple_choice`, la que manda el front compartido); la misma clave en las dos formas se rechaza.", propertyNames: { enum: [MULTIPLE_CHOICE, TRUE_FALSE, SINGLE_WORD, ESSAY, multiple_choice, true_false, single_word, essay] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
+        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta; suma 100. La clave se acepta en mayúscula (`MULTIPLE_CHOICE`) o en snake_case (`multiple_choice`, la que manda el front compartido); la misma clave en las dos formas se rechaza.", propertyNames: { enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER, multiple_choice, true_false, short_answer, open_answer] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         difficulty_percent: { type: object, description: "Porcentaje entero por dificultad; suma 100. Un nivel único es 100 % en ese nivel. La clave se acepta en mayúscula (`EASY`) o en snake_case (`easy`).", propertyNames: { enum: [EASY, MEDIUM, HARD, easy, medium, hard] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         documents:
           type: array
@@ -4919,7 +4922,7 @@ components:
         opcional ausente no se envía. Solo lo ve el docente que hizo el pedido (el resto recibe 404): las indicaciones libres
         nunca llegan a otro docente.
       properties:
-        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta pedido.", propertyNames: { enum: [multiple_choice, true_false, single_word, essay] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
+        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta pedido.", propertyNames: { enum: [multiple_choice, true_false, short_answer, open_answer] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         difficulty_percent: { type: object, description: "Porcentaje entero por dificultad pedido.", propertyNames: { enum: [easy, medium, hard] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         documents:
           type: array
@@ -4976,7 +4979,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         position: { type: integer, minimum: 1 }
-        type: { type: string, enum: [MULTIPLE_CHOICE, TRUE_FALSE, SINGLE_WORD, ESSAY] }
+        type: { type: string, enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER] }
         difficulty: { type: string, enum: [EASY, MEDIUM, HARD] }
         statement: { type: string, description: "Enunciado de la pregunta. Puede ser nulo si generation_failed es true." }
         options:
@@ -4985,7 +4988,7 @@ components:
           description: "Opciones posibles para MULTIPLE_CHOICE."
         correct_option_index: { type: integer, minimum: 0, description: "Índice (0-based) de la opción correcta para MULTIPLE_CHOICE." }
         correct_answer: { type: boolean, description: "Respuesta esperada para TRUE_FALSE." }
-        expected_answer: { type: string, description: "Respuesta esperada para SINGLE_WORD o guía esperada para ESSAY." }
+        expected_answer: { type: string, description: "Respuesta esperada para SHORT_ANSWER o guía esperada para OPEN_ANSWER." }
         review_status: { type: string, enum: [PENDING, APPROVED, DISCARDED] }
         edited: { type: boolean, description: "Indica si la pregunta fue modificada manualmente por el docente." }
         regenerations_used: { type: integer, minimum: 0, maximum: 3, description: "Cantidad de regeneraciones consumidas por esta pregunta." }
@@ -5018,7 +5021,7 @@ components:
           description: "Opciones para MULTIPLE_CHOICE."
         correct_option_index: { type: integer, minimum: 0, description: "Índice de la opción correcta para MULTIPLE_CHOICE." }
         correct_answer: { type: boolean, description: "Respuesta esperada para TRUE_FALSE." }
-        expected_answer: { type: string, description: "Respuesta esperada para SINGLE_WORD o guía para ESSAY." }
+        expected_answer: { type: string, description: "Respuesta esperada para SHORT_ANSWER o guía para OPEN_ANSWER." }
     ReviewDraftQuestion:
       type: object
       required: [review_status]

@@ -350,7 +350,7 @@ viajan en `snake_case`. Claves propias del sobre (las demás ya figuran en §4, 
 | ejemplo Tema 04 | `evaluationId` | `evaluation_id` | `app/src/test/resources/contract-example/theory-question-set.example.json:3` |
 | ejemplo Tema 04 | `questionId` | `question_id` | `app/src/test/resources/contract-example/theory-question-set.example.json:11` |
 
-Los valores de enum (`MULTIPLE_CHOICE`, `TRUE_FALSE`, `SINGLE_WORD`, `ESSAY`, `EASY`…) no cambian.
+Los valores de enum (`MULTIPLE_CHOICE`, `TRUE_FALSE`, `EASY`…) no cambian. Excepción documentada: en el generador, `SINGLE_WORD` pasa a `SHORT_ANSWER` y `ESSAY` a `OPEN_ANSWER` (ver [`unificacion-tipos-generador.md`](unificacion-tipos-generador.md)).
 
 ## 6. Puntos ciegos renombrados a mano (Map / SSE)
 
@@ -367,7 +367,7 @@ estos se renombraron en el origen y se fijan con pruebas de claves exactas:
 ## 7. Claves que NO cambian
 
 - **Valores de enum:** `DRAFT`, `APPROVED`, `ALLOW`, `BLOCK`, `PENDING`, `BAJA`, `MEDIA`, `ALTA`,
-  `MULTIPLE_CHOICE`, `TRUE_FALSE`, `SINGLE_WORD`, `ESSAY`, `EASY`, `MEDIUM`, `HARD`, `AUTONOMY`…
+  `MULTIPLE_CHOICE`, `TRUE_FALSE`, `EASY`, `MEDIUM`, `HARD`, `AUTONOMY`… (los tipos del generador `SINGLE_WORD` y `ESSAY` se renombran a `SHORT_ANSWER` y `OPEN_ANSWER`: ver [`unificacion-tipos-generador.md`](unificacion-tipos-generador.md))
 - **Claves que son DATO:** `challengeContext` (decisión del usuario, exenta en la guía), `transcript`,
   `metadata`, `configuration`, `secrets`, `capabilities`, y las claves de `Map` que elige el
   usuario/adaptador (p. ej. tipos de incidente `BLOCK_CONFIRMED`).
