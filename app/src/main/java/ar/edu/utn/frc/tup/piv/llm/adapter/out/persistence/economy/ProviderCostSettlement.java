@@ -89,7 +89,17 @@ final class ProviderCostSettlement {
     }
   }
 
-  /** Evidencia derivada de la fila física; NULL no se transforma en uso completo. */
+  /** Evidencia derivada de la fila física; NULL no se transforma en uso completo.
+   * @param operation operación hija
+   * @param account pagador
+   * @param input entrada conocida
+   * @param output salida conocida
+   * @param inputPrice precio por millar de entrada
+   * @param outputPrice precio por millar de salida
+   * @param priceSource revisión de tarifa
+   * @param usageQuality calidad del uso
+   * @param reserved cota reservada
+   * @param closed solicitud cerrada */
   private record Evidence(UUID operation, UUID account, Integer input, Integer output, BigDecimal inputPrice,
       BigDecimal outputPrice, String priceSource, String usageQuality, BigDecimal reserved, boolean closed) {
     boolean complete() {

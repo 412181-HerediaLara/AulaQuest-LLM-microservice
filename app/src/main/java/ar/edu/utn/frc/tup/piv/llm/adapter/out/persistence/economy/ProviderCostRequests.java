@@ -124,7 +124,17 @@ final class ProviderCostRequests {
         rs.getBigDecimal("minimum_available_usd"), rs.getTimestamp("deadline").toInstant(), rs.getTimestamp("closed_at") != null);
   }
 
-  /** Snapshot interno, nunca serializado ni registrado. */
+  /** Snapshot interno, nunca serializado ni registrado.
+   * @param id solicitud
+   * @param account pagador
+   * @param token permiso privado
+   * @param fingerprint contenido idempotente
+   * @param domain propósito original
+   * @param userId atribución original
+   * @param remaining sobre aún no expuesto
+   * @param minimum mínimo de admisión
+   * @param deadline fin del permiso
+   * @param closed cierre del sobre */
   record Stored(UUID id, EconomicAccount account, UUID token, String fingerprint, String domain, UUID userId,
       BigDecimal remaining, BigDecimal minimum, Instant deadline, boolean closed) { }
 }
