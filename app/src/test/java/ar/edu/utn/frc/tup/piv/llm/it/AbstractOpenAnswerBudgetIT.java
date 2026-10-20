@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.generator.SampleCourseMaterial;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerJudgePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
@@ -66,12 +65,11 @@ abstract class AbstractOpenAnswerBudgetIT extends AbstractGenerationIT {
   @Autowired private GenerationDraftStore draftStore;
   @Autowired private AiConsumptionQueryPort consumption;
   @MockitoBean protected OpenAnswerJudgePort judge;
-  @MockitoBean protected CourseAiModePort modes;
 
   @BeforeEach
   void courseWithAi() {
     when(modes.modeOf(any())).thenReturn(CourseAiMode.AI_ENABLED);
-    when(judge.judge(anyString(), anyList(), anyString())).thenReturn(new JudgeVerdict(true, 0.95));
+    when(judge.judge(anyString(), anyList(), anyString(), any())).thenReturn(new JudgeVerdict(true, 0.95));
     cleanTheCourse();
   }
 
@@ -140,6 +138,17 @@ abstract class AbstractOpenAnswerBudgetIT extends AbstractGenerationIT {
 
   /** Pedido de generación con un borrador aprobado cuya pregunta 1 sale de los apuntes. */
   private String approvedOrigin() throws Exception {
+    CourseAiMode configured = modes.modeOf(COHORT);
+    when(modes.modeOf(COHORT)).thenReturn(CourseAiMode.AI_ENABLED);
+    try {
+      return approvedOriginWithAi();
+    } finally {
+      when(modes.modeOf(COHORT)).thenReturn(configured);
+    }
+  }
+
+  /** El pedido de generación se crea con IA: un curso sin IA no genera (409). */
+  private String approvedOriginWithAi() throws Exception {
     String requestId = accept(UUID.randomUUID());
     assertThat(runner.runNext()).isTrue();
     ReviewDraft draft = draftStore.saveInitialDraftIfAbsent(ReviewDraft.initial(

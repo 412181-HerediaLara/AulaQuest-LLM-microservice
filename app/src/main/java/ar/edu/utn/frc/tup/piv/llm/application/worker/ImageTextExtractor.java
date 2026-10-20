@@ -42,13 +42,14 @@ final class ImageTextExtractor {
     this.budget = budgetParam;
   }
 
-  /** Sin OCR, una imagen no se puede indexar en este entorno: se rechaza antes
-   * de descargarla, en vez de reportarla como imagen sin texto.
+  /** Sin OCR (apagado o sin tessdata válido) una imagen no se puede indexar en
+   * este entorno: se rechaza antes de descargarla, en vez de invocar el nativo
+   * o reportarla como imagen sin texto.
    * @throws MaterialRejectionException con {@code UNSUPPORTED_MEDIA_TYPE} */
   void ensureAvailable() {
-    if (!ocr.isEnabled()) {
+    if (!ocr.isEnabled() || !ocr.available()) {
       throw new MaterialRejectionException(
-          UNSUPPORTED_MEDIA_TYPE, "El OCR de imágenes no está habilitado en este entorno");
+          UNSUPPORTED_MEDIA_TYPE, "El OCR de imágenes no está disponible en este entorno");
     }
   }
 

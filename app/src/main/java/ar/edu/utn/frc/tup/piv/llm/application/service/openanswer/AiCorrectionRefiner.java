@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.SimilarityBands;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.LongSupplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -60,6 +61,9 @@ public class AiCorrectionRefiner {
   /** Umbrales de similitud, validados al arrancar con el camino encendido. */
   private final SimilarityBands bands;
 
+  /** Reloj monotónico del plazo, en nanos. */
+  private final LongSupplier ticker;
+
   /** @param modesParam modo de IA del curso
    * @param similarityParam similitud por embeddings
    * @param judgeParam modelo juez
@@ -76,25 +80,29 @@ public class AiCorrectionRefiner {
       AiConsumptionQueryPort consumptionParam) {
     // La misma compuerta del evaluador (US #7901), con el interruptor del corrector.
     this(modesParam, similarityParam, judgeParam, propertiesParam, new CourseBudgetGate(
-        modesParam, budgetsParam, consumptionParam, propertiesParam.courseBudgetEnabled()));
+        modesParam, budgetsParam, consumptionParam, propertiesParam.courseBudgetEnabled()),
+        System::nanoTime);
   }
 
   /** @param modesParam modo de IA del curso
    * @param similarityParam similitud por embeddings
    * @param judgeParam modelo juez
    * @param propertiesParam configuración del camino con IA
-   * @param budgetParam bolsa de IA del curso */
+   * @param budgetParam bolsa de IA del curso
+   * @param tickerParam reloj monotónico del plazo, en nanos */
   AiCorrectionRefiner(
       CourseAiModePort modesParam,
       ObjectProvider<OpenAnswerSimilarityPort> similarityParam,
       ObjectProvider<OpenAnswerJudgePort> judgeParam,
       OpenAnswerAiProperties propertiesParam,
-      CourseBudgetGate budgetParam) {
+      CourseBudgetGate budgetParam,
+      LongSupplier tickerParam) {
     this.modes = modesParam;
     this.similarity = similarityParam;
     this.judge = judgeParam;
     this.properties = propertiesParam;
     this.budget = budgetParam;
+    this.ticker = tickerParam;
     this.bands = propertiesParam.enabled()
         ? new SimilarityBands(propertiesParam.acceptSimilarity(), propertiesParam.rejectSimilarity())
         : UNUSED_BANDS;
@@ -105,6 +113,9 @@ public class AiCorrectionRefiner {
    * @param base resultado sin IA
    * @return la decisión con IA, o vacío si no corresponde o la IA falló */
   public Optional<CorrectionVerdict> refine(AiQuestion question, CorrectionVerdict base) {
+    // El plazo corre desde acá: la consulta del modo del curso y la de la bolsa
+    // también cuentan para quedar debajo del corte del API Gateway.
+    var deadline = properties.enabled() ? AiPathDeadline.start(properties.deadline(), ticker) : null;
     if (!properties.enabled()
         || question.references().isEmpty()
         || question.suspectAnswer()
@@ -118,7 +129,7 @@ public class AiCorrectionRefiner {
     try {
       return Optional.of(AiCallScope.with(
           new AiCallAttribution(AiCallDomain.OPEN_ANSWER_GRADER, question.courseCohortId(), null),
-          () -> decide(question, base)));
+          () -> decide(question, base, deadline)));
     } catch (AiCorrectionUnavailableException unavailable) {
       LOG.warn("Corrección con IA no disponible, queda la sugerencia sin IA: {}",
           unavailable.getMessage());
@@ -138,21 +149,31 @@ public class AiCorrectionRefiner {
         || base.reason() == ReviewReason.NO_COVERAGE;
   }
 
-  private CorrectionVerdict decide(AiQuestion question, CorrectionVerdict base) {
+  // Todo el camino corre dentro de un plazo (llm.open-answer.ai.deadline) por
+  // debajo del corte del API Gateway: el juez usa lo que dejó la similitud y,
+  // si no alcanza, no se lo llama y queda el resultado sin IA.
+  private CorrectionVerdict decide(
+      AiQuestion question, CorrectionVerdict base, AiPathDeadline deadline) {
     double measured = similarity.getObject()
-        .similarity(question.studentAnswer(), question.references());
+        .similarity(question.studentAnswer(), question.references(), deadline);
     return switch (bands.classify(measured)) {
       // Como acordó H01, solo el juez con confianza alta saca la respuesta de la
       // revisión: la similitud sugiere, pero el docente confirma.
       case ACCEPT -> decided(true, true, ReviewReason.SEMANTIC_MATCH, base);
       case REJECT -> decided(false, true, ReviewReason.SEMANTIC_MISMATCH, base);
-      case GRAY -> judged(question, base);
+      case GRAY -> judged(question, base, deadline);
     };
   }
 
-  private CorrectionVerdict judged(AiQuestion question, CorrectionVerdict base) {
+  private CorrectionVerdict judged(
+      AiQuestion question, CorrectionVerdict base, AiPathDeadline deadline) {
+    if (deadline.remaining().compareTo(properties.judgeMinTime()) < 0) {
+      // Un juez que no llega a responder igual gasta: mejor no llamarlo.
+      throw new AiCorrectionUnavailableException(
+          "El plazo del camino con IA no alcanza para el juez", null);
+    }
     JudgeVerdict verdict = judge.getObject()
-        .judge(question.statement(), question.references(), question.studentAnswer());
+        .judge(question.statement(), question.references(), question.studentAnswer(), deadline);
     if (verdict.isConfident(properties.judgeMinConfidence())) {
       return decided(verdict.correct(), false, ReviewReason.JUDGED_CONFIDENT, base);
     }

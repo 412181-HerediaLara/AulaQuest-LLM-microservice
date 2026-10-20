@@ -27,6 +27,7 @@ Se registraron cinco respuestas `200`, `state: unavailable`, `origin: unavailabl
 - **Cuatro por capacidad del proveedor.** El Gateway registró `CAPACITY_LIMITED`, HTTP `429` y
   `NEXT_CANDIDATE`; las invocaciones del tutor fallaron en 64 a 68 ms. No se identificó qué cuota
   concreta se agotó ni se observó una señal de breaker abierto en las líneas consultadas.
+  Decisión posterior: [segunda cuenta de Groq como respaldo](2026-10-18-tutor-capacidad-groq.md).
 
 ## Por qué importa para el tutor sin IA
 

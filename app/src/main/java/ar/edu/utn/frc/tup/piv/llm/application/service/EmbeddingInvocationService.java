@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
@@ -15,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 
@@ -82,12 +84,27 @@ public class EmbeddingInvocationService {
    * @param attribution dominio, curso y usuario de la llamada
    * @return resultado con el vector ya validado */
   public EmbeddingResult embed(String text, Duration timeout, AiCallAttribution attribution) {
+    return embed(text, timeout, attribution, null, ModelFunction.EMBEDDING);
+  }
+
+  // Como embed con atribución, dentro del plazo de una operación que encadena
+  // varias llamadas (ver GatewayExecutor#run(Spec, OperationDeadline)) y con el
+  // presupuesto de quien llama: el modelo sigue siendo el de embedding.
+  /** @param text texto a vectorizar
+   * @param timeout timeout de cada intento
+   * @param attribution dominio, curso y usuario de la llamada
+   * @param deadline tiempo restante de la operación, o {@code null} si no hay
+   * @param budget función del Gateway en cuyo presupuesto cuenta la llamada
+   * @return resultado con el vector ya validado */
+  public EmbeddingResult embed(String text, Duration timeout, AiCallAttribution attribution,
+      OperationDeadline deadline, ModelFunction budget) {
+    Objects.requireNonNull(budget, "budget: falta la función de presupuesto de la llamada");
     var config = requireEnabled();
     return run(
         config,
         GatewayUsageLog.estimateTokens(text),
-        timeout,
-        attribution,
+        new Window(timeout, deadline, budget),
+        resolveAttribution(attribution),
         () -> adapter.embedQuery(config, text),
         result -> reportedUsage(result == null ? 0 : result.inputTokens()),
         this::validate);
@@ -111,6 +128,20 @@ public class EmbeddingInvocationService {
    * @return un resultado por texto, en el mismo orden */
   public List<EmbeddingResult> embedBatch(
       List<String> texts, Duration timeout, AiCallAttribution attribution) {
+    return embedBatch(texts, timeout, attribution, null, ModelFunction.EMBEDDING);
+  }
+
+  // Como embedBatch con atribución, dentro del plazo de una operación que
+  // encadena varias llamadas y con el presupuesto de quien llama.
+  /** @param texts textos a vectorizar en lote
+   * @param timeout timeout de cada intento
+   * @param attribution dominio, curso y usuario de la llamada
+   * @param deadline tiempo restante de la operación, o {@code null} si no hay
+   * @param budget función del Gateway en cuyo presupuesto cuenta la llamada
+   * @return un resultado por texto, en el mismo orden */
+  public List<EmbeddingResult> embedBatch(List<String> texts, Duration timeout,
+      AiCallAttribution attribution, OperationDeadline deadline, ModelFunction budget) {
+    Objects.requireNonNull(budget, "budget: falta la función de presupuesto de la llamada");
     if (texts == null || texts.isEmpty()) {
       return List.of();
     }
@@ -119,15 +150,15 @@ public class EmbeddingInvocationService {
     return run(
         config,
         tokens,
-        timeout,
-        attribution,
+        new Window(timeout, deadline, budget),
+        resolveAttribution(attribution),
         () -> adapter.embedDocuments(config, texts),
         batch ->
             reportedUsage(
                 batch == null
                     ? 0
                     : batch.stream()
-                        .filter(java.util.Objects::nonNull)
+                        .filter(Objects::nonNull)
                         .mapToInt(EmbeddingResult::inputTokens)
                         .sum()),
         this::validateBatch);
@@ -156,26 +187,53 @@ public class EmbeddingInvocationService {
             .or(() -> configs.findConfiguration(ModelFunction.EMBEDDING));
   }
 
+  /** Resuelve la atribución efectiva: si es nula o NONE, toma el alcance actual.
+   * @param attribution atribución recibida
+   * @return atribución efectiva */
+  private static AiCallAttribution resolveAttribution(AiCallAttribution attribution) {
+    if (attribution == null || AiCallAttribution.NONE.equals(attribution)) {
+      return AiCallScope.current();
+    }
+    return attribution;
+  }
+
+  // Espera de cada intento, plazo de la operación (si lo hay) y función en
+  // cuyo presupuesto cuenta la llamada.
+  private record Window(Duration timeout, OperationDeadline deadline, ModelFunction budget) { }
+
   private <T> T run(
       ModelDeploymentSummary config,
       int tokens,
-      Duration timeout,
+      Window window,
       AiCallAttribution attribution,
       java.util.function.Supplier<T> call,
       java.util.function.Function<T, int[]> usage,
       java.util.function.Consumer<T> validator) {
-    return executor.run(
+    GatewayExecutor.Spec<T> spec =
         new GatewayExecutor.Spec<>(
-            new GatewayExecutor.Target(ModelFunction.EMBEDDING, config.provider(), config.modelId(),
+            new GatewayExecutor.Target(window.budget(), config.provider(), config.modelId(),
                 deployments.credentialOf(config.id()).orElse(null)),
             new GatewayExecutor.Execution<>(
-                tokens, timeout, new GatewayExecutor.Callbacks<>(call, usage, validator)),
+                tokens, window.timeout(), new GatewayExecutor.Callbacks<>(call, usage, validator)),
             new GatewayExecutor.FailurePolicy(
-                "El adaptador de embeddings superó el timeout de " + timeout.toMillis() + "ms",
+                timeoutMessage(window),
                 "Fallo al invocar el adaptador de embeddings",
                 EmbeddingTimeoutException::new,
                 true),
-            attribution));
+            // Sin atribución explícita vale la del alcance del llamador,
+            // como en el modo durable.
+            AiCallAttribution.NONE.equals(attribution) ? AiCallScope.current() : attribution);
+    return executor.run(spec, window.deadline());
+  }
+
+  // Con plazo, el intento pudo cortarse antes de su timeout: el mensaje no lo
+  // atribuye al timeout configurado.
+  private static String timeoutMessage(Window window) {
+    String configured = window.timeout().toMillis() + "ms";
+    return window.deadline() == null
+        ? "El adaptador de embeddings superó el timeout de " + configured
+        : "El adaptador de embeddings superó el tiempo disponible (tope por intento: "
+            + configured + ", dentro del plazo de la operación)";
   }
 
   /** Un vector nulo o vacío dentro del lote es un chunk que no se pudo

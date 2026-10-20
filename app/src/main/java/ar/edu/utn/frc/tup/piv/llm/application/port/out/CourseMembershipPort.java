@@ -45,10 +45,11 @@ public interface CourseMembershipPort {
     }
 
     /** Docente con los roles reales: TEACHER, DOCENTE, PROFESSOR, GESTOR o
-     * PROFESSOR_READ_ONLY, con membresía activa. Lo usa calibración.
+     * PROFESSOR_READ_ONLY, en una cohorte activa o en borrador. Lo usa
+     * calibración.
      * @return true si es docente del curso, de escritura o solo lectura */
     public boolean isActiveCourseTeacher() {
-      boolean active = ActiveStatus.of(status);
+      boolean active = ActiveStatus.forTeacher(status);
       String normalized = role == null ? "" : role.trim().toUpperCase(java.util.Locale.ROOT);
       boolean teacherRole = "TEACHER".equals(normalized) || "DOCENTE".equals(normalized)
           || "PROFESSOR".equals(normalized) || "GESTOR".equals(normalized)
@@ -63,10 +64,10 @@ public interface CourseMembershipPort {
           && "PROFESSOR".equalsIgnoreCase(role);
     }
 
-    /** @return true si es docente con membresía activa y permiso de escritura:
-     *     los roles de solo lectura no mutan el curso */
+    /** @return true si es docente con permiso de escritura en una cohorte
+     *     activa o en borrador: los de solo lectura no mutan el curso */
     public boolean canMutate() {
-      boolean active = ActiveStatus.of(status);
+      boolean active = ActiveStatus.forTeacher(status);
       String normalized = role == null ? "" : role.trim().toUpperCase(java.util.Locale.ROOT);
       boolean writer = "TEACHER".equals(normalized) || "DOCENTE".equals(normalized)
           || "PROFESSOR".equals(normalized) || "GESTOR".equals(normalized);

@@ -6,9 +6,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderInvocatio
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderReply;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationProviderPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalAccounting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
@@ -52,6 +55,10 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
   private final Pause pause;
   /** Physical observation only; never reserves calibration quota or logical funds. */
   private final GatewayPhysicalAccounting physical;
+  /** Guarda de IA por curso; nula en compatibilidad. */
+  private final CourseAiGuard guard;
+  /** Si la guarda por curso está activa. */
+  private boolean enforce = true;
 
   /** Creates the provider adapter with three retries starting at 15 s.
    * @param gatewayParam provider invocation gateway
@@ -81,14 +88,49 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
    * @param maxRetriesParam existing retry policy
    * @param firstWaitMsParam existing initial wait
    * @param physicalParam observation without another reservation */
-  @Autowired
   public CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam, ProviderRegistry registryParam,
+      ProviderCredentialPort credentialsParam,
+      int maxRetriesParam, long firstWaitMsParam,
+      GatewayPhysicalAccounting physicalParam) {
+    this(gatewayParam, registryParam, credentialsParam,
+        new Retries(maxRetriesParam, Duration.ofMillis(firstWaitMsParam)), Thread::sleep, physicalParam,
+        null);
+  }
+
+  @Autowired
+  CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam, ProviderRegistry registryParam,
       ProviderCredentialPort credentialsParam,
       @Value("${llm.calibrations.rate-limit.max-retries:3}") int maxRetriesParam,
       @Value("${llm.calibrations.rate-limit.first-wait-ms:15000}") long firstWaitMsParam,
-      GatewayPhysicalAccounting physicalParam) {
+      GatewayPhysicalAccounting physicalParam,
+      CourseAiGuard guardParam) {
     this(gatewayParam, registryParam, credentialsParam,
-        new Retries(maxRetriesParam, Duration.ofMillis(firstWaitMsParam)), Thread::sleep, physicalParam);
+        new Retries(maxRetriesParam, Duration.ofMillis(firstWaitMsParam)), Thread::sleep, physicalParam,
+        guardParam);
+  }
+
+  /** @param gatewayParam provider boundary
+   * @param registryParam capabilities
+   * @param credentialsParam stored key
+   * @param guardParam guarda de acceso por curso */
+  public CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam,
+      ProviderRegistry registryParam, ProviderCredentialPort credentialsParam,
+      CourseAiGuard guardParam) {
+    this(gatewayParam, registryParam, credentialsParam,
+        new Retries(DEFAULT_RETRIES, DEFAULT_FIRST_WAIT), Thread::sleep, null, guardParam);
+  }
+
+  /** @param gatewayParam provider boundary
+   * @param registryParam capabilities
+   * @param credentialsParam stored key
+   * @param guardParam guarda de acceso por curso
+   * @param enforceParam si se activa la verificación por curso */
+  public CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam,
+      ProviderRegistry registryParam, ProviderCredentialPort credentialsParam,
+      CourseAiGuard guardParam, boolean enforceParam) {
+    this(gatewayParam, registryParam, credentialsParam,
+        new Retries(DEFAULT_RETRIES, DEFAULT_FIRST_WAIT), Thread::sleep, null, guardParam);
+    this.enforce = enforceParam;
   }
 
   /** @param gatewayParam provider invocation gateway
@@ -98,11 +140,17 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
    * @param pauseParam how to wait */
   CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam, ProviderRegistry registryParam,
       ProviderCredentialPort credentialsParam, Retries retries, Pause pauseParam) {
-    this(gatewayParam, registryParam, credentialsParam, retries, pauseParam, null);
+    this(gatewayParam, registryParam, credentialsParam, retries, pauseParam, null, null);
   }
 
   CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam, ProviderRegistry registryParam,
       ProviderCredentialPort credentialsParam, Retries retries, Pause pauseParam, GatewayPhysicalAccounting physicalParam) {
+    this(gatewayParam, registryParam, credentialsParam, retries, pauseParam, physicalParam, null);
+  }
+
+  CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam, ProviderRegistry registryParam,
+      ProviderCredentialPort credentialsParam, Retries retries, Pause pauseParam,
+      GatewayPhysicalAccounting physicalParam, CourseAiGuard guardParam) {
     this.gateway = gatewayParam;
     this.registry = registryParam;
     this.credentials = credentialsParam;
@@ -110,12 +158,14 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
     this.firstWait = retries.firstWait();
     this.pause = pauseParam;
     this.physical = physicalParam;
+    this.guard = guardParam;
   }
 
   @Override
   public CalibrationProviderReply invoke(UUID deploymentId,
       CalibrationCredential credential,
       CalibrationProviderInvocation invocation) {
+    checkCourseAiGuard();
     // The stored credential knows where its secret lives. Rebuilding it from
     // the calibration copy lost the Vault reference, and since every key moved
     // to the Vault (ADR-027) each run failed with INVALID_CREDENTIAL before
@@ -127,6 +177,18 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
     return physical == null || !physical.enabled()
         ? invokeWithRetries(deploymentId, persistenceCredential, request)
         : GatewayPhysicalScope.operation(() -> invokeWithRetries(deploymentId, persistenceCredential, request));
+  }
+
+  /** Corta la invocación si la calibración pertenece a un curso con IA deshabilitada. */
+  private void checkCourseAiGuard() {
+    if (!enforce || guard == null) {
+      return;
+    }
+    AiCallAttribution scope = AiCallScope.current();
+    UUID courseCohortId = scope.courseCohortId();
+    if (courseCohortId != null && !guard.allows(courseCohortId)) {
+      throw new CourseAiDisabledException(courseCohortId, scope.domain());
+    }
   }
 
   // With a free account (Groq) a few cases in a row exceed the per minute

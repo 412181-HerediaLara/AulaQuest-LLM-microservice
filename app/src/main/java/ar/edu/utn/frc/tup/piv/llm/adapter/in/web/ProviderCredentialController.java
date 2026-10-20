@@ -17,6 +17,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
@@ -165,7 +167,9 @@ public class ProviderCredentialController {
                 "El proveedor no respondió a tiempo",
                 "El proveedor no pudo responder la prueba",
                 IllegalStateException::new,
-                false)));
+                false),
+            // La prueba del ADMIN es consumo de plataforma, sin curso.
+            new AiCallAttribution(AiCallDomain.PLATFORM, null, null)));
   }
 
   /** Admin humano con su regla; los servicios conservan la de develop.
@@ -248,7 +252,7 @@ public class ProviderCredentialController {
 
   /** Consulta al proveedor qué modelos están disponibles con la credencial.
    * @param id credencial activa a usar.
-   * @return los modelos descubiertos.
+   * @return los modelos descubiertos que el servidor permite registrar.
    * @throws IllegalStateException si la credencial no está activa. */
   @PostMapping("/provider-credentials/{id}/discover-models")
   public ModelPage discover(@PathVariable UUID id) {
@@ -258,6 +262,8 @@ public class ProviderCredentialController {
     try {
       return new ModelPage(
           registry.required(credential.providerKey()).discoverModels(material).stream()
+              // La misma lista que "Probar conexión": lo que no se puede registrar no se ofrece.
+              .filter(m -> adminService.discoverable(m.modelId()))
               .map(ModelDescriptorResponse::from)
               .toList());
     } catch (RuntimeException failure) {

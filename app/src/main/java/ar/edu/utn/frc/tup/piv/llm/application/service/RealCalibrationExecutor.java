@@ -28,6 +28,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /** Executes a claimed run against the provider through the sole internal AI
@@ -42,6 +43,10 @@ public class RealCalibrationExecutor {
   private static final int PROGRESS_SCALE = 100;
   /** Etapa de corrida que habilita/excluye el deployment de la plataforma. */
   private static final String STAGE_PLATFORM = "PLATFORM";
+  /** Código de falla si el curso no tiene IA (#prob-curso-sin-ia-sin-llm). */
+  public static final String FAILURE_AI_DISABLED = "AI_DISABLED";
+  /** Detalle seguro para el rechazo por curso sin IA. */
+  private static final String DETAIL_AI_DISABLED = "Este curso no usa IA.";
   /** Repositorio de corridas de calibración. */
   private final CalibrationRunExecutionPort runs;
   /** Repositorio de credenciales de proveedor, para uso/activación de
@@ -62,13 +67,21 @@ public class RealCalibrationExecutor {
   private final CalibrationQuotaReservation quota;
   /** Cierra la corrida y publica su resultado PAR-14 en el outbox. */
   private final CalibrationResultPublisher publisher;
+  /** Asigna EVALUATOR al modelo que aprueba la calibración institucional. */
+  private final CalibratedEvaluatorPromotion promotion;
+  /** Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm). */
+  private final CourseAiGuard guard;
 
+  @Autowired
   RealCalibrationExecutor(
       CalibrationRunExecutionPort runsParam,
       CalibrationCredentialPort usageParam,
       CalibrationProviderPort providerParam,
       CalibrationExecutorDependencies dependenciesParam,
-      CalibrationResultPublisher publisherParam) {
+      CalibrationResultPublisher publisherParam,
+      CalibratedEvaluatorPromotion promotionParam,
+      CourseAiGuard guardParam) {
+    this.promotion = Objects.requireNonNull(promotionParam, "promotion es obligatorio");
     this.runs = Objects.requireNonNull(runsParam, "runs es obligatorio");
     this.usage = Objects.requireNonNull(usageParam, "usage es obligatorio");
     this.provider = Objects.requireNonNull(providerParam, "provider es obligatorio");
@@ -83,6 +96,18 @@ public class RealCalibrationExecutor {
     this.skillsVersions = Optional.of(new CalibrationSkillsVersions(
         Objects.requireNonNull(dependencies.skills(), "skills es obligatorio")));
     this.prompts = new CalibrationEvaluationPrompts(json);
+    this.guard = guardParam;
+  }
+
+  RealCalibrationExecutor(
+      CalibrationRunExecutionPort runsParam,
+      CalibrationCredentialPort usageParam,
+      CalibrationProviderPort providerParam,
+      CalibrationExecutorDependencies dependenciesParam,
+      CalibrationResultPublisher publisherParam,
+      CalibratedEvaluatorPromotion promotionParam) {
+    this(runsParam, usageParam, providerParam, dependenciesParam, publisherParam,
+        promotionParam, null);
   }
 
   /** Ejecuta una corrida ya reclamada contra el proveedor asignado.
@@ -93,6 +118,11 @@ public class RealCalibrationExecutor {
     boolean executionCompleted = false;
     try {
       execution = runs.loadExecution(runId);
+      if (execution.courseId() != null && guard != null && !guard.allows(execution.courseId())) {
+        publisher.failAndPublish(runId, execution.courseId(), FAILURE_AI_DISABLED, DETAIL_AI_DISABLED);
+        runs.refreshStability(runId);
+        return;
+      }
       var credential =
           usage
               .get(execution.run().deployment().credentialId())
@@ -115,11 +145,22 @@ public class RealCalibrationExecutor {
 
       CalibrationResult result = executeRubric(runId, execution, credential, settings);
       executionCompleted = true;
-      settlePlatformOutcome(execution, result.passed());
+      // El gasto ya ocurrió: se liquida antes de promover, así una promoción
+      // que falla no deja la reserva tomada ni el consumo sin registrar. Una
+      // liquidación que falla tampoco impide promover al modelo aprobado.
+      RuntimeException billingFailure = null;
       if (reservationId != null) {
-        quota.consume(
-            reservationId,
-            new GatewayBudgetPort.Usage(result.calls(), result.tokens(), result.costUsd()));
+        try {
+          quota.consume(
+              reservationId,
+              new GatewayBudgetPort.Usage(result.calls(), result.tokens(), result.costUsd()));
+        } catch (RuntimeException failure) {
+          billingFailure = failure;
+        }
+      }
+      settlePlatformOutcome(execution, result.passed());
+      if (billingFailure != null) {
+        throw billingFailure;
       }
     } catch (Exception failure) {
       handleFailure(runId, execution, reservationId, executionCompleted, failure);
@@ -129,8 +170,9 @@ public class RealCalibrationExecutor {
   private void handleFailure(UUID runId, CalibrationRunExecution execution,
       UUID reservationId, boolean executionCompleted, Exception failure) {
     if (executionCompleted) {
-      LOG.error("Falló la liquidación posterior a la corrida {}: {}", runId,
-          failure.getClass().getSimpleName());
+      // La corrida ya quedó cerrada; lo que falla después es la liquidación de
+      // la cuota o la promoción. No hay reintento, así que se registra la causa.
+      LOG.error("Falló la liquidación posterior a la corrida {}", runId, failure);
       return;
     }
     if (reservationId != null) {
@@ -343,14 +385,14 @@ public class RealCalibrationExecutor {
     return new MalformedCaseResponseException(caseNumber, total, cause);
   }
 
-  /** T-658: una corrida institucional habilita (o vuelve a dejar en candidato)
-   * el deployment.
+  /** T-658: una corrida institucional aprobada pasa a ser el modelo de
+   * EVALUATOR; desaprobada, sale del target de calibración.
    * @param execution corrida ya ejecutada
    * @param passed true si la corrida pasó los umbrales de PAR-14 */
   private void settlePlatformOutcome(CalibrationRunExecution execution, boolean passed) {
     if (STAGE_PLATFORM.equals(execution.run().identity().stage())) {
       if (passed) {
-        usage.activate(execution.run().deployment().id());
+        promotion.promote(execution.run().deployment().id(), execution.run().identity().id());
       } else {
         usage.excludeFromCalibrationTarget(execution.run().deployment().id());
       }

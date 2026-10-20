@@ -37,6 +37,8 @@ class ModerationDemoConsoleIT extends AbstractIntegrationIT {
     private static final String DECISIONS = "/api/llm/moderation/v1/decisions";
     private static final String CONSOLE = "/api/llm/moderation/demo";
     private static final String INSULT = "sos un pelotudo";
+    /** Insulto suelto, sin destinatario: el respaldo sin IA (MOD-H14) no lo da por claro y queda PENDING. */
+    private static final String HELD_INSULT = "dejá de molestar, pelotudo";
 
     @Autowired DemoProviderState providers;
     @Autowired ModerationRemoderationWorker worker;
@@ -66,10 +68,14 @@ class ModerationDemoConsoleIT extends AbstractIntegrationIT {
     }
 
     private JsonNode decide(String key) throws Exception {
+        return decide(key, INSULT);
+    }
+
+    private JsonNode decide(String key, String candidate) throws Exception {
         return call(post(DECISIONS).content("""
                 { "idempotency_key": "%s", "course_cohort_id": "cohorte-demo", "sender_id": "alumno-1", "candidate": "%s",
                   "context": [ { "position": -1, "sender_id": "a1", "text": "dejá de molestar" } ] }
-                """.formatted(key, INSULT)));
+                """.formatted(key, candidate)));
     }
 
     private JsonNode outage(String provider, boolean enabled) throws Exception {
@@ -129,7 +135,7 @@ class ModerationDemoConsoleIT extends AbstractIntegrationIT {
         JsonNode down = outage(null, true);
         assertThat(down.get("providers")).allSatisfy(p -> assertThat(p.get("down").asBoolean()).isTrue());
 
-        assertThat(decide(key).get("decision").asText()).isEqualTo("PENDING");
+        assertThat(decide(key, HELD_INSULT).get("decision").asText()).isEqualTo("PENDING");
         assertThat(call(get(CONSOLE + "/state")).get("queue_pending").asLong()).isEqualTo(1);
 
         outage(null, false);
@@ -147,7 +153,24 @@ class ModerationDemoConsoleIT extends AbstractIntegrationIT {
         assertThat(pending.get("category").isNull()).isTrue();
         assertThat(resolved.get("supersedes_id").asText()).isEqualTo(pending.get("id").asText());
         assertThat(pending.get("severity").isNull()).isTrue();
-        assertThat(rows.toString()).doesNotContain(INSULT).doesNotContain("dejá de molestar");
+        assertThat(rows.toString()).doesNotContain(HELD_INSULT).doesNotContain("dejá de molestar");
+    }
+
+    // MOD-H14 — all providers down: the fallback without AI blocks what is clear, and only that.
+    @Test
+    void outageAndAClearInsultIsBlockedByTheFallbackWithoutQueueing() throws Exception {
+        outage(null, true);
+        try {
+            JsonNode verdict = decide("it-h14-fallback-" + UUID.randomUUID());
+
+            assertThat(verdict.get("decision").asText()).isEqualTo("BLOCK");
+            assertThat(verdict.get("severity").asText()).isEqualTo("MEDIUM");
+            assertThat(verdict.get("category").asText()).isEqualTo("OFFENSIVE");
+            assertThat(verdict.get("classifier_used").asText()).isEqualTo("deterministic");
+            assertThat(call(get(CONSOLE + "/state")).get("queue_pending").asLong()).isZero();
+        } finally {
+            outage(null, false);
+        }
     }
 
     // §2.3 case 6 — only omni down: every candidate is still answered, by the safeguard.

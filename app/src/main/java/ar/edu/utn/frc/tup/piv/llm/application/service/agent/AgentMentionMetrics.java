@@ -139,6 +139,8 @@ public final class AgentMentionMetrics {
     GUARDRAIL_BLOCKED,
     /** Descartada por rol del remitente (bot, system, desconocido). */
     DROPPED_ROLE,
+    /** Ignorada porque el curso no tiene IA habilitada (FR-011). */
+    AI_DISABLED,
     /** Ignorada porque el curso no tiene el agente habilitado (#4050). */
     COURSE_DISABLED,
     /** Abrió el disyuntor anti-bucle (solo para el registro, #4049; el

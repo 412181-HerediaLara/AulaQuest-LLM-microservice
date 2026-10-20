@@ -3,19 +3,30 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InvocationDeadlineExceededException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import java.time.Duration;
 import java.util.function.Supplier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** Implementación del puerto runtime delegada al registro Strategy de proveedores. */
 @Component
 public class LangChain4jModelAdapter implements ModelInvocationPort {
-  /** Tokens de salida máximos por defecto para invocaciones de runtime. */
+  /** Tope de salida de TUTOR y el resto; EVALUATOR y GENERATOR usan el propio. */
   private static final int DEFAULT_MAX_OUTPUT_TOKENS = 512;
+
+  /** Tope mínimo admitido para los topes configurables. */
+  private static final int MIN_OUTPUT_TOKENS = 1;
+
+  /** Tope del evaluador: holgura para el razonamiento de modelos como gpt-oss. */
+  private final int evaluatorMaxOutputTokens;
+
+  /** Tope del generador: con 512, gpt-oss razonaba y la pregunta llegaba vacía. */
+  private final int generatorMaxOutputTokens;
 
   /** Modelos desplegados y sus credenciales. */
   private final ProviderCredentialRepository deployments;
@@ -24,12 +35,25 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   private final ProviderInvocationGateway gateway;
 
   /** @param deploymentsParam repositorio de modelos desplegados y credenciales.
-   * @param gatewayParam gateway de invocación de proveedores. */
+   * @param gatewayParam gateway de invocación de proveedores.
+   * @param evaluatorTokensParam tope de tokens de salida para EVALUATOR
+   * @param generatorTokensParam tope de tokens de salida para GENERATOR
+   * @throws IllegalArgumentException si algún tope no es positivo */
   public LangChain4jModelAdapter(
       ProviderCredentialRepository deploymentsParam,
-      ProviderInvocationGateway gatewayParam) {
+      ProviderInvocationGateway gatewayParam,
+      @Value("${llm.evaluation.max-output-tokens:2048}") int evaluatorTokensParam,
+      @Value("${llm.generator.max-output-tokens:2048}") int generatorTokensParam) {
+    if (evaluatorTokensParam < MIN_OUTPUT_TOKENS) {
+      throw new IllegalArgumentException("llm.evaluation.max-output-tokens debe ser positivo");
+    }
+    if (generatorTokensParam < MIN_OUTPUT_TOKENS) {
+      throw new IllegalArgumentException("llm.generator.max-output-tokens debe ser positivo");
+    }
     this.deployments = deploymentsParam;
     this.gateway = gatewayParam;
+    this.evaluatorMaxOutputTokens = evaluatorTokensParam;
+    this.generatorMaxOutputTokens = generatorTokensParam;
   }
 
   /** Invoca el deployment que ya resolvió la capa de aplicación.
@@ -40,7 +64,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   public ModelInvocationResult invoke(ResolvedModelInvocation invocation) {
     var request = invocation.request();
     var deployment =
-        (request.function() == ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.TUTOR
+        (request.function() == ModelFunction.TUTOR
             ? deployments.runtimeDeployment(invocation.deployment().id())
             : deployments.forId(invocation.deployment().id()))
             .orElseThrow(
@@ -59,12 +83,22 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
     }
     String prompt = request.systemPrompt() + "\n\n" + request.userPrompt();
     var settings = new InferenceSettings(
-        "runtime-v2", null, null, null, null, false, DEFAULT_MAX_OUTPUT_TOKENS);
+        "runtime-v2", null, null, null, null, false, maxOutputTokens(request.function()));
     ProviderInvocation providerInvocation = new ProviderInvocation(deployment.modelId(), prompt, settings, timeout,
         remaining, request.providerRetriesAllowed());
     var reply = gateway.invoke(deployment.id(), credential, providerInvocation);
     return new ModelInvocationResult(reply.text(), deployment.providerKey(), deployment.modelId(),
         reply.reportedUsage().inputTokens(), reply.reportedUsage().outputTokens());
+  }
+
+  /** @param function función que invoca al modelo
+   * @return tope propio de EVALUATOR y GENERATOR; el resto conserva el default */
+  private int maxOutputTokens(ModelFunction function) {
+    return switch (function) {
+      case EVALUATOR -> evaluatorMaxOutputTokens;
+      case GENERATOR -> generatorMaxOutputTokens;
+      default -> DEFAULT_MAX_OUTPUT_TOKENS;
+    };
   }
 
   /** @return "deployment-selected": el proveedor real se resuelve por función */

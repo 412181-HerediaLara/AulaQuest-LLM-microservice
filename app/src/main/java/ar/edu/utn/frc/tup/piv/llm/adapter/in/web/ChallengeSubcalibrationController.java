@@ -3,6 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import org.springframework.beans.factory.annotation.Autowired;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ChallengeSubcalibrationService;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -31,15 +34,29 @@ public class ChallengeSubcalibrationController {
   private final GoldenSetAuthorization identity;
   /** Docente activo del curso. */
   private final CourseAuthorization courses;
+  /** Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm). */
+  private final CourseAiGuard courseAiGuard;
+
+  /** @param subcalibrationsParam calibración propia del desafío
+   * @param identityParam identidad del llamador
+   * @param coursesParam docente activo del curso
+   * @param courseAiGuardParam guarda de disponibilidad de IA por cohorte */
+  @Autowired
+  public ChallengeSubcalibrationController(ChallengeSubcalibrationService subcalibrationsParam,
+      GoldenSetAuthorization identityParam, CourseAuthorization coursesParam,
+      CourseAiGuard courseAiGuardParam) {
+    this.subcalibrations = subcalibrationsParam;
+    this.identity = identityParam;
+    this.courses = coursesParam;
+    this.courseAiGuard = courseAiGuardParam;
+  }
 
   /** @param subcalibrationsParam calibración propia del desafío
    * @param identityParam identidad del llamador
    * @param coursesParam docente activo del curso */
   public ChallengeSubcalibrationController(ChallengeSubcalibrationService subcalibrationsParam,
       GoldenSetAuthorization identityParam, CourseAuthorization coursesParam) {
-    this.subcalibrations = subcalibrationsParam;
-    this.identity = identityParam;
-    this.courses = coursesParam;
+    this(subcalibrationsParam, identityParam, coursesParam, null);
   }
 
   /** @param courseCohorteId curso
@@ -49,8 +66,12 @@ public class ChallengeSubcalibrationController {
   @PostMapping("/runs")
   public ResponseEntity<CalibrationRunResponse> run(@PathVariable UUID courseCohorteId,
       @PathVariable UUID challengeId, @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
+    CallerIdentity actor = mutation(courseCohorteId);
+    if (courseAiGuard != null) {
+      courseAiGuard.requireAi(courseCohorteId, AiCallDomain.PLATFORM);
+    }
     var run = subcalibrations.start(new ChallengeSubcalibrationService.Start(
-        courseCohorteId, challengeId, idempotencyKey, mutation(courseCohorteId)));
+        courseCohorteId, challengeId, idempotencyKey, actor));
     return ResponseEntity.accepted().body(CalibrationRunController.toRunResponse(run));
   }
 

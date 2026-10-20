@@ -84,6 +84,25 @@ RAG cargado ni modelo real. Se enciende con `LLM_GENERATOR_JOBS_PRODUCER=demo`.
   a `LLM_GENERATOR_REQUIRE_MEMBERSHIP=true` (alta en Identity, historia 8091) y recién entonces
   `LLM_GENERATOR_JOBS_PRODUCER=real` con un modelo real asignado a `generator`.
 
+## Con un modelo real (prueba del 2026-10-20)
+
+Probado en local con `openai/gpt-oss-120b` en Groq y el material de la demo
+([registro](../registro/2026-10-20-generador-prueba-modelo-real.md)):
+
+- **Tope de tokens.** Los modelos que razonan gastan parte de la salida en el razonamiento. Con el tope de
+  512 la pregunta llegaba vacía; el generador tiene su propio tope, `llm.generator.max-output-tokens`
+  (`LLM_GENERATOR_MAX_OUTPUT_TOKENS`, 2048), y con él no hubo respuestas vacías
+  ([registro del tope](../registro/2026-10-20-generador-tope-tokens.md)).
+- **Una falla aislada del proveedor tumba el pedido entero:** se reintenta todo y se pierden las preguntas
+  ya generadas.
+- **Calidad.** Las preguntas salen del material. Verdadero/falso, palabra única y desarrollo resultaron
+  correctas; en opción múltiple aparecieron preguntas con más de una opción correcta, distractores flojos y
+  enunciados que nombran «el fragmento», que el alumno no ve. La revisión docente es necesaria.
+
+Mejoras pendientes, sin implementar: instrucciones de opción múltiple (distractores falsos y plausibles, sin
+nombrar el fragmento) y que una pregunta fallida quede marcada como `generation_failed` en vez de fallar el
+pedido.
+
 ## Qué resuelve
 
 El docente pide una generación y sigue su estado sin esperar con la pantalla abierta. El pedido crea un

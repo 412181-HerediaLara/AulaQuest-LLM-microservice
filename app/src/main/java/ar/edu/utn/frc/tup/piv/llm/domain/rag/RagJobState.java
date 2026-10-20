@@ -12,5 +12,9 @@ public enum RagJobState {
    * o reintentar) y puede volver a la cola. */
   FAILED,
   /** Error permanente: el trabajo queda en la Dead-Letter Queue, sin reintentos. */
-  DEAD_LETTER
+  DEAD_LETTER,
+  /** Diferido: la cohorte no tiene IA habilitada; el trabajo espera hasta que se
+   * habilite la IA para procesar el material. El evento MATERIAL_INDEXED con
+   * chunk_count=0 ya se publicó al diferir. */
+  DEFERRED_NO_AI
 }

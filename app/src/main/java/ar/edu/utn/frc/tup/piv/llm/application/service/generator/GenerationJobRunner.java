@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.generator;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DraftProducerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationRequestStore;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.InsufficientMaterialException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidGenerationRequestException;
@@ -9,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.RetryPolicy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -21,6 +24,8 @@ import org.springframework.stereotype.Service;
 @GenerationJobsEnabled
 public class GenerationJobRunner {
 
+  /** Código del fallo cuando el curso no tiene IA habilitada. */
+  public static final String AI_DISABLED = "AI_DISABLED";
   /** Código del fallo por material insuficiente. */
   public static final String INSUFFICIENT_MATERIAL = "INSUFFICIENT_MATERIAL";
   /** Código del fallo por pedido inválido al procesarlo. */
@@ -30,6 +35,8 @@ public class GenerationJobRunner {
   /** Código del pedido que agotó sus intentos sin terminar. */
   public static final String ATTEMPTS_EXHAUSTED = "ATTEMPTS_EXHAUSTED";
 
+  /** Detalle cuando el curso no tiene IA habilitada. */
+  private static final String AI_DISABLED_DETAIL = "Este curso no usa IA.";
   /** Detalle genérico: el motivo interno queda en los registros, no en la respuesta. */
   private static final String GENERIC_DETAIL =
       "La generación falló; si se repite, informá el identificador del pedido";
@@ -47,9 +54,11 @@ public class GenerationJobRunner {
   private final DraftProducerPort producer;
   /** Reintentos y tiempos. */
   private final RetryPolicy policy;
+  /** Guarda que verifica si el curso tiene IA habilitada. */
+  private final CourseAiGuard guard;
 
   /**
-   * Crea el runner.
+   * Crea el runner con guarda permisiva por defecto.
    *
    * @param storeParam cola de pedidos
    * @param producerParam productor del contenido
@@ -57,9 +66,31 @@ public class GenerationJobRunner {
    */
   public GenerationJobRunner(
       GenerationRequestStore storeParam, DraftProducerPort producerParam, RetryPolicy policyParam) {
+    this(
+        storeParam,
+        producerParam,
+        policyParam,
+        new CourseAiGuard(id -> CourseAiMode.AI_ENABLED));
+  }
+
+  /**
+   * Crea el runner con guarda explícita.
+   *
+   * @param storeParam cola de pedidos
+   * @param producerParam productor del contenido
+   * @param policyParam política de reintentos
+   * @param guardParam guarda que verifica el modo de IA del curso
+   */
+  @Autowired
+  public GenerationJobRunner(
+      GenerationRequestStore storeParam,
+      DraftProducerPort producerParam,
+      RetryPolicy policyParam,
+      CourseAiGuard guardParam) {
     this.store = storeParam;
     this.producer = producerParam;
     this.policy = policyParam;
+    this.guard = guardParam;
   }
 
   /**
@@ -76,7 +107,11 @@ public class GenerationJobRunner {
   private void process(GenerationRequest request) {
     putTrace(request.trace());
     try {
-      if (request.state().attempts() > policy.maxAttempts()) {
+      if (!guard.allows(request.courseCohortId())) {
+        settled(
+            request,
+            store.fail(request.id(), request.state().attempts(), AI_DISABLED, AI_DISABLED_DETAIL));
+      } else if (request.state().attempts() > policy.maxAttempts()) {
         settled(
             request,
             store.fail(request.id(), request.state().attempts(), ATTEMPTS_EXHAUSTED, EXHAUSTED_DETAIL));

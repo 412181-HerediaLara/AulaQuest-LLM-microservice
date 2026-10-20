@@ -4,6 +4,8 @@ Fecha: 2026-10-15. Épica «G03 — Tutor», US #9097 (tareas #9098 a #9104).
 Estado: **integrado en `develop` por el PR #209**. El interruptor
 `llm.tutor.rules-fallback.enabled` está apagado por defecto. El valor `rules` quedó en OpenAPI
 **3.20.0** y en la guía para Tema 05 v7. La integración no confirma su activación en el servidor.
+Tema 05 integró el valor `rules` en su cliente (su PR 219, 2026-10-18); falta que lo despliegue.
+Tema 07 decidió mantener el interruptor **apagado** en el servidor (ver «Activación»).
 
 ## Decisión
 
@@ -123,17 +125,29 @@ precisiones operativas.
    código.
 
 Hasta el paso 2, encender el interruptor en el servidor rompe el cliente de Tema 05: su lista de
-orígenes es cerrada y hoy rechaza un valor desconocido.
+orígenes es cerrada y rechaza un valor desconocido.
+
+### Estado al 2026-10-18
+
+| Paso | Estado |
+|---|---|
+| 1 | Integrado en `develop`. Falta el despliegue en el servidor, con V156 |
+| 2 | Tema 05 sumó `rules` a su lista cerrada de orígenes y lo probó (cliente, persistencia y flujo HTTP) en su PR 219, integrado en su `develop`. Falta que lo despliegue y lo confirme |
+| 3 | **No se enciende por ahora.** Tema 07 decidió dejar el interruptor apagado aunque se cumpla el paso 2: el tutor sigue respondiendo con IA y, si el modelo falla, con el aviso de no disponible |
+
+Que Tema 05 despliegue su cliente no obliga a encender el interruptor: solo hace posible
+encenderlo sin romper su integración. El interruptor tampoco tiene relación con el modo «sin IA»
+de un curso: actúa solo cuando el modelo falla.
 
 ## Pendientes
 
 | Pendiente | Posición de Tema 07 | Quién decide |
 |---|---|---|
-| **Cuota agotada.** La propuesta lo dejó «a confirmar». Hoy la cuota agotada responde `429` con `Retry-After`, y Tema 05 no aceptó explícitamente cambiarlo | **Fuera de esta etapa:** el motor actúa solo ante una falla del modelo; la cuota agotada sigue respondiendo `429`. Si se quiere después, se acuerda aparte. El CA1 de la US #9097 menciona la cuota y hay que ajustarlo | Tema 07 |
+| **Cuota agotada.** La propuesta lo dejó «a confirmar». Hoy la cuota agotada responde `429` con `Retry-After`, y Tema 05 no aceptó explícitamente cambiarlo | **Fuera de esta etapa:** el motor actúa solo ante una falla del modelo; la cuota agotada sigue respondiendo `429`. Si se quiere después, se acuerda aparte. El CA1 de la US #9097 ya no menciona la cuota | Tema 07 |
 | **Turnos `rules` en el evaluador.** Con `state: completed`, esos turnos llegan como evidencia en el aviso de cierre. Un intento con solo respuestas sin IA dejaría de quedar «sin evaluar» | Definirlo antes de **encender** el interruptor, no antes de implementar. Opciones: que el evaluador trate esos turnos aparte (requiere que Tema 05 mande `origin` en la transcripción, otro cambio de contrato en Kafka) o que cuenten como turnos normales | Responsable del evaluador |
 | Cambio del OpenAPI (valor `rules` en 3.20.0) | **Integrado** en `develop` por el PR #209; interruptor apagado por defecto | Tema 07 |
 | Guía del contrato para Tema 05 | **Hecho**: v7, con el valor `rules`, su fila en «Origen y motivo» y un ejemplo | Tema 07 |
-| Activación en el servidor | **Pendiente:** verificar que el cliente de Tema 05 acepte `rules` y esté desplegado, y definir cómo cuentan esos turnos en el evaluador antes de encender el interruptor | Tema 07 y Tema 05 |
+| Activación en el servidor | **En espera por decisión de Tema 07:** el interruptor queda apagado. El cliente de Tema 05 ya acepta `rules` (su PR 219) y falta su despliegue. Antes de encenderlo, además, hay que desplegar V156 y definir cómo cuentan esos turnos en el evaluador | Tema 07 |
 
 ## Riesgos
 
@@ -153,6 +167,9 @@ orígenes es cerrada y hoy rechaza un valor desconocido.
   repositorio.
 - Cliente de Tema 05 (`HttpTutorMessageClient`) leído en su `develop` (`3386891a`) el
   2026-10-15, sin modificarlo: `origin` como lista cerrada, `incident_reason` tolerante.
+- PR 219 de Tema 05 (merge `a7ddf3a8` en su `develop`), leído el 2026-10-18 sin modificarlo:
+  agrega `rules` a la lista cerrada de orígenes, con pruebas del cliente, la persistencia y el
+  flujo HTTP. Su documentación aclara que integrarlo no confirma el despliegue.
 - Contrato vigente: [OpenAPI 3.20.0](../contracts/llm-service.openapi.yaml) y
   [la guía para Tema 05](../contracts/equipos/llm-service-contrato-para-desafios-practicos.md).
 - Bibliografía usada para comparar opciones: secuencias de pistas (LearnLab), tutores por
@@ -172,4 +189,6 @@ orígenes es cerrada y hoy rechaza un valor desconocido.
   esta actualización documental no reemplaza esas verificaciones.
 
 La evidencia operativa posterior está en
-[Prueba del tutor en el servidor del 17/10/2026](2026-10-17-tutor-prueba-en-servidor.md).
+[Prueba del tutor en el servidor del 17/10/2026](2026-10-17-tutor-prueba-en-servidor.md) y en la
+[prueba local de punta a punta del tutor sin IA](2026-10-20-tutor-sin-ia-prueba-local.md), con el
+interruptor encendido solo en el contenedor de prueba.

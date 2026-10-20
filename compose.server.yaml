@@ -114,6 +114,11 @@ services:
       LLM_EVALUATION_SKILLS_ENABLED: "${LLM_EVALUATION_SKILLS_ENABLED:-false}"
       # Plazo de la llamada al modelo (ms): pasado, el intento se difiere y se reintenta solo.
       LLM_EVALUATION_TIMEOUT_MS: "${LLM_EVALUATION_TIMEOUT_MS:-8000}"
+      # Tope de tokens de salida del evaluador: los modelos de razonamiento (gpt-oss) necesitan más
+      # que los 512 del tutor, o el JSON llega truncado. El tutor no cambia.
+      LLM_EVALUATION_MAX_OUTPUT_TOKENS: "${LLM_EVALUATION_MAX_OUTPUT_TOKENS:-2048}"
+      # Tope del generador, por pregunta: con 512 gpt-oss razonaba y la pregunta llegaba vacía.
+      LLM_GENERATOR_MAX_OUTPUT_TOKENS: "${LLM_GENERATOR_MAX_OUTPUT_TOKENS:-2048}"
       # Vista de consumo por profesor y alumno (GET /admin/consumption/users, solo ADMIN). Apagada responde 404;
       # ver docs/registro/2026-10-10-decision-vista-por-usuario-consumo-ia.md antes de encenderla.
       LLM_CONSUMPTION_USER_VIEW_ENABLED: "${LLM_CONSUMPTION_USER_VIEW_ENABLED:-false}"
@@ -121,6 +126,17 @@ services:
       # Mientras Tema 05 prueba contra el bot, en el .env: SPRING_PROFILES_ACTIVE=dev y LLM_PROVIDER_FAKE_ENABLED=true.
       SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-default}"
       LLM_PROVIDER_FAKE_ENABLED: "${LLM_PROVIDER_FAKE_ENABLED:-false}"
+      # Modelos que ofrece "Probar conexión", separados por coma; vacío ofrece el catálogo entero.
+      LLM_PROVIDERS_DISCOVERY_ALLOWED_MODELS: "${LLM_PROVIDERS_DISCOVERY_ALLOWED_MODELS:-}"
+      # Seed de demo del evaluador institucional (solo perfiles dev/test): siembra un Golden Set
+      # marcado DEMO con referencias del propio modelo y, si no hay, el perfil institucional.
+      LLM_DEMO_INSTITUTIONAL_CALIBRATION_ENABLED: "${LLM_DEMO_INSTITUTIONAL_CALIBRATION_ENABLED:-false}"
+      # TRANSITORIO: cohortes (coma, `*` = todas) tratadas como con IA sin consultar ai_enabled a Courses.
+      LLM_DEMO_FORCE_AI_COHORTS: "${LLM_DEMO_FORCE_AI_COHORTS:-}"
+      # Encendido, una calibración institucional aprobada reasigna EVALUATOR de toda la plataforma
+      # al modelo calibrado. Apagado, la corrida solo verifica y activa el deployment. Encenderlo
+      # solo donde se acordó (p. ej. servidor compartido donde Tema 05 prueba contra el bot).
+      LLM_CALIBRATIONS_PROMOTE_EVALUATOR_ENABLED: "${LLM_CALIBRATIONS_PROMOTE_EVALUATOR_ENABLED:-false}"
       # courses-service vía Gateway. El token estático es opcional: vacío, el servicio pide uno renovable
       # por client_credentials a Users (LLM_USERS_BASE_URL + APP_CLIENT_ID/APP_CLIENT_SECRET). Un valor
       # cargado tiene prioridad, así que un marcador como "pendiente-..." hace fallar las consultas con 401.
@@ -168,6 +184,11 @@ services:
       LLM_TUTOR_RETRIEVAL_TIMEOUT_MS: "${LLM_TUTOR_RETRIEVAL_TIMEOUT_MS:-3000}"
       # Imágenes del material (PNG, JPG, WEBP) y páginas escaneadas: OCR con el Tesseract de la imagen.
       LLM_RAG_OCR_ENABLED: "${LLM_RAG_OCR_ENABLED:-true}"
+      # tessdata de Tesseract en la imagen: sin esto el OCR busca en el CWD, no carga
+      # idiomas y el binario nativo hace SIGSEGV matando la JVM. fail-fast aborta el
+      # arranque si el OCR está habilitado y el data-path no es válido.
+      LLM_RAG_OCR_DATA_PATH: "${LLM_RAG_OCR_DATA_PATH:-/usr/share/tesseract-ocr/5/tessdata}"
+      LLM_RAG_OCR_FAIL_FAST: "${LLM_RAG_OCR_FAIL_FAST:-true}"
       # Orígenes de material además de FILE (contrato bilateral v1.4.0). LINK y VIDEO están
       # implementados y habilitados por defecto; ponerlos en false manda LINK/VIDEO a dead-letter.
       # VIDEO es un link de YouTube y su transcripción se obtiene de los captions; requiere egress a

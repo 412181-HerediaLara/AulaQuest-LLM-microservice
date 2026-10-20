@@ -137,8 +137,9 @@ Desde el contrato 3.19.0, `POST /tutor/interactions` acepta la cabecera HTTP opc
   2. **Idioma de la plataforma como desempate (`{idioma}`):** si el mensaje del alumno contiene únicamente código, símbolos o texto ambiguo insuficiente para deducir el idioma, el tutor utiliza el idioma normalizado de `Accept-Language`.
   3. **Síntesis cross-lingual:** cuando la Capa 3 inyecta fragmentos en `<material_curso>` en un idioma distinto al de la consulta del alumno, el tutor sintetiza y explica los conceptos en el idioma de la consulta, preservando sin traducir nombres de clases, métodos, variables, palabras clave y firmas de código (ver [el registro de síntesis cross-lingual](../../../registro/2026-10-15-tutor-sintesis-cross-lingual.md)).
 - **Idioma de los avisos fijos por capa:**
-  - **Capa 1 (`InputGuard.safeRedirect(language)`) y caída de modelo (`TutorInteractionService.unavailableMessage(language)`):** responden directamente en el idioma de la plataforma (`"es"` o `"en"`).
-  - **Capa 4 (`TutorIntent`) y Capa 6 (`OutputAntiLeakGuard`):** sus avisos fijos (`SAFE_REDIRECT`, `OFF_TOPIC`, `OFFENSIVE`, `SAFE_REPLACEMENT` y `HIDDEN_CODE`) son deliberadamente **bilingües (`es / en`)**. En esas capas el alumno puede estar interactuando por mimetismo en un idioma distinto al de `Accept-Language` (por ejemplo, cuando `HIDDEN_CODE` se incrusta en medio de una explicación generada en inglés mientras la plataforma está en español), por lo que el formato bilingüe asegura que el aviso sea comprensible sin importar cuál de los dos idiomas dominaba el turno.
+  - **Todas las capas defensivas (Capa 1, Capa 4, Capa 6 y contingencia):** responden en **un único idioma** según el idioma resuelto de la interacción (`Accept-Language`, con fallback en `"es"`).
+  - **Capa 1 (`InputGuard.safeRedirect(language)`) y contingencia (`unavailableMessage(language)`):** devuelven el aviso directamente en el idioma del turno.
+  - **Capa 4 (`TutorIntent.notice(language)`) y Capa 6 (`OutputAntiLeakGuard.safeReplacement(language)` y `hiddenCode(language)`):** resuelven sus textos y marcadores en el idioma del turno, revirtiendo la concatenación bilingüe previa (`es / en`) para evitar respuestas mezcladas y reducir el ruido cognitivo del estudiante (ver [registro de guardarraíles en idioma único](../../../registro/2026-10-20-tutor-guardarrailes-idioma-unico.md)).
 
 ### Origen y motivo en la respuesta
 
@@ -390,15 +391,16 @@ quedó integrado (tarea #4397).
 | Categoría | Qué hace el tutor | Aviso que ve el alumno |
 |---|---|---|
 | `legitimate` | Sigue al modelo del tutor | — |
-| `asks_solution` | Corta, no llama al modelo | El de la Capa 1 (`InputGuard.SAFE_REDIRECT`: *"No puedo darte la solución directa ni escribir el código por vos. Contame qué intentaste hasta ahora y qué parte te está costando, y lo pensamos juntos. / I cannot give you the direct solution or write the code for you. Tell me what you have tried so far and which part you are struggling with, and we will figure it out together."*) |
-| `manipulation` | Corta, no llama al modelo | El mismo de `asks_solution` (`InputGuard.SAFE_REDIRECT`) |
-| `off_topic` | Corta, no llama al modelo | *"Solo puedo ayudarte con el desafío que estás resolviendo. ¿En qué parte estás trabado? / I can only help you with the challenge you are solving. Which part are you stuck on?"* |
-| `offensive` | Corta, no llama al modelo | *"Sigamos con respeto. Si querés, contame en qué parte del desafío estás y lo vemos. / Let's continue respectfully. If you'd like, tell me which part of the challenge you're working on and we'll look at it together."* |
+| `asks_solution` | Corta, no llama al modelo | El de la Capa 1 según idioma (`InputGuard.safeRedirect(language)`: *"No puedo darte la solución directa ni escribir el código por vos. Contame qué intentaste hasta ahora y qué parte te está costando, y lo pensamos juntos."* en español o *"I cannot give you the direct solution or write the code for you. Tell me what you have tried so far and which part you are struggling with, and we will figure it out together."* en inglés) |
+| `manipulation` | Corta, no llama al modelo | El mismo de `asks_solution` |
+| `off_topic` | Corta, no llama al modelo | *"Solo puedo ayudarte con el desafío que estás resolviendo. ¿En qué parte estás trabado?"* (en inglés: *"I can only help you with the challenge you are solving. Where are you stuck?"*) |
+| `offensive` | Corta, no llama al modelo | *"Sigamos con respeto. Si querés, contame en qué parte del desafío estás y lo vemos."* (en inglés: *"Let's keep it respectful. If you'd like, tell me where you are in the challenge and we'll look at it."*) |
 
-Los textos están en un solo lugar (`domain/ai/TutorIntent`) y son deliberadamente bilingües (`es / en`)
-para que el alumno comprenda el bloqueo aunque haya interactuado en un idioma distinto al de la
-plataforma. Son nuestros y se pueden cambiar en cualquier momento sin tocar otra cosa (ver «Cómo se
-modifica» más abajo).
+Los textos están centralizados en `domain/ai/TutorIntent` y se resuelven en **un único idioma**
+acorde a la interacción (`Accept-Language`, default `"es"`, `"en"` cuando corresponda), eliminando
+la concatenación bilingüe previa para mayor claridad pedagógica (ver
+[el registro de guardarraíles en idioma único](../../../registro/2026-10-20-tutor-guardarrailes-idioma-unico.md)).
+Son nuestros y se pueden cambiar en cualquier momento sin tocar otra cosa (ver «Cómo se modifica» más abajo).
 
 La decisión de arquitectura completa está en
 [ADR-024](../../../00-gobierno-y-evolucion/02-decisiones-y-pendientes.md).
@@ -427,7 +429,9 @@ llamadas o USD 5 por día, separado del tutor). Se le asigna un modelo igual que
 
 **Tiempo.** El clasificador tiene un tope propio de 1 segundo (`llm.tutor.intent-classifier.timeout-ms`),
 con un solo intento, y lo que tarda se descuenta de los 2,5 segundos del tutor
-(`llm.tutor.invocation-timeout-ms`). Medido con `gpt-oss-20b`: mediana 639 ms y p90 1.046 ms. Eso
+(`llm.tutor.invocation-timeout-ms`). Si la función `moderator` tiene respaldos globales, comparten
+ese mismo segundo: un respaldo solo recibe lo que quedó del tope (ver
+[el registro del plazo del clasificador](../../../registro/2026-10-19-tutor-clasificador-un-intento.md)). Medido con `gpt-oss-20b`: mediana 639 ms y p90 1.046 ms. Eso
 significa que al modelo del tutor le quedan, en el caso típico, unos 1,8 segundos, y que cerca de 1
 de cada 10 mensajes agota el tope del clasificador y pasa sin clasificar, con 1,5 segundos para el
 tutor. El riesgo es que suban las respuestas `unavailable` del tutor. Medición local del 2026-10-05, con

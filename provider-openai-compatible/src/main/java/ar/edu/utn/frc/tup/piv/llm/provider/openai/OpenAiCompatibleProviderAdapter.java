@@ -135,9 +135,11 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
               .header("Authorization", "Bearer " + credential.secret(API_KEY_FIELD))
               .GET()
               .build();
-      JsonNode values = json.readTree(send(request)).path("data");
+      JsonNode values = json.readTree(responseTransport.apply(request)).path("data");
+      boolean groq = OpenAiModelCatalog.isGroq(baseUrl(credential));
       return values.findValuesAsText("id").stream()
           .filter(OpenAiModelCatalog::isChatModel)
+          .filter(id -> !groq || OpenAiModelCatalog.isAllowed(id))
           .sorted()
           .map(value -> new ModelDescriptor(value, value, null, capabilitiesFor(value), Map.of()))
           .toList();

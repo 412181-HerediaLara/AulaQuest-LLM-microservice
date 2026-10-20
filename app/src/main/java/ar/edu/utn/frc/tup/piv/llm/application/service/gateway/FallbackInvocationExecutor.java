@@ -85,6 +85,14 @@ public class FallbackInvocationExecutor {
     return invokeWithFallback(input, new EvaluatorValidation(expectedProfileHash, true));
   }
 
+  /** El clasificador del tutor (MODERATOR) tiene un solo intento: su tope
+   * sale del plazo del tutor. El TUTOR usa su propia cadena.
+   * @param function función invocada
+   * @return si el gateway puede reintentar la llamada */
+  public static boolean retries(ModelFunction function) {
+    return function != ModelFunction.TUTOR && function != ModelFunction.MODERATOR;
+  }
+
   /** @param input datos de la invocación
    * @param validation hash del perfil y explicación requerida
    * @return resultado validado */
@@ -93,6 +101,7 @@ public class FallbackInvocationExecutor {
     ModelFunction function = input.function();
     ModelDeploymentSummary primaryDeployment = input.primaryDeployment();
     String expectedProfileHash = validation.profileHash();
+    long start = System.nanoTime();
     try {
       return withDeployment(function,
           executeDeployment(function, primaryDeployment, input.systemPrompt(), input.userPrompt(),
@@ -103,32 +112,48 @@ public class FallbackInvocationExecutor {
       if (function == ModelFunction.EVALUATOR || fallbacks == null) {
         throw primaryFailure;
       }
-      for (UUID fallbackId : fallbacks.findFallbackDeployments(function)) {
-        ModelDeploymentSummary fallbackDeployment = deployments.byId(fallbackId).orElse(null);
-        if (fallbackDeployment == null || fallbackDeployment.id().equals(primaryDeployment.id())) {
-          continue;
-        }
-        try {
-          ModelInvocationResult result =
-              executeDeployment(function, fallbackDeployment, input.systemPrompt(),
-                  input.userPrompt(), input.timeout(), input.expectedScoreKeys(), validation);
-          fallbacks.recordSwitch(
-              function,
-              "FALLBACK",
-              primaryDeployment.id(),
-              fallbackDeployment.id(),
-              primaryFailure.getClass().getSimpleName());
-          return withDeployment(function, result, fallbackDeployment.id(), expectedProfileHash);
-        } catch (RuntimeException fallbackFailure) {
-          requireNonEconomic(fallbackFailure);
-          LOG.debug(
-              "Fallback deployment {} falló [tipo={}]",
-              fallbackId,
-              fallbackFailure.getClass().getSimpleName());
-        }
-      }
-      throw primaryFailure;
+      return tryFallbacks(input, validation, primaryFailure, start);
     }
+  }
+
+  private ModelInvocationResult tryFallbacks(InvocationInput input, EvaluatorValidation validation,
+      RuntimeException primaryFailure, long start) {
+    ModelFunction function = input.function();
+    ModelDeploymentSummary primaryDeployment = input.primaryDeployment();
+    for (UUID fallbackId : fallbacks.findFallbackDeployments(function)) {
+      ModelDeploymentSummary fallbackDeployment = deployments.byId(fallbackId).orElse(null);
+      if (fallbackDeployment == null || fallbackDeployment.id().equals(primaryDeployment.id())) {
+        continue;
+      }
+      Duration timeout = fallbackTimeout(function, input.timeout(), start);
+      if (!timeout.isPositive()) {
+        break;
+      }
+      try {
+        ModelInvocationResult result =
+            executeDeployment(function, fallbackDeployment, input.systemPrompt(),
+                input.userPrompt(), timeout, input.expectedScoreKeys(), validation);
+        fallbacks.recordSwitch(
+            function,
+            "FALLBACK",
+            primaryDeployment.id(),
+            fallbackDeployment.id(),
+            primaryFailure.getClass().getSimpleName());
+        return withDeployment(function, result, fallbackDeployment.id(), validation.profileHash());
+      } catch (RuntimeException fallbackFailure) {
+        requireNonEconomic(fallbackFailure);
+        LOG.debug(
+            "Fallback deployment {} falló [tipo={}]",
+            fallbackId,
+            fallbackFailure.getClass().getSimpleName());
+      }
+    }
+    throw primaryFailure;
+  }
+
+  // Sin reintentos, los respaldos comparten el tope de la llamada.
+  private static Duration fallbackTimeout(ModelFunction function, Duration timeout, long start) {
+    return retries(function) ? timeout : timeout.minusNanos(System.nanoTime() - start);
   }
 
   private static void requireNonEconomic(RuntimeException failure) {
@@ -190,7 +215,7 @@ public class FallbackInvocationExecutor {
                     + "ms",
                 "Fallo al invocar el modelo de " + function.name().toLowerCase(Locale.ROOT),
                 ModelTimeoutException::new,
-                function != ModelFunction.TUTOR),
+                retries(function)),
             AiCallScope.current());
     return executor.run(spec);
   }

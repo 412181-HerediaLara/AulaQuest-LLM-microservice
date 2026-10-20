@@ -9,11 +9,12 @@ import org.junit.jupiter.api.Test;
 class ModelFunctionAssignableTest {
 
   @Test
-  void onlySocialModerationFunctionsAreNotAssignable() {
+  void onlySocialModerationAndTheOpenAnswerGraderAreNotAssignable() {
     assertThat(Arrays.stream(ModelFunction.values()).filter(f -> !f.assignable()))
         .containsExactlyInAnyOrder(
             ModelFunction.SOCIAL_MODERATION,
             ModelFunction.SOCIAL_MODERATION_QUEUE,
-            ModelFunction.SOCIAL_MODERATION_BATCH);
+            ModelFunction.SOCIAL_MODERATION_BATCH,
+            ModelFunction.OPEN_ANSWER_GRADER);
   }
 }

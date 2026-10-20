@@ -13,7 +13,7 @@ class CalibrationInferencePolicyCharacterizationTest {
     CalibrationModelCapabilities capabilities =
         new CalibrationModelCapabilities(new CalibrationModelCapabilities.Inference(false, false, false, false), new CalibrationModelCapabilities.Features(false, false, false, false));
 
-    var auditView = new CalibrationInferencePolicy().resolve(capabilities, 19L).auditView();
+    var auditView = new CalibrationInferencePolicy(2048).resolve(capabilities, 19L).auditView();
 
     assertThat(new ArrayList<>(auditView.keySet()))
         .containsExactly(
@@ -32,7 +32,7 @@ class CalibrationInferencePolicyCharacterizationTest {
         .containsEntry("topK", null)
         .containsEntry("seed", null)
         .containsEntry("structuredJson", false)
-        .containsEntry("maxOutputTokens", 1024)
+        .containsEntry("maxOutputTokens", 2048)
         .containsEntry("capabilities", capabilities);
   }
 }

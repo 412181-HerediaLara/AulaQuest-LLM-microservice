@@ -22,6 +22,7 @@
 | [conversations](conversations.md) | `ConversationController`, `ConversationService` | 🟢 | CRUD + histórico multi-turno — revisita una decisión previa, ver el archivo |
 | [medición con modelo real](medicion-modelo-real.md) | — | 🟢 | Latencia y calidad con Groq (#4403): recomienda `gpt-oss-120b`; precio corregido (#4400) y `429` del plan gratis |
 | [clasificador de intención](clasificador-de-intencion.md) | — | 🟢 | Definición de la capa 4 (#4396): categorías, pedido al modelo y medición con Groq. Integrada en #4397: ver «Capa 4» en [cómo funciona el tutor](tutor-como-funciona.md) |
+| [adaptación multilingüe y RAG cross-lingual](adaptacion-multilingue-y-rag-cross-lingual.md) | `TutorInteractionController`, `TutorPrompts`, `TutorPromptTemplate`, `InputGuard` | 🟢 | Soporte `Accept-Language` (`es`/`en`), mimetismo lingüístico, síntesis cross-lingual con `multilingual-e5-base` y guardarraíles localizados/bilingües (`LLM-EP05-H05`) |
 | [pasaje a modelo real](pasaje-a-modelo-real.md) | — | 🟡 | Paso a paso para pasar el tutor del bot al modelo real y volver atrás (#4399, #4402). Probado en local; falta ejecutarlo en el servidor |
 
 ## Pendiente (no se hizo en esta pasada, dejarlo dicho en vez de inventarlo)
@@ -31,7 +32,7 @@
   [`pendientes-integracion-tema05.md`](pendientes-integracion-tema05.md).
 - ~~**Historia de usuario formal** para EP-05~~ — ya existe en
   [`historias/ep-05/`](../../../07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/historias/ep-05/README.md)
-  (H01 a H04).
+  (H01 a H05).
 - **Cuota por alumno en el tutor** — la cuota diaria de 60 consultas (`QuotaRegistry`, configurable vía `llm.tutor.daily-quota`) y el tope de 15 mensajes por desafío ya están implementados en `TutorInteractionService`. Siguen pendientes el límite de tokens por alumno y el techo configurable desde el back office (EP-07 / Tema 12).
 - **Streaming SSE** (`POST /tutor/interactions/stream`, Buffer Interceptor PAR-11) — la adenda
   dice explícitamente que hasta que se fusione, el contrato ejecutable es solo el síncrono.

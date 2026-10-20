@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.Inv
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.OptimisticLockException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelAssignmentPersistenceException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagBenchmarkService;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -315,6 +316,25 @@ public final class ApiExceptionHandler {
     ProblemDetail p = problem(HttpStatus.TOO_MANY_REQUESTS, exception.getMessage(), request);
     p.setProperty(PROP_ERROR, "budget_exceeded");
     p.setProperty("function", exception.function().name().toLowerCase(java.util.Locale.ROOT));
+    return p;
+  }
+
+  /** Curso sin IA intenta usar un servicio de IA: 409 AI_DISABLED.
+   * Nunca menciona si el modo fue NO_AI o UNKNOWN.
+   * @param exception excepcion de la guarda con el id de la cohorte y el dominio
+   * @param request peticion HTTP en curso, usada para propagar el request id
+   * @return problema RFC 7807 con estado 409 y los campos del contrato */
+  @ExceptionHandler(CourseAiDisabledException.class)
+  ProblemDetail courseAiDisabled(
+      CourseAiDisabledException exception, HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.CONFLICT, "Este curso no usa IA.", request);
+    p.setType(java.net.URI.create(CalibrationProblemDetails.TYPE_URN_PREFIX + "ai-disabled"));
+    p.setTitle("AI disabled");
+    p.setProperty(PROP_CODE, "AI_DISABLED");
+    p.setProperty(PROP_ERROR, "ai_disabled");
+    if (exception.courseCohortId() != null) {
+      p.setProperty("course_cohort_id", exception.courseCohortId().toString());
+    }
     return p;
   }
 

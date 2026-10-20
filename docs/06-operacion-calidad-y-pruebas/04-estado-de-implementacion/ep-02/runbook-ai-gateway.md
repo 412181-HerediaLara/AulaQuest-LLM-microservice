@@ -1,5 +1,122 @@
 # Runbook — AI Gateway (llm-service)
 
+## Vista individual de consumo: acuerdo TPI para integración/demo
+
+Actualización 2026-10-19: el equipo LLM acordó la vista ADMIN con datos sintéticos en un
+entorno de prueba. No constituye aprobación institucional para datos reales ni autorización
+operativa para desplegar. La [decisión e historial del flag](../../../registro/2026-10-10-decision-vista-por-usuario-consumo-ia.md)
+y el [procedimiento canónico de habilitación/desactivación](../../../contracts/equipos/tema-12-consumo-ia-pantallas.md#107-vista-por-usuario-integracióndemo-del-tpi)
+definen alcance, configuración persistente y casos E2E. El default global sigue OFF.
+`LLM_CONSUMPTION_USER_VIEW_ENABLED=true` se aplica al iniciar/recrear el contenedor por
+un operador autorizado. Se conservan ADMIN y auditoría obligatoria; no habilita cobros.
+
+Verificación focal histórica de `49acd5da0`, del 2026-10-19, sobre base develop
+`58714beccc6d36d4a1b9564f939ab5eca33cd95e`:
+
+| Control focal existente | Resultado |
+|---|---|
+| UserConsumptionServiceTest | 6/6 PASS: OFF 404, auditoría anterior a la lectura, fallo de auditoría sin datos |
+| UserConsumptionControllerIT | 13/13 PASS: filtros, paginación, contrato, no ADMIN rechazado; test de auditoría ampliado a ADMIN humano/M2M con actor y trazabilidad |
+| GatewayIdentityRealHttpIT#userReportRemainsHiddenWithTheProductionPrivacyDefault | 1/1 PASS: solicitud ADMIN válida, flag OFF, 404 sobre HTTP real |
+| git diff --check y enlaces locales nuevos | PASS |
+
+No se duplicaron suites ni se modificó código productivo, configuración, seguridad u OpenAPI
+(API 3.21.0). El perfil test habilita la vista solo en su fixture; no cambia el default global.
+El primer intento aprobó las seis unitarias, pero Docker local estaba apagado: un caso HTTP
+omitido y los IT de controlador no pudieron inicializarse. Tras iniciar el runtime local se
+repitieron solo los IT: BUILD SUCCESS en 4 min 01 s, 14/14, cero fallos/errores/omisiones.
+No se excluyó ningún caso para pasar ni se ejecutó el compose del proyecto/servidor.
+La validación es local/efímera; el E2E real y la activación del entorno siguen NO EJECUTADOS.
+
+Comando focal reproducible desde la raíz, con Docker local disponible (Java 21):
+
+```powershell
+.\mvnw.cmd -B -pl app -am test-compile surefire:test failsafe:integration-test failsafe:verify '-Dtest=UserConsumptionServiceTest' '-Dsurefire.failIfNoSpecifiedTests=false' '-Dit.test=UserConsumptionControllerIT,GatewayIdentityRealHttpIT#userReportRemainsHiddenWithTheProductionPrivacyDefault' '-Dfailsafe.failIfNoSpecifiedTests=false'
+```
+
+En ese corte no se ejecutó verify integral, Checkstyle/PMD global ni reporte completo de cobertura.
+La revisión de PR #237 aclaró que AGENTS §6.D exige el gate incluso con este alcance documental/
+de tests: la selección focal no fue una excepción aceptada ni habilita declarar listo el merge.
+Se conserva como evidencia histórica; el gate de cierre se registra debajo con su HEAD propio.
+Ningún resultado local acredita por sí mismo el servidor desplegado o la E2E real.
+
+La conformidad técnica final de Back Office y las ocho operaciones están en el
+[checklist operativo canónico](../../../contracts/equipos/tema-12-consumo-ia-pantallas.md#101-precondiciones-y-responsabilidades).
+La compatibilidad FE informada no sustituye comprobar SHA/imagen, Flyway, Gateway/Nginx,
+ADMIN/auditoría y flag global del entorno candidato, que puede ser posterior a esta rama.
+
+### Gate de cierre de PR #237 — 2026-10-19
+
+PR #237 comprobada OPEN, no Draft, sobre `49acd5da0` antes de las correcciones. Se conserva
+su rama `feature/s03/llm-s03-h9844-decision-vista-usuarios-demo` y su worktree aislado.
+Base develop: `58714beccc6d36d4a1b9564f939ab5eca33cd95e`. Correcciones locales trazables:
+`d20cd3fd1` (fuente/alcance de decisión y comentario de identidad) y `890909704`
+(conformidad final y checklist). Sin cambios productivos, contratos, reglas ni defaults.
+
+**Gate integral APROBADO sobre `89090970426718082a6098d8d5fc61a9f3b882cb`, árbol limpio.**
+El commit posterior incorpora únicamente esta evidencia documental, sin cambios Java ni merge
+de develop posterior al gate. El resultado focal histórico no se utiliza como sustituto.
+
+| Comando desde la raíz | Resultado |
+|---|---|
+| git diff --check | PASS; repetido al cerrar |
+| .\mvnw.cmd -B clean compile | BUILD SUCCESS, 10 módulos, 1 min 05 s |
+| .\mvnw.cmd -B clean verify '-Dintegration=true' | BUILD SUCCESS, 10 módulos, 36 min 37 s; fin 01:37:06 ART |
+| Checkstyle / PMD del ciclo oficial | PASS; cero violaciones Checkstyle; reglas y exclusiones intactas |
+| .\mvnw.cmd -B jacoco:report | BUILD SUCCESS, 18.500 s |
+| .\mvnw.cmd -B -pl app jacoco:check@check | BUILD SUCCESS, 7.520 s; mínimo vigente 90 % de instrucciones satisfecho |
+| Instrucciones app | 179791 / 188237 = **95.513103 %** |
+| Líneas app | 34570 / 36214 = **95.460319 %** |
+| Ramas app | 11486 / 13591 = **84.511809 %**; no confundir con el umbral de instrucciones |
+
+Recuento XML de **todos los módulos del pom**, incluidos labs/infra/fake-gateway y
+labs/infra/platform-fixtures: **6575 unitarias + 1263 IT**, cero fallos/errores.
+Son 7838 casos reportados, **7824 ejecutados y 14 omitidos** (11 unitarios, 3 IT).
+App: 6470 unitarios/1237 IT; provider-fake 26 unitarios; provider-onnx-local 16 unitarios;
+fake-gateway 40 unitarios; platform-fixtures 23 unitarios/26 IT. No hay filtros de selección
+en el gate integral. No se agregó ni modificó ninguna exclusión o anotación Disabled.
+
+| Omisión existente | Casos | Motivo comprobado |
+|---|---|---|
+| RagAlertsPromtoolTest.alertRulesFireForANewFailureCodeAndForAMissingResult | 1 unitario | El bash utilizado no ve promtool ni Docker; salida 77, no se declara prueba real aprobada |
+| ModerationCorpusGateTest.providerMeetsTheGoldenSetTargets [1]/[2] | 2 unitarios | Sin respuestas grabadas de los proveedores |
+| ModerationCorpusReportTest.writesThePerProviderReportFromTheRecordedAnswers | 1 unitario | Sin respuestas grabadas |
+| ModerationProviderRecorderTest.recordSafeguard / recordOmni | 2 unitarios | Variables de claves de prueba ausentes; no se solicitan secretos |
+| ModerationReplayGeneratorTest.generate | 1 unitario | MODERATION_REPLAY_GENERATE ausente |
+| ModerationSeverityCalibrationGateTest.configuredSeverityIsTheCalibratedOne [1]/[2] | 2 unitarios | Sin respuestas grabadas |
+| OnnxTextEmbedderRealModelTest.aThreadCapDoesNotChangeTheVectors / producesSemanticallyUsefulVectorsOf768Dimensions | 2 unitarios | LLM_ONNX_LOCAL_MODEL_PATH ausente |
+| RagQualityCalibrationIT.calibratesTheAbstentionThreshold / writesTheReportOfTheLastRun | 2 IT | LLM_ONNX_LOCAL_MODEL_PATH ausente |
+| VersionedSkillRepositoryIT.removeFavoriteDeletesApiCreatedFavoriteWithHistory | 1 IT | Disabled ya presente en develop por bug de FK ON DELETE RESTRICT del historial V104; no es una omisión de entorno ni se corrige en este alcance |
+
+Las suites pertinentes quedaron aprobadas dentro del gate: UserConsumptionServiceTest 6/6,
+UserConsumptionControllerIT 13/13 y GatewayIdentityRealHttpIT 18/18, sin omisiones. Se preserva
+la evidencia de auditoría ADMIN humano/M2M, actor_user_id, request_id y traceparent.
+actor_service es VARCHAR(120) (V1); AuditRepository almacena CallerIdentity.serviceId y
+CallerIdentity.ofUser utiliza el UUID humano como string. El comentario del IT explica esa
+semántica histórica sin renombrar columnas ni debilitar aserciones.
+
+Flyway/PostgreSQL: esquema limpio con 131 migraciones hasta V161 y upgrades históricos
+aprobados. No se editaron migraciones ni se operó una base persistente. V161 es el final
+observado en esta rama, no un requisito de versión impuesto al servidor: comparar siempre
+el historial con las migraciones de la imagen candidata real.
+
+El ancla §10.7 se comprobó en el HTML renderizado por GitHub (Contents API, media type html,
+archivo de integración en `49acd5da09f68121d5b58190f0803336871fe65c`): existe exactamente
+id `user-content-107-vista-por-usuario-integracióndemo-del-tpi` con su href nativo
+`#107-vista-por-usuario-integracióndemo-del-tpi`. El encabezado no cambió; se conserva el enlace.
+
+Logs locales `review237-{compile,verify,jacoco-report,jacoco-check}.log` en el directorio
+padre administrativo del worktree, fuera del contenido versionado. Java 21.0.9, Windows y
+Docker 29.7.2; PostgreSQL/Kafka efímeros. No se ejecutó el generador Javadoc ni E2E real.
+
+**Bloqueo remoto externo observado:** el check check-pr-naming-convention del run
+39195767336 no llegó a iniciar (cero steps): la anotación de GitHub informa pagos recientes
+fallidos/límite de gasto de la cuenta. La rama y destino cumplen el regex versionado; no es
+un fallo de nombre ni se cambian reglas para eludirlo. El responsable de la cuenta debe
+resolverlo y reintentar el job; el gate local no sobreescribe checks ni protecciones remotos.
+La PR mantiene REVIEW_REQUIRED. Publicación manual de los commits y revisión/CI siguen
+pendientes; no hubo push, merge, cambios en Taiga, .env, credenciales ni servidores.
+
 ## Cierre económico Sprint 3: operación desactivada
 
 - Defaults: observation-enabled=false, charging-enabled=false, enabled-functions vacío
@@ -153,17 +270,23 @@ No existe sondeo infinito.
 
 La conmutación y recuperación del principal solo aplican a TUTOR. EVALUATOR conserva un único
 deployment y no hace failover ni recovery entre deployments. El límite de una sola sonda
-`HALF_OPEN` pertenece al breaker compartido por provider y también ordena las llamadas legacy de
-ese provider; si una sonda no finaliza, el breaker vuelve a `OPEN` al vencer la misma ventana de
+`HALF_OPEN` pertenece al breaker de esa credencial y también ordena las llamadas legacy que usan
+ese breaker; si una sonda no finaliza, el breaker vuelve a `OPEN` al vencer la misma ventana de
 recuperación.
 
 ### Granularidad y réplicas
 
-El breaker está indexado por `providerKey`, no por deployment. Dos deployments del mismo provider
-comparten breaker dentro del mismo proceso, por lo que un provider `OPEN` afecta ambos y un respaldo
-útil requiere otro provider. La configuración administrativa TUTOR exige providers distintos entre
-principal y respaldos; esa validación se conserva y complementa esta granularidad técnica, no la
-reemplaza.
+El breaker está indexado por credencial (HU 10086): su clave es `providerKey:credentialId`
+(`GatewayExecutor.Target.breakerKey`). Solo una llamada sin credencial conocida usa un breaker por
+`providerKey`. Dos deployments de la misma credencial comparten breaker; dos credenciales del mismo
+provider tienen breakers independientes.
+
+La configuración administrativa TUTOR exige **credenciales distintas** entre principal y respaldos
+(`ModelAssignmentService`, ADR-027: proveedor = credencial). Dos cuentas del mismo provider, por
+ejemplo dos cuentas de Groq, son candidatos válidos y sirven de respaldo ante un límite de
+capacidad por cuenta (`CAPACITY_LIMITED`). Ante una caída general del provider las dos fallan, así
+que para ese caso el respaldo útil es otro provider. El mensaje de error de esa validación todavía
+dice «providers distintos», pero lo que compara es la credencial.
 
 El estado es in-memory y local a cada `GatewayExecutor`/réplica. Con tres réplicas, una puede tener
 A `OPEN` mientras otra conserva A `CLOSED`; por eso failover y recovery pueden verse en momentos
@@ -180,7 +303,7 @@ No se inspeccionan mensajes para adivinar transporte ni causas específicas de 4
 ### Contratos del selector y límite global
 
 - `RETRY_SAME` está reservado para perfiles futuros; TUTOR nunca lo produce y sigue con `retry=false`.
-- La administración persiste para TUTOR un principal y hasta dos respaldos, ordenados y de providers distintos.
+- La administración persiste para TUTOR un principal y hasta dos respaldos, ordenados y de credenciales distintas.
 - `Access` y `Decision.allowsNext` gobiernan el selector productivo. `ACCESS_DENIED` produce
   `INDEPENDENT_ACCESS`: exige provider distinto y referencias de credencial distintas/no nulas.
 - `DEADLINE_EXHAUSTED` indica que terminó el plazo monotónico de la operación TUTOR.
@@ -276,7 +399,7 @@ de deployment, provider/modelo, prioridades, duración, resultado y hechos norma
 | Decisión | Motivo materializado |
 |---|---|
 | EVALUATOR no hace failover | D-88 protege la comparabilidad: los scores se producen con un único deployment; ante indisponibilidad se conserva el flujo diferido en lugar de cambiar modelo. |
-| Breaker por provider | Un provider caído no debe arrastrar a otro; por ello los respaldos TUTOR deben usar providers distintos. |
+| Breaker por credencial (HU 10086) | Una key rota o limitada no debe arrastrar a otra: por eso los respaldos TUTOR usan credenciales distintas. Ante una caída general del provider, el respaldo útil es otro provider. |
 | El principal no se reemplaza en base | La contingencia es temporal: conserva la prioridad administrativa y evita que una falla efímera reconfigure el servicio. |
 | Sin polling de recuperación | Una request real que obtiene el permiso `HALF_OPEN` funciona como probe; no se agregan tráfico, scheduler ni estado persistido. |
 | Deadline global | Evita que timeout, failover y retries se acumulen como latencia ilimitada; el selector comparte un único presupuesto temporal. |

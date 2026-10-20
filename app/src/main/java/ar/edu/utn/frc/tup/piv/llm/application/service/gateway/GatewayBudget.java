@@ -53,6 +53,12 @@ public class GatewayBudget {
   private static final int SOCIAL_MODERATION_BATCH_MAX_CALLS = 5000;
   /** Tope diario de costo (USD) de la moderación social en lote. */
   private static final BigDecimal SOCIAL_MODERATION_BATCH_MAX_COST_USD = BigDecimal.valueOf(5);
+  /** Tope diario de llamadas del corrector de preguntas abiertas: los dos
+   * embeddings y el juez de cada corrección. Al agotarse, el corrector cae al
+   * resultado sin IA. Se ajusta con llm.gateway.budget.limits.*/
+  private static final int OPEN_ANSWER_GRADER_MAX_CALLS = 6000;
+  /** Tope diario de costo (USD) del corrector de preguntas abiertas. */
+  private static final BigDecimal OPEN_ANSWER_GRADER_MAX_COST_USD = BigDecimal.valueOf(5);
   /** Plantilla clonada por función para su contador de llamadas en cero. */
   private static final int[] EMPTY_CALL_COUNTER = new int[1];
   /** Fracción del tope de costo a partir de la cual se alerta. */
@@ -102,6 +108,9 @@ public class GatewayBudget {
     limits.put(
         ModelFunction.SOCIAL_MODERATION_BATCH,
         new Limit(SOCIAL_MODERATION_BATCH_MAX_CALLS, SOCIAL_MODERATION_BATCH_MAX_COST_USD));
+    limits.put(
+        ModelFunction.OPEN_ANSWER_GRADER,
+        new Limit(OPEN_ANSWER_GRADER_MAX_CALLS, OPEN_ANSWER_GRADER_MAX_COST_USD));
     for (ModelFunction f : ModelFunction.values()) {
       calls.put(f, EMPTY_CALL_COUNTER.clone());
       cost.put(f, BigDecimal.ZERO);

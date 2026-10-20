@@ -533,6 +533,7 @@ class RagIngestionJobWorkerTest {
     byte[] bytes = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0};
     when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(bytes));
     when(ocr.isEnabled()).thenReturn(true);
+    when(ocr.available()).thenReturn(true);
     when(ocr.recognizeImage(bytes, Duration.ofSeconds(30)))
         .thenReturn(Optional.of("  Patrón Saga: compensaciones  "));
     when(ingestion.ingestText(any(), anyList(), any()))
@@ -553,6 +554,7 @@ class RagIngestionJobWorkerTest {
     byte[] bytes = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0};
     when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(bytes));
     when(ocr.isEnabled()).thenReturn(true);
+    when(ocr.available()).thenReturn(true);
     when(ocr.recognizeImage(any(), any())).thenReturn(Optional.of("   "));
 
     worker.processNext();
@@ -584,6 +586,7 @@ class RagIngestionJobWorkerTest {
     byte[] bytes = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0};
     when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(bytes));
     when(ocr.isEnabled()).thenReturn(true);
+    when(ocr.available()).thenReturn(true);
     when(ocr.recognizeImage(any(), any())).thenThrow(new OcrTimeoutException("lento"));
 
     worker.processNext();
@@ -604,6 +607,7 @@ class RagIngestionJobWorkerTest {
     byte[] bytes = {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0};
     when(objectDownload.download("https://storage/obj?sig=1", "tp", "req")).thenReturn(stored(bytes));
     when(ocr.isEnabled()).thenReturn(true);
+    when(ocr.available()).thenReturn(true);
     when(ocr.recognizeImage(any(), any())).thenThrow(new OcrTimeoutException("lento"));
 
     worker.processNext();

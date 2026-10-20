@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.generator.SampleCourseMaterial;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerJudgePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerSimilarityPort;
@@ -65,7 +64,6 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
   @Autowired private GenerationDraftStore draftStore;
   @MockitoBean private OpenAnswerSimilarityPort similarity;
   @MockitoBean private OpenAnswerJudgePort judge;
-  @MockitoBean private CourseAiModePort modes;
 
   @BeforeEach
   void courseWithAi() {
@@ -75,7 +73,7 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
   // Escenario 1 (CA1): la paráfrasis se acepta por similitud, sin llamar al juez.
   @Test
   void aParaphraseIsAcceptedBySimilarityWithoutTheJudge() throws Exception {
-    when(similarity.similarity(anyString(), anyList())).thenReturn(0.92);
+    when(similarity.similarity(anyString(), anyList(), any())).thenReturn(0.92);
 
     mvc.perform(correction(body(PARAPHRASE, approvedOrigin()), UUID.randomUUID()))
         .andExpect(status().isOk())
@@ -90,8 +88,8 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
   // Escenario 2 (CA3, CA4): en la zona gris decide el juez; con confianza baja, al docente.
   @Test
   void theJudgeDecidesTheGrayZoneAndALowConfidenceGoesToTheTeacher() throws Exception {
-    when(similarity.similarity(anyString(), anyList())).thenReturn(0.7);
-    when(judge.judge(anyString(), anyList(), anyString()))
+    when(similarity.similarity(anyString(), anyList(), any())).thenReturn(0.7);
+    when(judge.judge(anyString(), anyList(), anyString(), any()))
         .thenReturn(new JudgeVerdict(true, 0.95), new JudgeVerdict(true, 0.3));
     String origin = approvedOrigin();
 
@@ -108,9 +106,10 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
   // Escenario 3 (CA5): en un curso sin IA no se llama a ningún proveedor.
   @Test
   void aCourseWithoutAiNeverCallsTheProviders() throws Exception {
+    String origin = approvedOrigin();
     when(modes.modeOf(any())).thenReturn(CourseAiMode.NO_AI);
 
-    mvc.perform(correction(body(PARAPHRASE, approvedOrigin()), UUID.randomUUID()))
+    mvc.perform(correction(body(PARAPHRASE, origin), UUID.randomUUID()))
         .andExpect(jsonPath("$.correct").value(false))
         .andExpect(jsonPath("$.needs_review").value(true))
         .andExpect(jsonPath("$.review_reason").value("PARTIAL_COVERAGE"))
@@ -133,7 +132,7 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
   // CA7: si el proveedor no responde, queda el resultado sin IA, para el docente.
   @Test
   void aProviderOutageKeepsTheResultWithoutAi() throws Exception {
-    when(similarity.similarity(anyString(), anyList()))
+    when(similarity.similarity(anyString(), anyList(), any()))
         .thenThrow(new AiCorrectionUnavailableException("caído", new IllegalStateException()));
 
     mvc.perform(correction(body(PARAPHRASE, approvedOrigin()), UUID.randomUUID()))
@@ -147,14 +146,14 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
   // Un reintento con la misma clave devuelve lo guardado: no vuelve a pagar la IA.
   @Test
   void aRetryWithTheSameKeyDoesNotPayTheAiAgain() throws Exception {
-    when(similarity.similarity(anyString(), anyList())).thenReturn(0.92);
+    when(similarity.similarity(anyString(), anyList(), any())).thenReturn(0.92);
     String json = body(PARAPHRASE, approvedOrigin());
     UUID key = UUID.randomUUID();
 
     mvc.perform(correction(json, key)).andExpect(jsonPath("$.review_reason").value("SEMANTIC_MATCH"));
     mvc.perform(correction(json, key)).andExpect(jsonPath("$.review_reason").value("SEMANTIC_MATCH"));
 
-    verify(similarity, times(1)).similarity(anyString(), anyList());
+    verify(similarity, times(1)).similarity(anyString(), anyList(), any());
   }
 
   private MockHttpServletRequestBuilder correction(String jsonBody, UUID key) {
