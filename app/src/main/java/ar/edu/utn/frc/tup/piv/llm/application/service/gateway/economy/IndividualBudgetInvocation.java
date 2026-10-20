@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.StudentBudgetRejected;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -95,7 +96,7 @@ public final class IndividualBudgetInvocation {
       throw new EconomicFailure(EconomicFailure.Reason.INSUFFICIENT_BALANCE);
     }
     var account = new EconomicAccount(EconomicAccount.Kind.STUDENT, attribution.courseCohortId(), attribution.userId());
-    Instant deadline = Instant.now().plus(timeout).plus(LEASE_MARGIN);
+    Instant deadline = Instant.now().plus(timeout).plus(LEASE_MARGIN).truncatedTo(ChronoUnit.MICROS);
     var terms = new ProviderCostLedgerPort.RequestTerms(quotes.envelope(account.courseCohortId(), stages),
         budgets.settings().minimumAvailableUsd(), deadline);
     var admitted = ledger.begin(new ProviderCostLedgerPort.Request(account, request.key(), attribution, terms, trace));

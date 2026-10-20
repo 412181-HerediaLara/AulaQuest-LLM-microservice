@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicMoney;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -66,7 +67,7 @@ public interface ProviderCostLedgerPort {
     public RequestTerms {
       maximumUsd = EconomicMoney.nonNegative(maximumUsd);
       minimumAvailableUsd = EconomicMoney.nonNegative(minimumAvailableUsd);
-      Objects.requireNonNull(deadline, "deadline");
+      deadline = Objects.requireNonNull(deadline, "deadline").truncatedTo(ChronoUnit.MICROS);
     }
   }
 

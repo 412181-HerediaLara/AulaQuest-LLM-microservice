@@ -942,7 +942,7 @@ class EconomicLedgerIT {
   @Test
   void concurrentRecoveryClosesAnExpiredEnvelopeButNeverRefundsExposedUncertainty() throws Exception {
     var original = costRequest(UUID.randomUUID(), BigDecimal.ONE);
-    Instant deadline = Instant.now().plusSeconds(3);
+    Instant deadline = Instant.now().plusSeconds(3).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
     var request = new ProviderCostLedgerPort.Request(account, original.key(), original.attribution(),
         new ProviderCostLedgerPort.RequestTerms(BigDecimal.ONE, BigDecimal.ZERO, deadline), original.trace());
     var admitted = first.begin(request);
