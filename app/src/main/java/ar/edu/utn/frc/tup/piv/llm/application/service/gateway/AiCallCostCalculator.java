@@ -27,7 +27,7 @@ import org.springframework.stereotype.Component;
 public class AiCallCostCalculator {
   /** Decimales del costo calculado. */
   public static final int COST_SCALE = 8;
-  /** Logger de fallos al leer precios. */
+  /** Logger de fallos y uso de tarifas informativas. */
   private static final Logger LOG =
       LoggerFactory.getLogger(AiCallCostCalculator.class);
   /** Tokens que cubre cada precio configurado. */
@@ -83,16 +83,21 @@ public class AiCallCostCalculator {
               .multiply(BigDecimal.valueOf(inputTokens))
               .add(price.usdPer1kOutput().multiply(BigDecimal.valueOf(outputTokens)));
     } else {
-      if (!providerUsdPer1k.containsKey(providerKey) && unpriced.add(providerKey + '|' + model)) {
-        // Sin precio el costo queda en 0 y el panel subestima:
-        // se avisa una vez por modelo.
-        LOG.warn("Modelo sin precio: su costo se registra en 0 provider={} model={}", providerKey, model);
+      if (unpriced.add(providerKey + '|' + model)) {
+        String source = providerUsdPer1k.containsKey(providerKey) ? "PROVIDER_FALLBACK" : "MISSING";
+        LOG.warn("event=ai_model_price_missing provider={} model={} pricing_source={}"
+                + " legacy_cost_only=true",
+            logIdentifier(providerKey), logIdentifier(model), source);
       }
       BigDecimal flat =
           BigDecimal.valueOf(providerUsdPer1k.getOrDefault(providerKey, 0.0));
       usd = flat.multiply(BigDecimal.valueOf((long) inputTokens + outputTokens));
     }
     return usd.divide(TOKENS_PER_PRICE_UNIT, COST_SCALE, RoundingMode.HALF_UP);
+  }
+
+  private static String logIdentifier(String value) {
+    return value == null ? "unknown" : value.replaceAll("[\\p{Cntrl}]", "_");
   }
 
   private Optional<AiModelPrice> tablePrice(String providerKey, String model) {
