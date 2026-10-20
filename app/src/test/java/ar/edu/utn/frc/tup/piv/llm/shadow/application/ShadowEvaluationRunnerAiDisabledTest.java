@@ -82,8 +82,8 @@ class ShadowEvaluationRunnerAiDisabledTest {
             models,
             List.of(source),
             mapper,
-            new ShadowEvaluationRunner.Thresholds(1000, 5, 3, 0.2),
-            guard);
+            new ShadowEvaluationRunner.Thresholds(1000, 5, 3, 0.2));
+    runner.setGuard(guard);
   }
 
   @Test

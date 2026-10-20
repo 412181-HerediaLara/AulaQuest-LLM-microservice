@@ -61,7 +61,7 @@ public class ShadowEvaluationRunner {
    * calibración. */
   private final double maxFailedShare;
   /** Guarda que verifica si el curso tiene IA habilitada. */
-  private final CourseAiGuard guard;
+  private CourseAiGuard guard = new CourseAiGuard(id -> CourseAiMode.AI_ENABLED);
 
   /** Umbrales de aceptación de una corrida de shadow, tunables por
    * configuración.
@@ -85,32 +85,6 @@ public class ShadowEvaluationRunner {
       List<ShadowSampleSource> sourcesParam,
       ObjectMapper mapperParam,
       Thresholds thresholds) {
-    this(
-        storeParam,
-        rubricsParam,
-        modelsParam,
-        sourcesParam,
-        mapperParam,
-        thresholds,
-        new CourseAiGuard(id -> CourseAiMode.AI_ENABLED));
-  }
-
-  /** @param storeParam destino de escritura de resultados de la corrida
-   * @param rubricsParam fuente de pesos y prompts de las rúbricas
-   * @param modelsParam servicio de invocación al modelo evaluador
-   * @param sourcesParam fuentes de muestras, una por {@link ShadowRun.Source}
-   * @param mapperParam parser de la respuesta JSON del evaluador
-   * @param thresholds umbrales de aceptación de la corrida
-   * @param guardParam guarda para verificar si el curso puede usar IA */
-  @Autowired
-  public ShadowEvaluationRunner(
-      ShadowRunStore storeParam,
-      RubricVersionRepository rubricsParam,
-      ModelInvocationService modelsParam,
-      List<ShadowSampleSource> sourcesParam,
-      ObjectMapper mapperParam,
-      Thresholds thresholds,
-      CourseAiGuard guardParam) {
     this.store = storeParam;
     this.rubrics = rubricsParam;
     this.models = modelsParam;
@@ -122,6 +96,12 @@ public class ShadowEvaluationRunner {
         new ShadowMetrics.Criteria(
             0, thresholds.maxMae(), thresholds.maxAbsBias(), thresholds.maxFailedShare());
     this.maxFailedShare = thresholds.maxFailedShare();
+  }
+
+  /** Guarda de IA por curso; sin ella se asume IA habilitada (compatibilidad).
+   * @param guardParam guarda para verificar si el curso puede usar IA */
+  @Autowired
+  void setGuard(CourseAiGuard guardParam) {
     this.guard = guardParam;
   }
 
