@@ -272,6 +272,69 @@ class EmbeddingInvocationServiceTest {
   // Sin atribución explícita, la llamada se registra con el alcance del llamador (p. ej. RAG).
   @Test
   void withoutExplicitAttributionTheCallerScopeIsRecorded() {
+    var saved = new ArrayList<AiCallEntry>();
+    var service = serviceRecordingInto(saved);
+    var course = UUID.randomUUID();
+
+    AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.RAG, course, null),
+        () -> service.embed("hola", Duration.ofSeconds(1)));
+
+    assertThat(saved).hasSize(1);
+    assertThat(saved.get(0).attribution().domain()).isEqualTo(AiCallDomain.RAG);
+    assertThat(saved.get(0).attribution().courseCohortId()).isEqualTo(course);
+  }
+
+  // El lote (ingesta, reindexado) toma el alcance igual que la consulta.
+  @Test
+  void aBatchWithoutExplicitAttributionRecordsTheCallerScope() {
+    var saved = new ArrayList<AiCallEntry>();
+    var service = serviceRecordingInto(saved);
+    var course = UUID.randomUUID();
+
+    AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.RAG, course, null),
+        () -> service.embedBatch(List.of("a"), Duration.ofSeconds(1)));
+
+    assertThat(saved).hasSize(1);
+    assertThat(saved.get(0).attribution().domain()).isEqualTo(AiCallDomain.RAG);
+    assertThat(saved.get(0).attribution().courseCohortId()).isEqualTo(course);
+  }
+
+  // Una atribución pasada a mano manda sobre el alcance que haya abierto un llamador de afuera.
+  @Test
+  void anExplicitAttributionWinsOverTheCallerScope() {
+    var saved = new ArrayList<AiCallEntry>();
+    var service = serviceRecordingInto(saved);
+    var student = UUID.randomUUID();
+
+    AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.RAG, UUID.randomUUID(), null),
+        () -> service.embed(
+            "hola",
+            Duration.ofSeconds(1),
+            new AiCallAttribution(AiCallDomain.OPEN_ANSWER_GRADER, null, student)));
+
+    assertThat(saved).hasSize(1);
+    assertThat(saved.get(0).attribution().domain()).isEqualTo(AiCallDomain.OPEN_ANSWER_GRADER);
+    assertThat(saved.get(0).attribution().userId()).isEqualTo(student);
+  }
+
+  // Sin atribución ni alcance no se inventa dominio: queda sin atribuir y no falla.
+  @Test
+  void withoutAnyAttributionTheCallIsRecordedAsUnattributed() {
+    var saved = new ArrayList<AiCallEntry>();
+    var service = serviceRecordingInto(saved);
+
+    service.embed("hola", Duration.ofSeconds(1));
+
+    assertThat(saved).hasSize(1);
+    assertThat(saved.get(0).attribution().domain()).isEqualTo(AiCallDomain.UNATTRIBUTED);
+    assertThat(saved.get(0).attribution().courseCohortId()).isNull();
+  }
+
+  /** Servicio con un Gateway real cuyo registro de llamadas se guarda en {@code saved}. */
+  private EmbeddingInvocationService serviceRecordingInto(List<AiCallEntry> saved) {
     var configs = mock(FunctionModelAssignmentPort.class);
     var deployments = mock(ModelDeploymentRepository.class);
     var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
@@ -279,7 +342,8 @@ class EmbeddingInvocationServiceTest {
     var adapter = port();
     when(adapter.embed("hola"))
         .thenReturn(new EmbeddingResult(new float[768], "fake", "fake-embedding-768"));
-    List<AiCallEntry> saved = new ArrayList<>();
+    when(adapter.embedBatch(any()))
+        .thenReturn(List.of(new EmbeddingResult(new float[768], "fake", "fake-embedding-768")));
     AiCallLogPort log = new AiCallLogPort() {
       @Override
       public void save(AiCallEntry entry) {
@@ -295,17 +359,11 @@ class EmbeddingInvocationServiceTest {
         new GatewayPolicy(1, Duration.ZERO, 2, 50f, Duration.ofSeconds(30)),
         new GatewayBudget(),
         new GatewayUsageLog(
-            null, new AiCallCostCalculator(new GatewayProperties(), null), AiCallLogWriter.synchronous(log), null));
-    var service = new EmbeddingInvocationService(configs, deployments, adapter, executor);
-    var course = UUID.randomUUID();
-
-    AiCallScope.with(
-        new AiCallAttribution(AiCallDomain.RAG, course, null),
-        () -> service.embed("hola", Duration.ofSeconds(1)));
-
-    assertThat(saved).hasSize(1);
-    assertThat(saved.get(0).attribution().domain()).isEqualTo(AiCallDomain.RAG);
-    assertThat(saved.get(0).attribution().courseCohortId()).isEqualTo(course);
+            null,
+            new AiCallCostCalculator(new GatewayProperties(), null),
+            AiCallLogWriter.synchronous(log),
+            null));
+    return new EmbeddingInvocationService(configs, deployments, adapter, executor);
   }
 
   /** Mock que conserva los métodos {@code default} del puerto: el servicio llama

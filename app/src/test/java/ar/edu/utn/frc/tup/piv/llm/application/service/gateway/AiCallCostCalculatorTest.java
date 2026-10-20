@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.AiModelPrice;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiModelPricePort;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -13,6 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
 
 class AiCallCostCalculatorTest {
@@ -44,6 +48,46 @@ class AiCallCostCalculatorTest {
     public Instant instant() {
       return now;
     }
+  }
+
+  // Un modelo sin precio cuesta 0: se avisa una sola vez por modelo, no por llamada.
+  @Test
+  void aModelWithoutAnyPriceIsWarnedAboutOnlyOnce() {
+    var calculator = new AiCallCostCalculator(propsWith("priced", 0.0006), null);
+    var logger = (Logger) LoggerFactory.getLogger(AiCallCostCalculator.class);
+    var appender = new ListAppender<ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      assertThat(calculator.cost("anthropic", "claude-x", 100, 50)).isZero();
+      assertThat(calculator.cost("anthropic", "claude-x", 100, 50)).isZero();
+      assertThat(calculator.cost("anthropic", "claude-y", 100, 50)).isZero();
+    } finally {
+      logger.detachAppender(appender);
+    }
+
+    assertThat(appender.list)
+        .extracting(ILoggingEvent::getFormattedMessage)
+        .containsExactly(
+            "Modelo sin precio: su costo se registra en 0 provider=anthropic model=claude-x",
+            "Modelo sin precio: su costo se registra en 0 provider=anthropic model=claude-y");
+  }
+
+  // Un proveedor con tarifa configurada, aunque sea 0 (fake), no es un olvido: no avisa.
+  @Test
+  void aProviderWithAConfiguredPriceNeverWarns() {
+    var calculator = new AiCallCostCalculator(propsWith("fake", 0.0), null);
+    var logger = (Logger) LoggerFactory.getLogger(AiCallCostCalculator.class);
+    var appender = new ListAppender<ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      calculator.cost("fake", "fake-model", 100, 50);
+    } finally {
+      logger.detachAppender(appender);
+    }
+
+    assertThat(appender.list).isEmpty();
   }
 
   @Test
