@@ -5,6 +5,9 @@
 Primera rama del plan aprobado: `feature/s03/llm-s03-h9843-presupuesto-individual`.
 Base inicial `2e6c6ae4fcae40960f950ac2f37ad61bc261e029` (#249); integrar avances concurrentes
 antes del gate definitivo. Los gates históricos de abajo no validan este código.
+Se incorporó sin conflictos `origin/develop` `aaf39553be85d3e5d8c3acd190650d2c85ee8844`
+(#242); merge local `9b30c727b097ae5dc95922ae20c858f7f748a020`. V163 continúa libre en
+esa base y #245 permanece abierta con V162: coordinación de despliegue aún pendiente.
 
 | Suite | Evidencia que debe acreditar este incremento |
 |---|---|
@@ -29,6 +32,14 @@ iniciador autenticado sin inventar aprobador. El primer ensayo Tutor no liquidó
 clasificador dentro del plazo frío de 1 s; se separa la validación eventual del caso feliz.
 Una consulta diagnóstica del nuevo fixture usó nombres de columna erróneos y fue corregida.
 No se alteran reglas de calidad, aserciones económicas ni migraciones históricas.
+
+Repetición focal anterior al merge de #242: **66 unitarias + 1 IT Tutor PASS**, cero fallos,
+errores u omisiones, 4 min 40 s. El IT prueba 200 → replay 200 sin proveedor → 429 repetible
+sin proveedor → recarga 200 → nueva solicitud 200 y saldo `0.99960000`. Comando:
+
+```powershell
+.\mvnw.cmd -B -pl app -am test '-Dtest=IndividualBudgetInvocationTest,IndividualBudgetSettingsTest,ProviderCostQuotesTest,TutorMaterialLayerTest,TutorIntentLayerTest,TutorInteractionServiceCoverageTest' '-Dsurefire.failIfNoSpecifiedTests=false' test-compile failsafe:integration-test failsafe:verify '-Dit.test=TutorEconomicBudgetIT' '-Dfailsafe.failIfNoSpecifiedTests=false'
+```
 
 El resultado definitivo, cantidades y SHA del gate se registrarán al finalizarlo; hasta
 entonces esta sección **no declara la rama lista ni cobertura nueva aprobada**.
