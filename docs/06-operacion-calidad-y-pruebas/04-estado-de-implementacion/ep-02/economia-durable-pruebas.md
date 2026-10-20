@@ -44,6 +44,16 @@ sin proveedor → recarga 200 → nueva solicitud 200 y saldo `0.99960000`. Coma
 El resultado definitivo, cantidades y SHA del gate se registrarán al finalizarlo; hasta
 entonces esta sección **no declara la rama lista ni cobertura nueva aprobada**.
 
+Ronda focal posterior a #242: **9 unitarias CourseBudgetServiceTest + 72 IT**
+(EconomicLedgerIT 49, CourseBudgetControllerIT 23), PASS sin fallos/errores/omisiones,
+3 min 53 s. Acredita precio cero explícito, recuperación concurrente del sobre sin devolver
+retenciones, recarga que absorbe deuda sin duplicarla contra la bolsa y campos JSON
+obligatorios anulables. Se normaliza el plazo a microsegundos de PostgreSQL, sin extenderlo.
+Un primer fixture confundió el constructor obsoleto de flags; se corrigió a los cuatro
+argumentos explícitos (admisión OFF, protección ON), sin cambiar el comportamiento productivo.
+La compilación preliminar pasó; se repite limpia porque se detectaron estas correcciones
+antes de ejecutar verify. No se atribuye un verify completo a esa comprobación preliminar.
+
 ### Demo posterior autorizada
 
 1. Revisar versión desplegada/cadena Flyway y configuración siguiendo el runbook económico.
