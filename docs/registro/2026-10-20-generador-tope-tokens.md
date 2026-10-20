@@ -41,7 +41,9 @@ aprobación y versión nueva); el problema aparece solo con un modelo que razona
 
 - **Un tope más alto reduce el problema, pero no lo garantiza.** El largo del razonamiento cambia en
   cada llamada; 2048 da unas cuatro veces más margen que el uso observado en las respuestas buenas.
-  Hay que medirlo con el modelo real después de este cambio.
+  Hay que medirlo con el modelo real después de este cambio. Medición posterior:
+  [prueba con modelo real](2026-10-20-generador-prueba-modelo-real.md), con 25 llamadas OK y ninguna
+  respuesta vacía.
 - **Una pregunta que falla tumba el pedido entero.** Si una sola respuesta llega vacía, se pierden las
   demás y el trabajo reintenta todo. Que esa pregunta quede marcada como `generation_failed` (el campo
   ya existe en el borrador) es una mejora aparte.
