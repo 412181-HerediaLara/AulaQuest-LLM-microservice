@@ -43,6 +43,8 @@ class EmbeddingOpenAnswerSimilarityTest {
   private static final AiCallAttribution NONE = AiCallAttribution.NONE;
   // El plazo del camino con IA viaja tal cual a las dos llamadas.
   private static final OperationDeadline DEADLINE = () -> Duration.ofSeconds(9);
+  // #240: las dos llamadas cuentan en el presupuesto del corrector, no en el del RAG.
+  private static final ModelFunction GRADER = ModelFunction.OPEN_ANSWER_GRADER;
 
   private final EmbeddingInvocationService embeddings = mock(EmbeddingInvocationService.class);
   private final EmbeddingOpenAnswerSimilarity similarity =
@@ -50,8 +52,8 @@ class EmbeddingOpenAnswerSimilarityTest {
 
   @Test
   void returnsTheCosineWithTheClosestFragment() {
-    when(embeddings.embed("respuesta", TIMEOUT, NONE, DEADLINE)).thenReturn(vector(1, 0));
-    when(embeddings.embedBatch(List.of("lejos", "cerca"), TIMEOUT, NONE, DEADLINE))
+    when(embeddings.embed("respuesta", TIMEOUT, NONE, DEADLINE, GRADER)).thenReturn(vector(1, 0));
+    when(embeddings.embedBatch(List.of("lejos", "cerca"), TIMEOUT, NONE, DEADLINE, GRADER))
         .thenReturn(List.of(vector(0, 1), vector(1, 0.1f)));
 
     double measured = similarity.similarity("respuesta", List.of("lejos", "cerca"), DEADLINE);
@@ -61,8 +63,8 @@ class EmbeddingOpenAnswerSimilarityTest {
 
   @Test
   void skipsFragmentsThatCouldNotBeVectorized() {
-    when(embeddings.embed("respuesta", TIMEOUT, NONE, DEADLINE)).thenReturn(vector(1, 0));
-    when(embeddings.embedBatch(any(), any(), any(), any()))
+    when(embeddings.embed("respuesta", TIMEOUT, NONE, DEADLINE, GRADER)).thenReturn(vector(1, 0));
+    when(embeddings.embedBatch(any(), any(), any(), any(), any()))
         .thenReturn(Arrays.asList(null, new EmbeddingResult(new float[0], "onnx", "e5"),
             vector(1, 0)));
 
@@ -72,8 +74,8 @@ class EmbeddingOpenAnswerSimilarityTest {
 
   @Test
   void withoutAnyVectorizedFragmentTheAiIsUnavailable() {
-    when(embeddings.embed("respuesta", TIMEOUT, NONE, DEADLINE)).thenReturn(vector(1, 0));
-    when(embeddings.embedBatch(any(), any(), any(), any())).thenReturn(Arrays.asList((EmbeddingResult) null));
+    when(embeddings.embed("respuesta", TIMEOUT, NONE, DEADLINE, GRADER)).thenReturn(vector(1, 0));
+    when(embeddings.embedBatch(any(), any(), any(), any(), any())).thenReturn(Arrays.asList((EmbeddingResult) null));
 
     assertThatThrownBy(() -> similarity.similarity("respuesta", List.of("a"), DEADLINE))
         .isInstanceOf(AiCorrectionUnavailableException.class);
@@ -81,7 +83,7 @@ class EmbeddingOpenAnswerSimilarityTest {
 
   @Test
   void aGatewayFailureMeansTheAiIsUnavailable() {
-    when(embeddings.embed(anyString(), any(), any(), any()))
+    when(embeddings.embed(anyString(), any(), any(), any(), any()))
         .thenThrow(new EmbeddingTimeoutException("timeout"));
 
     assertThatThrownBy(() -> similarity.similarity("respuesta", List.of("a"), DEADLINE))
@@ -93,8 +95,8 @@ class EmbeddingOpenAnswerSimilarityTest {
   @Test
   void bothCallsCarryTheGraderAndTheCourse() {
     var grader = new AiCallAttribution(AiCallDomain.OPEN_ANSWER_GRADER, UUID.randomUUID(), null);
-    when(embeddings.embed("respuesta", TIMEOUT, grader, DEADLINE)).thenReturn(vector(1, 0));
-    when(embeddings.embedBatch(List.of("a"), TIMEOUT, grader, DEADLINE)).thenReturn(List.of(vector(1, 0)));
+    when(embeddings.embed("respuesta", TIMEOUT, grader, DEADLINE, GRADER)).thenReturn(vector(1, 0));
+    when(embeddings.embedBatch(List.of("a"), TIMEOUT, grader, DEADLINE, GRADER)).thenReturn(List.of(vector(1, 0)));
 
     double measured =
         AiCallScope.with(grader, () -> similarity.similarity("respuesta", List.of("a"), DEADLINE));
@@ -130,7 +132,9 @@ class EmbeddingOpenAnswerSimilarityTest {
         .isInstanceOf(AiCorrectionUnavailableException.class)
         .hasMessageContaining("EmbeddingTimeoutException");
     verify(adapter, never()).embedBatch(any());
-    assertThat(usageLog.recent(10)).singleElement()
-        .satisfies(call -> assertThat(call.outcome()).isEqualTo(GatewayUsageLog.Outcome.OK));
+    assertThat(usageLog.recent(10)).singleElement().satisfies(call -> {
+      assertThat(call.outcome()).isEqualTo(GatewayUsageLog.Outcome.OK);
+      assertThat(call.function()).as("#240: presupuesto del corrector").isEqualTo(GRADER);
+    });
   }
 }
