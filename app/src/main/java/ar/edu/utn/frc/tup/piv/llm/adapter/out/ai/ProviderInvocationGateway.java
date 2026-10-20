@@ -130,7 +130,7 @@ public class ProviderInvocationGateway {
     try {
       adapter.validate(material);
       return PhysicalProviderCall.chat(deploymentId, credential, invocation.modelId(), invocation.prompt(),
-          invocation.settings().maxOutputTokens(), () -> adapter.invoke(material, invocation));
+          invocation.settings() == null ? null : invocation.settings().maxOutputTokens(), () -> adapter.invoke(material, invocation));
     } catch (RuntimeException failure) {
       throw safeFailure(failure, material);
     }
@@ -155,7 +155,7 @@ public class ProviderInvocationGateway {
     try {
       adapter.validate(material);
       return PhysicalProviderCall.chat(deploymentId, credential, invocation.modelId(), invocation.prompt(),
-          invocation.settings().maxOutputTokens(), () -> adapter.stream(
+          invocation.settings() == null ? null : invocation.settings().maxOutputTokens(), () -> adapter.stream(
           material,
           new ProviderInvocation(
               invocation.modelId(), invocation.prompt(), invocation.settings(), invocation.timeout()),

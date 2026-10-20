@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhy
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostQuotes;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
@@ -27,16 +28,28 @@ final class PhysicalProviderCall {
   private PhysicalProviderCall() { }
 
   static ProviderReply chat(UUID deploymentId, Credential credential, String model, String prompt,
-      int maxOutputTokens, Supplier<ProviderReply> call) {
-    var bounds = ProviderCostScope.current() == null ? null : new ProviderCostQuotes.DispatchBounds(
-        (long) prompt.getBytes(StandardCharsets.UTF_8).length + CHAT_FRAMING_BOUND,
-        maxOutputTokens, ProviderCostQuotes.configurationFingerprint(credential.configuration()));
+      Integer maxOutputTokens, Supplier<ProviderReply> call) {
+    var bounds = chatBounds(credential, prompt, maxOutputTokens);
     var session = prepare(deploymentId, credential, model, bounds);
     var result = invoke(session, call);
     if (session != null) {
       session.reply(result, GatewayUsageLog.estimateTokens(prompt));
     }
     return result;
+  }
+
+  private static ProviderCostQuotes.DispatchBounds chatBounds(Credential credential, String prompt, Integer maximumOutput) {
+    var cost = ProviderCostScope.current();
+    if (cost == null) {
+      return null;
+    }
+    if (maximumOutput == null) {
+      var failure = new EconomicFailure(EconomicFailure.Reason.MISSING_CONFIGURATION);
+      cost.reject(failure);
+      throw failure;
+    }
+    return new ProviderCostQuotes.DispatchBounds((long) prompt.getBytes(StandardCharsets.UTF_8).length + CHAT_FRAMING_BOUND,
+        maximumOutput, ProviderCostQuotes.configurationFingerprint(credential.configuration()));
   }
 
   static ProviderEmbeddings embed(UUID deploymentId, Credential credential, String model, List<String> texts, int estimatedInput,
