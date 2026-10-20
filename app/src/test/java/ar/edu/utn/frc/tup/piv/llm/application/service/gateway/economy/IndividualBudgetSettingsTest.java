@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.HashSet;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -16,22 +17,51 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class IndividualBudgetSettingsTest {
   @Test
+  void activationCopiesItsCohortsAndTheMinimumFitsPersistentAllocationCapacity() {
+    UUID course = UUID.randomUUID();
+    var selected = new HashSet<>(Set.of(course));
+    var activation = new IndividualBudgetSettings.Activation(Instant.EPOCH, "synthetic", selected);
+    selected.clear();
+    assertTrue(activation.cohorts().contains(course));
+    assertThrows(UnsupportedOperationException.class, () -> activation.cohorts().clear());
+    assertThrows(IllegalArgumentException.class,
+        () -> new IndividualBudgetSettings(null, null, new BigDecimal("100000000"), null, null));
+  }
+
+  @Test
   void defaultsAreOffWithoutAProductiveAmount() {
-    var settings = new IndividualBudgetSettings(null, null, null, null, null, null, null);
+    var settings = new IndividualBudgetSettings(
+        null,
+        null,
+        null,
+        new IndividualBudgetSettings.Activation(null, null, null),
+        null);
     assertEquals(IndividualBudgetSettings.Mode.OFF, settings.mode());
     assertFalse(settings.enforces(UUID.randomUUID()));
     assertTrue(settings.cohorts().isEmpty());
     assertThrows(IllegalArgumentException.class, () -> new IndividualBudgetSettings(
-        IndividualBudgetSettings.Mode.ENFORCE, null, BigDecimal.ZERO, null, null, null, null));
+        IndividualBudgetSettings.Mode.ENFORCE,
+        null,
+        BigDecimal.ZERO,
+        new IndividualBudgetSettings.Activation(null, null, null),
+        null));
   }
 
   @Test
   void enforceRequiresGlobalGatesRecoveryAndNoFixedResolver() {
     UUID course = UUID.randomUUID();
-    var price = new IndividualBudgetSettings.PriceBinding(UUID.randomUUID(), UUID.randomUUID(), "a".repeat(64),
-        "ai_model_price:" + UUID.randomUUID(), 1000, 512, "BYTE_BPE");
-    var settings = new IndividualBudgetSettings(IndividualBudgetSettings.Mode.ENFORCE, new BigDecimal("0.5"),
-        BigDecimal.ZERO, Instant.EPOCH, "synthetic-activation", Set.of(course), List.of(price));
+    var price = new IndividualBudgetSettings.PriceBinding(
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        "a".repeat(64),
+        "ai_model_price:" + UUID.randomUUID(),
+        new IndividualBudgetSettings.TokenLimits(1000, 512, "BYTE_BPE"));
+    var settings = new IndividualBudgetSettings(
+        IndividualBudgetSettings.Mode.ENFORCE,
+        new BigDecimal("0.5"),
+        BigDecimal.ZERO,
+        new IndividualBudgetSettings.Activation(Instant.EPOCH, "synthetic-activation", Set.of(course)),
+        List.of(price));
     assertTrue(settings.enforces(course));
     assertFalse(settings.enforces(UUID.randomUUID()));
     var flags = new GatewayEconomicSettings(true, true, ModelFunction.TUTOR.name(), true);
@@ -47,7 +77,12 @@ class IndividualBudgetSettingsTest {
 
   @Test
   void observationNeverEnablesChargingAndNeedsDurability() {
-    var settings = new IndividualBudgetSettings(IndividualBudgetSettings.Mode.OBSERVE, null, null, null, null, null, null);
+    var settings = new IndividualBudgetSettings(
+        IndividualBudgetSettings.Mode.OBSERVE,
+        null,
+        null,
+        new IndividualBudgetSettings.Activation(null, null, null),
+        null);
     var off = new GatewayEconomicSettings(true, false, "", false);
     new GatewayEconomicReadiness(off, List.of(), settings, false, true).afterSingletonsInstantiated();
     assertThrows(IllegalStateException.class,

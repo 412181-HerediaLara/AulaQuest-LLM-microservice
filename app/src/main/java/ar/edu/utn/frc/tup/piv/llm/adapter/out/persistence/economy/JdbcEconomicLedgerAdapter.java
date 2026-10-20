@@ -55,7 +55,7 @@ public final class JdbcEconomicLedgerAdapter
   /** Lock de cohorte para lecturas financieras consistentes. */
   private final EconomicSql sql;
   /** Crédito sobre las asignaciones existentes. */
-  private final IndividualBudgetCredits credits;
+  private final IndividualBudgetCredits budgetCredits;
 
   /** @param jdbc base propia del servicio
    * @param manager coordinador de transacciones */
@@ -80,25 +80,25 @@ public final class JdbcEconomicLedgerAdapter
     this.costRequests = new ProviderCostRequests(jdbc, sql, accounts);
     this.settlement = new ProviderCostSettlement(jdbc, sql);
     this.costAttempts = new ProviderCostAttempts(jdbc, sql, costRequests, attempts, settlement);
-    this.credits = new IndividualBudgetCredits(jdbc, sql, accounts, audit);
+    this.budgetCredits = new IndividualBudgetCredits(jdbc, sql, accounts, audit);
   }
 
   /** {@inheritDoc} */
   @Override
   public Initialization initialize(AccountOpening opening, BigDecimal initialUsd, CallerIdentity actor) {
-    return command(() -> credits.initialize(opening, initialUsd, actor));
+    return command(() -> budgetCredits.initialize(opening, initialUsd, actor));
   }
 
   /** {@inheritDoc} */
   @Override
   public Credit topUp(TopUp command) {
-    return command(() -> credits.topUp(command));
+    return command(() -> budgetCredits.topUp(command));
   }
 
   /** {@inheritDoc} */
   @Override
   public Initialization initialization(UUID accountId) {
-    return command(() -> credits.initialization(accountId));
+    return command(() -> budgetCredits.initialization(accountId));
   }
 
   /** {@inheritDoc} */
@@ -106,14 +106,15 @@ public final class JdbcEconomicLedgerAdapter
   public Snapshot snapshot(EconomicAccount account) {
     return command(() -> {
       sql.lock(account.courseCohortId());
-      return new Snapshot(accounts.balance(account), credits.initialization(account.id()), credits.allocationVersion(account), sql.now());
+      return new Snapshot(accounts.balance(account), budgetCredits.initialization(account.id()),
+          budgetCredits.allocationVersion(account), sql.now());
     });
   }
 
   /** {@inheritDoc} */
   @Override
   public List<Credit> credits(UUID course, UUID student, UUID cursor, int limit) {
-    return command(() -> credits.credits(course, student, cursor, limit));
+    return command(() -> budgetCredits.credits(course, student, cursor, limit));
   }
 
   /** {@inheritDoc} */

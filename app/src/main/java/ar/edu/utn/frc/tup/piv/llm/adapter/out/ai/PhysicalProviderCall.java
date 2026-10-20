@@ -22,7 +22,7 @@ import java.util.function.Supplier;
 /** Observa el adapter ya seleccionado y validado.
  * No resuelve secretos ni elige modelos. */
 final class PhysicalProviderCall {
-  /** Cota conservadora de framing del payload de un mensaje, solo para BYTE_BPE certificado. */
+  /** Framing de un mensaje, solo para BYTE_BPE certificado. */
   private static final int CHAT_FRAMING_BOUND = 128;
 
   private PhysicalProviderCall() { }

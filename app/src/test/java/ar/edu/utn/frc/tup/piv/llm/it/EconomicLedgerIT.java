@@ -815,7 +815,8 @@ class EconomicLedgerIT {
   }
 
   private IndividualBudgetPort.TopUp topUp(UUID recipient, UUID key, BigDecimal amount) {
-    return new IndividualBudgetPort.TopUp(course, recipient, amount, "synthetic top-up", key, creditActor(), true);
+    return new IndividualBudgetPort.TopUp(new EconomicAccount(EconomicAccount.Kind.STUDENT, course, recipient),
+        amount, "synthetic top-up", key, creditActor(), true);
   }
 
   private CallerIdentity creditActor() {

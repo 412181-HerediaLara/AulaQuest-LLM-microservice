@@ -216,7 +216,7 @@ public class CourseBudgetService {
       absorbedExcess = absorbedExcess.add(commitment.subtract(before).max(BigDecimal.ZERO)
           .subtract(commitment.subtract(amount).max(BigDecimal.ZERO)));
     }
-    // El estado proyectado cubre la deuda con asignación, no reserva dos veces ese exceso.
+    // Cubrir deuda con asignación no reserva dos veces el exceso.
     AllocationRules.requireRoom(total, allocated.add(courseFloor(course)).subtract(absorbedExcess), increase);
     budgets.appendAllocations(
         PROFESSOR_ASSIGNMENT,

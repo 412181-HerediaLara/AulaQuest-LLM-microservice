@@ -25,7 +25,7 @@ public final class IndividualBudgetService {
   /** Inscripción confiable, consultada fuera de la transacción financiera. */
   private final ActiveStudentCheck students;
   /** Modalidad operativa, sin cambiar defaults. */
-  private final IndividualBudgetSettings settings;
+  private final IndividualBudgetSettings budgetSettings;
   /** Auditoría obligatoria de consultas administrativas. */
   private final AuditLoggingPort audit;
 
@@ -37,7 +37,7 @@ public final class IndividualBudgetService {
       IndividualBudgetSettings settingsParam, AuditLoggingPort auditParam) {
     budgets = budgetsParam;
     students = new ActiveStudentCheck(memberships);
-    settings = settingsParam;
+    budgetSettings = settingsParam;
     audit = auditParam;
   }
 
@@ -62,14 +62,14 @@ public final class IndividualBudgetService {
    * @param actor identidad de origen
    * @return asignación inicial o pendiente de bolsa */
   public IndividualBudgetPort.Initialization initializeForInvocation(UUID course, UUID student, CallerIdentity actor) {
-    if (!settings.enforces(course) || actor == null || !student.equals(actor.delegatedUserId())) {
+    if (!budgetSettings.enforces(course) || actor == null || !student.equals(actor.delegatedUserId())) {
       throw new EconomicFailure(EconomicFailure.Reason.MISSING_CONFIGURATION);
     }
     students.require(course, student, actor);
     var account = new EconomicAccount(EconomicAccount.Kind.STUDENT, course, student);
-    var opening = new EconomicLedgerPort.AccountOpening(account, settings.activationCutoff(),
-        BigDecimal.ZERO, settings.activationReference());
-    return budgets.initialize(opening, settings.initialAllocationUsd(), actor);
+    var opening = new EconomicLedgerPort.AccountOpening(account, budgetSettings.activationCutoff(),
+        BigDecimal.ZERO, budgetSettings.activationReference());
+    return budgets.initialize(opening, budgetSettings.initialAllocationUsd(), actor);
   }
 
   /** @param course cohorte autorizada
@@ -85,7 +85,8 @@ public final class IndividualBudgetService {
     }
     String reason = ReasonText.required(input.reason());
     students.require(course, student, actor);
-    return budgets.topUp(new IndividualBudgetPort.TopUp(course, student, amount, reason, input.key(), actor, admin));
+    var account = new EconomicAccount(EconomicAccount.Kind.STUDENT, course, student);
+    return budgets.topUp(new IndividualBudgetPort.TopUp(account, amount, reason, input.key(), actor, admin));
   }
 
   /** @param course cohorte autorizada
@@ -118,7 +119,7 @@ public final class IndividualBudgetService {
 
   /** @return modo de configuración, no promesa de enforcement para cualquier cohorte */
   public IndividualBudgetSettings settings() {
-    return settings;
+    return budgetSettings;
   }
 
   /** @param amountUsd incremento

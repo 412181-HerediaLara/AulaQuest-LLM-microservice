@@ -5,13 +5,13 @@ import java.util.function.Supplier;
 /** Pagador explícito compartido, separado de cada raíz física hija. */
 public final class ProviderCostScope {
   /** No hay herencia automática entre hilos. */
-  private static final ThreadLocal<ProviderCostSession> CURRENT = new ThreadLocal<>();
+  private static final ThreadLocal<ProviderCostSession> CAPABILITY_SCOPE = new ThreadLocal<>();
 
   private ProviderCostScope() { }
 
   /** @return sesión económica de la solicitud, o null */
   public static ProviderCostSession current() {
-    return CURRENT.get();
+    return CAPABILITY_SCOPE.get();
   }
 
   /** @param <T> resultado
@@ -19,7 +19,7 @@ public final class ProviderCostScope {
    * @param body trabajo
    * @return resultado con restauración */
   public static <T> T with(ProviderCostSession session, Supplier<T> body) {
-    var before = CURRENT.get();
+    var before = CAPABILITY_SCOPE.get();
     set(session);
     try {
       return body.get();
@@ -38,9 +38,9 @@ public final class ProviderCostScope {
 
   private static void set(ProviderCostSession session) {
     if (session == null) {
-      CURRENT.remove();
+      CAPABILITY_SCOPE.remove();
     } else {
-      CURRENT.set(session);
+      CAPABILITY_SCOPE.set(session);
     }
   }
 }

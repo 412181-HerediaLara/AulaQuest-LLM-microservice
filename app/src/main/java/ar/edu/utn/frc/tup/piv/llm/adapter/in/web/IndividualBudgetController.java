@@ -30,6 +30,10 @@ import org.springframework.web.bind.annotation.RestController;
 public final class IndividualBudgetController {
   /** Prefijo de los recursos de un alumno. */
   private static final String STUDENT = "/courses/{course_cohort_id}/ai-budget/students/{student_id}";
+  /** Clave pública de cohorte. */
+  private static final String COHORT_ID = "course_cohort_id";
+  /** Clave pública de alumno. */
+  private static final String STUDENT_ID = "student_id";
   /** Servicio de aplicación. */
   private final IndividualBudgetService service;
   /** Identidad de Gateway. */
@@ -54,8 +58,8 @@ public final class IndividualBudgetController {
   /** @param courseId cohorte
    * @return saldo propio; un GET nunca genera crédito */
   @GetMapping("/me/ai-economic-balance")
-  public EconomicBalanceResponse mine(@RequestParam("course_cohort_id") String courseId) {
-    UUID course = uuid("course_cohort_id", courseId);
+  public EconomicBalanceResponse mine(@RequestParam(COHORT_ID) String courseId) {
+    UUID course = uuid(COHORT_ID, courseId);
     CallerIdentity actor = authorization.isHumanCaller() ? HumanPrincipalSupport.requireUser() : learners.require();
     var snapshot = service.mine(course, actor);
     return EconomicBalanceResponse.from(course, actor.delegatedUserId(), snapshot, mode(course));
@@ -65,10 +69,10 @@ public final class IndividualBudgetController {
    * @param studentId alumno
    * @return saldo financiero autorizado */
   @GetMapping(STUDENT + "/balance")
-  public EconomicBalanceResponse balance(@PathVariable("course_cohort_id") String courseId,
-      @PathVariable("student_id") String studentId) {
-    UUID course = uuid("course_cohort_id", courseId);
-    UUID student = uuid("student_id", studentId);
+  public EconomicBalanceResponse balance(@PathVariable(COHORT_ID) String courseId,
+      @PathVariable(STUDENT_ID) String studentId) {
+    UUID course = uuid(COHORT_ID, courseId);
+    UUID student = uuid(STUDENT_ID, studentId);
     CallerIdentity actor = manager(course, false);
     var snapshot = service.balance(course, student);
     service.auditRead(course, student, actor, "AI_ECONOMIC_BALANCE_VIEWED");
@@ -81,13 +85,13 @@ public final class IndividualBudgetController {
    * @param body incremento y motivo
    * @return crédito original en replay */
   @PostMapping(STUDENT + "/top-ups")
-  public BudgetCreditResponse topUp(@PathVariable("course_cohort_id") String courseId,
-      @PathVariable("student_id") String studentId, @RequestHeader("Idempotency-Key") String key,
+  public BudgetCreditResponse topUp(@PathVariable(COHORT_ID) String courseId,
+      @PathVariable(STUDENT_ID) String studentId, @RequestHeader("Idempotency-Key") String key,
       @RequestBody TopUpBody body) {
-    UUID course = uuid("course_cohort_id", courseId);
+    UUID course = uuid(COHORT_ID, courseId);
     CallerIdentity actor = manager(course, true);
     var input = new IndividualBudgetService.TopUpInput(body.amountUsd(), body.reason(), uuid("Idempotency-Key", key));
-    return BudgetCreditResponse.from(service.topUp(course, uuid("student_id", studentId), input, actor,
+    return BudgetCreditResponse.from(service.topUp(course, uuid(STUDENT_ID, studentId), input, actor,
         GatewayUserSupport.callerIsAdmin()));
   }
 
@@ -97,10 +101,10 @@ public final class IndividualBudgetController {
    * @param limit máximo 100
    * @return página de historia, sin datos de otras cohortes */
   @GetMapping(STUDENT + "/credits")
-  public CreditPage credits(@PathVariable("course_cohort_id") String courseId, @PathVariable("student_id") String studentId,
+  public CreditPage credits(@PathVariable(COHORT_ID) String courseId, @PathVariable(STUDENT_ID) String studentId,
       @RequestParam(required = false) String cursor, @RequestParam(defaultValue = "20") int limit) {
-    UUID course = uuid("course_cohort_id", courseId);
-    UUID student = uuid("student_id", studentId);
+    UUID course = uuid(COHORT_ID, courseId);
+    UUID student = uuid(STUDENT_ID, studentId);
     CallerIdentity actor = manager(course, false);
     var rows = service.credits(course, student, cursor == null ? null : uuid("cursor", cursor), limit);
     service.auditRead(course, student, actor, "AI_BUDGET_CREDITS_VIEWED");

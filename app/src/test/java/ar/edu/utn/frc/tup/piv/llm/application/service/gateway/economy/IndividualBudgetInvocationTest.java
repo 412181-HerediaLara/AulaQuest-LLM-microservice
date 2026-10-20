@@ -48,10 +48,18 @@ class IndividualBudgetInvocationTest {
   @BeforeEach
   void fixture() {
     invocation = new IndividualBudgetInvocation(budgets, ledger, quotes, modes, meters);
-    var binding = new IndividualBudgetSettings.PriceBinding(UUID.randomUUID(), UUID.randomUUID(), "a".repeat(64),
-        "ai_model_price:" + UUID.randomUUID(), 1000, 512, "BYTE_BPE");
-    when(budgets.settings()).thenReturn(new IndividualBudgetSettings(IndividualBudgetSettings.Mode.ENFORCE,
-        BigDecimal.ONE, BigDecimal.ZERO, Instant.EPOCH, "synthetic-activation", Set.of(course), List.of(binding)));
+    var binding = new IndividualBudgetSettings.PriceBinding(
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        "a".repeat(64),
+        "ai_model_price:" + UUID.randomUUID(),
+        new IndividualBudgetSettings.TokenLimits(1000, 512, "BYTE_BPE"));
+    when(budgets.settings()).thenReturn(new IndividualBudgetSettings(
+        IndividualBudgetSettings.Mode.ENFORCE,
+        BigDecimal.ONE,
+        BigDecimal.ZERO,
+        new IndividualBudgetSettings.Activation(Instant.EPOCH, "synthetic-activation", Set.of(course)),
+        List.of(binding)));
     when(budgets.initializeForInvocation(course, student, actor))
         .thenReturn(new IndividualBudgetPort.Initialization(UUID.randomUUID(), "READY", UUID.randomUUID()));
     when(modes.modeOf(course)).thenReturn(CourseAiMode.AI_ENABLED);
@@ -63,7 +71,12 @@ class IndividualBudgetInvocationTest {
 
   @Test
   void offPreservesBehaviorWithoutAnyFinancialAccess() {
-    when(budgets.settings()).thenReturn(new IndividualBudgetSettings(null, null, null, null, null, null, null));
+    when(budgets.settings()).thenReturn(new IndividualBudgetSettings(
+        null,
+        null,
+        null,
+        new IndividualBudgetSettings.Activation(null, null, null),
+        null));
     assertEquals("legacy", invocation.invoke(request, Duration.ofSeconds(1), List.of(ModelFunction.TUTOR), () -> "legacy"));
     verifyNoInteractions(ledger, quotes, modes);
   }

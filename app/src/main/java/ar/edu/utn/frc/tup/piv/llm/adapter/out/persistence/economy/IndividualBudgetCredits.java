@@ -4,6 +4,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditLoggingPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.AccountOpening;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort.Credit;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort.CreditAmounts;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort.CreditOrigin;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort.Initialization;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort.TopUp;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount;
@@ -18,11 +20,16 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 
 /** Inicialización y recargas sobre V91; ninguna autoridad de saldo adicional. */
 final class IndividualBudgetCredits {
   /** Página máxima pública. */
   private static final int MAX_PAGE = 100;
+  /** Estado terminal de inicialización. */
+  private static final String INITIALIZED_STATUS = "READY";
+  /** Adaptación JDBC independiente del ordinal. */
+  private static final RowMapper<Credit> CREDIT_ROW = (rs, row) -> map(rs);
   /** Reutiliza historia absoluta; los créditos nuevos conservan además su delta. */
   private static final String HISTORY = """
       select a.*, coalesce(credit_delta_usd, allocated_usd
@@ -58,7 +65,7 @@ final class IndividualBudgetCredits {
       accounts.open(opening);
     }
     var status = initialization(account.id());
-    if ("READY".equals(status.status())) {
+    if (INITIALIZED_STATUS.equals(status.status())) {
       return status;
     }
     var current = latest(account.courseCohortId(), account.studentId());
@@ -82,7 +89,7 @@ final class IndividualBudgetCredits {
         """, allocationId, account.courseCohortId(), account.studentId(), originalAmount, account.id(), originalAmount);
     ready(account.id(), originalAmount, allocationId);
     // audit_events exige un usuario real: identifica al iniciador autenticado,
-    // no a un aprobador. El origen AUTO_INITIAL y actor_service expresan la decisión automática.
+    // no a un aprobador. AUTO_INITIAL y actor_service expresan el origen.
     var system = new CallerIdentity("llm-service", initiator.delegatedUserId(), initiator.requestId(), initiator.traceparent());
     audit.record("AI_BUDGET_INITIALIZED", "student-ai-allocation", allocationId, system,
         "{\"account_id\":\"" + account.id() + "\",\"amount_usd\":\"" + originalAmount.toPlainString() + "\"}");
@@ -104,7 +111,7 @@ final class IndividualBudgetCredits {
     var replay = jdbc.query("select *, credit_delta_usd as delta from llm.student_ai_allocation"
         + " where created_by = ? and request_caller = ? and idempotency_key = ?"
         + " and source in ('ADMIN_TOP_UP','PROFESSOR_TOP_UP')",
-        IndividualBudgetCredits::map, command.actor().delegatedUserId(), command.actor().serviceId(), command.key());
+        CREDIT_ROW, command.actor().delegatedUserId(), command.actor().serviceId(), command.key());
     if (!replay.isEmpty()) {
       Credit original = replay.getFirst();
       if (!original.course().equals(command.course()) || !original.student().equals(command.student())
@@ -147,7 +154,7 @@ final class IndividualBudgetCredits {
     }
     if (cursor == null) {
       return jdbc.query("select * from (" + HISTORY + ") h order by created_at desc, id desc limit ?",
-          IndividualBudgetCredits::map, course, student, limit);
+          CREDIT_ROW, course, student, limit);
     }
     var match = jdbc.query("select id from llm.student_ai_allocation where id = ? and course_cohort_id = ? and student_id = ?",
         (rs, row) -> rs.getObject("id", UUID.class), cursor, course, student);
@@ -156,12 +163,12 @@ final class IndividualBudgetCredits {
     }
     return jdbc.query("select * from (" + HISTORY + ") h where (created_at, id) <"
         + " (select created_at, id from llm.student_ai_allocation where id = ?) order by created_at desc, id desc limit ?",
-        IndividualBudgetCredits::map, course, student, cursor, limit);
+        CREDIT_ROW, course, student, cursor, limit);
   }
 
   private List<Credit> latest(UUID course, UUID student) {
     return jdbc.query("select * from (" + HISTORY + ") h order by created_at desc, id desc limit 1",
-        IndividualBudgetCredits::map, course, student);
+        CREDIT_ROW, course, student);
   }
 
   UUID allocationVersion(EconomicAccount account) {
@@ -187,10 +194,12 @@ final class IndividualBudgetCredits {
     }
   }
 
-  private static Credit map(ResultSet rs, int row) throws SQLException {
-    return new Credit(rs.getObject("id", UUID.class), rs.getObject("course_cohort_id", UUID.class),
-        rs.getObject("student_id", UUID.class), rs.getString("source"), rs.getBigDecimal("delta"),
-        rs.getBigDecimal("allocated_usd"), rs.getObject("created_by", UUID.class), rs.getString("actor_service"),
+  private static Credit map(ResultSet rs) throws SQLException {
+    var account = new EconomicAccount(EconomicAccount.Kind.STUDENT, rs.getObject("course_cohort_id", UUID.class),
+        rs.getObject("student_id", UUID.class));
+    return new Credit(rs.getObject("id", UUID.class), account,
+        new CreditAmounts(rs.getBigDecimal("delta"), rs.getBigDecimal("allocated_usd")),
+        new CreditOrigin(rs.getString("source"), rs.getObject("created_by", UUID.class), rs.getString("actor_service")),
         rs.getString("reason"), rs.getTimestamp("created_at").toInstant());
   }
 }

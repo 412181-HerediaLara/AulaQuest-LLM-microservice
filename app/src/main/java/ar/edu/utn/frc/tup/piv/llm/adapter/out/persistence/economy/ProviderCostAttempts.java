@@ -114,8 +114,12 @@ final class ProviderCostAttempts {
   int recover(int limit) {
     var expired = requests.expired(limit);
     for (var request : expired) {
-      finish(new Claim(request.id(), request.token()));
+      recoverOne(request);
     }
     return expired.size();
+  }
+
+  private void recoverOne(ProviderCostRequests.Stored request) {
+    finish(new Claim(request.id(), request.token()));
   }
 }

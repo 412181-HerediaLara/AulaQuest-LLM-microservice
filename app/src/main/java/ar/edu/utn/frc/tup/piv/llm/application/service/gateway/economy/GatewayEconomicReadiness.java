@@ -33,7 +33,12 @@ public final class GatewayEconomicReadiness implements SmartInitializingSingleto
   /** @param settingsParam flags
    * @param policiesParam resolvers registrados */
   public GatewayEconomicReadiness(GatewayEconomicSettings settingsParam, List<GatewayEconomicPolicyPort> policiesParam) {
-    this(settingsParam, policiesParam, new IndividualBudgetSettings(null, null, null, null, null, null, null), false, false);
+    this(settingsParam, policiesParam, new IndividualBudgetSettings(
+        null,
+        null,
+        null,
+        new IndividualBudgetSettings.Activation(null, null, null),
+        null), false, false);
   }
 
   /** @param settingsParam flags existentes

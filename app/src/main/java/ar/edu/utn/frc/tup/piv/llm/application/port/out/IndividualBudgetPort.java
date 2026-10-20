@@ -51,25 +51,72 @@ public interface IndividualBudgetPort {
   record Snapshot(ProviderCostLedgerPort.Balance balance, Initialization initialization,
       UUID allocationVersion, Instant queriedAt) { }
 
-  /** @param course cohorte validada
-   * @param student destinatario activo
-   * @param amountUsd incremento
-   * @param reason motivo obligatorio
-   * @param key clave del comando
-   * @param actor identidad verificada
-   * @param admin autoridad ADMIN ya comprobada */
-  record TopUp(UUID course, UUID student, BigDecimal amountUsd, String reason, UUID key, CallerIdentity actor, boolean admin) { }
+  /** @param account alumno y cohorte
+   * @param amountUsd incremento positivo
+   * @param reason motivo
+   * @param key clave estable
+   * @param actor identidad autenticada
+   * @param admin autoridad ADMIN comprobada */
+  record TopUp(EconomicAccount account, BigDecimal amountUsd, String reason, UUID key, CallerIdentity actor, boolean admin) {
+    /** Exige una cuenta individual, sin aceptar un pagador de otro tipo. */
+    public TopUp {
+      if (account == null || account.kind() != EconomicAccount.Kind.STUDENT) {
+        throw new IllegalArgumentException("La recarga exige alumno y cohorte");
+      }
+    }
+    /** @return cohorte */
+    public UUID course() {
+      return account.courseCohortId();
+    }
+    /** @return alumno */
+    public UUID student() {
+      return account.studentId();
+    }
+  }
 
   /** @param id versión append-only
-   * @param course cohorte
-   * @param student destinatario
-   * @param source origen
-   * @param deltaUsd incremento o cambio absoluto histórico
-   * @param totalUsd total resultante
-   * @param actorId actor humano si corresponde
-   * @param actorService servicio para inicialización automática
-   * @param reason motivo
-   * @param createdAt instante DB */
-  record Credit(UUID id, UUID course, UUID student, String source, BigDecimal deltaUsd, BigDecimal totalUsd,
-      UUID actorId, String actorService, String reason, Instant createdAt) { }
+   * @param account destinatario
+   * @param amounts delta y total resultante
+   * @param origin autor y fuente
+   * @param reason motivo histórico
+   * @param createdAt reloj DB */
+  record Credit(UUID id, EconomicAccount account, CreditAmounts amounts, CreditOrigin origin, String reason, Instant createdAt) {
+    /** @return cohorte */
+    public UUID course() {
+      return account.courseCohortId();
+    }
+    /** @return alumno */
+    public UUID student() {
+      return account.studentId();
+    }
+    /** @return origen de asignación */
+    public String source() {
+      return origin.source();
+    }
+    /** @return incremento o cambio absoluto histórico */
+    public BigDecimal deltaUsd() {
+      return amounts.deltaUsd();
+    }
+    /** @return asignación absoluta resultante */
+    public BigDecimal totalUsd() {
+      return amounts.totalUsd();
+    }
+    /** @return usuario, null para sistema */
+    public UUID actorId() {
+      return origin.actorId();
+    }
+    /** @return servicio, null para actor humano */
+    public String actorService() {
+      return origin.actorService();
+    }
+  }
+
+  /** @param deltaUsd cambio respecto de la versión anterior
+   * @param totalUsd asignación resultante */
+  record CreditAmounts(BigDecimal deltaUsd, BigDecimal totalUsd) { }
+
+  /** @param source origen administrativo o automático
+   * @param actorId usuario, cuando corresponde
+   * @param actorService servicio de inicialización */
+  record CreditOrigin(String source, UUID actorId, String actorService) { }
 }

@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 
 /** Sobres bajo lock de cohorte. El permiso no se renueva ni habilita replay. */
 final class ProviderCostRequests {
@@ -22,6 +23,8 @@ final class ProviderCostRequests {
   private static final Duration MAX_LEASE = Duration.ofMinutes(5);
   /** Recuperación acotada como los demás puertos. */
   private static final int MAX_BATCH = 500;
+  /** Adaptación JDBC independiente del ordinal. */
+  private static final RowMapper<Stored> REQUEST_ROW = (rs, row) -> map(rs);
   /** Consulta calificada para materializar el pagador. */
   private static final String SELECT = """
       select r.*, a.kind, a.course_cohort_id, a.student_id
@@ -44,7 +47,7 @@ final class ProviderCostRequests {
     sql.lock(command.account().courseCohortId());
     var key = command.key();
     var previous = jdbc.query(SELECT + " where r.caller = ? and r.operation = ? and r.idempotency_key = ?",
-        ProviderCostRequests::map, key.caller(), key.operation(), key.idempotencyKey());
+        REQUEST_ROW, key.caller(), key.operation(), key.idempotencyKey());
     if (!previous.isEmpty()) {
       Stored original = previous.getFirst();
       if (!original.account().equals(command.account()) || !original.fingerprint().equals(key.fingerprint())
@@ -77,7 +80,7 @@ final class ProviderCostRequests {
   Stored lock(Claim claim, boolean requireLive) {
     var initial = find(claim.requestId());
     sql.lock(initial.account().courseCohortId());
-    var stored = jdbc.query(SELECT + " where r.id = ? for update of r", ProviderCostRequests::map, claim.requestId()).getFirst();
+    var stored = jdbc.query(SELECT + " where r.id = ? for update of r", REQUEST_ROW, claim.requestId()).getFirst();
     if (!stored.token().equals(claim.token())) {
       throw EconomicSql.failure(Reason.STALE_CLAIM);
     }
@@ -88,7 +91,7 @@ final class ProviderCostRequests {
   }
 
   Stored find(UUID id) {
-    return jdbc.query(SELECT + " where r.id = ?", ProviderCostRequests::map, id).stream().findFirst()
+    return jdbc.query(SELECT + " where r.id = ?", REQUEST_ROW, id).stream().findFirst()
         .orElseThrow(() -> EconomicSql.failure(Reason.MISSING_CONFIGURATION));
   }
 
@@ -112,29 +115,59 @@ final class ProviderCostRequests {
       throw new IllegalArgumentException("Lote de recuperación fuera de cota");
     }
     return jdbc.query(SELECT + " where r.closed_at is null and r.deadline <= clock_timestamp()"
-        + " order by a.course_cohort_id, r.id limit ?", ProviderCostRequests::map, limit);
+        + " order by a.course_cohort_id, r.id limit ?", REQUEST_ROW, limit);
   }
 
-  private static Stored map(ResultSet rs, int row) throws SQLException {
+  private static Stored map(ResultSet rs) throws SQLException {
     return new Stored(rs.getObject("id", UUID.class),
         new EconomicAccount(EconomicAccount.Kind.valueOf(rs.getString("kind")),
             rs.getObject("course_cohort_id", UUID.class), rs.getObject("student_id", UUID.class)),
-        rs.getObject("claim_token", UUID.class), rs.getString("fingerprint"), rs.getString("domain"),
-        rs.getObject("attributed_user_id", UUID.class), rs.getBigDecimal("remaining_reserve_usd"),
-        rs.getBigDecimal("minimum_available_usd"), rs.getTimestamp("deadline").toInstant(), rs.getTimestamp("closed_at") != null);
+        rs.getObject("claim_token", UUID.class),
+        new Identity(rs.getString("fingerprint"), rs.getString("domain"), rs.getObject("attributed_user_id", UUID.class)),
+        new Funds(rs.getBigDecimal("remaining_reserve_usd"), rs.getBigDecimal("minimum_available_usd")),
+        new Timing(rs.getTimestamp("deadline").toInstant(), rs.getTimestamp("closed_at") != null));
   }
 
-  /** Snapshot interno, nunca serializado ni registrado.
-   * @param id solicitud
+  /** @param id solicitud
    * @param account pagador
-   * @param token permiso privado
-   * @param fingerprint contenido idempotente
+   * @param token capacidad privada
+   * @param identity contenido original
+   * @param funds sobre remanente y mínimo
+   * @param timing plazo y cierre */
+  record Stored(UUID id, EconomicAccount account, UUID token, Identity identity, Funds funds, Timing timing) {
+    String fingerprint() {
+      return identity.fingerprint();
+    }
+    String domain() {
+      return identity.domain();
+    }
+    UUID userId() {
+      return identity.userId();
+    }
+    BigDecimal remaining() {
+      return funds.remaining();
+    }
+    BigDecimal minimum() {
+      return funds.minimum();
+    }
+    Instant deadline() {
+      return timing.deadline();
+    }
+    boolean closed() {
+      return timing.closed();
+    }
+  }
+
+  /** @param fingerprint contenido idempotente
    * @param domain propósito original
-   * @param userId atribución original
-   * @param remaining sobre aún no expuesto
-   * @param minimum mínimo de admisión
-   * @param deadline fin del permiso
-   * @param closed cierre del sobre */
-  record Stored(UUID id, EconomicAccount account, UUID token, String fingerprint, String domain, UUID userId,
-      BigDecimal remaining, BigDecimal minimum, Instant deadline, boolean closed) { }
+   * @param userId atribución */
+  private record Identity(String fingerprint, String domain, UUID userId) { }
+
+  /** @param remaining reserva no expuesta
+   * @param minimum mínimo de admisión */
+  private record Funds(BigDecimal remaining, BigDecimal minimum) { }
+
+  /** @param deadline fin del permiso
+   * @param closed cierre definitivo */
+  private record Timing(Instant deadline, boolean closed) { }
 }

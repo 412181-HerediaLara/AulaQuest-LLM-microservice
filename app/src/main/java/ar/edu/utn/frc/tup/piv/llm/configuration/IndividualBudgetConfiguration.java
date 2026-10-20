@@ -7,6 +7,4 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(IndividualBudgetSettings.class)
 public class IndividualBudgetConfiguration {
-  /** Constructor de configuración. */
-  public IndividualBudgetConfiguration() { }
 }

@@ -10,7 +10,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Ampliación por costo de proveedor del ledger canónico; no contiene otro monedero. */
+/** Costo de proveedor sobre el ledger canónico, sin otro monedero. */
 public interface ProviderCostLedgerPort {
   /** Reserva un sobre antes de cualquier despacho.
    * @param request identidad autenticada y cotización acotada

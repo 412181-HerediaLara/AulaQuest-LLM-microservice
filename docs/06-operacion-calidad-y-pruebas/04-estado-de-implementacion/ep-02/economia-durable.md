@@ -68,7 +68,9 @@ modalidad FIXED. No se modifica V146–V161 ni se ocupa el hueco V155.
 6. Proporcionar mediante configuración externa Spring autorizada la lista
    `llm.gateway.economy.individual.prices`. Cada binding requiere `deployment-id`,
    `credential-id`, `configuration-sha256`, `price-source=ai_model_price:<UUID>`,
-   `max-input-tokens`, `max-output-tokens` y `token-bound=BYTE_BPE`.
+   `limits.max-input-tokens`, `limits.max-output-tokens` y
+   `limits.token-bound=BYTE_BPE`. Corte/referencia/cohortes se agrupan en
+   `individual.activation`; las variables de entorno escalares anteriores no cambian.
    La huella se calcula con `ProviderCostQuotes.configurationFingerprint` sobre la
    configuración pública exacta, sin secretos. No inventar huellas ni precios de ejemplo
    para un destino real. `compose.server.yaml` propaga los escalares; no monta por sí solo
@@ -88,6 +90,9 @@ Rollback operativo: deshabilitar nuevas admisiones con modo OFF y charging false
 observación, protección y recuperación para evidencia/compromisos pendientes. No borrar
 cuentas, entradas ni historial. OFF no perdona deudas ni resuelve costos desconocidos.
 La recuperación exige scheduling real; fail-fast comprueba su infraestructura, no su salud continua.
+No degradar al binario anterior después de crear operaciones PROVIDER_COST: ese lector no
+conoce sus términos ni retenciones. El rollback descrito es de flags sobre el binario nuevo,
+no una reversión de migraciones ni del historial.
 
 ## Antecedente: cierre posterior a #190/#205/#211 integradas
 

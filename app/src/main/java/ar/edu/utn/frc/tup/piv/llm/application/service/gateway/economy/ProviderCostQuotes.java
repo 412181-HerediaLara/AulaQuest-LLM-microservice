@@ -25,11 +25,13 @@ import java.util.TreeMap;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
-/** Reserva desde precios explícitos y cotas verificadas; nunca usa el fallback legacy. */
+/** Reserva con precios y cotas explícitos; nunca usa el fallback legacy. */
 @Component
 public final class ProviderCostQuotes {
   /** Unidad del catálogo. */
   private static final BigDecimal THOUSAND = BigDecimal.valueOf(1000);
+  /** Una revisión autorizada por deployment. */
+  private static final int EXPECTED_BINDINGS = 1;
   /** Bindings de activación, vacíos por defecto. */
   private final IndividualBudgetSettings settings;
   /** Catálogo vigente, con origen inmutable. */
@@ -61,18 +63,21 @@ public final class ProviderCostQuotes {
   public BigDecimal envelope(UUID course, List<ModelFunction> stages) {
     BigDecimal total = BigDecimal.ZERO;
     for (ModelFunction function : stages) {
-      var config = assignments.findConfiguration(function, course).filter(value -> value.enabled())
-          .orElseThrow(ProviderCostQuotes::unpriced);
-      var model = deployments.byId(config.modelDeploymentId()).orElseThrow(ProviderCostQuotes::unpriced);
-      var binding = binding(model.id());
-      var price = prices.findSnapshot(model.provider(), model.modelId(), Instant.now()).orElseThrow(ProviderCostQuotes::unpriced);
-      var target = new Target(model.provider(), model.modelId(), model.id(),
-          new CredentialAttribution(binding.credentialId(),
-              credentials.get(binding.credentialId()).orElseThrow(ProviderCostQuotes::unpriced).scopeName()));
-      verify(target, price);
-      total = total.add(maximum(binding, price));
+      total = total.add(stageMaximum(course, function));
     }
     return EconomicMoney.nonNegative(total);
+  }
+
+  private BigDecimal stageMaximum(UUID course, ModelFunction function) {
+    var config = assignments.findConfiguration(function, course).filter(value -> value.enabled())
+        .orElseThrow(ProviderCostQuotes::unpriced);
+    var model = deployments.byId(config.modelDeploymentId()).orElseThrow(ProviderCostQuotes::unpriced);
+    var binding = binding(model.id());
+    var price = prices.findSnapshot(model.provider(), model.modelId(), Instant.now()).orElseThrow(ProviderCostQuotes::unpriced);
+    var target = new Target(model.provider(), model.modelId(), model.id(), new CredentialAttribution(binding.credentialId(),
+        credentials.get(binding.credentialId()).orElseThrow(ProviderCostQuotes::unpriced).scopeName()));
+    verify(target, price);
+    return maximum(binding, price);
   }
 
   /** @param target destino ya resuelto por el Gateway
@@ -105,7 +110,7 @@ public final class ProviderCostQuotes {
 
   private IndividualBudgetSettings.PriceBinding binding(UUID deployment) {
     var matches = settings.prices().stream().filter(value -> value.deploymentId().equals(deployment)).toList();
-    if (matches.size() != 1) {
+    if (matches.size() != EXPECTED_BINDINGS) {
       throw unpriced();
     }
     return matches.getFirst();

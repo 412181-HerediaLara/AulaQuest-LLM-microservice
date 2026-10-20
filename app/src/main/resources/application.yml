@@ -170,9 +170,10 @@ llm:
         mode: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_MODE:OFF}
         initial-allocation-usd: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_INITIAL_ALLOCATION_USD:}
         minimum-available-usd: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_MINIMUM_AVAILABLE_USD:0}
-        activation-cutoff: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_CUTOFF:}
-        activation-reference: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_REFERENCE:}
-        cohorts: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_COHORTS:}
+        activation:
+          cutoff: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_CUTOFF:}
+          reference: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_REFERENCE:}
+          cohorts: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_COHORTS:}
     # Límites diarios provisorios de calibración, período UTC_DAY; ADMIN puede versionarlos por API.
     budget:
       evaluator:

@@ -30,9 +30,9 @@ final class ProviderCostSettlement {
         from llm.gateway_economic_attempt_balances b join llm.ai_call_log l on l.id = b.attempt_id
         join llm.gateway_economic_requests r on r.id = b.request_id where b.attempt_id = ?
         """, (rs, row) -> new Evidence(rs.getObject("economic_operation_id", UUID.class), rs.getObject("account_id", UUID.class),
-        rs.getObject("input_tokens", Integer.class), rs.getObject("output_tokens", Integer.class),
-        rs.getBigDecimal("price_input_per_1k"), rs.getBigDecimal("price_output_per_1k"), rs.getString("price_source"),
-        rs.getString("usage_quality"), rs.getBigDecimal("reserved_usd"), rs.getTimestamp("closed_at") != null), attemptId);
+        new Usage(rs.getObject("input_tokens", Integer.class), rs.getObject("output_tokens", Integer.class), rs.getString("usage_quality")),
+        new AppliedPrice(rs.getBigDecimal("price_input_per_1k"), rs.getBigDecimal("price_output_per_1k"), rs.getString("price_source")),
+        rs.getBigDecimal("reserved_usd"), rs.getTimestamp("closed_at") != null), attemptId);
     if (states.isEmpty()) {
       return;
     }
@@ -89,21 +89,43 @@ final class ProviderCostSettlement {
     }
   }
 
-  /** Evidencia derivada de la fila física; NULL no se transforma en uso completo.
-   * @param operation operación hija
+  /** @param operation operación hija
    * @param account pagador
-   * @param input entrada conocida
-   * @param output salida conocida
-   * @param inputPrice precio por millar de entrada
-   * @param outputPrice precio por millar de salida
-   * @param priceSource revisión de tarifa
-   * @param usageQuality calidad del uso
-   * @param reserved cota reservada
+   * @param usage uso sustentado o parcial
+   * @param price snapshot original
+   * @param reserved cota retenida
    * @param closed solicitud cerrada */
-  private record Evidence(UUID operation, UUID account, Integer input, Integer output, BigDecimal inputPrice,
-      BigDecimal outputPrice, String priceSource, String usageQuality, BigDecimal reserved, boolean closed) {
+  private record Evidence(UUID operation, UUID account, Usage usage, AppliedPrice price, BigDecimal reserved, boolean closed) {
+    Integer input() {
+      return usage.input();
+    }
+    Integer output() {
+      return usage.output();
+    }
+    String usageQuality() {
+      return usage.quality();
+    }
+    BigDecimal inputPrice() {
+      return price.input();
+    }
+    BigDecimal outputPrice() {
+      return price.output();
+    }
+    String priceSource() {
+      return price.source();
+    }
     boolean complete() {
-      return input != null && output != null;
+      return input() != null && output() != null;
     }
   }
+
+  /** @param input entrada conocida
+   * @param output salida conocida
+   * @param quality calidad de evidencia */
+  private record Usage(Integer input, Integer output, String quality) { }
+
+  /** @param input precio por millar de entrada
+   * @param output precio por millar de salida
+   * @param source revisión de tarifa */
+  private record AppliedPrice(BigDecimal input, BigDecimal output, String source) { }
 }

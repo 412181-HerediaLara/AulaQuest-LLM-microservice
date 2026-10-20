@@ -12,8 +12,10 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 /** Errores nuevos explícitos; no reinterpreta excepciones de cuotas existentes. */
 @RestControllerAdvice
 public final class StudentBudgetExceptionHandler {
-  /** Constructor del advice. */
-  public StudentBudgetExceptionHandler() { }
+  /** Crea el advice del framework, sin inicializar cuentas ni políticas. */
+  public StudentBudgetExceptionHandler() {
+    // El framework instancia este advice sin estado financiero propio.
+  }
 
   /** @param failure rechazo seguro
    * @param request petición

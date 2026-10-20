@@ -47,9 +47,18 @@ class ProviderCostQuotesTest {
 
   @BeforeEach
   void fixture() {
-    var binding = new IndividualBudgetSettings.PriceBinding(deployment, credentialId, hash, source, 1000, 512, "BYTE_BPE");
-    var settings = new IndividualBudgetSettings(IndividualBudgetSettings.Mode.ENFORCE, BigDecimal.ONE, BigDecimal.ZERO,
-        Instant.EPOCH, "synthetic-activation", Set.of(course), List.of(binding));
+    var binding = new IndividualBudgetSettings.PriceBinding(
+        deployment,
+        credentialId,
+        hash,
+        source,
+        new IndividualBudgetSettings.TokenLimits(1000, 512, "BYTE_BPE"));
+    var settings = new IndividualBudgetSettings(
+        IndividualBudgetSettings.Mode.ENFORCE,
+        BigDecimal.ONE,
+        BigDecimal.ZERO,
+        new IndividualBudgetSettings.Activation(Instant.EPOCH, "synthetic-activation", Set.of(course)),
+        List.of(binding));
     quotes = new ProviderCostQuotes(settings, prices, assignments, deployments, credentials);
     target = new Target("openai-compatible", "synthetic-model", deployment, new CredentialAttribution(credentialId, "USER"));
     when(credentials.get(credentialId)).thenReturn(Optional.of(credential));
