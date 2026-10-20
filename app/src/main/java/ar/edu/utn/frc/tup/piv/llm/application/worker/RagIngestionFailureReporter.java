@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionFailurePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionFailurePort.RecoveredJobs;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionWorkerQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialMetricContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
@@ -18,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexingFailedPayload;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,11 +40,12 @@ public class RagIngestionFailureReporter {
   private final KafkaEventProducer eventProducer;
   /** Métricas de observabilidad RAG. */
   private final RagMetrics metrics;
+  /** Operaciones de la cola interna para consultar marcas y diferir. */
+  private final RagIngestionWorkerQueuePort queue;
 
   /** @param jobsParam cola interna de trabajos
    * @param eventProducerParam productor de eventos (outbox)
    * @param metricsParam métricas de observabilidad RAG */
-  @Autowired
   public RagIngestionFailureReporter(
       RagIngestionFailurePort jobsParam,
       KafkaEventProducer eventProducerParam,
@@ -50,6 +53,24 @@ public class RagIngestionFailureReporter {
     this.jobs = jobsParam;
     this.eventProducer = eventProducerParam;
     this.metrics = metricsParam;
+    this.queue = null;
+  }
+
+  /** Constructor principal con acceso a la cola del worker para marcas de IA.
+   * @param jobsParam cola interna de cierre y recuperación
+   * @param eventProducerParam productor de eventos (outbox)
+   * @param metricsParam métricas de observabilidad RAG
+   * @param queueParam cola de operaciones del worker */
+  @Autowired
+  public RagIngestionFailureReporter(
+      RagIngestionFailurePort jobsParam,
+      KafkaEventProducer eventProducerParam,
+      RagMetrics metricsParam,
+      RagIngestionWorkerQueuePort queueParam) {
+    this.jobs = jobsParam;
+    this.eventProducer = eventProducerParam;
+    this.metrics = metricsParam;
+    this.queue = queueParam;
   }
 
   /** Compatibilidad sin métricas explícitas.
@@ -58,6 +79,36 @@ public class RagIngestionFailureReporter {
   public RagIngestionFailureReporter(
       RagIngestionFailurePort jobsParam, KafkaEventProducer eventProducerParam) {
     this(jobsParam, eventProducerParam, new RagMetrics());
+  }
+
+  /** Marca el trabajo como diferido por ausencia de IA y publica MATERIAL_INDEXED
+   * con chunk_count=0 si reporta a Cursos.
+   * @param job trabajo a diferir
+   * @return {@code true} si se marcó DEFERRED_NO_AI */
+  @Transactional
+  public boolean deferAndReport(RagIngestionJob job) {
+    if (queue == null || !queue.deferNoAi(job.id())) {
+      return false;
+    }
+    RagMaterialMetricContext context = RagMaterialMetricContext.from(job).orElse(null);
+    metrics.recordJobStateTransition(context, RagJobState.DEFERRED_NO_AI);
+    if (!reportsResultToCourses(job)) {
+      return true;
+    }
+    boolean queued =
+        withJobCorrelation(
+            job,
+            () ->
+                eventProducer.enqueueResult(
+                    KafkaTopics.LLM_EVENTS,
+                    job.contentId(),
+                    RagIngestionJobWorker.MATERIAL_INDEXED,
+                    new MaterialIndexedPayload(
+                        job.contentId(), job.version(), job.courseCohortId(), 0)));
+    if (queued) {
+      metrics.recordMaterialResult("indexed", null);
+    }
+    return true;
   }
 
   /** Descarta un trabajo sin más reintentos y notifica el fallo a Tema 02.
@@ -95,7 +146,7 @@ public class RagIngestionFailureReporter {
     // Solo los trabajos del contrato de ingesta por referencia (FILE con mediaType,
     // o LINK/VIDEO) notifican a Cursos; los previos a la referencia se gestionan
     // por la API y no tienen a quién avisarle.
-    if (!reportsResultToCourses(job)) {
+    if (!reportsResultToCourses(job) || isNoAiResultReported(job.id())) {
       return true;
     }
     // Idempotencia de publicación por material y versión (#7611): la barrera dura
@@ -168,7 +219,7 @@ public class RagIngestionFailureReporter {
   /** @param job trabajo fallido
    * @param details código estable del tipo de fallo, sin URL ni excepción */
   private void publish(RagIngestionJob job, String details) {
-    if (!reportsResultToCourses(job)) {
+    if (!reportsResultToCourses(job) || isNoAiResultReported(job.id())) {
       // Un trabajo legacy (FILE sin media_type) no tiene a quién notificar: es el
       // único criterio de emisión, compartido por las cuatro rutas de cierre.
       return;
@@ -229,6 +280,12 @@ public class RagIngestionFailureReporter {
       restore(TraceContext.REQUEST_ID_MDC_KEY, previousRequestId);
       restore(TraceContext.TRACEPARENT_MDC_KEY, previousTraceparent);
     }
+  }
+
+  /** @param jobId identificador del trabajo
+   * @return si el trabajo ya reportó resultado chunk_count=0 por estar sin IA */
+  private boolean isNoAiResultReported(UUID jobId) {
+    return queue != null && queue.isNoAiResultReported(jobId);
   }
 
   /** @param key clave del MDC a restaurar

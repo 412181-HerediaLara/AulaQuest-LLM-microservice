@@ -19,9 +19,10 @@ import org.testcontainers.utility.DockerImageName;
 /** Upgrade real desde el esquema integrado de Picco; sin repair ni out-of-order. */
 class GatewayEconomicUpgradeIT {
   @ParameterizedTest
-  // Cuenta también V161 (prioridad en la cola de re-moderación, MOD-H14) y
-  // V162 (metadata por enlace material→documento, dedup RAG).
-  @CsvSource({"152,9", "154,7", "156,6"})
+  // Cuenta también V161 (prioridad en la cola de re-moderación, MOD-H14),
+  // V162 (metadata por enlace material→documento, dedup RAG) y V163 (estado
+  // DEFERRED_NO_AI de la ingesta RAG, curso sin IA).
+  @CsvSource({"152,10", "154,8", "156,7"})
   void upgradeFromIntegratedBaselinesPreservesHistoryAndWidensOnlyCorrelation(String baselineVersion, int migrations) {
     try (var database = new PostgreSQLContainer<>(DockerImageName.parse("pgvector/pgvector:pg16")
         .asCompatibleSubstituteFor("postgres"))) {
@@ -102,8 +103,9 @@ class GatewayEconomicUpgradeIT {
           .schemas("llm").defaultSchema("llm").load();
       // V146-V148 (economía durable), V149-V152 (keys por curso, #205), V153-V154 (auditoría RAG EP-09),
       // V156 (origen rules del tutor sin IA, #209), V157 (capacidad de request_id), V158-V160 (dedup RAG),
-      // V161 (prioridad en la cola de re-moderación, MOD-H14) y V162 (metadata por enlace material→documento).
-      assertEquals(16, combined.migrate().migrationsExecuted);
+      // V161 (prioridad en la cola de re-moderación, MOD-H14), V162 (metadata por enlace
+      // material→documento) y V163 (DEFERRED_NO_AI, curso sin IA).
+      assertEquals(17, combined.migrate().migrationsExecuted);
       combined.validate();
 
       assertEquals(history, jdbc.queryForList("select version,checksum from llm.flyway_schema_history where version in ('138','139','140','141','142','145') order by version"));

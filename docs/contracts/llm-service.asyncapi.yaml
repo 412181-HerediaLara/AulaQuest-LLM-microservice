@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.10.0
+  version: 9.10.1
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -95,6 +95,10 @@ channels:
       COURSE_MATERIAL_RETIRED: el descriptor de publicación usa payload snake_case y la URL
       prefirmada autorizada para la ingesta asíncrona. También entra COURSE_ARCHIVED (payload
       snake_case acordado, adenda de Tema 02 §6.1): archiva/cierra una cohorte y retira su material.
+      En una cohorte sin IA el material no se indexa: se publica `chunk_count: 0` y no habrá otro
+      resultado para esa versión aunque después se encienda la IA. Si la IA se enciende dentro de las
+      24 h que dura la copia en staging, llm-service lo indexa por su cuenta; pasado ese plazo la URL
+      prefirmada ya venció y hace falta publicar una versión nueva del material.
     messages:
       courseArchived: { $ref: '#/components/messages/CourseArchived' }
       materialPublished: { $ref: '#/components/messages/CourseMaterialPublished' }
@@ -916,6 +920,10 @@ components:
         snake_case sin aliases. Espeja el contrato bilateral v1.5.0: un FILE (o un evento sin `source_type`)
         exige objeto, hash, tamaño, tipo y nombre; LINK y VIDEO (implementados) exigen `url` y no llevan
         campos de archivo.
+        En una cohorte sin IA el material no se indexa: se publica `chunk_count: 0` y no habrá otro
+        resultado para esa versión aunque después se encienda la IA. Si la IA se enciende dentro de las
+        24 h que dura la copia en staging, llm-service lo indexa por su cuenta; pasado ese plazo la URL
+        prefirmada ya venció y hace falta publicar una versión nueva del material.
       x-source-types:
         FILE: implemented
         LINK: implemented
@@ -1071,6 +1079,10 @@ components:
 
 # Historial de versiones
 
+# - **v9.10.1 (2026-10-20):** se documenta que en una cohorte sin IA el material no se indexa: se
+#   publica `chunk_count: 0` (en `MATERIAL_INDEXED`, contrato bilateral con Tema 02) y no habrá otro
+#   resultado para esa versión aunque después se encienda la IA. llm-service la indexa por su cuenta solo
+#   si la IA se enciende dentro de las 24 h de la copia en staging; después hace falta una versión nueva.
 # - **v9.10.0 (2026-10-18):** se alinea `CourseMaterialPublishedEvent` con el contrato bilateral v1.5.0:
 #   LINK y VIDEO pasan de propuestos a **implementados** (`x-source-types`), se quitan `x-status: proposed`
 #   de `url` y `x-proposed-values`, y los flags `llm.rag.sources.link-enabled`/`video-enabled` quedan en

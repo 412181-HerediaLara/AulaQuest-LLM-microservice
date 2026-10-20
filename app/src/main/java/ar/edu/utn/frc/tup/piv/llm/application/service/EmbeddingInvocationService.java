@@ -105,7 +105,7 @@ public class EmbeddingInvocationService {
         config,
         GatewayUsageLog.estimateTokens(text),
         new Window(timeout, deadline, budget),
-        attribution,
+        resolveAttribution(attribution),
         () -> adapter.embedQuery(config, text),
         result -> reportedUsage(result == null ? 0 : result.inputTokens()),
         this::validate);
@@ -152,7 +152,7 @@ public class EmbeddingInvocationService {
         config,
         tokens,
         new Window(timeout, deadline, budget),
-        attribution,
+        resolveAttribution(attribution),
         () -> adapter.embedDocuments(config, texts),
         batch ->
             reportedUsage(
@@ -190,6 +190,16 @@ public class EmbeddingInvocationService {
             .or(() -> configs.findConfiguration(ModelFunction.EMBEDDING));
   }
 
+  /** Resuelve la atribución efectiva: si es nula o NONE, toma el alcance actual.
+   * @param attribution atribución recibida
+   * @return atribución efectiva */
+  private static AiCallAttribution resolveAttribution(AiCallAttribution attribution) {
+    if (attribution == null || AiCallAttribution.NONE.equals(attribution)) {
+      return AiCallScope.current();
+    }
+    return attribution;
+  }
+
   // Espera de cada intento, plazo de la operación (si lo hay) y función en
   // cuyo presupuesto cuenta la llamada.
   private record Window(Duration timeout, OperationDeadline deadline, ModelFunction budget) { }
@@ -213,7 +223,9 @@ public class EmbeddingInvocationService {
                 "Fallo al invocar el adaptador de embeddings",
                 EmbeddingTimeoutException::new,
                 true),
-            attribution);
+            // Sin atribución explícita vale la del alcance del llamador,
+            // como en el modo durable.
+            AiCallAttribution.NONE.equals(attribution) ? AiCallScope.current() : attribution);
     return executor.run(spec, window.deadline());
   }
 

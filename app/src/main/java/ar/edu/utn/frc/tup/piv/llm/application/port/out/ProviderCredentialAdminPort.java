@@ -56,6 +56,10 @@ public interface ProviderCredentialAdminPort {
    * @return los modelos registrados del proveedor */
   List<Model> models(UUID credentialId);
 
+  /** @param credentialId credencial a consultar
+   * @return los modelos no archivados: los que ocupan lugar en el tope por proveedor */
+  List<Model> liveModels(UUID credentialId);
+
   /** @param credentialId credencial del modelo
    * @param providerKey protocolo
    * @param modelId modelo del proveedor
@@ -64,7 +68,7 @@ public interface ProviderCredentialAdminPort {
   Model register(UUID credentialId, String providerKey, String modelId, String kind);
 
   /** @param deploymentId modelo consultado
-   * @return la credencial dueña, o {@code null} si no existe */
+   * @return la credencial dueña, aunque esté archivado, o {@code null} si no existe */
   UUID credentialOf(UUID deploymentId);
 
   /** @param function función

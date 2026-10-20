@@ -81,11 +81,20 @@ como texto y deja vacío el que no sea UUID.
 | Agente | `agent` | `AgentMentionService`, la llamada al modelo | Atribuye curso; el alumno solo si su id es UUID |
 | Evaluador de intentos | `evaluator` | `AttemptEvaluationService.invokeModel` | Atribuye curso y alumno |
 | Generador | `generator` | `QuestionDraftProducer` y `DraftReviewService` (regeneración) | Atribuye curso y docente |
-| RAG | `rag` | — | Propuesta al dueño: [propuesta-atribucion-consumo-rag.md](../contracts/equipos/propuesta-atribucion-consumo-rag.md) |
+| RAG: chat y reindexado | `rag` | `RagChatService`, `RagReindexService` | Atribuye curso; sin usuario |
+| RAG: ingesta e indexado | `rag` | `RagIngestionService` (subida y diagramas) y `RagMaterialIndexer` (jobs de Cursos) | Atribuye curso; sin usuario |
 | Moderación del chat | `moderation` | `ModerationCandidateDecisionService` y `ModerationRemoderationWorker` | Atribuye curso y emisor (`llm.moderation.via-gateway`, `true` por defecto); con `false` no pasa por el Gateway (ver abajo) |
-| Corrector de abiertas | `open_answer_grader` | — | No hay código en el servicio todavía |
+| Moderación por lotes (corpus) | `moderation` | `GatewayModerationClassifier`, si el llamador no abrió alcance | Sin curso ni usuario |
+| Corrector de abiertas | `open_answer_grader` | `AiCorrectionRefiner`, `EmbeddingOpenAnswerSimilarity` | Atribuye curso; sin usuario |
+| Desafío personalizado | `personalized_challenge` | — | No hay código que lo use todavía: el panel lo muestra en cero |
 | Calibración | `platform` | RealCalibrationExecutor y frontera física de CalibrationProviderAdapter | Cohorte de la ejecución si existe; usuario desconocido NULL; cada retry es físico, sin otra cuota |
-| Evaluación en sombra | — | — | Sin atribución nueva en este incremento |
+| Evaluación en sombra | `platform` | `ShadowEvaluationRunner` | Sin curso ni usuario |
+| Benchmark del RAG | `platform` | `RagBenchmarkService` | Sin curso, para no descontar de la bolsa del curso medido |
+| Prueba de modelo del ADMIN | `platform` | `ProviderCredentialController` (prueba y chat de prueba) | Sin curso ni usuario |
+
+Los embeddings pedidos sin atribución explícita (`embed(texto, timeout)`) toman la del alcance del
+llamador (`AiCallScope.current()`), igual que el modo durable; antes quedaban `unattributed` aunque se
+pidieran dentro de un alcance.
 
 La llamada de TUTOR que hace el agente conserva su función (`TUTOR`) y se atribuye al dominio `agent`:
 la función y el dominio son cosas distintas.
@@ -122,6 +131,43 @@ Los precios del catálogo son datos administrados con vigencia. Este documento n
 cargas en producción ni fija valores monetarios oficiales.
 
 Rige el precio con `effective_from` más reciente que no sea futuro. Tabla vacía: nada cambia.
+
+El script manual `scripts/sql/ai-model-price-verificados.sql` conserva únicamente las tarifas Groq
+`openai/gpt-oss-120b`, `openai/gpt-oss-20b` y `qwen/qwen3.8-27b`, con la fuente y fecha documentadas
+en [la medición EP-05](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-05/medicion-modelo-real.md).
+El nombre del script no constituye autorización operativa ni acredita vigencia comercial actual:
+el dueño del costo debe confirmar la carga en el entorno correspondiente. `gemini-embedding-001`
+queda **fuera del INSERT ejecutable**, pendiente de confirmación según
+[la medición EP-09](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-09/medicion-costo-embeddings-y-vista-kmrr.md#pendiente).
+La coincidencia de una cuenta de tokens no prueba la aprobación de una tarifa.
+
+El script es idempotente por `(provider, model, effective_from)` mediante `ON CONFLICT DO NOTHING`:
+repetirlo no duplica ni sobrescribe precios administrados. Una tarifa nueva requiere otra vigencia.
+No recalcula registros históricos. La consulta final enumera modelos usados **sin tarifa vigente ahora**,
+aplicando `effective_from <= CURRENT_TIMESTAMP`, igual que `AiModelPriceRepository.findEffective`.
+El campo es TIMESTAMPTZ y no hay columna de expiración. Una tarifa futura no oculta un faltante actual.
+La consulta no certifica la tarifa vigente a la fecha de cada llamada histórica. Las consultas del
+script pueden ejecutarse separadas del INSERT para auditar sin cargar datos. No es una migración Flyway.
+
+`AiCallCostCalculator` distingue operativamente estos tres casos sin cambiar la fórmula legacy:
+
+| Tarifa utilizada | Señal | Interpretación |
+|---|---|---|
+| Modelo con tarifa vigente | Sin aviso de fallback | Tasas separadas de entrada y salida del catálogo |
+| Falta tarifa del modelo; existe configuración por proveedor | WARN `event=ai_model_price_missing`, `pricing_source=PROVIDER_FALLBACK` | Estimación informativa, incluso si el fallback fue configurado en cero |
+| Sin tarifa del modelo ni fallback | WARN con `pricing_source=MISSING` | El cero legacy histórico no acredita gratuidad ni costo conocido |
+
+El WARN identifica solo proveedor/modelo (sin caracteres de control), una vez por par y por instancia
+del calculador; no incluye credenciales, prompts ni respuestas. Ambos avisos llevan
+`legacy_cost_only=true`. La ausencia de WARN no certifica la factura del proveedor.
+El catálogo y los deployments del entorno determinan qué modelos necesitan carga; el código de esta
+rama no demuestra que un servidor tenga los precios instalados.
+
+Antes de descontar o bloquear presupuestos individuales se requiere política aprobada y evidencia
+de costo adecuada. Agregar el aviso **no vuelve confiable el fallback para cobrar**. Tampoco resuelve
+los ceros históricos ni autoriza su recálculo. La observación durable conserva NULL/UNKNOWN sin
+precio suficiente; esta corrección no convierte esos valores en cero, no altera el ledger ni activa
+flags económicos. Back Office conserva los DTO, advertencias y subtotales informativos vigentes.
 
 ### Camino durable opt-in de Sprint 3
 

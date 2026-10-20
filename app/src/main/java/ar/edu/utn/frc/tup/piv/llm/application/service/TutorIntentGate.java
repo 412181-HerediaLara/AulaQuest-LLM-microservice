@@ -32,6 +32,14 @@ final class TutorIntentGate {
    * @param timeout plazo total para responderle
    * @return el corte, si lo hay, y el plazo que le queda al modelo del tutor */
   Decision decide(String message, Duration timeout) {
+    return decide(message, timeout, "es");
+  }
+
+  /** @param message mensaje del alumno
+   * @param timeout plazo total para responderle
+   * @param language idioma de la plataforma ("es" o "en")
+   * @return el corte en el idioma indicado, si lo hay, y el plazo restante */
+  Decision decide(String message, Duration timeout, String language) {
     var classification = classifier.classify(message, timeout);
     if (classifier.isEnabled()) {
       metrics.recordIntent(classification.intent());
@@ -45,7 +53,7 @@ final class TutorIntentGate {
     var intent = classification.intent();
     var blocked =
         new Blocked(
-            intent.notice(),
+            intent.notice(language),
             intent.incident(),
             classification.model(),
             classifier.promptVersion(),

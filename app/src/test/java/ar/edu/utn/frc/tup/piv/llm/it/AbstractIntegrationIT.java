@@ -8,7 +8,14 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /**
  * Base de los tests de integración: app completa contra un PostgreSQL (pgvector) real con todas las
@@ -69,6 +76,18 @@ public abstract class AbstractIntegrationIT {
   @org.springframework.beans.factory.annotation.Autowired
   protected ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService crypto;
 
+  @MockitoBean
+  protected CourseAiModePort modes;
+
+  /**
+   * En el entorno de test Courses no está levantado (o no tiene la cohorte); por defecto todos los
+   * ITs asumen modo AI_ENABLED salvo que la prueba configure explícitamente otro valor en {@link #modes}.
+   */
+  @BeforeEach
+  void defaultCourseAiMode() {
+    lenient().when(modes.modeOf(any())).thenReturn(CourseAiMode.AI_ENABLED);
+  }
+
   protected static final java.util.UUID FAKE_CREDENTIAL =
       java.util.UUID.nameUUIDFromBytes(
           "it-fake-credential".getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -80,7 +99,7 @@ public abstract class AbstractIntegrationIT {
    * con proveedor `fake`, resuelto por el provider runtime fake del SPI, y se asignan por función.
    * El upsert es idempotente para todos los métodos.
    */
-  @org.junit.jupiter.api.BeforeEach
+  @BeforeEach
   void seedFakeFunctionAssignments() {
     var encrypted = crypto.encrypt("{}");
     jdbc.update(

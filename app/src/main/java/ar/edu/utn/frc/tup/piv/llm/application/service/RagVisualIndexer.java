@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
@@ -105,28 +108,32 @@ final class RagVisualIndexer {
       String fileName,
       byte[] bytes,
       List<DocumentChunk> chunks) {
-    Set<Integer> diagramPages = new HashSet<>();
-    try {
-      List<ImageDetection> images = diagramDetector.detectImages(bytes);
-      for (ImageDetection image : images) {
-        DiagramDecodeResult decoded = diagramDetector.decodeDiagram(bytes, image.imageIndex());
-        if (!isUnknown(decoded)) {
-          diagramPages.add(decoded.pageNumber());
-          chunks.add(
-              DocumentChunk.nuevo(
-                      courseCohortId,
-                      documentId,
-                      fileName,
-                      decoded.pageNumber(),
-                      chunks.size(),
-                      diagramChunkContent(fileName, decoded))
-                  .conClasificacion(PageType.DIAGRAM.name(), storeFigure(documentId, image)));
-        }
-      }
-    } catch (RuntimeException failure) {
-      LOG.warn("Detección de diagramas fallida; la ingesta continúa sin ellos", failure);
-    }
-    return diagramPages;
+    return AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.RAG, courseCohortId, null),
+        () -> {
+          Set<Integer> diagramPages = new HashSet<>();
+          try {
+            List<ImageDetection> images = diagramDetector.detectImages(bytes);
+            for (ImageDetection image : images) {
+              DiagramDecodeResult decoded = diagramDetector.decodeDiagram(bytes, image.imageIndex());
+              if (!isUnknown(decoded)) {
+                diagramPages.add(decoded.pageNumber());
+                chunks.add(
+                    DocumentChunk.nuevo(
+                            courseCohortId,
+                            documentId,
+                            fileName,
+                            decoded.pageNumber(),
+                            chunks.size(),
+                            diagramChunkContent(fileName, decoded))
+                        .conClasificacion(PageType.DIAGRAM.name(), storeFigure(documentId, image)));
+              }
+            }
+          } catch (RuntimeException failure) {
+            LOG.warn("Detección de diagramas fallida; la ingesta continúa sin ellos", failure);
+          }
+          return diagramPages;
+        });
   }
 
   /** @param courseCohortId cohorte propietaria
@@ -140,15 +147,20 @@ final class RagVisualIndexer {
       String fileName,
       byte[] bytes,
       List<DocumentChunk> chunks) {
-    Source source = new Source(courseCohortId, documentId, fileName);
-    try {
-      for (ExtractedTable table : tableExtraction.extract(bytes)) {
-        addSplitChunks(
-            source, table.pageNumber(), table.markdown(), PageType.TABLE.name(), chunks);
-      }
-    } catch (RuntimeException failure) {
-      LOG.warn("Extracción de tablas fallida; la ingesta continúa sin ellas", failure);
-    }
+    AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.RAG, courseCohortId, null),
+        () -> {
+          Source source = new Source(courseCohortId, documentId, fileName);
+          try {
+            for (ExtractedTable table : tableExtraction.extract(bytes)) {
+              addSplitChunks(
+                  source, table.pageNumber(), table.markdown(), PageType.TABLE.name(), chunks);
+            }
+          } catch (RuntimeException failure) {
+            LOG.warn("Extracción de tablas fallida; la ingesta continúa sin ellas", failure);
+          }
+          return null;
+        });
   }
 
   /** @param source cohorte, documento y nombre del material
@@ -158,6 +170,18 @@ final class RagVisualIndexer {
    * @return {@code true} si quedaron páginas escaneadas sin reconocer (por
    *     presupuesto agotado o por OCR no disponible) */
   boolean appendOcrChunks(
+      Source source, byte[] bytes, List<RagPage> classified, List<DocumentChunk> chunks) {
+    return AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.RAG, source.courseCohortId(), null),
+        () -> appendOcrChunksInScope(source, bytes, classified, chunks));
+  }
+
+  /** @param source cohorte, documento y nombre del material
+   * @param bytes contenido del PDF
+   * @param classified páginas clasificadas del documento
+   * @param chunks lista a la que se agregan los textos OCR
+   * @return {@code true} si quedaron páginas escaneadas sin reconocer */
+  private boolean appendOcrChunksInScope(
       Source source, byte[] bytes, List<RagPage> classified, List<DocumentChunk> chunks) {
     // Sin páginas escaneadas el OCR no aporta nada: ni se invoca ni se reporta su
     // indisponibilidad (un PDF 100 % texto nativo no debe contar).
@@ -323,6 +347,15 @@ final class RagVisualIndexer {
     } catch (RuntimeException failure) {
       return null;
     }
+  }
+
+  /** @param courseCohortId cohorte a la que se atribuye el embedding
+   * @param content texto del chunk a vectorizar
+   * @return el embedding, o {@code null} si la generación falló */
+  EmbeddingResult embedSafely(UUID courseCohortId, String content) {
+    return AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.RAG, courseCohortId, null),
+        () -> embedSafely(content));
   }
 
   /** @param fileName nombre del material

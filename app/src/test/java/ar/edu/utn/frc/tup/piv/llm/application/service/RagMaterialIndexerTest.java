@@ -76,6 +76,31 @@ class RagMaterialIndexerTest {
   }
 
   @Test
+  void embeddingEachMaterialUsesItsCourseWithoutInheritingTheCallersStudent() {
+    var caller = new AiCallAttribution(AiCallDomain.TUTOR, UUID.randomUUID(), UUID.randomUUID());
+    var materials = List.of(job(SourceType.LINK, "http://example.com/one", 1),
+        job(SourceType.LINK, "http://example.com/two", 1));
+    for (RagIngestionJob material : materials) {
+      stubFullIngestion(material, false);
+    }
+    var courses = materials.stream().map(RagIngestionJob::courseCohortId).iterator();
+    when(embeddings.embedBatch(anyList(), any())).thenAnswer(invocation -> {
+      assertThat(AiCallScope.current())
+          .isEqualTo(new AiCallAttribution(AiCallDomain.RAG, courses.next(), null));
+      return List.of(new EmbeddingResult(new float[768], "m", "d"));
+    });
+    for (RagIngestionJob material : materials) {
+      AiCallScope.with(caller, () -> {
+        indexer.ingestText(material, List.of(new ExtractedPage(1, "contenido del curso")));
+        assertThat(AiCallScope.current()).isEqualTo(caller);
+        return null;
+      });
+      assertThat(AiCallScope.current()).isEqualTo(AiCallAttribution.NONE);
+    }
+    assertThat(courses.hasNext()).isFalse();
+  }
+
+  @Test
   void reIngestingAnIdenticalFileReturnsTheExistingVersionWithoutReprocessing() {
     RagIngestionJob job = job(SourceType.FILE, "http://example.com/f.pdf", 2);
     byte[] bytes = "%PDF-1.7 mismo contenido".getBytes(StandardCharsets.UTF_8);

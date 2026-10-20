@@ -57,4 +57,71 @@ class CourseAiModeServiceTest {
   void aNullOptionalIsTreatedAsNoData() {
     assertThat(CourseAiMode.fromEnabled(null)).isEqualTo(CourseAiMode.UNKNOWN);
   }
+
+  @Test
+  void aForcedCohortResolvesAiEnabledEvenWhenCoursesSaysNoAi() {
+    var service = new CourseAiModeService(id -> Optional.of(false), COHORT.toString());
+
+    assertThat(service.modeOf(COHORT)).isEqualTo(CourseAiMode.AI_ENABLED);
+  }
+
+  @Test
+  void aForcedCohortResolvesAiEnabledWithoutAskingAFailingCourses() {
+    var service =
+        new CourseAiModeService(
+            id -> {
+              throw new IllegalStateException("courses caído");
+            },
+            COHORT.toString());
+
+    assertThat(service.modeOf(COHORT)).isEqualTo(CourseAiMode.AI_ENABLED);
+  }
+
+  @Test
+  void aCohortOutsideTheForcedListStillAsksCourses() {
+    var service = new CourseAiModeService(id -> Optional.of(false), COHORT.toString());
+
+    assertThat(service.modeOf(UUID.randomUUID())).isEqualTo(CourseAiMode.NO_AI);
+  }
+
+  @Test
+  void theForcedListToleratesSpacesBlanksAndInvalidIds() {
+    UUID other = UUID.randomUUID();
+    var service =
+        new CourseAiModeService(
+            id -> Optional.empty(), " " + COHORT + " ,, no-es-uuid ," + other);
+
+    assertThat(service.modeOf(COHORT)).isEqualTo(CourseAiMode.AI_ENABLED);
+    assertThat(service.modeOf(other)).isEqualTo(CourseAiMode.AI_ENABLED);
+    assertThat(service.modeOf(UUID.randomUUID())).isEqualTo(CourseAiMode.UNKNOWN);
+  }
+
+  @Test
+  void aBlankOrNullForcedListForcesNothing() {
+    assertThat(new CourseAiModeService(id -> Optional.empty(), "  ").modeOf(COHORT))
+        .isEqualTo(CourseAiMode.UNKNOWN);
+    assertThat(new CourseAiModeService(id -> Optional.empty(), null).modeOf(COHORT))
+        .isEqualTo(CourseAiMode.UNKNOWN);
+  }
+
+  @Test
+  void anAsteriskForcesEveryCohortWithoutAskingCourses() {
+    var service =
+        new CourseAiModeService(
+            id -> {
+              throw new IllegalStateException("courses caído");
+            },
+            " * ");
+
+    assertThat(service.modeOf(COHORT)).isEqualTo(CourseAiMode.AI_ENABLED);
+    assertThat(service.modeOf(UUID.randomUUID())).isEqualTo(CourseAiMode.AI_ENABLED);
+    assertThat(service.modeOf(null)).isEqualTo(CourseAiMode.UNKNOWN);
+  }
+
+  @Test
+  void aForcedListDoesNotTurnAMissingCohortIntoAi() {
+    var service = new CourseAiModeService(id -> Optional.of(true), COHORT.toString());
+
+    assertThat(service.modeOf(null)).isEqualTo(CourseAiMode.UNKNOWN);
+  }
 }

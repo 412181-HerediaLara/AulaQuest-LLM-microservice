@@ -230,14 +230,23 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         .findFirst();
   }
 
-  /** Obtiene el modelo actualmente activo como evaluador.
+  /** Obtiene el modelo actualmente activo como evaluador. Sin ninguno en
+   * {@code evaluator_state='ACTIVE'}, devuelve el que asigna
+   * {@code function_model_config.evaluator}, que es el que el Gateway invoca.
    * @return el modelo activo, si hay alguno. */
   public Optional<Deployment> active() {
     return jdbc
         .query(
             deploymentSql() + " where d.evaluator_state='ACTIVE'", (rs, row) -> deploymentRow(rs))
         .stream()
-        .findFirst();
+        .findFirst()
+        .or(() -> jdbc
+            .query(
+                deploymentSql() + " join llm.function_model_config f on f.model_deployment_id=d.id"
+                    + " where f.function='evaluator' and f.enabled",
+                (rs, row) -> deploymentRow(rs))
+            .stream()
+            .findFirst());
   }
 
   /** Obtiene el modelo actualmente seleccionado como objetivo de calibración.
