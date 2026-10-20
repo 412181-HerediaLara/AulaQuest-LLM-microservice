@@ -131,6 +131,8 @@ services:
       # Seed de demo del evaluador institucional (solo perfiles dev/test): siembra un Golden Set
       # marcado DEMO con referencias del propio modelo y, si no hay, el perfil institucional.
       LLM_DEMO_INSTITUTIONAL_CALIBRATION_ENABLED: "${LLM_DEMO_INSTITUTIONAL_CALIBRATION_ENABLED:-false}"
+      # TRANSITORIO: cohortes (coma, `*` = todas) tratadas como con IA sin consultar ai_enabled a Courses.
+      LLM_DEMO_FORCE_AI_COHORTS: "${LLM_DEMO_FORCE_AI_COHORTS:-}"
       # Encendido, una calibración institucional aprobada reasigna EVALUATOR de toda la plataforma
       # al modelo calibrado. Apagado, la corrida solo verifica y activa el deployment. Encenderlo
       # solo donde se acordó (p. ej. servidor compartido donde Tema 05 prueba contra el bot).

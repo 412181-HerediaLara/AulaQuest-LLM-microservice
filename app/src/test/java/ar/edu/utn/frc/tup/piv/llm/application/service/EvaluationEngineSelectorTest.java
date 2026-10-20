@@ -11,8 +11,8 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
-/** C2: el motor sale del dato de Cursos; sin dato, con un dato nulo o con
- * Cursos caído se evalúa con modelo, y cada elección queda en la métrica. */
+/** D1: el motor sale del dato de Cursos; sin dato, con un dato nulo o con
+ * Cursos caído se evalúa con reglas, y cada elección queda en la métrica. */
 class EvaluationEngineSelectorTest {
   private final UUID course = UUID.randomUUID();
   private final CourseAiModePort modes = mock(CourseAiModePort.class);
@@ -47,27 +47,27 @@ class EvaluationEngineSelectorTest {
   }
 
   @Test
-  void withoutDataFromCoursesTheModelIsKept() {
+  void withoutDataFromCoursesTheRulesAreUsedUnderD1() {
     when(modes.modeOf(course)).thenReturn(CourseAiMode.UNKNOWN);
 
-    assertThat(selector.engineFor(course)).isEqualTo(EvaluationEngine.MODEL);
-    assertThat(counted("unknown", "model")).isEqualTo(1);
+    assertThat(selector.engineFor(course)).isEqualTo(EvaluationEngine.RULES);
+    assertThat(counted("unknown", "rules")).isEqualTo(1);
   }
 
   @Test
   void aNullModeIsTreatedAsUnknown() {
     when(modes.modeOf(course)).thenReturn(null);
 
-    assertThat(selector.engineFor(course)).isEqualTo(EvaluationEngine.MODEL);
-    assertThat(counted("unknown", "model")).isEqualTo(1);
+    assertThat(selector.engineFor(course)).isEqualTo(EvaluationEngine.RULES);
+    assertThat(counted("unknown", "rules")).isEqualTo(1);
   }
 
   @Test
-  void aFailureReadingTheModeKeepsTheModelInsteadOfLosingTheAttempt() {
+  void aFailureReadingTheModeUsesRulesInsteadOfLosingTheAttempt() {
     when(modes.modeOf(course)).thenThrow(new IllegalStateException("cursos caído"));
 
-    assertThat(selector.engineFor(course)).isEqualTo(EvaluationEngine.MODEL);
-    assertThat(counted("unknown", "model")).isEqualTo(1);
+    assertThat(selector.engineFor(course)).isEqualTo(EvaluationEngine.RULES);
+    assertThat(counted("unknown", "rules")).isEqualTo(1);
   }
 
   @Test

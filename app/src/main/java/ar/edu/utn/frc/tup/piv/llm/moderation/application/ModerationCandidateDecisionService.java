@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.application;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
@@ -70,6 +71,10 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
   private final TransactionOperations transaction;
   /** MOD-H14: respaldo sin IA; nunca aprueba. */
   private final FallbackModerationPort fallback;
+  /** Verificación de si la cohorte opera en modo sin IA. */
+  private CourseAiGuard guard;
+  /** Métricas internas de moderación. */
+  private ModerationMetricsService metrics;
 
   /** @param repositoryParam decisiones append-only
    * @param queueParam cola de re-moderación
@@ -93,6 +98,15 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
     this.fallback = fallbackParam;
   }
 
+  /** Guarda de curso sin IA y métricas; sin ellas todo sigue igual.
+   * @param guardParam verificación de curso con o sin IA
+   * @param metricsParam métricas de moderación */
+  @Autowired
+  void setNoAiSupport(CourseAiGuard guardParam, ModerationMetricsService metricsParam) {
+    this.guard = guardParam;
+    this.metrics = metricsParam;
+  }
+
   /** Sin transacción real (pruebas con puertos simulados).
    * @param repositoryParam decisiones append-only
    * @param queueParam cola de re-moderación
@@ -112,6 +126,30 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
         timeoutMsParam,
         TransactionOperations.withoutTransaction(),
         fallbackParam);
+  }
+
+  /** @param repositoryParam decisiones append-only
+   * @param queueParam cola de re-moderación
+   * @param routerParam Round Robin de proveedores
+   * @param fallbackParam respaldo sin IA
+   * @param guardParam guarda de curso
+   * @param metricsParam métricas */
+  public ModerationCandidateDecisionService(
+      ModerationDecisionRepositoryPort repositoryParam,
+      ModerationRemoderationQueuePort queueParam,
+      RoundRobinModerationRouter routerParam,
+      FallbackModerationPort fallbackParam,
+      CourseAiGuard guardParam,
+      ModerationMetricsService metricsParam) {
+    this(
+        repositoryParam,
+        queueParam,
+        routerParam,
+        DEFAULT_TIMEOUT_MS,
+        TransactionOperations.withoutTransaction(),
+        fallbackParam);
+    this.guard = guardParam;
+    this.metrics = metricsParam;
   }
 
   /** Sin transacción real ni respaldo (pruebas con puertos simulados).
@@ -162,6 +200,10 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
         return previous;
       }
       replaceLegacy = true;
+    }
+
+    if (NoAiModeration.courseWithoutAi(guard, command.courseId())) {
+      return decideWithoutAi(command, replaceLegacy);
     }
 
     long start = System.currentTimeMillis();
@@ -297,6 +339,29 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
               fallback.alertsSelfHarm() ? ModerationCategory.SELF_HARM.name() : null));
       case NONE -> degradeToPendingAndEnqueue(
           command, latency, replaceLegacy, new Pending(0, null));
+    };
+  }
+
+  /** Curso sin IA: decide solo con detectores deterministas. THREAT e INSULT
+   * bloquean; SELF_HARM queda PENDING sin re-moderación con modelo; NONE es
+   * ALLOW deterministic con marca interna (FR-060 / FR-061).
+   * @param command candidato, contexto y clave de idempotencia
+   * @param replaceLegacy true si reemplaza un ALLOW v1.1 sin severidad
+   * @return decisión determinista */
+  private ModerationDecision decideWithoutAi(
+      ModerationDecisionCommand command, boolean replaceLegacy) {
+    return switch (fallback.evaluate(command.candidate())) {
+      case THREAT -> persist(
+          fallbackBlock(command, 0L, ModerationSeverity.ALTA, ModerationCategory.THREAT),
+          command, replaceLegacy);
+      case INSULT -> persist(
+          fallbackBlock(command, 0L, ModerationSeverity.MEDIA, ModerationCategory.OFFENSIVE),
+          command, replaceLegacy);
+      case SELF_HARM -> persist(
+          NoAiModeration.pending(
+              command, fallback.alertsSelfHarm() ? ModerationCategory.SELF_HARM.name() : null),
+          command, replaceLegacy);
+      case NONE -> persist(NoAiModeration.allow(command, metrics), command, replaceLegacy);
     };
   }
 

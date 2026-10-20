@@ -34,9 +34,11 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -58,6 +60,16 @@ public class TutorInteractionService {
   private static final String OPERATION = "tutor.interaction";
   /** Estado de respuesta cuando el tutor respondió sin degradación. */
   private static final String STATE_COMPLETED = "completed";
+  /** Estado de respuesta para indisponibilidad o curso sin IA. */
+  public static final String STATE_UNAVAILABLE = "unavailable";
+  /** Motivo de incidente cuando el curso no tiene IA habilitada. */
+  public static final String INCIDENTE_AI_DISABLED = "ai_disabled";
+  /** Aviso fijo en español cuando el curso no tiene IA habilitada. */
+  public static final String AI_DISABLED_MESSAGE_ES =
+      "El tutor con IA no está habilitado para este curso.";
+  /** Aviso fijo en inglés cuando el curso no tiene IA habilitada. */
+  public static final String AI_DISABLED_MESSAGE_EN =
+      "The AI tutor is not enabled for this course.";
 
   /** Aviso fijo en español cuando el servicio o modelo del tutor no está disponible. */
   public static final String UNAVAILABLE_MESSAGE_ES =
@@ -121,6 +133,8 @@ public class TutorInteractionService {
   private final TutorRulesFallback rulesFallback;
   /** Integración opt-in; ausente solo en constructores de compatibilidad. */
   private final GatewayLogicalInvocation logicalInvocation;
+  /** Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm). */
+  private CourseAiGuard courseAiGuard;
 
   /** Persistencia de una conversación y sus turnos: siempre se leen/escriben
    * juntas.
@@ -214,6 +228,13 @@ public class TutorInteractionService {
             : new TutorQuotaPolicy(new QuotaRegistry(), DEFAULT_MAX_MESSAGES_PER_CHALLENGE, true);
   }
 
+  /** Guarda de IA por curso; sin ella no se verifica el modo.
+   * @param courseAiGuardParam guarda de disponibilidad de IA por cohorte */
+  @Autowired
+  void setCourseAiGuard(CourseAiGuard courseAiGuardParam) {
+    this.courseAiGuard = courseAiGuardParam;
+  }
+
   /** @param modelsParam invocación al modelo tutor
    * @param bookkeeping idempotencia, auditoría y su mapper
    * @param store repositorios de conversaciones y mensajes
@@ -277,6 +298,13 @@ public class TutorInteractionService {
     return "en".equalsIgnoreCase(language) ? UNAVAILABLE_MESSAGE_EN : UNAVAILABLE_MESSAGE_ES;
   }
 
+  /** Resuelve el mensaje de curso sin IA según el idioma de la plataforma.
+   * @param language código de idioma ("es" o "en")
+   * @return mensaje de curso sin IA en el idioma correspondiente */
+  public static String aiDisabledMessage(String language) {
+    return "en".equalsIgnoreCase(language) ? AI_DISABLED_MESSAGE_EN : AI_DISABLED_MESSAGE_ES;
+  }
+
   /** Responde una interacción de tutoría socrática (`POST
    * /api/llm/tutor/interactions`), validando guardarraíles de entrada y salida.
    * @param request mensaje del alumno, desafío/curso y metadatos de riesgo
@@ -298,38 +326,11 @@ public class TutorInteractionService {
     UUID interactionId = UUID.randomUUID();
     String traceId = actor != null ? actor.traceId() : null;
 
-    Guardrail guard;
-    Response response;
-
-    if (inputGuard.isSuspicious(request.message())) {
-      Conversation conversation =
-          existing != null ? existing : conversations.save(nuevaConversacion(request));
-      response = block(TutorIntentGate.Blocked.jailbreak(request.language()), request, conversation, traceId);
-      guard = Guardrail.INPUT_SUSPICIOUS;
-    } else {
-      try {
-        quotaPolicy.enforce(
-            request.learnerId(),
-            request.courseCohortId(),
-            request.challengeId(),
-            conversations,
-            messages,
-            metrics);
-      } catch (QuotaExceededException ex) {
-        idempotency.release(OPERATION, actor, idempotencyKey);
-        throw ex;
-      }
-
-      Conversation conversation =
-          existing != null ? existing : conversations.save(nuevaConversacion(request));
-      TurnResult turn =
-          AiCallScope.with(
-              new AiCallAttribution(
-                  AiCallDomain.TUTOR, request.courseCohortId(), request.learnerId()),
-              () -> classifiedTurn(request, conversation, traceId, actor, idempotencyKey));
-      response = turn.response();
-      guard = turn.guard();
-    }
+    TurnResult turn =
+        shortCircuit(request, existing, traceId)
+            .orElseGet(() -> modelTurn(request, existing, traceId, actor, idempotencyKey));
+    Response response = turn.response();
+    Guardrail guard = turn.guard();
 
     audit.record(
         OPERATION, "tutor-interaction", interactionId, actor, auditDetails(request, response, guard));
@@ -340,6 +341,46 @@ public class TutorInteractionService {
       metrics.recordGuardrail(guard);
     }
     return response;
+  }
+
+  // Curso sin IA o entrada sospechosa: responde sin cuota ni modelo.
+  private Optional<TurnResult> shortCircuit(Request request, Conversation existing, String traceId) {
+    boolean withoutAi = courseAiGuard != null && !courseAiGuard.allows(request.courseCohortId());
+    if (!withoutAi && !inputGuard.isSuspicious(request.message())) {
+      return Optional.empty();
+    }
+    Conversation conversation =
+        existing != null ? existing : conversations.save(nuevaConversacion(request));
+    if (withoutAi) {
+      return Optional.of(new TurnResult(aiDisabled(request, conversation, traceId), null));
+    }
+    return Optional.of(
+        new TurnResult(
+            block(TutorIntentGate.Blocked.jailbreak(request.language()), request, conversation, traceId),
+            Guardrail.INPUT_SUSPICIOUS));
+  }
+
+  // Turno normal: cuota, conversación y llamada al modelo con su alcance de IA.
+  private TurnResult modelTurn(
+      Request request, Conversation existing, String traceId, CallerIdentity actor, UUID idempotencyKey) {
+    try {
+      quotaPolicy.enforce(
+          request.learnerId(),
+          request.courseCohortId(),
+          request.challengeId(),
+          conversations,
+          messages,
+          metrics);
+    } catch (QuotaExceededException ex) {
+      idempotency.release(OPERATION, actor, idempotencyKey);
+      throw ex;
+    }
+
+    Conversation conversation =
+        existing != null ? existing : conversations.save(nuevaConversacion(request));
+    return AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.TUTOR, request.courseCohortId(), request.learnerId()),
+        () -> classifiedTurn(request, conversation, traceId, actor, idempotencyKey));
   }
 
   // Capa 4: solo un mensaje legítimo (o uno que no se pudo clasificar) llega
@@ -374,6 +415,31 @@ public class TutorInteractionService {
   /** @param history turnos recientes de la conversación
    * @param fragments material del curso; vacío si el turno va sin material */
   private record PromptInput(List<Message> history, List<String> fragments) { }
+
+  private Response aiDisabled(
+      Request request, Conversation conversation, String traceId) {
+    String notice = aiDisabledMessage(request.language());
+    Message student =
+        new Message(
+            new Message.Core(
+                UUID.randomUUID(),
+                conversation.id(),
+                Message.ROL_ALUMNO,
+                request.message(),
+                OffsetDateTime.now()),
+            new Message.Audit(request.attemptId(), traceId, Message.ORIGEN_NO_DISPONIBLE),
+            new Message.Execution(null, null, 0L, INCIDENTE_AI_DISABLED));
+    Message tutor =
+        Message.deTutor(
+            conversation.id(),
+            notice,
+            Message.ORIGEN_NO_DISPONIBLE,
+            new Message.AuditMetadata(
+                request.attemptId(), traceId, null, null, 0L, INCIDENTE_AI_DISABLED));
+    messages.saveAll(List.of(student, tutor));
+    return new Response(notice, STATE_UNAVAILABLE, conversation.id())
+        .from(Message.ORIGEN_NO_DISPONIBLE, INCIDENTE_AI_DISABLED);
+  }
 
   private Response block(
       TutorIntentGate.Blocked blocked, Request request, Conversation conversation, String traceId) {

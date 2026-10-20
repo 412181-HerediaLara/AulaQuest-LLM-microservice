@@ -1,10 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.application;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContentHash;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.FallbackVerdict;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationCategory;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum;
@@ -13,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ProviderVerdict;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RemoderationWorkItem;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.FallbackModerationPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationDecisionRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationEventPublisherPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQueuePort;
@@ -21,9 +24,11 @@ import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionOperations;
@@ -57,6 +62,12 @@ public class ModerationRemoderationWorker {
   private final ExpiredDecisionNotifier expiredNotifier;
   /** Avisa una sola vez que no hay proveedores configurados. */
   private final AtomicBoolean noProvidersWarned = new AtomicBoolean();
+  /** Registro de métricas para contador interno sin IA. */
+  private final MeterRegistry meters;
+  /** Verificación de curso sin IA. */
+  private CourseAiGuard guard;
+  /** Respaldo determinista sin IA. */
+  private FallbackModerationPort fallback;
 
   /** @param router Round Robin de proveedores; ya devuelve la severidad aplicada */
   public record Classifiers(RoundRobinModerationRouter router) { }
@@ -90,6 +101,7 @@ public class ModerationRemoderationWorker {
    * @param classifiersParam Round Robin y clasificador de severidad
    * @param settingsParam lote, intentos y backoff
    * @param meterRegistry registro de métricas */
+  @Autowired
   public ModerationRemoderationWorker(
       Storage storageParam,
       ModerationEventPublisherPort eventPublisherParam,
@@ -103,6 +115,7 @@ public class ModerationRemoderationWorker {
     this.expiredNotifier = new ExpiredDecisionNotifier(decisionRepository, eventPublisherParam);
     this.classifiers = classifiersParam;
     this.settings = settingsParam;
+    this.meters = meterRegistry;
     this.failedCounter =
         Counter.builder("llm.moderation.queue.failed")
             .description("Re-moderation jobs that ran out of retries")
@@ -111,6 +124,15 @@ public class ModerationRemoderationWorker {
             "llm.moderation.queue.pending", queue, ModerationRemoderationQueuePort::pendingCount)
         .description("Re-moderation jobs waiting to be processed")
         .register(meterRegistry);
+  }
+
+  /** Curso sin IA: guarda y detectores deterministas; sin ellos el worker no cambia.
+   * @param guardParam verificación de curso con o sin IA
+   * @param fallbackParam evaluación determinista sin IA */
+  @Autowired
+  void setNoAiSupport(CourseAiGuard guardParam, FallbackModerationPort fallbackParam) {
+    this.guard = guardParam;
+    this.fallback = fallbackParam;
   }
 
   /** Espera antes del próximo intento: retryDelay x 2^attempts, con tope.
@@ -180,6 +202,10 @@ public class ModerationRemoderationWorker {
       return true;
     }
 
+    if (isCourseWithoutAi(item.courseId())) {
+      return processWithoutAi(item);
+    }
+
     long start = System.currentTimeMillis();
     Optional<ProviderVerdict> result =
         AiCallScope.with(
@@ -211,6 +237,67 @@ public class ModerationRemoderationWorker {
         "Re-moderado message_id='{}' -> {} {} (provider={})",
         LogSafe.value(item.messageId()), saved.getDecision(), saved.getSeverity(), provider);
     return true;
+  }
+
+  /** FR-062: con curso sin IA, la re-moderación no llama a ningún modelo LLM.
+   * THREAT/INSULT resuelven en BLOCK determinista (ALTA/MEDIA), NONE resuelve en
+   * ALLOW determinista (BAJA) registrando la métrica interna unverified_no_ai,
+   * y SELF_HARM permanece PENDING saliendo de la cola sin llamar a proveedores.
+   * @param item trabajo reclamado
+   * @return {@code true} si quedó resuelto y sale de la cola */
+  private boolean processWithoutAi(RemoderationWorkItem item) {
+    FallbackVerdict verdict = fallback != null ? fallback.evaluate(item.candidate()) : FallbackVerdict.NONE;
+    if (verdict == FallbackVerdict.SELF_HARM) {
+      queue.markDone(item.id());
+      LOG.info(
+          "Re-moderación sin IA message_id='{}': SELF_HARM permanece PENDING, descartado de cola",
+          LogSafe.value(item.messageId()));
+      return true;
+    }
+
+    ModerationDecision finalDecision = switch (verdict) {
+      case THREAT -> ModerationDecision.verdict(
+          item.messageId(),
+          "deterministic",
+          1L,
+          ContentHash.sha256(item.candidate()),
+          new ModerationDecision.Outcome(ModerationSeverity.ALTA, ModerationCategory.THREAT));
+      case INSULT -> ModerationDecision.verdict(
+          item.messageId(),
+          "deterministic",
+          1L,
+          ContentHash.sha256(item.candidate()),
+          new ModerationDecision.Outcome(ModerationSeverity.MEDIA, ModerationCategory.OFFENSIVE));
+      case NONE, SELF_HARM -> {
+        ModerationMetricsService.recordUnverifiedNoAi(meters, item.courseId());
+        yield ModerationDecision.verdict(
+            item.messageId(),
+            "deterministic",
+            1L,
+            ContentHash.sha256(item.candidate()),
+            new ModerationDecision.Outcome(ModerationSeverity.BAJA, null));
+      }
+    };
+
+    ModerationDecision saved = transactions.execute(status -> resolve(item, finalDecision));
+    LOG.info(
+        "Re-moderado sin IA message_id='{}' -> {} {} (provider=deterministic)",
+        LogSafe.value(item.messageId()), saved.getDecision(), saved.getSeverity());
+    return true;
+  }
+
+  /** Determina si el curso opera en modo sin IA.
+   * @param courseId identificador de la cohorte
+   * @return {@code true} si la cohorte opera en modo sin IA */
+  private boolean isCourseWithoutAi(String courseId) {
+    if (guard == null || courseId == null || courseId.isBlank()) {
+      return false;
+    }
+    try {
+      return !guard.allows(UUID.fromString(courseId.trim()));
+    } catch (IllegalArgumentException e) {
+      return false;
+    }
   }
 
   /** Append-only: fila nueva que apunta al PENDING original (supersedes_id).

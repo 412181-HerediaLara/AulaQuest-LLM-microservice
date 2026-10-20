@@ -2,8 +2,14 @@ package ar.edu.utn.frc.tup.piv.llm.e2e;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,6 +23,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
@@ -39,6 +46,13 @@ class AgentMentionMetricsIT {
   @LocalServerPort private int port;
   @LocalManagementPort private int managementPort;
   @Autowired private TestRestTemplate restTemplate;
+  @MockitoBean private CourseAiModePort modes;
+
+  /** Courses no está levantado: por defecto el curso tiene IA, como antes de la guarda. */
+  @BeforeEach
+  void courseWithAi() {
+    lenient().when(modes.modeOf(any())).thenReturn(CourseAiMode.AI_ENABLED);
+  }
 
   private HttpStatus mention(String cohortId, String senderRole) {
     HttpHeaders headers = new HttpHeaders();

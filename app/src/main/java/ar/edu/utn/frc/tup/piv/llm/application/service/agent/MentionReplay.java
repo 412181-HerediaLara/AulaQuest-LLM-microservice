@@ -78,7 +78,7 @@ final class MentionReplay {
       case GUARDRAIL_BLOCKED ->
           throw new ResponseStatusException(HttpStatus.BAD_REQUEST, GUARDRAIL_MESSAGE);
       case QUOTA_EXCEEDED -> quotaCut(recorded);
-      case DROPPED_ROLE, COURSE_DISABLED, LOOP_SUSPECTED -> Optional.empty();
+      case DROPPED_ROLE, COURSE_DISABLED, LOOP_SUSPECTED, AI_DISABLED -> Optional.empty();
     };
   }
 

@@ -92,6 +92,9 @@ llm:
     # con ":free", solo la gratuita. Vacío ofrece el catálogo entero del proveedor.
     discovery:
       allowed-models: ${LLM_PROVIDERS_DISCOVERY_ALLOWED_MODELS:}
+  # Red de seguridad por curso: corta antes del proveedor si el curso no usa IA.
+  course-ai:
+    enforce: ${LLM_COURSE_AI_ENFORCE:true}
   # Consumo y costo de IA: cada llamada del Gateway queda en llm.ai_call_log.
   consumption:
     # Techo mensual global en USD, contra el que el resumen del administrador mide el gasto.
@@ -680,6 +683,10 @@ llm:
     # deben habilitar una promoción global del evaluador fuera de un entorno de prueba.
     institutional-calibration:
       enabled: ${LLM_DEMO_INSTITUTIONAL_CALIBRATION_ENABLED:false}
+    # TRANSITORIO para demos: ids de cohorte (separados por coma, o `*` para todas) que se tratan como
+    # con IA sin consultar ai_enabled a Courses. Vacío (default) no fuerza ninguna; quitarlo cuando
+    # Courses lo informe.
+    force-ai-cohorts: ${LLM_DEMO_FORCE_AI_COHORTS:}
   notifications:
     # F5: habilitar solo tras acordar el directorio Gateway y el topic con Notificaciones.
     enabled: ${LLM_NOTIFICATIONS_ENABLED:false}

@@ -3,6 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationDraftService;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationResourceAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import org.springframework.beans.factory.annotation.Autowired;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -48,6 +51,24 @@ public class CalibrationDraftController {
   private final GoldenSetAuthorization identity;
   /** Course membership policy for mutations. */
   private final CalibrationResourceAuthorization authorization;
+  /** Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm). */
+  private final CourseAiGuard courseAiGuard;
+
+  /** @param draftsParam calibration draft use cases
+   * @param identityParam trusted gateway identity resolver
+   * @param authorizationParam course membership policy for mutations
+   * @param courseAiGuardParam guarda de disponibilidad de IA por cohorte */
+  @Autowired
+  public CalibrationDraftController(
+      CalibrationDraftService draftsParam,
+      GoldenSetAuthorization identityParam,
+      CalibrationResourceAuthorization authorizationParam,
+      CourseAiGuard courseAiGuardParam) {
+    this.drafts = draftsParam;
+    this.identity = identityParam;
+    this.authorization = authorizationParam;
+    this.courseAiGuard = courseAiGuardParam;
+  }
 
   /** @param draftsParam calibration draft use cases
    * @param identityParam trusted gateway identity resolver
@@ -56,9 +77,7 @@ public class CalibrationDraftController {
       CalibrationDraftService draftsParam,
       GoldenSetAuthorization identityParam,
       CalibrationResourceAuthorization authorizationParam) {
-    this.drafts = draftsParam;
-    this.identity = identityParam;
-    this.authorization = authorizationParam;
+    this(draftsParam, identityParam, authorizationParam, null);
   }
 
   /* Resuelve la identidad docente y exige permiso de escritura en el curso. */
@@ -196,6 +215,9 @@ public class CalibrationDraftController {
           @RequestHeader(HEADER_IDEMPOTENCY_KEY) UUID idempotencyKey,
           @RequestHeader(HEADER_REQUEST_ID) String requestId,
           @RequestHeader(value = HEADER_TRACEPARENT, required = false) String traceparent) {
+    if (courseAiGuard != null) {
+      courseAiGuard.requireAi(courseId, AiCallDomain.PLATFORM);
+    }
     var actor = CallerContext.withCorrelation(requireMutationActor(courseId), requestId, traceparent);
     var response = drafts.startRun(courseId, draftId, idempotencyKey, actor);
     var body = new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse(

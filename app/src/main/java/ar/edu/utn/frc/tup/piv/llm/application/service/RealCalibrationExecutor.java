@@ -28,6 +28,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /** Executes a claimed run against the provider through the sole internal AI
@@ -42,6 +43,10 @@ public class RealCalibrationExecutor {
   private static final int PROGRESS_SCALE = 100;
   /** Etapa de corrida que habilita/excluye el deployment de la plataforma. */
   private static final String STAGE_PLATFORM = "PLATFORM";
+  /** Código de falla si el curso no tiene IA (#prob-curso-sin-ia-sin-llm). */
+  public static final String FAILURE_AI_DISABLED = "AI_DISABLED";
+  /** Detalle seguro para el rechazo por curso sin IA. */
+  private static final String DETAIL_AI_DISABLED = "Este curso no usa IA.";
   /** Repositorio de corridas de calibración. */
   private final CalibrationRunExecutionPort runs;
   /** Repositorio de credenciales de proveedor, para uso/activación de
@@ -64,14 +69,18 @@ public class RealCalibrationExecutor {
   private final CalibrationResultPublisher publisher;
   /** Asigna EVALUATOR al modelo que aprueba la calibración institucional. */
   private final CalibratedEvaluatorPromotion promotion;
+  /** Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm). */
+  private final CourseAiGuard guard;
 
+  @Autowired
   RealCalibrationExecutor(
       CalibrationRunExecutionPort runsParam,
       CalibrationCredentialPort usageParam,
       CalibrationProviderPort providerParam,
       CalibrationExecutorDependencies dependenciesParam,
       CalibrationResultPublisher publisherParam,
-      CalibratedEvaluatorPromotion promotionParam) {
+      CalibratedEvaluatorPromotion promotionParam,
+      CourseAiGuard guardParam) {
     this.promotion = Objects.requireNonNull(promotionParam, "promotion es obligatorio");
     this.runs = Objects.requireNonNull(runsParam, "runs es obligatorio");
     this.usage = Objects.requireNonNull(usageParam, "usage es obligatorio");
@@ -87,6 +96,18 @@ public class RealCalibrationExecutor {
     this.skillsVersions = Optional.of(new CalibrationSkillsVersions(
         Objects.requireNonNull(dependencies.skills(), "skills es obligatorio")));
     this.prompts = new CalibrationEvaluationPrompts(json);
+    this.guard = guardParam;
+  }
+
+  RealCalibrationExecutor(
+      CalibrationRunExecutionPort runsParam,
+      CalibrationCredentialPort usageParam,
+      CalibrationProviderPort providerParam,
+      CalibrationExecutorDependencies dependenciesParam,
+      CalibrationResultPublisher publisherParam,
+      CalibratedEvaluatorPromotion promotionParam) {
+    this(runsParam, usageParam, providerParam, dependenciesParam, publisherParam,
+        promotionParam, null);
   }
 
   /** Ejecuta una corrida ya reclamada contra el proveedor asignado.
@@ -97,6 +118,11 @@ public class RealCalibrationExecutor {
     boolean executionCompleted = false;
     try {
       execution = runs.loadExecution(runId);
+      if (execution.courseId() != null && guard != null && !guard.allows(execution.courseId())) {
+        publisher.failAndPublish(runId, execution.courseId(), FAILURE_AI_DISABLED, DETAIL_AI_DISABLED);
+        runs.refreshStability(runId);
+        return;
+      }
       var credential =
           usage
               .get(execution.run().deployment().credentialId())
