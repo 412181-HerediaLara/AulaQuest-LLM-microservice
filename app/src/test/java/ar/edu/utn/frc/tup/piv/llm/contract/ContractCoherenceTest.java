@@ -65,16 +65,13 @@ class ContractCoherenceTest {
    * exactly match the undeclared names, so stale exceptions and new undocumented properties fail.
    */
   private static final Map<String, String> KNOWN_UNDECLARED_WIRE_NAMES = Map.ofEntries(
-      Map.entry("breaker", "ProviderState: only the local moderation demo console emits this field"),
       Map.entry("cohort_id", "AgentMentionRequest: POST /v1/agent/mentions is owned by another API contract"),
       Map.entry("down", "ProviderState: only the local moderation demo console emits this field"),
       Map.entry("message_id", "AgentMentionRequest: POST /v1/agent/mentions is owned by another API contract"),
       Map.entry("queue_pending", "ConsoleState: only the local moderation demo console emits this field"),
-      Map.entry("routing_mode", "ConsoleState: only the local moderation demo console emits this field"),
       Map.entry("sender_role", "AgentMentionRequest: POST /v1/agent/mentions is owned by another API contract"),
       Map.entry("supersedes_id", "DecisionRow: moderation admin console response is not part of the published moderation v1 contract"),
-      Map.entry("thread_id", "AgentMentionRequest: POST /v1/agent/mentions is owned by another API contract"),
-      Map.entry("timeout_ms", "ProviderState: only the local moderation demo console emits this field"));
+      Map.entry("thread_id", "AgentMentionRequest: POST /v1/agent/mentions is owned by another API contract"));
 
   @Test
   void controllerWireNamesAreDeclaredInTheHttpContracts() throws Exception {

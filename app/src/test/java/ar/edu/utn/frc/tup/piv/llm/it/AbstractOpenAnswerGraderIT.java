@@ -6,7 +6,6 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.generator.SampleCourseMaterial;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerSimilarityPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
@@ -58,7 +57,6 @@ abstract class AbstractOpenAnswerGraderIT extends AbstractGenerationIT {
 
   @Autowired private GenerationDraftStore draftStore;
   @MockitoBean protected OpenAnswerSimilarityPort similarity;
-  @MockitoBean protected CourseAiModePort modes;
 
   @BeforeEach
   void courseWithAi() {

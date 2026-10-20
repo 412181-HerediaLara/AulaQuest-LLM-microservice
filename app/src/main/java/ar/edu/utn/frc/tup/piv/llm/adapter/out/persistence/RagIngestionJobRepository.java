@@ -75,9 +75,9 @@ public class RagIngestionJobRepository
     this.jdbc = jdbcParam;
   }
 
-  /** Encola el trabajo salvo que el material ya tenga uno QUEUED o RUNNING en
-   * esa cohorte y versión (advisory lock: el NOT EXISTS solo no es atómico).
-   * Uno SUCCEEDED o en DEAD_LETTER se reencola: republicar exige reindexar.
+  /** Encola el trabajo salvo que el material ya tenga uno QUEUED, RUNNING o
+   * DEFERRED_NO_AI en esa cohorte y versión (advisory lock: el NOT EXISTS solo
+   * no es atómico). Un SUCCEEDED o DEAD_LETTER se reencola (republicar reindexa).
    * @param courseCohortId cohorte propietaria
    * @param source datos del material a procesar
    * @return el trabajo encolado, o vacío si ya había uno pendiente */
@@ -102,7 +102,7 @@ public class RagIngestionJobRepository
                 + " media_type, size_bytes, file_name, unit, topic)"
                 + " select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? where not exists (select 1 from"
                 + " llm.rag_ingestion_jobs where course_cohort_id = ? and content_id = ?"
-                + " and version = ? and state in ('QUEUED', 'RUNNING'))",
+                + " and version = ? and state in ('QUEUED', 'RUNNING', 'DEFERRED_NO_AI'))",
             id,
             courseCohortId,
             source.contentId(),
@@ -272,6 +272,67 @@ public class RagIngestionJobRepository
         > 0;
   }
 
+  /** Marca un trabajo RUNNING como diferido por ausencia de IA en la cohorte.
+   * Conserva la {@code url} (no la purga, a diferencia de {@code markFailed}).
+   * Establece {@code no_ai_result_reported=true}.
+   * @param id identificador del trabajo
+   * @return {@code true} si el trabajo estaba RUNNING y se marcó DEFERRED_NO_AI */
+  @Override
+  public boolean deferNoAi(UUID id) {
+    return jdbc.update(
+        "update llm.rag_ingestion_jobs set state = 'DEFERRED_NO_AI',"
+            + " no_ai_result_reported = true, updated_at = now()"
+            + " where id = ? and state = 'RUNNING'",
+        id)
+        > 0;
+  }
+
+  /** Lista los identificadores de cohortes que tienen al menos un trabajo en
+   * estado {@code DEFERRED_NO_AI}, sin bloquear filas: la consulta del modo de
+   * IA de cada cohorte va por HTTP y no debe hacerse con filas tomadas.
+   * @param afterParam última cohorte revisada; {@code null} empieza
+   * @param limitParam tamaño de la página
+   * @return cohortes posteriores a {@code afterParam}, en orden */
+  @Override
+  public List<UUID> findCohortsWithDeferredAfter(UUID afterParam, int limitParam) {
+    return jdbc.queryForList(
+        "select distinct course_cohort_id from llm.rag_ingestion_jobs"
+            + " where state = 'DEFERRED_NO_AI'"
+            + " and (cast(? as uuid) is null or course_cohort_id > cast(? as uuid))"
+            + " order by course_cohort_id limit ?",
+        UUID.class,
+        afterParam,
+        afterParam,
+        limitParam);
+  }
+
+  /** Reanuda todos los trabajos {@code DEFERRED_NO_AI} de una cohorte,
+   * pasándolos a {@code QUEUED} con {@code attempts=0} y
+   * {@code next_attempt_at=now()}.
+   * @param cohortId cohorte cuyos trabajos se reanudan
+   * @return cantidad de trabajos reanudados */
+  @Override
+  public int resumeDeferred(UUID cohortId) {
+    return jdbc.update(
+        "update llm.rag_ingestion_jobs set state = 'QUEUED', attempts = 0,"
+            + " next_attempt_at = now(), updated_at = now()"
+            + " where course_cohort_id = ? and state = 'DEFERRED_NO_AI'",
+        cohortId);
+  }
+
+  /** Indica si el trabajo tiene la marca {@code no_ai_result_reported=true}.
+   * @param id identificador del trabajo
+   * @return {@code true} si la marca está activa; {@code false} si no existe
+   *     o si la columna vale {@code false} */
+  @Override
+  public boolean isNoAiResultReported(UUID id) {
+    List<Boolean> result = jdbc.queryForList(
+        "select no_ai_result_reported from llm.rag_ingestion_jobs where id = ?",
+        Boolean.class,
+        id);
+    return !result.isEmpty() && Boolean.TRUE.equals(result.get(0));
+  }
+
   /** Inserta la traza append-only del descarte (CA2).
    * @param jobId trabajo descartado
    * @param reason causa legible del descarte */
@@ -380,6 +441,7 @@ public class RagIngestionJobRepository
 
   /** Descarta los trabajos abiertos de un material dado de baja (también
    * los RUNNING: {@link #isRunning(UUID)} aborta su indexación).
+   * Incluye DEFERRED_NO_AI: un material retirado no debe reanudarse.
    * @param courseCohortId cohorte propietaria
    * @param contentId material retirado
    * @return cantidad de trabajos descartados */
@@ -388,15 +450,15 @@ public class RagIngestionJobRepository
     return jdbc.update(
         "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', last_error = ?, url = null,"
             + " updated_at = now() where course_cohort_id = ? and content_id = ?"
-            + " and state in ('QUEUED', 'RUNNING')",
+            + " and state in ('QUEUED', 'RUNNING', 'DEFERRED_NO_AI')",
         MATERIAL_REMOVED,
         courseCohortId,
         contentId);
   }
 
   /** Descarta todos los trabajos abiertos de la cohorte (#3985), también los
-   * FAILED: si no, un reintento volvería a indexar material de un curso
-   * retirado.
+   * FAILED y DEFERRED_NO_AI: si no, un reintento volvería a indexar material de
+   * un curso retirado.
    * @param courseCohortId cohorte cuyo material se retira
    * @return cantidad de trabajos descartados */
   @Override
@@ -404,7 +466,7 @@ public class RagIngestionJobRepository
     return jdbc.update(
         "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', last_error = ?, url = null,"
             + " updated_at = now() where course_cohort_id = ?"
-            + " and state in ('QUEUED', 'RUNNING', 'FAILED')",
+            + " and state in ('QUEUED', 'RUNNING', 'FAILED', 'DEFERRED_NO_AI')",
         COURSE_RETIRED,
         courseCohortId);
   }

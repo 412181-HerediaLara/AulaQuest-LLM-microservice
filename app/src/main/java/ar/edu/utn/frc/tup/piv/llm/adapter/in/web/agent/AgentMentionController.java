@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.validation.MentionSenderValidator;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AgentGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentEnablementService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionService;
@@ -53,18 +54,23 @@ public class AgentMentionController {
    * constructores de prueba, que atienden todos los cursos. */
   private final AgentEnablementService enablement;
 
+  /** Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm). */
+  private final CourseAiGuard courseAiGuard;
+
   /** @param serviceParam servicio que resuelve la mención (RAG + citas)
    * @param senderValidatorParam valida que el rol del remitente pueda
    * @param circuitBreakerParam corta el hilo si detecta un posible bucle
    * @param sanitizerParam limpia auto-menciones del texto antes
-   * @param admission identidad del Gateway, habilitación y métricas */
+   * @param admission identidad del Gateway, habilitación y métricas
+   * @param courseAiGuardParam guarda de disponibilidad de IA por cohorte */
   @Autowired
   public AgentMentionController(
       AgentMentionService serviceParam,
       MentionSenderValidator senderValidatorParam,
       MentionLoopCircuitBreaker circuitBreakerParam,
       AgentSelfMentionSanitizer sanitizerParam,
-      MentionAdmission admission) {
+      MentionAdmission admission,
+      CourseAiGuard courseAiGuardParam) {
     this.service = serviceParam;
     this.senderValidator = senderValidatorParam;
     this.circuitBreaker = circuitBreakerParam;
@@ -74,6 +80,27 @@ public class AgentMentionController {
     this.gatewayAuthorization = safeAdmission.gatewayAuthorization();
     this.enablement = safeAdmission.enablement();
     this.metrics = safeAdmission.metrics();
+    this.courseAiGuard = courseAiGuardParam;
+  }
+
+  /** @param serviceParam servicio que resuelve la mención (RAG + citas)
+   * @param senderValidatorParam valida que el rol del remitente pueda
+   * @param circuitBreakerParam corta el hilo si detecta un posible bucle
+   * @param sanitizerParam limpia auto-menciones del texto antes
+   * @param admission identidad del Gateway, habilitación y métricas */
+  public AgentMentionController(
+      AgentMentionService serviceParam,
+      MentionSenderValidator senderValidatorParam,
+      MentionLoopCircuitBreaker circuitBreakerParam,
+      AgentSelfMentionSanitizer sanitizerParam,
+      MentionAdmission admission) {
+    this(
+        serviceParam,
+        senderValidatorParam,
+        circuitBreakerParam,
+        sanitizerParam,
+        admission,
+        null);
   }
 
   /** Construye el controlador sin controles de admisión.
@@ -142,7 +169,12 @@ public class AgentMentionController {
       return discard(AgentMentionMetrics.Outcome.DROPPED_ROLE, request);
     }
 
-    // 1c. Curso sin el agente habilitado: se ignora sin RAG ni modelo (#4050)
+    // 1c. Curso sin IA: se descarta sin RAG ni modelo (FR-011, AC-6)
+    if (courseAiGuard != null && !courseAiGuard.allows(request.cohortUuid())) {
+      return discard(AgentMentionMetrics.Outcome.AI_DISABLED, request);
+    }
+
+    // 1d. Curso sin el agente habilitado: se ignora sin RAG ni modelo (#4050)
     if (enablement != null && !enablement.isEnabled(request.cohortUuid())) {
       return discard(AgentMentionMetrics.Outcome.COURSE_DISABLED, request);
     }

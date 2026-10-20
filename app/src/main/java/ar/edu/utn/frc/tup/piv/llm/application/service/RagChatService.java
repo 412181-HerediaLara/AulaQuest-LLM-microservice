@@ -126,6 +126,8 @@ public class RagChatService {
   /** Prompt de usuario, con la plantilla de
    * `prompts/tutor-rag/user-v2.txt` (#3959; v1 se conserva). */
   private final RagPromptBuilder userPrompts;
+  /** Guarda de modo de IA por cohorte. */
+  private CourseAiGuard guard;
 
   /** @param embeddings vectorización de la pregunta del alumno
    * @param vectorStore almacén vectorial de búsqueda por similitud
@@ -194,6 +196,7 @@ public class RagChatService {
    * @param guardrailParam guardarraíles y caché de respuestas
    * @param bookkeeping auditoría, idempotencia, mapper Jackson y métricas
    * @param timeouts timeouts de modelo y de embedding */
+  @org.springframework.beans.factory.annotation.Autowired
   public RagChatService(
       ModelInvocationService modelsParam,
       RagRetrieval retrieval,
@@ -226,6 +229,13 @@ public class RagChatService {
     this.userPrompts = new RagPromptBuilder(RagChatSupport.readPrompt("user-v2.txt"));
   }
 
+  /** Guarda de IA por curso; sin ella no se verifica el modo.
+   * @param guardParam guarda de modo de IA por cohorte */
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setCourseAiGuard(CourseAiGuard guardParam) {
+    this.guard = guardParam;
+  }
+
   /** Responde una pregunta del alumno sobre el material del curso (`POST
    * /api/llm/rag/chat`), validando fuentes autorizadas, aplicando.
    * @param request pregunta, fuentes seleccionadas y conversación
@@ -233,6 +243,9 @@ public class RagChatService {
    * @param actor identidad del alumno que consulta
    * @return la respuesta generada (o de abstención/error controlado) */
   public Response responder(Request request, UUID idempotencyKey, CallerIdentity actor) {
+    if (guard != null && request != null) {
+      guard.requireAi(request.courseCohortId(), AiCallDomain.RAG);
+    }
     long startTime = System.nanoTime();
     String hash = RagChatSupport.hash(request);
     var replay = idempotency.replay(OPERATION, actor, idempotencyKey, hash);

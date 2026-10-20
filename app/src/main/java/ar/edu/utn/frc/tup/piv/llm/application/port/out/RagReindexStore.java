@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** Cola de reindexado de fragmentos RAG (LLM-EP09-H03, #3948): los que no
@@ -16,6 +17,14 @@ public interface RagReindexStore {
    * @param limit cantidad máxima de fragmentos
    * @return fragmentos tomados; vacía si no hay pendientes o no hay modelo activo */
   List<PendingChunk> claimBatch(int limit);
+
+  /** Toma con lock un lote de fragmentos sin las cohortes excluidas (sin IA).
+   * Con {@code excludedCohorts} vacío equivale a {@link #claimBatch(int)}.
+   * Debe llamarse dentro de una transacción (mantiene el lock hasta el commit).
+   * @param limit cantidad máxima de fragmentos
+   * @param excludedCohorts cohortes cuyos fragmentos no se reclaman
+   * @return fragmentos tomados; vacía si no hay pendientes o no hay modelo activo */
+  List<PendingChunk> claimBatch(int limit, Set<UUID> excludedCohorts);
 
   /** @param embedded vector y modelo nuevos de cada fragmento */
   void update(List<EmbeddedChunk> embedded);

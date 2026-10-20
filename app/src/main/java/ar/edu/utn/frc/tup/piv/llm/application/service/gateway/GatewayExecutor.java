@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog.Outcome;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Decision;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
@@ -22,6 +23,7 @@ import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** Decorador único de toda llamada a un proveedor (EP-02·H03): presupuesto,
@@ -47,6 +49,10 @@ public class GatewayExecutor {
   private GatewayPhysicalAccounting physicalAccounting;
   /** Reloj monotónico para operaciones TUTOR. */
   private final LongSupplier ticker;
+  /** Guarda de IA por curso; nula si no se cableó. */
+  private CourseAiGuard guard;
+  /** Si la guarda por curso está activa. */
+  private boolean enforce = true;
 
   /** @param properties configuración del gateway (`llm.gateway.*`)
    * @param budgetParam presupuesto diario por función
@@ -83,6 +89,16 @@ public class GatewayExecutor {
       GatewayUsageLog usageLogParam, ProviderBreakers breakersParam) {
     this(policyParam, budgetParam, usageLogParam, breakersParam,
         new GatewayProperties.Tutor(), System::nanoTime);
+  }
+
+  /** Guarda de IA por curso (red de seguridad antes del proveedor).
+   * @param guardParam guarda de acceso a IA por curso
+   * @param enforceParam si se activa la verificación por curso */
+  @Autowired(required = false)
+  void setCourseAiGuard(
+      CourseAiGuard guardParam, @Value("${llm.course-ai.enforce:true}") boolean enforceParam) {
+    this.guard = guardParam;
+    this.enforce = enforceParam;
   }
 
   GatewayExecutor(GatewayPolicy policyParam, GatewayBudget budgetParam,
@@ -271,6 +287,14 @@ public class GatewayExecutor {
     }
   }
 
+  /** Corta la llamada si el curso/cohorte no tiene permitido el uso de IA.
+   * @param spec especificación de la llamada a ejecutar */
+  private void checkCourseAiGuard(Spec<?> spec) {
+    if (enforce && guard != null) {
+      guard.requireForCall(spec == null ? null : spec.attribution());
+    }
+  }
+
   /** Ejecuta una llamada al proveedor aplicando presupuesto, circuit breaker,
    * timeout, reintentos y registro de uso, en ese orden. Punto único de paso
    * para toda invocación a un modelo.
@@ -278,6 +302,7 @@ public class GatewayExecutor {
    * @param spec especificación de la llamada a ejecutar
    * @return resultado de la llamada, ya validado */
   public <T> T run(Spec<T> spec) {
+    checkCourseAiGuard(spec);
     return GatewayPhysicalScope.operation(() -> new LegacyGatewayExecution(this, policy, breakers).run(spec));
   }
 
@@ -290,6 +315,7 @@ public class GatewayExecutor {
    * @param deadline tiempo restante de la operación, o {@code null} si no hay
    * @return resultado de la llamada, ya validado */
   public <T> T run(Spec<T> spec, OperationDeadline deadline) {
+    checkCourseAiGuard(spec);
     return GatewayPhysicalScope.operation(
         () -> new LegacyGatewayExecution(this, policy, breakers).run(spec, deadline));
   }
@@ -306,6 +332,7 @@ public class GatewayExecutor {
    * @param observer receptor de hechos seguros, en el hilo llamador
    * @return resultado validado, o el error controlado compatible */
   public <T> T runTutor(Spec<T> spec, Consumer<FailureObservation> observer) {
+    checkCourseAiGuard(spec);
     return GatewayPhysicalScope.operation(() -> new TutorGatewayExecution(this, policy, breakers).run(spec, observer));
   }
 
@@ -317,6 +344,7 @@ public class GatewayExecutor {
    * @return respuesta validada */
   public <T> T runTutor(Spec<T> spec, TutorOperation operation,
       Consumer<FailureObservation> observer) {
+    checkCourseAiGuard(spec);
     return GatewayPhysicalScope.operation(() -> new TutorGatewayExecution(this, policy, breakers).run(spec, observer, operation));
   }
 

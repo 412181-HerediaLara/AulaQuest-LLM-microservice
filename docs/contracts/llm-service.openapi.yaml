@@ -1,10 +1,18 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.21.0
+  version: 3.23.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 3.23.0 (aditivo)
+
+    `GET /admin/moderation/providers` (ADMIN, solo lectura): proveedores de la moderación del chat en el orden del ruteo, con su modelo, si deciden en operación normal, si están registrados, el estado del breaker y el timeout propio. Sus modelos no se asignan por API: salen de la configuración del servicio. No expone claves ni URLs. Aditivo.
+
+    ## Cambios de la 3.22.0 (aditivo)
+
+    3.22.0 (curso sin IA = cero LLM): respuesta 409 `AI_DISABLED` (`urn:tpi:llm:problem:ai-disabled`) cuando un curso no usa IA o no se pudo confirmar que la use, en generador, calibración de curso, `/rag/chat`, `/rag/documents` y `/admin/rag/benchmark/runs`. Regla general: cualquier operación que llame a un modelo con un curso sin IA puede responder este 409. El tutor suma `incident_reason: ai_disabled`. `failure_code` suma `AI_DISABLED` en pedidos de generación, corridas shadow y corridas de calibración. Se incorpora `DEFERRED_NO_AI` al enum de estado de trabajos de ingesta RAG (`RagIngestionJob.state`). Aditivo.
 
     ## Cambios de la 3.21.0 (aditivo)
 
@@ -574,7 +582,7 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {$ref: '#/components/requestBodies/CalibrationInput'}
-      responses: {'202': {$ref: '#/components/responses/CalibrationRun'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'202': {$ref: '#/components/responses/CalibrationRun'}, '409': {$ref: '#/components/responses/AiDisabled'}, '422': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/calibrations/{runId}:
     get:
       summary: Get Calibration Run
@@ -932,6 +940,14 @@ paths:
       security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationCorpusCaseInput'}}}}
       responses: {'201': {$ref: '#/components/responses/ModerationGoldenCaseWritten'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/moderation/providers:
+    get:
+      operationId: getModerationProviders
+      summary: Proveedores de la moderación del chat (ADMIN, solo lectura)
+      description: |-
+        Para la tarjeta "Moderador del chat" de Modelos por función. Lista los proveedores en el orden de `llm.moderation.routing.order`; los registrados que no figuran en el orden van al final con `position` null. Con `PRIORITY` decide solo el primero registrado; con `ROUND_ROBIN`, todos los registrados. `model` es null si el proveedor no está registrado (por ejemplo, sin key). `timeout_ms` null significa que usa el timeout general. No llama a los proveedores ni consume permisos del breaker.
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      responses: {'200': {description: Proveedores en el orden del ruteo, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationProviders'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
   /admin/moderation/policy/versions:
     get:
       operationId: listModerationPolicyVersions
@@ -1599,6 +1615,7 @@ paths:
               schema: { $ref: '#/components/schemas/GenerationProblem' }
               example: { title: Bad Request, status: 400, detail: El pedido de generación no es válido, error: validation_error, violations: [Los porcentajes por tipo deben ser enteros entre 0 y 100 y sumar 100], request_id: req-1 }
         '403': { $ref: '#/components/responses/GenerationForbidden' }
+        '409': { $ref: '#/components/responses/AiDisabled' }
         '422':
           description: La clave de idempotencia ya se usó con otro pedido.
           content:
@@ -1810,11 +1827,20 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/GenerationProblem' }
         '409':
-          description: Límite de 3 regeneraciones alcanzado para esta pregunta.
+          description: "Límite de 3 regeneraciones alcanzado para esta pregunta (error: regeneration_limit_reached) o el curso no usa IA (error: ai_disabled). Se distinguen por error."
           content:
             application/problem+json:
-              schema: { $ref: '#/components/schemas/GenerationProblem' }
-              example: { title: Conflict, status: 409, detail: La pregunta alcanzó el tope de 3 regeneraciones, error: regeneration_limit_reached, limit: 3, request_id: req-1 }
+              schema:
+                oneOf:
+                  - { $ref: '#/components/schemas/GenerationProblem' }
+                  - { $ref: '#/components/schemas/AiDisabledProblem' }
+              examples:
+                regeneration_limit_reached:
+                  summary: Límite de regeneraciones alcanzado
+                  value: { title: Conflict, status: 409, detail: La pregunta alcanzó el tope de 3 regeneraciones, error: regeneration_limit_reached, limit: 3, request_id: req-1 }
+                ai_disabled:
+                  summary: Curso sin IA
+                  value: { type: 'urn:tpi:llm:problem:ai-disabled', title: AI disabled, status: 409, detail: Este curso no usa IA., code: AI_DISABLED, error: ai_disabled, course_cohort_id: 0776184b-0000-4000-8000-000000000000 }
         '429':
           description: Cuota del generador agotada.
           content:
@@ -1973,6 +1999,7 @@ paths:
         '400': {description: Falta el header Idempotency-Key o el cuerpo no es JSON válido, content: {application/problem+json: {schema: {type: object}}}}
         '401': {description: Servicio o scope incorrecto, content: {application/problem+json: {schema: {type: object}}}}
         '403': {description: 'Identidad delegada sin autorización sobre la cohorte, o conversacion_id de otra cohorte', content: {application/problem+json: {schema: {type: object}}}}
+        '409': {$ref: '#/components/responses/AiDisabled'}
         '422': {description: Idempotency-Key reusada con otro payload, content: {application/problem+json: {schema: {type: object}}}}
   /rag/documents:
     get:
@@ -2015,7 +2042,14 @@ paths:
         '400': {description: Falta el archivo o el header Idempotency-Key, content: {application/problem+json: {schema: {type: object}}}}
         '401': {description: Servicio o scope incorrecto, content: {application/problem+json: {schema: {type: object}}}}
         '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
-        '409': {description: El material no supera el umbral de calidad de la ingesta, content: {application/problem+json: {schema: {type: object}}}}
+        '409':
+          description: "El material no supera el umbral de calidad de la ingesta o el curso no usa IA (AI_DISABLED)."
+          content:
+            application/problem+json:
+              schema:
+                oneOf:
+                  - {type: object, description: Reporte de calidad}
+                  - {$ref: '#/components/schemas/AiDisabledProblem'}
         '422': {description: Archivo inválido, dañado, cifrado o fuera de la lista blanca, content: {application/problem+json: {schema: {type: object}}}}
   /rag/documents/{id}/quality-report:
     get:
@@ -2198,6 +2232,7 @@ paths:
         '400': {description: 'La cohorte no tiene casos activos (no_benchmark_cases) ni documentos activos (no_active_documents), el cuerpo es inválido, o la política es incoherente: top_k y min_chunks requieren min_score', content: {application/problem+json: {schema: {type: object}}}}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/AiDisabled'}
         '422': {description: Parámetros de la política de respaldo fuera de rango, content: {application/problem+json: {schema: {type: object}}}}
         '503': {description: 'El servicio de embeddings no está disponible; la corrida no se falsea (embedding_unavailable).', content: {application/problem+json: {schema: {type: object}}}}
   /admin/rag/benchmark/runs/{runId}:
@@ -2783,7 +2818,14 @@ paths:
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
-        '409': {$ref: '#/components/responses/Problem'}
+        '409':
+          description: "Conflicto operativo de verificación (error: conflict) o curso sin IA (error: ai_disabled)."
+          content:
+            application/problem+json:
+              schema:
+                oneOf:
+                  - {$ref: '#/components/schemas/Problem'}
+                  - {$ref: '#/components/schemas/AiDisabledProblem'}
         '422': {$ref: '#/components/responses/Problem'}
         '500': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Problem'}
@@ -2819,7 +2861,14 @@ paths:
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
-        '409': {$ref: '#/components/responses/Problem'}
+        '409':
+          description: "Draft conflict o curso sin IA (AI_DISABLED)."
+          content:
+            application/problem+json:
+              schema:
+                oneOf:
+                  - {$ref: '#/components/schemas/Problem'}
+                  - {$ref: '#/components/schemas/AiDisabledProblem'}
         '422': {$ref: '#/components/responses/Problem'}
         '500': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Problem'}
@@ -2893,7 +2942,18 @@ paths:
       operationId: runChallengeCalibration
       security: [{gatewayUser: []}]
       parameters: [{name: courseCohorteId, in: path, required: true, schema: {type: string, format: uuid}}, {name: challengeId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]
-      responses: {'202': {$ref: '#/components/responses/CalibrationRun'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses:
+        '202': {$ref: '#/components/responses/CalibrationRun'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '409':
+          description: "Conflict (draft sin rebase) o curso sin IA (AI_DISABLED). Se distinguen por error o code."
+          content:
+            application/problem+json:
+              schema:
+                oneOf:
+                  - {$ref: '#/components/schemas/Problem'}
+                  - {$ref: '#/components/schemas/AiDisabledProblem'}
+        '422': {$ref: '#/components/responses/Problem'}
   /courses/{courseCohorteId}/challenge-calibrations/{challengeId}/activation:
     post:
       summary: Make a PASSED own calibration govern the challenge
@@ -3788,6 +3848,19 @@ components:
     CalibrationInput: {required: true, content: {application/json: {schema: {type: object, required: [rubric_version_id, golden_set_version_id], properties: {rubric_version_id: {type: string, format: uuid}, golden_set_version_id: {type: string, format: uuid}}}}}}
     ActivationInput: {required: true, content: {application/json: {schema: {type: object, required: [preview_token, challenge_ids], properties: {preview_token: {type: string}, challenge_ids: {type: array, items: {type: string, format: uuid}}}}}}}
   responses:
+    AiDisabled:
+      description: El curso no usa IA. No se llamó a ningún modelo.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/AiDisabledProblem' }
+          example:
+            type: 'urn:tpi:llm:problem:ai-disabled'
+            title: AI disabled
+            status: 409
+            detail: Este curso no usa IA.
+            code: AI_DISABLED
+            error: ai_disabled
+            course_cohort_id: 0776184b-0000-4000-8000-000000000000
     RateLimited:
       description: 'Too many connection tests in the last minute for this user (HU 10087). Retry-After says how many seconds to wait; the problem carries error=rate_limited and retry_after.'
       headers: {Retry-After: {schema: {type: integer, minimum: 1}}}
@@ -3848,6 +3921,19 @@ components:
     RubricPackPage: {description: Página de packs modulares, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPackPage'}}}}
     ChallengePage: {description: Desafíos de la cohorte, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengePage'}}}}
   schemas:
+    AiDisabledProblem:
+      type: object
+      description: RFC 7807. El curso no usa IA (o no se pudo confirmar). No informa el motivo interno.
+      required: [type, title, status, code, error, course_cohort_id]
+      properties:
+        type: { type: string, const: 'urn:tpi:llm:problem:ai-disabled' }
+        title: { type: string, example: AI disabled }
+        status: { type: integer, const: 409 }
+        detail: { type: string, example: Este curso no usa IA. }
+        code: { type: string, const: AI_DISABLED }
+        error: { type: string, const: ai_disabled }
+        course_cohort_id: { type: string, format: uuid }
+        instance: { type: string }
     ChallengeCalibrationGoverning:
       type: object
       required: [source]
@@ -3967,7 +4053,7 @@ components:
         content_id: {type: string}
         source_type: {type: string, enum: [FILE, LINK, VIDEO]}
         version: {type: integer}
-        state: {type: string, enum: [QUEUED, RUNNING, SUCCEEDED, FAILED, DEAD_LETTER]}
+        state: {type: string, enum: [QUEUED, RUNNING, SUCCEEDED, FAILED, DEAD_LETTER, DEFERRED_NO_AI]}
         attempts: {type: integer, minimum: 0}
         document_id: {type: string, format: uuid, description: 'Documento indexado si el trabajo terminó bien'}
         last_error: {type: string, description: 'Último error registrado, si lo hubo'}
@@ -4194,7 +4280,7 @@ components:
         max_individual_error: {type: integer}
         reason: {type: string}
         finished_at: {type: string, format: date-time}
-        failure_code: {type: string}
+        failure_code: {type: string, description: 'Código de falla técnica si state=FAILED. Valores conocidos: AI_DISABLED (el curso no usa IA), entre otros.'}
         failure_detail: {type: string}
         expiration_reason: {type: string}
         results: {type: array, items: {$ref: '#/components/schemas/CalibrationCaseResult'}}
@@ -4452,6 +4538,23 @@ components:
       type: object
       required: [principal_model_deployment_id, backups]
       properties: {principal_model_deployment_id: {type: string, format: uuid}, backups: {type: array, maxItems: 2, description: El orden de entrada no es significativo; las prioridades deben ser contiguas y la respuesta se ordena por priority., items: {$ref: '#/components/schemas/ModelCandidateBackup'}}}
+    ModerationProviders:
+      type: object
+      required: [routing_mode, providers]
+      properties:
+        routing_mode: {type: string, enum: [PRIORITY, ROUND_ROBIN]}
+        providers: {type: array, items: {$ref: '#/components/schemas/ModerationProviderStatus'}}
+    ModerationProviderStatus:
+      type: object
+      required: [provider, model, position, deciding, registered, breaker, timeout_ms]
+      properties:
+        provider: {type: string, description: Id del proveedor, ej. llama-guard u omni-moderation}
+        model: {type: ['string', 'null'], description: Modelo con el que responde; null si no está registrado}
+        position: {type: ['integer', 'null'], minimum: 1, description: Lugar en el orden del ruteo; null si no figura}
+        deciding: {type: boolean, description: Si responde en operación normal}
+        registered: {type: boolean, description: Si el clasificador está registrado}
+        breaker: {type: string, enum: [CLOSED, HALF_OPEN, OPEN]}
+        timeout_ms: {type: ['integer', 'null'], format: int64, description: Timeout propio en ms; null usa el general}
     ModelCandidateChain:
       allOf: [{$ref: '#/components/schemas/ModelCandidateChainInput'}, {type: object, required: [function, enabled], properties: {function: {type: string, enum: [TUTOR]}, enabled: {type: boolean}}}]
     ProviderCredentialInput:
@@ -4657,7 +4760,7 @@ components:
         state: {type: string, enum: [completed, blocked, unavailable], description: "completed: respuesta normal, incluso cuando el guardarraíl anti-fuga reemplazó el texto (el state no cambia); blocked: reservado para la futura variante con streaming, hoy no se produce; unavailable: el modelo no pudo responder (degradación, no error del alumno)."}
         conversacion_id: {type: string, format: uuid}
         origin: {type: string, enum: [model, guardrail_input, guardrail_output, unavailable, rules], description: "Opcional. De dónde salió el texto de message: model (lo generó el modelo, aunque se le haya ocultado código); guardrail_input (aviso fijo: el mensaje del alumno se cortó antes de llegar al modelo); guardrail_output (texto de reemplazo: la respuesta del modelo se descartó); unavailable (aviso fijo: el modelo no pudo responder); rules (pregunta guía elegida por reglas de un catálogo porque el modelo no pudo responder; desde la 3.20.0). Ausente en respuestas repetidas con una Idempotency-Key completada antes de la versión 3.9.0."}
-        incident_reason: {type: string, description: "Opcional. Motivo cuando hubo una intervención o una caída; ausente en una respuesta normal. Valores: jailbreak, intent_asks_solution, intent_manipulation, intent_off_topic, intent_offensive (con origin guardrail_input); codigo_reemplazado, fuga_solucion (con origin guardrail_output); codigo_oculto (con origin model); provider_unavailable (con origin unavailable o rules). Puede sumar valores: un cliente debe tratar uno desconocido como una intervención sin clasificar."}
+        incident_reason: {type: string, description: "Opcional. Motivo cuando hubo una intervención o una caída; ausente en una respuesta normal. Valores: jailbreak, intent_asks_solution, intent_manipulation, intent_off_topic, intent_offensive (con origin guardrail_input); codigo_reemplazado, fuga_solucion (con origin guardrail_output); codigo_oculto (con origin model); provider_unavailable (con origin unavailable o rules); ai_disabled (con origin unavailable): el curso no usa IA. Puede sumar valores: un cliente debe tratar uno desconocido como una intervención sin clasificar."}
     CreateConversationRequest:
       type: object
       required: [course_cohort_id, challenge_id, titulo]
@@ -4757,7 +4860,7 @@ components:
         started_at: { type: string, format: date-time, description: Inicio del intento en curso o del último. }
         finished_at: { type: string, format: date-time, description: Solo en READY o FAILED. }
         attempts: { type: integer, minimum: 0, description: Intentos de procesamiento iniciados. }
-        failure_code: { type: string, enum: [GENERATION_FAILED, INSUFFICIENT_MATERIAL, INVALID_REQUEST, ATTEMPTS_EXHAUSTED], description: Motivo del último fallo; un pedido que espera un reintento lo conserva. }
+        failure_code: { type: string, enum: [GENERATION_FAILED, INSUFFICIENT_MATERIAL, INVALID_REQUEST, ATTEMPTS_EXHAUSTED, AI_DISABLED], description: Motivo del último fallo; un pedido que espera un reintento lo conserva. }
         failure_detail: { type: string, description: Explicación sin datos internos. }
         parameters: { $ref: '#/components/schemas/GenerationRequestParameters' }
     OpenAnswerCorrectionRequest:
@@ -4840,7 +4943,7 @@ components:
         title: { type: string }
         status: { type: integer }
         detail: { type: string }
-        error: { type: string, description: "Código corto: validation_error, forbidden, not_found, idempotency_key_reused, quota_exceeded, pending_questions, retired_sources, regeneration_limit_reached, draft_not_editable." }
+        error: { type: string, description: "Código corto: validation_error, forbidden, not_found, idempotency_key_reused, quota_exceeded, pending_questions, retired_sources, regeneration_limit_reached, draft_not_editable, ai_disabled." }
         violations: { type: array, items: { type: string }, description: Solo en 400 de validación del pedido o edición. }
         function: { type: string, description: Solo en 429; vale generator. }
         retry_after: { type: integer, description: Solo en 429; segundos hasta la renovación del cupo. }
@@ -4957,7 +5060,7 @@ components:
         state: { type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED] }
         progress: { type: integer, minimum: 0, maximum: 100 }
         summary: { oneOf: [{ $ref: '#/components/schemas/ShadowSummary' }, { type: 'null' }], description: Solo cuando state es COMPLETED. }
-        failure_code: { type: [string, 'null'], enum: [NO_SAMPLES, INVALID_RUBRIC, SHADOW_EXECUTION_FAILED, null] }
+        failure_code: { type: [string, 'null'], enum: [NO_SAMPLES, INVALID_RUBRIC, SHADOW_EXECUTION_FAILED, AI_DISABLED, null] }
         created_by_user_id: { type: string, format: uuid }
         created_at: { type: string, format: date-time }
         started_at: { type: [string, 'null'], format: date-time }
