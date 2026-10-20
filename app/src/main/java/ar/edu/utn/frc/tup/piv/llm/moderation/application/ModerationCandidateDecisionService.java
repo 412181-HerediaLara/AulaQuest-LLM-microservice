@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.application;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
@@ -21,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationDecisionRepos
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQueuePort;
 import jakarta.annotation.PreDestroy;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -70,13 +72,19 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
   private final TransactionOperations transaction;
   /** MOD-H14: respaldo sin IA; nunca aprueba. */
   private final FallbackModerationPort fallback;
+  /** Verificación de si la cohorte opera en modo sin IA. */
+  private final CourseAiGuard guard;
+  /** Métricas internas de moderación. */
+  private final ModerationMetricsService metrics;
 
   /** @param repositoryParam decisiones append-only
    * @param queueParam cola de re-moderación
    * @param routerParam Round Robin de proveedores
    * @param timeoutMsParam límite de la clasificación, en ms
    * @param transactionParam transacción corta de guardar y encolar el PENDING
-   * @param fallbackParam respaldo sin IA, solo si ningún proveedor respondió */
+   * @param fallbackParam respaldo sin IA, solo si ningún proveedor respondió
+   * @param guardParam verificación de curso con o sin IA
+   * @param metricsParam métricas de moderación */
   @Autowired
   public ModerationCandidateDecisionService(
       ModerationDecisionRepositoryPort repositoryParam,
@@ -84,13 +92,42 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       RoundRobinModerationRouter routerParam,
       @Value("${llm.moderation.timeout-ms:800}") long timeoutMsParam,
       TransactionOperations transactionParam,
-      FallbackModerationPort fallbackParam) {
+      FallbackModerationPort fallbackParam,
+      CourseAiGuard guardParam,
+      ModerationMetricsService metricsParam) {
     this.repository = repositoryParam;
     this.remoderationQueue = queueParam;
     this.router = routerParam;
     this.timeoutMs = Math.max(1, timeoutMsParam);
     this.transaction = transactionParam;
     this.fallback = fallbackParam;
+    this.guard = guardParam;
+    this.metrics = metricsParam;
+  }
+
+  /** Sin guard ni métricas de curso sin IA (compatibilidad con sobrecargas existentes).
+   * @param repositoryParam decisiones append-only
+   * @param queueParam cola de re-moderación
+   * @param routerParam Round Robin de proveedores
+   * @param timeoutMsParam límite de la clasificación, en ms
+   * @param transactionParam transacción corta de guardar y encolar el PENDING
+   * @param fallbackParam respaldo sin IA, solo si ningún proveedor respondió */
+  public ModerationCandidateDecisionService(
+      ModerationDecisionRepositoryPort repositoryParam,
+      ModerationRemoderationQueuePort queueParam,
+      RoundRobinModerationRouter routerParam,
+      long timeoutMsParam,
+      TransactionOperations transactionParam,
+      FallbackModerationPort fallbackParam) {
+    this(
+        repositoryParam,
+        queueParam,
+        routerParam,
+        timeoutMsParam,
+        transactionParam,
+        fallbackParam,
+        null,
+        null);
   }
 
   /** Sin transacción real (pruebas con puertos simulados).
@@ -112,6 +149,31 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
         timeoutMsParam,
         TransactionOperations.withoutTransaction(),
         fallbackParam);
+  }
+
+  /** Sobrecarga para pruebas de curso sin IA.
+   * @param repositoryParam decisiones append-only
+   * @param queueParam cola de re-moderación
+   * @param routerParam Round Robin de proveedores
+   * @param fallbackParam respaldo sin IA
+   * @param guardParam verificación de curso con o sin IA
+   * @param metricsParam métricas de moderación */
+  public ModerationCandidateDecisionService(
+      ModerationDecisionRepositoryPort repositoryParam,
+      ModerationRemoderationQueuePort queueParam,
+      RoundRobinModerationRouter routerParam,
+      FallbackModerationPort fallbackParam,
+      CourseAiGuard guardParam,
+      ModerationMetricsService metricsParam) {
+    this(
+        repositoryParam,
+        queueParam,
+        routerParam,
+        DEFAULT_TIMEOUT_MS,
+        TransactionOperations.withoutTransaction(),
+        fallbackParam,
+        guardParam,
+        metricsParam);
   }
 
   /** Sin transacción real ni respaldo (pruebas con puertos simulados).
@@ -162,6 +224,10 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
         return previous;
       }
       replaceLegacy = true;
+    }
+
+    if (isCourseWithoutAi(command.courseId())) {
+      return decideWithoutAi(command, replaceLegacy);
     }
 
     long start = System.currentTimeMillis();
@@ -298,6 +364,90 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       case NONE -> degradeToPendingAndEnqueue(
           command, latency, replaceLegacy, new Pending(0, null));
     };
+  }
+
+  /** FR-060 / FR-061: con curso sin IA, la moderación decide solo con detectores
+   * deterministas. THREAT e INSULT bloquean con severidad ALTA/MEDIA y
+   * classifier_used deterministic; SELF_HARM queda PENDING sin re-moderación
+   * con modelo; NONE se publica ALLOW deterministic con marca interna en log y métrica.
+   * @param command candidato, contexto y clave de idempotencia
+   * @param replaceLegacy true si reemplaza un ALLOW v1.1 sin severidad
+   * @return decisión determinista */
+  private ModerationDecision decideWithoutAi(
+      ModerationDecisionCommand command, boolean replaceLegacy) {
+    return switch (fallback.evaluate(command.candidate())) {
+      case THREAT -> persist(
+          fallbackBlock(command, 0L, ModerationSeverity.ALTA, ModerationCategory.THREAT),
+          command, replaceLegacy);
+      case INSULT -> persist(
+          fallbackBlock(command, 0L, ModerationSeverity.MEDIA, ModerationCategory.OFFENSIVE),
+          command, replaceLegacy);
+      case SELF_HARM -> degradeToPendingWithoutEnqueue(
+          command, 0L, replaceLegacy,
+          new Pending(SELF_HARM_PRIORITY,
+              fallback.alertsSelfHarm() ? ModerationCategory.SELF_HARM.name() : null));
+      case NONE -> allowWithoutAi(command, replaceLegacy);
+    };
+  }
+
+  /** Publica ALLOW deterministic con severidad BAJA, log específico y métrica interna.
+   * @param command candidato, contexto y clave de idempotencia
+   * @param replaceLegacy true si reemplaza un ALLOW v1.1 sin severidad
+   * @return decisión ALLOW guardada */
+  private ModerationDecision allowWithoutAi(
+      ModerationDecisionCommand command, boolean replaceLegacy) {
+    String key = command.messageId();
+    ModerationDecision decision =
+        ModerationDecision.verdict(
+            key,
+            FALLBACK_CLASSIFIER,
+            0L,
+            ContentHash.sha256(command.candidate()),
+            new ModerationDecision.Outcome(ModerationSeverity.BAJA, null));
+    LOG.info(
+        "Moderación sin IA: ALLOW deterministic para idempotency_key='{}', course_cohort_id='{}', unverified_no_ai=true",
+        LogSafe.value(key), LogSafe.value(command.courseId()));
+    if (metrics != null) {
+      metrics.recordUnverifiedNoAi(command.courseId());
+    }
+    return persist(decision, command, replaceLegacy);
+  }
+
+  /** Guarda el PENDING sin encolarlo en re-moderación con modelo.
+   * @param command candidato, contexto y clave de idempotencia
+   * @param latency latencia, en ms
+   * @param replaceLegacy true si reemplaza un ALLOW v1.1 sin severidad
+   * @param how prioridad en la cola y categoría del PENDING
+   * @return el PENDING vigente */
+  private ModerationDecision degradeToPendingWithoutEnqueue(
+      ModerationDecisionCommand command,
+      long latency,
+      boolean replaceLegacy,
+      Pending how) {
+    String key = command.messageId();
+    ModerationDecision base =
+        ModerationDecision.pending(
+            key,
+            new ModerationDecision.ClassifierRun(
+                ModerationReasonCode.ENGINE_UNAVAILABLE, "none", latency),
+            ContentHash.sha256(command.candidate()),
+            ModerationReasonCode.CONTEXTUAL_UNAVAILABLE);
+    ModerationDecision pending = how.category() == null ? base : base.withCategory(how.category());
+    return persist(pending, command, replaceLegacy);
+  }
+
+  /** Determina si el curso tiene IA deshabilitada.
+   * @param courseId identificador de la cohorte
+   * @return {@code true} si la cohorte opera en modo sin IA */
+  private boolean isCourseWithoutAi(String courseId) {
+    if (guard == null || courseId == null || courseId.isBlank()) {
+      return false;
+    }
+    try {
+      return !guard.allows(UUID.fromString(courseId.trim()));
+    } catch (IllegalArgumentException e) {
+      return false;
+    }
   }
 
   private static ModerationDecision fallbackBlock(
