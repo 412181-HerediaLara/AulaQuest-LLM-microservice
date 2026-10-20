@@ -68,7 +68,9 @@ class ProviderCredentialAdminServiceTest {
   private ProviderCredentialAdminService service(List<String> allowedModels) {
     return new ProviderCredentialAdminService(
         repository, admin, new ProviderCredentialService(repository, admin, secrets, registry), secrets, registry,
-        new ConnectionTestResults(allowedModels, Clock.fixed(Instant.parse("2026-10-19T12:00:00Z"), ZoneOffset.UTC)));
+        new ProviderDiscovery(
+            new ConnectionTestResults(Clock.fixed(Instant.parse("2026-10-19T12:00:00Z"), ZoneOffset.UTC)),
+            new DiscoveryAllowlist(allowedModels)));
   }
 
   /** Anthropic: URL fija, solo API key (no asumimos OpenAI). */
@@ -226,6 +228,18 @@ class ProviderCredentialAdminServiceTest {
   }
 
   @Test
+  void aRejectedStoredProviderIsNotCalledAgainWithinTheMinute() {
+    anthropic();
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    when(adapter.discoverModels(any())).thenThrow(new ProviderException("UNAUTHORIZED", "key revocada"));
+
+    for (int i = 0; i < 5; i++) {
+      assertThatThrownBy(() -> service.testConnection(null, ID)).isInstanceOf(ProviderException.class);
+    }
+    verify(adapter, times(1)).discoverModels(any());
+  }
+
+  @Test
   void discoveryOffersOnlyTheAllowedModels() {
     when(registry.required("openai-compatible")).thenReturn(adapter);
     when(adapter.descriptor()).thenReturn(new ProviderDescriptor("openai-compatible", "OpenAI compatible", "1",
@@ -246,15 +260,40 @@ class ProviderCredentialAdminServiceTest {
   void aProviderAcceptsUpToThreeModelsAndRegisteringOneTwiceReturnsTheSameOne() {
     stored("anthropic", Map.of(), "ACTIVE", null);
     var sonnet = new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-sonnet-5-5", "chat");
-    when(admin.models(ID)).thenReturn(List.of(sonnet));
+    when(admin.liveModels(ID)).thenReturn(List.of(sonnet));
     when(admin.register(ID, "anthropic", "claude-haiku-5-5", "chat"))
         .thenReturn(new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-haiku-5-5", "chat"));
 
     assertThat(service.registerModel(null, ID, "claude-sonnet-5-5", null).id()).isEqualTo(sonnet.id());
     assertThat(service.registerModel(null, ID, " claude-haiku-5-5 ", null).modelId()).isEqualTo("claude-haiku-5-5");
 
-    when(admin.models(ID)).thenReturn(List.of(sonnet, sonnet, sonnet));
+    when(admin.liveModels(ID)).thenReturn(List.of(sonnet, sonnet, sonnet));
     assertThatThrownBy(() -> service.registerModel(null, ID, "claude-opus-5-5", null)).isInstanceOf(ModelLimitException.class);
+  }
+
+  @Test
+  void archivedModelsStillInUseDoNotTakeASlotNorAnswerARegistration() {
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    var archived = new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-sonnet-5-5", "chat");
+    var fresh = new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-sonnet-5-5", "chat");
+    when(admin.models(ID)).thenReturn(List.of(archived, archived, archived));
+    when(admin.liveModels(ID)).thenReturn(List.of());
+    when(admin.register(ID, "anthropic", "claude-sonnet-5-5", "chat")).thenReturn(fresh);
+
+    assertThat(service.registerModel(null, ID, "claude-sonnet-5-5", null).id()).isEqualTo(fresh.id());
+  }
+
+  @Test
+  void onlyAllowedModelsCanBeRegistered() {
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    var legacy = new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-opus-5-5", "chat");
+    when(admin.liveModels(ID)).thenReturn(List.of(legacy));
+    var restricted = service(List.of("claude-haiku-5-5"));
+
+    assertThatThrownBy(() -> restricted.registerModel(null, ID, "claude-sonnet-5-5", null))
+        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("claude-sonnet-5-5");
+    assertThat(restricted.registerModel(null, ID, "claude-opus-5-5", null).id()).isEqualTo(legacy.id());
+    verify(admin, never()).register(any(), any(), any(), any());
   }
 
   @Test

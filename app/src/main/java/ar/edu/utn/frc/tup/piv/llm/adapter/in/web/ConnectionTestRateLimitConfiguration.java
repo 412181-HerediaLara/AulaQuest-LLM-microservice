@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
@@ -19,7 +20,10 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 /** Aplica el tope de "Probar conexión" con key nueva antes de llegar al controller. */
 @Configuration
 public class ConnectionTestRateLimitConfiguration implements WebMvcConfigurer {
-  /** Sufijo de la prueba con key nueva (sin id de credencial). */
+  // Se compara contra el patrón que resolvió Spring, no contra la URI cruda:
+  // una URI con %2D o parámetros de ruta llega al mismo handler sin terminar
+  // en este sufijo.
+  /** Sufijo del patrón de la prueba con key nueva (sin id de credencial). */
   private static final String NEW_KEY_TEST = "/provider-credentials/connection-test";
 
   /** Tope por usuario; ausente en los tests de controllers (@WebMvcTest). */
@@ -40,7 +44,9 @@ public class ConnectionTestRateLimitConfiguration implements WebMvcConfigurer {
     registry.addInterceptor(new HandlerInterceptor() {
       @Override
       public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-        if ("POST".equals(request.getMethod()) && request.getRequestURI().endsWith(NEW_KEY_TEST)) {
+        Object pattern = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+        if ("POST".equals(request.getMethod())
+            && pattern instanceof String matched && matched.endsWith(NEW_KEY_TEST)) {
           Authentication auth = SecurityContextHolder.getContext().getAuthentication();
           // Sin identidad no hay a quién contarle: el controller lo
           // rechaza igual.

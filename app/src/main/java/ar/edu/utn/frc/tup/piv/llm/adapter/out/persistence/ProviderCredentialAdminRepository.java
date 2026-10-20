@@ -173,15 +173,29 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
   @Override
   public List<Model> models(UUID credentialId) {
     // Archivar un candidato a evaluador no lo saca de la función que lo usa: el
-    // runtime lo sigue invocando, así que la tarjeta tiene que mostrarlo.
+    // runtime lo sigue invocando, así que la tarjeta tiene que mostrarlo. Con un
+    // evaluador de curso pendiente de calibración rige el anterior
+    // (FunctionModelConfigRepository), que también está en uso.
+    return modelsWhere(" and (d.candidate_archived_at is null or d.id in ("
+        + "select model_deployment_id from llm.function_model_config"
+        + " union select model_deployment_id from llm.function_model_backups"
+        + " union select model_deployment_id from llm.course_function_model_config"
+        + " union select previous_model_deployment_id from llm.course_function_model_config"
+        + " where activation_state<>'ACTIVE' and previous_model_deployment_id is not null"
+        + " union select model_deployment_id from llm.course_function_model_backups))", credentialId);
+  }
+
+  /** @param credentialId credencial
+   * @return modelos no archivados, del más viejo al más nuevo */
+  @Override
+  public List<Model> liveModels(UUID credentialId) {
+    return modelsWhere(" and d.candidate_archived_at is null", credentialId);
+  }
+
+  private List<Model> modelsWhere(String filter, UUID credentialId) {
     return jdbc.query(
-        "select id,model_id,coalesce(capabilities->>'kind','chat') kind from llm.model_deployments d"
-            + " where credential_id=? and (candidate_archived_at is null"
-            + " or exists(select 1 from llm.function_model_config f where f.model_deployment_id=d.id)"
-            + " or exists(select 1 from llm.function_model_backups b where b.model_deployment_id=d.id)"
-            + " or exists(select 1 from llm.course_function_model_config f where f.model_deployment_id=d.id)"
-            + " or exists(select 1 from llm.course_function_model_backups b where b.model_deployment_id=d.id))"
-            + " order by created_at,model_id",
+        "select d.id,d.model_id,coalesce(d.capabilities->>'kind','chat') kind from llm.model_deployments d"
+            + " where credential_id=?" + filter + " order by d.created_at,d.model_id",
         (rs, row) -> new Model(rs.getObject("id", UUID.class), rs.getString("model_id"), rs.getString("kind")),
         credentialId);
   }

@@ -72,6 +72,38 @@ class LlmModelsScreenIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void theCoursePreviousEvaluatorStaysListedWhileTheNewOneAwaitsCalibration() throws Exception {
+    UUID previous = modelOfANewCredential("fake-evaluator");
+    UUID pending = modelOfANewCredential("fake-evaluator");
+    jdbc.update("insert into llm.course_function_model_config(course_cohort_id,function,model_deployment_id,"
+        + "activation_state,previous_model_deployment_id) values(?,'evaluator',?,'PENDING_CALIBRATION',?)",
+        UUID.randomUUID(), pending, previous);
+
+    archiveAsCandidate(previous);
+
+    assertThat(listedModels()).contains(previous.toString(), pending.toString());
+  }
+
+  @Test
+  void anArchivedModelInUseNeitherTakesASlotNorAnswersARegistration() throws Exception {
+    String credential = body(post(BASE + "/provider-credentials").content(
+        "{\"provider_key\":\"fake\",\"display_name\":\"Cupo " + UUID.randomUUID()
+            + "\",\"configuration\":{},\"secrets\":{\"apiKey\":\"gsk_abcdefghij1234a91F\"}}")).get("id").asText();
+    String models = BASE + "/provider-credentials/" + credential + "/models";
+    List<UUID> archived = new ArrayList<>();
+    for (String model : List.of("fake-a", "fake-b", "fake-c")) {
+      UUID id = UUID.fromString(body(post(models).content("{\"model_id\":\"" + model + "\"}")).get("id").asText());
+      assign(List.of("tutor", "moderator", "generator").get(archived.size()), id);
+      archiveAsCandidate(id);
+      archived.add(id);
+    }
+
+    UUID fresh = UUID.fromString(body(post(models).content("{\"model_id\":\"fake-a\"}")).get("id").asText());
+
+    assertThat(fresh).isNotIn(archived);
+  }
+
+  @Test
   void withoutAnActiveEvaluatorTheConfiguredOneIsShown() throws Exception {
     UUID evaluator = modelOfANewCredential("fake-evaluator");
     jdbc.update("update llm.model_deployments set evaluator_state='CANDIDATE' where evaluator_state='ACTIVE'");

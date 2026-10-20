@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import java.net.URI;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -44,6 +45,17 @@ class ConnectionTestRateLimitIT extends AbstractIntegrationIT {
     assertThat(json.readTree(limited.getContentAsString()).get("error").asText()).isEqualTo("rate_limited");
     assertThat(Integer.parseInt(limited.getHeader("Retry-After"))).isBetween(1, 60);
     assertThat(probe(UUID.randomUUID()).getStatus()).isEqualTo(200);
+  }
+
+  @Test
+  void anEncodedPathStillCountsTowardsTheLimit() throws Exception {
+    UUID ana = UUID.randomUUID();
+    URI encoded = URI.create("/api/llm/me/provider-credentials/connection%2Dtest");
+
+    for (int i = 0; i < 10; i++) {
+      assertThat(as(ana, post(encoded).content(FAKE_KEY)).getStatus()).isEqualTo(200);
+    }
+    assertThat(probe(ana).getStatus()).isEqualTo(429);
   }
 
   @Test

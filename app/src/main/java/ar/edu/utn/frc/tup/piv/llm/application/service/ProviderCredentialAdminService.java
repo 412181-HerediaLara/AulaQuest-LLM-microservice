@@ -45,25 +45,29 @@ public class ProviderCredentialAdminService {
   /** Protocolos instalados. */
   private final ProviderCatalogPort registry;
 
-  /** Caché de pruebas de credenciales guardadas y lista de modelos permitidos. */
+  /** Caché de pruebas de credenciales guardadas. */
   private final ConnectionTestResults results;
+
+  /** Modelos que el servidor permite descubrir y registrar. */
+  private final DiscoveryAllowlist allowlist;
 
   /** @param repositoryParam credenciales y modelos
    * @param adminParam unicidad, edición, rotación y usos
    * @param credentialsParam reglas compartidas con el alta
    * @param secretsParam almacén de API keys
    * @param registryParam protocolos instalados
-   * @param resultsParam caché de pruebas y modelos permitidos */
+   * @param discoveryParam caché de pruebas guardadas y modelos permitidos */
   public ProviderCredentialAdminService(
       ProviderCredentialPort repositoryParam, ProviderCredentialAdminPort adminParam,
       ProviderCredentialService credentialsParam, ProviderSecretStorePort secretsParam, ProviderCatalogPort registryParam,
-      ConnectionTestResults resultsParam) {
+      ProviderDiscovery discoveryParam) {
     this.repository = repositoryParam;
     this.admin = adminParam;
     this.credentials = credentialsParam;
     this.secrets = secretsParam;
     this.registry = registryParam;
-    this.results = resultsParam;
+    this.results = discoveryParam.results();
+    this.allowlist = discoveryParam.allowlist();
   }
 
   /** Edita nombre y configuración (por ejemplo la URL) sin tocar la key.
@@ -168,7 +172,7 @@ public class ProviderCredentialAdminService {
         current.providerKey(), current.configuration(), secrets.resolve(current.secretHandle()))));
   }
 
-  /** Registra un modelo del proveedor para poder asignarlo; hasta 3 por proveedor.
+  /** Registra un modelo permitido para poder asignarlo; hasta 3 por proveedor.
    * @param course curso del alcance, o {@code null} si es global
    * @param id proveedor activo del alcance
    * @param modelId modelo del proveedor
@@ -181,10 +185,15 @@ public class ProviderCredentialAdminService {
   private RegisteredModel registerModel(CredentialScope scope, UUID id, String modelId, String kind) {
     Credential current = active(scope, id);
     String model = modelId.trim();
-    var existing = admin.models(id);
+    // Los archivados que una función todavía usa se muestran, pero no ocupan
+    // lugar ni se devuelven como el modelo registrado.
+    var existing = admin.liveModels(id);
     var same = existing.stream().filter(m -> m.modelId().equals(model)).findFirst();
     if (same.isPresent()) {
       return new RegisteredModel(same.get().id(), same.get().modelId(), same.get().kind());
+    }
+    if (!allowlist.allowed(model)) {
+      throw new IllegalArgumentException("El modelo " + model + " no está habilitado en este servidor.");
     }
     if (existing.size() >= MAX_MODELS_PER_PROVIDER) {
       throw new ModelLimitException("Este proveedor ya tiene 3 modelos. Quitá uno para agregar otro.");
@@ -309,7 +318,7 @@ public class ProviderCredentialAdminService {
     var models = adapter.discoverModels(material);
     long latency = (System.nanoTime() - start) / NANOS_PER_MILLI;
     return new ConnectionResult(latency, models.stream()
-        .filter(m -> results.allowed(m.modelId()))
+        .filter(m -> allowlist.allowed(m.modelId()))
         .map(m -> new DiscoveredModel(m.modelId(), m.displayName(), kindOf(m.modelId(), null))).toList());
   }
 

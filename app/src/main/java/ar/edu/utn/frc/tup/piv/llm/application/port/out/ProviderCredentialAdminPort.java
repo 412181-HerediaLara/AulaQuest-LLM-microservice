@@ -56,6 +56,10 @@ public interface ProviderCredentialAdminPort {
    * @return los modelos registrados del proveedor */
   List<Model> models(UUID credentialId);
 
+  /** @param credentialId credencial a consultar
+   * @return los modelos no archivados: los que ocupan lugar en el tope por proveedor */
+  List<Model> liveModels(UUID credentialId);
+
   /** @param credentialId credencial del modelo
    * @param providerKey protocolo
    * @param modelId modelo del proveedor
