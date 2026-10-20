@@ -211,7 +211,7 @@ public class EmbeddingInvocationService {
                 EmbeddingTimeoutException::new,
                 true),
             attribution);
-    return window.deadline() == null ? executor.run(spec) : executor.run(spec, window.deadline());
+    return executor.run(spec, window.deadline());
   }
 
   // Con plazo, el intento pudo cortarse antes de su timeout: el mensaje no lo

@@ -26,6 +26,9 @@ class GatewayDeadlineRunTest {
   // Un intento y un breaker que abre con la primera falla: deja ver qué cuenta como falla.
   private static final GatewayPolicy BREAKING =
       new GatewayPolicy(1, Duration.ZERO, 1, 50, Duration.ofMinutes(5));
+  // Dos intentos sin backoff y un breaker que abre con la primera falla.
+  private static final GatewayPolicy BREAKING_TWICE =
+      new GatewayPolicy(2, Duration.ZERO, 1, 50, Duration.ofMinutes(5));
   private static final String PROVIDER = "synthetic";
 
   private final GatewayBudget budget = new GatewayBudget();
@@ -81,6 +84,44 @@ class GatewayDeadlineRunTest {
         .isInstanceOf(ModelTimeoutException.class);
 
     assertThat(breaking.breakerState(PROVIDER)).contains(CircuitBreaker.State.OPEN);
+  }
+
+  // Un timeout con el tope completo cuenta aunque el reintento se haya acortado por el plazo: el
+  // proveedor colgado tiene que abrir el breaker.
+  @Test
+  void aFullTimeoutBeforeACutRetryStillCountsAsAFailure() {
+    var breaking = new GatewayExecutor(BREAKING_TWICE, budget, usageLog);
+    Duration top = Duration.ofMillis(300);
+
+    assertThatThrownBy(() -> breaking.run(spec(GatewayDeadlineRunTest::slow, top), remaining(
+            Duration.ofSeconds(10), Duration.ofSeconds(10), Duration.ofSeconds(10),
+            Duration.ofSeconds(10), Duration.ofMillis(150))))
+        .isInstanceOf(ModelTimeoutException.class);
+
+    assertThat(calls).hasValue(2);
+    assertThat(breaking.breakerState(PROVIDER)).contains(CircuitBreaker.State.OPEN);
+  }
+
+  // Con menos que el mínimo por intento no se llama al proveedor: vencería seguro.
+  @Test
+  void lessThanTheMinimumAttemptTimeDoesNotCallTheProvider() {
+    Duration tooShort = LegacyGatewayExecution.MIN_ATTEMPT_TIME.minusMillis(1);
+
+    assertThatThrownBy(() -> executor.run(spec(() -> "ok"), () -> tooShort))
+        .isInstanceOf(ModelTimeoutException.class);
+    assertThat(calls).hasValue(0);
+    assertThat(usageLog.recent(10)).isEmpty();
+  }
+
+  // Si después del backoff queda menos que el mínimo por intento, no se reintenta.
+  @Test
+  void aRetryWithLessThanTheMinimumAttemptTimeIsNotLaunched() {
+    assertThatThrownBy(() -> executor.run(spec(GatewayDeadlineRunTest::failing), remaining(
+            Duration.ofSeconds(10), Duration.ofSeconds(10), Duration.ofSeconds(10),
+            LegacyGatewayExecution.MIN_ATTEMPT_TIME.minusMillis(1))))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("failure");
+    assertThat(calls).hasValue(1);
   }
 
   // Una falla del proveedor dentro del plazo también cuenta: solo se perdona el corte del plazo.
