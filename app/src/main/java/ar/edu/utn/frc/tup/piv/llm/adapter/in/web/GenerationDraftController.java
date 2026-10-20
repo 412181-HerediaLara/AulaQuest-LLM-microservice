@@ -159,8 +159,8 @@ public class GenerationDraftController {
       @PathVariable UUID courseCohortId,
       @PathVariable UUID generationRequestId,
       @PathVariable UUID questionId) {
-    guard.requireAi(courseCohortId, AiCallDomain.GENERATOR);
     CallerIdentity actor = authorize(courseCohortId);
+    guard.requireAi(courseCohortId, AiCallDomain.GENERATOR);
     return QuestionResponse.of(
         service.regenerateQuestion(courseCohortId, generationRequestId, questionId, actor));
   }

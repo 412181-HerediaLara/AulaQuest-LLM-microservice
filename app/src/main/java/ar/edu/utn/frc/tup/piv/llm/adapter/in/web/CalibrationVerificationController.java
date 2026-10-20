@@ -157,10 +157,10 @@ public class CalibrationVerificationController {
           @RequestHeader("Idempotency-Key") UUID idempotencyKey,
           @RequestHeader(value = "X-Request-Id", required = false) String requestId,
           @RequestHeader(value = "traceparent", required = false) String traceparent) {
+    CallerIdentity actor = authorizeCourseMutation(courseId);
     if (courseAiGuard != null) {
       courseAiGuard.requireAi(courseId, AiCallDomain.PLATFORM);
     }
-    CallerIdentity actor = authorizeCourseMutation(courseId);
     String requestHash = sha256(courseId + "|" + body.reason());
     var replay = idempotency.replay(MANUAL_OPERATION, actor, idempotencyKey, requestHash);
     if (replay.isPresent()) {

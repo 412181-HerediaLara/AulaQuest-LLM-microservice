@@ -365,7 +365,6 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
     };
   }
 
-
   private static ModerationDecision fallbackBlock(
       ModerationDecisionCommand command,
       long latency,

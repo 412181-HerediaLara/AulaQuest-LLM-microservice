@@ -110,8 +110,8 @@ public class GenerationRequestController {
       @PathVariable UUID courseCohortId,
       @RequestBody Body body,
       @RequestHeader("Idempotency-Key") UUID key) {
-    guard.requireAi(courseCohortId, AiCallDomain.GENERATOR);
     CallerIdentity actor = authorize(courseCohortId);
+    guard.requireAi(courseCohortId, AiCallDomain.GENERATOR);
     var accepted = service.request(courseCohortId, body.toCommand(), key, actor);
     Status status = Status.of(accepted.request());
     if (!accepted.created()) {

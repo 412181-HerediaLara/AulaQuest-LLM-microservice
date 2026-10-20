@@ -6,7 +6,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagBenchmarkPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
-import java.math.BigDecimal;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
@@ -203,22 +202,9 @@ public class RagBenchmarkService {
 
   private RagBenchmarkRun evaluateRun(
       UUID courseCohortId, SupportPolicy policy, RagModality modality) {
-    if (guard != null && !guard.allows(courseCohortId)) {
-      LOG.info(
-          "Cohorte '{}' sin IA habilitada: omitiendo ejecución de benchmark",
-          courseCohortId);
-      return new RagBenchmarkRun(
-          UUID.randomUUID(),
-          courseCohortId,
-          OffsetDateTime.now(),
-          0,
-          0,
-          BigDecimal.ZERO,
-          BigDecimal.ZERO,
-          BigDecimal.ZERO,
-          0,
-          false,
-          List.of());
+    // Sin IA no se mide ni se guarda una corrida en cero: la corrida no se falsea.
+    if (guard != null) {
+      guard.requireAi(courseCohortId, AiCallDomain.RAG);
     }
 
     List<RagBenchmarkCase> active = repository.findActiveCases(courseCohortId);

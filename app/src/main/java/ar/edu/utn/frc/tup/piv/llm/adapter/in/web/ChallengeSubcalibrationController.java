@@ -66,11 +66,12 @@ public class ChallengeSubcalibrationController {
   @PostMapping("/runs")
   public ResponseEntity<CalibrationRunResponse> run(@PathVariable UUID courseCohorteId,
       @PathVariable UUID challengeId, @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
+    CallerIdentity actor = mutation(courseCohorteId);
     if (courseAiGuard != null) {
       courseAiGuard.requireAi(courseCohorteId, AiCallDomain.PLATFORM);
     }
     var run = subcalibrations.start(new ChallengeSubcalibrationService.Start(
-        courseCohorteId, challengeId, idempotencyKey, mutation(courseCohorteId)));
+        courseCohorteId, challengeId, idempotencyKey, actor));
     return ResponseEntity.accepted().body(CalibrationRunController.toRunResponse(run));
   }
 

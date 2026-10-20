@@ -288,19 +288,15 @@ public class RagIngestionJobRepository
   }
 
   /** Lista los identificadores de cohortes que tienen al menos un trabajo en
-   * estado {@code DEFERRED_NO_AI}, con bloqueo pesimista ({@code FOR UPDATE
-   * SKIP LOCKED}) para que dos workers concurrentes no procesen la misma cohorte.
-   * Debe llamarse dentro de una transacción.
+   * estado {@code DEFERRED_NO_AI}, sin bloquear filas: la consulta del modo de
+   * IA de cada cohorte va por HTTP y no debe hacerse con filas tomadas.
    * @param limitParam cantidad máxima de cohortes a devolver
    * @return cohortes con trabajos diferidos */
   @Override
   public List<UUID> findCohortsWithDeferred(int limitParam) {
     return jdbc.queryForList(
-        "with locked as ("
-            + " select course_cohort_id from llm.rag_ingestion_jobs"
-            + " where state = 'DEFERRED_NO_AI'"
-            + " for update skip locked"
-            + ") select distinct course_cohort_id from locked limit ?",
+        "select distinct course_cohort_id from llm.rag_ingestion_jobs"
+            + " where state = 'DEFERRED_NO_AI' limit ?",
         UUID.class,
         limitParam);
   }

@@ -2,14 +2,13 @@ package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionWorkerQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
-import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
-import org.springframework.beans.factory.annotation.Autowired;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialMetricContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
@@ -37,6 +36,7 @@ import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -322,7 +322,9 @@ public class RagIngestionJobWorker {
             "Ingesta RAG: cohorte sin IA, se difiere el trabajo [jobId={}, cohorte={}]",
             job.id(),
             job.courseCohortId());
-        failures.deferAndReport(job);
+        // La copia del staging se conserva: la URL prefirmada vence a los 30 min
+        // y la reanudación la necesita (el staging la purga a las 24 h).
+        requeued = failures.deferAndReport(job);
         return;
       }
       if (job.sourceType() == SourceType.VIDEO && !videoEnabled) {
@@ -376,8 +378,6 @@ public class RagIngestionJobWorker {
    * @param pages páginas extraídas, en orden
    * @param bytes contenido crudo del PDF, o {@code null} para LINK/VIDEO */
   private record Extraction(List<ExtractedPage> pages, byte[] bytes) { }
-
-
 
   /** @param job trabajo a extraer
    * @return las páginas extraídas y el binario, si lo hubo */

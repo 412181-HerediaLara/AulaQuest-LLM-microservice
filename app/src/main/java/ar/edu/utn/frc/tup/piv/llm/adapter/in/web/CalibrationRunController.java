@@ -154,10 +154,10 @@ public class CalibrationRunController {
       @PathVariable UUID courseId,
       @RequestBody Request request,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
+    var actor = authorizeMutation(courseId);
     if (courseAiGuard != null) {
       courseAiGuard.requireAi(courseId, AiCallDomain.PLATFORM);
     }
-    var actor = authorizeMutation(courseId);
     UUID target =
         courseEvaluator(courseId)
             .or(() -> deployments.calibrationTarget().map(ProviderCredentialRepository.Deployment::id))

@@ -10,12 +10,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
 /** Reanuda trabajos de ingesta diferidos por modo sin IA (FR-022).
- * Consulta periódicamente cohortes con trabajos en {@code DEFERRED_NO_AI}
- * mediante bloqueo pesimista y, si la cohorte ahora cuenta con IA habilitada,
- * vuelve los trabajos a la cola {@code QUEUED} para que sean indexados. */
+ * Consulta periódicamente cohortes con trabajos en {@code DEFERRED_NO_AI} y, si
+ * la cohorte ahora cuenta con IA habilitada, vuelve sus trabajos a la cola
+ * {@code QUEUED}. Sin transacción envolvente: el modo se consulta por HTTP y
+ * cada reanudación es un {@code UPDATE} atómico propio. */
 @Component
 public class RagDeferredIngestionResumeWorker {
 
@@ -60,7 +60,6 @@ public class RagDeferredIngestionResumeWorker {
   /** Busca cohortes con trabajos diferidos y las reanuda si tienen IA habilitada.
    * @return cantidad total de trabajos reanudados */
   @Scheduled(fixedDelayString = "${llm.rag.deferred-resume-delay-ms:60000}")
-  @Transactional
   public int resumeDeferred() {
     List<UUID> cohorts = jobs.findCohortsWithDeferred(batchSize);
     int totalResumed = 0;

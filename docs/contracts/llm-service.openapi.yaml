@@ -12,7 +12,7 @@ info:
 
     ## Cambios de la 3.22.0 (aditivo)
 
-    3.22.0 (curso sin IA = cero LLM): respuesta 409 `AI_DISABLED` (`urn:tpi:llm:problem:ai-disabled`) cuando un curso no usa IA o no se pudo confirmar que la use, en generador, calibración de curso, `/rag/chat` y `/rag/documents`. Regla general: cualquier operación que llame a un modelo con un curso sin IA puede responder este 409. El tutor suma `incident_reason: ai_disabled`. `failure_code` suma `AI_DISABLED` en pedidos de generación, corridas shadow y corridas de calibración. Se incorpora `DEFERRED_NO_AI` al enum de estado de trabajos de ingesta RAG (`RagIngestionJob.state`). Aditivo.
+    3.22.0 (curso sin IA = cero LLM): respuesta 409 `AI_DISABLED` (`urn:tpi:llm:problem:ai-disabled`) cuando un curso no usa IA o no se pudo confirmar que la use, en generador, calibración de curso, `/rag/chat`, `/rag/documents` y `/admin/rag/benchmark/runs`. Regla general: cualquier operación que llame a un modelo con un curso sin IA puede responder este 409. El tutor suma `incident_reason: ai_disabled`. `failure_code` suma `AI_DISABLED` en pedidos de generación, corridas shadow y corridas de calibración. Se incorpora `DEFERRED_NO_AI` al enum de estado de trabajos de ingesta RAG (`RagIngestionJob.state`). Aditivo.
 
     ## Cambios de la 3.21.0 (aditivo)
 
@@ -2229,6 +2229,7 @@ paths:
         '400': {description: 'La cohorte no tiene casos activos (no_benchmark_cases) ni documentos activos (no_active_documents), el cuerpo es inválido, o la política es incoherente: top_k y min_chunks requieren min_score', content: {application/problem+json: {schema: {type: object}}}}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/AiDisabled'}
         '422': {description: Parámetros de la política de respaldo fuera de rango, content: {application/problem+json: {schema: {type: object}}}}
         '503': {description: 'El servicio de embeddings no está disponible; la corrida no se falsea (embedding_unavailable).', content: {application/problem+json: {schema: {type: object}}}}
   /admin/rag/benchmark/runs/{runId}:

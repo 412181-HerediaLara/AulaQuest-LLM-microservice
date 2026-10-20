@@ -161,6 +161,30 @@ class RagIngestionJobWorkerNoAiTest {
     verify(ingestion).ingestText(any(), any(), any());
   }
 
+  @Test
+  void deferredJobKeepsStagedCopyForResume() {
+    when(modePort.modeOf(cohortId)).thenReturn(CourseAiMode.NO_AI);
+    RagIngestionJob job = aLinkJob();
+    when(jobs.claimNextQueued()).thenReturn(Optional.of(job)).thenReturn(Optional.empty());
+    when(failures.deferAndReport(job)).thenReturn(true);
+
+    createWorker(guard).processNext();
+
+    verify(staging, never()).delete(any());
+  }
+
+  @Test
+  void jobClosedBeforeDeferReleasesStagedCopy() {
+    when(modePort.modeOf(cohortId)).thenReturn(CourseAiMode.NO_AI);
+    RagIngestionJob job = aLinkJob();
+    when(jobs.claimNextQueued()).thenReturn(Optional.of(job)).thenReturn(Optional.empty());
+    when(failures.deferAndReport(job)).thenReturn(false);
+
+    createWorker(guard).processNext();
+
+    verify(staging).delete(MaterialStagingPort.key(job.contentId(), job.version()));
+  }
+
   private RagDocument indexed(RagIngestionJob job) {
     return new RagDocument(
         new RagDocument.Identity(UUID.randomUUID(), cohortId, OffsetDateTime.now()),

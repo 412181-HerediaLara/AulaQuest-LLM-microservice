@@ -26,9 +26,9 @@ public interface RagIngestionWorkerQueuePort {
   boolean deferNoAi(UUID id);
 
   /** Lista los identificadores de cohortes que tienen al menos un trabajo en
-   * estado {@code DEFERRED_NO_AI}, con bloqueo pesimista ({@code FOR UPDATE
-   * SKIP LOCKED}) para que dos workers concurrentes no procesen la misma cohorte.
-   * Debe llamarse dentro de una transacción.
+   * estado {@code DEFERRED_NO_AI}. No bloquea filas: la reanudación por cohorte
+   * es un único {@code UPDATE} condicionado al estado, así que dos workers
+   * concurrentes no reanudan dos veces el mismo trabajo.
    * @param limitParam cantidad máxima de cohortes a devolver
    * @return cohortes con trabajos diferidos */
   List<UUID> findCohortsWithDeferred(int limitParam);

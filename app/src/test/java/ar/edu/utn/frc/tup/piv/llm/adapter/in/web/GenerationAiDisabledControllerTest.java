@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -242,5 +243,43 @@ class GenerationAiDisabledControllerTest {
     draftMvc.perform(asTeacher(post(url))).andExpect(status().isOk());
 
     verify(draftService).regenerateQuestion(eq(course), eq(requestId), eq(questionId), any());
+  }
+
+  @Test
+  void unauthorizedCallerGetsAuthErrorNotAiDisabledOnCourseWithoutAi() throws Exception {
+    when(modes.modeOf(course)).thenReturn(CourseAiMode.NO_AI);
+    String url = "/api/llm/v1/courses/" + course + "/generation-requests";
+
+    requestMvc
+        .perform(
+            post(url)
+                .header("Idempotency-Key", KEY)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(BODY))
+        .andExpect(status().isUnauthorized())
+        .andExpect(content().string(not(containsString("ai_disabled"))));
+
+    verifyNoInteractions(modes);
+    verify(requestService, never()).request(any(), any(), any(), any());
+  }
+
+  @Test
+  void unauthorizedCallerCannotProbeAiModeWhenRegenerating() throws Exception {
+    when(modes.modeOf(course)).thenReturn(CourseAiMode.NO_AI);
+    String url =
+        "/api/llm/v1/courses/"
+            + course
+            + "/generation-requests/"
+            + requestId
+            + "/draft/questions/"
+            + questionId
+            + "/regeneration";
+
+    draftMvc
+        .perform(post(url).contentType(MediaType.APPLICATION_JSON))
+        .andExpect(status().isUnauthorized())
+        .andExpect(content().string(not(containsString("ai_disabled"))));
+
+    verifyNoInteractions(modes);
   }
 }

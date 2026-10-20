@@ -45,7 +45,6 @@ public class RagIngestionFailureReporter {
   /** @param jobsParam cola interna de trabajos
    * @param eventProducerParam productor de eventos (outbox)
    * @param metricsParam métricas de observabilidad RAG */
-
   public RagIngestionFailureReporter(
       RagIngestionFailurePort jobsParam,
       KafkaEventProducer eventProducerParam,

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -14,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagBenchmarkPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
@@ -33,6 +35,8 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * AC-3 / AC-7: RagBenchmarkService saltea (no falla) cohortes sin IA;
@@ -71,39 +75,23 @@ class RagBenchmarkServiceAiDisabledTest {
         guard);
   }
 
-  @Test
-  void benchmarkSinAiSalteaCohorteSinFallarConNoAi() {
-    CourseAiGuard guard = new CourseAiGuard(id -> CourseAiMode.NO_AI);
+  @ParameterizedTest
+  @EnumSource(value = CourseAiMode.class, names = {"NO_AI", "UNKNOWN"})
+  void benchmarkSinAiRechazaSinMedirNiGuardarCorrida(CourseAiMode mode) {
+    CourseAiGuard guard = new CourseAiGuard(id -> mode);
     RagBenchmarkService service = createService(guard);
 
-    RagBenchmarkRun run = service.execute(cohort, null);
-
-    assertThat(run).isNotNull();
-    assertThat(run.courseCohortId()).isEqualTo(cohort);
-    assertThat(run.totalCases()).isEqualTo(0);
-    assertThat(run.successfulCases()).isEqualTo(0);
-    assertThat(run.kpiAchieved()).isFalse();
-    assertThat(run.details()).isEmpty();
+    assertThatThrownBy(() -> service.execute(cohort, null))
+        .isInstanceOf(CourseAiDisabledException.class)
+        .satisfies(ex -> {
+          CourseAiDisabledException e = (CourseAiDisabledException) ex;
+          assertThat(e.courseCohortId()).isEqualTo(cohort);
+          assertThat(e.domain()).isEqualTo(AiCallDomain.RAG);
+        });
 
     verify(embeddings, never()).embed(anyString(), any());
     verify(repository, never()).findActiveCases(any());
-  }
-
-  @Test
-  void benchmarkSinAiSalteaCohorteSinFallarConUnknown() {
-    CourseAiGuard guard = new CourseAiGuard(id -> CourseAiMode.UNKNOWN);
-    RagBenchmarkService service = createService(guard);
-
-    RagBenchmarkRun run = service.execute(cohort, null);
-
-    assertThat(run).isNotNull();
-    assertThat(run.courseCohortId()).isEqualTo(cohort);
-    assertThat(run.totalCases()).isEqualTo(0);
-    assertThat(run.successfulCases()).isEqualTo(0);
-    assertThat(run.details()).isEmpty();
-
-    verify(embeddings, never()).embed(anyString(), any());
-    verify(repository, never()).findActiveCases(any());
+    verify(repository, never()).saveRun(any(), any());
   }
 
   @Test
