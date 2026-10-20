@@ -1,6 +1,6 @@
 # Unificación de tipos del generador con el banco de teóricos
 
-> **Estado:** plan aprobado por el dueño del pedido; implementación pendiente.
+> **Estado:** implementado. LLM en `1616015dd` (rama `feature/unificar-tipos-generador`), front en `238a013a0`. Pendiente: `./mvnw verify` completo y prueba E2E. Ver [`estado-y-pendientes.md`](../../estado-y-pendientes.md).
 > **Método:** SDD (proposal → spec → design → tasks).
 > **Afecta:** `llm-service` (contrato del generador) y el front de teóricos (G04).
 > **No afecta:** el back de teóricos, que ya tiene `SHORT_ANSWER` y `OPEN_ANSWER` en `ItemType`.
