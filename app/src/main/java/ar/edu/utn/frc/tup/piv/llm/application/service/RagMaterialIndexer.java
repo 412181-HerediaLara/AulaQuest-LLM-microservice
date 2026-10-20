@@ -4,6 +4,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialDocumentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialIndexerQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.RagActiveVersionCollision;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
@@ -233,7 +236,11 @@ public class RagMaterialIndexer {
     // un lote fallido deja sus fragmentos sin vector, sin abortar todo el job. En
     // modo léxico no se invoca al proveedor (LLM-EP09-H10, CA2).
     List<EmbeddingResult> chunkEmbeddings =
-        RagEmbeddingPolicy.whenEnabled(materialIndex.vectorsEnabled(), () -> embedInLots(chunkTexts));
+        RagEmbeddingPolicy.whenEnabled(
+            materialIndex.vectorsEnabled(),
+            () -> AiCallScope.with(
+                new AiCallAttribution(AiCallDomain.RAG, courseCohortId, null),
+                () -> embedInLots(chunkTexts)));
 
     boolean replacing = !documents.findActiveByContent(courseCohortId, contentId).isEmpty();
     RagDocument document =

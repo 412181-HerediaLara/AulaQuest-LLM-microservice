@@ -6,6 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 class AiCallScopeTest {
@@ -58,6 +61,33 @@ class AiCallScopeTest {
         .isInstanceOf(IllegalStateException.class);
 
     assertThat(AiCallScope.current()).isEqualTo(AiCallAttribution.NONE);
+  }
+
+  @Test
+  void concurrentCoursesKeepTheirOwnAttributionAndReleaseReusedWorkers() throws Exception {
+    var first = new AiCallAttribution(AiCallDomain.TUTOR, COURSE, USER);
+    var second = new AiCallAttribution(AiCallDomain.RAG, UUID.randomUUID(), UUID.randomUUID());
+    var barrier = new CyclicBarrier(2);
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      var one = pool.submit(() -> checkConcurrentScope(first, barrier));
+      var two = pool.submit(() -> checkConcurrentScope(second, barrier));
+      assertThat(one.get(5, TimeUnit.SECONDS)).isEqualTo(AiCallAttribution.NONE);
+      assertThat(two.get(5, TimeUnit.SECONDS)).isEqualTo(AiCallAttribution.NONE);
+    }
+  }
+
+  private static AiCallAttribution checkConcurrentScope(
+      AiCallAttribution attribution, CyclicBarrier barrier) {
+    AiCallScope.with(attribution, () -> {
+      try {
+        barrier.await(5, TimeUnit.SECONDS);
+      } catch (Exception failure) {
+        throw new IllegalStateException(failure);
+      }
+      assertThat(AiCallScope.current()).isEqualTo(attribution);
+      return null;
+    });
+    return AiCallScope.current();
   }
 
 

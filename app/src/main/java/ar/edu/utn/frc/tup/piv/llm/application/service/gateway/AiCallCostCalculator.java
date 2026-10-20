@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,7 +27,7 @@ import org.springframework.stereotype.Component;
 public class AiCallCostCalculator {
   /** Decimales del costo calculado. */
   public static final int COST_SCALE = 8;
-  /** Logger de fallos al leer precios. */
+  /** Logger de fallos y uso de tarifas informativas. */
   private static final Logger LOG =
       LoggerFactory.getLogger(AiCallCostCalculator.class);
   /** Tokens que cubre cada precio configurado. */
@@ -42,6 +43,8 @@ public class AiCallCostCalculator {
   private final Clock clock;
   /** Precios ya leidos de la tabla, por proveedor y modelo. */
   private final Map<String, CachedPrice> cache = new ConcurrentHashMap<>();
+  /** Proveedor y modelo ya avisados por no tener precio. */
+  private final Set<String> unpriced = ConcurrentHashMap.newKeySet();
 
   /** @param properties configuracion con los precios por proveedor
    * @param pricesParam precios por modelo, opcional */
@@ -80,11 +83,21 @@ public class AiCallCostCalculator {
               .multiply(BigDecimal.valueOf(inputTokens))
               .add(price.usdPer1kOutput().multiply(BigDecimal.valueOf(outputTokens)));
     } else {
+      if (unpriced.add(providerKey + '|' + model)) {
+        String source = providerUsdPer1k.containsKey(providerKey) ? "PROVIDER_FALLBACK" : "MISSING";
+        LOG.warn("event=ai_model_price_missing provider={} model={} pricing_source={}"
+                + " legacy_cost_only=true",
+            logIdentifier(providerKey), logIdentifier(model), source);
+      }
       BigDecimal flat =
           BigDecimal.valueOf(providerUsdPer1k.getOrDefault(providerKey, 0.0));
       usd = flat.multiply(BigDecimal.valueOf((long) inputTokens + outputTokens));
     }
     return usd.divide(TOKENS_PER_PRICE_UNIT, COST_SCALE, RoundingMode.HALF_UP);
+  }
+
+  private static String logIdentifier(String value) {
+    return value == null ? "unknown" : value.replaceAll("[\\p{Cntrl}]", "_");
   }
 
   private Optional<AiModelPrice> tablePrice(String providerKey, String model) {
