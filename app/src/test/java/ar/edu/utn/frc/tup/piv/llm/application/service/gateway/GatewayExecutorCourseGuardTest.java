@@ -48,7 +48,9 @@ class GatewayExecutorCourseGuardTest {
   }
 
   private GatewayExecutor executor(boolean enforce) {
-    return new GatewayExecutor(FAST, budget, usage, breakers, guard, enforce);
+    GatewayExecutor executor = new GatewayExecutor(FAST, budget, usage, breakers);
+    executor.setCourseAiGuard(guard, enforce);
+    return executor;
   }
 
   private static GatewayExecutor.Spec<String> spec(

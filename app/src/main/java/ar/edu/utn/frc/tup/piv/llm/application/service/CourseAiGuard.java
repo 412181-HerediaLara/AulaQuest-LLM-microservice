@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import java.util.UUID;
@@ -24,15 +26,10 @@ public class CourseAiGuard {
     this.modes = modesParam;
   }
 
-  /**
-   * Indica si la cohorte puede gastar en IA.
-   * Devuelve {@code true} solo si el modo es {@code AI_ENABLED}.
-   * Ante {@code null}, {@code UNKNOWN} o cualquier falla del puerto
-   * devuelve {@code false} sin lanzar excepción.
-   *
-   * @param courseCohortId identificador de la cohorte; null → false
-   * @return true solo con {@code AI_ENABLED}
-   */
+  /** {@code true} solo con {@code AI_ENABLED}; con {@code null}, {@code UNKNOWN}
+   * o una falla del puerto devuelve {@code false} sin lanzar.
+   * @param courseCohortId identificador de la cohorte
+   * @return true solo con {@code AI_ENABLED} */
   public boolean allows(UUID courseCohortId) {
     if (courseCohortId == null) {
       return false;
@@ -54,6 +51,19 @@ public class CourseAiGuard {
   public void requireAi(UUID courseCohortId, AiCallDomain domain) {
     if (!allows(courseCohortId)) {
       throw new CourseAiDisabledException(courseCohortId, domain);
+    }
+  }
+
+  /** Corta si la atribución (o, sin curso, el alcance actual) es de un curso sin IA.
+   * @param attribution atribución de la llamada; {@code null} usa el alcance actual */
+  public void requireForCall(AiCallAttribution attribution) {
+    AiCallAttribution effective =
+        attribution != null && attribution.courseCohortId() != null
+            ? attribution
+            : AiCallScope.current();
+    UUID course = effective.courseCohortId();
+    if (course != null) {
+      requireAi(course, effective.domain());
     }
   }
 }

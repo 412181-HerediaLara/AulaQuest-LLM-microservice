@@ -77,8 +77,7 @@ public class RagIngestionJobRepository
 
   /** Encola el trabajo salvo que el material ya tenga uno QUEUED, RUNNING o
    * DEFERRED_NO_AI en esa cohorte y versión (advisory lock: el NOT EXISTS solo
-   * no es atómico). Un SUCCEEDED o en DEAD_LETTER se reencola: republicar exige
-   * reindexar.
+   * no es atómico). Un SUCCEEDED o DEAD_LETTER se reencola (republicar reindexa).
    * @param courseCohortId cohorte propietaria
    * @param source datos del material a procesar
    * @return el trabajo encolado, o vacío si ya había uno pendiente */

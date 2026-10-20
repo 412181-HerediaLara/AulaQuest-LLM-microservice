@@ -91,7 +91,7 @@ class RagChatServiceAiDisabledTest {
   }
 
   private RagChatService createService(CourseAiGuard guard) {
-    return new RagChatService(
+    RagChatService created = new RagChatService(
         models,
         new RagChatService.RagRetrieval(
             embeddings,
@@ -103,8 +103,9 @@ class RagChatServiceAiDisabledTest {
         new TutorInteractionService.ConversationStore(conversations, messages),
         new RagQueryGuardrail(),
         new RagChatService.Bookkeeping(audit, idempotency, new ObjectMapper(), new RagMetrics()),
-        new RagChatService.Timeouts(1000, 1000),
-        guard);
+        new RagChatService.Timeouts(1000, 1000));
+    created.setCourseAiGuard(guard);
+    return created;
   }
 
   @Test

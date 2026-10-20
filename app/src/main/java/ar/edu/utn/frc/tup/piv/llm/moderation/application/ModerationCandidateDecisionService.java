@@ -22,7 +22,6 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationDecisionRepos
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQueuePort;
 import jakarta.annotation.PreDestroy;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -99,7 +98,7 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
     this.fallback = fallbackParam;
   }
 
-  /** Guarda de curso sin IA y métricas; sin ellas el servicio se comporta como siempre.
+  /** Guarda de curso sin IA y métricas; sin ellas todo sigue igual.
    * @param guardParam verificación de curso con o sin IA
    * @param metricsParam métricas de moderación */
   @Autowired
@@ -129,13 +128,12 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
         fallbackParam);
   }
 
-  /** Sobrecarga para pruebas de curso sin IA.
-   * @param repositoryParam decisiones append-only
+  /** @param repositoryParam decisiones append-only
    * @param queueParam cola de re-moderación
    * @param routerParam Round Robin de proveedores
    * @param fallbackParam respaldo sin IA
-   * @param guardParam verificación de curso con o sin IA
-   * @param metricsParam métricas de moderación */
+   * @param guardParam guarda de curso
+   * @param metricsParam métricas */
   public ModerationCandidateDecisionService(
       ModerationDecisionRepositoryPort repositoryParam,
       ModerationRemoderationQueuePort queueParam,
@@ -150,7 +148,8 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
         DEFAULT_TIMEOUT_MS,
         TransactionOperations.withoutTransaction(),
         fallbackParam);
-    setNoAiSupport(guardParam, metricsParam);
+    this.guard = guardParam;
+    this.metrics = metricsParam;
   }
 
   /** Sin transacción real ni respaldo (pruebas con puertos simulados).
@@ -203,7 +202,7 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       replaceLegacy = true;
     }
 
-    if (isCourseWithoutAi(command.courseId())) {
+    if (NoAiModeration.courseWithoutAi(guard, command.courseId())) {
       return decideWithoutAi(command, replaceLegacy);
     }
 
@@ -343,10 +342,9 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
     };
   }
 
-  /** FR-060 / FR-061: con curso sin IA, la moderación decide solo con detectores
-   * deterministas. THREAT e INSULT bloquean con severidad ALTA/MEDIA y
-   * classifier_used deterministic; SELF_HARM queda PENDING sin re-moderación
-   * con modelo; NONE se publica ALLOW deterministic con marca interna en log y métrica.
+  /** Curso sin IA: decide solo con detectores deterministas. THREAT e INSULT
+   * bloquean; SELF_HARM queda PENDING sin re-moderación con modelo; NONE es
+   * ALLOW deterministic con marca interna (FR-060 / FR-061).
    * @param command candidato, contexto y clave de idempotencia
    * @param replaceLegacy true si reemplaza un ALLOW v1.1 sin severidad
    * @return decisión determinista */
@@ -359,73 +357,14 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       case INSULT -> persist(
           fallbackBlock(command, 0L, ModerationSeverity.MEDIA, ModerationCategory.OFFENSIVE),
           command, replaceLegacy);
-      case SELF_HARM -> degradeToPendingWithoutEnqueue(
-          command, 0L, replaceLegacy,
-          new Pending(SELF_HARM_PRIORITY,
-              fallback.alertsSelfHarm() ? ModerationCategory.SELF_HARM.name() : null));
-      case NONE -> allowWithoutAi(command, replaceLegacy);
+      case SELF_HARM -> persist(
+          NoAiModeration.pending(
+              command, fallback.alertsSelfHarm() ? ModerationCategory.SELF_HARM.name() : null),
+          command, replaceLegacy);
+      case NONE -> persist(NoAiModeration.allow(command, metrics), command, replaceLegacy);
     };
   }
 
-  /** Publica ALLOW deterministic con severidad BAJA, log específico y métrica interna.
-   * @param command candidato, contexto y clave de idempotencia
-   * @param replaceLegacy true si reemplaza un ALLOW v1.1 sin severidad
-   * @return decisión ALLOW guardada */
-  private ModerationDecision allowWithoutAi(
-      ModerationDecisionCommand command, boolean replaceLegacy) {
-    String key = command.messageId();
-    ModerationDecision decision =
-        ModerationDecision.verdict(
-            key,
-            FALLBACK_CLASSIFIER,
-            0L,
-            ContentHash.sha256(command.candidate()),
-            new ModerationDecision.Outcome(ModerationSeverity.BAJA, null));
-    LOG.info(
-        "Moderación sin IA: ALLOW deterministic para idempotency_key='{}', course_cohort_id='{}', unverified_no_ai=true",
-        LogSafe.value(key), LogSafe.value(command.courseId()));
-    if (metrics != null) {
-      metrics.recordUnverifiedNoAi(command.courseId());
-    }
-    return persist(decision, command, replaceLegacy);
-  }
-
-  /** Guarda el PENDING sin encolarlo en re-moderación con modelo.
-   * @param command candidato, contexto y clave de idempotencia
-   * @param latency latencia, en ms
-   * @param replaceLegacy true si reemplaza un ALLOW v1.1 sin severidad
-   * @param how prioridad en la cola y categoría del PENDING
-   * @return el PENDING vigente */
-  private ModerationDecision degradeToPendingWithoutEnqueue(
-      ModerationDecisionCommand command,
-      long latency,
-      boolean replaceLegacy,
-      Pending how) {
-    String key = command.messageId();
-    ModerationDecision base =
-        ModerationDecision.pending(
-            key,
-            new ModerationDecision.ClassifierRun(
-                ModerationReasonCode.ENGINE_UNAVAILABLE, "none", latency),
-            ContentHash.sha256(command.candidate()),
-            ModerationReasonCode.CONTEXTUAL_UNAVAILABLE);
-    ModerationDecision pending = how.category() == null ? base : base.withCategory(how.category());
-    return persist(pending, command, replaceLegacy);
-  }
-
-  /** Determina si el curso tiene IA deshabilitada.
-   * @param courseId identificador de la cohorte
-   * @return {@code true} si la cohorte opera en modo sin IA */
-  private boolean isCourseWithoutAi(String courseId) {
-    if (guard == null || courseId == null || courseId.isBlank()) {
-      return false;
-    }
-    try {
-      return !guard.allows(UUID.fromString(courseId.trim()));
-    } catch (IllegalArgumentException e) {
-      return false;
-    }
-  }
 
   private static ModerationDecision fallbackBlock(
       ModerationDecisionCommand command,

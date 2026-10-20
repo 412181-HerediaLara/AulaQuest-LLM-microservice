@@ -41,6 +41,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -279,17 +280,22 @@ public class RagIngestionService {
 
     UUID userId = actor != null ? actor.delegatedUserId() : null;
     AiCallAttribution attribution = new AiCallAttribution(AiCallDomain.RAG, courseCohortId, userId);
-    try {
-      return AiCallScope.with(attribution, () -> {
-        try {
-          return doUpload(courseCohortId, fileName, bytes, idempotencyKey, actor);
-        } catch (IOException e) {
-          throw new java.io.UncheckedIOException(e);
-        }
-      });
-    } catch (java.io.UncheckedIOException e) {
-      throw e.getCause();
+    AtomicReference<IOException> failure = new AtomicReference<>();
+    RagDocument saved =
+        AiCallScope.with(
+            attribution,
+            () -> {
+              try {
+                return doUpload(courseCohortId, fileName, bytes, idempotencyKey, actor);
+              } catch (IOException e) {
+                failure.set(e);
+                return null;
+              }
+            });
+    if (failure.get() != null) {
+      throw failure.get();
     }
+    return saved;
   }
 
   private RagDocument doUpload(
@@ -543,14 +549,15 @@ public class RagIngestionService {
             .findById(documentId)
             .orElseThrow(() -> new IllegalArgumentException("Fuente no encontrada: " + documentId));
 
+    UUID cohortId = document.courseCohortId();
     if (guard != null) {
-      guard.requireAi(document.courseCohortId(), AiCallDomain.RAG);
+      guard.requireAi(cohortId, AiCallDomain.RAG);
     }
 
     String content = visualIndexer.diagramChunkContent(document.fileName(), result);
     DocumentChunk chunk =
         DocumentChunk.nuevo(
-            document.courseCohortId(),
+            cohortId,
             documentId,
             document.fileName(),
             result.pageNumber(),
@@ -559,7 +566,7 @@ public class RagIngestionService {
     materialIndex.addChunk(
         chunk,
         materialIndex.vectorsEnabled()
-            ? visualIndexer.embedSafely(document.courseCohortId(), content)
+            ? visualIndexer.embedSafely(cohortId, content)
             : null);
   }
 

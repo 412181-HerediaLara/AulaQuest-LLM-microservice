@@ -56,7 +56,10 @@ class ModerationRemoderationNoAiTest {
             "default", new SeverityThresholds(0.5, 0.85),
             "omni", new SeverityThresholds(0.5, 0.85)));
 
-    private final ModerationRemoderationWorker worker =
+    private final ModerationRemoderationWorker worker = workerWithNoAiSupport();
+
+    private ModerationRemoderationWorker workerWithNoAiSupport() {
+        ModerationRemoderationWorker created =
             new ModerationRemoderationWorker(
                     new ModerationRemoderationWorker.Storage(
                             queue,
@@ -65,9 +68,10 @@ class ModerationRemoderationNoAiTest {
                     eventPublisher,
                     new ModerationRemoderationWorker.Classifiers(router),
                     new ModerationRemoderationWorker.QueueSettings(10, 5, 5000, 60000),
-                    meterRegistry,
-                    guard,
-                    fallback);
+                    meterRegistry);
+        created.setNoAiSupport(guard, fallback);
+        return created;
+    }
 
     private final UUID cohortId = UUID.fromString("22222222-3333-4444-5555-666666666666");
 

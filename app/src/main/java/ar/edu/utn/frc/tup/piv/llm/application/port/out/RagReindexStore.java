@@ -18,10 +18,9 @@ public interface RagReindexStore {
    * @return fragmentos tomados; vacía si no hay pendientes o no hay modelo activo */
   List<PendingChunk> claimBatch(int limit);
 
-  /** Toma con lock un lote de fragmentos excluyendo las cohortes indicadas.
-   * Útil para no reclamar fragmentos de cohortes sin IA en el ciclo de reindex.
-   * Si {@code excludedCohorts} está vacío, delega en {@link #claimBatch(int)}.
-   * Debe llamarse dentro de una transacción, que mantiene el lock hasta el commit.
+  /** Toma con lock un lote de fragmentos sin las cohortes excluidas (sin IA).
+   * Con {@code excludedCohorts} vacío equivale a {@link #claimBatch(int)}.
+   * Debe llamarse dentro de una transacción (mantiene el lock hasta el commit).
    * @param limit cantidad máxima de fragmentos
    * @param excludedCohorts cohortes cuyos fragmentos no se reclaman
    * @return fragmentos tomados; vacía si no hay pendientes o no hay modelo activo */

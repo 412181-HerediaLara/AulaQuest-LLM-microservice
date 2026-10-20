@@ -135,33 +135,6 @@ public class RagBenchmarkService {
         null);
   }
 
-  /** @param embeddingsParam vectorización de consultas
-   * @param vectorStoreParam almacén vectorial de búsqueda
-   * @param supportPoliciesParam política de respaldo vigente
-   * @param documentsParam repositorio de documentos activos
-   * @param repositoryParam persistencia de casos y corridas
-   * @param embeddingTimeoutMsParam timeout de embedding, en milisegundos
-   * @param guardParam guarda de modo de IA por cohorte */
-  public RagBenchmarkService(
-      EmbeddingInvocationService embeddingsParam,
-      VectorStorePort vectorStoreParam,
-      SupportPolicyPort supportPoliciesParam,
-      RagBenchmarkDocumentQueryPort documentsParam,
-      RagBenchmarkPort repositoryParam,
-      long embeddingTimeoutMsParam,
-      CourseAiGuard guardParam) {
-    this(
-        new Retrieval(
-            embeddingsParam,
-            vectorStoreParam,
-            (courseCohortId, documentIds, query, topK) -> List.of(),
-            supportPoliciesParam,
-            Duration.ofMillis(embeddingTimeoutMsParam)),
-        documentsParam,
-        repositoryParam,
-        guardParam);
-  }
-
   /** Se lanza cuando la cohorte no tiene casos de prueba activos. */
   public static class NoBenchmarkCasesException extends RuntimeException {
     /** Versión de serialización, fija porque la clase no persiste estado. */
@@ -261,9 +234,10 @@ public class RagBenchmarkService {
     SupportPolicy effective = policy != null ? policy : supportPolicies.current();
 
     List<RagCaseResult> results = new ArrayList<>(active.size());
+    AiCallAttribution attribution = new AiCallAttribution(AiCallDomain.RAG, courseCohortId, null);
     for (RagBenchmarkCase item : active) {
       RagCaseResult result = AiCallScope.with(
-          new AiCallAttribution(AiCallDomain.RAG, courseCohortId, null),
+          attribution,
           () -> evaluate(item, courseCohortId, activeDocs, effective, modality));
       results.add(result);
       if (result.crossCohortViolation()) {

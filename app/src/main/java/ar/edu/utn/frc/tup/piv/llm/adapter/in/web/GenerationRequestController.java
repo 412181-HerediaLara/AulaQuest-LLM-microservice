@@ -78,15 +78,11 @@ public class GenerationRequestController {
         new CourseAiGuard(id -> CourseAiMode.AI_ENABLED));
   }
 
-  /**
-   * Crea el controller con guarda explícita.
-   *
-   * @param serviceParam casos de uso del pedido de generación
+  /** @param serviceParam casos de uso del pedido de generación
    * @param authorizationParam resolución de identidad desde los headers
    * @param coursesParam verificación de rol docente sobre el curso-cohorte
    * @param privatePathParam prefijo de las rutas privadas
-   * @param guardParam guarda que verifica el modo de IA del curso
-   */
+   * @param guardParam guarda que verifica el modo de IA del curso */
   @Autowired
   public GenerationRequestController(
       GenerationRequestService serviceParam,

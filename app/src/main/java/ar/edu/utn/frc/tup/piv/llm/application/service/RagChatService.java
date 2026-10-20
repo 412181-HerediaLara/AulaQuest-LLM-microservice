@@ -127,7 +127,7 @@ public class RagChatService {
    * `prompts/tutor-rag/user-v2.txt` (#3959; v1 se conserva). */
   private final RagPromptBuilder userPrompts;
   /** Guarda de modo de IA por cohorte. */
-  private final CourseAiGuard guard;
+  private CourseAiGuard guard;
 
   /** @param embeddings vectorización de la pregunta del alumno
    * @param vectorStore almacén vectorial de búsqueda por similitud
@@ -195,8 +195,7 @@ public class RagChatService {
    * @param conversationStore repositorios de conversaciones y mensajes
    * @param guardrailParam guardarraíles y caché de respuestas
    * @param bookkeeping auditoría, idempotencia, mapper Jackson y métricas
-   * @param timeouts timeouts de modelo y de embedding
-   * @param guardParam guarda de modo de IA por cohorte */
+   * @param timeouts timeouts de modelo y de embedding */
   @org.springframework.beans.factory.annotation.Autowired
   public RagChatService(
       ModelInvocationService modelsParam,
@@ -204,8 +203,7 @@ public class RagChatService {
       TutorInteractionService.ConversationStore conversationStore,
       RagQueryGuardrail guardrailParam,
       Bookkeeping bookkeeping,
-      Timeouts timeouts,
-      CourseAiGuard guardParam) {
+      Timeouts timeouts) {
     this.models = modelsParam;
     this.embeddings = retrieval.embeddings();
     this.documents = retrieval.documents();
@@ -229,23 +227,13 @@ public class RagChatService {
     this.embeddingTimeout = Duration.ofMillis(timeouts.embeddingTimeoutMs());
     this.systemPromptTemplate = RagChatSupport.readPrompt("system-v2.txt");
     this.userPrompts = new RagPromptBuilder(RagChatSupport.readPrompt("user-v2.txt"));
-    this.guard = guardParam;
   }
 
-  /** @param modelsParam invocación al modelo tutor
-   * @param retrieval embeddings, vector store y documentos para RAG
-   * @param conversationStore repositorios de conversaciones y mensajes
-   * @param guardrailParam guardarraíles y caché de respuestas
-   * @param bookkeeping auditoría, idempotencia, mapper Jackson y métricas
-   * @param timeouts timeouts de modelo y de embedding */
-  public RagChatService(
-      ModelInvocationService modelsParam,
-      RagRetrieval retrieval,
-      TutorInteractionService.ConversationStore conversationStore,
-      RagQueryGuardrail guardrailParam,
-      Bookkeeping bookkeeping,
-      Timeouts timeouts) {
-    this(modelsParam, retrieval, conversationStore, guardrailParam, bookkeeping, timeouts, null);
+  /** Guarda de IA por curso; sin ella no se verifica el modo.
+   * @param guardParam guarda de modo de IA por cohorte */
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setCourseAiGuard(CourseAiGuard guardParam) {
+    this.guard = guardParam;
   }
 
   /** Responde una pregunta del alumno sobre el material del curso (`POST

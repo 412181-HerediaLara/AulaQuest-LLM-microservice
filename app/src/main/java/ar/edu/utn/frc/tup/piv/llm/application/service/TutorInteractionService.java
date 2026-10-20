@@ -38,6 +38,7 @@ import java.time.OffsetDateTime;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -133,7 +134,7 @@ public class TutorInteractionService {
   /** Integración opt-in; ausente solo en constructores de compatibilidad. */
   private final GatewayLogicalInvocation logicalInvocation;
   /** Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm). */
-  private final CourseAiGuard courseAiGuard;
+  private CourseAiGuard courseAiGuard;
 
   /** Persistencia de una conversación y sus turnos: siempre se leen/escriben
    * juntas.
@@ -199,8 +200,7 @@ public class TutorInteractionService {
    * @param store repositorios
    * @param metricsParam métricas
    * @param timeoutMs timeout en ms
-   * @param guards cuota y clasificador de intención
-   * @param courseAiGuardParam guarda de disponibilidad de IA por cohorte */
+   * @param guards cuota y clasificador de intención */
   @Autowired
   public TutorInteractionService(
       ModelInvocationService modelsParam,
@@ -208,8 +208,7 @@ public class TutorInteractionService {
       ConversationStore store,
       TutorMetrics metricsParam,
       @Value("${llm.tutor.invocation-timeout-ms:8000}") long timeoutMs,
-      Guards guards,
-      CourseAiGuard courseAiGuardParam) {
+      Guards guards) {
     TutorQuotaPolicy quotaPolicyParam = guards.quota();
     this.models = modelsParam;
     this.metrics = metricsParam != null ? metricsParam : new TutorMetrics();
@@ -227,23 +226,13 @@ public class TutorInteractionService {
         quotaPolicyParam != null
             ? quotaPolicyParam
             : new TutorQuotaPolicy(new QuotaRegistry(), DEFAULT_MAX_MESSAGES_PER_CHALLENGE, true);
-    this.courseAiGuard = courseAiGuardParam;
   }
 
-  /** @param modelsParam modelo
-   * @param bookkeeping idempotencia y auditoría
-   * @param store repositorios
-   * @param metricsParam métricas
-   * @param timeoutMs timeout en ms
-   * @param guards cuota y clasificador de intención */
-  public TutorInteractionService(
-      ModelInvocationService modelsParam,
-      Bookkeeping bookkeeping,
-      ConversationStore store,
-      TutorMetrics metricsParam,
-      long timeoutMs,
-      Guards guards) {
-    this(modelsParam, bookkeeping, store, metricsParam, timeoutMs, guards, null);
+  /** Guarda de IA por curso; sin ella no se verifica el modo.
+   * @param courseAiGuardParam guarda de disponibilidad de IA por cohorte */
+  @Autowired
+  void setCourseAiGuard(CourseAiGuard courseAiGuardParam) {
+    this.courseAiGuard = courseAiGuardParam;
   }
 
   /** @param modelsParam invocación al modelo tutor
@@ -337,43 +326,11 @@ public class TutorInteractionService {
     UUID interactionId = UUID.randomUUID();
     String traceId = actor != null ? actor.traceId() : null;
 
-    Guardrail guard;
-    Response response;
-
-    if (courseAiGuard != null && !courseAiGuard.allows(request.courseCohortId())) {
-      Conversation conversation =
-          existing != null ? existing : conversations.save(nuevaConversacion(request));
-      response = aiDisabled(request, conversation, traceId);
-      guard = null;
-    } else if (inputGuard.isSuspicious(request.message())) {
-      Conversation conversation =
-          existing != null ? existing : conversations.save(nuevaConversacion(request));
-      response = block(TutorIntentGate.Blocked.jailbreak(request.language()), request, conversation, traceId);
-      guard = Guardrail.INPUT_SUSPICIOUS;
-    } else {
-      try {
-        quotaPolicy.enforce(
-            request.learnerId(),
-            request.courseCohortId(),
-            request.challengeId(),
-            conversations,
-            messages,
-            metrics);
-      } catch (QuotaExceededException ex) {
-        idempotency.release(OPERATION, actor, idempotencyKey);
-        throw ex;
-      }
-
-      Conversation conversation =
-          existing != null ? existing : conversations.save(nuevaConversacion(request));
-      TurnResult turn =
-          AiCallScope.with(
-              new AiCallAttribution(
-                  AiCallDomain.TUTOR, request.courseCohortId(), request.learnerId()),
-              () -> classifiedTurn(request, conversation, traceId, actor, idempotencyKey));
-      response = turn.response();
-      guard = turn.guard();
-    }
+    TurnResult turn =
+        shortCircuit(request, existing, traceId)
+            .orElseGet(() -> modelTurn(request, existing, traceId, actor, idempotencyKey));
+    Response response = turn.response();
+    Guardrail guard = turn.guard();
 
     audit.record(
         OPERATION, "tutor-interaction", interactionId, actor, auditDetails(request, response, guard));
@@ -384,6 +341,46 @@ public class TutorInteractionService {
       metrics.recordGuardrail(guard);
     }
     return response;
+  }
+
+  // Curso sin IA o entrada sospechosa: responde sin cuota ni modelo.
+  private Optional<TurnResult> shortCircuit(Request request, Conversation existing, String traceId) {
+    boolean withoutAi = courseAiGuard != null && !courseAiGuard.allows(request.courseCohortId());
+    if (!withoutAi && !inputGuard.isSuspicious(request.message())) {
+      return Optional.empty();
+    }
+    Conversation conversation =
+        existing != null ? existing : conversations.save(nuevaConversacion(request));
+    if (withoutAi) {
+      return Optional.of(new TurnResult(aiDisabled(request, conversation, traceId), null));
+    }
+    return Optional.of(
+        new TurnResult(
+            block(TutorIntentGate.Blocked.jailbreak(request.language()), request, conversation, traceId),
+            Guardrail.INPUT_SUSPICIOUS));
+  }
+
+  // Turno normal: cuota, conversación y llamada al modelo con su alcance de IA.
+  private TurnResult modelTurn(
+      Request request, Conversation existing, String traceId, CallerIdentity actor, UUID idempotencyKey) {
+    try {
+      quotaPolicy.enforce(
+          request.learnerId(),
+          request.courseCohortId(),
+          request.challengeId(),
+          conversations,
+          messages,
+          metrics);
+    } catch (QuotaExceededException ex) {
+      idempotency.release(OPERATION, actor, idempotencyKey);
+      throw ex;
+    }
+
+    Conversation conversation =
+        existing != null ? existing : conversations.save(nuevaConversacion(request));
+    return AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.TUTOR, request.courseCohortId(), request.learnerId()),
+        () -> classifiedTurn(request, conversation, traceId, actor, idempotencyKey));
   }
 
   // Capa 4: solo un mensaje legítimo (o uno que no se pudo clasificar) llega

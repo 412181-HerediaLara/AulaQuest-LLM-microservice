@@ -70,8 +70,8 @@ class TutorInteractionServiceAiDisabledTest {
             new TutorInteractionService.ConversationStore(conversations, messages),
             new TutorMetrics(),
             2000,
-            new TutorInteractionService.Guards(quotaPolicy, classifier, material, rulesFallback),
-            guard);
+            new TutorInteractionService.Guards(quotaPolicy, classifier, material, rulesFallback));
+    service.setCourseAiGuard(guard);
   }
 
   @ParameterizedTest

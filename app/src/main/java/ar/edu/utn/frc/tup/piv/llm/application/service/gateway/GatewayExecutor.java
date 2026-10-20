@@ -5,8 +5,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog.Outcome;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Decision;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalAccounting;
@@ -51,7 +49,7 @@ public class GatewayExecutor {
   private GatewayPhysicalAccounting physicalAccounting;
   /** Reloj monotónico para operaciones TUTOR. */
   private final LongSupplier ticker;
-  /** Guarda de IA por curso; nula en compatibilidad. */
+  /** Guarda de IA por curso; nula si no se cableó. */
   private CourseAiGuard guard;
   /** Si la guarda por curso está activa. */
   private boolean enforce = true;
@@ -69,37 +67,11 @@ public class GatewayExecutor {
    * @param budgetParam autoridad presupuestaria existente
    * @param usageLogParam métricas compatibles
    * @param accountingParam observación física propia */
-  public GatewayExecutor(GatewayProperties properties, GatewayBudget budgetParam,
-      GatewayUsageLog usageLogParam, GatewayPhysicalAccounting accountingParam) {
-    this(properties, budgetParam, usageLogParam, accountingParam, null);
-  }
-
-  /** @param properties configuración vigente
-   * @param budgetParam autoridad presupuestaria existente
-   * @param usageLogParam métricas compatibles
-   * @param accountingParam observación física propia
-   * @param guardParam guarda de acceso a IA por curso
-   * @param enforceParam si se activa la verificación por curso */
   @Autowired
   public GatewayExecutor(GatewayProperties properties, GatewayBudget budgetParam,
-      GatewayUsageLog usageLogParam, GatewayPhysicalAccounting accountingParam,
-      CourseAiGuard guardParam,
-      @Value("${llm.course-ai.enforce:true}") boolean enforceParam) {
-    this(properties, budgetParam, usageLogParam, accountingParam, guardParam);
-    this.enforce = enforceParam;
-  }
-
-  /** @param properties configuración vigente
-   * @param budgetParam autoridad presupuestaria existente
-   * @param usageLogParam métricas compatibles
-   * @param accountingParam observación física propia
-   * @param guardParam guarda de acceso a IA por curso */
-  public GatewayExecutor(GatewayProperties properties, GatewayBudget budgetParam,
-      GatewayUsageLog usageLogParam, GatewayPhysicalAccounting accountingParam,
-      CourseAiGuard guardParam) {
+      GatewayUsageLog usageLogParam, GatewayPhysicalAccounting accountingParam) {
     this(properties, budgetParam, usageLogParam);
-    this.physicalAccounting = accountingParam;
-    this.guard = guardParam;
+    physicalAccounting = accountingParam;
   }
 
   /** @param policyParam política de reintentos/backoff/circuit breaker
@@ -119,46 +91,12 @@ public class GatewayExecutor {
         new GatewayProperties.Tutor(), System::nanoTime);
   }
 
-  /** @param policyParam política vigente
-   * @param budgetParam presupuesto de función
-   * @param usageLogParam registro de uso
-   * @param guardParam guarda de acceso a IA por curso */
-  public GatewayExecutor(GatewayPolicy policyParam, GatewayBudget budgetParam,
-      GatewayUsageLog usageLogParam, CourseAiGuard guardParam) {
-    this(policyParam, budgetParam, usageLogParam, new ProviderBreakers(policyParam), guardParam, true);
-  }
-
-  /** @param policyParam política vigente
-   * @param budgetParam presupuesto de función
-   * @param usageLogParam registro de uso
+  /** Guarda de IA por curso (red de seguridad antes del proveedor).
    * @param guardParam guarda de acceso a IA por curso
    * @param enforceParam si se activa la verificación por curso */
-  public GatewayExecutor(GatewayPolicy policyParam, GatewayBudget budgetParam,
-      GatewayUsageLog usageLogParam, CourseAiGuard guardParam, boolean enforceParam) {
-    this(policyParam, budgetParam, usageLogParam, new ProviderBreakers(policyParam), guardParam, enforceParam);
-  }
-
-  /** @param policyParam política vigente
-   * @param budgetParam presupuesto de función
-   * @param usageLogParam registro de uso
-   * @param breakersParam breakers compartidos por este executor
-   * @param guardParam guarda de acceso a IA por curso */
-  public GatewayExecutor(GatewayPolicy policyParam, GatewayBudget budgetParam,
-      GatewayUsageLog usageLogParam, ProviderBreakers breakersParam,
-      CourseAiGuard guardParam) {
-    this(policyParam, budgetParam, usageLogParam, breakersParam, guardParam, true);
-  }
-
-  /** @param policyParam política vigente
-   * @param budgetParam presupuesto de función
-   * @param usageLogParam registro de uso
-   * @param breakersParam breakers compartidos por este executor
-   * @param guardParam guarda de acceso a IA por curso
-   * @param enforceParam si se activa la verificación por curso */
-  public GatewayExecutor(GatewayPolicy policyParam, GatewayBudget budgetParam,
-      GatewayUsageLog usageLogParam, ProviderBreakers breakersParam,
-      CourseAiGuard guardParam, boolean enforceParam) {
-    this(policyParam, budgetParam, usageLogParam, breakersParam);
+  @Autowired
+  void setCourseAiGuard(
+      CourseAiGuard guardParam, @Value("${llm.course-ai.enforce:true}") boolean enforceParam) {
     this.guard = guardParam;
     this.enforce = enforceParam;
   }
@@ -352,19 +290,8 @@ public class GatewayExecutor {
   /** Corta la llamada si el curso/cohorte no tiene permitido el uso de IA.
    * @param spec especificación de la llamada a ejecutar */
   private void checkCourseAiGuard(Spec<?> spec) {
-    if (!enforce || guard == null) {
-      return;
-    }
-    AiCallAttribution attribution = spec != null ? spec.attribution() : null;
-    UUID course = attribution != null ? attribution.courseCohortId() : null;
-    AiCallDomain domain = attribution != null ? attribution.domain() : null;
-    if (course == null) {
-      AiCallAttribution scope = AiCallScope.current();
-      course = scope.courseCohortId();
-      domain = scope.domain();
-    }
-    if (course != null && !guard.allows(course)) {
-      throw new CourseAiDisabledException(course, domain);
+    if (enforce && guard != null) {
+      guard.requireForCall(spec == null ? null : spec.attribution());
     }
   }
 

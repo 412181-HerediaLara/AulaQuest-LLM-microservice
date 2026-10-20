@@ -173,72 +173,80 @@ final class RagVisualIndexer {
       Source source, byte[] bytes, List<RagPage> classified, List<DocumentChunk> chunks) {
     return AiCallScope.with(
         new AiCallAttribution(AiCallDomain.RAG, source.courseCohortId(), null),
-        () -> {
-          // Sin páginas escaneadas el OCR no aporta nada: ni se invoca ni se reporta su
-          // indisponibilidad (un PDF 100 % texto nativo no debe contar).
-          boolean hasScannedPages =
-              classified.stream().anyMatch(page -> page.pageType() == PageType.SCANNED_TEXT);
-          if (!hasScannedPages) {
-            return false;
-          }
-          if (ocr.isEnabled() && !ocr.available()) {
-            // OCR habilitado pero sin tessdata: las escaneadas quedan sin texto. Se
-            // reporta una vez por documento y se marca el resultado incompleto, sin
-            // invocar el nativo.
-            metrics.recordOcrUnavailable(ocr.unavailableReason());
-            LOG.warn(
-                "OCR habilitado pero no disponible; se omiten las escaneadas [documentId={}]",
-                source.documentId());
-            return true;
-          }
-          long start = System.nanoTime();
-          boolean truncated = false;
-          for (RagPage page : classified) {
-            if (page.pageType() != PageType.SCANNED_TEXT) {
-              continue;
-            }
-            // Tope de tiempo por documento: el OCR es la fase dominante y un PDF
-            // patológico (muchas escaneadas) dejaría al worker ocupado sin fin. Al
-            // agotarse el presupuesto se deja de reconocer; las páginas restantes
-            // quedan sin texto y la evaluación de calidad las considera.
-            if (budgetExhausted(System.nanoTime() - start)) {
-              LOG.warn(
-                  "Presupuesto de OCR agotado; se omiten las escaneadas restantes [documentId={},"
-                      + " page={}]",
-                  source.documentId(),
-                  page.pageNumber());
-              truncated = true;
-              break;
-            }
-            // B2: además del corte entre páginas, la propia página se acota con el
-            // presupuesto restante para que una escaneada lenta no se pase del tope.
-            Duration budget = remainingOcrBudget(start);
-            Optional<String> recognized = ocr.recognize(bytes, page.pageNumber(), budget);
-            recognized.ifPresent(
-                text ->
-                    addSplitChunks(
-                        source,
-                        page.pageNumber(),
-                        text,
-                        PageType.SCANNED_TEXT.name(),
-                        chunks));
-            // Una página sin texto que consumió el presupuesto restante venció por
-            // timeout dentro del OCR: queda sin texto igual que las omitidas, y el
-            // reporte de calidad debe marcarse incompleto (B1).
-            if (recognized.isEmpty() && budgetExhausted(System.nanoTime() - start)) {
-              LOG.warn(
-                  "Presupuesto de OCR agotado dentro de la página [documentId={}, page={}]",
-                  source.documentId(),
-                  page.pageNumber());
-              truncated = true;
-              break;
-            }
-          }
-          if (truncated) {
-            metrics.recordOcrTruncated();
-          }
-          return truncated;
-        });
+        () -> appendOcrChunksInScope(source, bytes, classified, chunks));
+  }
+
+  /** @param source cohorte, documento y nombre del material
+   * @param bytes contenido del PDF
+   * @param classified páginas clasificadas del documento
+   * @param chunks lista a la que se agregan los textos OCR
+   * @return {@code true} si quedaron páginas escaneadas sin reconocer */
+  private boolean appendOcrChunksInScope(
+      Source source, byte[] bytes, List<RagPage> classified, List<DocumentChunk> chunks) {
+    // Sin páginas escaneadas el OCR no aporta nada: ni se invoca ni se reporta su
+    // indisponibilidad (un PDF 100 % texto nativo no debe contar).
+    boolean hasScannedPages =
+        classified.stream().anyMatch(page -> page.pageType() == PageType.SCANNED_TEXT);
+    if (!hasScannedPages) {
+      return false;
+    }
+    if (ocr.isEnabled() && !ocr.available()) {
+      // OCR habilitado pero sin tessdata: las escaneadas quedan sin texto. Se
+      // reporta una vez por documento y se marca el resultado incompleto, sin
+      // invocar el nativo.
+      metrics.recordOcrUnavailable(ocr.unavailableReason());
+      LOG.warn(
+          "OCR habilitado pero no disponible; se omiten las escaneadas [documentId={}]",
+          source.documentId());
+      return true;
+    }
+    long start = System.nanoTime();
+    boolean truncated = false;
+    for (RagPage page : classified) {
+      if (page.pageType() != PageType.SCANNED_TEXT) {
+        continue;
+      }
+      // Tope de tiempo por documento: el OCR es la fase dominante y un PDF
+      // patológico (muchas escaneadas) dejaría al worker ocupado sin fin. Al
+      // agotarse el presupuesto se deja de reconocer; las páginas restantes
+      // quedan sin texto y la evaluación de calidad las considera.
+      if (budgetExhausted(System.nanoTime() - start)) {
+        LOG.warn(
+            "Presupuesto de OCR agotado; se omiten las escaneadas restantes [documentId={},"
+                + " page={}]",
+            source.documentId(),
+            page.pageNumber());
+        truncated = true;
+        break;
+      }
+      // B2: además del corte entre páginas, la propia página se acota con el
+      // presupuesto restante para que una escaneada lenta no se pase del tope.
+      Duration budget = remainingOcrBudget(start);
+      Optional<String> recognized = ocr.recognize(bytes, page.pageNumber(), budget);
+      recognized.ifPresent(
+          text ->
+              addSplitChunks(
+                  source,
+                  page.pageNumber(),
+                  text,
+                  PageType.SCANNED_TEXT.name(),
+                  chunks));
+      // Una página sin texto que consumió el presupuesto restante venció por
+      // timeout dentro del OCR: queda sin texto igual que las omitidas, y el
+      // reporte de calidad debe marcarse incompleto (B1).
+      if (recognized.isEmpty() && budgetExhausted(System.nanoTime() - start)) {
+        LOG.warn(
+            "Presupuesto de OCR agotado dentro de la página [documentId={}, page={}]",
+            source.documentId(),
+            page.pageNumber());
+        truncated = true;
+        break;
+      }
+    }
+    if (truncated) {
+      metrics.recordOcrTruncated();
+    }
+    return truncated;
   }
 
   /** @param startNanos instante de inicio del OCR del documento

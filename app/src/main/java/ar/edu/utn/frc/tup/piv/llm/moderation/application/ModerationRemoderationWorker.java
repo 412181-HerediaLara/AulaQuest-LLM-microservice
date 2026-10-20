@@ -65,9 +65,9 @@ public class ModerationRemoderationWorker {
   /** Registro de métricas para contador interno sin IA. */
   private final MeterRegistry meters;
   /** Verificación de curso sin IA. */
-  private final CourseAiGuard guard;
+  private CourseAiGuard guard;
   /** Respaldo determinista sin IA. */
-  private final FallbackModerationPort fallback;
+  private FallbackModerationPort fallback;
 
   /** @param router Round Robin de proveedores; ya devuelve la severidad aplicada */
   public record Classifiers(RoundRobinModerationRouter router) { }
@@ -101,38 +101,13 @@ public class ModerationRemoderationWorker {
    * @param classifiersParam Round Robin y clasificador de severidad
    * @param settingsParam lote, intentos y backoff
    * @param meterRegistry registro de métricas */
-  public ModerationRemoderationWorker(
-      Storage storageParam,
-      ModerationEventPublisherPort eventPublisherParam,
-      Classifiers classifiersParam,
-      QueueSettings settingsParam,
-      MeterRegistry meterRegistry) {
-    this(
-        storageParam,
-        eventPublisherParam,
-        classifiersParam,
-        settingsParam,
-        meterRegistry,
-        null,
-        null);
-  }
-
-  /** @param storageParam cola, decisiones y transacción
-   * @param eventPublisherParam publicador del veredicto diferido
-   * @param classifiersParam Round Robin y clasificador de severidad
-   * @param settingsParam lote, intentos y backoff
-   * @param meterRegistry registro de métricas
-   * @param guardParam verificación de curso con o sin IA
-   * @param fallbackParam evaluación determinista sin IA */
   @Autowired
   public ModerationRemoderationWorker(
       Storage storageParam,
       ModerationEventPublisherPort eventPublisherParam,
       Classifiers classifiersParam,
       QueueSettings settingsParam,
-      MeterRegistry meterRegistry,
-      CourseAiGuard guardParam,
-      FallbackModerationPort fallbackParam) {
+      MeterRegistry meterRegistry) {
     this.queue = storageParam.queue();
     this.decisionRepository = storageParam.decisions();
     this.transactions = storageParam.transactions();
@@ -149,6 +124,13 @@ public class ModerationRemoderationWorker {
             "llm.moderation.queue.pending", queue, ModerationRemoderationQueuePort::pendingCount)
         .description("Re-moderation jobs waiting to be processed")
         .register(meterRegistry);
+  }
+
+  /** Curso sin IA: guarda y detectores deterministas; sin ellos el worker no cambia.
+   * @param guardParam verificación de curso con o sin IA
+   * @param fallbackParam evaluación determinista sin IA */
+  @Autowired
+  void setNoAiSupport(CourseAiGuard guardParam, FallbackModerationPort fallbackParam) {
     this.guard = guardParam;
     this.fallback = fallbackParam;
   }

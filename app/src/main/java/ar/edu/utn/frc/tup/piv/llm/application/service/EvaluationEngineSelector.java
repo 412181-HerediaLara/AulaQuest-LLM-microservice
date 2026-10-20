@@ -37,7 +37,7 @@ public class EvaluationEngineSelector {
   /** Elige el motor de una pasada de evaluación y la cuenta en
    * {@code llm.evaluator.engine}: cada evaluación y cada reintento suman uno.
    * @param courseCohortId curso/cohorte del intento
-   * @return {@code MODEL} solo si Cursos informa el curso con IA; si no, {@code RULES} */
+   * @return {@code MODEL} solo con IA informada; si no, {@code RULES} */
   public EvaluationEngine engineFor(UUID courseCohortId) {
     CourseAiMode mode = modeOf(courseCohortId);
     EvaluationEngine engine = EvaluationEngine.forCourse(mode);
