@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.generator.SampleCourseMaterial;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerJudgePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerSimilarityPort;
@@ -65,7 +64,6 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
   @Autowired private GenerationDraftStore draftStore;
   @MockitoBean private OpenAnswerSimilarityPort similarity;
   @MockitoBean private OpenAnswerJudgePort judge;
-  @MockitoBean private CourseAiModePort modes;
 
   @BeforeEach
   void courseWithAi() {
