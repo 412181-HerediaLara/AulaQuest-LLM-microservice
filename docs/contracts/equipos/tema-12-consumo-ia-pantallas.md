@@ -8,6 +8,42 @@
 
 ## 0. Quién es dueño de qué
 
+### Ampliación financiera aditiva — 2026-10-20 (pendiente de integración FE)
+
+La conformidad previa de las seis pantallas cubre los contratos **informativos**, no acredita
+consumo de estos recursos nuevos ni una E2E desplegada. OpenAPI 3.22.0 añade, bajo `/api/llm`:
+
+| Operación | Identidad | Resultado |
+|---|---|---|
+| GET `/me/ai-economic-balance?course_cohort_id=<UUID>` | Alumno autenticado o delegación M2M vigente, inscripción activa | Saldo propio; no crea crédito |
+| GET `/courses/{course_cohort_id}/ai-budget/students/{student_id}/balance` | ADMIN o docente gestor de esa cohorte, comprobado con Courses | Saldo financiero auditado |
+| POST `/courses/{course_cohort_id}/ai-budget/students/{student_id}/top-ups` | ADMIN o docente con escritura real en esa cohorte | Incremento idempotente, auditado y limitado por bolsa |
+| GET `/courses/{course_cohort_id}/ai-budget/students/{student_id}/credits?limit=20&cursor=<UUID>` | ADMIN o docente gestor de esa cohorte | Historia paginada, máximo 100, cursor de esa cuenta |
+
+Recarga: `{"amount_usd":"0.2500","reason":"Ampliación autorizada para práctica"}` y
+`Idempotency-Key` UUID. No es el PUT absoluto: repetir clave/contenido conserva el crédito;
+cambiar alumno, cohorte, motivo o importe genera 409. ADMIN no sustituye inscripción activa
+del alumno. Caída de Courses/auditoría/persistencia falla cerrado (503), no concede crédito.
+
+Saldo devuelve cadenas de ocho decimales: `allocated_usd`, `historical_debit_usd`,
+`settled_usd`, `reserved_usd`, `available_usd`; también `initialization_status`, `enforcement`,
+`allocation_version` y `queried_at`. Disponible puede ser negativo por evidencia tardía;
+no redondear antes de compararlo. `PENDING_POOL` no es saldo gratuito. Historia incluye
+delta, total resultante, actor/origen, motivo y fecha; `next_cursor` puede exigir una última
+página vacía. Asignaciones anteriores aparecen como diferencias entre versiones históricas.
+
+Errores RFC 7807: 401/403 identidad/pertenencia; 422 importe, UUID o cursor inválido;
+409 `idempotency_conflict` o `budget_exceeded`; 503 dependencia indispensable. Tutor añade
+429 `ai_balance_exhausted`, 503 `ai_pricing_unavailable` y conflicto económico controlado;
+no convertirlos en éxito pedagógico. Replay conserva un rechazo: usar clave nueva tras recarga.
+
+El frontend existente no necesita cambiar para seguir mostrando informes. Franco/Lucho deben
+acordar cómo representar reservas/deuda y los nuevos rechazos antes de activar el recorrido
+integrado. No se reabren S1, C1 ni Kafka. El acceso global por usuario y su flag de privacidad
+no se amplían: estos son recursos propios o de una cohorte autorizada, con controles separados.
+Backend local puede validarse sin FE, pero sanitización de headers, autenticación y despliegue
+se prueban con Gateway real en entorno autorizado. No se inventan hosts ni tokens en ejemplos.
+
 ### Aclaración económica posterior a #190/#205
 
 El wire vigente no cambia en el cierre Sprint 3. consumed_usd agrega costos físicos conocidos,

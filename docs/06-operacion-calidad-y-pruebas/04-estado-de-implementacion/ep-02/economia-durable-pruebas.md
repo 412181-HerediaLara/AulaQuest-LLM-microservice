@@ -1,5 +1,53 @@
 # Economía durable — matriz y evidencia de validación
 
+## Presupuesto individual prospectivo — 2026-10-20
+
+Primera rama del plan aprobado: `feature/s03/llm-s03-h9843-presupuesto-individual`.
+Base inicial `2e6c6ae4fcae40960f950ac2f37ad61bc261e029` (#249); integrar avances concurrentes
+antes del gate definitivo. Los gates históricos de abajo no validan este código.
+
+| Suite | Evidencia que debe acreditar este incremento |
+|---|---|
+| EconomicLedgerIT | Reserva concurrente, todos los intentos con costo, delta tardío/negativo, NULL/retenciones, inicial único/pending, recarga/replay/auditoría y financiación protegida aun sin admisiones |
+| CourseBudgetControllerIT | Balance propio y administrativo, ADMIN/docente propio, docente ajeno rechazado, recarga incremental y replay, paginación/errores; contratos informativos anteriores conservados |
+| GatewayEconomicUpgradeIT | Esquema limpio y upgrade desde V152/V154/V156/V161 conservando filas/checksums y modalidad FIXED; V163 aditiva |
+| TutorEconomicBudgetIT | MockMvc + M1 + HTTP local WireMock + PostgreSQL reales: clasificador/generación, débito, replay, agotamiento sin envío, recarga y reanudación |
+| TutorMaterialLayerTest | Regresiones de retrieval y propagación/restauración explícita de capacidad económica al worker |
+| IndividualBudgetInvocationTest | OFF sin accesos financieros, pending sin body, replay, fallo financiero no absorbido y contexto entre hilos |
+| ProviderCostQuotesTest / IndividualBudgetSettingsTest | Binding exacto, tarifa/URL/credencial/cotas, precisión, defaults y fail-fast |
+
+La prueba vertical usa tarifa, credencial y datos **sintéticos**; Courses es un puerto simulado.
+Su plazo ampliado es local al fixture para separar arranque frío JDBC/HTTP del caso feliz.
+No acredita proveedor pago, autorización del Gateway desplegado, servicio Courses real ni FE.
+Los plazos productivos no se amplían. Los escenarios de timeout/incertidumbre se prueban
+separadamente en el ledger y suites existentes, no se eliminan para hacer pasar la vertical.
+
+Resultados focalizados iniciales: EconomicLedgerIT + CourseBudgetControllerIT **69/69 PASS**;
+otra ronda agregó la protección DB y el upgrade desde V161, con ledger/upgrade satisfactorios.
+Un ensayo de inicialización reveló actor de auditoría nulo: se corrigió para registrar al
+iniciador autenticado sin inventar aprobador. El primer ensayo Tutor no liquidó aún el
+clasificador dentro del plazo frío de 1 s; se separa la validación eventual del caso feliz.
+Una consulta diagnóstica del nuevo fixture usó nombres de columna erróneos y fue corregida.
+No se alteran reglas de calidad, aserciones económicas ni migraciones históricas.
+
+El resultado definitivo, cantidades y SHA del gate se registrarán al finalizarlo; hasta
+entonces esta sección **no declara la rama lista ni cobertura nueva aprobada**.
+
+### Demo posterior autorizada
+
+1. Revisar versión desplegada/cadena Flyway y configuración siguiendo el runbook económico.
+2. Preparar dos alumnos activos y dos cohortes sintéticas; configurar monto inicial explícito.
+3. GET de saldo: UNINITIALIZED, sin asignación. Primer Tutor: READY una sola vez, cada intento
+   con evidencia y liquidación. Registrar cuenta/operación/intentos sin prompts ni secretos.
+4. Repetir Idempotency-Key: misma respuesta, sin nuevo despacho ni crédito.
+5. Agotar saldo con consumos controlados: 429 económico; verificar que no hubo otra llamada.
+6. Docente propio/ADMIN recarga: una versión y un evento auditado; replay no duplica.
+   Docente ajeno y alumno intentando recarga: 403 y sin escritura.
+7. Clave nueva permite consumir; otro alumno/cohorte permanece sin cambios. Uso tardío
+   refina el mismo intento; deuda excepcional visible bloquea hasta disponer de capacidad.
+8. Registrar códigos HTTP, saldos y filas de auditoría; no afirmar éxito de pantallas hasta
+   probar nuevas APIs con Back Office. No activar servidores desde esta sesión.
+
 ## Preparación de integración Back Office — 2026-10-18
 
 Rama `feature/s03/llm-s03-h9844-backoffice-consumption-readiness`, worktree aislado.

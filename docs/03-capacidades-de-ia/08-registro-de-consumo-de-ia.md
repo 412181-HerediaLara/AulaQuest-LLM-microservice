@@ -115,6 +115,28 @@ filas físicas y una sola confirmación lógica; no deben sumarse ambas magnitud
 
 ## Cálculo legacy y costo físico con calidad explícita
 
+### Presupuesto individual prospectivo (2026-10-20)
+
+El modo nuevo PROVIDER_COST liquida el mismo intento durable, no el resultado agregado del
+Gateway. Un failover puede tener varios hechos físicos y varios débitos sustentados, nunca
+dos débitos por reentregar la misma evidencia. Se conservan proveedor, deployment, alcance
+GLOBAL/COURSE/USER, snapshot de precio y atribución originales. El pagador se transmite
+separado de la función técnica: embeddings del Tutor pueden consumir su cuenta de alumno.
+
+El primer flujo conectado es Tutor. Seguridad/moderación institucional, evaluación,
+calibración, ingesta, shadow y mantenimiento no pasan a cobrar alumnos por esta ampliación.
+RAG directo/agente y disponibilidad económica compartida se integrarán en una segunda PR.
+Costo conocido o estimado sustentado se liquida con ocho decimales; evidencia posterior
+ajusta por delta. Uso parcial deja retención, ausencia de precio/uso no produce débito cero.
+Un saldo negativo por costo tardío es visible y bloquea nuevas admisiones.
+
+WARN de fallback (#249) sigue siendo observabilidad informativa, **no aprobación de tarifa**.
+Para admitir requiere binding explícito del destino/configuración y tarifa específica
+vigente; no se usa la tarifa genérica legacy. El SQL de precios no autoriza por sí solo el
+enforcement ni valida todos los endpoints comerciales compatibles con un mismo protocolo.
+Los endpoints informativos mantienen `consumed_usd` y unidad de `calls`; los saldos financieros
+se consultan en las APIs nuevas de OpenAPI 3.22.0. No sumarlos como dos costos independientes.
+
 ### Camino legacy: estimación informativa
 
 `AiCallCostCalculator` calcula con `BigDecimal` y 8 decimales:
