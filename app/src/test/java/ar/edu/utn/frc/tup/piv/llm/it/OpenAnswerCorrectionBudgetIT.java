@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -38,6 +39,23 @@ class OpenAnswerCorrectionBudgetIT extends AbstractOpenAnswerBudgetIT {
     assertThat(call.get("function_key")).isEqualTo("OPEN_ANSWER_GRADER");
     assertThat(call.get("course_ai_enabled")).isEqualTo(true);
     assertThat(call.get("request_id")).isEqualTo("req-open-answer-budget-it");
+  }
+
+  // T7 · CA4: las filas de los embeddings atribuyen dominio y curso, pero no guardan la respuesta del
+  // alumno ni el enunciado. Se lee cada fila entera como JSON para cubrir también columnas futuras.
+  @Test
+  void theEmbeddingRowsNeverStoreTheAnswerOrTheStatement() throws Exception {
+    fixTotal("5.0000");
+
+    mvc.perform(correction(PARAPHRASE))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.correction_path").value("AI"));
+
+    List<String> rows = jdbc.queryForList(
+        "select row_to_json(l)::text from llm.ai_call_log l where course_cohort_id = ? and domain = ?",
+        String.class, COHORT, GRADER);
+    assertThat(rows).as("los embeddings dejaron sus filas atribuidas").isNotEmpty();
+    assertThat(rows).noneMatch(row -> row.contains(PARAPHRASE) || row.contains(STATEMENT));
   }
 
   // CA4 · Escenario 3: en un curso sin IA no hay llamada al modelo, ni descuento, ni registro.

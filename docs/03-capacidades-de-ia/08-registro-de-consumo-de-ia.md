@@ -138,7 +138,7 @@ Para admitir requiere binding explícito del destino/configuración y tarifa esp
 vigente; no se usa la tarifa genérica legacy. El SQL de precios no autoriza por sí solo el
 enforcement ni valida todos los endpoints comerciales compatibles con un mismo protocolo.
 Los endpoints informativos mantienen `consumed_usd` y unidad de `calls`; los saldos financieros
-se consultan en las APIs nuevas de OpenAPI 3.24.0. No sumarlos como dos costos independientes.
+se consultan en las APIs nuevas de OpenAPI 4.1.0. No sumarlos como dos costos independientes.
 
 ### Camino legacy: estimación informativa
 

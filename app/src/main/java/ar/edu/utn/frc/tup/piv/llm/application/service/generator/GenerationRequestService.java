@@ -112,7 +112,7 @@ public class GenerationRequestService {
     store.lockOwner(courseCohortId, teacher);
     var existing = store.findByKey(courseCohortId, teacher, idempotencyKey);
     if (existing.isPresent()) {
-      return replay(existing.get(), hash);
+      return replay(existing.get(), spec);
     }
     checkMaterialOrRejected(courseCohortId, spec.scope(), actor);
     checkQuota(courseCohortId, teacher);
@@ -125,7 +125,7 @@ public class GenerationRequestService {
                 spec,
                 hash,
                 new GenerationRequest.Trace(actor.requestId(), actor.traceparent())));
-    return saved.created() ? new Accepted(saved.request(), true) : replay(saved, hash);
+    return saved.created() ? new Accepted(saved.request(), true) : replay(saved, spec);
   }
 
   // Valida el pedido y, si lo rechaza, registra el motivo sin exponer el texto.
@@ -211,8 +211,11 @@ public class GenerationRequestService {
     }
   }
 
-  private static Accepted replay(GenerationRequestStore.Saved saved, String hash) {
-    if (!saved.requestHash().equals(hash)) {
+  // Pedidos viejos: su huella usa los nombres anteriores. Se aceptan igual,
+  // para que repetir la misma clave no falle.
+  private static Accepted replay(GenerationRequestStore.Saved saved, GenerationSpec spec) {
+    String stored = saved.requestHash();
+    if (!stored.equals(spec.fingerprint()) && !stored.equals(spec.legacyFingerprint())) {
       throw new IdempotencyKeyReusedException();
     }
     return new Accepted(saved.request(), false);

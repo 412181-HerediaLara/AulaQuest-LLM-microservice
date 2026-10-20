@@ -183,7 +183,7 @@ class ContractSnakeCaseAnalyzerTest {
     void jsonExampleKeysAreCheckedRecursively() throws Exception {
         JsonNode example = JSON.readTree(
                 "{\"courseCohortId\": \"x\", \"generation\": {\"promptVersion\": \"v\"},"
-                        + " \"questions\": [{\"questionId\": \"q\", \"type\": \"ESSAY\"}]}");
+                        + " \"questions\": [{\"questionId\": \"q\", \"type\": \"OPEN_ANSWER\"}]}");
 
         ContractSnakeCaseAnalyzer.FileResult result =
                 ContractSnakeCaseAnalyzer.analyzeJson("example.json", example);

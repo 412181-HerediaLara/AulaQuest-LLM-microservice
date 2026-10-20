@@ -1,5 +1,31 @@
 # Economía durable — matriz y evidencia de validación
 
+## PR #252 — actualización posterior a #247, #253 y #254
+
+Base incorporada: `6bca0f21f5ab7d762643fb05926813d0b9869e32`. El gate sobre `29b09665a`
+de la sección siguiente se conserva como histórico y no acredita esta nueva integración.
+
+- #247 cambia los tipos públicos del generador y publica OpenAPI 4.0.0, con lectura de filas
+  y fingerprints anteriores. Se preservan íntegros su implementación, pruebas y adenda.
+- #253 añade pruebas de atribución/privacidad del corrector; #254 filtra los modelos ofrecidos
+  cuando una credencial ya tiene tres modelos registrados. Se conserva ese comportamiento.
+- Único conflicto textual: versión/changelog de OpenAPI. Se resuelve como **4.1.0 aditiva**
+  sobre 4.0.0, conservando los cambios incompatibles del generador y las APIs financieras
+  previamente aprobadas. No se amplían permisos ni se añaden campos financieros nuevos.
+- No entraron migraciones nuevas: RAG permanece en V163 y economía en V164, sin editar SQL.
+  Tampoco cambiaron POM, reglas de calidad ni instrucciones del repositorio.
+
+Validación focal: **269/269 PASS**, sin fallos, errores ni omisiones (2 min 31 s):
+contratos, compatibilidad de fingerprints/tipos del generador, credenciales y admisión individual.
+Comando desde la raíz:
+
+```powershell
+.\mvnw.cmd -B -pl app -am test '-Dtest=ContractCoherenceTest,ContractSnakeCaseAnalyzerTest,RequestIdAsyncApiContractTest,ProviderCredentialAdminServiceTest,GenerationSpecLegacyFingerprintTest,QuestionTypeTest,IndividualBudgetInvocationTest' '-Dsurefire.failIfNoSpecifiedTests=false'
+```
+
+Gate completo sobre esta base: **pendiente de registrar**.
+No hubo push, despliegue, activación de flags ni operaciones en bases persistentes.
+
 ## PR #252 — integración de develop y resolución de conflictos
 
 Base incorporada: `7802790b1809281821cfd9b4ff2a8437b5d4ad24`, posterior al gate de

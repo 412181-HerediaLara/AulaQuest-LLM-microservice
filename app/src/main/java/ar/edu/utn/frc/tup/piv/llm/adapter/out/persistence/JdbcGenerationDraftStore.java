@@ -426,7 +426,8 @@ public class JdbcGenerationDraftStore implements GenerationDraftStore {
   }
 
   private ReviewedQuestion mapQuestion(ResultSet rs) throws SQLException {
-    QuestionType type = QuestionType.valueOf(rs.getString("question_type"));
+    // Borradores viejos: QuestionType lee SINGLE_WORD y ESSAY.
+    QuestionType type = QuestionType.fromStored(rs.getString("question_type"));
     SourceFragment source =
         new SourceFragment(
             rs.getObject("source_fragment_id", UUID.class),
@@ -503,14 +504,14 @@ public class JdbcGenerationDraftStore implements GenerationDraftStore {
                   : node.path("correct").asBoolean();
           yield new QuestionAnswer.TrueFalse(val);
         }
-        case SINGLE_WORD -> {
+        case SHORT_ANSWER -> {
           String val =
               node.has(CORRECT_ANSWER)
                   ? node.get(CORRECT_ANSWER).asText()
                   : node.path("key").asText("");
           yield new QuestionAnswer.SingleWord(val);
         }
-        case ESSAY -> {
+        case OPEN_ANSWER -> {
           String val =
               node.has("expected_answer")
                   ? node.get("expected_answer").asText()

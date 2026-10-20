@@ -51,7 +51,7 @@ class GenerationAiDisabledControllerTest {
   private static final String BODY =
       """
       {"kind":"THEORY","total_questions":10,
-       "type_percent":{"MULTIPLE_CHOICE":60,"TRUE_FALSE":20,"ESSAY":20},
+       "type_percent":{"MULTIPLE_CHOICE":60,"TRUE_FALSE":20,"OPEN_ANSWER":20},
        "difficulty_percent":{"MEDIUM":100},
        "documents":[{"document_id":"11111111-1111-1111-1111-111111111111","page_from":1,"page_to":3}],
        "focus_topic":"listas","instructions":"Preguntas cortas"}""";
