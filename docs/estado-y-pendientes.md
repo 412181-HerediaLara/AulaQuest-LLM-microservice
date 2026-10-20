@@ -16,6 +16,9 @@
 - **Borradores viejos:** se leen igual. `storedType` en `JdbcGenerationDraftStore` traduce al
   leer. No hay migración ni borrado. Ese mapeo se retira cuando no queden filas con los valores
   viejos.
+- **Alcance de tipos (decisión del 2026-10-20):** el generador produce **4 de los 15 tipos** del
+  banco (`MULTIPLE_CHOICE`, `TRUE_FALSE`, `SHORT_ANSWER`, `OPEN_ANSWER`). La unificación no agregó
+  tipos: solo alineó nombres. Los demás tipos del banco quedan fuera del generador por ahora.
 - **Plan y decisiones:** `docs/contracts/adendas/unificacion-tipos-generador.md`.
 - **Registro del cambio:** `docs/registro/2026-10-19-unificacion-tipos-generador.md`.
 

@@ -30,6 +30,7 @@ El generador de preguntas usa los nombres de tipo del banco de teóricos (`ItemT
 
 ### Fuera de alcance
 
+- **Alcance de tipos (decisión del 2026-10-20):** el generador produce **4 de los 15 tipos** del banco: `MULTIPLE_CHOICE`, `TRUE_FALSE`, `SHORT_ANSWER` y `OPEN_ANSWER`. Esta unificación **no agrega tipos nuevos**; solo alinea los nombres de dos de ellos. Quedan fuera del generador por ahora: `MATCHING`, `ORDERING`, `NUMERIC`, `MISSING_WORD`, `CLOZE`, `RANDOM_MATCHING`, `DRAG_AND_DROP_MARKERS`, `DRAG_AND_DROP_IMAGE` y los `CALCULATED*`. Agregar cualquiera de ellos es un cambio aparte, con su propio contrato y pruebas.
 - Las claves de configuración internas `single-word-max-chars` y `essay-answer-min-chars` / `essay-answer-max-chars` (`application.yml`). No son contrato; se mantienen.
 - Los tipos calculados y los excluidos (`RANDOM_MATCHING`, `DRAG_AND_DROP_MARKERS`, `DRAG_AND_DROP_IMAGE`): se tratan en otra entrega.
 
