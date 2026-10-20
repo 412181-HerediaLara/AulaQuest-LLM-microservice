@@ -1,20 +1,25 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.StudentBudgetRejected;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.util.Locale;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /** Errores nuevos explícitos; no reinterpreta excepciones de cuotas existentes. */
 @RestControllerAdvice
 public final class StudentBudgetExceptionHandler {
-  /** Crea el advice del framework, sin inicializar cuentas ni políticas. */
-  public StudentBudgetExceptionHandler() {
-    // El framework instancia este advice sin estado financiero propio.
+  /** Diagnóstico HTTP, separado de admisiones e intentos económicos. */
+  private final MeterRegistry meters;
+
+  /** @param registries registro opcional en slices web sin métricas */
+  public StudentBudgetExceptionHandler(ObjectProvider<MeterRegistry> registries) {
+    meters = registries.getIfAvailable();
   }
 
   /** @param failure rechazo seguro
@@ -28,6 +33,9 @@ public final class StudentBudgetExceptionHandler {
       default -> HttpStatus.SERVICE_UNAVAILABLE;
     };
     String code = failure.code().name().toLowerCase(Locale.ROOT);
+    if (meters != null) {
+      meters.counter("llm.gateway.economy.http.rejections", "reason", code).increment();
+    }
     var result = ProblemDetail.forStatusAndDetail(status, "No se autorizó una nueva operación de IA");
     result.setType(URI.create("urn:tpi:llm:problem:" + code.replace('_', '-')));
     result.setInstance(URI.create(request.getRequestURI()));
