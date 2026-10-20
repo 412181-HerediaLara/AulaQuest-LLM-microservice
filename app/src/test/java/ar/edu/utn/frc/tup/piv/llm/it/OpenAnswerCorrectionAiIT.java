@@ -201,7 +201,7 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
     return new ReviewedQuestion(
         UUID.randomUUID(),
         1,
-        QuestionType.ESSAY,
+        QuestionType.OPEN_ANSWER,
         Difficulty.MEDIUM,
         STATEMENT,
         new QuestionAnswer.Essay("La pila es LIFO y sus operaciones son apilar y desapilar."),

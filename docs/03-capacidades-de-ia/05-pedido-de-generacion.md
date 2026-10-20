@@ -127,7 +127,7 @@ Header obligatorio `Idempotency-Key` (UUID). Cuerpo:
 |---|---|---|
 | `kind` | sí | `THEORY` o `PRACTICAL`. El generador real de cada uno llega con su historia; el simulado procesa ambos |
 | `total_questions` | sí | de 1 al tope (`llm.generator.max-questions`, hoy 30) |
-| `type_percent` | sí | porcentaje entero por `MULTIPLE_CHOICE`, `TRUE_FALSE`, `SINGLE_WORD`, `ESSAY`; suma 100. La clave se acepta en mayúscula o en snake_case (`multiple_choice`): el front compartido convierte todas las claves a snake_case. La misma clave en las dos formas se rechaza |
+| `type_percent` | sí | porcentaje entero por `MULTIPLE_CHOICE`, `TRUE_FALSE`, `SHORT_ANSWER`, `OPEN_ANSWER`; suma 100. La clave se acepta en mayúscula o en snake_case (`multiple_choice`): el front compartido convierte todas las claves a snake_case. La misma clave en las dos formas se rechaza |
 | `difficulty_percent` | sí | porcentaje entero por `EASY`, `MEDIUM`, `HARD`; suma 100. Un nivel único es 100 % en ese nivel |
 | `documents` | sí | de 1 al tope (`max-documents`, hoy 5); cada uno `{document_id, page_from?, page_to?}`, sin repetir |
 | `focus_topic` | no | hasta `max-focus-topic-chars` (hoy 200); solo orienta la preferencia |
@@ -141,7 +141,7 @@ pregunta sale del material.
 {
   "kind": "THEORY",
   "total_questions": 10,
-  "type_percent": {"MULTIPLE_CHOICE": 60, "TRUE_FALSE": 20, "SINGLE_WORD": 0, "ESSAY": 20},
+  "type_percent": {"MULTIPLE_CHOICE": 60, "TRUE_FALSE": 20, "SHORT_ANSWER": 0, "OPEN_ANSWER": 20},
   "difficulty_percent": {"EASY": 0, "MEDIUM": 100, "HARD": 0},
   "documents": [{"document_id": "…", "page_from": 1, "page_to": 12}, {"document_id": "…"}],
   "focus_topic": "normalización",

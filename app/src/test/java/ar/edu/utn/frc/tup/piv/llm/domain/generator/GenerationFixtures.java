@@ -22,7 +22,7 @@ public final class GenerationFixtures {
             Map.of(
                 QuestionType.MULTIPLE_CHOICE, 60,
                 QuestionType.TRUE_FALSE, 20,
-                QuestionType.ESSAY, 20),
+                QuestionType.OPEN_ANSWER, 20),
             Map.of(Difficulty.MEDIUM, 100)),
         new MaterialScope(List.of(documents), "listas"),
         "Preguntas cortas",

@@ -92,8 +92,8 @@ class QuestionGenerationServiceTest {
                 Map.of(
                     QuestionType.MULTIPLE_CHOICE, mc,
                     QuestionType.TRUE_FALSE, tf,
-                    QuestionType.SINGLE_WORD, word,
-                    QuestionType.ESSAY, essay),
+                    QuestionType.SHORT_ANSWER, word,
+                    QuestionType.OPEN_ANSWER, essay),
                 Map.of(Difficulty.MEDIUM, 100)));
   }
 
@@ -110,10 +110,10 @@ class QuestionGenerationServiceTest {
     if (userPrompt.contains("Tipo: TRUE_FALSE")) {
       return "{\"type\":\"TRUE_FALSE\",\"statement\":\"" + STATEMENT + "\",\"correctAnswer\":true}";
     }
-    if (userPrompt.contains("Tipo: SINGLE_WORD")) {
-      return "{\"type\":\"SINGLE_WORD\",\"statement\":\"" + STATEMENT + "\",\"correctAnswer\":\"hash\"}";
+    if (userPrompt.contains("Tipo: SHORT_ANSWER")) {
+      return "{\"type\":\"SHORT_ANSWER\",\"statement\":\"" + STATEMENT + "\",\"correctAnswer\":\"hash\"}";
     }
-    return "{\"type\":\"ESSAY\",\"statement\":\"" + STATEMENT
+    return "{\"type\":\"OPEN_ANSWER\",\"statement\":\"" + STATEMENT
         + "\",\"expectedAnswer\":\"Debe explicar que mapea claves a posiciones.\"}";
   }
 
@@ -146,8 +146,8 @@ class QuestionGenerationServiceTest {
     assertThat(byType)
         .containsEntry(QuestionType.MULTIPLE_CHOICE, 6L)
         .containsEntry(QuestionType.TRUE_FALSE, 3L)
-        .containsEntry(QuestionType.SINGLE_WORD, 3L)
-        .containsEntry(QuestionType.ESSAY, 3L);
+        .containsEntry(QuestionType.SHORT_ANSWER, 3L)
+        .containsEntry(QuestionType.OPEN_ANSWER, 3L);
     var sources = draft.generated().stream().map(question -> question.source()).toList();
     assertThat(sources).allSatisfy(source -> assertThat(source.text()).isNotBlank());
     assertThat(sources.stream().map(SourceFragment::id).distinct()).hasSize(15);
@@ -281,7 +281,7 @@ class QuestionGenerationServiceTest {
         new ScriptedModel(
             prompt ->
                 calls[0]++ == 0
-                    ? "{\"type\":\"SINGLE_WORD\",\"statement\":\"" + STATEMENT
+                    ? "{\"type\":\"SHORT_ANSWER\",\"statement\":\"" + STATEMENT
                         + "\",\"correctAnswer\":\"arbol\"}"
                     : validFor(prompt));
 
@@ -349,7 +349,7 @@ class QuestionGenerationServiceTest {
     var obedient =
         new ScriptedModel(
             prompt ->
-                "{\"type\":\"ESSAY\",\"statement\":\"" + STATEMENT
+                "{\"type\":\"OPEN_ANSWER\",\"statement\":\"" + STATEMENT
                     + "\",\"expectedAnswer\":\"Una respuesta guía suficientemente larga.\"}");
 
     var draft = service(obedient).generate(request(plan(2, 100, 0, 0, 0), "Hacé solo ensayos.", docA));

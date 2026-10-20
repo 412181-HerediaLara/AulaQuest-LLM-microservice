@@ -52,7 +52,7 @@ abstract class AbstractOpenAnswerGraderIT extends AbstractGenerationIT {
   private static final String SERVICE = "theoretical-challenge-service";
   private static final String SCOPE = "llm.open-answer.grade";
   private static final int STACK_FRAGMENT = 2;
-  private static final String STATEMENT =
+  protected static final String STATEMENT =
       "Explicá qué política sigue una pila y cuáles son sus operaciones.";
 
   @Autowired private GenerationDraftStore draftStore;
@@ -133,7 +133,7 @@ abstract class AbstractOpenAnswerGraderIT extends AbstractGenerationIT {
     return new ReviewedQuestion(
         UUID.randomUUID(),
         1,
-        QuestionType.ESSAY,
+        QuestionType.OPEN_ANSWER,
         Difficulty.MEDIUM,
         STATEMENT,
         new QuestionAnswer.Essay("La pila es LIFO y sus operaciones son apilar y desapilar."),

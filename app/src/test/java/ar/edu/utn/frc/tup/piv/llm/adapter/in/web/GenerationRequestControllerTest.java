@@ -50,7 +50,7 @@ class GenerationRequestControllerTest {
   private static final String BODY =
       """
       {"kind":"THEORY","total_questions":10,
-       "type_percent":{"MULTIPLE_CHOICE":60,"TRUE_FALSE":20,"ESSAY":20},
+       "type_percent":{"MULTIPLE_CHOICE":60,"TRUE_FALSE":20,"OPEN_ANSWER":20},
        "difficulty_percent":{"MEDIUM":100},
        "documents":[{"document_id":"11111111-1111-1111-1111-111111111111","page_from":1,"page_to":3}],
        "focus_topic":"listas","instructions":"Preguntas cortas"}""";
@@ -222,7 +222,7 @@ class GenerationRequestControllerTest {
     mvc.perform(asTeacher(post(base)).header("Idempotency-Key", KEY).content(BODY.replace("THEORY", "OTHER")))
         .andExpect(status().isBadRequest());
     mvc.perform(
-            asTeacher(post(base)).header("Idempotency-Key", KEY).content(BODY.replace("ESSAY", "RIDDLE")))
+            asTeacher(post(base)).header("Idempotency-Key", KEY).content(BODY.replace("OPEN_ANSWER", "RIDDLE")))
         .andExpect(status().isBadRequest());
     mvc.perform(asTeacher(post(base)).header("Idempotency-Key", KEY).content("{\"kind\":"))
         .andExpect(status().isBadRequest())
@@ -309,8 +309,8 @@ class GenerationRequestControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.parameters.type_percent.multiple_choice").value(60))
         .andExpect(jsonPath("$.parameters.type_percent.true_false").value(20))
-        .andExpect(jsonPath("$.parameters.type_percent.essay").value(20))
-        .andExpect(jsonPath("$.parameters.type_percent.single_word").doesNotExist())
+        .andExpect(jsonPath("$.parameters.type_percent.open_answer").value(20))
+        .andExpect(jsonPath("$.parameters.type_percent.short_answer").doesNotExist())
         .andExpect(jsonPath("$.parameters.difficulty_percent.medium").value(100))
         .andExpect(jsonPath("$.parameters.documents[0].document_id").value(documentId.toString()))
         .andExpect(jsonPath("$.parameters.documents[0].page_from").value(1))

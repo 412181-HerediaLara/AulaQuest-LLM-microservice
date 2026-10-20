@@ -105,6 +105,29 @@ class LlmModelsScreenIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void aFullProviderOnlyOffersItsRegisteredModelsUntilOneIsRemoved() throws Exception {
+    String credential = body(post(BASE + "/provider-credentials").content(
+        "{\"provider_key\":\"fake\",\"display_name\":\"Lleno " + UUID.randomUUID()
+            + "\",\"configuration\":{},\"secrets\":{\"apiKey\":\"gsk_abcdefghij1234a91F\"}}")).get("id").asText();
+    String models = BASE + "/provider-credentials/" + credential + "/models";
+    String test = BASE + "/provider-credentials/" + credential + "/connection-test";
+    int catalog = body(post(test)).path("models").size();
+    List<String> registered = List.of("fake-tutor-valid", "fake-tutor-invalid", "fake-tutor-slow");
+    List<UUID> ids = new ArrayList<>();
+    for (String model : registered) {
+      ids.add(UUID.fromString(body(post(models).content("{\"model_id\":\"" + model + "\"}")).get("id").asText()));
+    }
+
+    List<String> offered = new ArrayList<>();
+    body(post(test)).path("models").forEach(model -> offered.add(model.path("model_id").asText()));
+    mvc.perform(admin(delete(BASE + "/model-deployments/" + ids.getFirst()))).andExpect(status().isNoContent());
+
+    assertThat(catalog).isGreaterThan(registered.size());
+    assertThat(offered).containsExactlyInAnyOrderElementsOf(registered);
+    assertThat(body(post(test)).path("models").size()).isEqualTo(catalog);
+  }
+
+  @Test
   void removingAListedModelThatAFunctionUsesAnswersWithItsUsages() throws Exception {
     UUID tutor = modelOfANewCredential("fake-tutor-valid");
     assign("tutor", tutor);

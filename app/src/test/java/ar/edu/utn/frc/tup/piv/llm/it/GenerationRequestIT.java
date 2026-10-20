@@ -423,7 +423,7 @@ class GenerationRequestIT extends AbstractGenerationIT {
         .andExpect(jsonPath("$.parameters.instructions").value("Preguntas cortas"))
         .andExpect(jsonPath("$.parameters.documents[0].page_from").doesNotExist());
     mvc.perform(asTeacher(get(BASE), COHORT))
-        .andExpect(jsonPath("$.items[0].parameters.type_percent.essay").value(20));
+        .andExpect(jsonPath("$.items[0].parameters.type_percent.open_answer").value(20));
   }
 
   @Test
@@ -673,7 +673,7 @@ class GenerationRequestIT extends AbstractGenerationIT {
     jdbc.update(
         "insert into llm.generation_requests (id, course_cohort_id, requested_by, kind, total_questions,"
             + " type_percent, difficulty_percent, documents, seed, idempotency_key, request_hash)"
-            + " values (?, ?, ?, 'THEORY', 5, '{\"ESSAY\":100}'::jsonb, '{\"EASY\":100}'::jsonb, '[]'::jsonb, 1, ?, 'h')",
+            + " values (?, ?, ?, 'THEORY', 5, '{\"OPEN_ANSWER\":100}'::jsonb, '{\"EASY\":100}'::jsonb, '[]'::jsonb, 1, ?, 'h')",
         id,
         COHORT,
         TEACHER,

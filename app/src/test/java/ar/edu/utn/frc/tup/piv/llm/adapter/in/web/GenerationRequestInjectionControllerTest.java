@@ -164,7 +164,7 @@ class GenerationRequestInjectionControllerTest {
     Map<String, Object> request = new LinkedHashMap<>();
     request.put("kind", "THEORY");
     request.put("total_questions", 10);
-    request.put("type_percent", Map.of("MULTIPLE_CHOICE", 60, "TRUE_FALSE", 20, "ESSAY", 20));
+    request.put("type_percent", Map.of("MULTIPLE_CHOICE", 60, "TRUE_FALSE", 20, "OPEN_ANSWER", 20));
     request.put("difficulty_percent", Map.of("MEDIUM", 100));
     request.put("documents", List.of(Map.of("document_id", DOCUMENT, "page_from", 1, "page_to", 3)));
     request.put("focus_topic", focusTopic);

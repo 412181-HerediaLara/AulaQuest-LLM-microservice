@@ -48,8 +48,8 @@ Campos comunes: `question_id`, `type`, `statement` (10 a 500 caracteres), `diffi
 |---|---|---|
 | `MULTIPLE_CHOICE` | `options`, `correct_option_index` | exactamente 4 opciones distintas de hasta 200 caracteres; el índice (desde 0) apunta a una sola correcta |
 | `TRUE_FALSE` | `correct_answer` (booleano) | sin opciones |
-| `SINGLE_WORD` | `correct_answer` (texto) | una sola palabra, sin espacios, hasta 40 caracteres; tiene que aparecer en `source.text` |
-| `ESSAY` | `expected_answer` | respuesta guía de 20 a 1000 caracteres; la corrige el docente |
+| `SHORT_ANSWER` | `correct_answer` (texto) | una sola palabra, sin espacios, hasta 40 caracteres; tiene que aparecer en `source.text` |
+| `OPEN_ANSWER` | `expected_answer` | respuesta guía de 20 a 1000 caracteres; la corrige el docente |
 
 `source` lleva `document_id`, `document_name`, `page_number`, `chunk_index` y `text` (copia del
 fragmento usado, que es lo que ve el docente al revisar).
@@ -91,7 +91,7 @@ predeterminados.
     },
     {
       "question_id": "b1e2c3d4-0103-4a00-8000-000000000103",
-      "type": "SINGLE_WORD",
+      "type": "SHORT_ANSWER",
       "statement": "¿Cómo se llama la situación en que dos claves caen en la misma posición de una tabla hash?",
       "correct_answer": "colisión",
       "difficulty": "MEDIUM",
@@ -99,7 +99,7 @@ predeterminados.
     },
     {
       "question_id": "b1e2c3d4-0104-4a00-8000-000000000104",
-      "type": "ESSAY",
+      "type": "OPEN_ANSWER",
       "statement": "Explicá cómo el encadenamiento resuelve las colisiones en una tabla hash.",
       "expected_answer": "Debe decir que cada posición guarda una lista con todas las claves que comparten el mismo valor hash.",
       "difficulty": "HARD",

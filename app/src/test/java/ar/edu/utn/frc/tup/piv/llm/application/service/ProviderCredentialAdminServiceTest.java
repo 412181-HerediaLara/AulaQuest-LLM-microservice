@@ -207,6 +207,45 @@ class ProviderCredentialAdminServiceTest {
   }
 
   @Test
+  void aFullProviderOnlyOffersItsRegisteredModels() {
+    anthropic();
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    when(adapter.discoverModels(any())).thenReturn(List.of(
+        new ModelDescriptor("claude-sonnet-5-5", "Sonnet", null, CAPS, Map.of()),
+        new ModelDescriptor("claude-haiku-5-5", "Haiku", null, CAPS, Map.of()),
+        new ModelDescriptor("claude-opus-5-5", "Opus", null, CAPS, Map.of()),
+        new ModelDescriptor("claude-fable-5-1", "Fable", null, CAPS, Map.of())));
+    when(admin.liveModels(ID)).thenReturn(List.of(
+        new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-sonnet-5-5", "chat"),
+        new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-haiku-5-5", "chat"),
+        new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-opus-5-5", "chat")));
+
+    var result = service.testConnection(null, ID);
+
+    assertThat(result.models()).extracting(ProviderCredentialAdminService.DiscoveredModel::modelId)
+        .containsExactly("claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5");
+  }
+
+  @Test
+  void aProviderWithRoomOffersItsWholeCatalogAndFreeingASlotNeedsNoNewProbe() {
+    anthropic();
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    when(adapter.discoverModels(any())).thenReturn(List.of(
+        new ModelDescriptor("claude-sonnet-5-5", "Sonnet", null, CAPS, Map.of()),
+        new ModelDescriptor("claude-haiku-5-5", "Haiku", null, CAPS, Map.of()),
+        new ModelDescriptor("claude-opus-5-5", "Opus", null, CAPS, Map.of()),
+        new ModelDescriptor("claude-fable-5-1", "Fable", null, CAPS, Map.of())));
+    var sonnet = new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-sonnet-5-5", "chat");
+    var haiku = new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-haiku-5-5", "chat");
+    var opus = new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-opus-5-5", "chat");
+    when(admin.liveModels(ID)).thenReturn(List.of(sonnet, haiku, opus), List.of(sonnet, haiku));
+
+    assertThat(service.testConnection(null, ID).models()).hasSize(3);
+    assertThat(service.testConnection(null, ID).models()).hasSize(4);
+    verify(adapter, times(1)).discoverModels(any());
+  }
+
+  @Test
   void aStoredProviderIsProbedOncePerMinuteUntilItsKeyOrConfigurationChanges() {
     anthropic();
     stored("anthropic", Map.of(), "ACTIVE", null);
