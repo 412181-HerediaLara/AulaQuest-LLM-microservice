@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.budget;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicMoney;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -18,6 +19,7 @@ import java.util.UUID;
  * @param enforcement modo efectivo
  * @param allocationVersion última asignación
  * @param queriedAt reloj DB */
+@JsonInclude(JsonInclude.Include.ALWAYS)
 public record EconomicBalanceResponse(@JsonProperty("course_cohort_id") UUID courseCohortId,
     @JsonProperty("student_id") UUID studentId, @JsonProperty("allocated_usd") String allocatedUsd,
     @JsonProperty("historical_debit_usd") String historicalDebitUsd, @JsonProperty("settled_usd") String settledUsd,

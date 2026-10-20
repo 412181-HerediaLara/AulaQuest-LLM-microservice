@@ -102,6 +102,8 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
     var replay = call(human(post(path + "/top-ups"), TEACHER, "ADMIN").header(KEY, key)
         .content("{\"amount_usd\":\"0.2500\",\"reason\":\"synthetic extension\"}"));
     assertThat(original.getStatus()).isEqualTo(200);
+    assertThat(readBody(original).has("actor_service")).isTrue();
+    assertThat(readBody(original).get("actor_service").isNull()).isTrue();
     assertThat(readBody(replay)).isEqualTo(readBody(original));
     var balance = readBody(call(human(get(path + "/balance"), TEACHER, "ADMIN")));
     assertThat(balance.get("allocated_usd").asText()).isEqualTo("1.25000000");
@@ -156,6 +158,8 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
     String cursor = first.get("next_cursor").asText();
     var next = readBody(call(human(get(path + "/credits").param("cursor", cursor), TEACHER, "ADMIN")));
     assertThat(next.get("items").size()).isZero();
+    assertThat(next.has("next_cursor")).isTrue();
+    assertThat(next.get("next_cursor").isNull()).isTrue();
     assertThat(call(human(get(path + "/credits").param("limit", "101"), TEACHER, "ADMIN")).getStatus()).isEqualTo(422);
     assertThat(call(human(get(path + "/credits").param("cursor", UUID.randomUUID().toString()), TEACHER, "ADMIN"))
         .getStatus()).isEqualTo(422);

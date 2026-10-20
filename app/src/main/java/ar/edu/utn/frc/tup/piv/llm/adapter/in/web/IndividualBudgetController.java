@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.IndividualBudgetService;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -134,5 +135,6 @@ public final class IndividualBudgetController {
 
   /** @param items página
    * @param nextCursor última fila si puede haber otra página */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
   public record CreditPage(List<BudgetCreditResponse> items, @JsonProperty("next_cursor") UUID nextCursor) { }
 }
