@@ -1,0 +1,93 @@
+package ar.edu.utn.frc.tup.piv.llm.application.worker;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionWorkerQueuePort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+@DisplayName("RagDeferredIngestionResumeWorker — Reanudación por modo de IA")
+class RagDeferredIngestionResumeWorkerTest {
+
+  private RagIngestionWorkerQueuePort jobs;
+  private CourseAiModePort modePort;
+  private CourseAiGuard guard;
+  private RagDeferredIngestionResumeWorker worker;
+
+  @BeforeEach
+  void setUp() {
+    jobs = mock(RagIngestionWorkerQueuePort.class);
+    modePort = mock(CourseAiModePort.class);
+    guard = new CourseAiGuard(modePort);
+    worker = new RagDeferredIngestionResumeWorker(jobs, guard, 10);
+  }
+
+  @Test
+  void resumesDeferredJobsWhenCourseHasAiEnabled() {
+    UUID cohortId = UUID.randomUUID();
+    when(jobs.findCohortsWithDeferred(10)).thenReturn(List.of(cohortId));
+    when(modePort.modeOf(cohortId)).thenReturn(CourseAiMode.AI_ENABLED);
+    when(jobs.resumeDeferred(cohortId)).thenReturn(3);
+
+    int resumed = worker.resumeDeferred();
+
+    assertThat(resumed).isEqualTo(3);
+    verify(jobs).resumeDeferred(cohortId);
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = CourseAiMode.class, names = {"NO_AI", "UNKNOWN"})
+  void doesNotResumeDeferredJobsWhenCourseLacksAi(CourseAiMode mode) {
+    UUID cohortId = UUID.randomUUID();
+    when(jobs.findCohortsWithDeferred(10)).thenReturn(List.of(cohortId));
+    when(modePort.modeOf(cohortId)).thenReturn(mode);
+
+    int resumed = worker.resumeDeferred();
+
+    assertThat(resumed).isZero();
+    verify(jobs, never()).resumeDeferred(any());
+  }
+
+  @Test
+  void handlesMultipleCohortsOnlyResumingThoseWithAiEnabled() {
+    UUID aiCohort = UUID.randomUUID();
+    UUID noAiCohort = UUID.randomUUID();
+    UUID unknownCohort = UUID.randomUUID();
+
+    when(jobs.findCohortsWithDeferred(10)).thenReturn(List.of(aiCohort, noAiCohort, unknownCohort));
+    when(modePort.modeOf(aiCohort)).thenReturn(CourseAiMode.AI_ENABLED);
+    when(modePort.modeOf(noAiCohort)).thenReturn(CourseAiMode.NO_AI);
+    when(modePort.modeOf(unknownCohort)).thenReturn(CourseAiMode.UNKNOWN);
+    when(jobs.resumeDeferred(aiCohort)).thenReturn(2);
+
+    int resumed = worker.resumeDeferred();
+
+    assertThat(resumed).isEqualTo(2);
+    verify(jobs).resumeDeferred(aiCohort);
+    verify(jobs, never()).resumeDeferred(noAiCohort);
+    verify(jobs, never()).resumeDeferred(unknownCohort);
+  }
+
+  @Test
+  void returnsZeroWhenNoCohortsHaveDeferredJobs() {
+    when(jobs.findCohortsWithDeferred(10)).thenReturn(List.of());
+
+    int resumed = worker.resumeDeferred();
+
+    assertThat(resumed).isZero();
+    verify(jobs, never()).resumeDeferred(any());
+  }
+}

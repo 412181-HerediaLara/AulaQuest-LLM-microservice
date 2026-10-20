@@ -1,6 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionWorkerQueuePort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import org.springframework.beans.factory.annotation.Autowired;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialMetricContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
@@ -155,10 +160,21 @@ public class RagIngestionJobWorker {
 
   /** Interruptor de la extracción de subtítulos. */
   private final boolean videoEnabled;
+  /** Guarda de acceso a modelos por cohorte. */
+  private final CourseAiGuard guard;
 
   /** @param dependencies colaboradores de extracción e indexado
    * @param options opciones de ejecución del worker */
   public RagIngestionJobWorker(Dependencies dependencies, Options options) {
+    this(dependencies, options, null);
+  }
+
+  /** Constructor principal con guarda de acceso a modelos por cohorte.
+   * @param dependencies colaboradores de extracción e indexado
+   * @param options opciones de ejecución del worker
+   * @param guardParam guarda de acceso a modelos por cohorte */
+  @Autowired
+  public RagIngestionJobWorker(Dependencies dependencies, Options options, CourseAiGuard guardParam) {
     this.jobs = dependencies.jobs();
     this.ingestion = dependencies.ingestion();
     this.urlExtraction = dependencies.extractors().urlExtraction();
@@ -185,6 +201,7 @@ public class RagIngestionJobWorker {
       throw new IllegalArgumentException("llm.rag.ingestion-backoff-ms no puede estar vacio");
     }
     this.backoff = options.backoff();
+    this.guard = guardParam;
   }
 
   /** Extractores por tipo de material.
@@ -300,14 +317,26 @@ public class RagIngestionJobWorker {
     MDC.put(TraceContext.COURSE_COHORT_ID_MDC_KEY, job.courseCohortId().toString());
     boolean requeued = false;
     try {
+      if (guard != null && !guard.allows(job.courseCohortId())) {
+        LOG.info(
+            "Ingesta RAG: cohorte sin IA, se difiere el trabajo [jobId={}, cohorte={}]",
+            job.id(),
+            job.courseCohortId());
+        failures.deferAndReport(job);
+        return;
+      }
       if (job.sourceType() == SourceType.VIDEO && !videoEnabled) {
         discardPermanently(
             job, job.attempts() + 1, "La extracción de video está deshabilitada", VIDEO_DISABLED);
         return;
       }
-      Extraction extracted = extract(job);
       RagMaterialIndexer.Indexed indexed =
-          ingestion.ingestText(job, extracted.pages(), extracted.bytes());
+          AiCallScope.with(
+              new AiCallAttribution(AiCallDomain.RAG, job.courseCohortId(), null),
+              () -> {
+                Extraction extracted = extract(job);
+                return ingestion.ingestText(job, extracted.pages(), extracted.bytes());
+              });
       RagDocument document = indexed.document();
       if (!failures.completeAndReport(job, document, indexed.reportedVersion())) {
         // Retirado mientras se indexaba: el listener ya cerró el trabajo.
@@ -347,6 +376,8 @@ public class RagIngestionJobWorker {
    * @param pages páginas extraídas, en orden
    * @param bytes contenido crudo del PDF, o {@code null} para LINK/VIDEO */
   private record Extraction(List<ExtractedPage> pages, byte[] bytes) { }
+
+
 
   /** @param job trabajo a extraer
    * @return las páginas extraídas y el binario, si lo hubo */
