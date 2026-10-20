@@ -18,7 +18,9 @@
 | LLM-EP05-H01 *(LLM-S05-H01)* | [`h01.md`](h01.md) | 9 | 28 | 🟢 8 hechas · 1 pendiente (CA6: prueba dedicada) |
 | LLM-EP05-H02 *(LLM-S05-H02)* | [`h02.md`](h02.md) | 8 | 26 | 🟢 7 hechas · 1 pendiente (integración real con Postgres, bloqueada por Docker) |
 | LLM-EP05-H03 *(sin alias histórico)* | [`h03.md`](h03.md) | 8 | 23 | 🟢 6 hechas · 2 delegadas a `practice-service` |
-| **Total** | | **25** | **77** | |
+| LLM-EP05-H04 *(cuota por alumno)* | [`h04.md`](h04.md) | 5 | 14 | 🟢 5 hechas (cuota diaria + tope 15 por desafío + `429 Retry-After`) |
+| LLM-EP05-H05 *(i18n y RAG cross-lingual)* | [`h05.md`](h05.md) | 6 | 18 | 🟢 6 hechas (`Accept-Language`, mimetismo y síntesis cross-lingual) |
+| **Total** | | **36** | **109** | |
 
 ## Cómo se generaron
 

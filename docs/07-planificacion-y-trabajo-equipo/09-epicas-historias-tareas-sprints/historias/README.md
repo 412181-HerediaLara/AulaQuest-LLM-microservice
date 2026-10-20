@@ -37,7 +37,7 @@
 | **EP-02** · AI Gateway, modelos y resiliencia | [`ep-02/`](ep-02/README.md) | LLM-EP02-H01 · H02 | Tareas de sprint (habilitadores) |
 | **EP-03** · Golden set y referencia humana | [`ep-03/`](ep-03/README.md) | LLM-EP03-H01 · H02 · H03 (histórico S1) · LLM-EP03-H04 · H05 (vigentes S2) | **HU** de valor (rol: docente) |
 | **EP-04** · Calibración y gobernanza del modelo | [`ep-04/`](ep-04/README.md) | LLM-EP04-H01 · H02 · H03 · H04 | **HU** de valor (rol: docente/ADMIN) — H01 🟢 completa; H02–H04 ⚪ borradores |
-| **EP-05** · Tutor seguro y guardarraíles | [`ep-05/`](ep-05/README.md) | LLM-EP05-H01 · H02 · H03 | **HU** de valor (rol: alumno) — H01/H02 🟢 construidas; H03 ⚪ borrador |
+| **EP-05** · Tutor seguro y guardarraíles | [`ep-05/`](ep-05/README.md) | LLM-EP05-H01 · H02 · H03 · H04 · H05 | **HU** de valor (rol: alumno) — H01/H02/H04/H05 🟢 construidas; H03 ⚪ borrador |
 | **EP-06** · Evaluación, score y auditoría académica | [`ep-06/`](ep-06/README.md) | LLM-EP06-H01 · H02 · H03 · H04 · H05 · H06 | H01/H06 tareas (habilitadores); H02–H05 **HU** de valor |
 | **EP-09** · RAG y consulta de material (F3) | [`ep-09/`](ep-09/README.md) | LLM-EP09-H01 · H02 · SPIKE-01 | **HU** de valor (roles: docente, alumno) — adelantadas; SPIKE-01 ⚪ borrador |
 | **EP-11** · Generador de evaluaciones (F3) | [`ep-11/`](ep-11/README.md) | LLM-EP11-H01 a H09 | **HU** de valor (rol: docente) y un spike (H05) — H09 🟡 en curso; las demás ⚪ borradores, cargadas en Taiga |
