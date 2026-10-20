@@ -15,7 +15,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Pruebas de integración sobre PostgreSQL para las operaciones de trabajos diferidos
@@ -26,9 +25,6 @@ class RagIngestionJobDeferredRepositoryIT extends AbstractIntegrationIT {
 
   @Autowired
   private RagIngestionJobRepository repository;
-
-  @Autowired
-  private TransactionTemplate transactions;
 
   private final UUID cohort = UUID.randomUUID();
   private final String contentId = UUID.randomUUID().toString();
@@ -205,8 +201,13 @@ class RagIngestionJobDeferredRepositoryIT extends AbstractIntegrationIT {
     repository.deferNoAi(job1.id());
     repository.deferNoAi(job2.id());
 
-    List<UUID> cohorts = transactions.execute(status -> repository.findCohortsWithDeferred(10));
+    List<UUID> cohorts = repository.findCohortsWithDeferredAfter(null, 10);
     assertThat(cohorts).containsExactlyInAnyOrder(cohort, otherCohort);
+
+    List<UUID> firstPage = repository.findCohortsWithDeferredAfter(null, 1);
+    List<UUID> secondPage = repository.findCohortsWithDeferredAfter(firstPage.get(0), 1);
+    assertThat(firstPage).hasSize(1);
+    assertThat(secondPage).hasSize(1).doesNotContainAnyElementsOf(firstPage);
   }
 
   @Test

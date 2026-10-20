@@ -25,13 +25,12 @@ public interface RagIngestionWorkerQueuePort {
    * @return {@code true} si el trabajo estaba RUNNING y se marcó DEFERRED_NO_AI */
   boolean deferNoAi(UUID id);
 
-  /** Lista los identificadores de cohortes que tienen al menos un trabajo en
-   * estado {@code DEFERRED_NO_AI}. No bloquea filas: la reanudación por cohorte
-   * es un único {@code UPDATE} condicionado al estado, así que dos workers
-   * concurrentes no reanudan dos veces el mismo trabajo.
-   * @param limitParam cantidad máxima de cohortes a devolver
-   * @return cohortes con trabajos diferidos */
-  List<UUID> findCohortsWithDeferred(int limitParam);
+  /** Cohortes con trabajos {@code DEFERRED_NO_AI}, por páginas en orden de id.
+   * No bloquea filas: reanudar es un {@code UPDATE} condicionado al estado.
+   * @param afterParam última cohorte revisada; {@code null} empieza
+   * @param limitParam tamaño de la página
+   * @return cohortes posteriores a {@code afterParam} */
+  List<UUID> findCohortsWithDeferredAfter(UUID afterParam, int limitParam);
 
   /** Reanuda todos los trabajos {@code DEFERRED_NO_AI} de una cohorte,
    * pasándolos a {@code QUEUED} con {@code attempts=0} y

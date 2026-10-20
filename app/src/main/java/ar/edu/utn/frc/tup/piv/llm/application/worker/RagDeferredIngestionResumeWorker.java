@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionWorkerQueuePo
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,6 +35,11 @@ public class RagDeferredIngestionResumeWorker {
   /** Cantidad máxima de cohortes a inspeccionar por ciclo. */
   private final int batchSize;
 
+  /** Última cohorte revisada; {@code null} vuelve a empezar desde la primera.
+   * Vive en memoria: con varias réplicas cada una recorre por su cuenta, y
+   * reanudar es idempotente. */
+  private final AtomicReference<UUID> cursor = new AtomicReference<>();
+
   /** Constructor con tamaño de lote por defecto.
    * @param jobsParam cola interna de trabajos
    * @param guardParam guarda de acceso a modelos por cohorte */
@@ -57,11 +63,13 @@ public class RagDeferredIngestionResumeWorker {
     this.batchSize = batchSizeParam;
   }
 
-  /** Busca cohortes con trabajos diferidos y las reanuda si tienen IA habilitada.
+  /** Revisa la página siguiente de cohortes con trabajos diferidos y reanuda las
+   * que tienen IA habilitada; al llegar al final vuelve a empezar.
    * @return cantidad total de trabajos reanudados */
   @Scheduled(fixedDelayString = "${llm.rag.deferred-resume-delay-ms:60000}")
   public int resumeDeferred() {
-    List<UUID> cohorts = jobs.findCohortsWithDeferred(batchSize);
+    List<UUID> cohorts = jobs.findCohortsWithDeferredAfter(cursor.get(), batchSize);
+    cursor.set(cohorts.size() < batchSize ? null : cohorts.get(cohorts.size() - 1));
     int totalResumed = 0;
     for (UUID cohortId : cohorts) {
       if (guard != null && guard.allows(cohortId)) {
