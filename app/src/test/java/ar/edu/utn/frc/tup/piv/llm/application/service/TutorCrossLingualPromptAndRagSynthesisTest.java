@@ -35,8 +35,6 @@ import org.junit.jupiter.params.provider.MethodSource;
  *       {@code <material_curso>}, {@code <historial>}, {@code <turno>}) en consultas bilingües y
  *       fragmentos RAG multilingües.</li>
  * </ul>
- *
- * @author Lázaro Nieto Luchini
  */
 @DisplayName("Plantillas de Prompt v1/v2, Mimetismo Lingüístico y Síntesis Cross-Lingual (EP-05)")
 class TutorCrossLingualPromptAndRagSynthesisTest {

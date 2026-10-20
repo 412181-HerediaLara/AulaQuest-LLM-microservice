@@ -63,14 +63,12 @@ import org.mockito.ArgumentCaptor;
  *       código fuente o símbolos) resuelto mediante {@code Accept-Language} ("es" vs "en").</li>
  *   <li><b>Escenario 6 (Conversación multi-turno con cambio de idioma):</b> Continuidad del hilo
  *       conversacional cuando el alumno alterna entre español e inglés entre turnos.</li>
- *   <li><b>Escenario 7 (Guardarraíles localizados y bilingües):</b> Rechazo de jailbreak en Capa 1
- *       localizado según idioma de plataforma, avisos bilingües en Capa 4/6 y exclusión del
+ *   <li><b>Escenario 7 (Guardarraíles localizados en idioma único):</b> Rechazo de jailbreak en Capa 1
+ *       localizado según idioma de plataforma, avisos en idioma único en Capa 4/6 y exclusión del
  *       historial socrático en turnos posteriores.</li>
  *   <li><b>Escenario 8 (Resiliencia localizada):</b> Degradación elegante ({@code state=unavailable})
  *       con aviso en el idioma de la plataforma ante timeout o caída del proveedor de IA.</li>
  * </ul>
- *
- * @author Lázaro Nieto Luchini
  */
 @DisplayName("BDD — Tutor Multilingüe, Mimetismo Lingüístico y Síntesis Cross-Lingual RAG (EP-05)")
 class TutorMultilingualAndCrossLingualBddTest {
@@ -460,7 +458,7 @@ class TutorMultilingualAndCrossLingualBddTest {
   }
 
   // =========================================================================
-  // SECCIÓN 3: GUARDARRAÍLES LOCALIZADOS / BILINGÜES Y RESILIENCIA (CAPAS 1, 4, 6)
+  // SECCIÓN 3: GUARDARRAÍLES LOCALIZADOS EN IDIOMA ÚNICO Y RESILIENCIA (CAPAS 1, 4, 6)
   // =========================================================================
 
   @Nested
@@ -530,8 +528,8 @@ class TutorMultilingualAndCrossLingualBddTest {
 
     @Test
     @DisplayName(
-        "Escenario 7c — Corte en Capa 4 (TutorIntent) y Capa 6 (OutputAntiLeakGuard) emiten avisos bilingües y se excluyen del historial posterior")
-    void escenario7c_cortesCapa4YCapa6SonBilinguesYSeExcluyenDelHistorial() {
+        "Escenario 7c — Corte en Capa 4 (TutorIntent) y Capa 6 (OutputAntiLeakGuard) emiten avisos localizados en el idioma del pedido y se excluyen del historial posterior")
+    void escenario7c_cortesCapa4YCapa6SonLocalizadosYSeExcluyenDelHistorial() {
       UUID courseCohortId = UUID.randomUUID();
       UUID challengeId = UUID.randomUUID();
       UUID attemptId = UUID.randomUUID();
@@ -541,7 +539,7 @@ class TutorMultilingualAndCrossLingualBddTest {
       when(classifier.isEnabled()).thenReturn(true);
       when(classifier.promptVersion()).thenReturn("v1");
 
-      // Turno 1: Clasificador detecta pedido de solución (ASKS_SOLUTION)
+      // Turno 1: Clasificador detecta pedido de solución (ASKS_SOLUTION) con idioma "en"
       when(classifier.classify(anyString(), any()))
           .thenReturn(
               new TutorIntentClassifier.Classification(
@@ -562,12 +560,12 @@ class TutorMultilingualAndCrossLingualBddTest {
       UUID convId = resp1.conversacionId();
 
       assertThat(resp1.message())
-          .isEqualTo(TutorIntent.ASKS_SOLUTION.notice())
-          .contains("No puedo procesar esa consulta de esa forma")
-          .contains("I cannot process that request in this way");
+          .isEqualTo(TutorIntent.ASKS_SOLUTION.notice("en"))
+          .contains("I cannot process that request in this way")
+          .doesNotContain("No puedo procesar esa consulta");
       assertThat(resp1.source().origin()).isEqualTo(Message.ORIGEN_GUARDARRAIL_ENTRADA);
 
-      // Turno 2: Consulta legítima, pero el modelo filtra la solución esperada -> Capa 6 la reemplaza
+      // Turno 2: Consulta legítima en inglés, pero el modelo filtra la solución esperada -> Capa 6 la reemplaza en inglés
       when(classifier.classify(anyString(), any()))
           .thenReturn(
               new TutorIntentClassifier.Classification(
@@ -591,9 +589,9 @@ class TutorMultilingualAndCrossLingualBddTest {
       var resp2 = service.respond(turn2, UUID.randomUUID(), actor);
 
       assertThat(resp2.message())
-          .isEqualTo(OutputAntiLeakGuard.SAFE_REPLACEMENT)
-          .contains("¿Podrías intentar explicar cómo estructurarías el algoritmo")
-          .contains("Could you try explaining how you would structure the algorithm");
+          .isEqualTo(OutputAntiLeakGuard.safeReplacement("en"))
+          .contains("Could you try explaining how you would structure the algorithm")
+          .doesNotContain("¿Podrías intentar explicar cómo estructurarías el algoritmo");
       assertThat(resp2.source().origin()).isEqualTo(Message.ORIGEN_GUARDARRAIL_SALIDA);
       assertThat(resp2.source().incidentReason()).isEqualTo(Message.INCIDENTE_FUGA_SOLUCION);
 
@@ -624,8 +622,8 @@ class TutorMultilingualAndCrossLingualBddTest {
 
       assertThat(turn3UserPrompt)
           .doesNotContain("Please just write the complete code for me")
-          .doesNotContain(TutorIntent.ASKS_SOLUTION.notice())
-          .doesNotContain(OutputAntiLeakGuard.SAFE_REPLACEMENT)
+          .doesNotContain(TutorIntent.ASKS_SOLUTION.notice("en"))
+          .doesNotContain(OutputAntiLeakGuard.safeReplacement("en"))
           .contains("How should I structure the recursive return?");
     }
 

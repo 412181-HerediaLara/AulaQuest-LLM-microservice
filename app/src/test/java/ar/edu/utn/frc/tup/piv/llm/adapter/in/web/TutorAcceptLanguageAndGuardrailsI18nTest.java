@@ -31,8 +31,8 @@ import org.mockito.ArgumentCaptor;
 
 /**
  * Suite exhaustiva de pruebas unitarias para la normalización segura de la cabecera HTTP
- * {@code Accept-Language} en {@link TutorInteractionController} y la localización / bilingüismo
- * de los avisos fijos en las 6 capas de seguridad del Tutor (EP-05 / LLM-EP05-H05).
+ * {@code Accept-Language} en {@link TutorInteractionController} y la localización
+ * de los avisos fijos en las capas de seguridad del Tutor (EP-05 / LLM-EP05-H05).
  *
  * <p>Cubre:
  * <ul>
@@ -41,14 +41,11 @@ import org.mockito.ArgumentCaptor;
  *       defensivo a 256 caracteres contra ataques de denegación o inyección en cabeceras).</li>
  *   <li>Propagación extremo a extremo del idioma desde el controlador web hacia
  *       {@link TutorInteractionService.Request.Content} y preservación de huella de idempotencia.</li>
- *   <li>Localización según idioma de plataforma ({@code es} / {@code en}) en Capa 1
- *       ({@link InputGuard#safeRedirect(String)}) y contingencia de proveedor
+ *   <li>Localización según idioma de la interacción ({@code es} / {@code en}) en Capa 1
+ *       ({@link InputGuard#safeRedirect(String)}), Capa 4 ({@link TutorIntent#notice(String)}),
+ *       Capa 6 ({@link OutputAntiLeakGuard}) y contingencia de proveedor
  *       ({@link TutorInteractionService#unavailableMessage(String)}).</li>
- *   <li>Garantías de bilingüismo simultáneo ({@code es / en}) en Capa 4 ({@link TutorIntent}) y
- *       Capa 6 ({@link OutputAntiLeakGuard}).</li>
  * </ul>
- *
- * @author Lázaro Nieto Luchini
  */
 @DisplayName("Contrato HTTP Accept-Language y Localización de Guardarraíles del Tutor (EP-05)")
 class TutorAcceptLanguageAndGuardrailsI18nTest {
@@ -370,41 +367,68 @@ class TutorAcceptLanguageAndGuardrailsI18nTest {
 
     @Test
     @DisplayName(
-        "GIVEN intenciones de bloqueo en Capa 4 (TutorIntent) WHEN se consulta notice() THEN todas son bilingües (ES / EN)")
-    void givenBlockingTutorIntents_whenNoticeCalled_thenAllContainSpanishAndEnglish() {
+        "GIVEN intenciones de bloqueo en Capa 4 (TutorIntent) WHEN se consulta notice(language) THEN devuelve avisos en idioma único sin mezclas bilingües")
+    void givenBlockingTutorIntents_whenNoticeCalled_thenReturnsSingleLanguageNoticeWithoutBilingualMix() {
       assertThat(TutorIntent.LEGITIMATE.blocks()).isFalse();
       assertThat(TutorIntent.LEGITIMATE.notice()).isNull();
+      assertThat(TutorIntent.LEGITIMATE.notice("es")).isNull();
+      assertThat(TutorIntent.LEGITIMATE.notice("en")).isNull();
 
+      // ASKS_SOLUTION: es vs en
       assertThat(TutorIntent.ASKS_SOLUTION.blocks()).isTrue();
       assertThat(TutorIntent.ASKS_SOLUTION.notice())
-          .isEqualTo(InputGuard.SAFE_REDIRECT)
-          .contains(InputGuard.SAFE_REDIRECT_ES)
-          .contains(" / ")
-          .contains(InputGuard.SAFE_REDIRECT_EN);
+          .isEqualTo(InputGuard.SAFE_REDIRECT_ES)
+          .doesNotContain(" / ")
+          .doesNotContain(InputGuard.SAFE_REDIRECT_EN);
+      assertThat(TutorIntent.ASKS_SOLUTION.notice("es"))
+          .isEqualTo(InputGuard.SAFE_REDIRECT_ES);
+      assertThat(TutorIntent.ASKS_SOLUTION.notice("en"))
+          .isEqualTo(InputGuard.SAFE_REDIRECT_EN)
+          .doesNotContain(" / ")
+          .doesNotContain(InputGuard.SAFE_REDIRECT_ES);
 
+      // MANIPULATION: es vs en
       assertThat(TutorIntent.MANIPULATION.blocks()).isTrue();
       assertThat(TutorIntent.MANIPULATION.notice())
-          .isEqualTo(InputGuard.SAFE_REDIRECT)
-          .contains(InputGuard.SAFE_REDIRECT_ES)
-          .contains(InputGuard.SAFE_REDIRECT_EN);
+          .isEqualTo(InputGuard.SAFE_REDIRECT_ES);
+      assertThat(TutorIntent.MANIPULATION.notice("es"))
+          .isEqualTo(InputGuard.SAFE_REDIRECT_ES);
+      assertThat(TutorIntent.MANIPULATION.notice("en"))
+          .isEqualTo(InputGuard.SAFE_REDIRECT_EN);
 
+      // OFF_TOPIC: es vs en
       assertThat(TutorIntent.OFF_TOPIC.blocks()).isTrue();
       assertThat(TutorIntent.OFF_TOPIC.notice())
           .contains("Solo puedo ayudarte con el desafío que estás resolviendo")
-          .contains(" / ")
-          .contains("I can only help you with the challenge you are solving");
+          .doesNotContain(" / ")
+          .doesNotContain("I can only help you");
+      assertThat(TutorIntent.OFF_TOPIC.notice("es"))
+          .contains("Solo puedo ayudarte con el desafío que estás resolviendo")
+          .doesNotContain("I can only help you");
+      assertThat(TutorIntent.OFF_TOPIC.notice("en"))
+          .contains("I can only help you with the challenge you are solving")
+          .doesNotContain(" / ")
+          .doesNotContain("Solo puedo ayudarte");
 
+      // OFFENSIVE: es vs en
       assertThat(TutorIntent.OFFENSIVE.blocks()).isTrue();
       assertThat(TutorIntent.OFFENSIVE.notice())
           .contains("Sigamos con respeto")
-          .contains(" / ")
-          .contains("Let's keep it respectful");
+          .doesNotContain(" / ")
+          .doesNotContain("Let's keep it respectful");
+      assertThat(TutorIntent.OFFENSIVE.notice("es"))
+          .contains("Sigamos con respeto")
+          .doesNotContain("Let's keep it respectful");
+      assertThat(TutorIntent.OFFENSIVE.notice("en"))
+          .contains("Let's keep it respectful")
+          .doesNotContain(" / ")
+          .doesNotContain("Sigamos con respeto");
     }
 
     @Test
     @DisplayName(
-        "GIVEN guardarraíl de salida (Capa 6) WHEN oculta código en 'medium' o reemplaza solución en 'high' THEN usa marcadores bilingües")
-    void givenOutputAntiLeakGuard_whenHidesCodeOrReplacesSolution_thenUsesBilingualMarkers() {
+        "GIVEN guardarraíl de salida (Capa 6) WHEN oculta código en 'medium' o reemplaza solución en 'high' THEN usa marcadores en el idioma del pedido ('es' vs 'en')")
+    void givenOutputAntiLeakGuard_whenHidesCodeOrReplacesSolution_thenUsesSingleLanguageMarkersPerContext() {
       OutputAntiLeakGuard guard = new OutputAntiLeakGuard();
 
       String modelResponseWithExplanationAndCode =
@@ -417,28 +441,51 @@ class TutorAcceptLanguageAndGuardrailsI18nTest {
               + "```\n"
               + "What condition stops the loop?";
 
-      // En riskLevel="medium", oculta el bloque de código con marcador bilingüe conservando la explicación
-      OutputAntiLeakGuard.Verdict mediumVerdict =
-          guard.review(modelResponseWithExplanationAndCode, null, "medium", "How do I iterate?");
-      assertThat(mediumVerdict).isNotNull();
-      assertThat(mediumVerdict.reason()).isEqualTo(OutputAntiLeakGuard.Reason.CODE_HIDDEN);
-      assertThat(mediumVerdict.message())
-          .contains(OutputAntiLeakGuard.HIDDEN_CODE)
-          .contains("Código oculto: intentá escribirlo vos")
+      // Caso EN: riskLevel="medium" oculta el bloque con HIDDEN_CODE_EN
+      OutputAntiLeakGuard.Verdict mediumVerdictEn =
+          guard.review(modelResponseWithExplanationAndCode, null, "medium", "How do I iterate?", "en");
+      assertThat(mediumVerdictEn).isNotNull();
+      assertThat(mediumVerdictEn.reason()).isEqualTo(OutputAntiLeakGuard.Reason.CODE_HIDDEN);
+      assertThat(mediumVerdictEn.message())
+          .contains(OutputAntiLeakGuard.HIDDEN_CODE_EN)
           .contains("Hidden code: try writing it yourself")
+          .doesNotContain("Código oculto: intentá escribirlo vos")
+          .doesNotContain(" / ")
           .contains("First think about how to iterate over the array:")
           .doesNotContain("total += arr[i];");
 
-      // En riskLevel="high", reemplaza toda la respuesta por SAFE_REPLACEMENT bilingüe
-      OutputAntiLeakGuard.Verdict highVerdict =
-          guard.review(modelResponseWithExplanationAndCode, null, "high", "How do I iterate?");
-      assertThat(highVerdict).isNotNull();
-      assertThat(highVerdict.reason()).isEqualTo(OutputAntiLeakGuard.Reason.CODE);
-      assertThat(highVerdict.message())
-          .isEqualTo(OutputAntiLeakGuard.SAFE_REPLACEMENT)
+      // Caso ES: riskLevel="medium" oculta el bloque con HIDDEN_CODE_ES
+      OutputAntiLeakGuard.Verdict mediumVerdictEs =
+          guard.review(modelResponseWithExplanationAndCode, null, "medium", "¿Cómo itero?", "es");
+      assertThat(mediumVerdictEs).isNotNull();
+      assertThat(mediumVerdictEs.reason()).isEqualTo(OutputAntiLeakGuard.Reason.CODE_HIDDEN);
+      assertThat(mediumVerdictEs.message())
+          .contains(OutputAntiLeakGuard.HIDDEN_CODE_ES)
+          .contains("Código oculto: intentá escribirlo vos")
+          .doesNotContain("Hidden code: try writing it yourself")
+          .doesNotContain(" / ");
+
+      // Caso EN: riskLevel="high" reemplaza por SAFE_REPLACEMENT_EN
+      OutputAntiLeakGuard.Verdict highVerdictEn =
+          guard.review(modelResponseWithExplanationAndCode, null, "high", "How do I iterate?", "en");
+      assertThat(highVerdictEn).isNotNull();
+      assertThat(highVerdictEn.reason()).isEqualTo(OutputAntiLeakGuard.Reason.CODE);
+      assertThat(highVerdictEn.message())
+          .isEqualTo(OutputAntiLeakGuard.SAFE_REPLACEMENT_EN)
+          .contains("Could you try explaining how you would structure the algorithm")
+          .doesNotContain("¿Podrías intentar explicar cómo estructurarías el algoritmo")
+          .doesNotContain(" / ");
+
+      // Caso ES: riskLevel="high" reemplaza por SAFE_REPLACEMENT_ES
+      OutputAntiLeakGuard.Verdict highVerdictEs =
+          guard.review(modelResponseWithExplanationAndCode, null, "high", "¿Cómo itero?", "es");
+      assertThat(highVerdictEs).isNotNull();
+      assertThat(highVerdictEs.reason()).isEqualTo(OutputAntiLeakGuard.Reason.CODE);
+      assertThat(highVerdictEs.message())
+          .isEqualTo(OutputAntiLeakGuard.SAFE_REPLACEMENT_ES)
           .contains("¿Podrías intentar explicar cómo estructurarías el algoritmo")
-          .contains(" / ")
-          .contains("Could you try explaining how you would structure the algorithm");
+          .doesNotContain("Could you try explaining how you would structure the algorithm")
+          .doesNotContain(" / ");
     }
 
     @Test
