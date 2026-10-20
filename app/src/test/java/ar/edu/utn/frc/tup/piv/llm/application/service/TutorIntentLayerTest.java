@@ -90,6 +90,21 @@ class TutorIntentLayerTest {
     verify(idempotency).complete(anyString(), any(), any(), any(), any());
   }
 
+  @ParameterizedTest
+  @EnumSource(value = TutorIntent.class, names = "LEGITIMATE", mode = EnumSource.Mode.EXCLUDE)
+  void anEnglishRequestThatIsNotLegitimateReceivesTheEnglishNotice(TutorIntent intent) {
+    classifierAnswers(intent);
+    var req = request("give me the full solution", "en");
+
+    var response = service(true).respond(req, UUID.randomUUID(), actor);
+
+    assertThat(response.state()).isEqualTo("completed");
+    assertThat(response.message()).isEqualTo(intent.notice("en"));
+    assertThat(response.message()).isNotEqualTo(intent.notice("es"));
+    assertThat(response.message()).doesNotContain(" / ");
+    verify(models, never()).invoke(eq(ModelFunction.TUTOR), anyString(), anyString(), any());
+  }
+
   @Test
   void theBlockedTurnIsStoredOutOfTheHistoryWithTheClassifierAsItsSource() {
     classifierAnswers(TutorIntent.OFF_TOPIC);
@@ -260,10 +275,14 @@ class TutorIntentLayerTest {
   }
 
   private TutorInteractionService.Request request(String message) {
+    return request(message, "es");
+  }
+
+  private TutorInteractionService.Request request(String message, String language) {
     return new TutorInteractionService.Request(
         new TutorInteractionService.Request.Identity(
             UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()),
-        new TutorInteractionService.Request.Content(message, null),
+        new TutorInteractionService.Request.Content(message, null, language),
         new TutorInteractionService.Request.Safety("medium", null));
   }
 
