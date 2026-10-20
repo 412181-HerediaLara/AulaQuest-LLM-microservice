@@ -921,6 +921,48 @@ class EconomicLedgerIT {
   }
 
   @Test
+  void explicitZeroPriceIsARealSettlementAndNotAnUnknownCost() {
+    var admitted = first.begin(costRequest(UUID.randomUUID(), BigDecimal.ZERO));
+    var base = costAttempt(UUID.randomUUID(), 1);
+    var zero = new PriceSnapshot(BigDecimal.ZERO, BigDecimal.ZERO, "synthetic-free-verified", Instant.EPOCH);
+    var physical = new PhysicalAttemptPort.Request(base.operation(),
+        new Attempt(base.attempt().id(), 1, base.attempt().target(), zero), base.deadline());
+    assertTrue(first.authorize(admitted.claim(), physical, BigDecimal.ZERO));
+    first.record(physical.attempt().id(), evidence(PhysicalEvidence.Outcome.VALID,
+        new TokenUsage(100, 50, TokenUsage.Quality.REPORTED)));
+    first.finish(admitted.claim());
+    assertEquals("CONFIRMED", state(physical.operation().id()));
+    assertEquals(0, first.balance(account).settledUsd().signum());
+    assertEquals("CALCULATED", jdbc.queryForObject(
+        "select cost_quality from llm.gateway_economic_entries where attempt_id = ?", String.class, physical.attempt().id()));
+    assertEquals(0, jdbc.queryForObject("select cost_usd from llm.ai_call_log where id = ?",
+        BigDecimal.class, physical.attempt().id()).signum());
+  }
+
+  @Test
+  void concurrentRecoveryClosesAnExpiredEnvelopeButNeverRefundsExposedUncertainty() throws Exception {
+    var original = costRequest(UUID.randomUUID(), BigDecimal.ONE);
+    Instant deadline = Instant.now().plusSeconds(3);
+    var request = new ProviderCostLedgerPort.Request(account, original.key(), original.attribution(),
+        new ProviderCostLedgerPort.RequestTerms(BigDecimal.ONE, BigDecimal.ZERO, deadline), original.trace());
+    var admitted = first.begin(request);
+    var base = costAttempt(UUID.randomUUID(), 1);
+    var physical = new PhysicalAttemptPort.Request(base.operation(), base.attempt(), deadline);
+    first.authorize(admitted.claim(), physical, new BigDecimal("0.4"));
+    org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(10)).until(() -> jdbc.queryForObject(
+        "select deadline <= clock_timestamp() from llm.gateway_economic_requests where id = ?",
+        Boolean.class, admitted.requestId()));
+    race(() -> first.recoverRequests(500), () -> second.recoverRequests(500));
+    assertEquals(0, first.balance(account).reservedUsd().compareTo(new BigDecimal("0.4")));
+    assertEquals(0, first.balance(account).settledUsd().signum());
+    assertEquals("EXPOSED", state(physical.operation().id()));
+    assertReason(EconomicFailure.Reason.OPERATION_CLOSED,
+        () -> first.authorize(admitted.claim(), costAttempt(UUID.randomUUID(), 1), new BigDecimal("0.1")));
+    assertFalse(first.authorize(admitted.claim(), physical, new BigDecimal("0.4")));
+    assertNull(first.begin(request).claim());
+  }
+
+  @Test
   void financialCommitmentsRemainProtectedWhenNoNewAdmissionsAreMade() {
     var admission = first.begin(costRequest(UUID.randomUUID(), BigDecimal.ONE));
     var physical = costAttempt(UUID.randomUUID(), 1);
