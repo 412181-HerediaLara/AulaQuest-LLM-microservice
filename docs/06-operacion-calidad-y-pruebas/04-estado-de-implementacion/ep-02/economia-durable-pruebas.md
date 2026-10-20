@@ -27,7 +27,14 @@ de contrato, siete upgrades y tres casos Tutor económico (consumo/replay/bloque
 
 Se eliminó únicamente la copia generada obsoleta del SQL económico V164 en `app/target/classes`
 antes de copiar recursos; no se modificó ningún SQL de RAG ni ninguna base persistente.
-Gate completo de este último árbol: **pendiente de registrar**.
+Gate sobre `4d14e418f0c36fd3a67fae4f20407041004b4b76`: **interrumpido por indicación
+expresa del usuario**, no aprobado. `git diff --check` pasó y la compilación limpia terminó
+en BUILD SUCCESS (1 min 10 s). `verify -Dintegration=true` se inició, pero fue detenido antes
+de completar la suite; no se ejecutaron después el reporte ni el control explícito de JaCoCo.
+Se conservan los logs `g03-pr252-develop-9fea-{compile,verify}.log` del directorio temporal.
+La interrupción controlada no dejó procesos Java de este worktree ejecutándose. Los focos
+51 + 10 aprobados y el gate anterior no sustituyen el gate completo de este último merge.
+No se declara este HEAD completamente validado ni listo para merge; no hubo push.
 
 ## PR #252 — actualización posterior a #247, #253 y #254
 
