@@ -262,6 +262,55 @@ class TutorInteractionServiceCoverageTest {
   }
 
   @Test
+  void replacesEverythingInEnglishWhenTheResponseLooksLikeCodeAndRiskIsHigh() {
+    var models = mock(ModelInvocationService.class);
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+        .thenReturn(new ModelInvocationResult("```java\nint x = 1;\n```", "fake", "fake"));
+    var service = service(models);
+
+    var req = new TutorInteractionService.Request(
+        new TutorInteractionService.Request.Identity(
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()),
+        new TutorInteractionService.Request.Content("how do I iterate?", null, "en"),
+        new TutorInteractionService.Request.Safety("high", null));
+
+    var response = service.respond(req, UUID.randomUUID(), actor);
+
+    assertThat(response.state()).isEqualTo("completed");
+    assertThat(response.message())
+        .isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.ai.OutputAntiLeakGuard.SAFE_REPLACEMENT_EN);
+    assertThat(response.message()).doesNotContain(" / ");
+  }
+
+  @Test
+  void hidesOnlyTheLongCodeAndKeepsTheExplanationInEnglishInMedium() {
+    var models = mock(ModelInvocationService.class);
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+        .thenReturn(
+            new ModelInvocationResult(
+                "Think about each element.\n```java\nint a = 1;\nint b = 2;\nint c = 3;\n"
+                    + "int d = 4;\n```\nWhat do you store?",
+                "fake",
+                "fake"));
+    var service = service(models);
+
+    var req = new TutorInteractionService.Request(
+        new TutorInteractionService.Request.Identity(
+            UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()),
+        new TutorInteractionService.Request.Content("how do I continue?", null, "en"),
+        new TutorInteractionService.Request.Safety("medium", null));
+
+    var response = service.respond(req, UUID.randomUUID(), actor);
+
+    assertThat(response.message())
+        .contains("Think about each element.")
+        .contains(ar.edu.utn.frc.tup.piv.llm.domain.ai.OutputAntiLeakGuard.HIDDEN_CODE_EN)
+        .contains("What do you store?")
+        .doesNotContain("int a = 1;")
+        .doesNotContain(ar.edu.utn.frc.tup.piv.llm.domain.ai.OutputAntiLeakGuard.HIDDEN_CODE_ES);
+  }
+
+  @Test
   void letsAHintWithANameBetweenBackticksReachTheLearnerInMedium() {
     var models = mock(ModelInvocationService.class);
     String hint = "¿Qué pasa con `while` cuando la condición nunca cambia?";

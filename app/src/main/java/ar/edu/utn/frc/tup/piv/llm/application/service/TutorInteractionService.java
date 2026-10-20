@@ -491,7 +491,8 @@ public class TutorInteractionService {
                 outcome.response().message(),
                 request.expectedSolution(),
                 request.riskLevel(),
-                request.message())
+                request.message(),
+                request.language())
             : null;
     if (verdict != null) {
       Guardrail guard = Guardrail.forOutput(verdict.reason());

@@ -56,7 +56,9 @@ public enum TutorIntent {
     return noticeEs != null;
   }
 
-  /** @return aviso fijo para el alumno, o {@code null} si no se corta */
+  /** Aviso fijo en español por defecto para compatibilidad. Para avisos
+   * localizados según el idioma de la interacción, use {@link #notice(String)}.
+   * @return aviso fijo en español para el alumno, o {@code null} si no se corta */
   public String notice() {
     return noticeEs;
   }
