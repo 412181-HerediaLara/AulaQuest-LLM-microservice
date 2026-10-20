@@ -9,6 +9,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -34,7 +35,9 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -59,8 +62,15 @@ class ProviderCredentialAdminServiceTest {
 
   @BeforeEach
   void setUp() {
-    service = new ProviderCredentialAdminService(
-        repository, admin, new ProviderCredentialService(repository, admin, secrets, registry), secrets, registry);
+    service = service(List.of());
+  }
+
+  private ProviderCredentialAdminService service(List<String> allowedModels) {
+    return new ProviderCredentialAdminService(
+        repository, admin, new ProviderCredentialService(repository, admin, secrets, registry), secrets, registry,
+        new ProviderDiscovery(
+            new ConnectionTestResults(Clock.fixed(Instant.parse("2026-10-19T12:00:00Z"), ZoneOffset.UTC)),
+            new DiscoveryAllowlist(allowedModels)));
   }
 
   /** Anthropic: URL fija, solo API key (no asumimos OpenAI). */
@@ -197,18 +207,127 @@ class ProviderCredentialAdminServiceTest {
   }
 
   @Test
+  void aStoredProviderIsProbedOncePerMinuteUntilItsKeyOrConfigurationChanges() {
+    anthropic();
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    when(adapter.discoverModels(any())).thenReturn(List.of());
+    when(secrets.store(any(), any())).thenReturn(new VaultSecret(CURRENT.path(), 4));
+
+    for (int i = 0; i < 20; i++) {
+      service.testConnection(null, ID);
+    }
+    verify(adapter, times(1)).discoverModels(any());
+
+    service.rotate(null, ID, Map.of("apiKey", "sk-ant-api03-nueva9Zz1"), ACTOR);
+    service.testConnection(null, ID);
+    verify(adapter, times(3)).discoverModels(any());
+
+    service.update(null, ID, new ProviderCredentialAdminService.CredentialEdit("Otro nombre", null), ACTOR);
+    service.testConnection(null, ID);
+    verify(adapter, times(4)).discoverModels(any());
+  }
+
+  @Test
+  void removingAProviderForgetsItsLastConnectionTest() {
+    anthropic();
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    when(adapter.discoverModels(any())).thenReturn(List.of());
+    service.testConnection(null, ID);
+
+    service.remove(null, ID);
+    service.testConnection(null, ID);
+
+    verify(adapter, times(2)).discoverModels(any());
+  }
+
+  @Test
+  void aRejectedStoredProviderIsNotCalledAgainWithinTheMinute() {
+    anthropic();
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    when(adapter.discoverModels(any()))
+        .thenThrow(new ProviderException("PROVIDER_AUTHENTICATION_FAILED", "key revocada"));
+
+    for (int i = 0; i < 5; i++) {
+      assertThatThrownBy(() -> service.testConnection(null, ID)).isInstanceOf(ProviderException.class);
+    }
+    verify(adapter, times(1)).discoverModels(any());
+  }
+
+  @Test
+  void aStoredProviderThatIsDownIsNotCalledOnEveryReload() {
+    anthropic();
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    when(adapter.discoverModels(any())).thenThrow(new ProviderException("PROVIDER_HTTP_503", "no responde"));
+
+    for (int i = 0; i < 3; i++) {
+      assertThatThrownBy(() -> service.testConnection(null, ID)).isInstanceOf(ProviderException.class);
+    }
+    verify(adapter, times(1)).discoverModels(any());
+  }
+
+  @Test
+  void discoverableFollowsTheAllowlist() {
+    var allowed = service(List.of("openai/gpt-oss-120b"));
+
+    assertThat(allowed.discoverable("openai/gpt-oss-120b")).isTrue();
+    assertThat(allowed.discoverable("openai/gpt-4o")).isFalse();
+  }
+
+  @Test
+  void discoveryOffersOnlyTheAllowedModels() {
+    when(registry.required("openai-compatible")).thenReturn(adapter);
+    when(adapter.descriptor()).thenReturn(new ProviderDescriptor("openai-compatible", "OpenAI compatible", "1",
+        List.of(new CredentialField("apiKey", "API key", true, true, null)), CAPS));
+    when(adapter.discoverModels(any())).thenReturn(List.of(
+        new ModelDescriptor("openai/gpt-oss-120b:free", "gpt-oss-120b", null, CAPS, Map.of()),
+        new ModelDescriptor("models/gemini-2.5-flash", "Gemini 2.5 Flash", null, CAPS, Map.of()),
+        new ModelDescriptor("anthropic/claude-3-opus", "Claude", null, CAPS, Map.of())));
+
+    var result = service(List.of("openai/gpt-oss-120b", "gemini-2.5-flash"))
+        .testConnection("openai-compatible", Map.of(), Map.of("apiKey", "sk-or-ejemplo"));
+
+    assertThat(result.models()).extracting(ProviderCredentialAdminService.DiscoveredModel::modelId)
+        .containsExactly("openai/gpt-oss-120b:free", "models/gemini-2.5-flash");
+  }
+
+  @Test
   void aProviderAcceptsUpToThreeModelsAndRegisteringOneTwiceReturnsTheSameOne() {
     stored("anthropic", Map.of(), "ACTIVE", null);
     var sonnet = new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-sonnet-5-5", "chat");
-    when(admin.models(ID)).thenReturn(List.of(sonnet));
+    when(admin.liveModels(ID)).thenReturn(List.of(sonnet));
     when(admin.register(ID, "anthropic", "claude-haiku-5-5", "chat"))
         .thenReturn(new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-haiku-5-5", "chat"));
 
     assertThat(service.registerModel(null, ID, "claude-sonnet-5-5", null).id()).isEqualTo(sonnet.id());
     assertThat(service.registerModel(null, ID, " claude-haiku-5-5 ", null).modelId()).isEqualTo("claude-haiku-5-5");
 
-    when(admin.models(ID)).thenReturn(List.of(sonnet, sonnet, sonnet));
+    when(admin.liveModels(ID)).thenReturn(List.of(sonnet, sonnet, sonnet));
     assertThatThrownBy(() -> service.registerModel(null, ID, "claude-opus-5-5", null)).isInstanceOf(ModelLimitException.class);
+  }
+
+  @Test
+  void archivedModelsStillInUseDoNotTakeASlotNorAnswerARegistration() {
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    var archived = new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-sonnet-5-5", "chat");
+    var fresh = new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-sonnet-5-5", "chat");
+    when(admin.models(ID)).thenReturn(List.of(archived, archived, archived));
+    when(admin.liveModels(ID)).thenReturn(List.of());
+    when(admin.register(ID, "anthropic", "claude-sonnet-5-5", "chat")).thenReturn(fresh);
+
+    assertThat(service.registerModel(null, ID, "claude-sonnet-5-5", null).id()).isEqualTo(fresh.id());
+  }
+
+  @Test
+  void onlyAllowedModelsCanBeRegistered() {
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    var legacy = new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "claude-opus-5-5", "chat");
+    when(admin.liveModels(ID)).thenReturn(List.of(legacy));
+    var restricted = service(List.of("claude-haiku-5-5"));
+
+    assertThatThrownBy(() -> restricted.registerModel(null, ID, "claude-sonnet-5-5", null))
+        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("claude-sonnet-5-5");
+    assertThat(restricted.registerModel(null, ID, "claude-opus-5-5", null).id()).isEqualTo(legacy.id());
+    verify(admin, never()).register(any(), any(), any(), any());
   }
 
   @Test
@@ -272,11 +391,27 @@ class ProviderCredentialAdminServiceTest {
     verify(repository, never()).archiveCandidate(model);
 
     when(admin.deploymentUsages(model)).thenReturn(List.of());
+    when(admin.liveModels(ID)).thenReturn(List.of(new ProviderCredentialAdminPort.Model(model, "m", "chat")));
     service.removeModel(null, model);
     verify(repository).archiveCandidate(model);
 
     when(admin.credentialOf(model)).thenReturn(null);
     assertThatThrownBy(() -> service.removeModel(null, model)).isInstanceOf(ResourceNotFoundException.class);
+  }
+
+  @Test
+  void anArchivedModelStillInUseAnswersWithItsUsagesAndOneUnusedIsGone() {
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    UUID model = UUID.randomUUID();
+    when(admin.credentialOf(model)).thenReturn(ID);
+    when(admin.liveModels(ID)).thenReturn(List.of());
+    when(admin.deploymentUsages(model)).thenReturn(List.of("TUTOR · principal"));
+
+    assertThatThrownBy(() -> service.removeModel(null, model)).isInstanceOf(CredentialInUseException.class);
+
+    when(admin.deploymentUsages(model)).thenReturn(List.of());
+    assertThatThrownBy(() -> service.removeModel(null, model)).isInstanceOf(ResourceNotFoundException.class);
+    verify(repository, never()).archiveCandidate(model);
   }
 
   @Test

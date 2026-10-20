@@ -279,8 +279,10 @@ class ProviderCredentialControllerCoverageTest {
     when(h.registry().required("openai")).thenReturn(provider);
     when(h.gateway().material(credential))
         .thenReturn(new ProviderCredentialMaterial("openai", Map.of(), Map.of()));
-    when(provider.discoverModels(any()))
-        .thenReturn(List.of(new ModelDescriptor("m1", "M1", "r1", capabilities(), Map.of())));
+    when(provider.discoverModels(any())).thenReturn(List.of(
+        new ModelDescriptor("m1", "M1", "r1", capabilities(), Map.of()),
+        new ModelDescriptor("m2", "M2", "r1", capabilities(), Map.of())));
+    when(h.adminService().discoverable("m1")).thenReturn(true);
 
     var page = h.controller().discover(id);
 
