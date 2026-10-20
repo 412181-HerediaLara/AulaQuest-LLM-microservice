@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -59,6 +60,20 @@ class OpenAnswerGraderQuotaIT extends AbstractOpenAnswerGraderIT {
     assertThat(graderCalls(GRADER_FUNCTION)).as("el juez pasó por el AI Gateway").isEqualTo(1);
     assertThat(graderCalls(ModelFunction.EVALUATOR.name())).isZero();
     assertThat(budget.snapshot(ModelFunction.EVALUATOR).calls()).isEqualTo(evaluatorCalls);
+  }
+
+  // T7 · CA4: la fila del juez atribuye dominio y curso, pero no guarda la respuesta del alumno ni
+  // el enunciado. Se lee la fila entera como JSON para cubrir también columnas futuras.
+  @Test
+  void theJudgeRowNeverStoresTheAnswerOrTheStatement() throws Exception {
+    mvc.perform(correction(PARAPHRASE)).andExpect(status().isOk());
+
+    List<String> rows = jdbc.queryForList(
+        "select row_to_json(l)::text from llm.ai_call_log l where course_cohort_id = ? and domain = ?"
+            + " and function_key = ?",
+        String.class, COHORT, GRADER, GRADER_FUNCTION);
+    assertThat(rows).as("el juez dejó su fila atribuida").isNotEmpty();
+    assertThat(rows).noneMatch(row -> row.contains(PARAPHRASE) || row.contains(STATEMENT));
   }
 
   // Agotado su presupuesto, no se llama al modelo: queda el resultado sin IA, para el docente.
