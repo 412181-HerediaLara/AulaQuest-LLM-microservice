@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.ActiveCalibrationResponse;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import org.springframework.beans.factory.annotation.Autowired;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CalibrationVerificationAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationRepository;
@@ -55,6 +58,26 @@ public class CalibrationVerificationController {
   private final CalibrationVerificationAuthorization identity;
   /** Idempotency command registry. */
   private final CalibrationVerificationIdempotency idempotency;
+  /** Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm). */
+  private final CourseAiGuard courseAiGuard;
+
+  // Constructor de Spring con guarda de IA (#prob-curso-sin-ia-sin-llm).
+  @Autowired
+  CalibrationVerificationController(VerificationPolicyService policiesParam,
+      ManualVerificationRequestService manualRequestsParam,
+      HistoricalCalibrationActivationService historicalActivationsParam,
+      CalibrationVerificationQueryService verificationQueriesParam,
+      CalibrationVerificationAuthorization identityParam,
+      CalibrationVerificationIdempotency idempotencyParam,
+      CourseAiGuard courseAiGuardParam) {
+    this.policies = policiesParam;
+    this.manualRequests = manualRequestsParam;
+    this.historicalActivations = historicalActivationsParam;
+    this.verificationQueries = verificationQueriesParam;
+    this.identity = identityParam;
+    this.idempotency = idempotencyParam;
+    this.courseAiGuard = courseAiGuardParam;
+  }
 
   /**
    * @param policiesParam policy service
@@ -70,12 +93,8 @@ public class CalibrationVerificationController {
       CalibrationVerificationQueryService verificationQueriesParam,
       CalibrationVerificationAuthorization identityParam,
       CalibrationVerificationIdempotency idempotencyParam) {
-    this.policies = policiesParam;
-    this.manualRequests = manualRequestsParam;
-    this.historicalActivations = historicalActivationsParam;
-    this.verificationQueries = verificationQueriesParam;
-    this.identity = identityParam;
-    this.idempotency = idempotencyParam;
+    this(policiesParam, manualRequestsParam, historicalActivationsParam,
+        verificationQueriesParam, identityParam, idempotencyParam, null);
   }
 
   /** Reads the policy configured for a course cohort.
@@ -138,6 +157,9 @@ public class CalibrationVerificationController {
           @RequestHeader("Idempotency-Key") UUID idempotencyKey,
           @RequestHeader(value = "X-Request-Id", required = false) String requestId,
           @RequestHeader(value = "traceparent", required = false) String traceparent) {
+    if (courseAiGuard != null) {
+      courseAiGuard.requireAi(courseId, AiCallDomain.PLATFORM);
+    }
     CallerIdentity actor = authorizeCourseMutation(courseId);
     String requestHash = sha256(courseId + "|" + body.reason());
     var replay = idempotency.replay(MANUAL_OPERATION, actor, idempotencyKey, requestHash);

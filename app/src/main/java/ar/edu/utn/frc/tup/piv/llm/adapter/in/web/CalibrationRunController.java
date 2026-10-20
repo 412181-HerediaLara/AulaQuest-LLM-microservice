@@ -12,6 +12,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationStabilityGroup;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationResourceAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationRunService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseEvaluatorCalibrationService;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
@@ -49,6 +51,8 @@ public class CalibrationRunController {
   private final CourseEvaluatorCalibrationService courseEvaluators;
   /** Lectura de servicio de Cursos (#158); nula la deshabilita. */
   private final CalibrationStatusAuthorization statusReaders;
+  /** Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm). */
+  private final CourseAiGuard courseAiGuard;
 
   /** @param serviceParam servicio de corridas de calibración.
    * @param authorizationParam resolución de identidad del llamador.
@@ -97,7 +101,6 @@ public class CalibrationRunController {
   }
 
   // Constructor de Spring: suma la lectura de servicio de Cursos (#158).
-  @org.springframework.beans.factory.annotation.Autowired
   CalibrationRunController(
       CalibrationRunService serviceParam,
       GoldenSetAuthorization authorizationParam,
@@ -106,13 +109,29 @@ public class CalibrationRunController {
       CalibrationResourceAuthorization resourceAuthorizationParam,
       CourseEvaluatorCalibrationService courseEvaluatorsParam,
       CalibrationStatusAuthorization statusReadersParam) {
-    this.statusReaders = statusReadersParam;
+    this(serviceParam, authorizationParam, courseAuthorizationParam, deploymentsParam,
+        resourceAuthorizationParam, courseEvaluatorsParam, statusReadersParam, null);
+  }
+
+  // Constructor de Spring con guarda de IA (#prob-curso-sin-ia-sin-llm).
+  @org.springframework.beans.factory.annotation.Autowired
+  CalibrationRunController(
+      CalibrationRunService serviceParam,
+      GoldenSetAuthorization authorizationParam,
+      CourseAuthorization courseAuthorizationParam,
+      ProviderCredentialRepository deploymentsParam,
+      CalibrationResourceAuthorization resourceAuthorizationParam,
+      CourseEvaluatorCalibrationService courseEvaluatorsParam,
+      CalibrationStatusAuthorization statusReadersParam,
+      CourseAiGuard courseAiGuardParam) {
     this.service = serviceParam;
     this.authorization = authorizationParam;
     this.courseAuthorization = courseAuthorizationParam;
     this.deployments = deploymentsParam;
     this.resourceAuthorization = resourceAuthorizationParam;
     this.courseEvaluators = courseEvaluatorsParam;
+    this.statusReaders = statusReadersParam;
+    this.courseAiGuard = courseAiGuardParam;
   }
 
   /** Lista las corridas de calibración del curso.
@@ -143,6 +162,9 @@ public class CalibrationRunController {
       @PathVariable UUID courseId,
       @RequestBody Request request,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
+    if (courseAiGuard != null) {
+      courseAiGuard.requireAi(courseId, AiCallDomain.PLATFORM);
+    }
     var actor = authorizeMutation(courseId);
     UUID target =
         courseEvaluator(courseId)
