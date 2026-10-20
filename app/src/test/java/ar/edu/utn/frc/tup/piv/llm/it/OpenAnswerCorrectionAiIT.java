@@ -106,9 +106,10 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
   // Escenario 3 (CA5): en un curso sin IA no se llama a ningún proveedor.
   @Test
   void aCourseWithoutAiNeverCallsTheProviders() throws Exception {
+    String origin = approvedOrigin();
     when(modes.modeOf(any())).thenReturn(CourseAiMode.NO_AI);
 
-    mvc.perform(correction(body(PARAPHRASE, approvedOrigin()), UUID.randomUUID()))
+    mvc.perform(correction(body(PARAPHRASE, origin), UUID.randomUUID()))
         .andExpect(jsonPath("$.correct").value(false))
         .andExpect(jsonPath("$.needs_review").value(true))
         .andExpect(jsonPath("$.review_reason").value("PARTIAL_COVERAGE"))

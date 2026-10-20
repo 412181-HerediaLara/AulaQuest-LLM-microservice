@@ -52,7 +52,7 @@ public class CalibrationRunController {
   /** Lectura de servicio de Cursos (#158); nula la deshabilita. */
   private final CalibrationStatusAuthorization statusReaders;
   /** Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm). */
-  private final CourseAiGuard courseAiGuard;
+  private CourseAiGuard courseAiGuard;
 
   /** @param serviceParam servicio de corridas de calibración.
    * @param authorizationParam resolución de identidad del llamador.
@@ -101,19 +101,6 @@ public class CalibrationRunController {
   }
 
   // Constructor de Spring: suma la lectura de servicio de Cursos (#158).
-  CalibrationRunController(
-      CalibrationRunService serviceParam,
-      GoldenSetAuthorization authorizationParam,
-      CourseAuthorization courseAuthorizationParam,
-      ProviderCredentialRepository deploymentsParam,
-      CalibrationResourceAuthorization resourceAuthorizationParam,
-      CourseEvaluatorCalibrationService courseEvaluatorsParam,
-      CalibrationStatusAuthorization statusReadersParam) {
-    this(serviceParam, authorizationParam, courseAuthorizationParam, deploymentsParam,
-        resourceAuthorizationParam, courseEvaluatorsParam, statusReadersParam, null);
-  }
-
-  // Constructor de Spring con guarda de IA (#prob-curso-sin-ia-sin-llm).
   @org.springframework.beans.factory.annotation.Autowired
   CalibrationRunController(
       CalibrationRunService serviceParam,
@@ -122,15 +109,20 @@ public class CalibrationRunController {
       ProviderCredentialRepository deploymentsParam,
       CalibrationResourceAuthorization resourceAuthorizationParam,
       CourseEvaluatorCalibrationService courseEvaluatorsParam,
-      CalibrationStatusAuthorization statusReadersParam,
-      CourseAiGuard courseAiGuardParam) {
+      CalibrationStatusAuthorization statusReadersParam) {
+    this.statusReaders = statusReadersParam;
     this.service = serviceParam;
     this.authorization = authorizationParam;
     this.courseAuthorization = courseAuthorizationParam;
     this.deployments = deploymentsParam;
     this.resourceAuthorization = resourceAuthorizationParam;
     this.courseEvaluators = courseEvaluatorsParam;
-    this.statusReaders = statusReadersParam;
+  }
+
+  /** Guarda de IA por curso (#prob-curso-sin-ia-sin-llm); sin ella no se verifica.
+   * @param courseAiGuardParam guarda de disponibilidad de IA por cohorte */
+  @org.springframework.beans.factory.annotation.Autowired
+  void setCourseAiGuard(CourseAiGuard courseAiGuardParam) {
     this.courseAiGuard = courseAiGuardParam;
   }
 

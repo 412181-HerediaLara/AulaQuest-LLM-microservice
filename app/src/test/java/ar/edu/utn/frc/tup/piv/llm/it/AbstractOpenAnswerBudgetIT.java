@@ -138,6 +138,17 @@ abstract class AbstractOpenAnswerBudgetIT extends AbstractGenerationIT {
 
   /** Pedido de generación con un borrador aprobado cuya pregunta 1 sale de los apuntes. */
   private String approvedOrigin() throws Exception {
+    CourseAiMode configured = modes.modeOf(COHORT);
+    when(modes.modeOf(COHORT)).thenReturn(CourseAiMode.AI_ENABLED);
+    try {
+      return approvedOriginWithAi();
+    } finally {
+      when(modes.modeOf(COHORT)).thenReturn(configured);
+    }
+  }
+
+  /** El pedido de generación se crea con IA: un curso sin IA no genera (409). */
+  private String approvedOriginWithAi() throws Exception {
     String requestId = accept(UUID.randomUUID());
     assertThat(runner.runNext()).isTrue();
     ReviewDraft draft = draftStore.saveInitialDraftIfAbsent(ReviewDraft.initial(

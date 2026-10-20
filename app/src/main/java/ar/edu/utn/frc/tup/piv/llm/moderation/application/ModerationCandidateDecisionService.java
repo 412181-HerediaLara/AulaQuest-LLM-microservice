@@ -73,18 +73,16 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
   /** MOD-H14: respaldo sin IA; nunca aprueba. */
   private final FallbackModerationPort fallback;
   /** Verificación de si la cohorte opera en modo sin IA. */
-  private final CourseAiGuard guard;
+  private CourseAiGuard guard;
   /** Métricas internas de moderación. */
-  private final ModerationMetricsService metrics;
+  private ModerationMetricsService metrics;
 
   /** @param repositoryParam decisiones append-only
    * @param queueParam cola de re-moderación
    * @param routerParam Round Robin de proveedores
    * @param timeoutMsParam límite de la clasificación, en ms
    * @param transactionParam transacción corta de guardar y encolar el PENDING
-   * @param fallbackParam respaldo sin IA, solo si ningún proveedor respondió
-   * @param guardParam verificación de curso con o sin IA
-   * @param metricsParam métricas de moderación */
+   * @param fallbackParam respaldo sin IA, solo si ningún proveedor respondió */
   @Autowired
   public ModerationCandidateDecisionService(
       ModerationDecisionRepositoryPort repositoryParam,
@@ -92,42 +90,22 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       RoundRobinModerationRouter routerParam,
       @Value("${llm.moderation.timeout-ms:800}") long timeoutMsParam,
       TransactionOperations transactionParam,
-      FallbackModerationPort fallbackParam,
-      CourseAiGuard guardParam,
-      ModerationMetricsService metricsParam) {
+      FallbackModerationPort fallbackParam) {
     this.repository = repositoryParam;
     this.remoderationQueue = queueParam;
     this.router = routerParam;
     this.timeoutMs = Math.max(1, timeoutMsParam);
     this.transaction = transactionParam;
     this.fallback = fallbackParam;
-    this.guard = guardParam;
-    this.metrics = metricsParam;
   }
 
-  /** Sin guard ni métricas de curso sin IA (compatibilidad con sobrecargas existentes).
-   * @param repositoryParam decisiones append-only
-   * @param queueParam cola de re-moderación
-   * @param routerParam Round Robin de proveedores
-   * @param timeoutMsParam límite de la clasificación, en ms
-   * @param transactionParam transacción corta de guardar y encolar el PENDING
-   * @param fallbackParam respaldo sin IA, solo si ningún proveedor respondió */
-  public ModerationCandidateDecisionService(
-      ModerationDecisionRepositoryPort repositoryParam,
-      ModerationRemoderationQueuePort queueParam,
-      RoundRobinModerationRouter routerParam,
-      long timeoutMsParam,
-      TransactionOperations transactionParam,
-      FallbackModerationPort fallbackParam) {
-    this(
-        repositoryParam,
-        queueParam,
-        routerParam,
-        timeoutMsParam,
-        transactionParam,
-        fallbackParam,
-        null,
-        null);
+  /** Guarda de curso sin IA y métricas; sin ellas el servicio se comporta como siempre.
+   * @param guardParam verificación de curso con o sin IA
+   * @param metricsParam métricas de moderación */
+  @Autowired
+  void setNoAiSupport(CourseAiGuard guardParam, ModerationMetricsService metricsParam) {
+    this.guard = guardParam;
+    this.metrics = metricsParam;
   }
 
   /** Sin transacción real (pruebas con puertos simulados).
@@ -171,9 +149,8 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
         routerParam,
         DEFAULT_TIMEOUT_MS,
         TransactionOperations.withoutTransaction(),
-        fallbackParam,
-        guardParam,
-        metricsParam);
+        fallbackParam);
+    setNoAiSupport(guardParam, metricsParam);
   }
 
   /** Sin transacción real ni respaldo (pruebas con puertos simulados).

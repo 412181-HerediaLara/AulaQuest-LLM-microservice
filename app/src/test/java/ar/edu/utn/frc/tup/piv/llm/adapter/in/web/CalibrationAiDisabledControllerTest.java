@@ -65,8 +65,8 @@ class CalibrationAiDisabledControllerTest {
         mock(ProviderCredentialRepository.class),
         mock(CalibrationResourceAuthorization.class),
         mock(CourseEvaluatorCalibrationService.class),
-        mock(CalibrationStatusAuthorization.class),
-        guard);
+        mock(CalibrationStatusAuthorization.class));
+    controller.setCourseAiGuard(guard);
 
     assertThatThrownBy(() -> controller.create(
         COURSE_ID,
@@ -97,8 +97,8 @@ class CalibrationAiDisabledControllerTest {
         deployments,
         mock(CalibrationResourceAuthorization.class),
         mock(CourseEvaluatorCalibrationService.class),
-        mock(CalibrationStatusAuthorization.class),
-        guard);
+        mock(CalibrationStatusAuthorization.class));
+    controller.setCourseAiGuard(guard);
 
     // No lanza CourseAiDisabledException (avanza hasta la validación de modelo)
     assertThatThrownBy(() -> controller.create(
@@ -127,8 +127,8 @@ class CalibrationAiDisabledControllerTest {
         deployments,
         null,
         mock(CourseEvaluatorCalibrationService.class),
-        mock(CalibrationStatusAuthorization.class),
-        guard);
+        mock(CalibrationStatusAuthorization.class));
+    controller.setCourseAiGuard(guard);
 
     assertThatThrownBy(() -> controller.create(
         COURSE_ID,
@@ -291,8 +291,8 @@ class CalibrationAiDisabledControllerTest {
         mock(ProviderCredentialRepository.class),
         mock(CalibrationResourceAuthorization.class),
         mock(CourseEvaluatorCalibrationService.class),
-        mock(CalibrationStatusAuthorization.class),
-        guard);
+        mock(CalibrationStatusAuthorization.class));
+    controller.setCourseAiGuard(guard);
 
     MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
         .setControllerAdvice(new ApiExceptionHandler())
