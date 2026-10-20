@@ -3,13 +3,6 @@ server:
 spring:
   application:
     name: llm-service
-  task:
-    scheduling:
-      # El heartbeat de la ingesta RAG corre en un hilo distinto del worker que
-      # procesa los jobs: con el pool por defecto (1) no latiría durante un job
-      # largo y otra instancia lo reclamaría como huérfano.
-      pool:
-        size: ${LLM_TASK_SCHEDULING_POOL_SIZE:4}
   cloud:
     inetutils:
       preferred-networks:

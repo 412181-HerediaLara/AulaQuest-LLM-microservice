@@ -9,6 +9,8 @@ import java.util.UUID;
 /** Document version operations used by the material indexer. */
 public interface RagMaterialDocumentPort {
   /** Metadata pedagógica que pertenece al material (no al archivo canónico).
+   * Un valor nulo conserva el existente en el vínculo; para borrarlo hay que
+   * enviar cadena vacía.
    * @param fileName nombre visible de la subida
    * @param unit unidad del material, o {@code null}
    * @param topic tema del material, o {@code null} */
@@ -48,7 +50,8 @@ public interface RagMaterialDocumentPort {
     linkMaterial(courseCohortId, contentId, documentId, active, null);
   }
 
-  /** @param courseCohortId owning cohort
+  /** Persiste el vínculo y su metadata.
+   * @param courseCohortId owning cohort
    * @param contentId material identifier
    * @param documentId documento canónico
    * @param active si el material sirve ese documento

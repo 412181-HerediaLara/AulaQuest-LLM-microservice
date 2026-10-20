@@ -161,8 +161,8 @@
                   </limits>
                 </rule>
                 <rule>
-                  <!-- Piso propio del dominio RAG, más alto que el mínimo
-                       general de dominio (decisión de plataforma; ver Doc 24). -->
+                  <!-- Piso propio del dominio RAG (Doc 24). Aprobado
+                       explícitamente por el equipo en la revisión del PR #245. -->
                   <element>PACKAGE</element>
                   <includes>
                     <include>ar.edu.utn.frc.tup.piv.llm.domain.rag</include>

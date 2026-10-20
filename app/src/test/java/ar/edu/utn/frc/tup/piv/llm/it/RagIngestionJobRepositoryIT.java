@@ -257,6 +257,19 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
         .isEqualTo(RagJobState.DEAD_LETTER);
   }
 
+  @Test
+  void aDeadLetterWithoutUrlCannotBeRetried() {
+    RagIngestionJob job = enqueued();
+    forceState(job.id(), RagJobState.DEAD_LETTER, 4, OffsetDateTime.now());
+    jdbc.update(
+        "update llm.rag_ingestion_jobs set last_error = 'WORKER_INTERRUPTED', url = null"
+            + " where id = ?",
+        job.id());
+
+    assertThat(repository.retryFailed(job.id())).isFalse();
+    assertThat(stateOf(job.id())).isEqualTo(RagJobState.DEAD_LETTER);
+  }
+
   private RagIngestionJob enqueuedDescriptor() {
     return enqueuedDescriptor(null, null);
   }
@@ -378,6 +391,9 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
     RagIngestionJob found = repository.findById(job.id()).orElseThrow();
     assertThat(found.state()).isEqualTo(RagJobState.DEAD_LETTER);
     assertThat(found.lastError()).isEqualTo("WORKER_INTERRUPTED");
+    assertThat(found.source().url())
+        .as("la URL se conserva para que el reintento de WORKER_INTERRUPTED pueda reanudar")
+        .isEqualTo(job.source().url());
     assertThat(repository.claimNextQueued()).isEmpty();
     assertThat(payloadOf(job.id()))
         .containsEntry("attempts", "4")

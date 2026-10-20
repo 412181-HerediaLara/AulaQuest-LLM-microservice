@@ -183,10 +183,14 @@ public class RagIngestionJobRepository
   @Override
   public RagIngestionFailurePort.RecoveredJobs recoverStaleRunning(
       OffsetDateTime staleBefore, int maxAttempts, Duration retryDelay) {
+    // Se conserva la URL: un DEAD_LETTER por WORKER_INTERRUPTED es reintentable
+    // por API y el worker la necesita para reanudar. Si es una URL prefirmada
+    // vencida, el reintento fallará con OBJECT_ACCESS_DENIED y Cursos deberá
+    // republicar el material.
     List<RagIngestionJob> discarded =
         jdbc.query(
             "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', last_error = ?,"
-                + " url = null, updated_at = now() where state = 'RUNNING' and updated_at < ?"
+                + " updated_at = now() where state = 'RUNNING' and updated_at < ?"
                 + " and attempts >= ? returning " + COLUMNS,
             (rs, rowNum) -> mapRow(rs),
             WORKER_INTERRUPTED,
@@ -293,17 +297,20 @@ public class RagIngestionJobRepository
   }
 
   /** Reencola un FAILED reintentable o un DEAD_LETTER por WORKER_INTERRUPTED.
-   * Los FAILED sin URL exigen que Cursos republique el material.
+   * Exige URL vigente: sin ella el worker no puede descargar y Cursos debe
+   * republicar. El vínculo a un documento previo se limpia solo al reanudar un
+   * DEAD_LETTER; un FAILED conserva el documento ya asociado.
    * @param id trabajo a reintentar
    * @return si el trabajo era reintentable y se reencoló */
   @Override
   public boolean retryFailed(UUID id) {
     return jdbc.update(
             "update llm.rag_ingestion_jobs set state = 'QUEUED', attempts = 0,"
-                + " next_attempt_at = now(), last_error = null, document_id = null,"
+                + " next_attempt_at = now(), last_error = null,"
+                + " document_id = case when state = 'DEAD_LETTER' then null else document_id end,"
                 + " updated_at = now()"
-                + " where id = ? and ((state = 'FAILED' and url is not null)"
-                + " or (state = 'DEAD_LETTER' and last_error = ?))",
+                + " where id = ? and url is not null"
+                + " and (state = 'FAILED' or (state = 'DEAD_LETTER' and last_error = ?))",
             id,
             WORKER_INTERRUPTED)
         > 0;

@@ -294,13 +294,9 @@ public class RagIngestionJobWorker {
     }
   }
 
-  /** Renueva el lease de los jobs que esta instancia está procesando. Corre en
-   * un hilo aparte del scheduler (el pool de Spring debe tener más de un hilo):
-   * si compartiera el hilo con {@link #processNext()}, no latiría mientras un job
-   * largo está en curso y otra instancia lo reclamaría como huérfano. */
-  @Scheduled(
-      initialDelayString = "${llm.rag.worker-heartbeat-ms:60000}",
-      fixedDelayString = "${llm.rag.worker-heartbeat-ms:60000}")
+  /** Renueva el lease de los jobs que esta instancia está procesando. Lo invoca
+   * {@link RagHeartbeatScheduler} en un hilo propio, para no compartir el
+   * scheduler global ni el hilo de {@link #processNext()}. */
   public void heartbeatRunningJobs() {
     if (!runningJobs.isEmpty()) {
       jobs.touchRunning(List.copyOf(runningJobs));

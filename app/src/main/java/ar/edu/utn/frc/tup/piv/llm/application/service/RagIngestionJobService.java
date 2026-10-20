@@ -45,10 +45,14 @@ public class RagIngestionJobService {
 
   /** Un trabajo es reintentable si falló de forma recuperable o si quedó en
    * Dead-Letter por una interrupción del worker (fallo de plataforma, no del
-   * material). El reintento siempre es explícito: nunca es automático.
+   * material), y conserva una URL para reanudar la descarga. El reintento
+   * siempre es explícito: nunca es automático.
    * @param job trabajo a evaluar
    * @return {@code true} si el endpoint de reintento debe aceptarlo */
   public static boolean canRetry(RagIngestionJob job) {
+    if (job.url() == null) {
+      return false;
+    }
     return job.state() == RagJobState.FAILED
         || (job.state() == RagJobState.DEAD_LETTER
             && WORKER_INTERRUPTED.equals(job.lastError()));
