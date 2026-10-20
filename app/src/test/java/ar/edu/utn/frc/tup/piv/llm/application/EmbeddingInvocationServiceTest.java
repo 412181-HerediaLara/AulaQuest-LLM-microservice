@@ -305,6 +305,24 @@ class EmbeddingInvocationServiceTest {
     assertThat(budget.snapshot(ModelFunction.EMBEDDING).calls()).isZero();
   }
 
+  // Sin función de presupuesto, falla con un mensaje claro y sin llamar al adaptador.
+  @Test
+  void aMissingBudgetFailsClearlyWithoutCallingTheAdapter() {
+    var adapter = port();
+    var service = new EmbeddingInvocationService(
+        mock(FunctionModelAssignmentPort.class), mock(ModelDeploymentRepository.class), adapter);
+
+    assertThatThrownBy(() -> service.embed("a", Duration.ofSeconds(1), AiCallAttribution.NONE,
+            null, null))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("budget");
+    assertThatThrownBy(() -> service.embedBatch(List.of("a"), Duration.ofSeconds(1),
+            AiCallAttribution.NONE, null, null))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessageContaining("budget");
+    verifyNoInteractions(adapter);
+  }
+
   /** Mock que conserva los métodos {@code default} del puerto: el servicio llama
    * a {@code embedQuery}/{@code embedDocuments}, que por defecto delegan en
    * {@code embed}/{@code embedBatch}, que son los que stubbean estos tests. */

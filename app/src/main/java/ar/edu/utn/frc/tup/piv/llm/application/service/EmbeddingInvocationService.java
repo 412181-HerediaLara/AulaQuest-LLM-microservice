@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 
@@ -97,6 +98,7 @@ public class EmbeddingInvocationService {
    * @return resultado con el vector ya validado */
   public EmbeddingResult embed(String text, Duration timeout, AiCallAttribution attribution,
       OperationDeadline deadline, ModelFunction budget) {
+    Objects.requireNonNull(budget, "budget: falta la función de presupuesto de la llamada");
     var config = requireEnabled();
     return run(
         config,
@@ -139,6 +141,7 @@ public class EmbeddingInvocationService {
    * @return un resultado por texto, en el mismo orden */
   public List<EmbeddingResult> embedBatch(List<String> texts, Duration timeout,
       AiCallAttribution attribution, OperationDeadline deadline, ModelFunction budget) {
+    Objects.requireNonNull(budget, "budget: falta la función de presupuesto de la llamada");
     if (texts == null || texts.isEmpty()) {
       return List.of();
     }
@@ -155,7 +158,7 @@ public class EmbeddingInvocationService {
                 batch == null
                     ? 0
                     : batch.stream()
-                        .filter(java.util.Objects::nonNull)
+                        .filter(Objects::nonNull)
                         .mapToInt(EmbeddingResult::inputTokens)
                         .sum()),
         this::validateBatch);
