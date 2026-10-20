@@ -42,7 +42,7 @@ class GatewayEconomicConfigurationTest {
             "llm.gateway.economy.balance-protection-enabled=true", "llm.gateway.economy.enabled-functions=TUTOR")
         .run(context -> {
           assertThat(context).hasFailed();
-          assertThat(context.getStartupFailure()).hasRootCauseMessage(
+          assertThat(context.getStartupFailure()).isInstanceOf(IllegalStateException.class).hasMessage(
               "charging-enabled requiere exactamente una política preparada para TUTOR");
         });
   }
