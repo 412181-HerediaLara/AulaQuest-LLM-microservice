@@ -100,7 +100,7 @@ public class EmbeddingInvocationService {
         config,
         GatewayUsageLog.estimateTokens(text),
         new Window(timeout, deadline),
-        attribution,
+        resolveAttribution(attribution),
         () -> adapter.embedQuery(config, text),
         result -> reportedUsage(result == null ? 0 : result.inputTokens()),
         this::validate);
@@ -145,7 +145,7 @@ public class EmbeddingInvocationService {
         config,
         tokens,
         new Window(timeout, deadline),
-        attribution,
+        resolveAttribution(attribution),
         () -> adapter.embedDocuments(config, texts),
         batch ->
             reportedUsage(
@@ -179,6 +179,16 @@ public class EmbeddingInvocationService {
     return course == null ? configs.findConfiguration(ModelFunction.EMBEDDING)
         : configs.findConfiguration(ModelFunction.EMBEDDING, course)
             .or(() -> configs.findConfiguration(ModelFunction.EMBEDDING));
+  }
+
+  /** Resuelve la atribución efectiva: si es nula o NONE, toma el alcance actual.
+   * @param attribution atribución recibida
+   * @return atribución efectiva */
+  private static AiCallAttribution resolveAttribution(AiCallAttribution attribution) {
+    if (attribution == null || AiCallAttribution.NONE.equals(attribution)) {
+      return AiCallScope.current();
+    }
+    return attribution;
   }
 
   // Espera de cada intento y plazo de la operación, si lo hay.
