@@ -65,6 +65,9 @@ public class ConnectionTestResults {
    * @throws ProviderException si el proveedor la rechazó ahora o hace poco */
   public ConnectionResult cached(UUID credential, Supplier<ConnectionResult> probe) {
     Instant now = clock.instant();
+    // Sin desalojo el mapa guardaría una entrada por cada credencial probada
+    // alguna vez; así solo quedan las pruebas en curso y las vigentes.
+    cache.values().removeIf(done -> done.isDone() && !fresh(done, now));
     CompletableFuture<Entry> mine = new CompletableFuture<>();
     CompletableFuture<Entry> current = cache.compute(credential, (id, previous) ->
         previous != null && (!previous.isDone() || fresh(previous, now)) ? previous : mine);
@@ -76,6 +79,11 @@ public class ConnectionTestResults {
     } catch (CompletionException wrapped) {
       throw unwrap(wrapped);
     }
+  }
+
+  /** @return pruebas guardadas, en curso o vigentes */
+  int size() {
+    return cache.size();
   }
 
   /** Olvida el resultado: la próxima prueba usa la key o la configuración nueva.

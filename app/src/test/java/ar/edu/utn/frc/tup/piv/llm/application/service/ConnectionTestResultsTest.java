@@ -217,4 +217,24 @@ class ConnectionTestResultsTest {
     assertThat(waitingFailure.get()).isInstanceOf(IllegalStateException.class);
     assertThat(results.cached(broken, this::probe).latencyMs()).isEqualTo(1);
   }
+
+  @Test
+  void expiredResultsAreEvictedOnTheNextTest() {
+    var results = new ConnectionTestResults(clock);
+    UUID old = UUID.randomUUID();
+    UUID flaky = UUID.randomUUID();
+    results.cached(old, this::probe);
+    assertThatThrownBy(() -> results.cached(flaky, () -> {
+      throw new ProviderException("TIMEOUT", "sin respuesta", null, ProviderFailure.of(ProviderFailureCategory.TIMEOUT));
+    })).isInstanceOf(ProviderException.class);
+    assertThat(results.size()).isEqualTo(2);
+
+    clock.advance(ConnectionTestResults.TRANSIENT_TTL);
+    results.cached(UUID.randomUUID(), this::probe);
+    assertThat(results.size()).isEqualTo(2);
+
+    clock.advance(ConnectionTestResults.TTL);
+    results.cached(UUID.randomUUID(), this::probe);
+    assertThat(results.size()).isEqualTo(1);
+  }
 }
