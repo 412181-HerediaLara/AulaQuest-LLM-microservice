@@ -14,6 +14,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Ejecuta la ruta legacy con sus retries y backoff originales. */
 final class LegacyGatewayExecution {
+  /** Con plazo, lo mínimo que tiene que quedar para lanzar un intento: uno más
+   * corto vence seguro y solo deja una llamada perdida en el registro. */
+  static final Duration MIN_ATTEMPT_TIME = Duration.ofMillis(100);
   /** Executor común de intentos. */
   private final GatewayExecutor executor;
   /** Política legacy. */
@@ -54,7 +57,8 @@ final class LegacyGatewayExecution {
     int maxAttempts = spec.retry() ? policy.maxAttempts() : 1;
     RuntimeException last = null;
     boolean timedOut = false;
-    boolean cutByDeadline = false;
+    // Algún intento falló por el proveedor (error o timeout con el tope completo).
+    boolean providerFailed = false;
     int attempt = 0;
     while (attempt < maxAttempts) {
       attempt++;
@@ -63,8 +67,9 @@ final class LegacyGatewayExecution {
         return executor.attemptOnce(attemptSpec, ctx, attempt);
       } catch (Timeout timeout) {
         timedOut = true;
-        // El intento se acortó por el plazo: no prueba que el proveedor esté caído.
-        cutByDeadline = attemptSpec.timeout().compareTo(spec.timeout()) < 0;
+        // Un intento acortado por el plazo no prueba que el proveedor esté caído;
+        // uno con el tope completo sí, aunque el último se haya acortado.
+        providerFailed |= attemptSpec.timeout().compareTo(spec.timeout()) >= 0;
         last = timeout;
       } catch (NonTransient failure) {
         RuntimeException cause = failure.getCause();
@@ -75,25 +80,30 @@ final class LegacyGatewayExecution {
         throw cause;
       } catch (Transient failure) {
         timedOut = false;
+        providerFailed = true;
         last = failure;
       }
       if (attempt >= maxAttempts || !waitForRetry(deadline)) {
         break;
       }
     }
-    throw failAfterRetries(spec, ctx, new Ending(timedOut, cutByDeadline, last), attempt);
+    throw failAfterRetries(spec, ctx, new Ending(timedOut, !providerFailed, last), attempt);
   }
 
-  // Sin tiempo no se pide permiso al breaker, no se llama al proveedor y no
-  // queda fila en el registro: no hubo llamada que contar.
+  // Sin tiempo para un intento no se pide permiso al breaker, no se llama al
+  // proveedor y no queda fila en el registro: no hubo llamada que contar.
   private static void requireTimeLeft(Spec<?> spec, OperationDeadline deadline) {
-    if (deadline != null && deadline.remaining().isZero()) {
+    if (!hasTimeForAnAttempt(deadline)) {
       throw spec.timeoutFactory().apply(spec.timeoutMessage());
     }
   }
 
-  // Cómo terminaron los intentos: timeout o falla, si el último se acortó por el
-  // plazo, y la última falla.
+  private static boolean hasTimeForAnAttempt(OperationDeadline deadline) {
+    return deadline == null || deadline.remaining().compareTo(MIN_ATTEMPT_TIME) >= 0;
+  }
+
+  // Cómo terminaron los intentos: timeout o falla, si todos los timeouts fueron
+  // cortes del plazo sin ninguna falla del proveedor, y la última falla.
   private record Ending(boolean timedOut, boolean cutByDeadline, RuntimeException last) { }
 
   // Cada intento espera a lo sumo lo que queda del plazo.
@@ -105,14 +115,16 @@ final class LegacyGatewayExecution {
     return left.compareTo(spec.timeout()) < 0 ? spec.withTimeout(left) : spec;
   }
 
-  // Otro intento solo si el plazo deja tiempo para el backoff y, después de
-  // esperarlo, todavía queda algo: un backoff que se pasó no llama sin tiempo.
+  // Otro intento solo si el plazo deja tiempo para el backoff y un intento y,
+  // después de esperarlo, todavía alcanza: un backoff que se pasó no llama
+  // sin tiempo.
   private boolean waitForRetry(OperationDeadline deadline) {
-    if (deadline != null && deadline.remaining().compareTo(policy.backoff().plusMillis(1)) < 0) {
+    if (deadline != null
+        && deadline.remaining().compareTo(policy.backoff().plus(MIN_ATTEMPT_TIME)) < 0) {
       return false;
     }
     pause();
-    return deadline == null || !deadline.remaining().isZero();
+    return hasTimeForAnAttempt(deadline);
   }
 
   private RuntimeException failAfterRetries(Spec<?> spec, CallContext ctx, Ending ending,
