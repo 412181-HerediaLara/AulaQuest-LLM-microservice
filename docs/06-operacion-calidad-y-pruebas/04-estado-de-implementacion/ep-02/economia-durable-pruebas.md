@@ -14,7 +14,7 @@ esa base y #245 permanece abierta con V162: coordinación de despliegue aún pen
 | EconomicLedgerIT | Reserva concurrente, todos los intentos con costo, delta tardío/negativo, NULL/retenciones, inicial único/pending, recarga/replay/auditoría y financiación protegida aun sin admisiones |
 | CourseBudgetControllerIT | Balance propio y administrativo, ADMIN/docente propio, docente ajeno rechazado, recarga incremental y replay, paginación/errores; contratos informativos anteriores conservados |
 | GatewayEconomicUpgradeIT | Esquema limpio y upgrade desde V152/V154/V156/V161 conservando filas/checksums y modalidad FIXED; V163 aditiva |
-| TutorEconomicBudgetIT | MockMvc + M1 + HTTP local WireMock + PostgreSQL reales: clasificador/generación, débito, replay, agotamiento sin envío, recarga y reanudación |
+| TutorEconomicBudgetIT | MockMvc + M1 + HTTP local WireMock + PostgreSQL reales: clasificador/embedding/generación, débito, replay, agotamiento sin envío, recarga y reanudación |
 | TutorMaterialLayerTest | Regresiones de retrieval y propagación/restauración explícita de capacidad económica al worker |
 | IndividualBudgetInvocationTest | OFF sin accesos financieros, pending sin body, replay, fallo financiero no absorbido y contexto entre hilos |
 | ProviderCostQuotesTest / IndividualBudgetSettingsTest | Binding exacto, tarifa/URL/credencial/cotas, precisión, defaults y fail-fast |
@@ -78,6 +78,16 @@ no equivale todavía al gate completo. Tarifas/modelos/credenciales del fixture 
 La consulta RAG de cohorte preserva el contexto Tutor/alumno de esa cohorte; el test de
 aislamiento verifica que otra cohorte no hereda ese alumno. No se cambian búsquedas, scores,
 umbrales de respaldo ni permisos de RAG. La versión desplegada/Gateway real sigue pendiente.
+
+Después se validaron **5 casos del handler HTTP + Checkstyle y PMD PASS**, 2 min 10 s.
+El contador HTTP no es un contador de dinero; un slice sin MeterRegistry conserva el mismo
+ProblemDetail. No se inventa estado solo para satisfacer una regla de constructores.
+
+Antes del gate definitivo se integró `origin/develop`
+`13da98eddab8b02e774087de4095351a2d876fac` (#244/#246), sin conflictos, en
+`9982cd3bc1219dd2fd3f2482094b0136d93fe2b7`. Se preservan idioma y guardarraíles añadidos
+por esas PR y sus pruebas. No agregaron migraciones: V163 sigue libre y #245 sigue abierta
+con V162. El gate definitivo debe acreditar este árbol integrado, no solo los focos anteriores.
 
 ### Demo posterior autorizada
 
