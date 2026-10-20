@@ -703,6 +703,7 @@ paths:
   /me/provider-credentials/{credentialId}/connection-test:
     post:
       summary: Test one of my stored keys with its key from the Vault
+      description: "With the provider full (3 active models) only its registered models are returned, since the others could not be registered. Archived models a function still uses do not count."
       operationId: testMyProviderConnection
       security: [{gatewayUser: []}]
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
@@ -811,6 +812,7 @@ paths:
   /courses/{courseId}/provider-credentials/{credentialId}/connection-test:
     post:
       summary: Test a stored course key with its key from the Vault
+      description: "With the provider full (3 active models) only its registered models are returned, since the others could not be registered. Archived models a function still uses do not count."
       operationId: testCourseProviderConnection
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
@@ -1080,6 +1082,7 @@ paths:
   /admin/provider-credentials/{credentialId}/connection-test:
     post:
       summary: Test a stored provider with its key from the Vault
+      description: "With the provider full (3 active models) only its registered models are returned, since the others could not be registered. Archived models a function still uses do not count."
       operationId: testProviderConnection
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
