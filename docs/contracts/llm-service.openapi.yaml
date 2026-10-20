@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.22.0
+  version: 3.23.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 3.23.0 (aditivo)
+
+    `GET /admin/moderation/providers` (ADMIN, solo lectura): proveedores de la moderación del chat en el orden del ruteo, con su modelo, si deciden en operación normal, si están registrados, el estado del breaker y el timeout propio. Sus modelos no se asignan por API: salen de la configuración del servicio. No expone claves ni URLs. Aditivo.
 
     ## Cambios de la 3.22.0 (aditivo)
 
@@ -934,6 +938,14 @@ paths:
       security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationCorpusCaseInput'}}}}
       responses: {'201': {$ref: '#/components/responses/ModerationGoldenCaseWritten'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/moderation/providers:
+    get:
+      operationId: getModerationProviders
+      summary: Proveedores de la moderación del chat (ADMIN, solo lectura)
+      description: |-
+        Para la tarjeta "Moderador del chat" de Modelos por función. Lista los proveedores en el orden de `llm.moderation.routing.order`; los registrados que no figuran en el orden van al final con `position` null. Con `PRIORITY` decide solo el primero registrado; con `ROUND_ROBIN`, todos los registrados. `model` es null si el proveedor no está registrado (por ejemplo, sin key). `timeout_ms` null significa que usa el timeout general. No llama a los proveedores ni consume permisos del breaker.
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      responses: {'200': {description: Proveedores en el orden del ruteo, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationProviders'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
   /admin/moderation/policy/versions:
     get:
       operationId: listModerationPolicyVersions
@@ -4520,6 +4532,23 @@ components:
       type: object
       required: [principal_model_deployment_id, backups]
       properties: {principal_model_deployment_id: {type: string, format: uuid}, backups: {type: array, maxItems: 2, description: El orden de entrada no es significativo; las prioridades deben ser contiguas y la respuesta se ordena por priority., items: {$ref: '#/components/schemas/ModelCandidateBackup'}}}
+    ModerationProviders:
+      type: object
+      required: [routing_mode, providers]
+      properties:
+        routing_mode: {type: string, enum: [PRIORITY, ROUND_ROBIN]}
+        providers: {type: array, items: {$ref: '#/components/schemas/ModerationProviderStatus'}}
+    ModerationProviderStatus:
+      type: object
+      required: [provider, model, position, deciding, registered, breaker, timeout_ms]
+      properties:
+        provider: {type: string, description: Id del proveedor, ej. llama-guard u omni-moderation}
+        model: {type: ['string', 'null'], description: Modelo con el que responde; null si no está registrado}
+        position: {type: ['integer', 'null'], minimum: 1, description: Lugar en el orden del ruteo; null si no figura}
+        deciding: {type: boolean, description: Si responde en operación normal}
+        registered: {type: boolean, description: Si el clasificador está registrado}
+        breaker: {type: string, enum: [CLOSED, HALF_OPEN, OPEN]}
+        timeout_ms: {type: ['integer', 'null'], format: int64, description: Timeout propio en ms; null usa el general}
     ModelCandidateChain:
       allOf: [{$ref: '#/components/schemas/ModelCandidateChainInput'}, {type: object, required: [function, enabled], properties: {function: {type: string, enum: [TUTOR]}, enabled: {type: boolean}}}]
     ProviderCredentialInput:
