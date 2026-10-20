@@ -81,13 +81,93 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
                   false);
             });
     // Las dos tablas son append-only (V91): el trigger rechaza DELETE, no TRUNCATE.
-    jdbc.execute("truncate llm.student_ai_allocation, llm.course_ai_budget");
+    jdbc.execute("truncate llm.gateway_economic_initializations, llm.student_ai_allocation, llm.course_ai_budget");
     jdbc.update("delete from llm.ai_call_log");
     jdbc.update("delete from llm.idempotency_requests where operation like 'consumption.%'");
   }
 
   private static boolean isExtraStudent(UUID user) {
     return user.toString().startsWith("5757");
+  }
+
+  @Test
+  void financialAdminTopUpIsIncrementalIdempotentAndKeepsInformativeContract() throws Exception {
+    fixTotal("10");
+    call(assign(S1, "1", UUID.randomUUID().toString()));
+    String path = BUDGET + "/students/" + S1;
+    String key = UUID.randomUUID().toString();
+    var request = human(post(path + "/top-ups"), TEACHER, "ADMIN").header(KEY, key)
+        .content("{\"amount_usd\":\"0.2500\",\"reason\":\"synthetic extension\"}");
+    var original = call(request);
+    var replay = call(human(post(path + "/top-ups"), TEACHER, "ADMIN").header(KEY, key)
+        .content("{\"amount_usd\":\"0.2500\",\"reason\":\"synthetic extension\"}"));
+    assertThat(original.getStatus()).isEqualTo(200);
+    assertThat(readBody(replay)).isEqualTo(readBody(original));
+    var balance = readBody(call(human(get(path + "/balance"), TEACHER, "ADMIN")));
+    assertThat(balance.get("allocated_usd").asText()).isEqualTo("1.25000000");
+    assertThat(balance.get("available_usd").asText()).isEqualTo("1.25000000");
+    assertThat(balance.get("enforcement").asText()).isEqualTo("OFF");
+    assertThat(readBody(call(learner(get("/api/llm/me/ai-budget").param("course_cohort_id", COURSE.toString()), S1)))
+        .get("enforcement").asText()).isEqualTo("INFORMATIVE");
+    var conflict = call(human(post(path + "/top-ups"), TEACHER, "ADMIN").header(KEY, key)
+        .content("{\"amount_usd\":\"0.5000\",\"reason\":\"synthetic extension\"}"));
+    assertThat(conflict.getStatus()).isEqualTo(409);
+    assertThat(readBody(conflict).get("error").asText()).isEqualTo("idempotency_conflict");
+  }
+
+  @Test
+  void financialTeacherMustOwnTheCourseAndStudentCannotTopUp() throws Exception {
+    fixTotal("10");
+    String path = BUDGET + "/students/" + S1;
+    String body = "{\"amount_usd\":\"0.2500\",\"reason\":\"synthetic extension\"}";
+    assertThat(call(human(post(path + "/top-ups"), TEACHER, "PROFESSOR").header(KEY, UUID.randomUUID()).content(body))
+        .getStatus()).isEqualTo(200);
+    assertThat(call(human(post(path + "/top-ups"), OUTSIDER, "PROFESSOR").header(KEY, UUID.randomUUID()).content(body))
+        .getStatus()).isEqualTo(403);
+    assertThat(call(human(post(path + "/top-ups"), S1, "STUDENT").header(KEY, UUID.randomUUID()).content(body))
+        .getStatus()).isEqualTo(403);
+    coursesDown.set(true);
+    assertThat(call(human(post(path + "/top-ups"), TEACHER, "PROFESSOR").header(KEY, UUID.randomUUID()).content(body))
+        .getStatus()).isEqualTo(503);
+  }
+
+  @Test
+  void financialSelfReadNeverGrantsCreditOrDisclosesAnotherStudent() throws Exception {
+    fixTotal("10");
+    call(assign(S1, "1", UUID.randomUUID().toString()));
+    String path = "/api/llm/me/ai-economic-balance";
+    var mine = call(human(get(path).param("course_cohort_id", COURSE.toString()), S1, "STUDENT"));
+    assertThat(mine.getStatus()).isEqualTo(200);
+    assertThat(readBody(mine).get("student_id").asText()).isEqualTo(S1.toString());
+    assertThat(mine.getContentAsString()).doesNotContain(S2.toString());
+    assertThat(call(human(get(path).param("course_cohort_id", COURSE.toString()), OUTSIDER, "STUDENT")).getStatus())
+        .isEqualTo(403);
+    assertThat(jdbc.queryForObject("select count(*) from llm.gateway_economic_initializations", Integer.class)).isZero();
+    assertThat(allocationRows()).isEqualTo(1);
+  }
+
+  @Test
+  void financialHistoryHasStableCursorAndRejectsInvalidLimitsAndAmounts() throws Exception {
+    fixTotal("10");
+    call(assign(S1, "1", UUID.randomUUID().toString()));
+    String path = BUDGET + "/students/" + S1;
+    var first = readBody(call(human(get(path + "/credits").param("limit", "1"), TEACHER, "ADMIN")));
+    assertThat(first.get("items").size()).isEqualTo(1);
+    String cursor = first.get("next_cursor").asText();
+    var next = readBody(call(human(get(path + "/credits").param("cursor", cursor), TEACHER, "ADMIN")));
+    assertThat(next.get("items").size()).isZero();
+    assertThat(call(human(get(path + "/credits").param("limit", "101"), TEACHER, "ADMIN")).getStatus()).isEqualTo(422);
+    assertThat(call(human(get(path + "/credits").param("cursor", UUID.randomUUID().toString()), TEACHER, "ADMIN"))
+        .getStatus()).isEqualTo(422);
+    assertThat(call(human(post(path + "/top-ups"), TEACHER, "ADMIN").header(KEY, UUID.randomUUID())
+        .content("{\"amount_usd\":\"0\",\"reason\":\"synthetic extension\"}")).getStatus()).isEqualTo(422);
+    assertThat(call(human(post(path + "/top-ups"), TEACHER, "ADMIN").header(KEY, UUID.randomUUID())
+        .content("{\"amount_usd\":\"11\",\"reason\":\"synthetic extension\"}")).getStatus()).isEqualTo(409);
+  }
+
+  private static MockHttpServletRequestBuilder human(MockHttpServletRequestBuilder request, UUID id, String role) {
+    return request.header("X-Principal-Type", "user").header("X-User-Id", id.toString())
+        .header("X-User-Roles", role).contentType(MediaType.APPLICATION_JSON);
   }
 
   private static MockHttpServletRequestBuilder admin(MockHttpServletRequestBuilder request) {
