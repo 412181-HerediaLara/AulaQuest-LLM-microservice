@@ -94,7 +94,7 @@ public class TutorMaterialLookup {
   }
 
   /** @return si el flujo puede vectorizar material */
-  public boolean enabled() {
+  public boolean isEnabled() {
     return enabled;
   }
 

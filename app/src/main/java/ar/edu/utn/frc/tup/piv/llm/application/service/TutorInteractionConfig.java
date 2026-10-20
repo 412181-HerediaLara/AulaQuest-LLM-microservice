@@ -28,8 +28,7 @@ public class TutorInteractionConfig {
    * @param classifier clasificador de intención del mensaje
    * @param material búsqueda de material del curso
    * @param rules tutor sin IA para cuando el modelo no responde
-   * @param logical conexión económica opt-in del Gateway
-   * @param individual presupuesto por consumo
+   * @param finance modos económicos
    * @return lo que se resuelve antes del modelo, agrupado */
   @Bean
   public TutorInteractionService.Guards tutorGuards(
@@ -37,9 +36,16 @@ public class TutorInteractionConfig {
       TutorIntentClassifier classifier,
       TutorMaterialLookup material,
       TutorRulesFallback rules,
-      GatewayLogicalInvocation logical,
-      IndividualBudgetInvocation individual) {
-    return new TutorInteractionService.Guards(quota, classifier, material, rules, logical, individual);
+      TutorEconomicGate.Finance finance) {
+    return new TutorInteractionService.Guards(quota, classifier, material, rules, finance.logical(), finance.individual());
+  }
+
+  /** @param logical modo fijo histórico
+   * @param individual presupuesto por consumo
+   * @return modos preparados, ambos opt-in */
+  @Bean
+  public TutorEconomicGate.Finance tutorFinance(GatewayLogicalInvocation logical, IndividualBudgetInvocation individual) {
+    return new TutorEconomicGate.Finance(logical, individual);
   }
 
   /** @param idempotency repositorio de idempotencia
