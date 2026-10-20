@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationModelCapabilities;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** Policy is capability-driven; it never branches on a provider name. */
@@ -11,12 +12,14 @@ import org.springframework.stereotype.Component;
 public class CalibrationInferencePolicy {
   /** Tope de salida aplicado por esta política. */
   private final int maxOutputTokens;
-  /** Tope de tokens de salida aplicado a toda inferencia de calibración. */
-  private static final int MAX_OUTPUT_TOKENS = 1024;
 
-  /** Crea la política con el límite predeterminado de salida. */
-  public CalibrationInferencePolicy() {
-    this.maxOutputTokens = MAX_OUTPUT_TOKENS;
+  /** Crea la política con el tope de salida del evaluador: la calibración y el
+   * uso real tienen que cortar el JSON en el mismo punto, o un modelo de
+   * razonamiento puede reprobar la calibración y responder bien en producción.
+   * @param maxOutputTokensParam tope de tokens de salida del evaluador */
+  public CalibrationInferencePolicy(
+      @Value("${llm.evaluation.max-output-tokens:2048}") int maxOutputTokensParam) {
+    this.maxOutputTokens = maxOutputTokensParam;
   }
 
   /** Arma settings de inferencia activando cada parámetro solo si el

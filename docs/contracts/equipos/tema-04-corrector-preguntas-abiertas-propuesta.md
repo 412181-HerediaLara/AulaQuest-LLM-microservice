@@ -153,6 +153,9 @@ Camino con IA (LLM-EP12-H02), solo para lo que el camino sin IA dejó en `PARTIA
 - Objetivo: menos de 300 ms por pregunta. El camino sin IA solo ejecuta código y lee el material.
 - El API Gateway corta a los 25 s. Como Tema 04 llama desde su cola diferida, un corte no afecta al
   alumno: la respuesta queda en la cola manual y se puede reintentar con la misma clave.
+- Con IA (LLM-EP12-H02), todo el camino corre dentro de un plazo de Tema 07 (15 s por defecto, siempre
+  por debajo de los 25 s): si el juez no alcanza a responder dentro de él, no se lo llama y la respuesta
+  sale sin IA con `needs_review: true`. Así el camino con IA no debería llegar al corte del API Gateway.
 
 ### 4.5 Idempotencia
 
@@ -293,9 +296,27 @@ inventada** (HU91 · CA3).
 - Desarrollo local: con el perfil del laboratorio de Tema 07 y el material de demo del generador.
 - El camino sin IA no consume tokens ni embeddings, así que no gasta bolsa ni cupo.
 - El camino con IA tiene su propio interruptor (`llm.open-answer.ai.enabled`, apagado). Usa el
-  modelo asignado a la función `embedding` y, para el juez, el de la función `evaluator`, con el
-  presupuesto del AI Gateway. Sus umbrales son provisorios hasta calibrarlos con respuestas
-  corregidas a mano por la cátedra.
+  modelo asignado a la función `embedding` y, para el juez, el de la función `evaluator`, todo por
+  el AI Gateway. Sus umbrales son provisorios hasta calibrarlos con respuestas corregidas a mano por
+  la cátedra.
+- **Cuota propia del juez (LLM-EP12-H02 · T5):** el juez gasta de un presupuesto diario propio del
+  AI Gateway (`OPEN_ANSWER_GRADER`), separado del evaluador. Agotado, el corrector cae al resultado
+  sin IA con `needs_review: true`, igual que ante una caída del proveedor, y el evaluador no se
+  entera. Los embeddings siguen en el presupuesto de la función `embedding`. Variables de Tema 07:
+
+  | Variable | Por defecto | Qué fija |
+  |---|---|---|
+  | `LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_CALLS` | `2000` | Llamadas del juez por día (UTC) |
+  | `LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_COST_USD` | `5` | Costo del juez por día (UTC), en USD |
+- **Plazo del camino con IA (LLM-EP12-H02):** la similitud y el juez comparten un plazo total. El juez
+  usa lo que dejó la similitud y, si queda menos que su mínimo, no se lo llama: la respuesta sale sin IA
+  con `needs_review: true`. Con un plazo de 25 s o más, Tema 07 no arranca. Variables de Tema 07:
+
+  | Variable | Por defecto | Qué fija |
+  |---|---|---|
+  | `LLM_OPEN_ANSWER_AI_DEADLINE` | `15s` | Plazo de todo el camino con IA; menor que 25 s |
+  | `LLM_OPEN_ANSWER_AI_JUDGE_MIN_TIME` | `2s` | Tiempo mínimo (positivo) que tiene que quedar para llamar al juez |
+  | `LLM_OPEN_ANSWER_AI_TIMEOUT` | `8s` | Tope de cada intento; no mayor que el plazo, que manda sobre el total (antes 20 s) |
 
 ---
 

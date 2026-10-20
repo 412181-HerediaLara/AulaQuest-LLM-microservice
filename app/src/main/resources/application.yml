@@ -77,6 +77,11 @@ llm:
     rate-limit:
       max-retries: ${LLM_CALIBRATIONS_RATE_LIMIT_MAX_RETRIES:3}
       first-wait-ms: ${LLM_CALIBRATIONS_RATE_LIMIT_FIRST_WAIT_MS:15000}
+    # Una calibración institucional aprobada reasigna EVALUATOR de toda la plataforma a ese modelo.
+    # Apagado: la corrida aprobada solo verifica y activa el deployment, como antes. Encenderlo donde
+    # se acordó con quienes prueban contra el evaluador (Tema 05 en el servidor compartido).
+    promote-evaluator:
+      enabled: ${LLM_CALIBRATIONS_PROMOTE_EVALUATOR_ENABLED:false}
   providers:
     allow-private-endpoints: ${LLM_PROVIDERS_ALLOW_PRIVATE_ENDPOINTS:false}
     # "Probar conexión" por usuario y por minuto (HU 10087); 0 lo apaga.
@@ -151,10 +156,11 @@ llm:
         max-calls: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_CALLS:1000}
         max-tokens: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_TOKENS:2000000}
         max-cost-usd: ${LLM_EVALUATOR_DAILY_QUOTA_MAX_COST_USD:20.00}
-      # Límites diarios que pisan los de GatewayBudget (función en minúsculas con guiones). Solo se
-      # declaran los de moderación social: el chat y la cola tienen presupuesto aparte del lote, y al
-      # agotarse el del chat ningún mensaje se modera hasta el día siguiente (quedan PENDING). Valores
-      # altos y provisorios (via-gateway está prendido por defecto): ajustarlos con el volumen real medido.
+      # Límites diarios que pisan los de GatewayBudget (función en minúsculas con guiones). Se
+      # declaran los de moderación social y el del corrector de preguntas abiertas. En moderación, el
+      # chat y la cola tienen presupuesto aparte del lote, y al agotarse el del chat ningún mensaje se
+      # modera hasta el día siguiente (quedan PENDING). Valores altos y provisorios (via-gateway está
+      # prendido por defecto): ajustarlos con el volumen real medido.
       limits:
         social-moderation:
           max-calls: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_MAX_CALLS:100000}
@@ -165,6 +171,11 @@ llm:
         social-moderation-batch:
           max-calls: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_BATCH_MAX_CALLS:5000}
           max-cost-usd: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_BATCH_MAX_COST_USD:5}
+        # LLM-EP12-H02 · T5: juez del corrector de preguntas abiertas, aparte del evaluador. Agotado,
+        # el corrector cae al resultado sin IA con needs_review y el evaluador sigue con el suyo.
+        open-answer-grader:
+          max-calls: ${LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_CALLS:2000}
+          max-cost-usd: ${LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_COST_USD:5}
     # Servicio confiable de la API administrativa (rúbricas, golden sets, calibración, credenciales,
     # modelos): Back Office (Tema 12). El generador y el resto de los dominios tienen el suyo.
     trusted-service: backoffice-service
@@ -238,6 +249,10 @@ llm:
     rubric-version-id: ${LLM_EVALUATION_RUBRIC_VERSION_ID:10000000-0000-0000-0000-000000000002}
     timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:8000}
     retry-after-minutes: ${LLM_EVALUATION_RETRY_AFTER_MINUTES:30}
+    # Tope de tokens de salida del evaluador. Los modelos de razonamiento (gpt-oss) gastan parte
+    # del tope en razonar: con 512 el JSON llegaba truncado (INVALID_MODEL_RESPONSE). Tutor y
+    # generador siguen con 512.
+    max-output-tokens: ${LLM_EVALUATION_MAX_OUTPUT_TOKENS:2048}
     # US #4423: el alumno consulta su nota por practice-service; el scope lo habilita el API Gateway.
     read:
       trusted-service: ${LLM_EVALUATION_READ_TRUSTED_SERVICE:practice-service}
@@ -340,7 +355,16 @@ llm:
       accept-similarity: ${LLM_OPEN_ANSWER_AI_ACCEPT_SIMILARITY:0.85}
       reject-similarity: ${LLM_OPEN_ANSWER_AI_REJECT_SIMILARITY:0.6}
       judge-min-confidence: ${LLM_OPEN_ANSWER_AI_JUDGE_MIN_CONFIDENCE:0.8}
-      timeout: ${LLM_OPEN_ANSWER_AI_TIMEOUT:20s}
+      # Tope de cada intento al AI Gateway. No puede superar el plazo (deadline), que es el que manda
+      # sobre el total: con un timeout mayor, el servicio no arranca.
+      timeout: ${LLM_OPEN_ANSWER_AI_TIMEOUT:8s}
+      # LLM-EP12-H02: plazo de todo el camino con IA (similitud y juez, con sus reintentos). Tiene que
+      # quedar por debajo de los 25 s del API Gateway: si no, el servicio no arranca. El juez usa lo
+      # que dejó la similitud y no se lo llama si queda menos que judge-min-time (positivo); en ese caso
+      # queda el resultado sin IA, con needs_review. judge-min-time tiene que cubrir la latencia p95 del
+      # juez: con menos, se lo llama con un intento que no llega a responder y gasta cuota igual.
+      deadline: ${LLM_OPEN_ANSWER_AI_DEADLINE:15s}
+      judge-min-time: ${LLM_OPEN_ANSWER_AI_JUDGE_MIN_TIME:2s}
   tutor:
     trusted-service: practice-service
     required-scope: llm.tutor.interact
@@ -639,6 +663,14 @@ llm:
     # ids, no la transcripción), así que esos intentos quedarían sin score. Resolverlo requiere una
     # tarea aparte (misma raíz que #761).
     calibration-gate-enabled: ${LLM_EVALUATIONS_CALIBRATION_GATE_ENABLED:false}
+  demo:
+    # Siembra un Golden Set institucional marcado DEMO y, si no hay uno, el perfil institucional, para
+    # poder calibrar el evaluador de plataforma en una demo. Las referencias salen del propio modelo
+    # (qwen/qwen3.8-27b medido en local): prueban el circuito, no certifican nada. Apagado por defecto.
+    # Solo se carga con perfil dev o test (ver InstitutionalCalibrationDemoSeed): sus referencias no
+    # deben habilitar una promoción global del evaluador fuera de un entorno de prueba.
+    institutional-calibration:
+      enabled: ${LLM_DEMO_INSTITUTIONAL_CALIBRATION_ENABLED:false}
   notifications:
     # F5: habilitar solo tras acordar el directorio Gateway y el topic con Notificaciones.
     enabled: ${LLM_NOTIFICATIONS_ENABLED:false}

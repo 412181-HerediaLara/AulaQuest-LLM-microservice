@@ -65,6 +65,45 @@ class OpenAiModelCatalogTest {
     assertThat(caps.providerFingerprint()).isTrue();
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b",
+      " OpenAI/GPT-OSS-120B "})
+  void allowsOnlyTheModelsThePlatformUses(String id) {
+    assertThat(OpenAiModelCatalog.isAllowed(id)).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"llama-3.3-70b-versatile", "llama-3.1-8b-instant", "gpt-4o",
+      "openai/gpt-oss-safeguard-20b", "gpt-oss-120b", "  ", ""})
+  void hidesEveryOtherModel(String id) {
+    assertThat(OpenAiModelCatalog.isAllowed(id)).isFalse();
+  }
+
+  @Test
+  void hidesNullIds() {
+    assertThat(OpenAiModelCatalog.isAllowed(null)).isFalse();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"https://api.groq.com/openai/v1", "https://API.GROQ.COM/openai/v1",
+      " https://api.groq.com "})
+  void recognizesGroqByHost(String baseUrl) {
+    assertThat(OpenAiModelCatalog.isGroq(baseUrl)).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"https://api.openai.com/v1", "https://openrouter.ai/api/v1",
+      "https://api.groq.com.evil.example/v1", "https://proxy.example/api.groq.com",
+      "no es una url", "https://exa mple.com", ""})
+  void anyOtherHostIsNotGroq(String baseUrl) {
+    assertThat(OpenAiModelCatalog.isGroq(baseUrl)).isFalse();
+  }
+
+  @Test
+  void aMissingBaseUrlIsNotGroq() {
+    assertThat(OpenAiModelCatalog.isGroq(null)).isFalse();
+  }
+
   @Test
   void regularModelsKeepTheProviderCapabilities() {
     assertThat(OpenAiModelCatalog.capabilitiesFor("gpt-4o", BASE)).isEqualTo(BASE);

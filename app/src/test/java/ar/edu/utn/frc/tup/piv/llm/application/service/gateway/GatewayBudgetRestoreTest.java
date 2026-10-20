@@ -58,6 +58,24 @@ class GatewayBudgetRestoreTest {
     assertThatThrownBy(() -> budget.check(ModelFunction.EVALUATOR)).isInstanceOf(BudgetExceededException.class);
   }
 
+  // LLM-EP12-H02 · T5: el juez del corrector agotado sigue agotado después de reiniciar, y el
+  // evaluador no hereda su consumo.
+  @Test
+  void restoredExhaustedGraderBudgetStillBlocksAndLeavesTheEvaluatorFree() {
+    var budget = new GatewayBudget(CLOCK);
+    budget.setLimit(ModelFunction.OPEN_ANSWER_GRADER, new GatewayBudget.Limit(2, BigDecimal.TEN));
+    var restorer = new GatewayBudgetRestorer(budget, portReturning(
+        List.of(new AiDailyUsage(ModelFunction.OPEN_ANSWER_GRADER, 2, BigDecimal.ONE)),
+        new AtomicReference<>()), CLOCK);
+
+    restorer.run(null);
+
+    assertThat(budget.snapshot(ModelFunction.OPEN_ANSWER_GRADER).calls()).isEqualTo(2);
+    assertThatThrownBy(() -> budget.check(ModelFunction.OPEN_ANSWER_GRADER))
+        .isInstanceOf(BudgetExceededException.class);
+    assertThat(budget.snapshot(ModelFunction.EVALUATOR).calls()).isZero();
+  }
+
   @Test
   void restorerLoadsTodaysUsageFromStartOfUtcDay() {
     var since = new AtomicReference<Instant>();
