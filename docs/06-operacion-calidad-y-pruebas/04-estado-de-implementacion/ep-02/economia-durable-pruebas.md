@@ -28,10 +28,70 @@ inventario/RAG, pero no arrancó Tutor por un mock duplicado de CourseAiModePort
 fixture común en develop. Se reutiliza el mock heredado; repetición Tutor **3/3 PASS**,
 1 min 44 s. Checkstyle/PMD agrupados **BUILD SUCCESS**, 42,439 s, sin cambios de reglas.
 
-Gate completo posterior al merge: **pendiente de registrar**. Los focos no lo sustituyen.
-El check remoto de naming no arrancó: su anotación informa fallo de pagos/límite de gasto
-de la cuenta de GitHub Actions; no es evidencia de un fallo de naming ni de un gate aprobado.
-No se cambia el workflow para ocultarlo. No hubo push, merge remoto ni operaciones de servidor.
+### Gate definitivo del merge — 2026-10-20
+
+Código validado: **`29b09665a9a07f0eb9940e4266d3233411449a7e`**, con develop
+`7802790b1809281821cfd9b4ff2a8437b5d4ad24` incorporado. Árbol limpio al comenzar;
+el commit posterior de esta entrega registra únicamente esta evidencia Markdown.
+
+Comandos secuenciales desde la raíz del worktree, sin Maven concurrente:
+
+```powershell
+git diff --check
+.\mvnw.cmd -B clean compile
+.\mvnw.cmd -B verify '-Dintegration=true'
+.\mvnw.cmd -B jacoco:report
+.\mvnw.cmd -B -pl app jacoco:check@check
+```
+
+Se comprobaron previamente los dos XML versionados de `.code_quality/` y los plugins
+Checkstyle/PMD del POM. `diff --check` sin errores; compilación limpia **BUILD SUCCESS**
+(35,276 s); `verify` de todo el reactor **BUILD SUCCESS** (22 min 54 s), incluyendo
+Checkstyle sin violaciones, PMD y Failsafe. Reporte JaCoCo **BUILD SUCCESS** (10,824 s);
+control explícito de cobertura **BUILD SUCCESS** (4,165 s), umbral de instrucciones cumplido.
+
+| Reportes XML del reactor | Casos contabilizados | Fallos | Errores | Omitidos |
+|---|---:|---:|---:|---:|
+| Surefire | 7.047 | 0 | 0 | 11 |
+| Failsafe | 1.335 | 0 | 0 | 3 |
+| Total | 8.382 | 0 | 0 | 14 |
+
+Los totales incluyen las omisiones: **8.368 casos ejecutados satisfactoriamente**.
+`app` aporta 6.941 unitarias (9 omitidas) y 1.309 IT (3 omitidas); los restantes corresponden
+a los proveedores y laboratorios del reactor. PostgreSQL/pgvector y Kafka usan Testcontainers
+efímeros, no bases persistentes. Incluye los seis upgrades económicos, cinco casos de V163,
+33 de contabilidad física, tres de Tutor económico y cinco del inventario de identidad.
+
+Cobertura de `app/target/site/jacoco/jacoco.xml`:
+
+- Instrucciones: **95,6000 %** (188.657 cubiertas / 197.340 totales).
+- Líneas: **95,4877 %** (36.102 / 37.808).
+- Ramas: **84,5100 %** (12.150 / 14.377); no sustituye el umbral de instrucciones.
+
+Omisiones existentes, no presentadas como aprobaciones:
+
+- Dos unitarias ONNX y dos IT `RagQualityCalibrationIT`: falta el modelo local configurado.
+- Ocho unitarias de corpus/recording/replay de Moderación: faltan respuestas grabadas,
+  credenciales de proveedores o habilitación explícita del generador de replay.
+- Una unitaria `RagAlertsPromtoolTest`: el bash utilizado no dispone de Promtool ni Docker,
+  aunque Docker Desktop sí permitió ejecutar Testcontainers desde Java.
+- Un IT `VersionedSkillRepositoryIT`: `@Disabled` preexistente por la FK RESTRICT del
+  historial de favoritos (V104). No se cambia su regla ni se elimina la prueba.
+
+Evidencia local: `target/surefire-reports` y `target/failsafe-reports` de cada módulo,
+`app/target/site/jacoco/jacoco.xml` y logs `g03-pr252-final-{compile,verify,jacoco,jacoco-check}.log`
+en el directorio temporal del equipo. No publicar logs crudos sin revisar sus datos de entorno.
+
+Después del gate se actualizaron referencias: develop sigue en `7802790b1` y el HEAD remoto
+de #252 en `3f2677e9b`; no hubo avance remoto que sobrescribir. GitHub muestra la PR abierta,
+no Draft y con revisión APPROVED, pero aún CONFLICTING sobre ese HEAD remoto anterior al merge
+local. Su check de naming no arrancó: la anotación informa fallo de pagos/límite de gasto de
+GitHub Actions. No es un fallo de naming ni un gate aprobado. Se requiere publicación humana
+y nueva comprobación de GitHub; no se altera el workflow para ocultarlo.
+
+No hubo push, merge remoto, activación de cobros ni operaciones de servidor. El gate local
+no acredita E2E desplegada, resolución de V162/#245 ni compatibilidad de bases persistentes
+con una V163 económica aplicada anteriormente o con las V146–V149 históricas divergentes.
 
 ## Presupuesto individual prospectivo — 2026-10-20
 
