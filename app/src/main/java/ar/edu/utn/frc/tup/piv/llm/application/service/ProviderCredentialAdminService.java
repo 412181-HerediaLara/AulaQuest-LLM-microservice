@@ -144,6 +144,7 @@ public class ProviderCredentialAdminService {
     }
     admin.archiveModelsOf(id);
     repository.disable(id);
+    results.invalidate(id);
   }
 
   /** Prueba una key antes de guardarla (paso "Probar conexión" del alta).
@@ -155,6 +156,12 @@ public class ProviderCredentialAdminService {
       String providerKey, Map<String, String> configuration, Map<String, String> secretsToTry) {
     return probe(new ProviderCredentialMaterial(registry.required(providerKey).descriptor().key(),
         configuration, secretsToTry));
+  }
+
+  /** @param modelId id que publica el proveedor
+   * @return {@code true} si el servidor permite descubrirlo y registrarlo */
+  public boolean discoverable(String modelId) {
+    return allowlist.allowed(modelId);
   }
 
   /** "Probar conexión" de un proveedor ya cargado, con su key del Vault.

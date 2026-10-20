@@ -18,6 +18,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
@@ -104,7 +105,7 @@ class ConnectionTestResultsTest {
   }
 
   @Test
-  void aPassingFailureIsNotRememberedSoReloadingProbesAgain() {
+  void aPassingFailureIsRememberedOnlyForAFewSeconds() {
     var results = new ConnectionTestResults(clock);
     UUID flaky = UUID.randomUUID();
     Supplier<ConnectionResult> timeout = () -> {
@@ -112,11 +113,13 @@ class ConnectionTestResultsTest {
       throw new ProviderException("TIMEOUT", "sin respuesta", null, ProviderFailure.of(ProviderFailureCategory.TIMEOUT));
     };
 
-    assertThatThrownBy(() -> results.cached(flaky, timeout)).isInstanceOf(ProviderException.class);
-    assertThatThrownBy(() -> results.cached(flaky, timeout)).isInstanceOf(ProviderException.class);
-    assertThat(calls).hasValue(2);
+    for (int i = 0; i < 5; i++) {
+      assertThatThrownBy(() -> results.cached(flaky, timeout)).isInstanceOf(ProviderException.class);
+    }
+    assertThat(calls).hasValue(1);
 
-    assertThat(results.cached(flaky, this::probe).latencyMs()).isEqualTo(3);
+    clock.advance(ConnectionTestResults.TRANSIENT_TTL);
+    assertThat(results.cached(flaky, this::probe).latencyMs()).isEqualTo(2);
   }
 
   @Test
@@ -171,5 +174,47 @@ class ConnectionTestResultsTest {
     assertThat(first.get(5, TimeUnit.SECONDS).latencyMs()).isEqualTo(2);
     assertThat(second.get(5, TimeUnit.SECONDS).latencyMs()).isEqualTo(2);
     assertThat(calls).hasValue(2);
+  }
+
+  @Test
+  void anErrorReleasesThoseWaitingAndLeavesNothingCached() throws Exception {
+    var results = new ConnectionTestResults(clock);
+    UUID broken = UUID.randomUUID();
+    var started = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    Supplier<ConnectionResult> crashing = () -> {
+      started.countDown();
+      try {
+        release.await(5, TimeUnit.SECONDS);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+      throw new AssertionError("se rompió");
+    };
+
+    var first = CompletableFuture.runAsync(() -> results.cached(broken, crashing));
+    assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+    var waitingFailure = new AtomicReference<Throwable>();
+    var waiting = new Thread(() -> {
+      try {
+        results.cached(broken, crashing);
+      } catch (RuntimeException e) {
+        waitingFailure.set(e);
+      }
+    });
+    waiting.start();
+    // Libera la prueba recién cuando el segundo hilo está bloqueado esperándola.
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (waiting.getState() != Thread.State.WAITING && System.nanoTime() < deadline) {
+      Thread.onSpinWait();
+    }
+    assertThat(waiting.getState()).isEqualTo(Thread.State.WAITING);
+    release.countDown();
+
+    assertThatThrownBy(() -> first.get(5, TimeUnit.SECONDS)).hasCauseInstanceOf(AssertionError.class);
+    waiting.join(TimeUnit.SECONDS.toMillis(5));
+    assertThat(waiting.isAlive()).isFalse();
+    assertThat(waitingFailure.get()).isInstanceOf(IllegalStateException.class);
+    assertThat(results.cached(broken, this::probe).latencyMs()).isEqualTo(1);
   }
 }

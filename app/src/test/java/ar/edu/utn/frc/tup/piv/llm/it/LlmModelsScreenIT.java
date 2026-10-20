@@ -127,6 +127,21 @@ class LlmModelsScreenIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void theCredentialOfTheCoursePreviousEvaluatorCannotBeRemovedWhileItRules() throws Exception {
+    UUID previous = modelOfANewCredential("fake-evaluator");
+    UUID pending = modelOfANewCredential("fake-evaluator");
+    jdbc.update("insert into llm.course_function_model_config(course_cohort_id,function,model_deployment_id,"
+        + "activation_state,previous_model_deployment_id) values(?,'evaluator',?,'PENDING_CALIBRATION',?)",
+        UUID.randomUUID(), pending, previous);
+    UUID credential = jdbc.queryForObject(
+        "select credential_id from llm.model_deployments where id=?", UUID.class, previous);
+
+    mvc.perform(admin(delete(BASE + "/provider-credentials/" + credential))).andExpect(status().isConflict());
+    assertThat(jdbc.queryForObject("select state::text from llm.provider_credentials where id=?",
+        String.class, credential)).isEqualTo("ACTIVE");
+  }
+
+  @Test
   void anArchivedModelNoFunctionUsesIsGone() throws Exception {
     UUID unused = modelOfANewCredential("fake-tutor-valid");
     archiveAsCandidate(unused);

@@ -34,7 +34,7 @@ info:
 
     ## Cambios de la 3.16.0 (aditivo)
 
-    `POST /courses/{courseId}/ai-setup` acepta `Idempotency-Key` opcional: repetir el pedido con la misma clave devuelve la primera respuesta en lugar de cargar otra key (la misma clave con otro cuerpo responde 422). "Probar conexión" con key nueva (las tres rutas `.../provider-credentials/connection-test`) tiene un tope por usuario y por minuto (`llm.providers.connection-test.max-per-minute`, 10 por defecto): al pasarlo responde 429 `rate_limited` con `Retry-After`. La de una credencial guardada (`.../{credentialId}/connection-test`) no cuenta para ese tope: repetida dentro del minuto devuelve el último éxito o rechazo definitivo (422) sin llamar al proveedor; un 503 no se reutiliza, y editar o rotar la key lo descarta.
+    `POST /courses/{courseId}/ai-setup` acepta `Idempotency-Key` opcional: repetir el pedido con la misma clave devuelve la primera respuesta en lugar de cargar otra key (la misma clave con otro cuerpo responde 422). "Probar conexión" con key nueva (las tres rutas `.../provider-credentials/connection-test`) tiene un tope por usuario y por minuto (`llm.providers.connection-test.max-per-minute`, 10 por defecto): al pasarlo responde 429 `rate_limited` con `Retry-After`. La de una credencial guardada (`.../{credentialId}/connection-test`) no cuenta para ese tope: repetida dentro del minuto devuelve el último éxito o rechazo definitivo (422) sin llamar al proveedor; una falla pasajera (503) se reutiliza solo 10 s, y editar, rotar o quitar la key lo descarta.
 
     ## Cambios de la 3.15.0 (aditivo)
 
@@ -1104,6 +1104,7 @@ paths:
   /admin/provider-credentials/{credentialId}/discover-models:
     post:
       summary: Discover models available through a credential
+      description: Lista los modelos que ofrece el proveedor con esa credencial, filtrados por `llm.providers.discovery.allowed-models` (vacío no filtra), igual que "Probar conexión": lo que no se puede registrar no se ofrece.
       operationId: discoverProviderModels
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]

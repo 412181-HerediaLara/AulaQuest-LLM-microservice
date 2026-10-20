@@ -19,13 +19,18 @@ import org.springframework.stereotype.Component;
 // el tope por usuario y vaciaba el selector). El resultado de una credencial
 // guardada vale un minuto si es un éxito o un rechazo definitivo (key o
 // configuración inválida, el 422 de ApiExceptionHandler): una key revocada no
-// puede llamarlo en cada recarga. Un timeout, un 429 o un 5xx no se guarda, así
-// que recargar vuelve a probar. Rotar o editar la key lo invalida.
+// puede llamarlo en cada recarga. Un timeout, un 429 o un 5xx vale pocos
+// segundos: recargar se recupera rápido, pero un proveedor caído no recibe una
+// llamada por pedido (estas rutas no tienen tope por usuario). Rotar o editar
+// la key lo invalida.
 /** Último resultado de "Probar conexión" por credencial guardada. */
 @Component
 public class ConnectionTestResults {
   /** Cuánto vale el resultado de una credencial guardada. */
   static final Duration TTL = Duration.ofMinutes(1);
+
+  /** Cuánto vale una falla pasajera del proveedor (timeout, 429, 5xx). */
+  static final Duration TRANSIENT_TTL = Duration.ofSeconds(10);
 
   /** Códigos legacy (sin categoría) de key o configuración inválida. */
   private static final Set<String> DEFINITIVE_CODES = Set.of(
@@ -56,7 +61,7 @@ public class ConnectionTestResults {
    * proveedor en lugar de salir todas.
    * @param credential credencial guardada
    * @param probe prueba real contra el proveedor
-   * @return el resultado de hace menos de un minuto, o el de una prueba nueva
+   * @return el último resultado si sigue valiendo, o el de una prueba nueva
    * @throws ProviderException si el proveedor la rechazó ahora o hace poco */
   public ConnectionResult cached(UUID credential, Supplier<ConnectionResult> probe) {
     Instant now = clock.instant();
@@ -81,15 +86,17 @@ public class ConnectionTestResults {
 
   private void run(UUID credential, CompletableFuture<Entry> mine, Instant now, Supplier<ConnectionResult> probe) {
     try {
-      mine.complete(new Entry(now, probe.get(), null));
+      mine.complete(new Entry(now, TTL, probe.get(), null));
     } catch (ProviderException e) {
-      if (definitive(e)) {
-        mine.complete(new Entry(now, null, e));
-      } else {
-        forget(credential, mine, e);
-      }
+      mine.complete(new Entry(now, definitive(e) ? TTL : TRANSIENT_TTL, null, e));
     } catch (RuntimeException e) {
       forget(credential, mine, e);
+    } finally {
+      // Un Error sigue subiendo en este hilo; los que esperaban esta prueba
+      // reciben una falla en vez de quedar colgados, y no queda en el caché.
+      if (!mine.isDone()) {
+        forget(credential, mine, new IllegalStateException("La prueba de conexión no terminó"));
+      }
     }
   }
 
@@ -99,7 +106,7 @@ public class ConnectionTestResults {
   }
 
   private static boolean fresh(CompletableFuture<Entry> done, Instant now) {
-    return !done.isCompletedExceptionally() && now.isBefore(done.join().at().plus(TTL));
+    return !done.isCompletedExceptionally() && done.join().validAt(now);
   }
 
   /** @param e rechazo del proveedor
@@ -117,11 +124,16 @@ public class ConnectionTestResults {
     return wrapped.getCause() instanceof RuntimeException cause ? cause : wrapped;
   }
 
-  /** Resultado o rechazo definitivo, y cuándo se obtuvo.
+  /** Resultado o rechazo del proveedor, cuándo se obtuvo y cuánto vale.
    * @param at cuándo se probó
+   * @param ttl cuánto vale
    * @param result lo que respondió el proveedor, si aceptó
    * @param failure por qué rechazó, si rechazó */
-  private record Entry(Instant at, ConnectionResult result, ProviderException failure) {
+  private record Entry(Instant at, Duration ttl, ConnectionResult result, ProviderException failure) {
+    boolean validAt(Instant now) {
+      return now.isBefore(at.plus(ttl));
+    }
+
     ConnectionResult outcome() {
       if (failure != null) {
         throw failure;

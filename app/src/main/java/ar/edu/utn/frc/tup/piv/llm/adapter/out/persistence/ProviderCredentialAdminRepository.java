@@ -145,11 +145,17 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
             + " union all select upper(b.function),'respaldo '||b.priority,b.priority,d.id,d.model_id,"
             + "b.course_cohort_id from llm.course_function_model_backups b"
             + " join llm.model_deployments d on d.id=b.model_deployment_id where d.credential_id=?"
+            // El evaluador anterior rige mientras el nuevo del curso espera calibración:
+            // quitar su credencial dejaría al curso sin evaluador.
+            + " union all select upper(f.function),'anterior',8,d.id,d.model_id,f.course_cohort_id"
+            + " from llm.course_function_model_config f join llm.model_deployments d"
+            + " on d.id=f.previous_model_deployment_id"
+            + " where d.credential_id=? and f.activation_state<>'ACTIVE'"
             + " order by course nulls first,fn,prio",
         (rs, row) -> new Usage(
             rs.getString("fn"), rs.getString("role"), rs.getObject("id", UUID.class), rs.getString("model_id"),
             rs.getObject("course", UUID.class)),
-        credentialId, credentialId, credentialId, credentialId, credentialId);
+        credentialId, credentialId, credentialId, credentialId, credentialId, credentialId);
   }
 
   /** @param deploymentId modelo registrado

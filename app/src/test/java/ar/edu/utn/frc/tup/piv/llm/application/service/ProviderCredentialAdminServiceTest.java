@@ -228,6 +228,19 @@ class ProviderCredentialAdminServiceTest {
   }
 
   @Test
+  void removingAProviderForgetsItsLastConnectionTest() {
+    anthropic();
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    when(adapter.discoverModels(any())).thenReturn(List.of());
+    service.testConnection(null, ID);
+
+    service.remove(null, ID);
+    service.testConnection(null, ID);
+
+    verify(adapter, times(2)).discoverModels(any());
+  }
+
+  @Test
   void aRejectedStoredProviderIsNotCalledAgainWithinTheMinute() {
     anthropic();
     stored("anthropic", Map.of(), "ACTIVE", null);
@@ -241,7 +254,7 @@ class ProviderCredentialAdminServiceTest {
   }
 
   @Test
-  void aStoredProviderThatTimedOutIsProbedAgainOnReload() {
+  void aStoredProviderThatIsDownIsNotCalledOnEveryReload() {
     anthropic();
     stored("anthropic", Map.of(), "ACTIVE", null);
     when(adapter.discoverModels(any())).thenThrow(new ProviderException("PROVIDER_HTTP_503", "no responde"));
@@ -249,7 +262,15 @@ class ProviderCredentialAdminServiceTest {
     for (int i = 0; i < 3; i++) {
       assertThatThrownBy(() -> service.testConnection(null, ID)).isInstanceOf(ProviderException.class);
     }
-    verify(adapter, times(3)).discoverModels(any());
+    verify(adapter, times(1)).discoverModels(any());
+  }
+
+  @Test
+  void discoverableFollowsTheAllowlist() {
+    var allowed = service(List.of("openai/gpt-oss-120b"));
+
+    assertThat(allowed.discoverable("openai/gpt-oss-120b")).isTrue();
+    assertThat(allowed.discoverable("openai/gpt-4o")).isFalse();
   }
 
   @Test

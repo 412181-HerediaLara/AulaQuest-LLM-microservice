@@ -72,17 +72,32 @@ class ConnectionTestRateLimitIT extends AbstractIntegrationIT {
     assertThat(probe(ana).getStatus()).isEqualTo(200);
   }
 
+  private int asAdmin(UUID admin, String path) throws Exception {
+    return mvc.perform(post(path).header("X-Principal-Type", "user").header("X-User-Id", admin.toString())
+            .header("X-User-Roles", "ADMIN").contentType(MediaType.APPLICATION_JSON).content(FAKE_KEY))
+        .andReturn().getResponse().getStatus();
+  }
+
   @Test
   void theGlobalNewKeyRouteIsLimitedToo() throws Exception {
     UUID admin = UUID.randomUUID();
-    MockHttpServletRequestBuilder global = post("/api/llm/admin/provider-credentials/connection-test")
-        .header("X-Principal-Type", "user").header("X-User-Id", admin.toString())
-        .header("X-User-Roles", "ADMIN").contentType(MediaType.APPLICATION_JSON).content(FAKE_KEY);
+    String global = "/api/llm/admin/provider-credentials/connection-test";
 
     for (int i = 0; i < 10; i++) {
-      assertThat(mvc.perform(global).andReturn().getResponse().getStatus()).isEqualTo(200);
+      assertThat(asAdmin(admin, global)).isEqualTo(200);
     }
-    assertThat(mvc.perform(global).andReturn().getResponse().getStatus()).isEqualTo(429);
+    assertThat(asAdmin(admin, global)).isEqualTo(429);
+  }
+
+  @Test
+  void theCourseNewKeyRouteIsLimitedToo() throws Exception {
+    UUID admin = UUID.randomUUID();
+    String course = "/api/llm/courses/" + UUID.randomUUID() + "/provider-credentials/connection-test";
+
+    for (int i = 0; i < 10; i++) {
+      assertThat(asAdmin(admin, course)).isEqualTo(200);
+    }
+    assertThat(asAdmin(admin, course)).isEqualTo(429);
   }
 
   @Test
