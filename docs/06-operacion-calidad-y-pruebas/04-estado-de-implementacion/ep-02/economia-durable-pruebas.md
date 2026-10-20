@@ -100,6 +100,15 @@ Tutor completa. Checkstyle/PMD pasaron en ese ciclo; el resultado global sigue s
 La repetición definitiva añadirá `-Dintegration=true` para ejecutar también las pruebas
 Flyway/upgrade históricas condicionadas, además de Failsafe y la ampliación V163.
 
+La corrección del inventario se verificó focalmente: **AllEndpointsRequireIdentityIT 5/5
+PASS**, cero fallos/errores/omisiones, 2 min 22 s. Descubre 289 operaciones frente a 287
+del baseline actualizado, diferencia 2 dentro de la tolerancia existente. Se conservan
+los rechazos sin identidad y con principal incorrecto. Comando:
+
+```powershell
+.\mvnw.cmd -B -pl app -am test-compile failsafe:integration-test failsafe:verify '-Dit.test=AllEndpointsRequireIdentityIT' '-Dfailsafe.failIfNoSpecifiedTests=false'
+```
+
 ### Demo posterior autorizada
 
 1. Revisar versión desplegada/cadena Flyway y configuración siguiendo el runbook económico.
