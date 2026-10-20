@@ -189,4 +189,6 @@ de un curso: actúa solo cuando el modelo falla.
   esta actualización documental no reemplaza esas verificaciones.
 
 La evidencia operativa posterior está en
-[Prueba del tutor en el servidor del 17/10/2026](2026-10-17-tutor-prueba-en-servidor.md).
+[Prueba del tutor en el servidor del 17/10/2026](2026-10-17-tutor-prueba-en-servidor.md) y en la
+[prueba local de punta a punta del tutor sin IA](2026-10-20-tutor-sin-ia-prueba-local.md), con el
+interruptor encendido solo en el contenedor de prueba.
