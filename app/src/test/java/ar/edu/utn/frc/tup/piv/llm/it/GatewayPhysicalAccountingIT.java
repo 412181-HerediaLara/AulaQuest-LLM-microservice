@@ -573,7 +573,7 @@ class GatewayPhysicalAccountingIT {
         mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort.class),
         mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort.class),
         List.of(new ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.LangChain4jModelAdapter(repository,
-            new ProviderInvocationGateway(registry, secrets), 2048)), executor, chains, eligibility);
+            new ProviderInvocationGateway(registry, secrets), 2048, 2048)), executor, chains, eligibility);
   }
 
   @Test

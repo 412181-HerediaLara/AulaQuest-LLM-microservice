@@ -115,8 +115,10 @@ services:
       # Plazo de la llamada al modelo (ms): pasado, el intento se difiere y se reintenta solo.
       LLM_EVALUATION_TIMEOUT_MS: "${LLM_EVALUATION_TIMEOUT_MS:-8000}"
       # Tope de tokens de salida del evaluador: los modelos de razonamiento (gpt-oss) necesitan más
-      # que los 512 de tutor y generador, o el JSON llega truncado. Tutor y generador no cambian.
+      # que los 512 del tutor, o el JSON llega truncado. El tutor no cambia.
       LLM_EVALUATION_MAX_OUTPUT_TOKENS: "${LLM_EVALUATION_MAX_OUTPUT_TOKENS:-2048}"
+      # Tope del generador, por pregunta: con 512 gpt-oss razonaba y la pregunta llegaba vacía.
+      LLM_GENERATOR_MAX_OUTPUT_TOKENS: "${LLM_GENERATOR_MAX_OUTPUT_TOKENS:-2048}"
       # Vista de consumo por profesor y alumno (GET /admin/consumption/users, solo ADMIN). Apagada responde 404;
       # ver docs/registro/2026-10-10-decision-vista-por-usuario-consumo-ia.md antes de encenderla.
       LLM_CONSUMPTION_USER_VIEW_ENABLED: "${LLM_CONSUMPTION_USER_VIEW_ENABLED:-false}"
