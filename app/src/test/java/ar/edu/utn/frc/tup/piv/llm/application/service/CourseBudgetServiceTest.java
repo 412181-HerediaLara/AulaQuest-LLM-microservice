@@ -83,7 +83,7 @@ class CourseBudgetServiceTest {
   @Test
   void allocationCoveringStudentDebtDoesNotCountThatDebtTwiceAgainstThePool() {
     var floors = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.LogicalBalanceFloorPort.class);
-    var settings = new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayEconomicSettings(false, true, "");
+    var settings = new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayEconomicSettings(true, false, "", true);
     service = new CourseBudgetService(budgets, queries, memberships, bookkeeping,
         new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalBalanceGuard(floors, settings));
     when(floors.students(COURSE)).thenReturn(Map.of(STUDENT, new BigDecimal("1.30")));
