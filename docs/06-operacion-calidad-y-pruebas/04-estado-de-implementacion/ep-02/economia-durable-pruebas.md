@@ -1,5 +1,38 @@
 # Economía durable — matriz y evidencia de validación
 
+## PR #252 — integración de develop y resolución de conflictos
+
+Base incorporada: `7802790b1809281821cfd9b4ff2a8437b5d4ad24`, posterior al gate de
+`7f75afe51`. El resultado previo se conserva abajo como histórico: no valida este merge.
+
+- Tutor conserva el corte NO_AI/UNKNOWN de develop antes de cuotas/modelos y de la nueva
+  admisión financiera. AI_ENABLED conserva clasificador, retrieval y generación protegidos.
+- La V163 RAG de develop queda intacta. Nuestra migración de costo por intento pasa a V164,
+  libre respecto de develop y las PR abiertas contrastadas; solo cambia su nombre/comentario,
+  no su SQL funcional. V162 de #245 sigue pendiente de coordinación de despliegue.
+- Upgrade comprueba versiones pendientes exactas desde V152/V154/V156/V161/V163 y V145,
+  conservación de historia/checksums y coexistencia de DEFERRED_NO_AI con PROVIDER_COST.
+- OpenAPI 3.24.0 conserva 3.22.0 (curso sin IA), 3.23.0 (proveedores de moderación) y añade
+  el changelog financiero. No se amplían permisos ni se alteran los DTO informativos.
+- Se añaden dos IT de Tutor con ENFORCE y NO_AI/UNKNOWN: replay del 200 ai_disabled,
+  sin cuenta, asignación, registro físico ni HTTP al proveedor.
+- Inventario de seguridad actualizado a 288 por la lectura de moderación incorporada;
+  tolerancia y aserciones de identidad intactas.
+
+Focos aprobados por módulo: 321 unitarias, seis upgrades económicos, cinco casos de V163 RAG,
+cinco del inventario y tres de Tutor. Cero fallos/errores/omisiones en esas comprobaciones
+finales. El primer comando detectó dos aserciones del fixture que incluían la lectura
+`enabled()` del constructor: se delimitó la verificación a la solicitud sin IA, manteniendo
+la aserción de cero interacciones durante ella. La segunda ronda aprobó unitarias/upgrade/
+inventario/RAG, pero no arrancó Tutor por un mock duplicado de CourseAiModePort añadido al
+fixture común en develop. Se reutiliza el mock heredado; repetición Tutor **3/3 PASS**,
+1 min 44 s. Checkstyle/PMD agrupados **BUILD SUCCESS**, 42,439 s, sin cambios de reglas.
+
+Gate completo posterior al merge: **pendiente de registrar**. Los focos no lo sustituyen.
+El check remoto de naming no arrancó: su anotación informa fallo de pagos/límite de gasto
+de la cuenta de GitHub Actions; no es evidencia de un fallo de naming ni de un gate aprobado.
+No se cambia el workflow para ocultarlo. No hubo push, merge remoto ni operaciones de servidor.
+
 ## Presupuesto individual prospectivo — 2026-10-20
 
 Primera rama del plan aprobado: `feature/s03/llm-s03-h9843-presupuesto-individual`.

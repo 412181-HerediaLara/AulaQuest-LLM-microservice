@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagActiveDocumentQueryPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
@@ -45,24 +46,43 @@ public class RagQueryService {
   /** Score mínimo de similitud para considerar un fragmento como respaldo
    * suficiente. */
   private final double minScoreThreshold;
+  /** Guarda de modo de IA por cohorte. */
+  private final CourseAiGuard guard;
 
   /** @param documentsParam repositorio de documentos RAG
    * @param embeddingsParam generación de embeddings de la consulta
    * @param vectorStoreParam almacén vectorial de búsqueda por similitud
    * @param timeoutMs timeout de generación del embedding, en milisegundos
-   * @param minScoreThresholdParam score mínimo de similitud para considerar */
+   * @param minScoreThresholdParam score mínimo de similitud para considerar
+   * @param guardParam guarda de modo de IA por cohorte */
   @Autowired
   public RagQueryService(
       RagActiveDocumentQueryPort documentsParam,
       EmbeddingInvocationService embeddingsParam,
       VectorStorePort vectorStoreParam,
       @Value("${llm.rag.embedding-timeout-ms:8000}") long timeoutMs,
-      @Value("${llm.rag.min-score-threshold:0.30}") double minScoreThresholdParam) {
+      @Value("${llm.rag.min-score-threshold:0.30}") double minScoreThresholdParam,
+      CourseAiGuard guardParam) {
     this.documents = documentsParam;
     this.embeddings = embeddingsParam;
     this.vectorStore = vectorStoreParam;
     this.timeout = Duration.ofMillis(timeoutMs);
     this.minScoreThreshold = minScoreThresholdParam;
+    this.guard = guardParam;
+  }
+
+  /** @param documentsParam repositorio de documentos RAG
+   * @param embeddingsParam generación de embeddings de la consulta
+   * @param vectorStoreParam almacén vectorial de búsqueda por similitud
+   * @param timeoutMs timeout de generación del embedding, en milisegundos
+   * @param minScoreThresholdParam score mínimo de similitud para considerar */
+  public RagQueryService(
+      RagActiveDocumentQueryPort documentsParam,
+      EmbeddingInvocationService embeddingsParam,
+      VectorStorePort vectorStoreParam,
+      long timeoutMs,
+      double minScoreThresholdParam) {
+    this(documentsParam, embeddingsParam, vectorStoreParam, timeoutMs, minScoreThresholdParam, null);
   }
 
   /** Constructor de conveniencia con timeout y umbral de score por defecto.
@@ -73,7 +93,7 @@ public class RagQueryService {
       RagActiveDocumentQueryPort documentsParam,
       EmbeddingInvocationService embeddingsParam,
       VectorStorePort vectorStoreParam) {
-    this(documentsParam, embeddingsParam, vectorStoreParam, DEFAULT_TIMEOUT_MS, DEFAULT_MIN_SCORE);
+    this(documentsParam, embeddingsParam, vectorStoreParam, DEFAULT_TIMEOUT_MS, DEFAULT_MIN_SCORE, null);
   }
 
   /** Recupera fragmentos activos de la cohorte indicada; retorna vacío si no
@@ -112,6 +132,11 @@ public class RagQueryService {
       UUID cohortId, String queryText, int topK, boolean excludeInstructionSuspect) {
     // Mismo aislamiento por cohorte y documentos activos que queryCohortContext.
     if (cohortId == null || queryText == null || queryText.isBlank() || topK <= 0) {
+      return List.of();
+    }
+
+    if (guard != null && !guard.allows(cohortId)) {
+      LOG.debug("Cohorte '{}' sin IA habilitada: retornando contexto vacío", cohortId);
       return List.of();
     }
 

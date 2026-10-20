@@ -1,10 +1,14 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionWorkerQueuePort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialMetricContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
@@ -32,6 +36,7 @@ import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -155,10 +160,21 @@ public class RagIngestionJobWorker {
 
   /** Interruptor de la extracción de subtítulos. */
   private final boolean videoEnabled;
+  /** Guarda de acceso a modelos por cohorte. */
+  private final CourseAiGuard guard;
 
   /** @param dependencies colaboradores de extracción e indexado
    * @param options opciones de ejecución del worker */
   public RagIngestionJobWorker(Dependencies dependencies, Options options) {
+    this(dependencies, options, null);
+  }
+
+  /** Constructor principal con guarda de acceso a modelos por cohorte.
+   * @param dependencies colaboradores de extracción e indexado
+   * @param options opciones de ejecución del worker
+   * @param guardParam guarda de acceso a modelos por cohorte */
+  @Autowired
+  public RagIngestionJobWorker(Dependencies dependencies, Options options, CourseAiGuard guardParam) {
     this.jobs = dependencies.jobs();
     this.ingestion = dependencies.ingestion();
     this.urlExtraction = dependencies.extractors().urlExtraction();
@@ -185,6 +201,7 @@ public class RagIngestionJobWorker {
       throw new IllegalArgumentException("llm.rag.ingestion-backoff-ms no puede estar vacio");
     }
     this.backoff = options.backoff();
+    this.guard = guardParam;
   }
 
   /** Extractores por tipo de material.
@@ -300,14 +317,28 @@ public class RagIngestionJobWorker {
     MDC.put(TraceContext.COURSE_COHORT_ID_MDC_KEY, job.courseCohortId().toString());
     boolean requeued = false;
     try {
+      if (guard != null && !guard.allows(job.courseCohortId())) {
+        LOG.info(
+            "Ingesta RAG: cohorte sin IA, se difiere el trabajo [jobId={}, cohorte={}]",
+            job.id(),
+            job.courseCohortId());
+        // La copia del staging se conserva: la URL prefirmada vence a los 30 min
+        // y la reanudación la necesita (el staging la purga a las 24 h).
+        requeued = failures.deferAndReport(job);
+        return;
+      }
       if (job.sourceType() == SourceType.VIDEO && !videoEnabled) {
         discardPermanently(
             job, job.attempts() + 1, "La extracción de video está deshabilitada", VIDEO_DISABLED);
         return;
       }
-      Extraction extracted = extract(job);
       RagMaterialIndexer.Indexed indexed =
-          ingestion.ingestText(job, extracted.pages(), extracted.bytes());
+          AiCallScope.with(
+              new AiCallAttribution(AiCallDomain.RAG, job.courseCohortId(), null),
+              () -> {
+                Extraction extracted = extract(job);
+                return ingestion.ingestText(job, extracted.pages(), extracted.bytes());
+              });
       RagDocument document = indexed.document();
       if (!failures.completeAndReport(job, document, indexed.reportedVersion())) {
         // Retirado mientras se indexaba: el listener ya cerró el trabajo.

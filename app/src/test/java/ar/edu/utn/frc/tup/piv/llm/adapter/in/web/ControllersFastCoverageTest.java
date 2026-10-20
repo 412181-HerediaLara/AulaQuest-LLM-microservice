@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.MediaType;
@@ -62,6 +63,7 @@ class ControllersFastCoverageTest {
   private ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CalibrationStatusAuthorization
       calibrationStatusAuthorization;
   @MockBean private GatewayExecutor gatewayExecutor;
+  @MockBean private CourseAiGuard courseAiGuard;
   @MockBean private IdempotentDraftCreation idempotentDrafts;
 
   @Test

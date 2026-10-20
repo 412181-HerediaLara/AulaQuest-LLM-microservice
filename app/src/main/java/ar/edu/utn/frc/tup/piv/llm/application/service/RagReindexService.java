@@ -6,16 +6,24 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagReindexStore.PendingCh
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,6 +37,9 @@ public class RagReindexService {
   /** Registro del avance (sin contenido de los fragmentos). */
   private static final Logger LOG = LoggerFactory.getLogger(RagReindexService.class);
 
+  /** Ventana de exclusión de cohortes sin IA en memoria (FR-024). */
+  private static final Duration NON_AI_COHORT_TTL = Duration.ofSeconds(60);
+
   /** Cola de reindexado. */
   private final RagReindexStore store;
   /** Vectorización por el AI Gateway (timeout, reintentos, breaker, uso). */
@@ -37,29 +48,73 @@ public class RagReindexService {
   private final int batchSize;
   /** Timeout de cada llamada de embeddings. */
   private final Duration timeout;
+  /** Guarda de acceso a modelos por cohorte. */
+  private final CourseAiGuard guard;
+  /** Reloj inyectable para vencimiento de exclusión en memoria. */
+  private final Clock clock;
+  /** Cohortes sin IA detectadas recientemente y su instante de vencimiento. */
+  private final ConcurrentMap<UUID, Instant> nonAiCohorts = new ConcurrentHashMap<>();
 
-  /** @param storeParam cola de reindexado
+  /** Constructor de compatibilidad sin guarda ni reloj explícitos.
+   * @param storeParam cola de reindexado
    * @param embeddingsParam vectorización por el AI Gateway
    * @param batchSizeParam fragmentos por lote
    * @param timeoutMs timeout de cada llamada de embeddings, en milisegundos */
   public RagReindexService(
       RagReindexStore storeParam,
       EmbeddingInvocationService embeddingsParam,
+      int batchSizeParam,
+      long timeoutMs) {
+    this(storeParam, embeddingsParam, batchSizeParam, timeoutMs, null, Clock.systemUTC());
+  }
+
+  /** Constructor de compatibilidad con guarda pero sin reloj explícito.
+   * @param storeParam cola de reindexado
+   * @param embeddingsParam vectorización por el AI Gateway
+   * @param batchSizeParam fragmentos por lote
+   * @param timeoutMs timeout de cada llamada de embeddings, en milisegundos
+   * @param guardParam guarda de acceso a modelos por cohorte */
+  public RagReindexService(
+      RagReindexStore storeParam,
+      EmbeddingInvocationService embeddingsParam,
+      int batchSizeParam,
+      long timeoutMs,
+      CourseAiGuard guardParam) {
+    this(storeParam, embeddingsParam, batchSizeParam, timeoutMs, guardParam, Clock.systemUTC());
+  }
+
+  /** @param storeParam cola
+   * @param embeddingsParam embeddings
+   * @param batchSizeParam lote
+   * @param timeoutMs timeout
+   * @param guardParam guarda
+   * @param clockParam reloj */
+  @Autowired
+  public RagReindexService(
+      RagReindexStore storeParam,
+      EmbeddingInvocationService embeddingsParam,
       @Value("${llm.rag.reindex.batch-size:32}") int batchSizeParam,
-      @Value("${llm.rag.embedding-timeout-ms:8000}") long timeoutMs) {
+      @Value("${llm.rag.embedding-timeout-ms:8000}") long timeoutMs,
+      CourseAiGuard guardParam,
+      Clock clockParam) {
     this.store = storeParam;
     this.embeddings = embeddingsParam;
     this.batchSize = batchSizeParam;
     this.timeout = Duration.ofMillis(timeoutMs);
+    this.guard = guardParam;
+    this.clock = clockParam != null ? clockParam : Clock.systemUTC();
   }
 
-  /** Toma un lote, lo reembebe y guarda vector y modelo. Un fragmento sin
-   * vector en la respuesta sigue pendiente; si falla la llamada, la
-   * transacción se revierte y el lote queda para el próximo ciclo.
+  /** Procesa un lote de reindexado excluyendo cohortes sin IA.
    * @return fragmentos actualizados en este lote */
   @Transactional
   public int reindexNextBatch() {
-    List<PendingChunk> batch = store.claimBatch(batchSize);
+    Instant now = clock.instant();
+    nonAiCohorts.entrySet().removeIf(entry -> !entry.getValue().isAfter(now));
+    Set<UUID> excluded = new HashSet<>(nonAiCohorts.keySet());
+    List<PendingChunk> batch = excluded.isEmpty()
+        ? store.claimBatch(batchSize)
+        : store.claimBatch(batchSize, excluded);
     if (batch.isEmpty()) {
       return 0;
     }
@@ -67,7 +122,23 @@ public class RagReindexService {
     Map<UUID, List<PendingChunk>> byCourse = new LinkedHashMap<>();
     batch.forEach(chunk -> byCourse.computeIfAbsent(chunk.courseCohortId(), k -> new ArrayList<>()).add(chunk));
     List<EmbeddedChunk> embedded = new ArrayList<>(batch.size());
-    byCourse.forEach((course, chunks) -> embedded.addAll(embed(course, chunks)));
+    for (Map.Entry<UUID, List<PendingChunk>> entry : byCourse.entrySet()) {
+      UUID course = entry.getKey();
+      List<PendingChunk> chunks = entry.getValue();
+      if (course != null && guard != null && !guard.allows(course)) {
+        nonAiCohorts.put(course, now.plus(NON_AI_COHORT_TTL));
+        LOG.debug("Reindexado RAG: cohorte sin IA excluida temporalmente [cohorte={}]", course);
+        continue;
+      }
+      try {
+        embedded.addAll(embed(course, chunks));
+      } catch (CourseAiDisabledException e) {
+        if (course != null) {
+          nonAiCohorts.put(course, now.plus(NON_AI_COHORT_TTL));
+        }
+        LOG.debug("Reindexado RAG: cohorte sin IA interceptada [cohorte={}]", course);
+      }
+    }
     store.update(embedded);
     LOG.info("Reindexado RAG [lote={}, actualizados={}]", batch.size(), embedded.size());
     return embedded.size();

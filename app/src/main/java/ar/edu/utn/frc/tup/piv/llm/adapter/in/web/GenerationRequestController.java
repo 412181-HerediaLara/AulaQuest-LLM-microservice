@@ -3,8 +3,11 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GeneratorGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationJobsEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationRequestService;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationKind;
@@ -22,6 +25,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -50,9 +54,11 @@ public class GenerationRequestController {
   private final CourseAuthorization courses;
   /** Prefijo de las rutas privadas, para armar el {@code Location}. */
   private final String privatePath;
+  /** Guarda que verifica si el curso tiene IA habilitada. */
+  private final CourseAiGuard guard;
 
   /**
-   * Crea el controller.
+   * Crea el controller con guarda permisiva por defecto.
    *
    * @param serviceParam casos de uso del pedido de generación
    * @param authorizationParam resolución de identidad desde los headers
@@ -64,10 +70,31 @@ public class GenerationRequestController {
       GeneratorGatewayAuthorization authorizationParam,
       CourseAuthorization coursesParam,
       @Value("${app.api.private-path}") String privatePathParam) {
+    this(
+        serviceParam,
+        authorizationParam,
+        coursesParam,
+        privatePathParam,
+        new CourseAiGuard(id -> CourseAiMode.AI_ENABLED));
+  }
+
+  /** @param serviceParam casos de uso del pedido de generación
+   * @param authorizationParam resolución de identidad desde los headers
+   * @param coursesParam verificación de rol docente sobre el curso-cohorte
+   * @param privatePathParam prefijo de las rutas privadas
+   * @param guardParam guarda que verifica el modo de IA del curso */
+  @Autowired
+  public GenerationRequestController(
+      GenerationRequestService serviceParam,
+      GeneratorGatewayAuthorization authorizationParam,
+      CourseAuthorization coursesParam,
+      @Value("${app.api.private-path}") String privatePathParam,
+      CourseAiGuard guardParam) {
     this.service = serviceParam;
     this.authorization = authorizationParam;
     this.courses = coursesParam;
     this.privatePath = privatePathParam;
+    this.guard = guardParam;
   }
 
   /**
@@ -84,6 +111,7 @@ public class GenerationRequestController {
       @RequestBody Body body,
       @RequestHeader("Idempotency-Key") UUID key) {
     CallerIdentity actor = authorize(courseCohortId);
+    guard.requireAi(courseCohortId, AiCallDomain.GENERATOR);
     var accepted = service.request(courseCohortId, body.toCommand(), key, actor);
     Status status = Status.of(accepted.request());
     if (!accepted.created()) {

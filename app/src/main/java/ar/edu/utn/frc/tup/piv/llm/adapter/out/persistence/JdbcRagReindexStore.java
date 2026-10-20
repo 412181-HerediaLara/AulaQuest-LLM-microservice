@@ -7,6 +7,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -36,12 +37,37 @@ public class JdbcRagReindexStore implements RagReindexStore {
   /** {@inheritDoc}. */
   @Override
   public List<PendingChunk> claimBatch(int limit) {
+    return claimBatch(limit, Collections.emptySet());
+  }
+
+  /** {@inheritDoc}. */
+  @Override
+  public List<PendingChunk> claimBatch(int limitParam, Set<UUID> excludedCohorts) {
+    if (excludedCohorts == null || excludedCohorts.isEmpty()) {
+      return jdbc.query(
+          "select c.id, c.content, d.course_cohort_id" + NEEDS_REINDEX
+              + " order by c.id limit ? for update of c skip locked",
+          (rs, row) -> new PendingChunk(
+              rs.getObject("id", UUID.class), rs.getString("content"),
+              rs.getObject("course_cohort_id", UUID.class)),
+          limitParam);
+    }
+    // Exclusión de cohortes sin IA: no se reclaman chunks de esas cohortes.
+    String placeholders = String.join(",", Collections.nCopies(excludedCohorts.size(), "?"));
+    Object[] args = new Object[excludedCohorts.size() + 1];
+    int idx = 0;
+    for (UUID cohortId : excludedCohorts) {
+      args[idx++] = cohortId;
+    }
+    args[idx] = limitParam;
     return jdbc.query(
         "select c.id, c.content, d.course_cohort_id" + NEEDS_REINDEX
+            + " and not (d.course_cohort_id = any(array[" + placeholders + "]::uuid[]))"
             + " order by c.id limit ? for update of c skip locked",
         (rs, row) -> new PendingChunk(
-            rs.getObject("id", UUID.class), rs.getString("content"), rs.getObject("course_cohort_id", UUID.class)),
-        limit);
+            rs.getObject("id", UUID.class), rs.getString("content"),
+            rs.getObject("course_cohort_id", UUID.class)),
+        args);
   }
 
   /** {@inheritDoc}. */

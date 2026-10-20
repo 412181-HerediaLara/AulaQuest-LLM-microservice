@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
@@ -19,8 +21,13 @@ import org.testcontainers.utility.DockerImageName;
 /** Upgrade real desde el esquema integrado de Picco; sin repair ni out-of-order. */
 class GatewayEconomicUpgradeIT {
   @ParameterizedTest
-  @CsvSource({"152", "154", "156", "161"})
-  void upgradeFromIntegratedBaselinesPreservesHistoryAndAddsProviderCostMode(String baselineVersion) {
+  @CsvSource({
+      "152,153;154;156;157;158;159;160;161;163;164",
+      "154,156;157;158;159;160;161;163;164",
+      "156,157;158;159;160;161;163;164",
+      "161,163;164",
+      "163,164"})
+  void upgradeFromIntegratedBaselinesPreservesHistoryAndAddsProviderCostMode(String baselineVersion, String expectedVersions) {
     try (var database = new PostgreSQLContainer<>(DockerImageName.parse("pgvector/pgvector:pg16")
         .asCompatibleSubstituteFor("postgres"))) {
       database.start();
@@ -42,10 +49,13 @@ class GatewayEconomicUpgradeIT {
       var combined = Flyway.configure().dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
           .schemas("llm").defaultSchema("llm").load();
       assertFalse(combined.getConfiguration().isOutOfOrder());
-      int pending = combined.info().pending().length;
-      assertTrue(pending > 0);
-      assertEquals(pending, combined.migrate().migrationsExecuted);
+      List<String> expected = List.of(expectedVersions.split(";"));
+      assertEquals(expected, Arrays.stream(combined.info().pending()).map(info -> info.getVersion().toString()).toList());
+      assertEquals(expected.size(), combined.migrate().migrationsExecuted);
       combined.validate();
+      assertEquals("164", combined.info().current().getVersion().toString());
+      assertEquals(expected, jdbc.queryForList("select version from llm.flyway_schema_history"
+          + " where installed_rank > ? order by installed_rank", String.class, lastRank));
       assertEquals(0, jdbc.queryForObject("select count(*) from llm.gateway_economic_entries", Integer.class));
       assertEquals(1, jdbc.queryForObject("select count(*) from information_schema.columns where table_schema = 'llm'"
           + " and table_name = 'gateway_economic_operations' and column_name = 'settlement_mode'", Integer.class));
@@ -106,8 +116,11 @@ class GatewayEconomicUpgradeIT {
           .schemas("llm").defaultSchema("llm").load();
       // V146-V148 (economía durable), V149-V152 (keys por curso, #205), V153-V154 (auditoría RAG EP-09),
       // V156 (origen rules del tutor sin IA, #209), V157 (capacidad de request_id), V158-V160 (dedup RAG)
-      // y V161 (prioridad en la cola de re-moderación, MOD-H14).
-      assertEquals(combined.info().pending().length, combined.migrate().migrationsExecuted);
+      // V161 (prioridad de re-moderación), V163 (DEFERRED_NO_AI) y V164 (costo por intento).
+      List<String> expectedVersions = List.of("146", "147", "148", "149", "150", "151", "152", "153", "154",
+          "156", "157", "158", "159", "160", "161", "163", "164");
+      assertEquals(expectedVersions, Arrays.stream(combined.info().pending()).map(info -> info.getVersion().toString()).toList());
+      assertEquals(expectedVersions.size(), combined.migrate().migrationsExecuted);
       combined.validate();
 
       assertEquals(history, jdbc.queryForList("select version,checksum from llm.flyway_schema_history where version in ('138','139','140','141','142','145') order by version"));

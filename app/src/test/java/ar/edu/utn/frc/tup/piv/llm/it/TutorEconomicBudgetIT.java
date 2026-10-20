@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostQuotes;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
@@ -20,6 +19,8 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
@@ -56,7 +57,6 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
   private static final WireMockServer PROVIDER = new WireMockServer(
       WireMockConfiguration.wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
   @MockitoBean private CourseMembershipPort memberships;
-  @MockitoBean private CourseAiModePort modes;
   @Autowired private RagDocumentRepository documents;
 
   static {
@@ -196,6 +196,31 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
     assertThat(json.readTree(balance.getContentAsString()).path("available_usd").asText()).isEqualTo("0.99950000");
     PROVIDER.verify(4, WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/chat/completions")));
     PROVIDER.verify(2, WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/embeddings")));
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = CourseAiMode.class, names = {"NO_AI", "UNKNOWN"})
+  void courseWithoutAiShortCircuitsBeforeCreditReservationOrDispatchEvenWithEnforcement(CourseAiMode mode) throws Exception {
+    UUID student = UUID.randomUUID();
+    String body = input(student);
+    UUID key = UUID.randomUUID();
+    when(modes.modeOf(COURSE)).thenReturn(mode);
+    var first = mvc.perform(economicAs(student, post("/api/llm/tutor/interactions"))
+        .header("Idempotency-Key", key).content(body)).andReturn().getResponse();
+    assertThat(first.getStatus()).as(first.getContentAsString()).isEqualTo(200);
+    var response = json.readTree(first.getContentAsString());
+    assertThat(response.path("state").asText()).isEqualTo("unavailable");
+    assertThat(response.path("incident_reason").asText()).isEqualTo("ai_disabled");
+    var replay = mvc.perform(economicAs(student, post("/api/llm/tutor/interactions"))
+        .header("Idempotency-Key", key).content(body)).andReturn().getResponse();
+    assertThat(replay.getStatus()).as(replay.getContentAsString()).isEqualTo(200);
+    assertThat(json.readTree(replay.getContentAsString())).isEqualTo(response);
+    assertThat(attemptCount(student)).isZero();
+    assertThat(jdbc.queryForObject("select count(*) from llm.student_ai_allocation"
+        + " where course_cohort_id = ? and student_id = ?", Long.class, COURSE, student)).isZero();
+    assertThat(jdbc.queryForObject("select count(*) from llm.gateway_economic_accounts"
+        + " where course_cohort_id = ? and student_id = ?", Long.class, COURSE, student)).isZero();
+    assertThat(PROVIDER.getAllServeEvents()).isEmpty();
   }
 
   private static MockHttpServletRequestBuilder economicAs(UUID student, MockHttpServletRequestBuilder request) {

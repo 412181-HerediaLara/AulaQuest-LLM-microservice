@@ -20,10 +20,23 @@ inicial usa la bolsa existente; puede quedar PENDING_POOL. Una asignación anter
 cero, impide un segundo importe inicial. No se recobran filas históricas de `ai_call_log`.
 Los débitos históricos conciliados existentes se conservan.
 
-La migración nueva es V163, elegida dejando V162 a #245. **Antes de publicar/desplegar**
-se debe revisar otra vez la secuencia: V162 debe coordinarse antes del despliegue de V163;
-no usar outOfOrder, repair ni modificar SQL ya aplicado. Los datos anteriores conservan
-modalidad FIXED. No se modifica V146–V161 ni se ocupa el hueco V155.
+La migración económica nueva es **V164**. Inicialmente se publicó como V163 en esta rama;
+al integrar develop `7802790b1809281821cfd9b4ff2a8437b5d4ad24`, esa versión ya pertenece
+a RAG (`DEFERRED_NO_AI`). Se mueve únicamente nuestro SQL, sin cambios funcionales;
+V163 RAG queda intacta. V162 sigue en #245 y requiere coordinación antes del despliegue
+de esta cadena. No usar outOfOrder, repair ni modificar SQL ya aplicado. Los datos anteriores
+conservan modalidad FIXED y no se ocupa el hueco V155. Las pruebas previas que citan V163
+económica son históricas; no acreditan V164 ni este merge.
+
+No existe evidencia de despliegue persistente de nuestra antigua V163 económica: esta sesión
+solo la aplicó a contenedores efímeros. Si alguien desplegó ese HEAD fuera de esas pruebas,
+su entorno requiere verificar la cadena y coordinar compatibilidad antes de actualizar;
+la renumeración del código no corrige ni acredita automáticamente esa base.
+
+Curso NO_AI/UNKNOWN: el corte de Tutor incorporado desde develop responde `ai_disabled`
+antes de clasificar, buscar material o entrar a la admisión económica. Incluso con ENFORCE
+no genera asignación inicial, cuenta, reserva, débito ni despacho. Conserva auditoría y replay
+del resultado sin IA. El flujo AI_ENABLED mantiene la admisión de la asistencia completa.
 
 ### Invariantes financieras
 

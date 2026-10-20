@@ -11,7 +11,7 @@
 ### Ampliación financiera aditiva — 2026-10-20 (pendiente de integración FE)
 
 La conformidad previa de las seis pantallas cubre los contratos **informativos**, no acredita
-consumo de estos recursos nuevos ni una E2E desplegada. OpenAPI 3.22.0 añade, bajo `/api/llm`:
+consumo de estos recursos nuevos ni una E2E desplegada. OpenAPI 3.24.0 añade, bajo `/api/llm`:
 
 | Operación | Identidad | Resultado |
 |---|---|---|

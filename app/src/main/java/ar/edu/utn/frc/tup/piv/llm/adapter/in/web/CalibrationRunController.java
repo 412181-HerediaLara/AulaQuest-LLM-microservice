@@ -12,6 +12,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationStabilityGroup;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationResourceAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationRunService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseEvaluatorCalibrationService;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
@@ -49,6 +51,8 @@ public class CalibrationRunController {
   private final CourseEvaluatorCalibrationService courseEvaluators;
   /** Lectura de servicio de Cursos (#158); nula la deshabilita. */
   private final CalibrationStatusAuthorization statusReaders;
+  /** Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm). */
+  private CourseAiGuard courseAiGuard;
 
   /** @param serviceParam servicio de corridas de calibración.
    * @param authorizationParam resolución de identidad del llamador.
@@ -115,6 +119,13 @@ public class CalibrationRunController {
     this.courseEvaluators = courseEvaluatorsParam;
   }
 
+  /** Guarda de IA por curso (#prob-curso-sin-ia-sin-llm); sin ella no se verifica.
+   * @param courseAiGuardParam guarda de disponibilidad de IA por cohorte */
+  @org.springframework.beans.factory.annotation.Autowired
+  void setCourseAiGuard(CourseAiGuard courseAiGuardParam) {
+    this.courseAiGuard = courseAiGuardParam;
+  }
+
   /** Lista las corridas de calibración del curso.
    * @param courseId curso a consultar.
    * @return página con las corridas del curso. */
@@ -144,6 +155,9 @@ public class CalibrationRunController {
       @RequestBody Request request,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
     var actor = authorizeMutation(courseId);
+    if (courseAiGuard != null) {
+      courseAiGuard.requireAi(courseId, AiCallDomain.PLATFORM);
+    }
     UUID target =
         courseEvaluator(courseId)
             .or(() -> deployments.calibrationTarget().map(ProviderCredentialRepository.Deployment::id))

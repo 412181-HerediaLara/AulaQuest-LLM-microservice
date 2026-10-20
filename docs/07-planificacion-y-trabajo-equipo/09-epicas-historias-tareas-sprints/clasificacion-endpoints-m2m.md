@@ -306,9 +306,16 @@ No se atribuye a este inventario una validación del Gateway desplegado.
 | 241 | POST | `/api/llm/courses/{course_cohort_id}/ai-budget/students/{student_id}/top-ups` | `IndividualBudgetController.topUp` | **Mixta A/C** | ADMIN humano o delegación autorizada existente; docente con permiso real de escritura en Courses; alumno destinatario activo, Idempotency-Key y auditoría transaccional obligatorios; 401/403 sin permiso | `IndividualBudgetController.manager`, `CourseAuthorization.requireCourseEditor`, `IndividualBudgetService.topUp` |
 | 242 | GET | `/api/llm/courses/{course_cohort_id}/ai-budget/students/{student_id}/credits` | `IndividualBudgetController.credits` | **Mixta A/C** | Mismo permiso de lectura de cohorte y auditoría obligatoria que el saldo administrativo; cursor restringido a alumno/cohorte; 401/403 sin permiso | `IndividualBudgetController.credits`, `IndividualBudgetController.manager`, `IndividualBudgetService.auditRead` |
 
-El baseline del IT estructural pasa de 283 a 287 por estos cuatro recursos. Su tolerancia
+El baseline del IT estructural pasó de 283 a 287 por estos cuatro recursos. Su tolerancia
 permanece en ±3; no se amplía para absorber endpoints sin registrar. La tabla inicial y sus
 totales son evidencia histórica del corte original, no un recuento actual completo del servicio.
+
+Al incorporar develop `7802790b` se suma la lectura administrativa de #251; el baseline
+estructural pasa a 288 sin alterar la tolerancia. No es una API financiera nueva de esta rama.
+
+| # | Método | Ruta completa | Controller / mapping | Clase | Autorización efectiva y códigos 401/403 | Evidencia |
+|---:|---|---|---|---|---|---|
+| 243 | GET | `/api/llm/admin/moderation/providers` | `ModerationProvidersAdminController.providers` | **Mixta A/B** | ADMIN humano o servicio administrativo confiable con scope y delegación ADMIN permitida; 401/403 sin autorización; solo lectura, sin claves ni URLs | `ModerationProvidersAdminController.providers`, `ModerationProvidersAdminIT` |
 
 ## 6. Notas de lectura y casos que requieren atención
 

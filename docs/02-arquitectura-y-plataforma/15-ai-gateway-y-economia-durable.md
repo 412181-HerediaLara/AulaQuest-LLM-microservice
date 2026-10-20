@@ -17,7 +17,7 @@ salir; el ledger rechaza despachos de raíces cerradas/vencidas. `ai_call_log` s
 Los estados HELD/EXPOSED/CONFIRMED/RELEASED históricos no cambian: en PROVIDER_COST,
 CONFIRMED indica resolución financiera de la operación hija, no validez pedagógica. La
 evidencia parcial/UNKNOWN conserva retenciones; cierre de solicitud solo libera su sobre
-no utilizado. Los detalles de saldo, locks, inicialización, migración V163 y activación OFF →
+no utilizado. Los detalles de saldo, locks, inicialización, migración V164 y activación OFF →
 OBSERVE → ENFORCE están en el [estado económico y runbook](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-02/economia-durable.md).
 Las secciones históricas de tarifa fija no deben interpretarse como política del nuevo modo.
 

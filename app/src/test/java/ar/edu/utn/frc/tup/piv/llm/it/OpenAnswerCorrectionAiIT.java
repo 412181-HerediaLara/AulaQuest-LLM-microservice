@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.generator.SampleCourseMaterial;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerJudgePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerSimilarityPort;
@@ -65,7 +64,6 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
   @Autowired private GenerationDraftStore draftStore;
   @MockitoBean private OpenAnswerSimilarityPort similarity;
   @MockitoBean private OpenAnswerJudgePort judge;
-  @MockitoBean private CourseAiModePort modes;
 
   @BeforeEach
   void courseWithAi() {
@@ -108,9 +106,10 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
   // Escenario 3 (CA5): en un curso sin IA no se llama a ningún proveedor.
   @Test
   void aCourseWithoutAiNeverCallsTheProviders() throws Exception {
+    String origin = approvedOrigin();
     when(modes.modeOf(any())).thenReturn(CourseAiMode.NO_AI);
 
-    mvc.perform(correction(body(PARAPHRASE, approvedOrigin()), UUID.randomUUID()))
+    mvc.perform(correction(body(PARAPHRASE, origin), UUID.randomUUID()))
         .andExpect(jsonPath("$.correct").value(false))
         .andExpect(jsonPath("$.needs_review").value(true))
         .andExpect(jsonPath("$.review_reason").value("PARTIAL_COVERAGE"))
