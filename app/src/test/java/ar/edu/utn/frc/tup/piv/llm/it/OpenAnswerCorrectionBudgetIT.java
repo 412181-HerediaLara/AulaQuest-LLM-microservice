@@ -34,7 +34,8 @@ class OpenAnswerCorrectionBudgetIT extends AbstractOpenAnswerBudgetIT {
     Map<String, Object> call = jdbc.queryForList(
         "select * from llm.ai_call_log where course_cohort_id = ? and domain = ?",
         COHORT, GRADER).get(0);
-    assertThat(call.get("function_key")).isEqualTo("EMBEDDING");
+    // #240: los embeddings del corrector cuentan en su presupuesto, no en el del RAG.
+    assertThat(call.get("function_key")).isEqualTo("OPEN_ANSWER_GRADER");
     assertThat(call.get("course_ai_enabled")).isEqualTo(true);
     assertThat(call.get("request_id")).isEqualTo("req-open-answer-budget-it");
   }

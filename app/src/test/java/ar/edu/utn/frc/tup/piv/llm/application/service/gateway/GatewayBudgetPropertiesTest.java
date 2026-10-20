@@ -97,7 +97,7 @@ class GatewayBudgetPropertiesTest {
           GatewayBudget budget = new GatewayBudget(context.getBean(GatewayBudgetProperties.class));
 
           var limit = budget.snapshot(ModelFunction.OPEN_ANSWER_GRADER).limit();
-          assertThat(limit.maxCalls()).isEqualTo(2_000);
+          assertThat(limit.maxCalls()).isEqualTo(6_000);
           assertThat(limit.maxCostUsd()).isEqualByComparingTo("5");
         });
   }
