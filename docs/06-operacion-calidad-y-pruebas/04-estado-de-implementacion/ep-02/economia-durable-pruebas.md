@@ -89,6 +89,17 @@ Antes del gate definitivo se integró `origin/develop`
 por esas PR y sus pruebas. No agregaron migraciones: V163 sigue libre y #245 sigue abierta
 con V162. El gate definitivo debe acreditar este árbol integrado, no solo los focos anteriores.
 
+La segunda ejecución completa sobre código `2e286cfaeecd0fdf70f539bfc3c4d601f49078fe`
+terminó **FAILURE**, 26 min 04 s: 6775 unitarias app sin fallos/errores (14 omisiones) y
+1282 casos Failsafe, un fallo, cero errores y 31 omisiones condicionadas del baseline.
+El único fallo fue el inventario de endpoints: agregamos cuatro APIs pero faltaba aumentar
+su recuento esperado (283 → 287). Se registran sus guards mixtos reales en el inventario
+documental; no se amplía la tolerancia ±3 ni se debilitan aserciones de identidad.
+Pasaron los 49 escenarios del ledger, 23 del controller, cinco de upgrade y la vertical
+Tutor completa. Checkstyle/PMD pasaron en ese ciclo; el resultado global sigue siendo rojo.
+La repetición definitiva añadirá `-Dintegration=true` para ejecutar también las pruebas
+Flyway/upgrade históricas condicionadas, además de Failsafe y la ampliación V163.
+
 ### Demo posterior autorizada
 
 1. Revisar versión desplegada/cadena Flyway y configuración siguiendo el runbook económico.
