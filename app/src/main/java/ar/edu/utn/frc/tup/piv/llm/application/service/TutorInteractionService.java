@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayLogicalInvocation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.IndividualBudgetInvocation;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.StudentBudgetRejected;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 
@@ -36,6 +38,8 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.ArrayList;
+import org.springframework.web.server.ResponseStatusException;
 import java.util.Locale;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -121,6 +125,12 @@ public class TutorInteractionService {
   private final TutorRulesFallback rulesFallback;
   /** Integración opt-in; ausente solo en constructores de compatibilidad. */
   private final GatewayLogicalInvocation logicalInvocation;
+  /** Nuevo modo por costo; null únicamente en fixtures anteriores. */
+  private final IndividualBudgetInvocation individualBudget;
+  /** Si el flujo incluye una llamada de clasificación de intención. */
+  private final boolean intentAiEnabled;
+  /** Payload idempotente privado de un rechazo financiero; nunca es respuesta pedagógica. */
+  private static final String ECONOMIC_ERROR = "_economic_error";
 
   /** Persistencia de una conversación y sus turnos: siempre se leen/escriben
    * juntas.
@@ -142,13 +152,25 @@ public class TutorInteractionService {
    * @param classifier clasificador de intención, o {@code null} si no hay
    * @param material búsqueda de material del curso, o {@code null} si no hay
    * @param rules tutor sin IA para cuando el modelo falla, o {@code null}
-   * @param logical conexión económica opt-in, o {@code null} */
+   * @param logical conexión económica opt-in, o {@code null}
+   * @param individual presupuesto por costo, o null en fixtures anteriores */
   public record Guards(
       TutorQuotaPolicy quota,
       TutorIntentClassifier classifier,
       TutorMaterialLookup material,
       TutorRulesFallback rules,
-      GatewayLogicalInvocation logical) {
+      GatewayLogicalInvocation logical,
+      IndividualBudgetInvocation individual) {
+    /** Compatibilidad del modo fijo.
+     * @param quotaParam cuotas
+     * @param classifierParam clasificador
+     * @param materialParam retrieval
+     * @param rulesParam reglas
+     * @param logicalParam puente fijo */
+    public Guards(TutorQuotaPolicy quotaParam, TutorIntentClassifier classifierParam, TutorMaterialLookup materialParam,
+        TutorRulesFallback rulesParam, GatewayLogicalInvocation logicalParam) {
+      this(quotaParam, classifierParam, materialParam, rulesParam, logicalParam, null);
+    }
     /** Sin conexión económica.
      * @param quotaParam política de cuotas y tope por desafío
      * @param classifierParam clasificador de intención, o {@code null}
@@ -196,6 +218,8 @@ public class TutorInteractionService {
       @Value("${llm.tutor.invocation-timeout-ms:8000}") long timeoutMs,
       Guards guards) {
     TutorQuotaPolicy quotaPolicyParam = guards.quota();
+    individualBudget = guards.individual();
+    intentAiEnabled = guards.classifier() != null && guards.classifier().isEnabled();
     this.models = modelsParam;
     this.metrics = metricsParam != null ? metricsParam : new TutorMetrics();
     this.intentGate = new TutorIntentGate(guards.classifier(), this.metrics);
@@ -292,6 +316,10 @@ public class TutorInteractionService {
 
     var replay = idempotency.replay(OPERATION, actor, idempotencyKey, request.fingerprint());
     if (replay.isPresent()) {
+      var economicError = replay.get().get(ECONOMIC_ERROR);
+      if (economicError != null) {
+        throw new StudentBudgetRejected(StudentBudgetRejected.Code.valueOf(economicError.asText()), null);
+      }
       return parse(replay.get());
     }
 
@@ -326,7 +354,7 @@ public class TutorInteractionService {
           AiCallScope.with(
               new AiCallAttribution(
                   AiCallDomain.TUTOR, request.courseCohortId(), request.learnerId()),
-              () -> classifiedTurn(request, conversation, traceId, actor, idempotencyKey));
+              () -> economicallyClassifiedTurn(request, conversation, traceId, actor, idempotencyKey, interactionId));
       response = turn.response();
       guard = turn.guard();
     }
@@ -369,6 +397,33 @@ public class TutorInteractionService {
             found.budget(),
             actor, idempotencyKey);
     return processTurn(outcome, request, conversation, traceId);
+  }
+
+  private TurnResult economicallyClassifiedTurn(Request request, Conversation conversation, String traceId,
+      CallerIdentity actor, UUID key, UUID interactionId) {
+    if (individualBudget == null || !individualBudget.enforces(request.courseCohortId())) {
+      return classifiedTurn(request, conversation, traceId, actor, key);
+    }
+    List<ModelFunction> stages = new ArrayList<>();
+    stages.add(ModelFunction.TUTOR);
+    if (intentAiEnabled) {
+      stages.add(ModelFunction.MODERATOR);
+    }
+    if (material.enabled()) {
+      stages.add(ModelFunction.EMBEDDING);
+    }
+    try {
+      return individualBudget.invoke(LogicalInvocationRequest.tutor(actor, AiCallScope.current(), key, request.fingerprint()),
+          timeout, stages, () -> classifiedTurn(request, conversation, traceId, actor, key));
+    } catch (StudentBudgetRejected rejected) {
+      var marker = mapper.createObjectNode().put(ECONOMIC_ERROR, rejected.code().name());
+      audit.record(OPERATION, "tutor-interaction", interactionId, actor, marker.toString());
+      idempotency.complete(OPERATION, actor, key, interactionId, marker);
+      throw rejected;
+    } catch (ResponseStatusException unavailableMembership) {
+      idempotency.release(OPERATION, actor, key);
+      throw unavailableMembership;
+    }
   }
 
   /** @param history turnos recientes de la conversación
@@ -574,7 +629,8 @@ public class TutorInteractionService {
     String system = prompt.system();
     long start = System.currentTimeMillis();
     try {
-      var result = logicalInvocation == null || !logicalInvocation.enabled(ModelFunction.TUTOR)
+      var result = individualBudget != null && individualBudget.configured()
+          || logicalInvocation == null || !logicalInvocation.enabled(ModelFunction.TUTOR)
           ? models.invokeWithActor(ModelFunction.TUTOR, system, userPrompt, budget, actor)
           : logicalInvocation.invoke(
               LogicalInvocationRequest.tutor(

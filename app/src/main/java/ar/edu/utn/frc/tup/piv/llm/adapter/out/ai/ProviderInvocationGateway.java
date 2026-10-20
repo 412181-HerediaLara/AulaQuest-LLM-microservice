@@ -130,7 +130,7 @@ public class ProviderInvocationGateway {
     try {
       adapter.validate(material);
       return PhysicalProviderCall.chat(deploymentId, credential, invocation.modelId(), invocation.prompt(),
-          () -> adapter.invoke(material, invocation));
+          invocation.settings().maxOutputTokens(), () -> adapter.invoke(material, invocation));
     } catch (RuntimeException failure) {
       throw safeFailure(failure, material);
     }
@@ -154,7 +154,8 @@ public class ProviderInvocationGateway {
     var material = material(credential);
     try {
       adapter.validate(material);
-      return PhysicalProviderCall.chat(deploymentId, credential, invocation.modelId(), invocation.prompt(), () -> adapter.stream(
+      return PhysicalProviderCall.chat(deploymentId, credential, invocation.modelId(), invocation.prompt(),
+          invocation.settings().maxOutputTokens(), () -> adapter.stream(
           material,
           new ProviderInvocation(
               invocation.modelId(), invocation.prompt(), invocation.settings(), invocation.timeout()),
@@ -202,7 +203,7 @@ public class ProviderInvocationGateway {
       adapter.validate(material);
       int estimatedInput = request.texts().stream().mapToInt(
           GatewayUsageLog::estimateTokens).sum();
-      return PhysicalProviderCall.embed(deploymentId, credential, request.modelId(), estimatedInput,
+      return PhysicalProviderCall.embed(deploymentId, credential, request.modelId(), request.texts(), estimatedInput,
           () -> adapter.embed(material, request));
     } catch (ProviderException failure) {
       if (UNSUPPORTED_OPERATION.equals(failure.code())) {
