@@ -13,10 +13,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @Repository
 public class JdbcLogicalBalanceFloorAdapter implements LogicalBalanceFloorPort {
   /** Agregar por cuenta evita multiplicar el histórico. */
-  private static final String FLOORS = "select a.student_id, a.historical_debit_usd"
-      + " + coalesce(sum(o.amount_usd) filter (where o.state <> 'RELEASED'), 0) as floor"
-      + " from llm.gateway_economic_accounts a left join llm.gateway_economic_operations o on o.account_id = a.id"
-      + " where a.course_cohort_id = ? and a.kind = ? group by a.id, a.student_id, a.historical_debit_usd";
+  private static final String FLOORS = "select student_id, committed_usd as floor"
+      + " from llm.gateway_economic_account_usage where course_cohort_id = ? and kind = ?";
   /** Conexión de la transacción administrativa. */
   private final JdbcTemplate jdbc;
 
@@ -40,8 +38,17 @@ public class JdbcLogicalBalanceFloorAdapter implements LogicalBalanceFloorPort {
   @Override
   public BigDecimal course(UUID course) {
     requireTransaction();
-    return jdbc.query(FLOORS, (rs, row) -> rs.getBigDecimal("floor"), course, "COURSE")
+    BigDecimal own = jdbc.query(FLOORS, (rs, row) -> rs.getBigDecimal("floor"), course, "COURSE")
         .stream().findFirst().orElse(BigDecimal.ZERO);
+    BigDecimal excess = jdbc.queryForObject("""
+        select coalesce(sum(greatest(u.committed_usd - coalesce(s.allocated_usd, 0), 0)), 0)
+        from llm.gateway_economic_account_usage u left join lateral (
+          select allocated_usd from llm.student_ai_allocation
+          where course_cohort_id = u.course_cohort_id and student_id = u.student_id
+          order by created_at desc, id desc limit 1) s on true
+        where u.course_cohort_id = ? and u.kind = 'STUDENT'
+        """, BigDecimal.class, course);
+    return own.add(excess);
   }
 
   private static void requireTransaction() {

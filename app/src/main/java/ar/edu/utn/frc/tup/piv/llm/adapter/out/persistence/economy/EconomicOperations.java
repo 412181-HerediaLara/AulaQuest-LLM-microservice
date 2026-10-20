@@ -28,6 +28,9 @@ final class EconomicOperations {
   }
 
   Reservation reserve(LogicalOperation command, Duration lease) {
+    if (command.terms().mode() != LogicalOperation.SettlementMode.FIXED) {
+      throw new IllegalArgumentException("PROVIDER_COST requiere una solicitud económica agrupadora");
+    }
     long millis = Objects.requireNonNull(lease, "lease").toMillis();
     if (millis < 1 || millis > MAX_LEASE_MILLIS) {
       throw new IllegalArgumentException("Lease fuera de cota técnica");
@@ -109,6 +112,9 @@ final class EconomicOperations {
 
   void release(EconomicClaim claim) {
     var stored = lock(claim.operationId());
+    if (stored.command().terms().mode() != LogicalOperation.SettlementMode.FIXED) {
+      throw EconomicSql.failure(Reason.INVALID_EVIDENCE);
+    }
     requireClaim(stored, claim);
     if (stored.state() == ReservationState.RELEASED && "before-dispatch".equals(stored.resolution())) {
       return;

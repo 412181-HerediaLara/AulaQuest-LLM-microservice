@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Pending;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure.Reason;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.ReservationState;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -69,6 +70,9 @@ final class EconomicRecovery {
       throw EconomicSql.failure(Reason.INVALID_EVIDENCE);
     }
     var operation = operations.lock(id);
+    if (operation.command().terms().mode() != LogicalOperation.SettlementMode.FIXED) {
+      throw EconomicSql.failure(Reason.INVALID_EVIDENCE);
+    }
     if (operation.claim().generation() != generation) {
       throw EconomicSql.failure(Reason.STALE_CLAIM);
     }

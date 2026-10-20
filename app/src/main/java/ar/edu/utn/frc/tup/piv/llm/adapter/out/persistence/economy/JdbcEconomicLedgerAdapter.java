@@ -2,6 +2,13 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditLoggingPort;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import org.springframework.beans.factory.annotation.Autowired;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount;
+import java.math.BigDecimal;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicClaim;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation;
@@ -23,7 +30,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /** Adapter interno. Cada comando confirma su transacción antes de retornar. */
 @Component
-public final class JdbcEconomicLedgerAdapter implements EconomicLedgerPort, PhysicalAttemptPort {
+public final class JdbcEconomicLedgerAdapter
+    implements EconomicLedgerPort, PhysicalAttemptPort, ProviderCostLedgerPort, IndividualBudgetPort {
   /** Cota técnica de queries dentro de cada transacción económica. */
   private static final int TRANSACTION_TIMEOUT_SECONDS = 2;
   /** Transacciones propias; jamás se extienden alrededor de la red. */
@@ -38,19 +46,110 @@ public final class JdbcEconomicLedgerAdapter implements EconomicLedgerPort, Phys
   private final StandalonePhysicalAttempts physical;
   /** Recuperación y reconciliación. */
   private final EconomicRecovery recovery;
+  /** Solicitudes variables del ledger canónico. */
+  private final ProviderCostRequests costRequests;
+  /** Autorización física por costo. */
+  private final ProviderCostAttempts costAttempts;
+  /** Liquidación de la misma evidencia física. */
+  private final ProviderCostSettlement settlement;
+  /** Lock de cohorte para lecturas financieras consistentes. */
+  private final EconomicSql sql;
+  /** Crédito sobre las asignaciones existentes. */
+  private final IndividualBudgetCredits credits;
 
   /** @param jdbc base propia del servicio
    * @param manager coordinador de transacciones */
   public JdbcEconomicLedgerAdapter(JdbcTemplate jdbc, PlatformTransactionManager manager) {
+    this(jdbc, manager, null);
+  }
+
+  /** @param jdbc base propia
+   * @param manager transacciones
+   * @param audit auditoría obligatoria del crédito */
+  @Autowired
+  public JdbcEconomicLedgerAdapter(JdbcTemplate jdbc, PlatformTransactionManager manager, AuditLoggingPort audit) {
     this.transactions = new TransactionTemplate(manager);
     this.transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     this.transactions.setTimeout(TRANSACTION_TIMEOUT_SECONDS);
-    var sql = new EconomicSql(jdbc);
+    this.sql = new EconomicSql(jdbc);
     this.accounts = new EconomicAccounts(jdbc, sql);
     this.operations = new EconomicOperations(jdbc, sql, accounts);
     this.attempts = new EconomicAttempts(jdbc, sql, operations);
     this.recovery = new EconomicRecovery(jdbc, sql, operations);
     this.physical = new StandalonePhysicalAttempts(jdbc, sql, attempts);
+    this.costRequests = new ProviderCostRequests(jdbc, sql, accounts);
+    this.settlement = new ProviderCostSettlement(jdbc, sql);
+    this.costAttempts = new ProviderCostAttempts(jdbc, sql, costRequests, attempts, settlement);
+    this.credits = new IndividualBudgetCredits(jdbc, sql, accounts, audit);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Initialization initialize(AccountOpening opening, BigDecimal initialUsd, CallerIdentity actor) {
+    return command(() -> credits.initialize(opening, initialUsd, actor));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Credit topUp(TopUp command) {
+    return command(() -> credits.topUp(command));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Initialization initialization(UUID accountId) {
+    return command(() -> credits.initialization(accountId));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Snapshot snapshot(EconomicAccount account) {
+    return command(() -> {
+      sql.lock(account.courseCohortId());
+      return new Snapshot(accounts.balance(account), credits.initialization(account.id()), credits.allocationVersion(account), sql.now());
+    });
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<Credit> credits(UUID course, UUID student, UUID cursor, int limit) {
+    return command(() -> credits.credits(course, student, cursor, limit));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Admission begin(ProviderCostLedgerPort.Request request) {
+    return command(() -> costRequests.begin(request));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public boolean authorize(Claim claim, PhysicalAttemptPort.Request attempt, BigDecimal maximumUsd) {
+    return command(() -> costAttempts.authorize(claim, attempt, maximumUsd));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void finish(Claim claim) {
+    command(() -> {
+      costAttempts.finish(claim);
+      return null;
+    });
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Balance balance(EconomicAccount account) {
+    return command(() -> {
+      sql.lock(account.courseCohortId());
+      return accounts.balance(account);
+    });
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public int recoverRequests(int limit) {
+    return command(() -> costAttempts.recover(limit));
   }
 
   /** {@inheritDoc} */
@@ -70,6 +169,7 @@ public final class JdbcEconomicLedgerAdapter implements EconomicLedgerPort, Phys
   public void reconcilePrice(PhysicalAttemptPort.PriceResolution resolution) {
     command(() -> {
       attempts.reconcilePrice(resolution);
+      settlement.settle(resolution.attemptId());
       return null;
     });
   }
@@ -100,6 +200,7 @@ public final class JdbcEconomicLedgerAdapter implements EconomicLedgerPort, Phys
   public void record(UUID attemptId, PhysicalEvidence evidence) {
     command(() -> {
       attempts.record(attemptId, evidence);
+      settlement.settle(attemptId);
       return null;
     });
   }
