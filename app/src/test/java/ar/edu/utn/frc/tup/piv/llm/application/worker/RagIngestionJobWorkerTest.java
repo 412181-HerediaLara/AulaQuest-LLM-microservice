@@ -17,7 +17,9 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
@@ -809,6 +811,45 @@ class RagIngestionJobWorkerTest {
 
     verify(jobs).requeue(eq(job.id()), eq(1), any(OffsetDateTime.class), any());
     verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+  }
+
+  @Test
+  void aPermanentEmbeddingConfigurationFailureLeavesTheJobFailed() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto principal");
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenThrow(
+            new EmbeddingConfigurationException("La función embedding está deshabilitada"));
+
+    worker.processNext();
+
+    verify(jobs, never()).requeue(any(), anyInt(), any(), any());
+    verify(failures)
+        .reportFailed(
+            eq(job),
+            eq(1),
+            eq("EMBEDDING_CONFIG_ERROR"),
+            eq(RagIngestionJobWorker.PROCESSING_ERROR));
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+  }
+
+  @Test
+  void anInvalidEmbeddingVectorLeavesTheJobFailed() {
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto principal");
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenThrow(new InvalidEmbeddingException("384 dimensiones"));
+
+    worker.processNext();
+
+    verify(failures)
+        .reportFailed(
+            eq(job),
+            eq(1),
+            eq("INVALID_EMBEDDING"),
+            eq(RagIngestionJobWorker.PROCESSING_ERROR));
   }
 
   /** @param attempts intentos ya consumidos, para simular el reintento en curso */

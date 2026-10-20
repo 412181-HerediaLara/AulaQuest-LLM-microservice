@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -16,7 +18,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPo
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
@@ -253,6 +258,91 @@ class EmbeddingInvocationServiceTest {
         .hasSize(1);
     assertThat(service.embedBatch(List.of(), Duration.ofSeconds(1), AiCallAttribution.NONE, plenty))
         .isEmpty();
+  }
+
+  @Test
+  void withoutExplicitAttributionInheritsTheActiveScope() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    when(adapter.embed(any()))
+        .thenReturn(new EmbeddingResult(new float[768], "fake", "fake-embedding-768"));
+    var executor = spy(GatewayExecutor.disabled());
+    var seen = new java.util.concurrent.atomic.AtomicReference<AiCallAttribution>();
+    doAnswer(
+            invocation -> {
+              GatewayExecutor.Spec<?> spec = invocation.getArgument(0);
+              seen.set(spec.attribution());
+              return invocation.callRealMethod();
+            })
+        .when(executor)
+        .run(any());
+    var service = new EmbeddingInvocationService(configs, deployments, adapter, executor);
+    var course = UUID.randomUUID();
+
+    AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.RAG, course, null),
+        () -> service.embed("hola", Duration.ofSeconds(1)));
+
+    assertThat(seen.get().domain()).isEqualTo(AiCallDomain.RAG);
+    assertThat(seen.get().courseCohortId()).isEqualTo(course);
+  }
+
+  @Test
+  void explicitAttributionWinsOverTheActiveScope() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    when(adapter.embed(any()))
+        .thenReturn(new EmbeddingResult(new float[768], "fake", "fake-embedding-768"));
+    var executor = spy(GatewayExecutor.disabled());
+    var seen = new java.util.concurrent.atomic.AtomicReference<AiCallAttribution>();
+    doAnswer(
+            invocation -> {
+              GatewayExecutor.Spec<?> spec = invocation.getArgument(0);
+              seen.set(spec.attribution());
+              return invocation.callRealMethod();
+            })
+        .when(executor)
+        .run(any());
+    var service = new EmbeddingInvocationService(configs, deployments, adapter, executor);
+    var explicit =
+        new AiCallAttribution(
+            AiCallDomain.TUTOR, UUID.randomUUID(), UUID.randomUUID());
+
+    AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.RAG, UUID.randomUUID(), null),
+        () -> service.embed("hola", Duration.ofSeconds(1), explicit));
+
+    assertThat(seen.get()).isEqualTo(explicit);
+  }
+
+  @Test
+  void theCourseScopeSelectsTheCourseEmbeddingModel() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var global = asignado(deployments, "fake", "global-embedding", "1", true);
+    var course = UUID.randomUUID();
+    var courseCfg = asignado(deployments, "fake", "course-embedding", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(global));
+    when(configs.findConfiguration(ModelFunction.EMBEDDING, course))
+        .thenReturn(Optional.of(courseCfg));
+    var adapter = port();
+    when(adapter.embed(any()))
+        .thenReturn(new EmbeddingResult(new float[768], "fake", "course-embedding"));
+    var service = new EmbeddingInvocationService(configs, deployments, adapter);
+
+    AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.RAG, course, null),
+        () -> service.embed("hola", Duration.ofSeconds(1)));
+
+    verify(adapter)
+        .embedQuery(
+            argThat(deployment -> "course-embedding".equals(deployment.modelId())), eq("hola"));
   }
 
   /** Mock que conserva los métodos {@code default} del puerto: el servicio llama

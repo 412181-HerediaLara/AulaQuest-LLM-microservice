@@ -3,6 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagBenchmarkDocumentQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagBenchmarkPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
@@ -274,7 +277,10 @@ public class RagBenchmarkService {
     }
     float[] vector;
     try {
-      vector = embeddings.embed(queryText, embeddingTimeout).vector();
+      vector =
+          AiCallScope.with(
+              new AiCallAttribution(AiCallDomain.RAG, courseCohortId, null),
+              () -> embeddings.embed(queryText, embeddingTimeout).vector());
     } catch (EmbeddingTimeoutException | InvalidEmbeddingException | IllegalStateException exception) {
       LOG.error(
           "Benchmark RAG abortado: fallo de vectorización [courseCohortId={}]: {}",

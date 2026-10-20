@@ -487,6 +487,17 @@ public class RagIngestionJobWorker {
       failures.reportFailed(job, attempts, errorCode, QUALITY_BELOW_THRESHOLD);
       return false;
     }
+    if (failureClassifier.isPermanentEmbeddingFailure(failure)) {
+      // Configuración inválida del modelo o vector de dimensión incorrecta:
+      // reintentar no lo corrige. Queda FAILED y se reintenta por API una vez
+      // corregida la configuración.
+      LOG.warn(
+          "Ingesta RAG: fallo permanente de embeddings, queda FAILED [jobId={}, code={}]",
+          job.id(),
+          errorCode);
+      failures.reportFailed(job, attempts, errorCode, PROCESSING_ERROR);
+      return false;
+    }
     boolean transientFailure = failureClassifier.isTransient(failure);
     if (transientFailure && attempts < maxAttempts) {
       Duration wait = backoffFor(attempts);

@@ -16,6 +16,9 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
@@ -666,6 +669,79 @@ class RagIngestionServiceTest {
         new RagDocument.Identity(id, UUID.randomUUID(), OffsetDateTime.now()),
         new RagDocument.Metadata("docker.pdf", 1000, 5, 3, "preview"),
         new RagDocument.Lifecycle(true));
+  }
+
+  @Test
+  void uploadAttributesEmbeddingsToTheRagScopeOfTheCourse() throws Exception {
+    String pageText =
+        "Contenido de la página uno, con longitud suficiente (más de 100 caracteres) para "
+            + "que TextChunker no descarte el fragmento por ser demasiado corto.";
+    var extractor = mock(DocumentExtractionPort.class);
+    when(extractor.extractTextWithPages(any()))
+        .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, pageText)), pageText));
+    var diagrams = mock(DiagramDetectionPort.class);
+    when(diagrams.detectImages(any())).thenReturn(List.of());
+    var vectorStore = mock(VectorStorePort.class);
+    var documents = mock(RagDocumentRepository.class);
+    when(documents.save(any(), any())).thenAnswer(invocation -> invocation.getArgument(0));
+    var embeddings = mock(EmbeddingInvocationService.class);
+    var seen = new java.util.concurrent.atomic.AtomicReference<AiCallAttribution>();
+    when(embeddings.embedBatch(anyList(), any()))
+        .thenAnswer(
+            invocation -> {
+              seen.set(AiCallScope.current());
+              return List.of(new EmbeddingResult(new float[768], "fake", "fake-embedding-768"));
+            });
+    UUID courseCohortId = UUID.randomUUID();
+    RagIngestionService service =
+        buildService(extractor, diagrams, vectorStore, documents, embeddings);
+
+    service.upload(
+        courseCohortId,
+        "docker.pdf",
+        fakePdf("contenido pdf simulado"),
+        UUID.randomUUID(),
+        actor);
+
+    assertThat(seen.get().domain()).isEqualTo(AiCallDomain.RAG);
+    assertThat(seen.get().courseCohortId()).isEqualTo(courseCohortId);
+  }
+
+  @Test
+  void indexDiagramAttributesTheEmbeddingToTheRagScopeOfTheDocument() {
+    var documents = mock(RagDocumentRepository.class);
+    UUID id = UUID.randomUUID();
+    RagDocument document = sampleDocument(id);
+    when(documents.findById(id)).thenReturn(Optional.of(document));
+    var vectorStore = mock(VectorStorePort.class);
+    var embeddings = mock(EmbeddingInvocationService.class);
+    var seen = new java.util.concurrent.atomic.AtomicReference<AiCallAttribution>();
+    when(embeddings.embed(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              seen.set(AiCallScope.current());
+              return new EmbeddingResult(new float[768], "fake", "fake-embedding-768");
+            });
+    var service =
+        buildService(
+            mock(DocumentExtractionPort.class),
+            mock(DiagramDetectionPort.class),
+            vectorStore,
+            documents,
+            embeddings);
+    var result =
+        new DiagramDecodeResult(
+            0,
+            4,
+            new DiagramDecodeResult.DiagramClassification("Figura 1", "DIAGRAMA_DOCUMENTO"),
+            "interpretación",
+            "graph TD\n  A",
+            List.of());
+
+    service.indexDiagram(id, result);
+
+    assertThat(seen.get().domain()).isEqualTo(AiCallDomain.RAG);
+    assertThat(seen.get().courseCohortId()).isEqualTo(document.courseCohortId());
   }
 
   private RagIngestionService buildService(

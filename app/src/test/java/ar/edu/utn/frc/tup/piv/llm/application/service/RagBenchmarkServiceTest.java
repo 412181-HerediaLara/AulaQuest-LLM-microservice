@@ -15,6 +15,9 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagBenchmarkRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
@@ -103,6 +106,30 @@ class RagBenchmarkServiceTest {
     assertThat(run.details().get(0).success()).isTrue();
     assertThat(run.details().get(0).retrievedChunkIds()).hasSize(1);
     verify(repository).saveRun(run, null);
+  }
+
+  @Test
+  void theBenchmarkAttributesTheQueryEmbeddingToTheCourseRagScope() {
+    RagBenchmarkCase item = answerCase();
+    UUID documentId = UUID.randomUUID();
+    RagBenchmarkCase named =
+        new RagBenchmarkCase(
+            item.id(), COHORT, item.queryText(), documentId, null, null, false, true);
+    when(repository.findActiveCases(COHORT)).thenReturn(List.of(named));
+    when(vectorStore.searchTopK(eq(COHORT), anyList(), any(), anyInt()))
+        .thenReturn(List.of(chunkAt(documentId, 1)));
+    var seen = new java.util.concurrent.atomic.AtomicReference<AiCallAttribution>();
+    when(embeddings.embed(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              seen.set(AiCallScope.current());
+              return new EmbeddingResult(new float[] {1f, 0f}, "fake", "fake-embedding");
+            });
+
+    service.execute(COHORT, null);
+
+    assertThat(seen.get().domain()).isEqualTo(AiCallDomain.RAG);
+    assertThat(seen.get().courseCohortId()).isEqualTo(COHORT);
   }
 
   private static RagBenchmarkRun persistedRun() {

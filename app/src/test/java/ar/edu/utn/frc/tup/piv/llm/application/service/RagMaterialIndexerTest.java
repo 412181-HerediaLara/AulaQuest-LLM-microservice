@@ -14,7 +14,12 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialDocumentPort.MaterialMetadata;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
@@ -195,6 +200,53 @@ class RagMaterialIndexerTest {
     assertThat(result.document()).isSameAs(activeV2);
     assertThat(result.reportedVersion()).isEqualTo(2);
     verify(documents, never()).saveMaterial(any(), any(), any());
+  }
+
+  @Test
+  void asyncIngestionAttributesEmbeddingsToTheRagScopeOfTheJob() {
+    RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 1);
+    List<ExtractedPage> pages =
+        List.of(new ExtractedPage(1, "contenido suficientemente largo del material"));
+    stubFullIngestion(job, false);
+    var seen = new java.util.concurrent.atomic.AtomicReference<AiCallAttribution>();
+    when(embeddings.embedBatch(anyList(), any()))
+        .thenAnswer(
+            invocation -> {
+              seen.set(AiCallScope.current());
+              return List.of(new EmbeddingResult(new float[768], "m", "d"));
+            });
+
+    indexer.ingestText(job, pages);
+
+    assertThat(seen.get().domain()).isEqualTo(AiCallDomain.RAG);
+    assertThat(seen.get().courseCohortId()).isEqualTo(job.courseCohortId());
+  }
+
+  @Test
+  void aPermanentEmbeddingFailurePropagatesInsteadOfLeavingChunksPending() {
+    RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 1);
+    List<ExtractedPage> pages =
+        List.of(new ExtractedPage(1, "contenido suficientemente largo del material"));
+    stubFullIngestion(job, false);
+    when(embeddings.embedBatch(anyList(), any()))
+        .thenThrow(new EmbeddingConfigurationException("La función embedding está deshabilitada"));
+
+    assertThatThrownBy(() -> indexer.ingestText(job, pages))
+        .isInstanceOf(EmbeddingConfigurationException.class);
+  }
+
+  @Test
+  void aTransientEmbeddingFailureLeavesTheChunksPendingForReindex() {
+    RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 1);
+    List<ExtractedPage> pages =
+        List.of(new ExtractedPage(1, "contenido suficientemente largo del material"));
+    stubFullIngestion(job, false);
+    when(embeddings.embedBatch(anyList(), any()))
+        .thenThrow(new EmbeddingTimeoutException("el proveedor no responde"));
+
+    RagDocument result = indexer.ingestText(job, pages).document();
+
+    assertThat(result.chunkCount()).isEqualTo(1);
   }
 
   private void stubFullIngestion(RagIngestionJob job, boolean replacing) {

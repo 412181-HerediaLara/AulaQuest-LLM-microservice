@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException;
@@ -54,11 +56,30 @@ final class RagJobFailureClassifier {
       if (cause instanceof IngestionQualityBelowThresholdException) {
         return RagIngestionJobWorker.QUALITY_BELOW_THRESHOLD;
       }
+      if (cause instanceof EmbeddingConfigurationException) {
+        return "EMBEDDING_CONFIG_ERROR";
+      }
+      if (cause instanceof InvalidEmbeddingException) {
+        return "INVALID_EMBEDDING";
+      }
       if (cause instanceof DataAccessException) {
         return "DATABASE_ERROR";
       }
     }
     return stableDetails(failure);
+  }
+
+  /** @param failure fallo capturado al procesar el trabajo
+   * @return {@code true} si es un fallo permanente del modelo de embeddings
+   *     (configuración inválida o vector de dimensión incorrecta) */
+  boolean isPermanentEmbeddingFailure(RuntimeException failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof EmbeddingConfigurationException
+          || cause instanceof InvalidEmbeddingException) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** @param failure fallo que ya se decidió permanente

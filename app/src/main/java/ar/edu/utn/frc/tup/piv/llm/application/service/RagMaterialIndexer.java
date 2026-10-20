@@ -237,7 +237,8 @@ public class RagMaterialIndexer {
     // un lote fallido deja sus fragmentos sin vector, sin abortar todo el job. En
     // modo léxico no se invoca al proveedor (LLM-EP09-H10, CA2).
     List<EmbeddingResult> chunkEmbeddings =
-        RagEmbeddingPolicy.whenEnabled(materialIndex.vectorsEnabled(), () -> embedInLots(chunkTexts));
+        RagEmbeddingPolicy.whenEnabledForCourse(
+            materialIndex.vectorsEnabled(), courseCohortId, () -> embedInLots(chunkTexts));
 
     boolean replacing = !documents.findActiveByContent(courseCohortId, contentId).isEmpty();
     RagDocument document =
@@ -417,6 +418,9 @@ public class RagMaterialIndexer {
           results.add(i < embedded.size() ? embedded.get(i) : null);
         }
       } catch (RuntimeException failure) {
+        // Configuración inválida o vector de dimensión incorrecta: no se
+        // resuelve reintentando ni con el reindex, así que el job debe fallar.
+        RagEmbeddingPolicy.rethrowIfPermanent(failure);
         LOG.warn(
             "Lote de embeddings fallido, fragmentos pendientes [desde={}, hasta={}, motivo={}]",
             from,
