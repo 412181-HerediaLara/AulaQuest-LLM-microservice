@@ -6,6 +6,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RealCaseAnonymizer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.shadow.domain.ShadowMetrics;
 import ar.edu.utn.frc.tup.piv.llm.shadow.domain.ShadowRun;
@@ -168,18 +171,19 @@ public class ShadowEvaluationRunner {
       JsonNode transcript = RealCaseAnonymizer.anonymize(sample.transcript());
       JsonNode context = RealCaseAnonymizer.anonymize(sample.challengeContext());
       String userPrompt = EvaluatorPrompt.userPrompt(context, transcript);
+      // La sombra es de plataforma: sin curso ni alumno en el registro de consumo.
+      var platform = new AiCallAttribution(AiCallDomain.PLATFORM, null, null);
       var base =
           EvaluatorPrompt.scoresFrom(
               parse(
-                  models
-                      .invoke(ModelFunction.EVALUATOR, baseline.systemPrompt(), userPrompt, timeout)
+                  AiCallScope.with(platform, () -> models.invoke(
+                          ModelFunction.EVALUATOR, baseline.systemPrompt(), userPrompt, timeout))
                       .text()));
       var cand =
           EvaluatorPrompt.scoresFrom(
               parse(
-                  models
-                      .invoke(
-                          ModelFunction.EVALUATOR, candidate.systemPrompt(), userPrompt, timeout)
+                  AiCallScope.with(platform, () -> models.invoke(
+                          ModelFunction.EVALUATOR, candidate.systemPrompt(), userPrompt, timeout))
                       .text()));
       return new ShadowMetrics.CaseOutcome(sample.sourceRef(), base, cand, human.orElse(null), null);
     } catch (Exception failure) {

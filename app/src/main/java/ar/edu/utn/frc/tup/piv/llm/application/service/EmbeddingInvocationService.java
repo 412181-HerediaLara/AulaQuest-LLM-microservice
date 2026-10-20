@@ -203,7 +203,9 @@ public class EmbeddingInvocationService {
                 "Fallo al invocar el adaptador de embeddings",
                 EmbeddingTimeoutException::new,
                 true),
-            attribution);
+            // Sin atribución explícita vale la del alcance del llamador,
+            // como en el modo durable.
+            AiCallAttribution.NONE.equals(attribution) ? AiCallScope.current() : attribution);
     return window.deadline() == null ? executor.run(spec) : executor.run(spec, window.deadline());
   }
 

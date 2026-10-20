@@ -113,6 +113,19 @@ class GatewayModerationClassifierTest {
     assertThat(budget.snapshot(ModelFunction.SOCIAL_MODERATION).calls()).isEqualTo(1);
   }
 
+  // Los lotes del corpus corren sin alcance: igual se registran como moderación, sin curso.
+  @Test
+  void withoutACallerScopeTheCallIsRecordedAsModeration() {
+    GatewayModerationClassifier classifier =
+        groq(() -> flagged(new Usage(10, 2)), ModelFunction.SOCIAL_MODERATION_BATCH);
+
+    classifier.classify(REQUEST);
+
+    AiCallEntry entry = saved.get(0);
+    assertThat(entry.attribution().domain()).isEqualTo(AiCallDomain.MODERATION);
+    assertThat(entry.attribution().courseCohortId()).isNull();
+  }
+
   @Test
   void aProviderThatReportsNoTokensIsChargedTheEstimatedInput() {
     GatewayModerationClassifier classifier = new GatewayModerationClassifier(

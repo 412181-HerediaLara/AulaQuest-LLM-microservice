@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,6 +43,8 @@ public class AiCallCostCalculator {
   private final Clock clock;
   /** Precios ya leidos de la tabla, por proveedor y modelo. */
   private final Map<String, CachedPrice> cache = new ConcurrentHashMap<>();
+  /** Proveedor y modelo ya avisados por no tener precio. */
+  private final Set<String> unpriced = ConcurrentHashMap.newKeySet();
 
   /** @param properties configuracion con los precios por proveedor
    * @param pricesParam precios por modelo, opcional */
@@ -80,6 +83,11 @@ public class AiCallCostCalculator {
               .multiply(BigDecimal.valueOf(inputTokens))
               .add(price.usdPer1kOutput().multiply(BigDecimal.valueOf(outputTokens)));
     } else {
+      if (!providerUsdPer1k.containsKey(providerKey) && unpriced.add(providerKey + '|' + model)) {
+        // Sin precio el costo queda en 0 y el panel subestima:
+        // se avisa una vez por modelo.
+        LOG.warn("Modelo sin precio: su costo se registra en 0 provider={} model={}", providerKey, model);
+      }
       BigDecimal flat =
           BigDecimal.valueOf(providerUsdPer1k.getOrDefault(providerKey, 0.0));
       usd = flat.multiply(BigDecimal.valueOf((long) inputTokens + outputTokens));

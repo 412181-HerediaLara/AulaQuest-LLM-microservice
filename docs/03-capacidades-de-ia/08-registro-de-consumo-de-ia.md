@@ -81,11 +81,20 @@ como texto y deja vacío el que no sea UUID.
 | Agente | `agent` | `AgentMentionService`, la llamada al modelo | Atribuye curso; el alumno solo si su id es UUID |
 | Evaluador de intentos | `evaluator` | `AttemptEvaluationService.invokeModel` | Atribuye curso y alumno |
 | Generador | `generator` | `QuestionDraftProducer` y `DraftReviewService` (regeneración) | Atribuye curso y docente |
-| RAG | `rag` | — | Propuesta al dueño: [propuesta-atribucion-consumo-rag.md](../contracts/equipos/propuesta-atribucion-consumo-rag.md) |
+| RAG: chat y reindexado | `rag` | `RagChatService`, `RagReindexService` | Atribuye curso; sin usuario |
+| RAG: ingesta e indexado | `rag` | `RagIngestionService` (subida y diagramas) y `RagMaterialIndexer` (jobs de Cursos) | Atribuye curso; sin usuario |
 | Moderación del chat | `moderation` | `ModerationCandidateDecisionService` y `ModerationRemoderationWorker` | Atribuye curso y emisor (`llm.moderation.via-gateway`, `true` por defecto); con `false` no pasa por el Gateway (ver abajo) |
-| Corrector de abiertas | `open_answer_grader` | — | No hay código en el servicio todavía |
+| Moderación por lotes (corpus) | `moderation` | `GatewayModerationClassifier`, si el llamador no abrió alcance | Sin curso ni usuario |
+| Corrector de abiertas | `open_answer_grader` | `AiCorrectionRefiner`, `EmbeddingOpenAnswerSimilarity` | Atribuye curso; sin usuario |
+| Desafío personalizado | `personalized_challenge` | — | No hay código que lo use todavía: el panel lo muestra en cero |
 | Calibración | `platform` | RealCalibrationExecutor y frontera física de CalibrationProviderAdapter | Cohorte de la ejecución si existe; usuario desconocido NULL; cada retry es físico, sin otra cuota |
-| Evaluación en sombra | — | — | Sin atribución nueva en este incremento |
+| Evaluación en sombra | `platform` | `ShadowEvaluationRunner` | Sin curso ni usuario |
+| Benchmark del RAG | `platform` | `RagBenchmarkService` | Sin curso, para no descontar de la bolsa del curso medido |
+| Prueba de modelo del ADMIN | `platform` | `ProviderCredentialController` (prueba y chat de prueba) | Sin curso ni usuario |
+
+Los embeddings pedidos sin atribución explícita (`embed(texto, timeout)`) toman la del alcance del
+llamador (`AiCallScope.current()`), igual que el modo durable; antes quedaban `unattributed` aunque se
+pidieran dentro de un alcance.
 
 La llamada de TUTOR que hace el agente conserva su función (`TUTOR`) y se atribuye al dominio `agent`:
 la función y el dominio son cosas distintas.
@@ -122,6 +131,13 @@ Los precios del catálogo son datos administrados con vigencia. Este documento n
 cargas en producción ni fija valores monetarios oficiales.
 
 Rige el precio con `effective_from` más reciente que no sea futuro. Tabla vacía: nada cambia.
+
+Los precios con fuente verificada en el repo (Groq `gpt-oss-120b`, `gpt-oss-20b`, `qwen3.8-27b` y
+Gemini `gemini-embedding-001`) están en `scripts/sql/ai-model-price-verificados.sql`, idempotente, para
+que los cargue el dueño del costo; el script termina listando los modelos usados que siguen sin precio.
+Cuando un modelo no tiene precio en la tabla ni en la configuración, el costo queda en `0` y
+`AiCallCostCalculator` deja un único `WARN` "Modelo sin precio" por proveedor y modelo, para que ese
+cero no pase inadvertido. Hoy los chats de `anthropic` y `gemini` no tienen precio cargado.
 
 ### Camino durable opt-in de Sprint 3
 

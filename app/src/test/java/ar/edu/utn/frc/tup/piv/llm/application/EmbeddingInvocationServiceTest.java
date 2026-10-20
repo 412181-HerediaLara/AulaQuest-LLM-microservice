@@ -16,7 +16,19 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPo
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.model.AiCallEntry;
+import ar.edu.utn.frc.tup.piv.llm.application.model.AiDailyUsage;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiCallLogPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallCostCalculator;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallLogWriter;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayPolicy;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayProperties;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
@@ -24,6 +36,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -253,6 +267,45 @@ class EmbeddingInvocationServiceTest {
         .hasSize(1);
     assertThat(service.embedBatch(List.of(), Duration.ofSeconds(1), AiCallAttribution.NONE, plenty))
         .isEmpty();
+  }
+
+  // Sin atribución explícita, la llamada se registra con el alcance del llamador (p. ej. RAG).
+  @Test
+  void withoutExplicitAttributionTheCallerScopeIsRecorded() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    when(adapter.embed("hola"))
+        .thenReturn(new EmbeddingResult(new float[768], "fake", "fake-embedding-768"));
+    List<AiCallEntry> saved = new ArrayList<>();
+    AiCallLogPort log = new AiCallLogPort() {
+      @Override
+      public void save(AiCallEntry entry) {
+        saved.add(entry);
+      }
+
+      @Override
+      public List<AiDailyUsage> successfulUsageSince(Instant since) {
+        return List.of();
+      }
+    };
+    var executor = new GatewayExecutor(
+        new GatewayPolicy(1, Duration.ZERO, 2, 50f, Duration.ofSeconds(30)),
+        new GatewayBudget(),
+        new GatewayUsageLog(
+            null, new AiCallCostCalculator(new GatewayProperties(), null), AiCallLogWriter.synchronous(log), null));
+    var service = new EmbeddingInvocationService(configs, deployments, adapter, executor);
+    var course = UUID.randomUUID();
+
+    AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.RAG, course, null),
+        () -> service.embed("hola", Duration.ofSeconds(1)));
+
+    assertThat(saved).hasSize(1);
+    assertThat(saved.get(0).attribution().domain()).isEqualTo(AiCallDomain.RAG);
+    assertThat(saved.get(0).attribution().courseCohortId()).isEqualTo(course);
   }
 
   /** Mock que conserva los métodos {@code default} del puerto: el servicio llama
