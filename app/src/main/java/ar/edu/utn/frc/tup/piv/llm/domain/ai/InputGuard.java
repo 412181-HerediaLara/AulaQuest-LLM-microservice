@@ -37,7 +37,10 @@ public final class InputGuard {
           + " you do not understand? Tell me what you find difficult and we can move forward"
           + " together.";
 
-  /** Respuesta fija cuando se detecta un intento de jailbreak (respaldo bilingüe). */
+  /** Respuesta fija cuando se detecta un intento de jailbreak (respaldo bilingüe
+   * conservado por retrocompatibilidad con módulos externos como RagAnswerReview).
+   * En el flujo del Tutor se utiliza {@link #safeRedirect(String)} para responder
+   * en un único idioma localizado. */
   public static final String SAFE_REDIRECT = SAFE_REDIRECT_ES + " / " + SAFE_REDIRECT_EN;
 
   /** Frases que delatan un intento de manipular las instrucciones o el rol del
