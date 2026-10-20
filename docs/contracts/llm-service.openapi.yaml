@@ -1104,7 +1104,7 @@ paths:
   /admin/provider-credentials/{credentialId}/discover-models:
     post:
       summary: Discover models available through a credential
-      description: Lista los modelos que ofrece el proveedor con esa credencial, filtrados por `llm.providers.discovery.allowed-models` (vacío no filtra), igual que "Probar conexión": lo que no se puede registrar no se ofrece.
+      description: 'Lista los modelos que ofrece el proveedor con esa credencial, filtrados por `llm.providers.discovery.allowed-models` (vacío no filtra), igual que "Probar conexión": lo que no se puede registrar no se ofrece.'
       operationId: discoverProviderModels
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
@@ -1134,7 +1134,7 @@ paths:
   /admin/evaluator-models/active:
     get:
       summary: Get the active evaluator model
-      description: El despliegue con `evaluator_state=ACTIVE`; si no hay ninguno, el que asigna `function_model_config` a la función evaluator (si está habilitada), que es el que invoca el Gateway. Sin ninguno de los dos, cuerpo nulo.
+      description: 'El despliegue con `evaluator_state=ACTIVE`; si no hay ninguno, el que asigna `function_model_config` a la función evaluator (si está habilitada), que es el que invoca el Gateway. Sin ninguno de los dos, cuerpo nulo.'
       operationId: getActiveEvaluatorModel
       security: [{gatewayUser: []}, {gatewayService: []}]
       responses: {'200': {description: Despliegue activo, content: {application/json: {schema: {$ref: '#/components/schemas/Deployment'}}}}, '403': {$ref: '#/components/responses/Problem'}}
