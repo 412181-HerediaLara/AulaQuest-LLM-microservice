@@ -42,7 +42,7 @@ class GatewayOpenAnswerJudgeTest {
   private static final ModelDeploymentSummary DEPLOYMENT =
       new ModelDeploymentSummary(DEPLOYMENT_ID, "OpenRouter", "x-ai/grok", "1", "enabled");
 
-  // Plazo del camino con IA de sobra: el juez lo pasa al Gateway y al proveedor.
+  // Plazo del camino con IA de sobra: el juez lo pasa al Gateway, que acota cada intento.
   private static final OperationDeadline DEADLINE = () -> Duration.ofSeconds(9);
 
   private final List<ResolvedModelInvocation> received = new ArrayList<>();
@@ -274,12 +274,25 @@ class GatewayOpenAnswerJudgeTest {
     assertThatCode(() -> budget.check(ModelFunction.EVALUATOR)).doesNotThrowAnyException();
   }
 
-  // Plazo: el proveedor recibe el mismo plazo del camino, como en la cadena del tutor.
+  // Plazo: el proveedor recibe solo el tiempo del intento (el tope, si el plazo
+  // sobra) y sin reintentos propios, como en el tutor: un intento que el Gateway
+  // corta no sigue vivo ni reintenta por su cuenta.
   @Test
-  void theProviderGetsTheDeadlineOfTheAiPath() {
+  void theProviderGetsOnlyTheTimeOfTheAttempt() {
     replying(VERDICT).judge("s", List.of("r"), "a", DEADLINE);
 
-    assertThat(received.get(0).operation()).isSameAs(DEADLINE);
+    var invocation = received.get(0);
+    assertThat(invocation.operation()).isNull();
+    assertThat(invocation.request().timeout()).isEqualTo(Duration.ofSeconds(2));
+    assertThat(invocation.request().providerRetriesAllowed()).isFalse();
+  }
+
+  // Plazo: con menos tiempo que el tope, el proveedor recibe lo que queda.
+  @Test
+  void withLessTimeThanTheTopTheProviderGetsWhatIsLeft() {
+    replying(VERDICT).judge("s", List.of("r"), "a", () -> Duration.ofMillis(500));
+
+    assertThat(received.get(0).request().timeout()).isLessThanOrEqualTo(Duration.ofMillis(500));
   }
 
   // Plazo: sin tiempo, el Gateway no llama al proveedor y la IA queda no disponible.

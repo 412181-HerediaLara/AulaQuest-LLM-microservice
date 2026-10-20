@@ -24,10 +24,11 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 // Plazo: espera a lo sumo lo que dejó la similitud; el Gateway acota cada
-// intento y el proveedor recibe el mismo plazo, como en la cadena del tutor.
+// intento y el proveedor recibe solo el tiempo de ese intento, como el tutor.
 /**
  * Modelo juez de la zona gris (LLM-EP12-H02), por el {@link GatewayExecutor}.
  * Usa el modelo asignado a {@code evaluator}, pero gasta del presupuesto propio
@@ -131,8 +132,12 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
     var invocation = new ResolvedModelInvocation(
         new ModelInvocationRequest(
             ModelFunction.EVALUATOR, SYSTEM_PROMPT, userPrompt, timeout, deployment.modelId()),
-        deployment,
-        deadline);
+        deployment);
+    // Con plazo, el proveedor recibe solo el tiempo del intento y sin
+    // reintentos propios, como en el tutor: un intento cortado no queda vivo.
+    Function<Duration, ModelInvocationResult> timedCall = effective -> adapter.invoke(
+        new ResolvedModelInvocation(new ModelInvocationRequest(ModelFunction.EVALUATOR,
+            SYSTEM_PROMPT, userPrompt, effective, deployment.modelId(), false), deployment));
     int estimatedIn =
         GatewayUsageLog.estimateTokens(SYSTEM_PROMPT) + GatewayUsageLog.estimateTokens(userPrompt);
     var spec = new GatewayExecutor.Spec<>(
@@ -151,7 +156,8 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
                       ? result.outputTokens()
                       : GatewayUsageLog.estimateTokens(result.text())
                 },
-                result -> parse(result.text()))),
+                result -> parse(result.text())),
+            timedCall),
         new GatewayExecutor.FailurePolicy(
             "El modelo juez superó el tiempo disponible (tope por intento: "
                 + timeout.toMillis() + "ms, dentro del plazo del camino con IA)",

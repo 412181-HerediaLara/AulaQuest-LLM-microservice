@@ -362,7 +362,8 @@ llm:
       # LLM-EP12-H02: plazo de todo el camino con IA (similitud y juez, con sus reintentos). Tiene que
       # quedar por debajo de los 25 s del API Gateway: si no, el servicio no arranca. El juez usa lo
       # que dejó la similitud y no se lo llama si queda menos que judge-min-time (positivo); en ese caso
-      # queda el resultado sin IA, con needs_review.
+      # queda el resultado sin IA, con needs_review. judge-min-time tiene que cubrir la latencia p95 del
+      # juez: con menos, se lo llama con un intento que no llega a responder y gasta cuota igual.
       deadline: ${LLM_OPEN_ANSWER_AI_DEADLINE:15s}
       judge-min-time: ${LLM_OPEN_ANSWER_AI_JUDGE_MIN_TIME:2s}
   tutor:

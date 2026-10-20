@@ -113,6 +113,9 @@ public class AiCorrectionRefiner {
    * @param base resultado sin IA
    * @return la decisión con IA, o vacío si no corresponde o la IA falló */
   public Optional<CorrectionVerdict> refine(AiQuestion question, CorrectionVerdict base) {
+    // El plazo corre desde acá: la consulta del modo del curso y la de la bolsa
+    // también cuentan para quedar debajo del corte del API Gateway.
+    var deadline = properties.enabled() ? AiPathDeadline.start(properties.deadline(), ticker) : null;
     if (!properties.enabled()
         || question.references().isEmpty()
         || question.suspectAnswer()
@@ -126,7 +129,7 @@ public class AiCorrectionRefiner {
     try {
       return Optional.of(AiCallScope.with(
           new AiCallAttribution(AiCallDomain.OPEN_ANSWER_GRADER, question.courseCohortId(), null),
-          () -> decide(question, base)));
+          () -> decide(question, base, deadline)));
     } catch (AiCorrectionUnavailableException unavailable) {
       LOG.warn("Corrección con IA no disponible, queda la sugerencia sin IA: {}",
           unavailable.getMessage());
@@ -149,8 +152,8 @@ public class AiCorrectionRefiner {
   // Todo el camino corre dentro de un plazo (llm.open-answer.ai.deadline) por
   // debajo del corte del API Gateway: el juez usa lo que dejó la similitud y,
   // si no alcanza, no se lo llama y queda el resultado sin IA.
-  private CorrectionVerdict decide(AiQuestion question, CorrectionVerdict base) {
-    var deadline = AiPathDeadline.start(properties.deadline(), ticker);
+  private CorrectionVerdict decide(
+      AiQuestion question, CorrectionVerdict base, AiPathDeadline deadline) {
     double measured = similarity.getObject()
         .similarity(question.studentAnswer(), question.references(), deadline);
     return switch (bands.classify(measured)) {
