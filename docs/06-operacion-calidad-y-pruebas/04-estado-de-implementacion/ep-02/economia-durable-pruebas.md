@@ -41,8 +41,8 @@ sin proveedor → recarga 200 → nueva solicitud 200 y saldo `0.99960000`. Coma
 .\mvnw.cmd -B -pl app -am test '-Dtest=IndividualBudgetInvocationTest,IndividualBudgetSettingsTest,ProviderCostQuotesTest,TutorMaterialLayerTest,TutorIntentLayerTest,TutorInteractionServiceCoverageTest' '-Dsurefire.failIfNoSpecifiedTests=false' test-compile failsafe:integration-test failsafe:verify '-Dit.test=TutorEconomicBudgetIT' '-Dfailsafe.failIfNoSpecifiedTests=false'
 ```
 
-El resultado definitivo, cantidades y SHA del gate se registrarán al finalizarlo; hasta
-entonces esta sección **no declara la rama lista ni cobertura nueva aprobada**.
+El resultado definitivo, cantidades y SHA del gate se registran en «Gate definitivo de la
+vertical Tutor», más abajo. Los focos anteriores no sustituyen ese ciclo completo.
 
 Ronda focal posterior a #242: **9 unitarias CourseBudgetServiceTest + 72 IT**
 (EconomicLedgerIT 49, CourseBudgetControllerIT 23), PASS sin fallos/errores/omisiones,
@@ -108,6 +108,74 @@ los rechazos sin identidad y con principal incorrecto. Comando:
 ```powershell
 .\mvnw.cmd -B -pl app -am test-compile failsafe:integration-test failsafe:verify '-Dit.test=AllEndpointsRequireIdentityIT' '-Dfailsafe.failIfNoSpecifiedTests=false'
 ```
+
+### Gate definitivo de la vertical Tutor
+
+**PASS, 2026-10-20.** Código y pruebas validados en
+`7f75afe51b371bd04dea4fa4ca9ae2a43597498e`, con `origin/develop`
+`13da98eddab8b02e774087de4095351a2d876fac` incorporado. El fetch al cierre confirmó esa
+misma base. El commit posterior de evidencia solo cambia este Markdown; no atribuye una
+ejecución nueva a código modificado después del gate.
+
+Se comprobaron previamente ambos XML versionados de calidad y los plugins de Maven.
+No hubo comandos Maven concurrentes sobre el target, filtros de suites en el gate final,
+cambios de reglas, supresiones nuevas ni reducción de umbrales.
+
+| Comando desde la raíz | Resultado | Duración |
+|---|---|---|
+| `git diff --check` | PASS | Sin errores de whitespace |
+| `.\mvnw.cmd -B clean compile` | BUILD SUCCESS | 52,102 s |
+| `.\mvnw.cmd -B verify '-Dintegration=true'` | BUILD SUCCESS, reactor completo | 38 min 56 s |
+| `.\mvnw.cmd -B jacoco:report` | BUILD SUCCESS | 17,026 s |
+| `.\mvnw.cmd -B -pl app jacoco:check@check` | BUILD SUCCESS; todos los umbrales cumplidos | 7,478 s |
+
+Checkstyle: cero violaciones. PMD: check aprobado en el ciclo oficial. Java 21.0.9,
+Docker Desktop y PostgreSQL pgvector/pg16 efímero; sin base persistente ni proveedor pago.
+
+| Reportes XML finales | Casos | Fallos | Errores | Omisiones |
+|---|---:|---:|---:|---:|
+| Surefire app | 6775 | 0 | 0 | 9 |
+| Surefire otros módulos (fake 26, openai-compatible 1, ONNX 16, fake-gateway 3, fixtures 23) | 69 | 0 | 0 | 2 |
+| **Total unitarias del reactor** | **6844** | **0** | **0** | **11** |
+| **Failsafe PostgreSQL/Kafka/HTTP e integración** | **1282** | **0** | **0** | **3** |
+
+Omisiones preexistentes, no equivalentes a aprobaciones:
+
+- App: ocho casos de corpus/recording de Moderación sin respuestas grabadas y Promtool,
+  cuyo bash no dispone de promtool/Docker en este Windows, aunque Testcontainers sí funciona.
+- ONNX unitarias: dos casos sin archivo de modelo real configurado.
+- IT: dos casos de RagQualityCalibrationIT sin `LLM_ONNX_LOCAL_MODEL_PATH` y un caso
+  VersionedSkillRepositoryIT marcado `@Disabled` por el bug previo de borrado de favoritos
+  con historial y FK RESTRICT de V104. No se cambia esa prueba ni su módulo.
+- FlywaySchemaTest (4), V1IsolatedSchemaTest (1) y las migraciones/IT condicionadas por
+  `integration=true` sí se ejecutaron. No se presentan las omisiones del verify anterior
+  como aprobaciones: el ciclo definitivo redujo las omisiones IT de 31 a 3.
+
+| JaCoCo app | Cubierto | No cubierto | Porcentaje |
+|---|---:|---:|---:|
+| Instrucciones | 186536 | 8627 | **95,5796 %** |
+| Líneas | 35666 | 1693 | 95,4683 % |
+| Ramas | 11950 | 2209 | 84,3986 % |
+
+El requisito normativo de instrucciones ≥90 % está satisfecho. Las ramas se informan sin
+presentarlas como otro umbral aprobado. El reporte analiza 2384 clases de la aplicación.
+
+En este mismo ciclo pasaron EconomicLedgerIT 49, CourseBudgetControllerIT 23,
+GatewayEconomicUpgradeIT 5, GatewayPhysicalAccountingIT 33, AllEndpointsRequireIdentityIT 5,
+GatewayIdentityRealHttpIT 18 y TutorEconomicBudgetIT 1. La vertical confirma tres intentos
+por turno (clasificador, embedding y generación), saldo final `0.99950000`, replay/rechazo
+sin otro despacho y recarga/reanudación. Conserva los límites sintéticos ya descritos.
+
+Los logs de compile/verify/JaCoCo se conservaron fuera del repositorio con el prefijo local
+`g03-budget-final-*-3.log`; los XML Surefire/Failsafe y JaCoCo están en el target y en un
+respaldo local externo. No se publican logs de contextos ni credenciales de contenedores.
+
+La rama queda preparada para revisión humana de esta **primera PR**, sin push ni PR automática.
+La segunda rama del plan (RAG/agente directos, disponibilidad económica y cobertura ampliada)
+requiere antes el merge humano de esta vertical a develop. El gate no certifica esa segunda
+fase, aprobación del frontend financiero, despliegue ni una E2E real con Gateway/Courses.
+V162 de #245 sigue pendiente de coordinación previa al despliegue de V163; tampoco se
+acredita el servidor con historia V146–V149 divergente. Todos los flags quedan OFF por defecto.
 
 ### Demo posterior autorizada
 
