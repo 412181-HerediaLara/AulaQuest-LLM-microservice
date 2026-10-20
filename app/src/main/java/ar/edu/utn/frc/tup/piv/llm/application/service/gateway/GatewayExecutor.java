@@ -94,7 +94,7 @@ public class GatewayExecutor {
   /** Guarda de IA por curso (red de seguridad antes del proveedor).
    * @param guardParam guarda de acceso a IA por curso
    * @param enforceParam si se activa la verificación por curso */
-  @Autowired
+  @Autowired(required = false)
   void setCourseAiGuard(
       CourseAiGuard guardParam, @Value("${llm.course-ai.enforce:true}") boolean enforceParam) {
     this.guard = guardParam;
