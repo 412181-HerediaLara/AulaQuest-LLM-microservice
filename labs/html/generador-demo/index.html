@@ -151,8 +151,8 @@
       <div class="qgrid">
         <div><label>type_percent · MULTIPLE_CHOICE</label><input id="f-t-mc" type="number" min="0" max="100"></div>
         <div><label>type_percent · TRUE_FALSE</label><input id="f-t-tf" type="number" min="0" max="100"></div>
-        <div><label>type_percent · SHORT_ANSWER</label><input id="f-t-sw" type="number" min="0" max="100"></div>
-        <div><label>type_percent · OPEN_ANSWER</label><input id="f-t-es" type="number" min="0" max="100"></div>
+        <div><label>type_percent · SHORT_ANSWER</label><input id="f-t-short" type="number" min="0" max="100"></div>
+        <div><label>type_percent · OPEN_ANSWER</label><input id="f-t-open" type="number" min="0" max="100"></div>
         <div><label>difficulty_percent · EASY</label><input id="f-d-e" type="number" min="0" max="100"></div>
         <div><label>difficulty_percent · MEDIUM</label><input id="f-d-m" type="number" min="0" max="100"></div>
         <div><label>difficulty_percent · HARD</label><input id="f-d-h" type="number" min="0" max="100"></div>
@@ -358,7 +358,7 @@ function requestBody(overrides = {}) {
   const body = {
     kind: "THEORY",
     total_questions: num("#f-total"),
-    type_percent: { MULTIPLE_CHOICE: num("#f-t-mc"), TRUE_FALSE: num("#f-t-tf"), SHORT_ANSWER: num("#f-t-sw"), OPEN_ANSWER: num("#f-t-es") },
+    type_percent: { MULTIPLE_CHOICE: num("#f-t-mc"), TRUE_FALSE: num("#f-t-tf"), SHORT_ANSWER: num("#f-t-short"), OPEN_ANSWER: num("#f-t-open") },
     difficulty_percent: { EASY: num("#f-d-e"), MEDIUM: num("#f-d-m"), HARD: num("#f-d-h") },
     documents: parseDocuments($("#f-docs").value),
     focus_topic: $("#f-focus").value.trim() || undefined,
@@ -610,7 +610,7 @@ async function newVersion() {
 function initDefaults() {
   $("#f-cohort").value = COHORT;
   $("#f-total").value = 5;
-  $("#f-t-mc").value = 100; $("#f-t-tf").value = 0; $("#f-t-sw").value = 0; $("#f-t-es").value = 0;
+  $("#f-t-mc").value = 100; $("#f-t-tf").value = 0; $("#f-t-short").value = 0; $("#f-t-open").value = 0;
   $("#f-d-e").value = 0; $("#f-d-m").value = 100; $("#f-d-h").value = 0;
   $("#f-instr").value = "";
 }

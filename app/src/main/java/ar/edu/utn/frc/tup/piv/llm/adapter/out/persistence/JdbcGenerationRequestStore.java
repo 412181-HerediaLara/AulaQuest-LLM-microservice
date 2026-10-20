@@ -21,6 +21,7 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -62,8 +63,11 @@ public class JdbcGenerationRequestStore implements GenerationRequestStore {
   /** Milisegundos por segundo, para pasar una duración a segundos con decimales. */
   private static final double MILLIS_PER_SECOND = 1000.0;
 
-  /** Tipo del mapa de porcentajes por tipo de pregunta. */
-  private static final TypeReference<Map<QuestionType, Integer>> TYPE_PERCENT = new TypeReference<>() { };
+  /**
+   * Porcentajes por tipo con las claves como texto: las filas viejas tienen los
+   * nombres anteriores al renombre.
+   */
+  private static final TypeReference<Map<String, Integer>> TYPE_PERCENT = new TypeReference<>() { };
   /** Tipo del mapa de porcentajes por dificultad. */
   private static final TypeReference<Map<Difficulty, Integer>> DIFFICULTY_PERCENT = new TypeReference<>() { };
   /** Tipo de la lista de documentos guardada. */
@@ -242,11 +246,18 @@ public class JdbcGenerationRequestStore implements GenerationRequestStore {
         == 1;
   }
 
+  // Las claves viejas (SINGLE_WORD, ESSAY) se traducen al leerlas.
+  private static Map<QuestionType, Integer> percentsByType(Map<String, Integer> stored) {
+    Map<QuestionType, Integer> percents = new EnumMap<>(QuestionType.class);
+    stored.forEach((key, value) -> percents.put(QuestionType.fromStored(key), value));
+    return percents;
+  }
+
   private GenerationRequest mapRequest(ResultSet rs) throws SQLException {
     var plan =
         new PlanRequest(
             rs.getInt("total_questions"),
-            read(rs.getString("type_percent"), TYPE_PERCENT),
+            percentsByType(read(rs.getString("type_percent"), TYPE_PERCENT)),
             read(rs.getString("difficulty_percent"), DIFFICULTY_PERCENT));
     List<DocumentRange> documents =
         read(rs.getString("documents"), DOCUMENTS).stream().map(StoredRange::toRange).toList();

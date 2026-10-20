@@ -425,25 +425,9 @@ public class JdbcGenerationDraftStore implements GenerationDraftStore {
         instant(rs, "created_at"));
   }
 
-  /**
-   * Lee el tipo guardado. Los borradores anteriores al renombre guardan
-   * {@code SINGLE_WORD} y {@code ESSAY}; se leen como {@code SHORT_ANSWER} y
-   * {@code OPEN_ANSWER} sin reescribir la fila. Retirar este mapeo cuando no
-   * queden filas con esos valores.
-   *
-   * @param stored valor de la columna {@code question_type}
-   * @return el tipo vigente
-   */
-  private static QuestionType storedType(String stored) {
-    return switch (stored) {
-      case "SINGLE_WORD" -> QuestionType.SHORT_ANSWER;
-      case "ESSAY" -> QuestionType.OPEN_ANSWER;
-      default -> QuestionType.valueOf(stored);
-    };
-  }
-
   private ReviewedQuestion mapQuestion(ResultSet rs) throws SQLException {
-    QuestionType type = storedType(rs.getString("question_type"));
+    // Borradores viejos: QuestionType lee SINGLE_WORD y ESSAY.
+    QuestionType type = QuestionType.fromStored(rs.getString("question_type"));
     SourceFragment source =
         new SourceFragment(
             rs.getObject("source_fragment_id", UUID.class),

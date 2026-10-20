@@ -87,27 +87,27 @@
             />
           </div>
           <div class="field-group">
-            <label for="type-sw">SHORT_ANSWER</label>
+            <label for="type-short">SHORT_ANSWER</label>
             <input
-              id="type-sw"
+              id="type-short"
               type="number"
               min="0"
               max="100"
               class="tpi-input"
-              [value]="typeSingleWord()"
-              (input)="typeSingleWord.set(+$any($event.target).value)"
+              [value]="typeShortAnswer()"
+              (input)="typeShortAnswer.set(+$any($event.target).value)"
             />
           </div>
           <div class="field-group">
-            <label for="type-es">OPEN_ANSWER</label>
+            <label for="type-open">OPEN_ANSWER</label>
             <input
-              id="type-es"
+              id="type-open"
               type="number"
               min="0"
               max="100"
               class="tpi-input"
-              [value]="typeEssay()"
-              (input)="typeEssay.set(+$any($event.target).value)"
+              [value]="typeOpenAnswer()"
+              (input)="typeOpenAnswer.set(+$any($event.target).value)"
             />
           </div>
         </div>

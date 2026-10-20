@@ -9,13 +9,18 @@
 
 ### 1.1 Unificación de tipos del generador (EP-11 / G04-HU92)
 
-- **Commit:** `1616015dd` en la rama `feature/unificar-tipos-generador` (sin push).
+- **Rama:** `feature/unificar-tipos-generador` (ver el historial de git para los commits).
 - **Cambio:** el generador usa `SHORT_ANSWER` y `OPEN_ANSWER` (los nombres del banco de teóricos)
   en lugar de `SINGLE_WORD` y `ESSAY`. Breaking en el wire: `type_percent` con los nombres viejos
   responde 400. Contrato OpenAPI en **4.0.0**.
-- **Borradores viejos:** se leen igual. `storedType` en `JdbcGenerationDraftStore` traduce al
-  leer. No hay migración ni borrado. Ese mapeo se retira cuando no queden filas con los valores
-  viejos.
+- **Datos viejos (borradores y pedidos):** se leen igual. `QuestionType.fromStored` traduce
+  `SINGLE_WORD` y `ESSAY` al leer, tanto en `JdbcGenerationDraftStore` como en
+  `JdbcGenerationRequestStore`. La huella de un pedido viejo se calcula también con los nombres
+  anteriores (`GenerationSpec.legacyFingerprint`), así que repetir la misma `Idempotency-Key`
+  sigue funcionando. No hay migración ni borrado. Este mapeo se retira cuando no queden filas
+  con los valores viejos.
+- **Alias para `single_word` y `essay` en el wire:** no hay. Un pedido con esos nombres responde
+  400. Es el corte directo que se decidió; el front se despliega en la misma ventana.
 - **Alcance de tipos (decisión del 2026-10-20):** el generador produce **4 de los 15 tipos** del
   banco (`MULTIPLE_CHOICE`, `TRUE_FALSE`, `SHORT_ANSWER`, `OPEN_ANSWER`). La unificación no agregó
   tipos: solo alineó nombres. Los demás tipos del banco quedan fuera del generador por ahora.
@@ -55,10 +60,10 @@ conectada al generador).
 
 | Verificación | Resultado | Fuente |
 |---|---|---|
-| Checkstyle | 0 violaciones en todos los módulos | `llm-verify-2.log` |
-| Tests unitarios | 6.335 corridos, 14 salteados, **1 falla**: `TextNormalizationPipelineTest.performanceLessThan2Ms` (midió 4 ms, límite 2 ms). Es un test de tiempo, inestable con poca memoria | `llm-verify-2.log` |
-| `./mvnw verify` completo | **FALLA** (BUILD FAILURE). Failsafe (integración) **no corrió** porque surefire cortó antes | `llm-verify-2.log` |
-| Integración (corrida anterior) | 16 errores en `RequiredResourceRegistryIT`, `RequiredResourceEventDeadLetterIT`, `EventOutboxKafkaFlowIT`. Causas: memoria de la JVM y conexiones a contenedores. **Sin verificar** en `develop` | `llm-verify.log` (corrida 1) |
+| Checkstyle | 0 violaciones en todos los módulos | corrida local |
+| Tests unitarios | 6.335 corridos, 14 salteados, **1 falla**: `TextNormalizationPipelineTest.performanceLessThan2Ms` (midió 4 ms, límite 2 ms). Es un test de tiempo, inestable con poca memoria | corrida local |
+| `./mvnw verify` completo | **FALLA** (BUILD FAILURE). Failsafe (integración) **no corrió** porque surefire cortó antes | corrida local |
+| Integración (corrida anterior) | 16 errores en `RequiredResourceRegistryIT`, `RequiredResourceEventDeadLetterIT`, `EventOutboxKafkaFlowIT`. Causas: memoria de la JVM y conexiones a contenedores. **Sin verificar** en `develop` | corrida local anterior |
 | PMD (`CommentSize`) | Corregido en `QuestionType.java` y `JdbcGenerationDraftStore.java`. **No confirmado** por una corrida limpia | Corrección aplicada, sin nueva corrida |
 | Cruce de tipos LLM → front → banco | Verificado por código y tests unitarios. **No E2E** | Ver §4 |
 
@@ -73,7 +78,7 @@ Lo que sigue es lo que falta correr en una máquina que lo soporte.
      `AGENTS.md` §3);
    - confirmar la integración (16 errores de la corrida 1);
    - confirmar PMD sin violaciones.
-2. **Commit local del cambio de tipos:** ya está (`1616015dd`). No hay push, lo hace una persona.
+2. **Push y PR:** los hace una persona, no el agente.
 3. **Archivo basura sin trackear:** `bash.exe.stackdump` en la raíz. Borrarlo; no commitear.
 4. **Documentos que quedan desactualizados** (no se tocaron en este corte):
    - `docs/07-planificacion-y-trabajo-equipo/09-epicas-historias-tareas-sprints/historias/ep-11/README.md`
