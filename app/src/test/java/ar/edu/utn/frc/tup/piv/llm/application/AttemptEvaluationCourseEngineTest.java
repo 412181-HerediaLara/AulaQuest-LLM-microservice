@@ -51,9 +51,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-/** C2: el modo de IA del curso elige el motor. Un curso sin IA nunca llega al
- * modelo y espera estacionado al motor de reglas; con IA o sin dato se evalúa
- * como antes, y si el modelo falla se difiere sin pasar a reglas. */
+/** D1: el modo de IA del curso elige el motor. Un curso sin IA o sin dato nunca llega al
+ * modelo y espera estacionado al motor de reglas; con IA se evalúa
+ * con modelo, y si el modelo falla se difiere sin pasar a reglas. */
 class AttemptEvaluationCourseEngineTest {
   private static final String RULES_PENDING = "RULES_ENGINE_PENDING";
   private static final EvaluatorSkillDirectives NO_SKILLS =
@@ -185,13 +185,13 @@ class AttemptEvaluationCourseEngineTest {
   }
 
   @Test
-  void withoutDataFromCoursesTheAttemptIsScoredByTheModel() {
+  void withoutDataFromCoursesTheAttemptWaitsParkedForTheRules() {
     when(modes.modeOf(attempt.courseCohortId())).thenReturn(CourseAiMode.UNKNOWN);
-    modelAnswers();
 
-    assertThat(service.evaluate(attempt)).isEqualTo(EvaluationOutcome.COMPLETED);
-    verify(queue, never()).park(any(), any());
-    assertThat(engineCount("unknown", "model")).isEqualTo(1);
+    assertThat(service.evaluate(attempt)).isEqualTo(EvaluationOutcome.RULES_PENDING);
+    verify(models, never()).invoke(any(), any(), any(), any(), any());
+    verify(queue).park(any(), eq(RULES_PENDING));
+    assertThat(engineCount("unknown", "rules")).isEqualTo(1);
   }
 
   @Test

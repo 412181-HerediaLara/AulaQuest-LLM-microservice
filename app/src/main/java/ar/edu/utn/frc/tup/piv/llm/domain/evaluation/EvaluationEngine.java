@@ -11,10 +11,11 @@ public enum EvaluationEngine {
   /** Motor de reglas, sin ningún modelo. */
   RULES;
 
-  /** Sin dato del curso se evalúa con modelo, como hasta ahora.
+  /** Sin dato del curso o sin IA se evalúa con reglas (D1). Solo con IA explícita
+   * se evalúa con modelo.
    * @param mode modo de IA del curso, o null si no se pudo resolver
-   * @return {@code RULES} solo si el curso es sin IA; si no, {@code MODEL} */
+   * @return {@code MODEL} solo si el curso tiene IA habilitada; si no, {@code RULES} */
   public static EvaluationEngine forCourse(CourseAiMode mode) {
-    return mode == CourseAiMode.NO_AI ? RULES : MODEL;
+    return mode == CourseAiMode.AI_ENABLED ? MODEL : RULES;
   }
 }

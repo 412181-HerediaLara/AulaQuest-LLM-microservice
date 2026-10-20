@@ -4,8 +4,11 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GeneratorGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.DraftReviewService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationJobsEnabled;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedTextScreen;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftStatus;
@@ -19,6 +22,7 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -56,9 +60,11 @@ public class GenerationDraftController {
   private final CourseAuthorization courses;
   /** Prefijo de las rutas privadas, para armar el {@code Location}. */
   private final String privatePath;
+  /** Guarda que verifica si el curso tiene IA habilitada. */
+  private final CourseAiGuard guard;
 
   /**
-   * Crea el controller.
+   * Crea el controller con guarda permisiva por defecto.
    *
    * @param serviceParam casos de uso de la revisión
    * @param authorizationParam resolución de identidad desde los headers
@@ -70,10 +76,35 @@ public class GenerationDraftController {
       GeneratorGatewayAuthorization authorizationParam,
       CourseAuthorization coursesParam,
       @Value("${app.api.private-path}") String privatePathParam) {
+    this(
+        serviceParam,
+        authorizationParam,
+        coursesParam,
+        privatePathParam,
+        new CourseAiGuard(id -> CourseAiMode.AI_ENABLED));
+  }
+
+  /**
+   * Crea el controller con guarda explícita.
+   *
+   * @param serviceParam casos de uso de la revisión
+   * @param authorizationParam resolución de identidad desde los headers
+   * @param coursesParam verificación de rol docente sobre el curso-cohorte
+   * @param privatePathParam prefijo de las rutas privadas
+   * @param guardParam guarda que verifica el modo de IA del curso
+   */
+  @Autowired
+  public GenerationDraftController(
+      DraftReviewService serviceParam,
+      GeneratorGatewayAuthorization authorizationParam,
+      CourseAuthorization coursesParam,
+      @Value("${app.api.private-path}") String privatePathParam,
+      CourseAiGuard guardParam) {
     this.service = serviceParam;
     this.authorization = authorizationParam;
     this.courses = coursesParam;
     this.privatePath = privatePathParam;
+    this.guard = guardParam;
   }
 
   /** @param courseCohortId curso-cohorte
@@ -132,6 +163,7 @@ public class GenerationDraftController {
       @PathVariable UUID courseCohortId,
       @PathVariable UUID generationRequestId,
       @PathVariable UUID questionId) {
+    guard.requireAi(courseCohortId, AiCallDomain.GENERATOR);
     CallerIdentity actor = authorize(courseCohortId);
     return QuestionResponse.of(
         service.regenerateQuestion(courseCohortId, generationRequestId, questionId, actor));

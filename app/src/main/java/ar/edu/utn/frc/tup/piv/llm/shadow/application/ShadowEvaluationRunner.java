@@ -1,11 +1,16 @@
 package ar.edu.utn.frc.tup.piv.llm.shadow.application;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluatorPrompt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RealCaseAnonymizer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricKind;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.shadow.domain.ShadowMetrics;
 import ar.edu.utn.frc.tup.piv.llm.shadow.domain.ShadowRun;
@@ -21,6 +26,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /** Ejecuta una corrida de shadow: por cada transcripción evalúa con la rúbrica
@@ -54,6 +60,8 @@ public class ShadowEvaluationRunner {
   /** Proporción máxima de casos fallidos aceptada para recomendar avanzar a
    * calibración. */
   private final double maxFailedShare;
+  /** Guarda que verifica si el curso tiene IA habilitada. */
+  private final CourseAiGuard guard;
 
   /** Umbrales de aceptación de una corrida de shadow, tunables por
    * configuración.
@@ -77,6 +85,32 @@ public class ShadowEvaluationRunner {
       List<ShadowSampleSource> sourcesParam,
       ObjectMapper mapperParam,
       Thresholds thresholds) {
+    this(
+        storeParam,
+        rubricsParam,
+        modelsParam,
+        sourcesParam,
+        mapperParam,
+        thresholds,
+        new CourseAiGuard(id -> CourseAiMode.AI_ENABLED));
+  }
+
+  /** @param storeParam destino de escritura de resultados de la corrida
+   * @param rubricsParam fuente de pesos y prompts de las rúbricas
+   * @param modelsParam servicio de invocación al modelo evaluador
+   * @param sourcesParam fuentes de muestras, una por {@link ShadowRun.Source}
+   * @param mapperParam parser de la respuesta JSON del evaluador
+   * @param thresholds umbrales de aceptación de la corrida
+   * @param guardParam guarda para verificar si el curso puede usar IA */
+  @Autowired
+  public ShadowEvaluationRunner(
+      ShadowRunStore storeParam,
+      RubricVersionRepository rubricsParam,
+      ModelInvocationService modelsParam,
+      List<ShadowSampleSource> sourcesParam,
+      ObjectMapper mapperParam,
+      Thresholds thresholds,
+      CourseAiGuard guardParam) {
     this.store = storeParam;
     this.rubrics = rubricsParam;
     this.models = modelsParam;
@@ -88,6 +122,7 @@ public class ShadowEvaluationRunner {
         new ShadowMetrics.Criteria(
             0, thresholds.maxMae(), thresholds.maxAbsBias(), thresholds.maxFailedShare());
     this.maxFailedShare = thresholds.maxFailedShare();
+    this.guard = guardParam;
   }
 
   /** Ejecuta la corrida de shadow identificada por {@code runId}: evalúa todas
@@ -101,8 +136,19 @@ public class ShadowEvaluationRunner {
       LOG.warn("Shadow run {} desapareció antes de ejecutarse", runId);
       return;
     }
+    if (!guard.allows(run.courseId())) {
+      LOG.info("Shadow run {} cancelado: curso {} sin IA", runId, run.courseId());
+      store.fail(runId, "AI_DISABLED");
+      return;
+    }
     try {
-      evaluate(run);
+      AiCallScope.with(
+          new AiCallAttribution(
+              AiCallDomain.EVALUATOR, run.courseId(), run.identity().createdByUserId()),
+          () -> {
+            evaluate(run);
+            return null;
+          });
     } catch (Exception failure) {
       LOG.warn("Shadow run {} falló: {}", runId, failure.getMessage());
       store.fail(runId, "SHADOW_EXECUTION_FAILED");

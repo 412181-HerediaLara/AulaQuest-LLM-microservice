@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import org.junit.jupiter.api.Test;
 
-/** C2: el modo que informa Cursos elige el motor; sin dato se evalúa con modelo. */
+/** D1: el modo que informa Cursos elige el motor; sin dato se evalúa con reglas. */
 class EvaluationEngineTest {
 
   @Test
@@ -20,9 +20,9 @@ class EvaluationEngineTest {
   }
 
   @Test
-  void anUnknownCourseKeepsTheModelAsBefore() {
+  void anUnknownCourseUsesTheRulesUnderD1() {
     assertThat(EvaluationEngine.forCourse(CourseAiMode.UNKNOWN))
-        .isEqualTo(EvaluationEngine.MODEL);
-    assertThat(EvaluationEngine.forCourse(null)).isEqualTo(EvaluationEngine.MODEL);
+        .isEqualTo(EvaluationEngine.RULES);
+    assertThat(EvaluationEngine.forCourse(null)).isEqualTo(EvaluationEngine.RULES);
   }
 }
