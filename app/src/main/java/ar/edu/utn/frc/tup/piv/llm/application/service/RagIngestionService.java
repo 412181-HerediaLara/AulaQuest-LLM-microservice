@@ -3,6 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagDocumentIngestionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
@@ -103,6 +106,8 @@ public class RagIngestionService {
   private final long maxUploadBytes;
   /** Timeout aplicado a la generación de embeddings de los chunks. */
   private final Duration embeddingTimeout;
+  /** Guarda de modo de IA por cohorte. */
+  private final CourseAiGuard guard;
 
   /** @param textExtractor extrae texto y páginas del documento
    * @param diagramDetector detecta y decodifica diagramas/imágenes del documento
@@ -202,12 +207,15 @@ public class RagIngestionService {
   /** @param documentProcessing extracción de texto y detección de diagramas
    * @param indexing colaboradores de indexación de fragmentos
    * @param idempotentUpload repositorio de idempotencia y su mapper
-   * @param limits límites de tamaño de subida y timeout de embeddings */
+   * @param limits límites de tamaño de subida y timeout de embeddings
+   * @param guardParam guarda de modo de IA por cohorte */
+  @org.springframework.beans.factory.annotation.Autowired
   public RagIngestionService(
       DocumentProcessing documentProcessing,
       Indexing indexing,
       IdempotentUpload idempotentUpload,
-      Limits limits) {
+      Limits limits,
+      CourseAiGuard guardParam) {
     this.textExtractor = documentProcessing.textExtractor();
     this.diagramDetector = documentProcessing.diagramDetector();
     this.materialIndex = indexing.materialIndex();
@@ -234,6 +242,19 @@ public class RagIngestionService {
             new RagVisualIndexer.Timeouts(
                 this.embeddingTimeout, Duration.ofMillis(limits.maxProcessingMs())),
             this.metrics);
+    this.guard = guardParam;
+  }
+
+  /** @param documentProcessing extracción de texto y detección de diagramas
+   * @param indexing colaboradores de indexación de fragmentos
+   * @param idempotentUpload repositorio de idempotencia y su mapper
+   * @param limits límites de tamaño de subida y timeout de embeddings */
+  public RagIngestionService(
+      DocumentProcessing documentProcessing,
+      Indexing indexing,
+      IdempotentUpload idempotentUpload,
+      Limits limits) {
+    this(documentProcessing, indexing, idempotentUpload, limits, null);
   }
 
   /** @param courseCohortId cohorte propietaria
@@ -250,8 +271,30 @@ public class RagIngestionService {
       throw new IllegalArgumentException("courseCohortId es obligatorio");
     }
 
+    if (guard != null) {
+      guard.requireAi(courseCohortId, AiCallDomain.RAG);
+    }
+
     uploadValidator.validateContent(bytes, fileName);
 
+    UUID userId = actor != null ? actor.delegatedUserId() : null;
+    AiCallAttribution attribution = new AiCallAttribution(AiCallDomain.RAG, courseCohortId, userId);
+    try {
+      return AiCallScope.with(attribution, () -> {
+        try {
+          return doUpload(courseCohortId, fileName, bytes, idempotencyKey, actor);
+        } catch (IOException e) {
+          throw new java.io.UncheckedIOException(e);
+        }
+      });
+    } catch (java.io.UncheckedIOException e) {
+      throw e.getCause();
+    }
+  }
+
+  private RagDocument doUpload(
+      UUID courseCohortId, String fileName, byte[] bytes, UUID idempotencyKey, CallerIdentity actor)
+      throws IOException {
     String hash = hash(courseCohortId, fileName, bytes);
     Optional<JsonNode> replay = idempotency.replay(OPERATION, actor, idempotencyKey, hash);
     if (replay.isPresent()) {
@@ -500,6 +543,10 @@ public class RagIngestionService {
             .findById(documentId)
             .orElseThrow(() -> new IllegalArgumentException("Fuente no encontrada: " + documentId));
 
+    if (guard != null) {
+      guard.requireAi(document.courseCohortId(), AiCallDomain.RAG);
+    }
+
     String content = visualIndexer.diagramChunkContent(document.fileName(), result);
     DocumentChunk chunk =
         DocumentChunk.nuevo(
@@ -510,7 +557,10 @@ public class RagIngestionService {
             document.chunkCount() + 1,
             content);
     materialIndex.addChunk(
-        chunk, materialIndex.vectorsEnabled() ? visualIndexer.embedSafely(content) : null);
+        chunk,
+        materialIndex.vectorsEnabled()
+            ? visualIndexer.embedSafely(document.courseCohortId(), content)
+            : null);
   }
 
   /** Carga y auto-indexa el PDF de demostración PRD en la base de datos.

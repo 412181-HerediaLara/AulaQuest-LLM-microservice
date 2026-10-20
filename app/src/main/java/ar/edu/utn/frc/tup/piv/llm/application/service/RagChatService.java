@@ -126,6 +126,8 @@ public class RagChatService {
   /** Prompt de usuario, con la plantilla de
    * `prompts/tutor-rag/user-v2.txt` (#3959; v1 se conserva). */
   private final RagPromptBuilder userPrompts;
+  /** Guarda de modo de IA por cohorte. */
+  private final CourseAiGuard guard;
 
   /** @param embeddings vectorización de la pregunta del alumno
    * @param vectorStore almacén vectorial de búsqueda por similitud
@@ -193,14 +195,17 @@ public class RagChatService {
    * @param conversationStore repositorios de conversaciones y mensajes
    * @param guardrailParam guardarraíles y caché de respuestas
    * @param bookkeeping auditoría, idempotencia, mapper Jackson y métricas
-   * @param timeouts timeouts de modelo y de embedding */
+   * @param timeouts timeouts de modelo y de embedding
+   * @param guardParam guarda de modo de IA por cohorte */
+  @org.springframework.beans.factory.annotation.Autowired
   public RagChatService(
       ModelInvocationService modelsParam,
       RagRetrieval retrieval,
       TutorInteractionService.ConversationStore conversationStore,
       RagQueryGuardrail guardrailParam,
       Bookkeeping bookkeeping,
-      Timeouts timeouts) {
+      Timeouts timeouts,
+      CourseAiGuard guardParam) {
     this.models = modelsParam;
     this.embeddings = retrieval.embeddings();
     this.documents = retrieval.documents();
@@ -224,6 +229,23 @@ public class RagChatService {
     this.embeddingTimeout = Duration.ofMillis(timeouts.embeddingTimeoutMs());
     this.systemPromptTemplate = RagChatSupport.readPrompt("system-v2.txt");
     this.userPrompts = new RagPromptBuilder(RagChatSupport.readPrompt("user-v2.txt"));
+    this.guard = guardParam;
+  }
+
+  /** @param modelsParam invocación al modelo tutor
+   * @param retrieval embeddings, vector store y documentos para RAG
+   * @param conversationStore repositorios de conversaciones y mensajes
+   * @param guardrailParam guardarraíles y caché de respuestas
+   * @param bookkeeping auditoría, idempotencia, mapper Jackson y métricas
+   * @param timeouts timeouts de modelo y de embedding */
+  public RagChatService(
+      ModelInvocationService modelsParam,
+      RagRetrieval retrieval,
+      TutorInteractionService.ConversationStore conversationStore,
+      RagQueryGuardrail guardrailParam,
+      Bookkeeping bookkeeping,
+      Timeouts timeouts) {
+    this(modelsParam, retrieval, conversationStore, guardrailParam, bookkeeping, timeouts, null);
   }
 
   /** Responde una pregunta del alumno sobre el material del curso (`POST
@@ -233,6 +255,9 @@ public class RagChatService {
    * @param actor identidad del alumno que consulta
    * @return la respuesta generada (o de abstención/error controlado) */
   public Response responder(Request request, UUID idempotencyKey, CallerIdentity actor) {
+    if (guard != null && request != null) {
+      guard.requireAi(request.courseCohortId(), AiCallDomain.RAG);
+    }
     long startTime = System.nanoTime();
     String hash = RagChatSupport.hash(request);
     var replay = idempotency.replay(OPERATION, actor, idempotencyKey, hash);

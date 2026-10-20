@@ -3,6 +3,10 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagBenchmarkDocumentQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagBenchmarkPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import java.math.BigDecimal;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
@@ -59,6 +63,8 @@ public class RagBenchmarkService {
 
   /** Idempotencia de las corridas por clave (auditoría EP-09, T03). */
   private final RagBenchmarkIdempotency idempotency;
+  /** Guarda de modo de IA por cohorte. */
+  private final CourseAiGuard guard;
 
   /** Colaboradores de recuperación de la corrida (agrupados).
    * @param embeddings vectorización de las consultas
@@ -75,12 +81,14 @@ public class RagBenchmarkService {
 
   /** @param retrieval colaboradores de recuperación de la corrida
    * @param documentsParam repositorio de documentos activos
-   * @param repositoryParam persistencia de casos y corridas */
+   * @param repositoryParam persistencia de casos y corridas
+   * @param guardParam guarda de modo de IA por cohorte */
   @Autowired
   public RagBenchmarkService(
       Retrieval retrieval,
       RagBenchmarkDocumentQueryPort documentsParam,
-      RagBenchmarkPort repositoryParam) {
+      RagBenchmarkPort repositoryParam,
+      CourseAiGuard guardParam) {
     this.embeddings = retrieval.embeddings();
     this.vectorStore = retrieval.vectorStore();
     this.lexicalSearch = retrieval.lexicalSearch();
@@ -89,6 +97,17 @@ public class RagBenchmarkService {
     this.documents = documentsParam;
     this.repository = repositoryParam;
     this.idempotency = new RagBenchmarkIdempotency(repositoryParam);
+    this.guard = guardParam;
+  }
+
+  /** @param retrieval colaboradores de recuperación de la corrida
+   * @param documentsParam repositorio de documentos activos
+   * @param repositoryParam persistencia de casos y corridas */
+  public RagBenchmarkService(
+      Retrieval retrieval,
+      RagBenchmarkDocumentQueryPort documentsParam,
+      RagBenchmarkPort repositoryParam) {
+    this(retrieval, documentsParam, repositoryParam, null);
   }
 
   /** @param embeddingsParam vectorización de consultas
@@ -112,7 +131,35 @@ public class RagBenchmarkService {
             supportPoliciesParam,
             Duration.ofMillis(embeddingTimeoutMsParam)),
         documentsParam,
-        repositoryParam);
+        repositoryParam,
+        null);
+  }
+
+  /** @param embeddingsParam vectorización de consultas
+   * @param vectorStoreParam almacén vectorial de búsqueda
+   * @param supportPoliciesParam política de respaldo vigente
+   * @param documentsParam repositorio de documentos activos
+   * @param repositoryParam persistencia de casos y corridas
+   * @param embeddingTimeoutMsParam timeout de embedding, en milisegundos
+   * @param guardParam guarda de modo de IA por cohorte */
+  public RagBenchmarkService(
+      EmbeddingInvocationService embeddingsParam,
+      VectorStorePort vectorStoreParam,
+      SupportPolicyPort supportPoliciesParam,
+      RagBenchmarkDocumentQueryPort documentsParam,
+      RagBenchmarkPort repositoryParam,
+      long embeddingTimeoutMsParam,
+      CourseAiGuard guardParam) {
+    this(
+        new Retrieval(
+            embeddingsParam,
+            vectorStoreParam,
+            (courseCohortId, documentIds, query, topK) -> List.of(),
+            supportPoliciesParam,
+            Duration.ofMillis(embeddingTimeoutMsParam)),
+        documentsParam,
+        repositoryParam,
+        guardParam);
   }
 
   /** Se lanza cuando la cohorte no tiene casos de prueba activos. */
@@ -183,6 +230,24 @@ public class RagBenchmarkService {
 
   private RagBenchmarkRun evaluateRun(
       UUID courseCohortId, SupportPolicy policy, RagModality modality) {
+    if (guard != null && !guard.allows(courseCohortId)) {
+      LOG.info(
+          "Cohorte '{}' sin IA habilitada: omitiendo ejecución de benchmark",
+          courseCohortId);
+      return new RagBenchmarkRun(
+          UUID.randomUUID(),
+          courseCohortId,
+          OffsetDateTime.now(),
+          0,
+          0,
+          BigDecimal.ZERO,
+          BigDecimal.ZERO,
+          BigDecimal.ZERO,
+          0,
+          false,
+          List.of());
+    }
+
     List<RagBenchmarkCase> active = repository.findActiveCases(courseCohortId);
     if (active.isEmpty()) {
       throw new NoBenchmarkCasesException(
@@ -197,7 +262,9 @@ public class RagBenchmarkService {
 
     List<RagCaseResult> results = new ArrayList<>(active.size());
     for (RagBenchmarkCase item : active) {
-      RagCaseResult result = evaluate(item, courseCohortId, activeDocs, effective, modality);
+      RagCaseResult result = AiCallScope.with(
+          new AiCallAttribution(AiCallDomain.RAG, courseCohortId, null),
+          () -> evaluate(item, courseCohortId, activeDocs, effective, modality));
       results.add(result);
       if (result.crossCohortViolation()) {
         LOG.warn(

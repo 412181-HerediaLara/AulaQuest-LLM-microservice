@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
@@ -105,28 +108,32 @@ final class RagVisualIndexer {
       String fileName,
       byte[] bytes,
       List<DocumentChunk> chunks) {
-    Set<Integer> diagramPages = new HashSet<>();
-    try {
-      List<ImageDetection> images = diagramDetector.detectImages(bytes);
-      for (ImageDetection image : images) {
-        DiagramDecodeResult decoded = diagramDetector.decodeDiagram(bytes, image.imageIndex());
-        if (!isUnknown(decoded)) {
-          diagramPages.add(decoded.pageNumber());
-          chunks.add(
-              DocumentChunk.nuevo(
-                      courseCohortId,
-                      documentId,
-                      fileName,
-                      decoded.pageNumber(),
-                      chunks.size(),
-                      diagramChunkContent(fileName, decoded))
-                  .conClasificacion(PageType.DIAGRAM.name(), storeFigure(documentId, image)));
-        }
-      }
-    } catch (RuntimeException failure) {
-      LOG.warn("Detección de diagramas fallida; la ingesta continúa sin ellos", failure);
-    }
-    return diagramPages;
+    return AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.RAG, courseCohortId, null),
+        () -> {
+          Set<Integer> diagramPages = new HashSet<>();
+          try {
+            List<ImageDetection> images = diagramDetector.detectImages(bytes);
+            for (ImageDetection image : images) {
+              DiagramDecodeResult decoded = diagramDetector.decodeDiagram(bytes, image.imageIndex());
+              if (!isUnknown(decoded)) {
+                diagramPages.add(decoded.pageNumber());
+                chunks.add(
+                    DocumentChunk.nuevo(
+                            courseCohortId,
+                            documentId,
+                            fileName,
+                            decoded.pageNumber(),
+                            chunks.size(),
+                            diagramChunkContent(fileName, decoded))
+                        .conClasificacion(PageType.DIAGRAM.name(), storeFigure(documentId, image)));
+              }
+            }
+          } catch (RuntimeException failure) {
+            LOG.warn("Detección de diagramas fallida; la ingesta continúa sin ellos", failure);
+          }
+          return diagramPages;
+        });
   }
 
   /** @param courseCohortId cohorte propietaria
@@ -140,15 +147,20 @@ final class RagVisualIndexer {
       String fileName,
       byte[] bytes,
       List<DocumentChunk> chunks) {
-    Source source = new Source(courseCohortId, documentId, fileName);
-    try {
-      for (ExtractedTable table : tableExtraction.extract(bytes)) {
-        addSplitChunks(
-            source, table.pageNumber(), table.markdown(), PageType.TABLE.name(), chunks);
-      }
-    } catch (RuntimeException failure) {
-      LOG.warn("Extracción de tablas fallida; la ingesta continúa sin ellas", failure);
-    }
+    AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.RAG, courseCohortId, null),
+        () -> {
+          Source source = new Source(courseCohortId, documentId, fileName);
+          try {
+            for (ExtractedTable table : tableExtraction.extract(bytes)) {
+              addSplitChunks(
+                  source, table.pageNumber(), table.markdown(), PageType.TABLE.name(), chunks);
+            }
+          } catch (RuntimeException failure) {
+            LOG.warn("Extracción de tablas fallida; la ingesta continúa sin ellas", failure);
+          }
+          return null;
+        });
   }
 
   /** @param source cohorte, documento y nombre del material
@@ -159,70 +171,74 @@ final class RagVisualIndexer {
    *     presupuesto agotado o por OCR no disponible) */
   boolean appendOcrChunks(
       Source source, byte[] bytes, List<RagPage> classified, List<DocumentChunk> chunks) {
-    // Sin páginas escaneadas el OCR no aporta nada: ni se invoca ni se reporta su
-    // indisponibilidad (un PDF 100 % texto nativo no debe contar).
-    boolean hasScannedPages =
-        classified.stream().anyMatch(page -> page.pageType() == PageType.SCANNED_TEXT);
-    if (!hasScannedPages) {
-      return false;
-    }
-    if (ocr.isEnabled() && !ocr.available()) {
-      // OCR habilitado pero sin tessdata: las escaneadas quedan sin texto. Se
-      // reporta una vez por documento y se marca el resultado incompleto, sin
-      // invocar el nativo.
-      metrics.recordOcrUnavailable(ocr.unavailableReason());
-      LOG.warn(
-          "OCR habilitado pero no disponible; se omiten las escaneadas [documentId={}]",
-          source.documentId());
-      return true;
-    }
-    long start = System.nanoTime();
-    boolean truncated = false;
-    for (RagPage page : classified) {
-      if (page.pageType() != PageType.SCANNED_TEXT) {
-        continue;
-      }
-      // Tope de tiempo por documento: el OCR es la fase dominante y un PDF
-      // patológico (muchas escaneadas) dejaría al worker ocupado sin fin. Al
-      // agotarse el presupuesto se deja de reconocer; las páginas restantes
-      // quedan sin texto y la evaluación de calidad las considera.
-      if (budgetExhausted(System.nanoTime() - start)) {
-        LOG.warn(
-            "Presupuesto de OCR agotado; se omiten las escaneadas restantes [documentId={},"
-                + " page={}]",
-            source.documentId(),
-            page.pageNumber());
-        truncated = true;
-        break;
-      }
-      // B2: además del corte entre páginas, la propia página se acota con el
-      // presupuesto restante para que una escaneada lenta no se pase del tope.
-      Duration budget = remainingOcrBudget(start);
-      Optional<String> recognized = ocr.recognize(bytes, page.pageNumber(), budget);
-      recognized.ifPresent(
-          text ->
-              addSplitChunks(
-                  source,
-                  page.pageNumber(),
-                  text,
-                  PageType.SCANNED_TEXT.name(),
-                  chunks));
-      // Una página sin texto que consumió el presupuesto restante venció por
-      // timeout dentro del OCR: queda sin texto igual que las omitidas, y el
-      // reporte de calidad debe marcarse incompleto (B1).
-      if (recognized.isEmpty() && budgetExhausted(System.nanoTime() - start)) {
-        LOG.warn(
-            "Presupuesto de OCR agotado dentro de la página [documentId={}, page={}]",
-            source.documentId(),
-            page.pageNumber());
-        truncated = true;
-        break;
-      }
-    }
-    if (truncated) {
-      metrics.recordOcrTruncated();
-    }
-    return truncated;
+    return AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.RAG, source.courseCohortId(), null),
+        () -> {
+          // Sin páginas escaneadas el OCR no aporta nada: ni se invoca ni se reporta su
+          // indisponibilidad (un PDF 100 % texto nativo no debe contar).
+          boolean hasScannedPages =
+              classified.stream().anyMatch(page -> page.pageType() == PageType.SCANNED_TEXT);
+          if (!hasScannedPages) {
+            return false;
+          }
+          if (ocr.isEnabled() && !ocr.available()) {
+            // OCR habilitado pero sin tessdata: las escaneadas quedan sin texto. Se
+            // reporta una vez por documento y se marca el resultado incompleto, sin
+            // invocar el nativo.
+            metrics.recordOcrUnavailable(ocr.unavailableReason());
+            LOG.warn(
+                "OCR habilitado pero no disponible; se omiten las escaneadas [documentId={}]",
+                source.documentId());
+            return true;
+          }
+          long start = System.nanoTime();
+          boolean truncated = false;
+          for (RagPage page : classified) {
+            if (page.pageType() != PageType.SCANNED_TEXT) {
+              continue;
+            }
+            // Tope de tiempo por documento: el OCR es la fase dominante y un PDF
+            // patológico (muchas escaneadas) dejaría al worker ocupado sin fin. Al
+            // agotarse el presupuesto se deja de reconocer; las páginas restantes
+            // quedan sin texto y la evaluación de calidad las considera.
+            if (budgetExhausted(System.nanoTime() - start)) {
+              LOG.warn(
+                  "Presupuesto de OCR agotado; se omiten las escaneadas restantes [documentId={},"
+                      + " page={}]",
+                  source.documentId(),
+                  page.pageNumber());
+              truncated = true;
+              break;
+            }
+            // B2: además del corte entre páginas, la propia página se acota con el
+            // presupuesto restante para que una escaneada lenta no se pase del tope.
+            Duration budget = remainingOcrBudget(start);
+            Optional<String> recognized = ocr.recognize(bytes, page.pageNumber(), budget);
+            recognized.ifPresent(
+                text ->
+                    addSplitChunks(
+                        source,
+                        page.pageNumber(),
+                        text,
+                        PageType.SCANNED_TEXT.name(),
+                        chunks));
+            // Una página sin texto que consumió el presupuesto restante venció por
+            // timeout dentro del OCR: queda sin texto igual que las omitidas, y el
+            // reporte de calidad debe marcarse incompleto (B1).
+            if (recognized.isEmpty() && budgetExhausted(System.nanoTime() - start)) {
+              LOG.warn(
+                  "Presupuesto de OCR agotado dentro de la página [documentId={}, page={}]",
+                  source.documentId(),
+                  page.pageNumber());
+              truncated = true;
+              break;
+            }
+          }
+          if (truncated) {
+            metrics.recordOcrTruncated();
+          }
+          return truncated;
+        });
   }
 
   /** @param startNanos instante de inicio del OCR del documento
@@ -323,6 +339,15 @@ final class RagVisualIndexer {
     } catch (RuntimeException failure) {
       return null;
     }
+  }
+
+  /** @param courseCohortId cohorte a la que se atribuye el embedding
+   * @param content texto del chunk a vectorizar
+   * @return el embedding, o {@code null} si la generación falló */
+  EmbeddingResult embedSafely(UUID courseCohortId, String content) {
+    return AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.RAG, courseCohortId, null),
+        () -> embedSafely(content));
   }
 
   /** @param fileName nombre del material
