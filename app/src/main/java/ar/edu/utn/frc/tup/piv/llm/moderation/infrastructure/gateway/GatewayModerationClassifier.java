@@ -8,6 +8,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.Fa
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.Spec;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.Target;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
@@ -71,8 +73,17 @@ public final class GatewayModerationClassifier implements ModerationClassifierPo
                 timeout,
                 new Callbacks<>(() -> meter(request), GatewayModerationClassifier::usageOf, m -> { })),
             failurePolicy(),
-            AiCallScope.current());
+            attribution());
     return executor.run(spec).result();
+  }
+
+  // Todo lo que clasifica es moderación: sin alcance (lotes del
+  // corpus) no queda sin atribuir.
+  private static AiCallAttribution attribution() {
+    AiCallAttribution current = AiCallScope.current();
+    return current.domain() == AiCallDomain.UNATTRIBUTED
+        ? new AiCallAttribution(AiCallDomain.MODERATION, current.courseCohortId(), current.userId())
+        : current;
   }
 
   /** No pensado para extensión.

@@ -17,6 +17,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
@@ -165,7 +167,9 @@ public class ProviderCredentialController {
                 "El proveedor no respondió a tiempo",
                 "El proveedor no pudo responder la prueba",
                 IllegalStateException::new,
-                false)));
+                false),
+            // La prueba del ADMIN es consumo de plataforma, sin curso.
+            new AiCallAttribution(AiCallDomain.PLATFORM, null, null)));
   }
 
   /** Admin humano con su regla; los servicios conservan la de develop.

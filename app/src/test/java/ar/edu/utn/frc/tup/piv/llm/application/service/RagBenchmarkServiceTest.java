@@ -15,6 +15,9 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagBenchmarkRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
@@ -32,6 +35,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
@@ -278,6 +282,26 @@ class RagBenchmarkServiceTest {
     assertThatThrownBy(() -> service.execute(COHORT, null))
         .isInstanceOf(RagBenchmarkService.BenchmarkEmbeddingException.class)
         .hasMessageContaining("embeddings");
+  }
+
+  // El benchmark mide la plataforma: sus embeddings no descuentan de la bolsa del curso medido.
+  @Test
+  void theQueryEmbeddingIsAttributedToThePlatformWithoutACourse() {
+    var seen = new AtomicReference<AiCallAttribution>();
+    when(repository.findActiveCases(COHORT)).thenReturn(List.of(answerCase()));
+    when(embeddings.embed(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              seen.set(AiCallScope.current());
+              throw new InvalidEmbeddingException("boom");
+            });
+
+    assertThatThrownBy(() -> service.execute(COHORT, null))
+        .isInstanceOf(RagBenchmarkService.BenchmarkEmbeddingException.class);
+
+    assertThat(seen.get().domain()).isEqualTo(AiCallDomain.PLATFORM);
+    assertThat(seen.get().courseCohortId()).isNull();
+    assertThat(AiCallScope.current()).isEqualTo(AiCallAttribution.NONE);
   }
 
   @Test

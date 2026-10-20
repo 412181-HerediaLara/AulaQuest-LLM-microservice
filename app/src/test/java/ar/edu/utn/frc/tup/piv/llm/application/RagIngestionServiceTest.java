@@ -442,6 +442,47 @@ class RagIngestionServiceTest {
         .isInstanceOf(IllegalArgumentException.class);
   }
 
+  // El embedding del diagrama pertenece al curso del documento y al dominio rag.
+  @Test
+  void indexDiagramEmbedsInsideARagScopeOfTheDocumentCourse() {
+    var documents = mock(RagDocumentRepository.class);
+    UUID id = UUID.randomUUID();
+    var document = sampleDocument(id);
+    when(documents.findById(id)).thenReturn(Optional.of(document));
+    var embeddings = mock(EmbeddingInvocationService.class);
+    var seen =
+        new java.util.concurrent.atomic.AtomicReference<
+            ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution>();
+    when(embeddings.embed(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              seen.set(
+                  ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.current());
+              return new EmbeddingResult(new float[768], "fake", "fake-embedding-768");
+            });
+    var service =
+        buildService(
+            mock(DocumentExtractionPort.class),
+            mock(DiagramDetectionPort.class),
+            mock(VectorStorePort.class),
+            documents,
+            embeddings);
+    var result =
+        new DiagramDecodeResult(
+            0,
+            4,
+            new DiagramDecodeResult.DiagramClassification("Figura 1", "DIAGRAMA_DOCUMENTO"),
+            "interpretación",
+            "graph TD\n  A",
+            List.of());
+
+    service.indexDiagram(id, result);
+
+    assertThat(seen.get().domain())
+        .isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain.RAG);
+    assertThat(seen.get().courseCohortId()).isEqualTo(document.courseCohortId());
+  }
+
   @Test
   void indexDiagramAddsAChunkWithItsEmbeddingForAnExistingDocument() {
     var documents = mock(RagDocumentRepository.class);

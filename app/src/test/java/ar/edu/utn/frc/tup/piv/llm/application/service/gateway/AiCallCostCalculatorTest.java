@@ -4,6 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.AiModelPrice;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiModelPricePort;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
@@ -13,6 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
 
 class AiCallCostCalculatorTest {
@@ -44,6 +48,103 @@ class AiCallCostCalculatorTest {
     public Instant instant() {
       return now;
     }
+  }
+
+  // Un modelo sin precio cuesta 0: se avisa una sola vez por modelo, no por llamada.
+  @Test
+  void aModelWithoutAnyPriceIsWarnedAboutOnlyOnce() {
+    var calculator = new AiCallCostCalculator(propsWith("priced", 0.0006), null);
+    var logger = (Logger) LoggerFactory.getLogger(AiCallCostCalculator.class);
+    var appender = new ListAppender<ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      assertThat(calculator.cost("anthropic", "claude-x", 100, 50)).isZero();
+      assertThat(calculator.cost("anthropic", "claude-x", 100, 50)).isZero();
+      assertThat(calculator.cost("anthropic", "claude-y", 100, 50)).isZero();
+    } finally {
+      logger.detachAppender(appender);
+    }
+
+    assertThat(appender.list)
+        .extracting(ILoggingEvent::getFormattedMessage)
+        .containsExactly(
+            "event=ai_model_price_missing provider=anthropic model=claude-x pricing_source=MISSING"
+                + " legacy_cost_only=true",
+            "event=ai_model_price_missing provider=anthropic model=claude-y pricing_source=MISSING"
+                + " legacy_cost_only=true");
+  }
+
+  // Incluso una tarifa deliberadamente gratuita sigue siendo fallback, no precio del modelo.
+  @Test
+  void aConfiguredZeroFallbackIsExplicitlyIdentified() {
+    var calculator = new AiCallCostCalculator(propsWith("fake", 0.0), null);
+    var logger = (Logger) LoggerFactory.getLogger(AiCallCostCalculator.class);
+    var appender = new ListAppender<ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      calculator.cost("fake", "fake-model", 100, 50);
+    } finally {
+      logger.detachAppender(appender);
+    }
+
+    assertThat(appender.list).extracting(ILoggingEvent::getFormattedMessage)
+        .containsExactly("event=ai_model_price_missing provider=fake model=fake-model"
+            + " pricing_source=PROVIDER_FALLBACK legacy_cost_only=true");
+  }
+
+  @Test
+  void providerFallbackWarnsOncePerModelWithoutChangingDecimalCost() {
+    var calculator = new AiCallCostCalculator(propsWith("openai-compatible", 0.0006), null);
+    var logger = (Logger) LoggerFactory.getLogger(AiCallCostCalculator.class);
+    var appender = new ListAppender<ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      assertThat(calculator.cost("OPENAI-COMPATIBLE", "new-model", 675, 85))
+          .isEqualByComparingTo("0.00045600");
+      calculator.cost("openai-compatible", "new-model", 675, 85);
+    } finally {
+      logger.detachAppender(appender);
+    }
+    assertThat(appender.list).extracting(ILoggingEvent::getFormattedMessage)
+        .containsExactly("event=ai_model_price_missing provider=openai-compatible model=new-model"
+            + " pricing_source=PROVIDER_FALLBACK legacy_cost_only=true");
+  }
+
+  @Test
+  void effectiveModelPriceDoesNotEmitAFallbackWarning() {
+    AiModelPricePort prices = (provider, model, at) ->
+        Optional.of(new AiModelPrice(new BigDecimal("0.001"), new BigDecimal("0.003")));
+    var calculator = new AiCallCostCalculator(propsWith("acme", 1.0), prices);
+    var logger = (Logger) LoggerFactory.getLogger(AiCallCostCalculator.class);
+    var appender = new ListAppender<ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      assertThat(calculator.cost("acme", "model", 1000, 1000)).isEqualByComparingTo("0.004");
+    } finally {
+      logger.detachAppender(appender);
+    }
+    assertThat(appender.list).isEmpty();
+  }
+
+  @Test
+  void missingPriceWarningCannotInjectControlCharactersIntoLogs() {
+    var calculator = new AiCallCostCalculator(propsWith("acme", 0.0006), null);
+    var logger = (Logger) LoggerFactory.getLogger(AiCallCostCalculator.class);
+    var appender = new ListAppender<ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      calculator.cost("acme", "model\r\nforged", 100, 0);
+    } finally {
+      logger.detachAppender(appender);
+    }
+    assertThat(appender.list).extracting(ILoggingEvent::getFormattedMessage)
+        .containsExactly("event=ai_model_price_missing provider=acme model=model__forged"
+            + " pricing_source=PROVIDER_FALLBACK legacy_cost_only=true");
   }
 
   @Test
