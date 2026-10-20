@@ -34,7 +34,7 @@ class CoverageFragmentSelectorTest {
             List.of(
                 new PlanSlot(QuestionType.MULTIPLE_CHOICE, Difficulty.EASY),
                 new PlanSlot(QuestionType.TRUE_FALSE, Difficulty.MEDIUM),
-                new PlanSlot(QuestionType.ESSAY, Difficulty.HARD)));
+                new PlanSlot(QuestionType.OPEN_ANSWER, Difficulty.HARD)));
 
     var result = CoverageFragmentSelector.select(List.of(candidates), null, plan, SEED);
 

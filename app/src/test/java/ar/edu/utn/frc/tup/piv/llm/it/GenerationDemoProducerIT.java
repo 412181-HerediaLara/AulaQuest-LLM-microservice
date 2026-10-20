@@ -95,7 +95,7 @@ class GenerationDemoProducerIT extends AbstractIntegrationIT {
     }
     return """
         {"kind":"THEORY","total_questions":10,
-         "type_percent":{"MULTIPLE_CHOICE":60,"TRUE_FALSE":20,"ESSAY":20},
+         "type_percent":{"MULTIPLE_CHOICE":60,"TRUE_FALSE":20,"OPEN_ANSWER":20},
          "difficulty_percent":{"MEDIUM":100},
          "documents":[%s],"focus_topic":"fundamentos","instructions":"Preguntas cortas"}"""
         .formatted(docs);

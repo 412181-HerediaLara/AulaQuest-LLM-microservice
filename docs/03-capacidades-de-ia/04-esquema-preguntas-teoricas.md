@@ -12,16 +12,16 @@ pregunta. La dificultad no la pide el modelo: la fija el plan del parcial.
 |---|---|---|
 | `MULTIPLE_CHOICE` | `options`, `correctOptionIndex` | exactamente N opciones distintas; un índice existente (desde 0) |
 | `TRUE_FALSE` | `correctAnswer` (booleano) | sin opciones |
-| `SINGLE_WORD` | `correctAnswer` (texto) | una sola palabra, sin espacios |
-| `ESSAY` | `expectedAnswer` | respuesta guía; la corrige el docente |
+| `SHORT_ANSWER` | `correctAnswer` (texto) | una sola palabra, sin espacios |
+| `OPEN_ANSWER` | `expectedAnswer` | respuesta guía; la corrige el docente |
 
 Todos llevan `type` (debe coincidir con el lugar del plan) y `statement` (enunciado).
 
 ```json
 {"type":"MULTIPLE_CHOICE","statement":"¿Qué garantiza ...?","options":["a","b","c","d"],"correctOptionIndex":2}
 {"type":"TRUE_FALSE","statement":"Un índice hash ordena las claves.","correctAnswer":false}
-{"type":"SINGLE_WORD","statement":"¿Cómo se llama el proceso de ...?","correctAnswer":"normalización"}
-{"type":"ESSAY","statement":"Explique ...","expectedAnswer":"Debe mencionar ..."}
+{"type":"SHORT_ANSWER","statement":"¿Cómo se llama el proceso de ...?","correctAnswer":"normalización"}
+{"type":"OPEN_ANSWER","statement":"Explique ...","expectedAnswer":"Debe mencionar ..."}
 ```
 
 Un cerco de código (```` ```json ````) alrededor del objeto se tolera y se descarta.
@@ -54,7 +54,7 @@ Los límites inválidos (cero, mínimo mayor que máximo, menos de 2 opciones) s
 
 ## Validación y regeneración (tarea ref 4626)
 
-Cada respuesta del modelo se lee contra este esquema y, para `SINGLE_WORD`, la respuesta tiene que
+Cada respuesta del modelo se lee contra este esquema y, para `SHORT_ANSWER`, la respuesta tiene que
 aparecer en el fragmento fuente (sin distinguir mayúsculas ni acentos). Si falla, se vuelve a pedir la
 pregunta indicándole al modelo los errores, hasta 3 regeneraciones después del primer intento (4
 llamadas como máximo por pregunta). Pasado el tope la pregunta queda fallida con sus motivos y el resto
@@ -147,8 +147,8 @@ por ahora**: la primera versión queda en los cuatro tipos de arriba, decididos 
 |---|---|---|
 | Opción múltiple | implementado | `MULTIPLE_CHOICE` |
 | Verdadero/Falso | implementado | `TRUE_FALSE` |
-| Respuesta corta | parcial | `SINGLE_WORD` solo acepta una palabra, sin espacios |
-| Respuesta abierta | implementado | `ESSAY`, la corrige el docente |
+| Respuesta corta | parcial | `SHORT_ANSWER` solo acepta una palabra, sin espacios |
+| Respuesta abierta | implementado | `OPEN_ANSWER`, la corrige el docente |
 | Emparejamiento | pendiente | se puede generar desde un fragmento |
 | Poner en orden | pendiente | se puede generar desde un fragmento |
 | Elige la palabra perdida | pendiente | se puede generar desde un fragmento |

@@ -98,7 +98,7 @@ class JdbcGenerationDraftStoreIT extends AbstractGenerationIT {
         new ReviewedQuestion(
             UUID.randomUUID(),
             3,
-            QuestionType.SINGLE_WORD,
+            QuestionType.SHORT_ANSWER,
             Difficulty.HARD,
             "Palabra clave",
             new QuestionAnswer.SingleWord("Polimorfismo"),
@@ -112,7 +112,7 @@ class JdbcGenerationDraftStoreIT extends AbstractGenerationIT {
         new ReviewedQuestion(
             UUID.randomUUID(),
             4,
-            QuestionType.ESSAY,
+            QuestionType.OPEN_ANSWER,
             Difficulty.HARD,
             "Explique encapsulamiento",
             new QuestionAnswer.Essay("Respuesta esperada sobre encapsulamiento"),

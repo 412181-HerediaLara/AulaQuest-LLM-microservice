@@ -99,8 +99,8 @@ export class GenerationRequestFormComponent {
       type_percent: {
         MULTIPLE_CHOICE: Number(this.typeMultipleChoice()),
         TRUE_FALSE: Number(this.typeTrueFalse()),
-        SINGLE_WORD: Number(this.typeSingleWord()),
-        ESSAY: Number(this.typeEssay()),
+        SHORT_ANSWER: Number(this.typeSingleWord()),
+        OPEN_ANSWER: Number(this.typeEssay()),
       },
       difficulty_percent: {
         EASY: Number(this.diffEasy()),

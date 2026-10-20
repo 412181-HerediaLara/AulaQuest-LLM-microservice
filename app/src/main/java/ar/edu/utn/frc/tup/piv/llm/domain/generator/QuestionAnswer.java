@@ -50,7 +50,7 @@ public sealed interface QuestionAnswer {
   record SingleWord(String key) implements QuestionAnswer {
     @Override
     public QuestionType type() {
-      return QuestionType.SINGLE_WORD;
+      return QuestionType.SHORT_ANSWER;
     }
   }
 
@@ -62,7 +62,7 @@ public sealed interface QuestionAnswer {
   record Essay(String expectedAnswer) implements QuestionAnswer {
     @Override
     public QuestionType type() {
-      return QuestionType.ESSAY;
+      return QuestionType.OPEN_ANSWER;
     }
   }
 }
