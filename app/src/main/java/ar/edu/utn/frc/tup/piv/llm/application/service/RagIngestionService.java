@@ -3,6 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagDocumentIngestionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
@@ -332,7 +335,10 @@ public class RagIngestionService {
     // la fila igual se escribe y materializa el tsvector.
     List<EmbeddingResult> chunkEmbeddings =
         RagEmbeddingPolicy.whenEnabled(
-            materialIndex.vectorsEnabled(), () -> embedInLots(chunkTexts, documentId, actor));
+            materialIndex.vectorsEnabled(),
+            () -> AiCallScope.with(
+                new AiCallAttribution(AiCallDomain.RAG, courseCohortId, null),
+                () -> embedInLots(chunkTexts, documentId, actor)));
     Set<UUID> suspects = instructionSuspects(chunks);
     try {
       if (suspects.isEmpty()) {
@@ -510,7 +516,12 @@ public class RagIngestionService {
             document.chunkCount() + 1,
             content);
     materialIndex.addChunk(
-        chunk, materialIndex.vectorsEnabled() ? visualIndexer.embedSafely(content) : null);
+        chunk,
+        materialIndex.vectorsEnabled()
+            ? AiCallScope.with(
+                new AiCallAttribution(AiCallDomain.RAG, document.courseCohortId(), null),
+                () -> visualIndexer.embedSafely(content))
+            : null);
   }
 
   /** Carga y auto-indexa el PDF de demostración PRD en la base de datos.
