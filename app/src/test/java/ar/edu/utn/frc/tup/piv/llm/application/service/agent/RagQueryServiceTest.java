@@ -12,6 +12,9 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
@@ -19,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -41,6 +45,28 @@ class RagQueryServiceTest {
     when(embeddings.embed(anyString(), any()))
         .thenReturn(new EmbeddingResult(new float[768], "fake", "fake-embedding-768"));
     return embeddings;
+  }
+
+  @Test
+  void cohortRetrievalPreservesItsCallerButNeverLeaksAStudentFromAnotherCohort() {
+    var documents = mock(RagDocumentRepository.class);
+    when(documents.findActiveByCourse(cohort)).thenReturn(List.of(activeDocument(UUID.randomUUID())));
+    var embeddings = embeddingsReturning768();
+    var seen = new AtomicReference<AiCallAttribution>();
+    when(embeddings.embed(anyString(), any())).thenAnswer(call -> {
+      seen.set(AiCallScope.current());
+      return new EmbeddingResult(new float[768], "fake", "synthetic-embedding");
+    });
+    var service = new RagQueryService(documents, embeddings, mock(VectorStorePort.class));
+    var tutor = new AiCallAttribution(AiCallDomain.TUTOR, cohort, UUID.randomUUID());
+    AiCallScope.with(tutor, () -> service.retrieveCohortContext(cohort, "synthetic", 3, false));
+    assertThat(seen.get()).isEqualTo(tutor);
+    assertThat(AiCallScope.current()).isEqualTo(AiCallAttribution.NONE);
+    var unrelated = new AiCallAttribution(AiCallDomain.TUTOR, UUID.randomUUID(), UUID.randomUUID());
+    AiCallScope.with(unrelated, () -> service.retrieveCohortContext(cohort, "synthetic", 3, false));
+    assertThat(seen.get()).isEqualTo(new AiCallAttribution(AiCallDomain.AGENT, cohort, null));
+    service.retrieveCohortContext(cohort, "synthetic", 3, false);
+    assertThat(seen.get()).isEqualTo(new AiCallAttribution(AiCallDomain.AGENT, cohort, null));
   }
 
   @Test
