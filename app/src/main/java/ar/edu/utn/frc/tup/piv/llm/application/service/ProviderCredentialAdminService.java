@@ -17,7 +17,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
 /** Mantenimiento de proveedores de la maqueta de Proveedores LLM (ADR-027):
@@ -175,8 +177,18 @@ public class ProviderCredentialAdminService {
 
   private ConnectionResult testConnection(CredentialScope scope, UUID id) {
     Credential current = active(scope, id);
-    return results.cached(id, () -> probe(new ProviderCredentialMaterial(
+    var result = results.cached(id, () -> probe(new ProviderCredentialMaterial(
         current.providerKey(), current.configuration(), secrets.resolve(current.secretHandle()))));
+    // Con el proveedor lleno (3 modelos activos) solo se ofrecen los registrados:
+    // los demás no se podrían registrar. Se filtra después de la caché porque
+    // quitar o registrar un modelo cambia el cupo sin invalidar el resultado.
+    var live = admin.liveModels(id);
+    if (live.size() < MAX_MODELS_PER_PROVIDER) {
+      return result;
+    }
+    Set<String> registered = live.stream().map(ProviderCredentialAdminPort.Model::modelId).collect(Collectors.toSet());
+    return new ConnectionResult(result.latencyMs(),
+        result.models().stream().filter(m -> registered.contains(m.modelId())).toList());
   }
 
   /** Registra un modelo permitido para poder asignarlo; hasta 3 por proveedor.
