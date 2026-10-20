@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -101,6 +102,36 @@ class LlmModelsScreenIT extends AbstractIntegrationIT {
     UUID fresh = UUID.fromString(body(post(models).content("{\"model_id\":\"fake-a\"}")).get("id").asText());
 
     assertThat(fresh).isNotIn(archived);
+  }
+
+  @Test
+  void removingAListedModelThatAFunctionUsesAnswersWithItsUsages() throws Exception {
+    UUID tutor = modelOfANewCredential("fake-tutor-valid");
+    assign("tutor", tutor);
+    archiveAsCandidate(tutor);
+
+    mvc.perform(admin(delete(BASE + "/model-deployments/" + tutor))).andExpect(status().isConflict());
+    assertThat(listedModels()).contains(tutor.toString());
+  }
+
+  @Test
+  void theCoursePreviousEvaluatorCannotBeRemovedWhileItRules() throws Exception {
+    UUID previous = modelOfANewCredential("fake-evaluator");
+    UUID pending = modelOfANewCredential("fake-evaluator");
+    jdbc.update("insert into llm.course_function_model_config(course_cohort_id,function,model_deployment_id,"
+        + "activation_state,previous_model_deployment_id) values(?,'evaluator',?,'PENDING_CALIBRATION',?)",
+        UUID.randomUUID(), pending, previous);
+
+    mvc.perform(admin(delete(BASE + "/model-deployments/" + previous))).andExpect(status().isConflict());
+    assertThat(listedModels()).contains(previous.toString());
+  }
+
+  @Test
+  void anArchivedModelNoFunctionUsesIsGone() throws Exception {
+    UUID unused = modelOfANewCredential("fake-tutor-valid");
+    archiveAsCandidate(unused);
+
+    mvc.perform(admin(delete(BASE + "/model-deployments/" + unused))).andExpect(status().isNotFound());
   }
 
   @Test

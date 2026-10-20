@@ -196,7 +196,8 @@ public class ProviderCredentialAdminService {
       throw new IllegalArgumentException("El modelo " + model + " no está habilitado en este servidor.");
     }
     if (existing.size() >= MAX_MODELS_PER_PROVIDER) {
-      throw new ModelLimitException("Este proveedor ya tiene 3 modelos. Quitá uno para agregar otro.");
+      throw new ModelLimitException("Este proveedor ya tiene 3 modelos activos (los archivados que una función usa no cuentan)."
+          + " Quitá uno para agregar otro.");
     }
     var saved = admin.register(id, current.providerKey(), model, kindOf(model, kind));
     return new RegisteredModel(saved.id(), saved.modelId(), saved.kind());
@@ -219,6 +220,10 @@ public class ProviderCredentialAdminService {
     var usages = admin.deploymentUsages(deploymentId);
     if (!usages.isEmpty()) {
       throw new CredentialInUseException("No se puede quitar un modelo que una función usa.", usages);
+    }
+    // Archivado y sin usos: ya no se muestra, así que para el que lo pide no existe.
+    if (admin.liveModels(credential).stream().noneMatch(m -> m.id().equals(deploymentId))) {
+      throw new ResourceNotFoundException("El modelo no existe");
     }
     repository.archiveCandidate(deploymentId);
   }

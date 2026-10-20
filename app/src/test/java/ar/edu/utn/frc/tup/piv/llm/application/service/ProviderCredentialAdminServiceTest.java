@@ -231,12 +231,25 @@ class ProviderCredentialAdminServiceTest {
   void aRejectedStoredProviderIsNotCalledAgainWithinTheMinute() {
     anthropic();
     stored("anthropic", Map.of(), "ACTIVE", null);
-    when(adapter.discoverModels(any())).thenThrow(new ProviderException("UNAUTHORIZED", "key revocada"));
+    when(adapter.discoverModels(any()))
+        .thenThrow(new ProviderException("PROVIDER_AUTHENTICATION_FAILED", "key revocada"));
 
     for (int i = 0; i < 5; i++) {
       assertThatThrownBy(() -> service.testConnection(null, ID)).isInstanceOf(ProviderException.class);
     }
     verify(adapter, times(1)).discoverModels(any());
+  }
+
+  @Test
+  void aStoredProviderThatTimedOutIsProbedAgainOnReload() {
+    anthropic();
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    when(adapter.discoverModels(any())).thenThrow(new ProviderException("PROVIDER_HTTP_503", "no responde"));
+
+    for (int i = 0; i < 3; i++) {
+      assertThatThrownBy(() -> service.testConnection(null, ID)).isInstanceOf(ProviderException.class);
+    }
+    verify(adapter, times(3)).discoverModels(any());
   }
 
   @Test
@@ -357,11 +370,27 @@ class ProviderCredentialAdminServiceTest {
     verify(repository, never()).archiveCandidate(model);
 
     when(admin.deploymentUsages(model)).thenReturn(List.of());
+    when(admin.liveModels(ID)).thenReturn(List.of(new ProviderCredentialAdminPort.Model(model, "m", "chat")));
     service.removeModel(null, model);
     verify(repository).archiveCandidate(model);
 
     when(admin.credentialOf(model)).thenReturn(null);
     assertThatThrownBy(() -> service.removeModel(null, model)).isInstanceOf(ResourceNotFoundException.class);
+  }
+
+  @Test
+  void anArchivedModelStillInUseAnswersWithItsUsagesAndOneUnusedIsGone() {
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    UUID model = UUID.randomUUID();
+    when(admin.credentialOf(model)).thenReturn(ID);
+    when(admin.liveModels(ID)).thenReturn(List.of());
+    when(admin.deploymentUsages(model)).thenReturn(List.of("TUTOR · principal"));
+
+    assertThatThrownBy(() -> service.removeModel(null, model)).isInstanceOf(CredentialInUseException.class);
+
+    when(admin.deploymentUsages(model)).thenReturn(List.of());
+    assertThatThrownBy(() -> service.removeModel(null, model)).isInstanceOf(ResourceNotFoundException.class);
+    verify(repository, never()).archiveCandidate(model);
   }
 
   @Test

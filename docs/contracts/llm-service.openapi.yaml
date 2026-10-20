@@ -34,7 +34,7 @@ info:
 
     ## Cambios de la 3.16.0 (aditivo)
 
-    `POST /courses/{courseId}/ai-setup` acepta `Idempotency-Key` opcional: repetir el pedido con la misma clave devuelve la primera respuesta en lugar de cargar otra key (la misma clave con otro cuerpo responde 422). "Probar conexión" (las seis rutas `.../connection-test`) tiene un tope por usuario y por minuto (`llm.providers.connection-test.max-per-minute`, 10 por defecto): al pasarlo responde 429 `rate_limited` con `Retry-After`.
+    `POST /courses/{courseId}/ai-setup` acepta `Idempotency-Key` opcional: repetir el pedido con la misma clave devuelve la primera respuesta en lugar de cargar otra key (la misma clave con otro cuerpo responde 422). "Probar conexión" con key nueva (las tres rutas `.../provider-credentials/connection-test`) tiene un tope por usuario y por minuto (`llm.providers.connection-test.max-per-minute`, 10 por defecto): al pasarlo responde 429 `rate_limited` con `Retry-After`. La de una credencial guardada (`.../{credentialId}/connection-test`) no cuenta para ese tope: repetida dentro del minuto devuelve el último éxito o rechazo definitivo (422) sin llamar al proveedor; un 503 no se reutiliza, y editar o rotar la key lo descarta.
 
     ## Cambios de la 3.15.0 (aditivo)
 
@@ -706,7 +706,7 @@ paths:
       operationId: testMyProviderConnection
       security: [{gatewayUser: []}]
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RateLimited'}}
+      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /me/provider-credentials/{credentialId}/models:
     post:
       summary: Register a model of one of my keys (up to 3 per key); the teacher or the admin is who enables models (decision of 16/10)
@@ -714,7 +714,7 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderModelRegistration'}}}}
-      responses: {'200': {description: Registered model, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialModel'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'400': {$ref: '#/components/responses/Problem'}, '200': {description: Registered model, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialModel'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /me/model-deployments/{deploymentId}:
     delete:
       summary: Remove a model of one of my keys that no function uses
@@ -813,14 +813,14 @@ paths:
       summary: Test a stored course key with its key from the Vault
       operationId: testCourseProviderConnection
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RateLimited'}}
+      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/provider-credentials/{credentialId}/models:
     post:
       summary: Register a model of a course key (up to 3 per key)
       operationId: registerCourseProviderModel
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderModelRegistration'}}}}
-      responses: {'200': {description: Registered model, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialModel'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'400': {$ref: '#/components/responses/Problem'}, '200': {description: Registered model, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialModel'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/model-deployments/{deploymentId}:
     delete:
       summary: Remove a model of a course key that no course function uses
@@ -1082,14 +1082,14 @@ paths:
       summary: Test a stored provider with its key from the Vault
       operationId: testProviderConnection
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RateLimited'}}
+      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/provider-credentials/{credentialId}/models:
     post:
       summary: Register a model of the provider so a function can use it (up to 3 per provider); registering it again returns the same one
       operationId: registerProviderModel
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderModelRegistration'}}}}
-      responses: {'200': {description: Registered model, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialModel'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {description: 'Provider already has 3 models (error=model_limit)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+      responses: {'400': {$ref: '#/components/responses/Problem'}, '200': {description: Registered model, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialModel'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {description: 'Provider already has 3 models (error=model_limit)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
   /admin/model-deployments/{deploymentId}:
     delete:
       summary: Remove a registered model no function uses
@@ -1133,6 +1133,7 @@ paths:
   /admin/evaluator-models/active:
     get:
       summary: Get the active evaluator model
+      description: El despliegue con `evaluator_state=ACTIVE`; si no hay ninguno, el que asigna `function_model_config` a la función evaluator (si está habilitada), que es el que invoca el Gateway. Sin ninguno de los dos, cuerpo nulo.
       operationId: getActiveEvaluatorModel
       security: [{gatewayUser: []}, {gatewayService: []}]
       responses: {'200': {description: Despliegue activo, content: {application/json: {schema: {$ref: '#/components/schemas/Deployment'}}}}, '403': {$ref: '#/components/responses/Problem'}}

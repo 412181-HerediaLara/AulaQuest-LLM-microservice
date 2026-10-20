@@ -68,7 +68,7 @@ public interface ProviderCredentialAdminPort {
   Model register(UUID credentialId, String providerKey, String modelId, String kind);
 
   /** @param deploymentId modelo consultado
-   * @return la credencial dueña, o {@code null} si no existe */
+   * @return la credencial dueña, aunque esté archivado, o {@code null} si no existe */
   UUID credentialOf(UUID deploymentId);
 
   /** @param function función

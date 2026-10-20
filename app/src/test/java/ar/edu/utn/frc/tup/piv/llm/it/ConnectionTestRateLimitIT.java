@@ -71,4 +71,32 @@ class ConnectionTestRateLimitIT extends AbstractIntegrationIT {
     }
     assertThat(probe(ana).getStatus()).isEqualTo(200);
   }
+
+  @Test
+  void theGlobalNewKeyRouteIsLimitedToo() throws Exception {
+    UUID admin = UUID.randomUUID();
+    MockHttpServletRequestBuilder global = post("/api/llm/admin/provider-credentials/connection-test")
+        .header("X-Principal-Type", "user").header("X-User-Id", admin.toString())
+        .header("X-User-Roles", "ADMIN").contentType(MediaType.APPLICATION_JSON).content(FAKE_KEY);
+
+    for (int i = 0; i < 10; i++) {
+      assertThat(mvc.perform(global).andReturn().getResponse().getStatus()).isEqualTo(200);
+    }
+    assertThat(mvc.perform(global).andReturn().getResponse().getStatus()).isEqualTo(429);
+  }
+
+  @Test
+  void anEncodedSavedCredentialPathDoesNotCount() throws Exception {
+    UUID ana = UUID.randomUUID();
+    String saved = json.readTree(as(ana, post(KEYS).content(
+            "{\"provider_key\":\"fake\",\"display_name\":\"Codificada " + UUID.randomUUID()
+                + "\",\"configuration\":{},\"secrets\":{}}")).getContentAsString())
+        .get("id").asText();
+    URI encoded = URI.create(KEYS + "/" + saved + "/connection%2Dtest");
+
+    for (int i = 0; i < 15; i++) {
+      assertThat(as(ana, post(encoded)).getStatus()).isEqualTo(200);
+    }
+    assertThat(probe(ana).getStatus()).isEqualTo(200);
+  }
 }

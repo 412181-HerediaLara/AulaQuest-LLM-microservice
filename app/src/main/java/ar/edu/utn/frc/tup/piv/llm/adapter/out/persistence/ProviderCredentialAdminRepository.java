@@ -153,7 +153,8 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
   }
 
   /** @param deploymentId modelo registrado
-   * @return funciones que lo usan como principal o respaldo */
+   * @return funciones que lo usan: principal, respaldo o anterior
+   *     de un curso en calibración */
   @Override
   public List<String> deploymentUsages(UUID deploymentId) {
     return jdbc.queryForList(
@@ -163,8 +164,13 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
             + " union all select upper(function)||' · principal · curso '||course_cohort_id"
             + " from llm.course_function_model_config where model_deployment_id=?"
             + " union all select upper(function)||' · respaldo '||priority||' · curso '||course_cohort_id"
-            + " from llm.course_function_model_backups where model_deployment_id=? order by 1",
-        String.class, deploymentId, deploymentId, deploymentId, deploymentId);
+            + " from llm.course_function_model_backups where model_deployment_id=?"
+            // Con un evaluador nuevo pendiente de calibración rige el anterior
+            // (FunctionModelConfigRepository): quitarlo dejaría al curso sin el que usa.
+            + " union all select upper(function)||' · anterior · curso '||course_cohort_id"
+            + " from llm.course_function_model_config where previous_model_deployment_id=?"
+            + " and activation_state<>'ACTIVE' order by 1",
+        String.class, deploymentId, deploymentId, deploymentId, deploymentId, deploymentId);
   }
 
   /** @param credentialId credencial
@@ -217,11 +223,13 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
   }
 
   /** @param deploymentId modelo registrado
-   * @return la credencial dueña, o {@code null} si no existe o está archivado */
+   * @return la credencial dueña, aunque esté archivado, o {@code null} si no existe */
   @Override
   public UUID credentialOf(UUID deploymentId) {
+    // Incluye los archivados: uno que una función todavía usa se lista en la
+    // tarjeta y quitarlo tiene que responder con sus usos, no "no existe".
     return jdbc.query(
-            "select credential_id from llm.model_deployments where id=? and candidate_archived_at is null",
+            "select credential_id from llm.model_deployments where id=?",
             (rs, row) -> rs.getObject("credential_id", UUID.class), deploymentId)
         .stream().findFirst().orElse(null);
   }

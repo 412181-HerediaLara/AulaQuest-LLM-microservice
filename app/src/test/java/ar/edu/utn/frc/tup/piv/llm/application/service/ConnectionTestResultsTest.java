@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService.ConnectionResult;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -12,6 +14,9 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
@@ -86,7 +91,7 @@ class ConnectionTestResultsTest {
     UUID revoked = UUID.randomUUID();
     Supplier<ConnectionResult> rejected = () -> {
       calls.incrementAndGet();
-      throw new ProviderException("UNAUTHORIZED", "key revocada");
+      throw new ProviderException("PROVIDER_AUTHENTICATION_FAILED", "key revocada");
     };
 
     for (int i = 0; i < 5; i++) {
@@ -96,5 +101,75 @@ class ConnectionTestResultsTest {
 
     clock.advance(ConnectionTestResults.TTL);
     assertThat(results.cached(revoked, this::probe).latencyMs()).isEqualTo(2);
+  }
+
+  @Test
+  void aPassingFailureIsNotRememberedSoReloadingProbesAgain() {
+    var results = new ConnectionTestResults(clock);
+    UUID flaky = UUID.randomUUID();
+    Supplier<ConnectionResult> timeout = () -> {
+      calls.incrementAndGet();
+      throw new ProviderException("TIMEOUT", "sin respuesta", null, ProviderFailure.of(ProviderFailureCategory.TIMEOUT));
+    };
+
+    assertThatThrownBy(() -> results.cached(flaky, timeout)).isInstanceOf(ProviderException.class);
+    assertThatThrownBy(() -> results.cached(flaky, timeout)).isInstanceOf(ProviderException.class);
+    assertThat(calls).hasValue(2);
+
+    assertThat(results.cached(flaky, this::probe).latencyMs()).isEqualTo(3);
+  }
+
+  @Test
+  void anErrorOutsideTheProviderIsNotRememberedEither() {
+    var results = new ConnectionTestResults(clock);
+    UUID id = UUID.randomUUID();
+
+    assertThatThrownBy(() -> results.cached(id, () -> {
+      throw new IllegalArgumentException("configuración inválida");
+    })).isInstanceOf(IllegalArgumentException.class);
+
+    assertThat(results.cached(id, this::probe).latencyMs()).isEqualTo(1);
+  }
+
+  @Test
+  void onlyRejectionsThatRepeatAreDefinitive() {
+    assertThat(ConnectionTestResults.definitive(new ProviderException("PROVIDER_HTTP_401", "x"))).isTrue();
+    assertThat(ConnectionTestResults.definitive(new ProviderException("INVALID_CREDENTIAL", "x"))).isTrue();
+    assertThat(ConnectionTestResults.definitive(new ProviderException("PROVIDER_HTTP_429", "x"))).isFalse();
+    assertThat(ConnectionTestResults.definitive(new ProviderException("PROVIDER_HTTP_503", "x"))).isFalse();
+    assertThat(ConnectionTestResults.definitive(new ProviderException("SECRET_STORE_UNAVAILABLE", "x"))).isFalse();
+    assertThat(ConnectionTestResults.definitive(new ProviderException(null, "x"))).isFalse();
+    assertThat(ConnectionTestResults.definitive(new ProviderException("X", "x", null,
+        ProviderFailure.of(ProviderFailureCategory.ACCESS_DENIED)))).isTrue();
+    assertThat(ConnectionTestResults.definitive(new ProviderException("PROVIDER_HTTP_401", "x", null,
+        ProviderFailure.of(ProviderFailureCategory.CAPACITY_LIMITED)))).isFalse();
+  }
+
+  @Test
+  void aSlowProbeOfOneCredentialNeitherBlocksAnotherNorRunsTwice() throws Exception {
+    var results = new ConnectionTestResults(clock);
+    UUID slow = UUID.randomUUID();
+    var started = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    Supplier<ConnectionResult> waiting = () -> {
+      started.countDown();
+      try {
+        release.await(5, TimeUnit.SECONDS);
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
+      return probe();
+    };
+
+    var first = CompletableFuture.supplyAsync(() -> results.cached(slow, waiting));
+    assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+    var second = CompletableFuture.supplyAsync(() -> results.cached(slow, waiting));
+
+    assertThat(results.cached(UUID.randomUUID(), this::probe).latencyMs()).isEqualTo(1);
+    release.countDown();
+
+    assertThat(first.get(5, TimeUnit.SECONDS).latencyMs()).isEqualTo(2);
+    assertThat(second.get(5, TimeUnit.SECONDS).latencyMs()).isEqualTo(2);
+    assertThat(calls).hasValue(2);
   }
 }
