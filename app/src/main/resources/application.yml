@@ -87,6 +87,11 @@ llm:
     # "Probar conexión" por usuario y por minuto (HU 10087); 0 lo apaga.
     connection-test:
       max-per-minute: ${LLM_PROVIDERS_CONNECTION_TEST_MAX_PER_MINUTE:10}
+    # Modelos que ofrece el descubrimiento de "Probar conexión" y que se pueden registrar, separados por
+    # coma (sin "models/", sin distinguir mayúsculas). Sin ":free" habilita también la variante gratuita;
+    # con ":free", solo la gratuita. Vacío ofrece el catálogo entero del proveedor.
+    discovery:
+      allowed-models: ${LLM_PROVIDERS_DISCOVERY_ALLOWED_MODELS:}
   # Consumo y costo de IA: cada llamada del Gateway queda en llm.ai_call_log.
   consumption:
     # Techo mensual global en USD, contra el que el resumen del administrador mide el gasto.

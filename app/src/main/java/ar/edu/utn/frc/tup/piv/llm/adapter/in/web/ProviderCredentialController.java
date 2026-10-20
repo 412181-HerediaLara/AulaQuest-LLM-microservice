@@ -252,7 +252,7 @@ public class ProviderCredentialController {
 
   /** Consulta al proveedor qué modelos están disponibles con la credencial.
    * @param id credencial activa a usar.
-   * @return los modelos descubiertos.
+   * @return los modelos descubiertos que el servidor permite registrar.
    * @throws IllegalStateException si la credencial no está activa. */
   @PostMapping("/provider-credentials/{id}/discover-models")
   public ModelPage discover(@PathVariable UUID id) {
@@ -262,6 +262,8 @@ public class ProviderCredentialController {
     try {
       return new ModelPage(
           registry.required(credential.providerKey()).discoverModels(material).stream()
+              // La misma lista que "Probar conexión": lo que no se puede registrar no se ofrece.
+              .filter(m -> adminService.discoverable(m.modelId()))
               .map(ModelDescriptorResponse::from)
               .toList());
     } catch (RuntimeException failure) {
