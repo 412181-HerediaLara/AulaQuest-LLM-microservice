@@ -48,9 +48,6 @@ public final class GatewayPermissionSource implements PermissionSource {
               .accept(MediaType.APPLICATION_JSON)
               .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.token());
       var identity = AuthzIdentity.current(headers);
-      if (identity.organizationId() != null) {
-        request.header(headers.getOrganizationId(), identity.organizationId().toString());
-      }
       if (identity.traceparent() != null) {
         request.header(headers.getTraceparent(), identity.traceparent());
       }

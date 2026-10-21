@@ -49,7 +49,9 @@ class GatewayPermissionSourceTest {
         .expect(requestTo("http://users/internal/authz/users/" + USER_ID + "/permissions"))
         .andExpect(method(HttpMethod.GET))
         .andExpect(header("Authorization", "Bearer service-token"))
-        .andExpect(header("X-Organization-Id", ORGANIZATION_ID.toString()))
+        .andExpect(
+            request ->
+                assertThat(request.getHeaders()).doesNotContainKey("X-Organization-Id"))
         .andExpect(header("X-Request-Id", "request-101"))
         .andExpect(header("traceparent", "00-11111111111111111111111111111111-2222222222222222-01"))
         .andRespond(
