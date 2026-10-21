@@ -62,8 +62,33 @@ trataba así responde igual. `QuestionGenerationService` la atrapa por pregunta.
   `GenerationJobRunnerAiDisabledTest`, `DraftReviewServiceTest` y `GenerationDraftControllerTest`.
 - Checkstyle y PMD sin violaciones.
 
+## Prueba de punta a punta en local
+
+El proveedor fake no puede fallar en una sola llamada, así que se usó un proveedor simulado:
+
+- **Simulación del proveedor.** Un MockServer con la API de OpenAI (`/v1/models` y `/v1/chat/completions`)
+  corrió en la misma red que `llm-service`, porque el adaptador acepta HTTP solo contra `localhost`.
+- **Credencial.** Se registró una credencial `openai-compatible` con `baseUrl` `http://localhost:1080/v1`
+  y una clave inventada para la prueba, se le agregó el despliegue `mock-gen` y se asignó a la función
+  generador.
+- **Interruptor de desarrollo.** Para apuntar a `localhost` se encendió
+  `LLM_PROVIDERS_ALLOW_PRIVATE_ENDPOINTS`, solo en el contenedor de prueba.
+- **Entorno.** Imagen construida desde esta rama, en un proyecto de Compose aparte, con la configuración
+  fuera del repositorio. Pedidos de 4 preguntas de verdadero/falso en la cohorte de la demo.
+
+| Caso | Resultado |
+|---|---|
+| Proveedor sin fallas | `READY`, 4 preguntas generadas |
+| Las 3 llamadas de una pregunta (los reintentos del gateway) responden 500 | `READY` en el primer intento: la pregunta 1 queda `generation_failed` con el motivo fijo y las otras 3 se generan. El mock registró 200, 500, 500, 500, 200, 200, 200 |
+| Aprobar la pregunta fallida | 400 «No se puede aprobar una pregunta que falló en su generación» |
+| Regenerar la pregunta fallida con el proveedor sano | 200: queda generada |
+| Regenerar una pregunta con el proveedor caído | 409 «Fallo al invocar el modelo del generador», igual que antes del cambio |
+| Todas las llamadas responden 500 | El pedido se corta y el trabajo lo reintenta: `FAILED` con `GENERATION_FAILED` al tercer intento, como antes |
+
+Observación, sin cambios en este PR: la regeneración de una pregunta con el proveedor caído responde 409
+(`IllegalStateException`). Un 503 describiría mejor el error, pero cambiaría la respuesta de esa ruta.
+
 ## Qué no cubre
 
-- No se probó de punta a punta con un proveedor que falle en una sola pregunta: el proveedor fake no tiene
-  forma de fallar en una llamada puntual. El caso está cubierto por los tests del servicio.
+- No se probó con un proveedor real que falle: la falla se simuló con el mock.
 - La calidad de opción múltiple (#11483) va aparte.
