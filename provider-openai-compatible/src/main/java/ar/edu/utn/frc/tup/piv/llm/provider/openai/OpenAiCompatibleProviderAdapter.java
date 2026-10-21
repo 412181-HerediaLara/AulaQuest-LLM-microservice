@@ -136,10 +136,10 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
               .GET()
               .build();
       JsonNode values = json.readTree(responseTransport.apply(request)).path("data");
-      boolean groq = OpenAiModelCatalog.isGroq(baseUrl(credential));
+      String baseUrl = baseUrl(credential);
       return values.findValuesAsText("id").stream()
           .filter(OpenAiModelCatalog::isChatModel)
-          .filter(id -> !groq || OpenAiModelCatalog.isAllowed(id))
+          .filter(id -> OpenAiModelCatalog.isOffered(baseUrl, id))
           .sorted()
           .map(value -> new ModelDescriptor(value, value, null, capabilitiesFor(value), Map.of()))
           .toList();

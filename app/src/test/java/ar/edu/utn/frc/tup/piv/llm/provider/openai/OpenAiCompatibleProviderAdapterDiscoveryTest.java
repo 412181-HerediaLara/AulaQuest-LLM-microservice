@@ -50,9 +50,24 @@ class OpenAiCompatibleProviderAdapterDiscoveryTest {
     assertThat(adapter.discoverModels(GROQ)).isEmpty();
   }
 
+  @Test
+  void openRouterListsOnlyTheChosenPaidModels() {
+    var adapter = catalog(
+        "z-ai/glm-4.5", "openai/gpt-oss-120b", "openai/gpt-oss-120b:free",
+        "meta-llama/llama-3.3-70b-instruct", "meta-llama/llama-3.3-70b-instruct:free",
+        "qwen/qwen3.8-27b", "z-ai/glm-5.3-flash:batch", "openai/gpt-oss-20b",
+        "openai/text-embedding-3-small");
+
+    assertThat(adapter.discoverModels(credentialFor("https://openrouter.ai/api/v1")))
+        .extracting(ModelDescriptor::modelId)
+        .containsExactly(
+            "meta-llama/llama-3.3-70b-instruct", "openai/gpt-oss-120b", "openai/gpt-oss-20b",
+            "qwen/qwen3.8-27b");
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {
-      "https://api.openai.com/v1", "https://openrouter.ai/api/v1",
+      "https://api.openai.com/v1", "https://openrouter.ai.evil.example/api/v1",
       "https://llm.frc.utn.edu.ar/v1", "https://api.groq.com.evil.example/v1"})
   void otherProvidersKeepTheGenericDiscovery(String baseUrl) {
     var adapter = catalog("gpt-4o-mini", "whisper-1", "openai/gpt-oss-120b", "gpt-4o");
