@@ -12,8 +12,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
 import org.junit.jupiter.api.BeforeEach;
@@ -79,20 +77,13 @@ public abstract class AbstractIntegrationIT {
   @MockitoBean
   protected CourseAiModePort modes;
 
-  /** Permiso de calibración: en tests Courses no está levantado. */
-  @MockitoBean
-  protected CourseCalibrationPermissionPort calibrationPermissions;
-
   /**
    * En el entorno de test Courses no está levantado (o no tiene la cohorte); por defecto todos los
-   * ITs asumen modo AI_ENABLED y permiso de calibración ALLOWED salvo que la prueba configure
-   * explícitamente otro valor en {@link #modes} o {@link #calibrationPermissions}.
+   * ITs asumen modo AI_ENABLED salvo que la prueba configure explícitamente otro valor en {@link #modes}.
    */
   @BeforeEach
   void defaultCourseAiMode() {
     lenient().when(modes.modeOf(any())).thenReturn(CourseAiMode.AI_ENABLED);
-    lenient().when(calibrationPermissions.permissionOf(any()))
-        .thenReturn(CalibrationPermission.ALLOWED);
   }
 
   protected static final java.util.UUID FAKE_CREDENTIAL =
