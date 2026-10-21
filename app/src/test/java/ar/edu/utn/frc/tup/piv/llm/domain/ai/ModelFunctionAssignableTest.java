@@ -17,4 +17,10 @@ class ModelFunctionAssignableTest {
             ModelFunction.SOCIAL_MODERATION_BATCH,
             ModelFunction.OPEN_ANSWER_GRADER);
   }
+
+  @Test
+  void thePracticalGraderHasAModelOfItsOwnApartFromTheTutorEvaluator() {
+    assertThat(ModelFunction.PRACTICAL_GRADER.assignable()).isTrue();
+    assertThat(ModelFunction.PRACTICAL_GRADER).isNotEqualTo(ModelFunction.EVALUATOR);
+  }
 }

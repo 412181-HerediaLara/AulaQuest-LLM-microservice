@@ -33,7 +33,11 @@ public enum ModelFunction {
    * #240): sus embeddings y su juez. El juez usa el modelo de
    * {@link #EVALUATOR} y los embeddings el de {@link #EMBEDDING}; agotarlo
    * deja al corrector sin IA y no al evaluador ni al RAG, ni al revés. */
-  OPEN_ANSWER_GRADER;
+  OPEN_ANSWER_GRADER,
+  /** Evaluador de desafíos prácticos: modelo propio, asignable global y por
+   * curso, aparte del evaluador del tutor ({@link #EVALUATOR}). Sin
+   * calibración en este servicio: las rúbricas las maneja Desafíos. */
+  PRACTICAL_GRADER;
 
   /** La moderación social no tiene modelo asignable: la rutea su propio
    * Round Robin y no figura en el CHECK de function_model_config. El
