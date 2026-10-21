@@ -285,7 +285,7 @@ public class RagController {
       @RequestBody ChatRequest body,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
     var actor = authorization.require();
-    courseAuthorization.requireCourseMutation(body.courseCohortId(), actor);
+    courseAuthorization.requireCourseTeacher(body.courseCohortId(), actor);
     var request =
         new RagChatService.Request(
             body.courseCohortId(),

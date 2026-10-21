@@ -137,6 +137,16 @@ public class EvaluationPresetService {
         .orElseThrow(() -> new ResourceNotFoundException("La plantilla no existe"));
   }
 
+  /** Publicar copia contenido del curso: el docente de solo lectura, o al que
+   * Cursos niega la escritura, no publica; un can_write ausente no bloquea.
+   * @param membership membresía del actor en el curso de origen.
+   * @return si el actor puede publicar desde ese curso. */
+  private static boolean canPublishFrom(CourseMembershipPort.Membership membership) {
+    return membership.isActiveCourseTeacher()
+        && !"PROFESSOR_READ_ONLY".equalsIgnoreCase(membership.role().trim())
+        && !Boolean.FALSE.equals(membership.canWrite());
+  }
+
   /** Publica la foto de una rúbrica modular y de un Golden Set opcional del
    * mismo curso. Solo puede hacerlo un docente activo del curso de origen.
    * @param command datos de la plantilla.
@@ -166,7 +176,7 @@ public class EvaluationPresetService {
             .orElseThrow(
                 () -> new IllegalArgumentException(
                     "La rúbrica origen debe ser una rúbrica modular publicada de un curso"));
-    if (!memberships.membership(rubric.courseId(), actor.delegatedUserId(), actor).isActiveCourseTeacher()) {
+    if (!canPublishFrom(memberships.membership(rubric.courseId(), actor.delegatedUserId(), actor))) {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN, "El actor no puede administrar el curso origen");
     }
     String userPrompt = rubric.userPrompt() == null ? "" : rubric.userPrompt();

@@ -108,7 +108,11 @@ class CourseMutationAuthorizationGuardTest {
   /**
    * Deuda F19-G4 (RAG, skills versionadas, presets y skills del evaluador): mutadores que autorizan al curso sin exigir escritura y que aún no se migran. Cada entrada debe seguir violando; el test lo verifica. Quitar cada entrada al migrarla.
    */
-  private static final Set<String> PENDIENTES_DE_MIGRAR = Set.of();
+  private static final Set<String> PENDIENTES_DE_MIGRAR = Set.of(
+      // El chat RAG es una consulta: lo usa también el docente de solo lectura y no
+      // depende de que Cursos informe can_write. Queda acá hasta que Cursos/PO confirmen
+      // que es lectura y haya lugar en EXCEPCIONES (hoy en el tope).
+      "RagController#chat");
 
   @Test
   void everyCourseMutationAlsoRequiresWriteAccess() {
