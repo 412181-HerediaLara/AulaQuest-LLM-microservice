@@ -72,7 +72,7 @@ public final class CatalogCodes {
 
   /** Dependencia caída, sin respuesta a tiempo o con error de servidor.
    * @param detail texto para humanos
-   * @param dependency nombre de la dependencia ({@code courses}, {@code identity}, ...)
+   * @param dependency nombre de la dependencia, por ejemplo {@code courses}
    * @param cause causa original, puede ser {@code null}
    * @return falla {@code SERVICE_UNAVAILABLE} */
   public static CodedException unavailable(String detail, String dependency, Throwable cause) {

@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import java.util.Map;
 import org.springframework.http.HttpHeaders;
+import org.springframework.util.MultiValueMap;
 
 /** Excepción de cuota diaria agotada (HU LLM-S18-H01 · T5). Emite HTTP 429 con
  * cabecera Retry-After. */
@@ -30,8 +31,8 @@ public final class QuotaExceededException extends CodedException {
   }
 
   /** @return cabeceras HTTP con Retry-After si los segundos son positivos */
-  public HttpHeaders getHeaders() {
-    var headers = new HttpHeaders();
+  public MultiValueMap<String, String> getHeaders() {
+    MultiValueMap<String, String> headers = new HttpHeaders();
     if (retryAfterSeconds > 0) {
       headers.set(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfterSeconds));
     }
