@@ -8,6 +8,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.AppealPage;
 import ar.edu.utn.frc.tup.piv.llm.application.model.AppealStatus;
 import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationAppeal;
@@ -23,7 +25,6 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 class EvaluationAppealServiceTest {
   private static final Instant PUBLISHED_AT = Instant.parse("2026-10-01T10:00:00Z");
@@ -50,8 +51,8 @@ class EvaluationAppealServiceTest {
   private static void assertStatus(Runnable action, HttpStatus expected) {
     assertThatThrownBy(action::run)
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            e -> assertThat(e.getStatusCode()).isEqualTo(expected));
+            CodedException.class,
+            e -> assertThat(LlmErrorCode.statusOf(e)).isEqualTo(expected));
   }
 
   @Test
@@ -98,7 +99,7 @@ class EvaluationAppealServiceTest {
     Throwable missing = catchStatus(() -> service.submit(UUID.randomUUID(), learnerId, "ok"));
 
     assertThat(foreign).hasMessage(missing.getMessage());
-    assertThat(((ResponseStatusException) foreign).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(LlmErrorCode.statusOf((CodedException) foreign)).isEqualTo(HttpStatus.NOT_FOUND);
   }
 
   @Test
@@ -133,12 +134,41 @@ class EvaluationAppealServiceTest {
     assertThat(serviceAt("2026-10-02T10:00:00Z").list(course, null, 0, 20)).isSameAs(page);
   }
 
+  @Test
+  void everyFailureCarriesItsCatalogCodeAndParams() {
+    storedEvaluation();
+    var late = serviceAt("2026-10-15T10:00:01Z");
+    when(appeals.insert(any())).thenReturn(Optional.empty());
+    var onTime = serviceAt("2026-10-02T10:00:00Z");
+
+    assertThat(catchStatus(() -> late.submit(attemptId, learnerId, "ok")))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> {
+              assertThat(e.code()).isEqualTo("LLM_APPEAL_WINDOW_EXPIRED");
+              assertThat(e.params()).containsEntry("windowDays", 14L);
+            });
+    assertThat(catchStatus(() -> onTime.submit(UUID.randomUUID(), learnerId, "ok")))
+        .isInstanceOfSatisfying(
+            CodedException.class, e -> assertThat(e.code()).isEqualTo("LLM_EVALUATION_NOT_FOUND"));
+    assertThat(catchStatus(() -> onTime.submit(attemptId, learnerId, "ok")))
+        .isInstanceOfSatisfying(
+            CodedException.class, e -> assertThat(e.code()).isEqualTo("LLM_APPEAL_ALREADY_EXISTS"));
+    assertThat(catchStatus(() -> onTime.list(course, "OPEN", 0, 101)))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> {
+              assertThat(e.code()).isEqualTo("VALIDATION_ERROR");
+              assertThat(e.errors()).extracting(error -> error.get("field")).containsExactly("size");
+            });
+  }
+
   private static Throwable catchStatus(Runnable action) {
     try {
       action.run();
-    } catch (ResponseStatusException e) {
+    } catch (CodedException e) {
       return e;
     }
-    throw new AssertionError("Se esperaba un ResponseStatusException");
+    throw new AssertionError("Se esperaba un CodedException");
   }
 }

@@ -9,6 +9,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.TeacherEvaluationPage;
 import ar.edu.utn.frc.tup.piv.llm.application.model.TeacherEvaluationState;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherEvaluationQueryPort;
@@ -19,7 +21,6 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 class TeacherEvaluationQueryServiceTest {
   private final TeacherEvaluationQueryPort queries = mock(TeacherEvaluationQueryPort.class);
@@ -67,17 +68,19 @@ class TeacherEvaluationQueryServiceTest {
 
     assertThatThrownBy(() -> service.detail(course, attempt, 0, 20))
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
+            CodedException.class,
             e -> {
-              assertThat(e.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-              assertThat(e.getReason()).isEqualTo(TeacherEvaluationQueryService.NOT_FOUND);
+              assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.NOT_FOUND);
+              assertThat(e.getMessage()).isEqualTo(TeacherEvaluationQueryService.NOT_FOUND);
+              assertThat(e.code()).isEqualTo("LLM_EVALUATION_NOT_FOUND");
+              assertThat(e.params()).containsEntry("attemptId", attempt.toString());
             });
   }
 
   private static void assertBadRequest(org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
     assertThatThrownBy(call)
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+            CodedException.class,
+            e -> assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST));
   }
 }

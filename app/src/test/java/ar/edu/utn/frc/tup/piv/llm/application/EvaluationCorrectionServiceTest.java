@@ -11,6 +11,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CorrectionCommand;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CorrectionOrigin;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CorrectionOutcome;
@@ -35,7 +37,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 class EvaluationCorrectionServiceTest {
   private final PublishedEvaluationQueryPort published = mock(PublishedEvaluationQueryPort.class);
@@ -83,8 +84,8 @@ class EvaluationCorrectionServiceTest {
   private static void assertStatus(Runnable action, HttpStatus expected) {
     assertThatThrownBy(action::run)
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            e -> assertThat(e.getStatusCode()).isEqualTo(expected));
+            CodedException.class,
+            e -> assertThat(LlmErrorCode.statusOf(e)).isEqualTo(expected));
   }
 
   @Test
@@ -271,16 +272,49 @@ class EvaluationCorrectionServiceTest {
     Throwable missing = catchStatus(() -> service.correct(course, UUID.randomUUID(), teacher, command));
 
     assertThat(foreign).hasMessage(missing.getMessage());
-    assertThat(((ResponseStatusException) foreign).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(LlmErrorCode.statusOf((CodedException) foreign)).isEqualTo(HttpStatus.NOT_FOUND);
     verify(corrections, never()).lock(any());
+  }
+
+  @Test
+  void everyFailureCarriesItsCatalogCode() {
+    var service = service(false);
+    when(appeals.findByEvaluation(evaluationId)).thenReturn(Optional.empty());
+    var appealCommand = corrected(CorrectionOrigin.APPEAL, 90, 95, 80);
+
+    assertThat(catchStatus(() -> service.correct(course, UUID.randomUUID(), teacher, appealCommand)))
+        .isInstanceOfSatisfying(
+            CodedException.class, e -> assertThat(e.code()).isEqualTo("LLM_EVALUATION_NOT_FOUND"));
+    assertThat(catchStatus(() -> service.correct(course, attempt, teacher, appealCommand)))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> assertThat(e.code()).isEqualTo("LLM_APPEAL_NOT_FOUND_FOR_GRADE"));
+    assertThat(catchStatus(() -> service.correct(course, attempt, teacher, null)))
+        .isInstanceOfSatisfying(
+            CodedException.class, e -> assertThat(e.code()).isEqualTo("VALIDATION_ERROR"));
+  }
+
+  @Test
+  void anAlreadyResolvedAppealCarriesItsCatalogCode() {
+    var service = service(false);
+    when(appeals.findByEvaluation(evaluationId)).thenReturn(Optional.of(
+        new EvaluationAppeal(UUID.randomUUID(), evaluationId,
+            new EvaluationAppeal.Owner(attempt, course, learner), "no", Instant.now())));
+    org.mockito.Mockito.doReturn(Optional.empty()).when(corrections).insert(any());
+    var command = corrected(CorrectionOrigin.APPEAL, 90, 95, 80);
+
+    assertThat(catchStatus(() -> service.correct(course, attempt, teacher, command)))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> assertThat(e.code()).isEqualTo("LLM_APPEAL_ALREADY_RESOLVED"));
   }
 
   private static Throwable catchStatus(Runnable action) {
     try {
       action.run();
-    } catch (ResponseStatusException e) {
+    } catch (CodedException e) {
       return e;
     }
-    throw new AssertionError("Se esperaba un ResponseStatusException");
+    throw new AssertionError("Se esperaba un CodedException");
   }
 }
