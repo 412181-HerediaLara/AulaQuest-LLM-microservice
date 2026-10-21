@@ -116,10 +116,11 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
               .header(API_KEY_HEADER, credential.secret(API_KEY_FIELD))
               .GET()
               .build();
-      JsonNode values = json.readTree(send(request)).path("models");
+      JsonNode values = json.readTree(responseTransport.apply(request)).path("models");
       return StreamSupport.stream(values.spliterator(), false)
           .filter(GeminiProviderAdapter::supportsGenerateContent)
           .filter(model -> GeminiModelCatalog.isTextModel(model.path("name").asText()))
+          .filter(model -> GeminiModelCatalog.isOffered(model.path("name").asText()))
           .map(GeminiProviderAdapter::toModelDescriptor)
           .filter(model -> !model.modelId().isBlank())
           .sorted(Comparator.comparing(ModelDescriptor::modelId))
