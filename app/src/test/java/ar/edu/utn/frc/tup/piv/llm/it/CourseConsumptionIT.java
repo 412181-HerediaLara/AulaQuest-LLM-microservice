@@ -25,6 +25,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 /** Identidad humana y agregados SQL reales. No acredita sanitización del Gateway desplegado. */
@@ -165,16 +166,22 @@ class CourseConsumptionIT extends AbstractIntegrationIT {
   }
 
   @Test
+  @Transactional
   void onlyUnknownCostsRemainNullAndNeverBecomeAnExactFreeConsumption() throws Exception {
     UUID course = UUID.randomUUID();
     row(course, "GLOBAL", "rag", null, null, 70, null);
+    // Fixture durable, no upgrade de datos desplegados. El rollback evita borrar un hecho append-only.
+    jdbc.update("update llm.ai_call_log set attempt_state='OBSERVED', usage_quality='REPORTED', cost_quality='UNKNOWN',"
+        + " gateway_operation_id=?, dispatch_deadline=occurred_at+interval '1 hour',attempt_sequence=1"
+        + " where course_cohort_id=?", UUID.randomUUID(), course);
     var result = body(human("/api/llm/courses/" + course + "/ai-consumption", TEACHER, "ADMIN"), 200);
     assertThat(result.path("calls").asInt()).isEqualTo(1);
     assertThat(result.path("tokens_in").asInt()).isEqualTo(70);
     assertThat(result.path("tokens_out").asInt()).isZero();
     assertThat(result.path("cost_usd").asText()).isEqualTo("0.0000");
     assertThat(result.path("estimated").asBoolean()).isTrue();
-    assertThat(jdbc.queryForObject("select count(*) from llm.ai_call_log where course_cohort_id=? and cost_usd is null",
+    assertThat(jdbc.queryForObject("select count(*) from llm.ai_call_log where course_cohort_id=?"
+        + " and cost_usd is null and cost_quality='UNKNOWN'",
         Integer.class, course)).isEqualTo(1);
   }
 

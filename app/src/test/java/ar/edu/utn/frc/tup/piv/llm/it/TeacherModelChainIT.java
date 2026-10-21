@@ -5,7 +5,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
@@ -87,7 +86,7 @@ class TeacherModelChainIT extends AbstractIntegrationIT {
     assertThat(chains.loadRuntime(ModelFunction.TUTOR, course).candidates())
         .extracting(c -> c.deployment().id().toString()).containsExactly(global, valid);
     call(UUID.randomUUID(), put(path).content(request), 422); // No puede usar la key USER del otro docente.
-    call(teacher, get("/api/llm/courses/" + UUID.randomUUID() + "/model-assignments/tutor"), 403);
+    call(teacher, put("/api/llm/courses/" + UUID.randomUUID() + "/model-assignments/tutor").content(request), 403);
   }
 
   private String register(UUID teacher, String key, String model) throws Exception {

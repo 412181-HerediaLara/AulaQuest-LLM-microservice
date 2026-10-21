@@ -13,7 +13,7 @@ No se acredita despliegue ni E2E real desde pruebas locales.
 | Probar conexión | POST /me/provider-credentials/connection-test o /{id}/connection-test | Docente dueño; límite por usuario | Ya existe, verifica conexión/discovery, no inferencia financiera |
 | Registrar modelo | POST /me/provider-credentials/{id}/models | Dueño; modelo descubierto/permitido | Ya existe |
 | Modelos de cohorte | GET /courses/{id}/model-deployments | ADMIN o docente activo | Usar kind, credential_id, credential_scope, mine existentes |
-| Principal/respaldos | GET/PUT /courses/{id}/model-assignments/tutor | ADMIN o docente; can_write para mutar | Ya existe; presentar errores de prioridad |
+| Principal/respaldos | GET /courses/{id}/model-assignments; PUT /courses/{id}/model-assignments/tutor | ADMIN o docente; can_write para mutar | Ya existe; presentar errores de prioridad |
 | Bolsa/reparto | GET /courses/{id}/ai-budget; GET /students; PUT /students/{student}; POST /students/bulk | ADMIN o docente; can_write para mutar | Corregida identidad humana, sin fingir servicio |
 | Resumen docente | GET /courses/{id}/ai-consumption | ADMIN o docente activo de esa cohorte | **NUEVO**, integrar vista/filtros |
 | Dominios docentes | GET /courses/{id}/ai-consumption/domains | Igual | **NUEVO**, integrar agrupación |
@@ -58,7 +58,7 @@ No se modifica el frontend en este repositorio.
    UUID ilustrativos: sustituir por deployments existentes. Hasta dos respaldos y credenciales distintas.
    Prioridades distintas de 1 a 2; rango inválido/elemento null responde 400, duplicados 422.
    Una cadena válida conserva el orden; rechazo no modifica su persistencia.
-6. GET devuelve principal_model_deployment_id, backups, source, activation_state,
+6. GET /courses/{id}/model-assignments devuelve items por función con principal_model_deployment_id, backups, source, activation_state,
    assigned_by_user_id y assigned_at. Cruzar IDs con catálogo para mostrar modelo/proveedor.
 7. Tutor usa esa cadena de cohorte y su failover elegible; sin override hereda global.
 

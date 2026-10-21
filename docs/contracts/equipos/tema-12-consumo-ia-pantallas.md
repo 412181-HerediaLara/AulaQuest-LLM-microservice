@@ -1,7 +1,9 @@
 # Contrato de integración — `llm-service` (Tema 07) ↔ Backoffice (Tema 12): pantallas de consumo y costo de IA
 
-> **Estado: PUBLICADO; contrato vigente versión 3.20.0** (consumo, proveedores, dominios y evolución
-> incorporados en 3.6.0; usuarios, bolsa y reparto en 3.7.0). Los endpoints están en el
+> **Estado: contrato informativo acordado con Back Office** (consumo, proveedores, dominios y evolución
+> incorporados en 3.6.0; usuarios, bolsa y reparto en 3.7.0; autorización humana en 3.20.0).
+> La ampliación docente 4.4.0 de esta rama sigue pendiente de integración/aceptación frontend.
+> Los endpoints están en el
 > [OpenAPI vigente](../llm-service.openapi.yaml), que prevalece sobre este texto. Los ejemplos de
 > [`../examples/consumo-ia/`](../examples/consumo-ia/README.md) siguen sirviendo para armar y probar las
 > pantallas sin backend. Los puntos 🔴/🟡 que siguen abiertos los confirma Tema 12 (sección 8).
