@@ -28,6 +28,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftScope
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftTimestamps;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.TargetType;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraftState;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import org.springframework.http.HttpStatus;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -138,11 +141,45 @@ class CalibrationDraftServiceTest {
   @Test
   void create_invalidBaseline_throwsIllegalArgument() {
     assertThatThrownBy(() -> service.create(courseId, null, "not-json", null, actor))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertBaselineRejected(error));
     assertThatThrownBy(() -> service.create(courseId, null, null, null, actor))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertBaselineRejected(error));
     assertThatThrownBy(() -> service.create(courseId, null, "[]", null, actor))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertBaselineRejected(error));
+  }
+
+  @Test
+  void create_selectionOfAnotherChallenge_isRejectedAsInvalidSelection() {
+    ResourceSelection foreign = new ResourceSelection(null, null, UUID.randomUUID(), List.of());
+
+    assertThatThrownBy(() -> service.create(courseId, UUID.randomUUID(), "{}", foreign, actor))
+        .satisfies(error -> {
+          assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY,
+              "Draft challenge selection does not match its scope");
+          assertFieldError(error, "selection", "VALIDATION_INVALID_VALUE");
+        });
+  }
+
+  private static void assertBaselineRejected(Throwable error) {
+    assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY,
+        "Calibration draft baseline must be a JSON object");
+    assertFieldError(error, "baseline", "VALIDATION_INVALID_FORMAT");
+  }
+
+  private static void assertCoded(Throwable error, String code, HttpStatus status, String detail) {
+    assertThat(error).isInstanceOfSatisfying(CodedException.class, coded -> {
+      assertThat(coded.code()).isEqualTo(code);
+      assertThat(LlmErrorCode.statusOf(coded)).isEqualTo(status);
+      assertThat(coded.getMessage()).isEqualTo(detail);
+    });
+  }
+
+  private static void assertFieldError(Throwable error, String field, String fieldCode) {
+    assertThat(((CodedException) error).errors())
+        .hasSize(1)
+        .first()
+        .satisfies(entry -> assertThat(entry)
+            .containsEntry("field", field).containsEntry("code", fieldCode));
   }
 
   @Test
@@ -201,8 +238,8 @@ class CalibrationDraftServiceTest {
     when(authorization.requireDraftMutation(draftId, actor)).thenReturn(consumed);
 
     assertThatThrownBy(() -> service.update(draftId, 1, "{}", null, actor))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("Calibration draft is no longer editable");
+        .satisfies(error -> assertCoded(error, "LLM_CALIBRATION_DRAFT_NOT_EDITABLE",
+            HttpStatus.CONFLICT, "Calibration draft is no longer editable"));
   }
 
   @Test
@@ -240,8 +277,8 @@ class CalibrationDraftServiceTest {
         courseId, draftId, 2, "k", "name", "desc", "# text", actor);
 
     assertThatThrownBy(() -> service.uploadSkill(cmd))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("Calibration draft revision conflict");
+        .satisfies(error -> assertCoded(error, "CALIBRATION_DRAFT_REVISION_CONFLICT",
+            HttpStatus.CONFLICT, "Calibration draft revision conflict"));
   }
 
   @Test
@@ -277,8 +314,38 @@ class CalibrationDraftServiceTest {
     when(drafts.findResourceSelection(draftId)).thenReturn(Optional.of(new ResourceSelection(null, null, null, List.of())));
 
     assertThatThrownBy(() -> service.startRun(courseId, draftId, UUID.randomUUID(), actor))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("DRAFT_INCOMPLETE");
+        .satisfies(error -> assertCoded(error, "LLM_CALIBRATION_DRAFT_INCOMPLETE",
+            HttpStatus.UNPROCESSABLE_ENTITY, "DRAFT_INCOMPLETE"));
+  }
+
+  @Test
+  void startRun_withoutStoredSelection_isIncomplete() {
+    CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
+    when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
+    when(drafts.findResourceSelection(draftId)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.startRun(courseId, draftId, UUID.randomUUID(), actor))
+        .satisfies(error -> assertCoded(error, "LLM_CALIBRATION_DRAFT_INCOMPLETE",
+            HttpStatus.UNPROCESSABLE_ENTITY, "DRAFT_INCOMPLETE"));
+  }
+
+  @Test
+  void startRun_withoutIdempotencyKey_isRejectedAsMissingField() {
+    CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
+    when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
+    UUID goldenVer = UUID.randomUUID();
+    when(drafts.findResourceSelection(draftId)).thenReturn(Optional.of(
+        new ResourceSelection(UUID.randomUUID(), goldenVer, null, List.of())));
+    when(runDispatcher.calibrationTarget()).thenReturn(Optional.of(
+        new CalibrationDraftRunPort.DeploymentTarget(UUID.randomUUID())));
+    when(runDispatcher.countCases(goldenVer)).thenReturn(5);
+
+    assertThatThrownBy(() -> service.startRun(courseId, draftId, null, actor))
+        .satisfies(error -> {
+          assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY,
+              "IDEMPOTENCY_KEY_REQUIRED");
+          assertFieldError(error, "idempotencyKey", "VALIDATION_REQUIRED");
+        });
   }
 
   @Test
@@ -373,7 +440,39 @@ class CalibrationDraftServiceTest {
     assertThat(one.draftId()).isEqualTo(draftId);
 
     assertThatThrownBy(() -> service.listAdmin(0, 10, "", actor))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertAdminQueryRejected(error, "reason", "VALIDATION_REQUIRED"));
+  }
+
+  @Test
+  void adminQueries_rejectEachInvalidParameterWithItsOwnFieldError() {
+    assertThatThrownBy(() -> service.listAdmin(-1, 10, "audit reason", actor))
+        .satisfies(error -> {
+          assertAdminQueryRejected(error, "page", "VALIDATION_OUT_OF_RANGE");
+          assertThat(((CodedException) error).errors().get(0).get("params"))
+              .isEqualTo(Map.of("min", 0));
+        });
+    assertThatThrownBy(() -> service.listAdmin(0, 101, "audit reason", actor))
+        .satisfies(error -> {
+          assertAdminQueryRejected(error, "size", "VALIDATION_OUT_OF_RANGE");
+          assertThat(((CodedException) error).errors().get(0).get("params"))
+              .isEqualTo(Map.of("min", 1, "max", 100));
+        });
+    assertThatThrownBy(() -> service.listAdmin(0, 0, "audit reason", actor))
+        .satisfies(error -> assertAdminQueryRejected(error, "size", "VALIDATION_OUT_OF_RANGE"));
+    assertThatThrownBy(() -> service.listAdmin(0, 10, "x".repeat(501), actor))
+        .satisfies(error -> {
+          assertAdminQueryRejected(error, "reason", "VALIDATION_TOO_LONG");
+          assertThat(((CodedException) error).errors().get(0).get("params"))
+              .isEqualTo(Map.of("max", 500));
+        });
+    assertThatThrownBy(() -> service.getAdmin(draftId, null, actor))
+        .satisfies(error -> assertAdminQueryRejected(error, "reason", "VALIDATION_REQUIRED"));
+  }
+
+  private static void assertAdminQueryRejected(Throwable error, String field, String fieldCode) {
+    assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY,
+        "Administrative draft query is invalid");
+    assertFieldError(error, field, fieldCode);
   }
 
   @Test

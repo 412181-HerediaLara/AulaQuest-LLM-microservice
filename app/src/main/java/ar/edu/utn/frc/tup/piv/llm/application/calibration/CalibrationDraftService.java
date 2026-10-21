@@ -107,7 +107,9 @@ public class CalibrationDraftService {
     CalibrationDraft draft = authorization.requireDraftMutation(courseId, draftId, actor);
     requireEditable(draft);
     if (draft.revision() != expectedRevision) {
-      throw new IllegalStateException("Calibration draft revision conflict");
+      throw new CodedException(
+          CatalogCodes.CALIBRATION_DRAFT_REVISION_CONFLICT,
+          "Calibration draft revision conflict");
     }
     ResourceSelection current = drafts.findResourceSelection(draftId)
         .orElse(new ResourceSelection(null, null, draft.challengeId(), List.of()));
@@ -242,9 +244,9 @@ public class CalibrationDraftService {
     CalibrationDraft draft = authorization.requireDraftMutation(courseId, draftId, actor);
     requireEditable(draft);
     ResourceSelection selection = drafts.findResourceSelection(draftId)
-        .orElseThrow(() -> new IllegalArgumentException("DRAFT_INCOMPLETE"));
+        .orElseThrow(CalibrationDraftService::draftIncomplete);
     if (selection.rubricVersionId() == null || selection.goldenSetVersionId() == null) {
-      throw new IllegalArgumentException("DRAFT_INCOMPLETE");
+      throw draftIncomplete();
     }
     CalibrationDraftRunPort.DeploymentTarget deployment = runDispatcher.courseEvaluator(courseId)
         .or(runDispatcher::calibrationTarget)
@@ -255,7 +257,8 @@ public class CalibrationDraftService {
       throw new CalibrationRunService.IncompleteGoldenSetException("DRAFT_INCOMPLETE");
     }
     if (idempotencyKey == null) {
-      throw new IllegalArgumentException("IDEMPOTENCY_KEY_REQUIRED");
+      throw CatalogCodes.unprocessable(
+          "IDEMPOTENCY_KEY_REQUIRED", "idempotencyKey", CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
     var existing = runDispatcher.find(courseId, draftId);
     if (existing.isPresent()) {
@@ -334,10 +337,29 @@ public class CalibrationDraftService {
   }
 
   private static void validateAdminQuery(int page, int size, String reason) {
-    if (page < 0 || size < 1 || size > MAX_ADMIN_PAGE_SIZE || reason == null || reason.isBlank()
-        || reason.length() > MAX_ADMIN_REASON_LENGTH) {
-      throw new IllegalArgumentException("Administrative draft query is invalid");
+    if (page < 0) {
+      throw adminQueryInvalid("page", CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of("min", 0));
     }
+    if (size < 1 || size > MAX_ADMIN_PAGE_SIZE) {
+      throw adminQueryInvalid(
+          "size", CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of("min", 1, "max", MAX_ADMIN_PAGE_SIZE));
+    }
+    if (reason == null || reason.isBlank()) {
+      throw adminQueryInvalid("reason", CatalogCodes.VALIDATION_REQUIRED, Map.of());
+    }
+    if (reason.length() > MAX_ADMIN_REASON_LENGTH) {
+      throw adminQueryInvalid(
+          "reason", CatalogCodes.VALIDATION_TOO_LONG, Map.of("max", MAX_ADMIN_REASON_LENGTH));
+    }
+  }
+
+  private static CodedException adminQueryInvalid(
+      String field, String fieldCode, Map<String, Object> params) {
+    return CatalogCodes.unprocessable("Administrative draft query is invalid", field, fieldCode, params);
+  }
+
+  private static CodedException draftIncomplete() {
+    return new CodedException(CatalogCodes.LLM_CALIBRATION_DRAFT_INCOMPLETE, "DRAFT_INCOMPLETE");
   }
 
   private void appendAdminRead(CalibrationDraft draft, CallerIdentity actor, String reason, String action) {
@@ -371,7 +393,9 @@ public class CalibrationDraftService {
     ResourceSelection value = selection == null
         ? new ResourceSelection(null, null, challengeId, List.of()) : selection;
     if (value.challengeId() != null && !value.challengeId().equals(challengeId)) {
-      throw new IllegalArgumentException("Draft challenge selection does not match its scope");
+      throw CatalogCodes.unprocessable(
+          "Draft challenge selection does not match its scope",
+          "selection", CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
     }
     if (challengeId != null && value.challengeId() == null) {
       return new ResourceSelection(value.rubricVersionId(), value.goldenSetVersionId(),
@@ -382,21 +406,28 @@ public class CalibrationDraftService {
 
   private static void validateBaseline(String baseline) {
     if (baseline == null || baseline.isBlank() || baseline.length() > MAX_BASELINE_LENGTH) {
-      throw new IllegalArgumentException("Calibration draft baseline must be a JSON object");
+      throw baselineInvalid();
     }
     try {
       JsonNode value = JSON.readTree(baseline);
       if (value == null || !value.isObject()) {
-        throw new IllegalArgumentException("Calibration draft baseline must be a JSON object");
+        throw baselineInvalid();
       }
-    } catch (java.io.IOException exception) {
-      throw new IllegalArgumentException("Calibration draft baseline must be a JSON object", exception);
+    } catch (java.io.IOException unreadable) {
+      throw baselineInvalid();
     }
+  }
+
+  private static CodedException baselineInvalid() {
+    return CatalogCodes.unprocessable(
+        "Calibration draft baseline must be a JSON object",
+        "baseline", CatalogCodes.VALIDATION_INVALID_FORMAT, Map.of());
   }
 
   private static void requireEditable(CalibrationDraft draft) {
     if (draft.state() != CalibrationDraftState.DRAFT) {
-      throw new IllegalStateException("Calibration draft is no longer editable");
+      throw new CodedException(
+          CatalogCodes.LLM_CALIBRATION_DRAFT_NOT_EDITABLE, "Calibration draft is no longer editable");
     }
   }
 

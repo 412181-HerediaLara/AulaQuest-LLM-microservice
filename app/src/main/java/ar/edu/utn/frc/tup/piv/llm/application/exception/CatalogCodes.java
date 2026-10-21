@@ -16,6 +16,8 @@ public final class CatalogCodes {
   public static final String VALIDATION_REQUIRED = "VALIDATION_REQUIRED";
   /** Valor fuera de rango. */
   public static final String VALIDATION_OUT_OF_RANGE = "VALIDATION_OUT_OF_RANGE";
+  /** Valor con un formato inválido. */
+  public static final String VALIDATION_INVALID_FORMAT = "VALIDATION_INVALID_FORMAT";
   /** Valor no permitido. */
   public static final String VALIDATION_INVALID_VALUE = "VALIDATION_INVALID_VALUE";
   /** Valor más largo que el máximo. */
@@ -87,6 +89,9 @@ public final class CatalogCodes {
   /** La revisión del overlay del desafío cambió. */
   public static final String CALIBRATION_OVERLAY_REVISION_CONFLICT =
       "CALIBRATION_OVERLAY_REVISION_CONFLICT";
+  /** La revisión del borrador de calibración cambió. */
+  public static final String CALIBRATION_DRAFT_REVISION_CONFLICT =
+      "CALIBRATION_DRAFT_REVISION_CONFLICT";
   /** El baseline del curso no existe. */
   public static final String CALIBRATION_BASELINE_NOT_FOUND = "CALIBRATION_BASELINE_NOT_FOUND";
   /** No hay un usuario delegado que firme la operación. */
@@ -169,6 +174,8 @@ public final class CatalogCodes {
   public static final String LLM_SHADOW_NO_ACTIVE_CALIBRATION = "LLM_SHADOW_NO_ACTIVE_CALIBRATION";
   /** La rúbrica candidata es la activa del curso. */
   public static final String LLM_SHADOW_CANDIDATE_IS_ACTIVE = "LLM_SHADOW_CANDIDATE_IS_ACTIVE";
+  /** Estado HTTP que los endpoints de calibración devolvían ante un dato inválido. */
+  private static final int HTTP_UNPROCESSABLE = 422;
   /** Parámetro que nombra la dependencia que falló. */
   private static final String DEPENDENCY = "dependency";
   /** Detalle público fijo de los conflictos de calibración que viajan como token. */
@@ -225,6 +232,18 @@ public final class CatalogCodes {
    * @return falla {@code VALIDATION_ERROR} */
   public static CodedException invalid(String detail) {
     return new CodedException(VALIDATION_ERROR, detail);
+  }
+
+  /** Falla de validación de un campo que responde 422, el estado que el
+   * endpoint ya devolvía antes de que {@code VALIDATION_ERROR} fuera 400.
+   * @param detail texto para humanos
+   * @param field nombre del campo inválido
+   * @param fieldCode código de validación del campo
+   * @param params datos variables de la regla (límites, valores permitidos)
+   * @return falla {@code VALIDATION_ERROR} con un error por campo y estado 422 */
+  public static CodedException unprocessable(
+      String detail, String field, String fieldCode, Map<String, Object> params) {
+    return invalid(detail, field, fieldCode, params).withHttpStatus(HTTP_UNPROCESSABLE);
   }
 
   /** Falla de validación que señala un campo y la regla que incumple.

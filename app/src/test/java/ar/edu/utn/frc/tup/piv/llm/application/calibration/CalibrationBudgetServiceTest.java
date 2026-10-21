@@ -322,7 +322,14 @@ class CalibrationBudgetServiceTest {
     CalibrationLimitPolicyPort.LimitPolicy policy = createPolicy(5, 5000L, 4096L, 10, 60);
 
     assertThatThrownBy(() -> service.savePolicy(courseId, policy, "", actor))
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOfSatisfying(CodedException.class, error -> {
+          assertThat(error.code()).isEqualTo("VALIDATION_ERROR");
+          assertThat(LlmErrorCode.statusOf(error)).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+          assertThat(error.getMessage()).isEqualTo("Calibration policy write request is invalid");
+          assertThat(error.errors()).hasSize(1);
+          assertThat(error.errors().get(0))
+              .containsEntry("field", "reason").containsEntry("code", "VALIDATION_REQUIRED");
+        });
     assertThatThrownBy(() -> service.savePolicy(UUID.randomUUID(), policy, "reason", actor))
         .isInstanceOf(IllegalArgumentException.class);
   }

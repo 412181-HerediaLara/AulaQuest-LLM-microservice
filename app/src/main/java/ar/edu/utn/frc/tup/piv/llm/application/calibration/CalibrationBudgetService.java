@@ -112,7 +112,12 @@ public class CalibrationBudgetService {
   @Transactional
   public CalibrationLimitPolicyPort.LimitPolicy savePolicy(
       UUID courseId, CalibrationLimitPolicyPort.LimitPolicy policy, String reason, CallerIdentity actor) {
-    if (actor == null || actor.delegatedUserId() == null || reason == null || reason.isBlank()
+    if (reason == null || reason.isBlank()) {
+      throw CatalogCodes.unprocessable(
+          "Calibration policy write request is invalid",
+          "reason", CatalogCodes.VALIDATION_REQUIRED, Map.of());
+    }
+    if (actor == null || actor.delegatedUserId() == null
         || policy == null || !java.util.Objects.equals(courseId, policy.courseId())) {
       throw new IllegalArgumentException("Calibration policy write request is invalid");
     }
