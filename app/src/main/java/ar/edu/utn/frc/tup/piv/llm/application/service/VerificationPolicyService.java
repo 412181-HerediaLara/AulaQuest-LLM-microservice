@@ -1,9 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.VerificationPolicy;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,6 +16,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class VerificationPolicyService {
   /** Stable error code for a missing disable reason. */
   public static final String DISABLE_REASON_REQUIRED = "VERIFICATION_DISABLE_REASON_REQUIRED";
+  /** Status the missing-policy failure has always answered. */
+  private static final int LEGACY_CONFLICT = 409;
   /** Durable policy persistence port. */
   private final VerificationRepository repository;
   /** Injected time source for scheduling decisions. */
@@ -55,10 +60,10 @@ public class VerificationPolicyService {
   public VerificationPolicy disable(UUID courseCohortId, UUID actorId, String reason,
       RequestContext context) {
     if (reason == null || reason.isBlank()) {
-      throw new VerificationPolicyException(DISABLE_REASON_REQUIRED);
+      throw new VerificationPolicyException(courseCohortId);
     }
     var previous = repository.findPolicy(courseCohortId).orElseThrow(
-        () -> new IllegalStateException("verification policy does not exist"));
+        () -> policyMissing(courseCohortId));
     var now = clock.instant();
     var saved = repository.savePolicy(new VerificationPolicy(courseCohortId, false,
         previous.interval(), previous.nextDueAt(), previous.lastRunAt()), actorId);
@@ -71,11 +76,12 @@ public class VerificationPolicyService {
   /** Reads a configured policy and its persistence metadata.
    * @param courseCohortId policy owner
    * @return policy and response metadata
-   * @throws IllegalArgumentException if the policy is not configured */
+   * @throws CodedException {@code VERIFICATION_NOT_FOUND} if the policy is not configured */
   @Transactional(readOnly = true)
   public VerificationRepository.PolicyDetails getPolicy(UUID courseCohortId) {
     return repository.findPolicyDetails(courseCohortId)
-        .orElseThrow(() -> new IllegalArgumentException("VERIFICATION_NOT_FOUND"));
+        .orElseThrow(() -> CatalogCodes.calibrationConflict(
+            CatalogCodes.VERIFICATION_NOT_FOUND, Map.of("courseCohortId", courseCohortId)));
   }
 
   /**
@@ -91,7 +97,7 @@ public class VerificationPolicyService {
     String reason = update.reason();
     RequestContext context = update.actorContext().requestContext();
     if (!enabled && (reason == null || reason.isBlank())) {
-      throw new VerificationPolicyException(DISABLE_REASON_REQUIRED);
+      throw new VerificationPolicyException(courseCohortId);
     }
     var current = repository.findPolicy(courseCohortId);
     if (enabled) {
@@ -132,20 +138,26 @@ public class VerificationPolicyService {
    * @return saved policy */
   public VerificationPolicy changeInterval(UUID courseCohortId, UUID actorId, Duration interval) {
     var previous = repository.findPolicy(courseCohortId).orElseThrow(
-        () -> new IllegalStateException("verification policy does not exist"));
+        () -> policyMissing(courseCohortId));
     var now = clock.instant();
     return repository.savePolicy(new VerificationPolicy(courseCohortId, previous.enabled(),
         interval, now.plus(interval), previous.lastRunAt()), actorId);
   }
 
-  /** Domain error with the stable API error code. */
-  public static final class VerificationPolicyException extends IllegalArgumentException {
+  /** Domain error for a disable request without a reason. */
+  public static final class VerificationPolicyException extends CodedException {
     private static final long serialVersionUID = 1L;
     /** Creates the policy exception.
-     * @param code stable application error code */
-    public VerificationPolicyException(String code) {
-      super(code);
+     * @param courseCohortId cohort whose policy was being disabled */
+    public VerificationPolicyException(UUID courseCohortId) {
+      super(DISABLE_REASON_REQUIRED, CatalogCodes.calibrationConflictDetail(),
+          Map.of("courseCohortId", courseCohortId));
     }
+  }
+
+  private static CodedException policyMissing(UUID courseCohortId) {
+    return new CodedException(CatalogCodes.VERIFICATION_NOT_FOUND, "verification policy does not exist",
+        Map.of("courseCohortId", courseCohortId)).withHttpStatus(LEGACY_CONFLICT);
   }
 
   /** Request tracing values forwarded to policy audit.

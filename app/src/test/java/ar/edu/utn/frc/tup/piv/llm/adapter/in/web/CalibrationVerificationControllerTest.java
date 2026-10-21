@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CalibrationVerificationAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.HistoricalCalibrationActivationService;
@@ -26,6 +27,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.VerificationPolicy;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -131,24 +134,24 @@ class CalibrationVerificationControllerTest {
             .header("Idempotency-Key", UUID.randomUUID()).contentType("application/json")
             .content("{\"reason\":\" \"}"));
     when(verificationQueries.get(course, verificationId))
-        .thenThrow(new IllegalStateException("VERIFICATION_NOT_FOUND"));
+        .thenThrow(CatalogCodes.calibrationConflict(CatalogCodes.VERIFICATION_NOT_FOUND, Map.of()));
     assertProblem("VERIFICATION_NOT_FOUND", 404,
         get(BASE + "/courses/" + course + "/calibration-verifications/" + verificationId));
     when(manualRequests.request(any(ManualVerificationRequestService.ManualRequest.class)))
-        .thenThrow(new IllegalStateException("VERIFICATION_ALREADY_OPEN"));
+        .thenThrow(CatalogCodes.calibrationConflict(CatalogCodes.VERIFICATION_ALREADY_OPEN, Map.of()));
     assertProblem("VERIFICATION_ALREADY_OPEN", 409,
         manualRequest("motivo"));
     when(historical.reactivateHistoricalCalibration(eq(course), eq(runId), any(), eq(caller), any(VerificationPolicyService.RequestContext.class)))
-        .thenThrow(new IllegalStateException("HISTORICAL_CALIBRATION_NOT_REACTIVATABLE"));
+        .thenThrow(CatalogCodes.calibrationConflict(CatalogCodes.HISTORICAL_CALIBRATION_NOT_REACTIVATABLE, Map.of()));
     assertProblem("HISTORICAL_CALIBRATION_NOT_REACTIVATABLE", 409, reactivate());
-    doThrow(new IllegalStateException("CALIBRATED_PROVIDER_UNAVAILABLE"))
+    doThrow(CatalogCodes.calibrationConflict(CatalogCodes.CALIBRATED_PROVIDER_UNAVAILABLE, Map.of()))
         .when(manualRequests).request(any(ManualVerificationRequestService.ManualRequest.class));
     assertProblem("CALIBRATED_PROVIDER_UNAVAILABLE", 409, manualRequest("motivo"));
     when(policies.getPolicy(course))
         .thenThrow(new IllegalStateException("CALIBRATION_VERIFICATION_PENDING"));
     assertProblem("CALIBRATION_VERIFICATION_PENDING", 409,
         get(BASE + "/admin/calibration-verification-policy").param("course_id", course.toString()));
-    doThrow(new IllegalArgumentException("REACTIVATION_PRECONDITION_FAILED"))
+    doThrow(CatalogCodes.calibrationConflict(CatalogCodes.REACTIVATION_PRECONDITION_FAILED, Map.of()))
         .when(historical).reactivateHistoricalCalibration(eq(course), eq(runId), any(), eq(caller),
             any(VerificationPolicyService.RequestContext.class));
     assertProblem("REACTIVATION_PRECONDITION_FAILED", 422, reactivate());
@@ -190,6 +193,8 @@ class CalibrationVerificationControllerTest {
     mvc.perform(request)
         .andExpect(status().is(statusCode))
         .andExpect(jsonPath("$.code").value(code))
+        .andExpect(jsonPath("$.type").value(
+            "urn:tpi:llm:problem:" + code.toLowerCase(Locale.ROOT).replace('_', '-')))
         .andExpect(jsonPath("$.detail").value(
             "La operación de verificación de calibración no pudo completarse."));
   }

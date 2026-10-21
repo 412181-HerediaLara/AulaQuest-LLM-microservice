@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.HistoricalCalibrationActivationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.VerificationPolicyService;
@@ -182,8 +183,8 @@ class HistoricalCalibrationReactivationConcurrencyIT extends AbstractIntegration
       if (reactivateOutcome.succeeded()) {
         assertThat(reactivateOutcome.active().calibrationRunId()).isEqualTo(historicalRunId);
       } else {
-        assertThat(reactivateOutcome.error()).isInstanceOf(IllegalArgumentException.class);
-        assertThat(reactivateOutcome.error().getMessage()).contains("REACTIVATION_PRECONDITION_FAILED");
+        assertThat(reactivateOutcome.error()).isInstanceOfSatisfying(CodedException.class,
+            error -> assertThat(error.code()).isEqualTo("REACTIVATION_PRECONDITION_FAILED"));
       }
     } finally {
       executor.shutdownNow();

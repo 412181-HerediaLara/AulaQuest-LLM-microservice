@@ -178,12 +178,9 @@ public final class CatalogCodes {
     return new CodedException(code, CALIBRATION_CONFLICT_DETAIL, params);
   }
 
-  /** Indica si la falla lleva el detalle público fijo de calibración, es decir
-   * que viaja con el tipo URN histórico de los tokens.
-   * @param exception falla codificada
-   * @return {@code true} si su detalle es el de {@link #calibrationConflict} */
-  public static boolean hasCalibrationConflictDetail(CodedException exception) {
-    return CALIBRATION_CONFLICT_DETAIL.equals(exception.getMessage());
+  /** @return detalle público fijo de los conflictos de calibración que viajan como token */
+  public static String calibrationConflictDetail() {
+    return CALIBRATION_CONFLICT_DETAIL;
   }
 
   /** Falla de validación sin detalle por campo.

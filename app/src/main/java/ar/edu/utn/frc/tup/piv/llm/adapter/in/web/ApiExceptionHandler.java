@@ -735,7 +735,7 @@ public final class ApiExceptionHandler {
   ProblemDetail codedException(CodedException exception, HttpServletRequest request) {
     ProblemDetail problem = ProblemDetailsFactory.coded(exception, request);
     if (CALIBRATION_TOKEN_CODES.contains(exception.code())
-        && CatalogCodes.hasCalibrationConflictDetail(exception)) {
+        && CatalogCodes.calibrationConflictDetail().equals(exception.getMessage())) {
       problem.setType(CalibrationProblemDetails.type(exception.code()));
       problem.getProperties().remove(PROP_ERROR);
     }
