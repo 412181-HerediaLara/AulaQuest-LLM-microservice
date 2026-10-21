@@ -156,7 +156,7 @@ public class CalibrationRunController {
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
     var actor = authorizeMutation(courseId);
     if (courseAiGuard != null) {
-      courseAiGuard.requireAi(courseId, AiCallDomain.PLATFORM);
+      courseAiGuard.requireCalibration(courseId, AiCallDomain.PLATFORM);
     }
     UUID target =
         courseEvaluator(courseId)

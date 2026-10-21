@@ -21,6 +21,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationProviderPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GatewayBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.gateway.BudgetReservation;
@@ -155,7 +156,8 @@ class RealCalibrationExecutorAiDisabledTest {
     when(runs.loadExecution(runId)).thenReturn(execution);
     setupActiveProviderAndCredential(execution);
 
-    CourseAiGuard guard = new CourseAiGuard(id -> CourseAiMode.AI_ENABLED);
+    CourseAiGuard guard = new CourseAiGuard(
+        id -> CourseAiMode.AI_ENABLED, id -> CalibrationPermission.ALLOWED);
     RealCalibrationExecutor executor = createExecutor(guard);
 
     executor.execute(runId);

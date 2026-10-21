@@ -2,9 +2,13 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationDependencyUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class CalibrationFailureReportTest {
@@ -25,5 +29,22 @@ class CalibrationFailureReportTest {
             ProviderFailure.of(ProviderFailureCategory.TRANSPORT_FAILURE)), "m"))
         .extracting(CalibrationFailureReport.Diagnostic::code)
         .isEqualTo("PROVIDER_CONNECTION_FAILED");
+  }
+
+  @Test
+  void diagnosesTheCalibrationPermissionFailures() {
+    UUID cohort = UUID.randomUUID();
+    assertThat(CalibrationFailureReport.diagnose(
+        new CourseAiDisabledException(cohort, null), "m"))
+        .extracting(CalibrationFailureReport.Diagnostic::code)
+        .isEqualTo("AI_DISABLED");
+    assertThat(CalibrationFailureReport.diagnose(
+        new CourseCohortNotFoundException(cohort), "m"))
+        .extracting(CalibrationFailureReport.Diagnostic::code)
+        .isEqualTo("COURSE_COHORT_NOT_FOUND");
+    assertThat(CalibrationFailureReport.diagnose(
+        new CalibrationDependencyUnavailableException(cohort), "m"))
+        .extracting(CalibrationFailureReport.Diagnostic::code)
+        .isEqualTo("CALIBRATION_DEPENDENCY_UNAVAILABLE");
   }
 }

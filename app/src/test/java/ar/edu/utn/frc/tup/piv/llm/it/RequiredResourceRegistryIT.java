@@ -44,7 +44,7 @@ class RequiredResourceRegistryIT extends AbstractIntegrationIT {
   void syncRequiresCoursesScope() throws Exception {
     mvc.perform(post("/api/llm/internal/required-resources/sync")
             .header("X-Principal-Type", "service")
-            .header("X-Service-Id", "courses-service")
+            .header("X-Service-Id", "course-service")
             .header("X-Service-Scopes", "some.other.scope")
             .header("X-Request-Id", "req-1")
             .header("traceparent", TRACE)
@@ -54,7 +54,7 @@ class RequiredResourceRegistryIT extends AbstractIntegrationIT {
 
     mvc.perform(post("/api/llm/internal/required-resources/sync")
             .header("X-Principal-Type", "service")
-            .header("X-Service-Id", "courses-service")
+            .header("X-Service-Id", "course-service")
             .header("X-Service-Scopes", SCOPE)
             .header("X-Request-Id", "req-2")
             .header("traceparent", TRACE)
@@ -67,7 +67,7 @@ class RequiredResourceRegistryIT extends AbstractIntegrationIT {
   void syncWithoutRequestIdReturns400AndPersistsNothing() throws Exception {
     mvc.perform(post("/api/llm/internal/required-resources/sync")
             .header("X-Principal-Type", "service")
-            .header("X-Service-Id", "courses-service")
+            .header("X-Service-Id", "course-service")
             .header("X-Service-Scopes", SCOPE)
             .header("traceparent", TRACE)
             .contentType(MediaType.APPLICATION_JSON)
@@ -83,7 +83,7 @@ class RequiredResourceRegistryIT extends AbstractIntegrationIT {
   void syncWithoutTraceparentReturns400AndPersistsNothing() throws Exception {
     mvc.perform(post("/api/llm/internal/required-resources/sync")
             .header("X-Principal-Type", "service")
-            .header("X-Service-Id", "courses-service")
+            .header("X-Service-Id", "course-service")
             .header("X-Service-Scopes", SCOPE)
             .header("X-Request-Id", "req-no-trace")
             .contentType(MediaType.APPLICATION_JSON)
@@ -101,7 +101,7 @@ class RequiredResourceRegistryIT extends AbstractIntegrationIT {
 
     mvc.perform(get("/api/llm/courses/{courseId}/calibration-status", COHORT)
             .header("X-Principal-Type", "service")
-            .header("X-Service-Id", "courses-service")
+            .header("X-Service-Id", "course-service")
             .header("X-Service-Scopes", SCOPE))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.registered").value(true))
@@ -110,14 +110,14 @@ class RequiredResourceRegistryIT extends AbstractIntegrationIT {
     mvc.perform(get("/api/llm/courses/{courseId}/challenges/{challengeId}/calibration-status",
             COHORT, UUID.randomUUID())
             .header("X-Principal-Type", "service")
-            .header("X-Service-Id", "courses-service")
+            .header("X-Service-Id", "course-service")
             .header("X-Service-Scopes", SCOPE))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.registered").value(false));
 
     mvc.perform(get("/api/llm/courses/{courseId}/required-resources", COHORT)
             .header("X-Principal-Type", "service")
-            .header("X-Service-Id", "courses-service")
+            .header("X-Service-Id", "course-service")
             .header("X-Service-Scopes", SCOPE))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.challenges[0].resource_id").value(CHALLENGE.toString()));
@@ -145,7 +145,7 @@ class RequiredResourceRegistryIT extends AbstractIntegrationIT {
 
     mvc.perform(post("/api/llm/internal/required-resources/sync")
             .header("X-Principal-Type", "service")
-            .header("X-Service-Id", "courses-service")
+            .header("X-Service-Id", "course-service")
             .header("X-Service-Scopes", SCOPE)
             .header("X-Request-Id", "req-9")
             .header("traceparent", TRACE)

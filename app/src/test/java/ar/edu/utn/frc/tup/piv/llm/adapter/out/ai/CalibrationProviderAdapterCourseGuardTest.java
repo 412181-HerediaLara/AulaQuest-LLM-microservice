@@ -18,8 +18,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import java.time.Duration;
 import java.time.Instant;
@@ -102,7 +104,8 @@ class CalibrationProviderAdapterCourseGuardTest {
   @Test
   void invokePassesWhenScopeHasCourseWithAiEnabled() {
     when(modes.modeOf(COURSE_ID)).thenReturn(CourseAiMode.AI_ENABLED);
-    var adapter = new CalibrationProviderAdapter(gateway, registry, credentials, guard, true);
+    var allowedGuard = new CourseAiGuard(modes, id -> CalibrationPermission.ALLOWED);
+    var adapter = new CalibrationProviderAdapter(gateway, registry, credentials, allowedGuard, true);
 
     var reply =
         AiCallScope.with(
@@ -113,6 +116,36 @@ class CalibrationProviderAdapterCourseGuardTest {
     assertThat(reply.inputTokens()).isEqualTo(5);
     assertThat(reply.outputTokens()).isEqualTo(10);
     verify(gateway, times(1)).invoke(eq(DEPLOYMENT_ID), any(), any());
+  }
+
+  @Test
+  void invokeContinuesARunWhenCoursesIsUnavailable() {
+    var unavailable = new CourseAiGuard(modes, id -> CalibrationPermission.UNAVAILABLE);
+    var adapter = new CalibrationProviderAdapter(gateway, registry, credentials, unavailable, true);
+
+    var reply =
+        AiCallScope.with(
+            new AiCallAttribution(AiCallDomain.PLATFORM, COURSE_ID, null),
+            () -> adapter.invoke(DEPLOYMENT_ID, credential(), invocation()));
+
+    assertThat(reply).isNotNull();
+    verify(gateway, times(1)).invoke(eq(DEPLOYMENT_ID), any(), any());
+  }
+
+  @Test
+  void invokeCutsARunWhenTheCohortNoLongerExists() {
+    var notFound = new CourseAiGuard(modes, id -> CalibrationPermission.NOT_FOUND);
+    var adapter = new CalibrationProviderAdapter(gateway, registry, credentials, notFound, true);
+
+    AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.PLATFORM, COURSE_ID, null),
+        () -> {
+          assertThatThrownBy(() -> adapter.invoke(DEPLOYMENT_ID, credential(), invocation()))
+              .isInstanceOf(CourseCohortNotFoundException.class);
+          return null;
+        });
+
+    verifyNoInteractions(gateway);
   }
 
   @Test

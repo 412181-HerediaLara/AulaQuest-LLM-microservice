@@ -144,7 +144,7 @@ Para admitir requiere binding explícito del destino/configuración y tarifa esp
 vigente; no se usa la tarifa genérica legacy. El SQL de precios no autoriza por sí solo el
 enforcement ni valida todos los endpoints comerciales compatibles con un mismo protocolo.
 Los endpoints informativos mantienen `consumed_usd` y unidad de `calls`; los saldos financieros
-se consultan en las APIs financieras existentes. OpenAPI 4.2.0 documenta los rechazos
+se consultan en las APIs financieras existentes. OpenAPI 4.3.0 documenta los rechazos
 económicos RAG sin cambiar DTO de consumo ni ampliar su autorización. No sumar reportes
 físicos y saldos como dos costos independientes.
 
