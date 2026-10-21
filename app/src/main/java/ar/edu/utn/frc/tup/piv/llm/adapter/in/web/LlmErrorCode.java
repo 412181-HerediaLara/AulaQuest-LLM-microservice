@@ -352,8 +352,6 @@ public enum LlmErrorCode {
   LLM_CALIBRATION_DRAFT_INCOMPLETE(HttpStatus.UNPROCESSABLE_ENTITY),
   /** El borrador de calibración ya no se puede editar. */
   LLM_CALIBRATION_DRAFT_NOT_EDITABLE(HttpStatus.CONFLICT),
-  /** Transición de estado de calibración inválida. */
-  LLM_CALIBRATION_INVALID_TRANSITION(HttpStatus.CONFLICT),
   /** El curso no tiene una calibración activa para comparar. */
   LLM_SHADOW_NO_ACTIVE_CALIBRATION(HttpStatus.CONFLICT),
   /** La rúbrica candidata es la activa del curso. */

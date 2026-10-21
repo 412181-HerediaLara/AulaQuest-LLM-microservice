@@ -93,7 +93,6 @@ class LlmErrorCodeTest {
             LlmErrorCode.CALIBRATION_PRECONDITION_REQUIRED,
             LlmErrorCode.CALIBRATION_DRAFT_EXPIRED,
             LlmErrorCode.LLM_CALIBRATION_DRAFT_NOT_EDITABLE,
-            LlmErrorCode.LLM_CALIBRATION_INVALID_TRANSITION,
             LlmErrorCode.LLM_SHADOW_NO_ACTIVE_CALIBRATION)
         .forEach(code -> assertThat(code.status()).isEqualTo(HttpStatus.CONFLICT));
     List.of(

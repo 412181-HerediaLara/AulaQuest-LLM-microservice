@@ -167,9 +167,6 @@ public final class CatalogCodes {
   /** El borrador de calibración ya no se puede editar. */
   public static final String LLM_CALIBRATION_DRAFT_NOT_EDITABLE =
       "LLM_CALIBRATION_DRAFT_NOT_EDITABLE";
-  /** Transición de estado de calibración inválida. */
-  public static final String LLM_CALIBRATION_INVALID_TRANSITION =
-      "LLM_CALIBRATION_INVALID_TRANSITION";
   /** El curso no tiene una calibración activa para comparar. */
   public static final String LLM_SHADOW_NO_ACTIVE_CALIBRATION = "LLM_SHADOW_NO_ACTIVE_CALIBRATION";
   /** La rúbrica candidata es la activa del curso. */
