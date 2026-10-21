@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialPlacement;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionJobQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionObservationPort;
@@ -45,7 +46,8 @@ public class RagIngestionJobRepository
   private static final String COLUMNS =
       "id, course_cohort_id, content_id, source_type, url, transcript_url, version, state,"
           + " attempts, document_id, last_error, traceparent, request_id, created_at, updated_at,"
-          + " object_ref, content_hash, media_type, size_bytes, file_name, unit, topic";
+          + " object_ref, content_hash, media_type, size_bytes, file_name, unit, topic,"
+          + " course_section_id, unit_section_id, unit_order";
 
   /** Prefijo común de las consultas de lectura de trabajos. */
   private static final String SELECT_COLUMNS = "select " + COLUMNS;
@@ -97,12 +99,16 @@ public class RagIngestionJobRepository
         "select pg_advisory_xact_lock(hashtextextended(?, 0))",
         (RowCallbackHandler) rs -> { },
         courseCohortId + ":" + source.contentId() + ":" + source.version());
+    MaterialPlacement placement = source.placement();
+    UUID courseSectionId = placement == null ? null : placement.courseSectionId();
+    UUID unitSectionId = placement == null ? null : placement.unitSectionId();
+    Integer unitOrder = placement == null ? null : placement.unitOrder();
     int inserted =
         jdbc.update(
             "insert into llm.rag_ingestion_jobs (id, course_cohort_id, content_id, source_type, url,"
                 + " transcript_url, version, traceparent, request_id, object_ref, content_hash,"
-                + " media_type, size_bytes, file_name, unit, topic)"
-                + " select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? where not exists (select 1 from"
+                + " media_type, size_bytes, file_name, unit, topic, course_section_id, unit_section_id, unit_order)"
+                + " select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? where not exists (select 1 from"
                 + " llm.rag_ingestion_jobs where course_cohort_id = ? and content_id = ?"
                 + " and version = ? and state in ('QUEUED', 'RUNNING', 'DEFERRED_NO_AI'))",
             id,
@@ -121,6 +127,9 @@ public class RagIngestionJobRepository
             source.fileName(),
             source.unit(),
             source.topic(),
+            courseSectionId,
+            unitSectionId,
+            unitOrder,
             courseCohortId,
             source.contentId(),
             source.version());
@@ -575,7 +584,11 @@ public class RagIngestionJobRepository
             rs.getObject("size_bytes", Long.class),
             rs.getString("unit"),
             rs.getString("topic"),
-            null),
+            null,
+            MaterialPlacement.ofNullable(
+                rs.getObject("course_section_id", UUID.class),
+                rs.getObject("unit_section_id", UUID.class),
+                rs.getObject("unit_order", Integer.class))),
         new RagIngestionJob.Progress(
             RagJobState.valueOf(rs.getString("state")),
             rs.getInt("attempts"),

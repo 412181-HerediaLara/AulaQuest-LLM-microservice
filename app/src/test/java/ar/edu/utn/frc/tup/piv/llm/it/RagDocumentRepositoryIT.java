@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PgVectorStoreAdapter;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialDocumentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialPlacement;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentActivationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
@@ -485,5 +486,140 @@ class RagDocumentRepositoryIT extends AbstractIntegrationIT {
 
     assertThatThrownBy(() -> repository.activate(cohort, empty.id()))
         .isInstanceOf(RagDocumentActivationException.class);
+  }
+
+  @Test
+  void findUnitOrderResolvesByCourseSectionId() {
+    UUID cohort = UUID.randomUUID();
+    UUID section = UUID.randomUUID();
+    RagDocument doc = document(cohort, "doc.pdf", true);
+    repository.saveMaterial(doc, source("cnt-1"), "hash-1");
+    repository.linkMaterial(
+        cohort, "cnt-1", doc.id(), true,
+        new RagMaterialDocumentPort.MaterialMetadata(
+            "doc.pdf", "Unidad 1", "Tema 1",
+            MaterialPlacement.ofNullable(section, null, 2)));
+
+    assertThat(repository.findUnitOrder(cohort, section)).hasValue(2);
+  }
+
+  @Test
+  void findUnitOrderResolvesByUnitSectionIdForSubUnitMaterial() {
+    UUID cohort = UUID.randomUUID();
+    UUID subSection = UUID.randomUUID();
+    UUID unitSection = UUID.randomUUID();
+    RagDocument doc = document(cohort, "sub.pdf", true);
+    repository.saveMaterial(doc, source("cnt-sub"), "hash-sub");
+    repository.linkMaterial(
+        cohort, "cnt-sub", doc.id(), true,
+        new RagMaterialDocumentPort.MaterialMetadata(
+            "sub.pdf", "Subunidad", "Tema",
+            MaterialPlacement.ofNullable(subSection, unitSection, 3)));
+
+    assertThat(repository.findUnitOrder(cohort, unitSection)).hasValue(3);
+  }
+
+  @Test
+  void findUnitOrderPicksMaxOrderWhenMultipleLinksExist() {
+    UUID cohort = UUID.randomUUID();
+    UUID section = UUID.randomUUID();
+    RagDocument doc1 = document(cohort, "doc1.pdf", true);
+    RagDocument doc2 = document(cohort, "doc2.pdf", true);
+    repository.saveMaterial(doc1, source("cnt-1"), "hash-1");
+    repository.saveMaterial(doc2, source("cnt-2"), "hash-2");
+    repository.linkMaterial(
+        cohort, "cnt-1", doc1.id(), true,
+        new RagMaterialDocumentPort.MaterialMetadata(
+            "doc1.pdf", "U1", "T1",
+            MaterialPlacement.ofNullable(section, null, 2)));
+    repository.linkMaterial(
+        cohort, "cnt-2", doc2.id(), true,
+        new RagMaterialDocumentPort.MaterialMetadata(
+            "doc2.pdf", "U1", "T2",
+            MaterialPlacement.ofNullable(section, null, 4)));
+
+    assertThat(repository.findUnitOrder(cohort, section)).hasValue(4);
+  }
+
+  @Test
+  void findUnitOrderReturnsEmptyForUnknownSection() {
+    UUID cohort = UUID.randomUUID();
+    assertThat(repository.findUnitOrder(cohort, UUID.randomUUID())).isEmpty();
+  }
+
+  @Test
+  void findUnitOrderReturnsEmptyForSameSectionInAnotherCohort() {
+    UUID cohort1 = UUID.randomUUID();
+    UUID cohort2 = UUID.randomUUID();
+    UUID section = UUID.randomUUID();
+    RagDocument doc = document(cohort1, "doc.pdf", true);
+    repository.saveMaterial(doc, source("cnt-1"), "hash-1");
+    repository.linkMaterial(
+        cohort1, "cnt-1", doc.id(), true,
+        new RagMaterialDocumentPort.MaterialMetadata(
+            "doc.pdf", "U1", "T1",
+            MaterialPlacement.ofNullable(section, null, 2)));
+
+    assertThat(repository.findUnitOrder(cohort2, section)).isEmpty();
+  }
+
+  @Test
+  void findUnitOrderIgnoresInactiveLink() {
+    UUID cohort = UUID.randomUUID();
+    UUID section = UUID.randomUUID();
+    RagDocument doc = document(cohort, "doc.pdf", true);
+    repository.saveMaterial(doc, source("cnt-1"), "hash-1");
+    repository.linkMaterial(
+        cohort, "cnt-1", doc.id(), false,
+        new RagMaterialDocumentPort.MaterialMetadata(
+            "doc.pdf", "U1", "T1",
+            MaterialPlacement.ofNullable(section, null, 5)));
+
+    assertThat(repository.findUnitOrder(cohort, section)).isEmpty();
+  }
+
+  @Test
+  void findUnitOrderIgnoresRetiredMaterialWithRemovedLinks() {
+    UUID cohort = UUID.randomUUID();
+    UUID section = UUID.randomUUID();
+    RagDocument doc = document(cohort, "doc.pdf", true);
+    repository.saveMaterial(doc, source("cnt-1"), "hash-1");
+    repository.linkMaterial(
+        cohort, "cnt-1", doc.id(), true,
+        new RagMaterialDocumentPort.MaterialMetadata(
+            "doc.pdf", "U1", "T1",
+            MaterialPlacement.ofNullable(section, null, 1)));
+    repository.removeLinksForContent(cohort, "cnt-1");
+
+    assertThat(repository.findUnitOrder(cohort, section)).isEmpty();
+  }
+
+  @Test
+  void linkMaterialWithPlacementAndThenWithoutPlacementPreservesPlacementValues() {
+    UUID cohort = UUID.randomUUID();
+    UUID courseSection = UUID.randomUUID();
+    UUID unitSection = UUID.randomUUID();
+    RagDocument doc = document(cohort, "doc.pdf", true);
+    repository.saveMaterial(doc, source("cnt-1"), "hash-1");
+    repository.linkMaterial(
+        cohort, "cnt-1", doc.id(), true,
+        new RagMaterialDocumentPort.MaterialMetadata(
+            "doc.pdf", "U1", "T1",
+            MaterialPlacement.ofNullable(courseSection, unitSection, 2)));
+
+    repository.linkMaterial(
+        cohort, "cnt-1", doc.id(), true,
+        new RagMaterialDocumentPort.MaterialMetadata("doc.pdf", "U1", "T1", null));
+
+    Map<String, Object> row =
+        jdbc.queryForMap(
+            "select course_section_id, unit_section_id, unit_order from llm.rag_material_documents"
+                + " where course_cohort_id = ? and content_id = ? and document_id = ?",
+            cohort,
+            "cnt-1",
+            doc.id());
+    assertThat(row.get("course_section_id")).isEqualTo(courseSection);
+    assertThat(row.get("unit_section_id")).isEqualTo(unitSection);
+    assertThat(row.get("unit_order")).isEqualTo(2);
   }
 }

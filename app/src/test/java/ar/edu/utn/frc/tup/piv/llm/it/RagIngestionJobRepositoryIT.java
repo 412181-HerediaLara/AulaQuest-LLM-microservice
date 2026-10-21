@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionFailurePort.RecoveredJobs;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialPlacement;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
@@ -753,5 +754,44 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
 
     assertThat(removal.orTimeout(5, TimeUnit.SECONDS).join()).isEqualTo(1);
     assertThat(repository.isRunning(job.id())).isFalse();
+  }
+
+  @Test
+  void enqueuedJobWithPlacementPreservesLocationOnRead() {
+    UUID courseSectionId = UUID.randomUUID();
+    UUID unitSectionId = UUID.randomUUID();
+    MaterialPlacement placement = new MaterialPlacement(courseSectionId, unitSectionId, 3);
+    RagIngestionJob job =
+        repository
+            .enqueue(
+                cohort,
+                new RagIngestionJob.Source(
+                    UUID.randomUUID().toString(),
+                    SourceType.LINK,
+                    "https://example.com/item",
+                    null,
+                    1,
+                    new RagIngestionJob.Correlation("tp", "req"),
+                    null,
+                    null,
+                    null,
+                    "item.pdf",
+                    1024L,
+                    "Unidad 1",
+                    "Tema 1",
+                    null,
+                    placement))
+            .orElseThrow();
+
+    RagIngestionJob found = repository.findById(job.id()).orElseThrow();
+    assertThat(found.source().placement()).isEqualTo(placement);
+  }
+
+  @Test
+  void enqueuedJobWithoutPlacementReturnsNullPlacementOnRead() {
+    RagIngestionJob job = enqueued();
+
+    RagIngestionJob found = repository.findById(job.id()).orElseThrow();
+    assertThat(found.source().placement()).isNull();
   }
 }
