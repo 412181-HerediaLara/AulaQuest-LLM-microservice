@@ -49,7 +49,7 @@ public final class StudentBudgetExceptionHandler {
           ProblemDetailsFactory.decorate(result, LlmErrorCode.LLM_OPERATION_UNAVAILABLE.code());
       case AI_PRICING_UNAVAILABLE ->
           ProblemDetailsFactory.decorate(result, LlmErrorCode.LLM_AI_PRICING_UNAVAILABLE.code());
-      // ponytail: DEPENDENCY_UNAVAILABLE is the durable-boundary failure, reported as storage
+      // ponytail: durable-boundary failure, reported as storage
       case DEPENDENCY_UNAVAILABLE -> ProblemDetailsFactory.decorate(result,
           LlmErrorCode.SERVICE_UNAVAILABLE.code(), java.util.Map.of("dependency", "storage"));
     };

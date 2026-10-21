@@ -452,7 +452,7 @@ public final class ApiExceptionHandler {
    * @return 429 {@code rate_limited} */
   @ExceptionHandler(
       ar.edu.utn.frc.tup.piv.llm.application.exception.ConnectionTestRateLimitedException.class)
-  org.springframework.http.ResponseEntity<ProblemDetail> connectionTestRateLimited(
+  ResponseEntity<ProblemDetail> connectionTestRateLimited(
       ar.edu.utn.frc.tup.piv.llm.application.exception.ConnectionTestRateLimitedException exception,
       HttpServletRequest request) {
     ProblemDetail p = problem(HttpStatus.TOO_MANY_REQUESTS, exception.getMessage(), request);
@@ -460,9 +460,9 @@ public final class ApiExceptionHandler {
     p.setProperty("retry_after", exception.retryAfterSeconds());
     ProblemDetailsFactory.decorate(p, LlmErrorCode.RATE_LIMITED.code(),
         Map.of("retryAfterSeconds", exception.retryAfterSeconds()));
-    return org.springframework.http.ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
-        .contentType(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON)
-        .header(org.springframework.http.HttpHeaders.RETRY_AFTER, String.valueOf(exception.retryAfterSeconds()))
+    return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .header(HttpHeaders.RETRY_AFTER, String.valueOf(exception.retryAfterSeconds()))
         .body(p);
   }
 
@@ -492,7 +492,7 @@ public final class ApiExceptionHandler {
   ProblemDetail courseAiDisabled(
       CourseAiDisabledException exception, HttpServletRequest request) {
     ProblemDetail p = problem(HttpStatus.CONFLICT, "Este curso no usa IA.", request);
-    p.setType(java.net.URI.create(CalibrationProblemDetails.TYPE_URN_PREFIX + "ai-disabled"));
+    p.setType(URI.create(CalibrationProblemDetails.TYPE_URN_PREFIX + "ai-disabled"));
     p.setTitle("AI disabled");
     p.setProperty(PROP_ERROR, "ai_disabled");
     Map<String, Object> params = new LinkedHashMap<>();
