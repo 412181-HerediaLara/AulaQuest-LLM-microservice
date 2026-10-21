@@ -117,7 +117,12 @@ class ApiExceptionHandlerCalibrationProblemsTest {
     assertThat(known.getStatus()).isEqualTo(409);
     assertThat(known.getProperties())
         .containsEntry("error", "appeal_already_exists")
-        .containsEntry("appeal_id", existing.toString());
-    assertThat(unknown.getProperties()).doesNotContainKey("appeal_id");
+        .containsEntry("appeal_id", existing.toString())
+        .containsEntry("code", "LLM_APPEAL_ALREADY_EXISTS")
+        .containsEntry("params", java.util.Map.of("appealId", existing.toString()));
+    assertThat(unknown.getProperties())
+        .doesNotContainKey("appeal_id")
+        .containsEntry("code", "LLM_APPEAL_ALREADY_EXISTS")
+        .containsEntry("params", java.util.Map.of());
   }
 }

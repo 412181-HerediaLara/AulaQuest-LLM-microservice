@@ -403,6 +403,7 @@ public final class ApiExceptionHandler {
             HttpStatus.CONFLICT,
             "appeal_already_exists",
             LlmErrorCode.LLM_APPEAL_ALREADY_EXISTS,
+            exception.params(),
             request);
     p.setProperty(PROP_ERROR, "appeal_already_exists");
     if (exception.getExistingAppealId() != null) {
@@ -419,7 +420,7 @@ public final class ApiExceptionHandler {
     ProblemDetail p =
         problem(
             HttpStatus.TOO_MANY_REQUESTS,
-            exception.getReason(),
+            exception.getMessage(),
             LlmErrorCode.LLM_QUOTA_EXCEEDED,
             Map.of(PROP_FUNCTION, exception.getFunctionKey()),
             request);

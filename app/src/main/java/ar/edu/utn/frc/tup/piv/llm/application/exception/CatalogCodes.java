@@ -52,6 +52,12 @@ public final class CatalogCodes {
   /** El golden set pide versiones que no están publicadas. */
   public static final String LLM_GOLDEN_SET_VERSIONS_NOT_PUBLISHED =
       "LLM_GOLDEN_SET_VERSIONS_NOT_PUBLISHED";
+  /** Mención idempotente todavía en curso. */
+  public static final String LLM_AGENT_MENTION_IN_PROGRESS = "LLM_AGENT_MENTION_IN_PROGRESS";
+  /** Intento de manipulación bloqueado por el guardarraíl. */
+  public static final String LLM_AGENT_GUARDRAIL_BLOCKED = "LLM_AGENT_GUARDRAIL_BLOCKED";
+  /** Cuota diaria o tope por desafío agotado. */
+  public static final String LLM_QUOTA_EXCEEDED = "LLM_QUOTA_EXCEEDED";
   /** Parámetro que nombra la dependencia que falló. */
   private static final String DEPENDENCY = "dependency";
 
