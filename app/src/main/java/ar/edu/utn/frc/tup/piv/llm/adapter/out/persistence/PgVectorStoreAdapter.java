@@ -140,7 +140,7 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   @Override
   public List<DocumentChunk> searchTopK(
       UUID courseCohortId, List<UUID> documentIds, float[] queryVector, int topK) {
-    return search(courseCohortId, documentIds, queryVector, topK, false);
+    return search(courseCohortId, documentIds, queryVector, topK, false, null);
   }
 
   /** Excluye los marcados (#3960) en la consulta, antes del LIMIT.
@@ -152,7 +152,32 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   @Override
   public List<DocumentChunk> searchTopKExcludingSuspects(
       UUID courseCohortId, List<UUID> documentIds, float[] queryVector, int topK) {
-    return search(courseCohortId, documentIds, queryVector, topK, true);
+    return search(courseCohortId, documentIds, queryVector, topK, true, null);
+  }
+
+  /** Búsqueda semántica con acotamiento por orden de unidad (HU 11990).
+   * @param courseCohortId cohorte propietaria de los documentos.
+   * @param documentIds documentos sobre los que se restringe la búsqueda.
+   * @param queryVector vector de la consulta.
+   * @param topK cantidad máxima de fragmentos a devolver.
+   * @param excludeInstructionSuspect si es {@code true}, excluye sospechosos (#3960).
+   * @param maxUnitOrder tope de orden de unidad.
+   * @return los fragmentos más similares acotados por unidad */
+  @Override
+  public List<DocumentChunk> searchTopKUpToUnit(
+      UUID courseCohortId,
+      List<UUID> documentIds,
+      float[] queryVector,
+      int topK,
+      boolean excludeInstructionSuspect,
+      int maxUnitOrder) {
+    return search(
+        courseCohortId,
+        documentIds,
+        queryVector,
+        topK,
+        excludeInstructionSuspect,
+        maxUnitOrder);
   }
 
   private List<DocumentChunk> search(
@@ -160,7 +185,8 @@ public class PgVectorStoreAdapter implements VectorStorePort {
       List<UUID> documentIds,
       float[] queryVector,
       int topK,
-      boolean excludeInstructionSuspect) {
+      boolean excludeInstructionSuspect,
+      Integer maxUnitOrder) {
     if (courseCohortId == null
         || documentIds == null
         || documentIds.isEmpty()
@@ -174,7 +200,8 @@ public class PgVectorStoreAdapter implements VectorStorePort {
     // fuera del search_path por defecto.
     // El CTE MATERIALIZED acota primero el universo autorizado (cohorte,
     // documentos pedidos, activos, modelo de embeddings y sospechosos) y recién
-    // después ordena por distancia. Sin MATERIALIZED, el planner puede reescribir
+    // después ordena por distancia. Con maxUnitOrder acota además por unidad (HU 11990).
+    // Sin MATERIALIZED, el planner puede reescribir
     // la consulta y volver a resolver el ORDER BY/LIMIT con el índice HNSW,
     // post-filtrando vecinos globales: con poco material en la cohorte, el top-K
     // podía quedar vacío o incompleto aunque existieran fragmentos válidos. La
@@ -188,6 +215,12 @@ public class PgVectorStoreAdapter implements VectorStorePort {
             + inSql
             + ") and c.embedding is not null "
             + (excludeInstructionSuspect ? "and c.instruction_suspect = false " : "")
+            + (maxUnitOrder != null
+                ? "and not exists (select 1 from llm.rag_material_documents m"
+                    + " where m.document_id = d.id and m.course_cohort_id = d.course_cohort_id and m.active"
+                    + " group by m.document_id"
+                    + " having bool_and(m.unit_order is not null) and min(m.unit_order) > ?) "
+                : "")
             + "and (" + ACTIVE_EMBEDDING_MODEL + " is null or c.embedding_model = "
             + ACTIVE_EMBEDDING_MODEL + ")) "
             + "select id, course_cohort_id, document_id, document_name, page_number,"
@@ -198,6 +231,9 @@ public class PgVectorStoreAdapter implements VectorStorePort {
     List<Object> params = new ArrayList<>();
     params.add(courseCohortId);
     params.addAll(documentIds);
+    if (maxUnitOrder != null) {
+      params.add(maxUnitOrder);
+    }
     params.add(pgQueryVector);
     params.add(pgQueryVector);
     params.add(topK);
