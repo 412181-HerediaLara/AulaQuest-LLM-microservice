@@ -25,6 +25,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService.Encrypte
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderInvocationGateway;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Credential;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialSecrets;
@@ -314,7 +315,7 @@ class ProviderCredentialControllerCoverageTest {
     when(h.repository().get(id)).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> h.controller().discover(id))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_CREDENTIAL_NOT_ACTIVE:409"))
         .hasMessageContaining("no está activa");
 
     when(h.repository().get(id))
@@ -326,7 +327,7 @@ class ProviderCredentialControllerCoverageTest {
         new CredentialStatus(Map.of(), "DISABLED", Instant.now()))));
 
     assertThatThrownBy(() -> h.controller().discover(id))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_CREDENTIAL_NOT_ACTIVE:409"))
         .hasMessageContaining("no está activa");
   }
 

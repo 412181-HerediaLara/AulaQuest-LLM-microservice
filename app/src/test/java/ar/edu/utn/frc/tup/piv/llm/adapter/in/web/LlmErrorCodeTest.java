@@ -44,4 +44,20 @@ class LlmErrorCodeTest {
     assertThat(LlmErrorCode.from("REQUIRED_RESOURCE_VERSION_CONFLICT")).isPresent();
     assertThat(LlmErrorCode.from("INCIDENT_NOT_FOUND")).isPresent();
   }
+
+  @Test
+  void persistenceFailuresKeepTheirLegacyConflictAndValidationStatus() {
+    assertThat(LlmErrorCode.LLM_CREDENTIAL_NOT_ACTIVE.status()).isEqualTo(HttpStatus.CONFLICT);
+    assertThat(LlmErrorCode.LLM_CANDIDATE_NOT_FOUND.status()).isEqualTo(HttpStatus.CONFLICT);
+    assertThat(LlmErrorCode.LLM_CANDIDATE_NOT_ACTIVATABLE.status()).isEqualTo(HttpStatus.CONFLICT);
+    assertThat(LlmErrorCode.LLM_REQUEST_IN_PROGRESS.status()).isEqualTo(HttpStatus.CONFLICT);
+    assertThat(LlmErrorCode.LLM_MODEL_NOT_ENABLED.status())
+        .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(LlmErrorCode.LLM_SKILL_ORIGIN_NOT_FOUND.status())
+        .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(LlmErrorCode.LLM_SKILL_SOURCE_NOT_PUBLIC.status())
+        .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(LlmErrorCode.LLM_SKILL_TARGET_ALREADY_EXISTS.status())
+        .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+  }
 }

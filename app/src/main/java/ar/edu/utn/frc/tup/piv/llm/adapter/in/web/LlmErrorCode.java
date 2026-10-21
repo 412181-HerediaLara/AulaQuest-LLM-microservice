@@ -203,6 +203,28 @@ public enum LlmErrorCode {
 
   /** Skill de evaluador desconocida. */
   LLM_UNKNOWN_SKILL_KEY(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** La skill origen de la clonación no existe. */
+  LLM_SKILL_ORIGIN_NOT_FOUND(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** La skill origen de la clonación no es pública. */
+  LLM_SKILL_SOURCE_NOT_PUBLIC(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** La clave destino de la clonación ya está en uso. */
+  LLM_SKILL_TARGET_ALREADY_EXISTS(HttpStatus.UNPROCESSABLE_ENTITY),
+
+  // Credenciales y modelos candidatos ---------------------------------------
+
+  /** La credencial del proveedor no está activa. */
+  LLM_CREDENTIAL_NOT_ACTIVE(HttpStatus.CONFLICT),
+  /** El modelo candidato no existe o está deshabilitado. */
+  LLM_CANDIDATE_NOT_FOUND(HttpStatus.CONFLICT),
+  /** El candidato no cumple los requisitos para activarse. */
+  LLM_CANDIDATE_NOT_ACTIVATABLE(HttpStatus.CONFLICT),
+  /** El modelo no está habilitado en este servidor. */
+  LLM_MODEL_NOT_ENABLED(HttpStatus.UNPROCESSABLE_ENTITY),
+
+  // Idempotencia -------------------------------------------------------------
+
+  /** El pedido original con esa clave de idempotencia sigue en curso. */
+  LLM_REQUEST_IN_PROGRESS(HttpStatus.CONFLICT),
 
   // Moderación --------------------------------------------------------------
 

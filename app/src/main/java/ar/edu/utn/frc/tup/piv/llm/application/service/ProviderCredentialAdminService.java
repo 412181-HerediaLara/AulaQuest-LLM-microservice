@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialInUseException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelLimitException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
@@ -31,6 +33,8 @@ public class ProviderCredentialAdminService {
 
   /** Nanosegundos por milisegundo, para medir la prueba de conexión. */
   private static final long NANOS_PER_MILLI = 1_000_000L;
+  /** Estado HTTP histórico de las entradas inválidas de este servicio (422). */
+  private static final int HTTP_UNPROCESSABLE = 422;
 
   /** Credenciales y modelos. */
   private final ProviderCredentialPort repository;
@@ -132,7 +136,10 @@ public class ProviderCredentialAdminService {
     Credential current = owned(scope, id);
     if (!"ACTIVE".equals(current.state())) {
       // Compatibilidad con el contrato previo: quitar una ya quitada es 409, no 404.
-      throw new IllegalStateException("La credencial no está activa");
+      throw new CodedException(
+          CatalogCodes.LLM_CREDENTIAL_NOT_ACTIVE,
+          "La credencial no está activa",
+          Map.of("credentialId", id));
     }
     var usages = admin.usages(id);
     if (!usages.isEmpty()) {
@@ -212,7 +219,11 @@ public class ProviderCredentialAdminService {
       return new RegisteredModel(same.get().id(), same.get().modelId(), same.get().kind());
     }
     if (!allowlist.allowed(model)) {
-      throw new IllegalArgumentException("El modelo " + model + " no está habilitado en este servidor.");
+      throw new CodedException(
+              CatalogCodes.LLM_MODEL_NOT_ENABLED,
+              "El modelo " + model + " no está habilitado en este servidor.",
+              Map.of("modelId", model))
+          .withHttpStatus(HTTP_UNPROCESSABLE);
     }
     if (existing.size() >= MAX_MODELS_PER_PROVIDER) {
       throw new ModelLimitException("Este proveedor ya tiene 3 modelos activos (los archivados que una función usa no cuentan)."
@@ -328,7 +339,12 @@ public class ProviderCredentialAdminService {
     if (kind != null && !kind.isBlank()) {
       String normalized = kind.trim().toLowerCase(Locale.ROOT);
       if (!"chat".equals(normalized) && !"embedding".equals(normalized)) {
-        throw new IllegalArgumentException("kind debe ser chat o embedding");
+        throw CatalogCodes.invalid(
+                "kind debe ser chat o embedding",
+                "kind",
+                CatalogCodes.VALIDATION_INVALID_VALUE,
+                Map.of("allowed", List.of("chat", "embedding")))
+            .withHttpStatus(HTTP_UNPROCESSABLE);
       }
       return normalized;
     }

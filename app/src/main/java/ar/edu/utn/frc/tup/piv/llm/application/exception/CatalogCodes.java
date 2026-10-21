@@ -64,6 +64,26 @@ public final class CatalogCodes {
   public static final String CALIBRATION_DEPENDENCY_FAILURE = "CALIBRATION_DEPENDENCY_FAILURE";
   /** Recurso de calibración no disponible (oculta existencia). */
   public static final String CALIBRATION_RESOURCE_NOT_FOUND = "CALIBRATION_RESOURCE_NOT_FOUND";
+  /** La credencial del proveedor no está activa. */
+  public static final String LLM_CREDENTIAL_NOT_ACTIVE = "LLM_CREDENTIAL_NOT_ACTIVE";
+  /** El modelo candidato no existe o está deshabilitado. */
+  public static final String LLM_CANDIDATE_NOT_FOUND = "LLM_CANDIDATE_NOT_FOUND";
+  /** El candidato no cumple los requisitos para activarse. */
+  public static final String LLM_CANDIDATE_NOT_ACTIVATABLE = "LLM_CANDIDATE_NOT_ACTIVATABLE";
+  /** El modelo no está habilitado en este servidor. */
+  public static final String LLM_MODEL_NOT_ENABLED = "LLM_MODEL_NOT_ENABLED";
+  /** La skill origen de la clonación no existe. */
+  public static final String LLM_SKILL_ORIGIN_NOT_FOUND = "LLM_SKILL_ORIGIN_NOT_FOUND";
+  /** La skill origen de la clonación no es pública. */
+  public static final String LLM_SKILL_SOURCE_NOT_PUBLIC = "LLM_SKILL_SOURCE_NOT_PUBLIC";
+  /** La clave destino de la clonación ya está en uso. */
+  public static final String LLM_SKILL_TARGET_ALREADY_EXISTS = "LLM_SKILL_TARGET_ALREADY_EXISTS";
+  /** Versión de skill inexistente. */
+  public static final String SKILL_VERSION_NOT_FOUND = "SKILL_VERSION_NOT_FOUND";
+  /** Idempotency-Key usada con otro contenido. */
+  public static final String LLM_IDEMPOTENCY_KEY_REUSED = "LLM_IDEMPOTENCY_KEY_REUSED";
+  /** El pedido original con esa clave de idempotencia sigue en curso. */
+  public static final String LLM_REQUEST_IN_PROGRESS = "LLM_REQUEST_IN_PROGRESS";
   /** Parámetro que nombra la dependencia que falló. */
   private static final String DEPENDENCY = "dependency";
 

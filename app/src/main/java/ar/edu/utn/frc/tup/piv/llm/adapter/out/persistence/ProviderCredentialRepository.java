@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.LocalSecret;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretHandle;
@@ -28,6 +30,8 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
   private static final int MAX_CANDIDATE_SLOT = 3;
   /** Filas afectadas esperadas de un `update` puntual por id. */
   private static final int EXPECTED_UPDATED_ROWS = 1;
+  /** Estado HTTP histórico de la validación del slot (422, no el 400 del catálogo). */
+  private static final int HTTP_UNPROCESSABLE = 422;
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -158,7 +162,7 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
 
   /** Deshabilita una credencial de proveedor activa.
    * @param id credencial a deshabilitar.
-   * @throws IllegalStateException si la credencial no está activa. */
+   * @throws CodedException si la credencial no está activa (409). */
   @Override
   public void disable(UUID id) {
     if (jdbc.update(
@@ -166,7 +170,7 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
                 + " state='ACTIVE'",
             id)
         != EXPECTED_UPDATED_ROWS) {
-      throw new IllegalStateException("La credencial no está activa");
+      throw notActive(id);
     }
   }
 
@@ -174,17 +178,22 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
    * @param model modelo a registrar.
    * @param slot tarjeta que ocupará el candidato (1 a {@value #MAX_CANDIDATE_SLOT})
    * @return el candidato registrado.
-   * @throws IllegalArgumentException si el slot está fuera de rango.
-   * @throws IllegalStateException si la credencial no está activa. */
+   * @throws CodedException si el slot está fuera de rango (422) o la credencial
+   *     no está activa (409). */
   @Transactional
   public Deployment createCandidate(UUID credentialId, ModelDescriptor model, int slot) {
     if (slot < 1 || slot > MAX_CANDIDATE_SLOT) {
-      throw new IllegalArgumentException("El candidato debe ocupar una de las tres tarjetas");
+      throw CatalogCodes.invalid(
+              "El candidato debe ocupar una de las tres tarjetas",
+              "slot",
+              CatalogCodes.VALIDATION_OUT_OF_RANGE,
+              Map.of("min", 1, "max", MAX_CANDIDATE_SLOT))
+          .withHttpStatus(HTTP_UNPROCESSABLE);
     }
     Credential credential =
         get(credentialId)
             .filter(value -> "ACTIVE".equals(value.state()))
-            .orElseThrow(() -> new IllegalStateException("La credencial no está activa"));
+            .orElseThrow(() -> notActive(credentialId));
     jdbc.update(
         "update llm.model_deployments set"
             + " candidate_archived_at=now(),candidate_slot=null,calibration_target=false where"
@@ -279,7 +288,7 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
 
   /** Selecciona un modelo candidato como el único objetivo de calibración.
    * @param id modelo candidato a seleccionar.
-   * @throws IllegalStateException si el candidato no existe o está */
+   * @throws CodedException si el candidato no existe o está deshabilitado (409) */
   public void selectForCalibration(UUID id) {
     jdbc.update(
         "update llm.model_deployments set calibration_target=false where calibration_target");
@@ -288,7 +297,7 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
                 + " evaluator_state <> 'DISABLED'",
             id)
         != EXPECTED_UPDATED_ROWS) {
-      throw new IllegalStateException("El modelo candidato no existe o está deshabilitado");
+      throw candidateNotFound(id, "El modelo candidato no existe o está deshabilitado");
     }
   }
 
@@ -305,7 +314,7 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
   /** Activa un modelo candidato como el evaluador vigente, desactivando el
    * anterior.
    * @param id modelo candidato a activar.
-   * @throws IllegalStateException si el candidato no cumple los requisitos */
+   * @throws CodedException si el candidato no cumple los requisitos (409) */
   public void activate(UUID id) {
     jdbc.update(
         "update llm.model_deployments set evaluator_state='CANDIDATE',calibration_target=false"
@@ -316,8 +325,10 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
                 + " candidate_archived_at is null and chat_verified_at is not null",
             id)
         != EXPECTED_UPDATED_ROWS) {
-      throw new IllegalStateException(
-          "El candidato debe responder correctamente en el chat antes de activarse");
+      throw new CodedException(
+          CatalogCodes.LLM_CANDIDATE_NOT_ACTIVATABLE,
+          "El candidato debe responder correctamente en el chat antes de activarse",
+          Map.of("deploymentId", id));
     }
   }
 
@@ -344,7 +355,7 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
   /** Archiva un modelo candidato, liberando su slot y desactivándolo si estaba
    * activo.
    * @param id modelo candidato a archivar.
-   * @throws IllegalStateException si el candidato no existe. */
+   * @throws CodedException si el candidato no existe (409). */
   @Override
   public void archiveCandidate(UUID id) {
     if (jdbc.update(
@@ -354,7 +365,7 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
                 + " else evaluator_state end where id=? and candidate_archived_at is null",
             id)
         != EXPECTED_UPDATED_ROWS) {
-      throw new IllegalStateException("El candidato no existe");
+      throw candidateNotFound(id, "El candidato no existe");
     }
   }
 
@@ -621,6 +632,18 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
     public Map<String, String> capabilities() {
       return status.capabilities();
     }
+  }
+
+  private static CodedException candidateNotFound(UUID id, String detail) {
+    return new CodedException(
+        CatalogCodes.LLM_CANDIDATE_NOT_FOUND, detail, Map.of("deploymentId", id));
+  }
+
+  private static CodedException notActive(UUID id) {
+    return new CodedException(
+        CatalogCodes.LLM_CREDENTIAL_NOT_ACTIVE,
+        "La credencial no está activa",
+        Map.of("credentialId", id));
   }
 
   /** @param inputTokens tokens de entrada consumidos.

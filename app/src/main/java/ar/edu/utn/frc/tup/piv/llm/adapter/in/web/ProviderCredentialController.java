@@ -522,7 +522,8 @@ public class ProviderCredentialController {
     return repository
         .get(id)
         .filter(value -> "ACTIVE".equals(value.state()))
-        .orElseThrow(() -> new IllegalStateException("La credencial no está activa"));
+        .orElseThrow(() -> LlmErrorCode.LLM_CREDENTIAL_NOT_ACTIVE.exception(
+            "La credencial no está activa", Map.of("credentialId", id)));
   }
 
   private InferenceSettings defaults() {
