@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseGoldenSetRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
@@ -55,7 +56,7 @@ class CourseGoldenSetServiceCoverageTest {
     var draft = new GoldenSetDetail(version, UUID.randomUUID(), "A", 1, "DRAFT", null, List.of());
     when(repository.findDetails(course, List.of(version))).thenReturn(List.of(draft));
     assertThatThrownBy(() -> service.getDetails(course, List.of(version)))
-        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
   }
 
   @Test

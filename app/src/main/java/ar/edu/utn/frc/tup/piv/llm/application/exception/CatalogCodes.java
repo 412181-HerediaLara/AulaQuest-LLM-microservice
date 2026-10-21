@@ -37,7 +37,45 @@ public final class CatalogCodes {
   /** Evaluación inexistente. */
   public static final String LLM_EVALUATION_NOT_FOUND = "LLM_EVALUATION_NOT_FOUND";
 
+  /** Destinatario que no es alumno activo del curso. */
+  public static final String LLM_STUDENT_NOT_ACTIVE = "LLM_STUDENT_NOT_ACTIVE";
+  /** El actor no es docente ni administra el curso. */
+  public static final String LLM_COURSE_NOT_TEACHER = "LLM_COURSE_NOT_TEACHER";
+  /** Identidad delegada ausente o inconsistente. */
+  public static final String LLM_DELEGATED_IDENTITY_INVALID = "LLM_DELEGATED_IDENTITY_INVALID";
+  /** Vista de consumo por usuario deshabilitada. */
+  public static final String LLM_CONSUMPTION_VIEW_DISABLED = "LLM_CONSUMPTION_VIEW_DISABLED";
+  /** La conversación no pertenece al curso. */
+  public static final String LLM_CONVERSATION_COURSE_MISMATCH = "LLM_CONVERSATION_COURSE_MISMATCH";
+  /** Archivo de fuente inválido. */
+  public static final String LLM_RAG_INVALID_SOURCE_FILE = "LLM_RAG_INVALID_SOURCE_FILE";
+  /** El golden set pide versiones que no están publicadas. */
+  public static final String LLM_GOLDEN_SET_VERSIONS_NOT_PUBLISHED =
+      "LLM_GOLDEN_SET_VERSIONS_NOT_PUBLISHED";
+  /** Parámetro que nombra la dependencia que falló. */
+  private static final String DEPENDENCY = "dependency";
+
   private CatalogCodes() {
+  }
+
+  /** Dependencia caída, sin respuesta a tiempo o con error de servidor.
+   * @param detail texto para humanos
+   * @param dependency nombre de la dependencia ({@code courses}, {@code identity}, ...)
+   * @param cause causa original, puede ser {@code null}
+   * @return falla {@code SERVICE_UNAVAILABLE} */
+  public static CodedException unavailable(String detail, String dependency, Throwable cause) {
+    return new CodedException(
+        SERVICE_UNAVAILABLE, detail, Map.of(DEPENDENCY, dependency), List.of(), cause);
+  }
+
+  /** Dependencia con una respuesta ilegible o que no autoriza al servicio.
+   * @param detail texto para humanos
+   * @param dependency nombre de la dependencia
+   * @param cause causa original, puede ser {@code null}
+   * @return falla {@code BAD_GATEWAY} */
+  public static CodedException badGateway(String detail, String dependency, Throwable cause) {
+    return new CodedException(
+        BAD_GATEWAY, detail, Map.of(DEPENDENCY, dependency), List.of(), cause);
   }
 
   /** Falla de validación sin detalle por campo.

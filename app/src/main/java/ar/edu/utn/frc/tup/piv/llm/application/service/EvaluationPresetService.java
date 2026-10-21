@@ -9,6 +9,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluationPresetReposi
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluationPresetRepository.RubricSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluationPresetRepository.RubricSource;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
@@ -27,12 +29,11 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Biblioteca comunitaria de plantillas: catálogo, publicación y clonado. */
 @Service
@@ -166,8 +167,12 @@ public class EvaluationPresetService {
             .orElseThrow(
                 () -> new IllegalArgumentException(
                     "La rúbrica origen debe ser una rúbrica modular publicada de un curso"));
-    if (!memberships.membership(rubric.courseId(), actor.delegatedUserId(), actor).isActiveTeacher()) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "El actor no puede administrar el curso origen");
+    var sourceCourse = rubric.courseId();
+    if (!memberships.membership(sourceCourse, actor.delegatedUserId(), actor).isActiveTeacher()) {
+      throw new CodedException(
+          CatalogCodes.LLM_COURSE_NOT_TEACHER,
+          "El actor no puede administrar el curso origen",
+          Map.of("courseId", sourceCourse.toString()));
     }
     String userPrompt = rubric.userPrompt() == null ? "" : rubric.userPrompt();
     ObjectNode rubricSnapshot = mapper.createObjectNode();

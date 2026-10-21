@@ -1,17 +1,18 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Comprueba contra Courses que cada destinatario sea alumno activo del curso.
  * Courses solo responde de a un usuario, así que un reparto masivo consulta en
@@ -32,18 +33,20 @@ final class ActiveStudentCheck {
   /** @param course curso-cohorte
    * @param studentId destinatario
    * @param actor quien pide, para la trazabilidad hacia Courses
-   * @throws ResponseStatusException 403 si no es alumno activo del curso */
+   * @throws CodedException 403 si no es alumno activo del curso */
   void require(UUID course, UUID studentId, CallerIdentity actor) {
     if (!memberships.membership(course, studentId, actor).isActiveStudent()) {
-      throw new ResponseStatusException(
-          HttpStatus.FORBIDDEN, "El destinatario no es un alumno activo del curso");
+      throw new CodedException(
+          CatalogCodes.LLM_STUDENT_NOT_ACTIVE,
+          "El destinatario no es un alumno activo del curso",
+          Map.of("courseId", course.toString(), "studentId", studentId.toString()));
     }
   }
 
   /** @param course curso-cohorte
    * @param studentIds destinatarios, sin repetidos
    * @param actor quien pide, para la trazabilidad hacia Courses
-   * @throws ResponseStatusException 403 si alguno no es alumno activo, 503 si
+   * @throws CodedException 403 si alguno no es alumno activo, 503 si
    *     Courses falla */
   void requireAll(UUID course, List<UUID> studentIds, CallerIdentity actor) {
     Semaphore slots = new Semaphore(MAX_PARALLEL);
@@ -94,8 +97,8 @@ final class ActiveStudentCheck {
     }
   }
 
-  private static ResponseStatusException unavailable(Throwable cause) {
-    return new ResponseStatusException(
-        HttpStatus.SERVICE_UNAVAILABLE, "No se pudo verificar la membresía en Courses", cause);
+  private static CodedException unavailable(Throwable cause) {
+    return CatalogCodes.unavailable(
+        "No se pudo verificar la membresía en Courses", "courses", cause);
   }
 }

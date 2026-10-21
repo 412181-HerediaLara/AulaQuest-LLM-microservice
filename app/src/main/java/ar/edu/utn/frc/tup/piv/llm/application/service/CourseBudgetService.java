@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.AllocationResult;
 import ar.edu.utn.frc.tup.piv.llm.application.model.AssignAllocation;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -33,10 +35,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Bolsa de dinero de IA de un curso y su reparto entre los alumnos.
  * Un lock por curso serializa las escrituras: dos asignaciones simultaneas
@@ -159,7 +159,7 @@ public class CourseBudgetService {
   /** @param courseCohortId curso-cohorte
    * @param learner el propio alumno
    * @return lo suyo en ese curso; su consumo real, sin filtrar por IA
-   * @throws ResponseStatusException 403 si no es alumno activo del curso */
+   * @throws CodedException 403 si no es alumno activo del curso */
   public StudentBudgetView mine(UUID courseCohortId, CallerIdentity learner) {
     UUID studentId = requireAuthor(learner);
     activeStudents.require(courseCohortId, studentId, learner);
@@ -297,7 +297,8 @@ public class CourseBudgetService {
 
   private static UUID requireAuthor(CallerIdentity actor) {
     if (actor == null || actor.delegatedUserId() == null) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Falta la identidad del usuario");
+      throw new CodedException(
+          CatalogCodes.LLM_DELEGATED_IDENTITY_INVALID, "Falta la identidad del usuario");
     }
     return actor.delegatedUserId();
   }

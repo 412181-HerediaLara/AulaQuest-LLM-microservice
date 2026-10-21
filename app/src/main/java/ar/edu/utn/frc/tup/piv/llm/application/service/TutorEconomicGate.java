@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayLogicalInvocation;
@@ -13,7 +14,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Frontera financiera del Tutor, separada de la conversación pedagógica. */
 final class TutorEconomicGate {
@@ -64,7 +64,7 @@ final class TutorEconomicGate {
           input.actor(), marker.toString());
       bookkeeping.idempotency().complete(TutorInteractionService.OPERATION, input.actor(), input.key(), input.interactionId(), marker);
       throw rejected;
-    } catch (ResponseStatusException unavailableMembership) {
+    } catch (CodedException unavailableMembership) {
       bookkeeping.idempotency().release(TutorInteractionService.OPERATION, input.actor(), input.key());
       throw unavailableMembership;
     }

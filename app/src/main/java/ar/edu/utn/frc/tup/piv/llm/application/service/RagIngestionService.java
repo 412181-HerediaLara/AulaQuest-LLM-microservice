@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagDocumentIngestionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -45,10 +47,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Casos de uso de `/api/llm/rag/documents/**` (EP-09): sube y procesa un
  * documento (texto, chunking, detección/decodificación de diagramas, embeddings)
@@ -319,8 +319,8 @@ public class RagIngestionService {
       // fuente creada (CA3 de LLM-EP09-H01); sin este mapeo escapaba como
       // 500. La InvalidDocumentSourceException (cifrado, tipo no permitido) se
       // propaga tal cual para que ApiExceptionHandler no pierda su motivo.
-      throw new ResponseStatusException(
-          HttpStatus.UNPROCESSABLE_ENTITY,
+      throw new CodedException(
+          CatalogCodes.LLM_RAG_INVALID_SOURCE_FILE,
           "El archivo no es un documento válido o está dañado",
           exception);
     }

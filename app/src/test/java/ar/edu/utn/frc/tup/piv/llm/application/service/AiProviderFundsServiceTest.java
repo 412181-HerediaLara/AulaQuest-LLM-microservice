@@ -12,6 +12,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EnabledModelDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.DeclareFunds;
@@ -35,7 +37,6 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.server.ResponseStatusException;
 
 class AiProviderFundsServiceTest {
 
@@ -223,10 +224,14 @@ class AiProviderFundsServiceTest {
     var anonymous = new CallerIdentity("backoffice-service", null, "req-1", null);
 
     assertThatThrownBy(() -> service.declareFunds(new DeclareFunds("groq", "5", "x", KEY, anonymous)))
-        .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("403");
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> {
+              assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(403);
+              assertThat(e.code()).isEqualTo("LLM_DELEGATED_IDENTITY_INVALID");
+            });
     assertThatThrownBy(() -> service.declareFunds(new DeclareFunds("groq", "5", "x", KEY, null)))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
   }
 
   @Test

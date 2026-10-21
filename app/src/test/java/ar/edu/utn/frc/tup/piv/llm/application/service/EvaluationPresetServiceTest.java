@@ -12,12 +12,14 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluationPresetRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluationPresetRepository.ClonedDraft;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluationPresetRepository.GoldenSetSource;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluationPresetRepository.RubricSource;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
@@ -38,7 +40,6 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.web.server.ResponseStatusException;
 
 class EvaluationPresetServiceTest {
   private final ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
@@ -172,8 +173,13 @@ class EvaluationPresetServiceTest {
         .thenReturn(new Membership("STUDENT", "ACTIVE"));
 
     assertThatThrownBy(() -> service.publish(command(null), actor, key))
-        .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("403");
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> {
+              assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(403);
+              assertThat(e.code()).isEqualTo("LLM_COURSE_NOT_TEACHER");
+              assertThat(e.params()).containsEntry("courseId", sourceCourse.toString());
+            });
     verify(presets, never()).save(any());
   }
 

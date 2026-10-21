@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseGoldenSetRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
@@ -22,8 +24,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Gestiona los golden sets de curso: casos, versiones y publicación. */
 @Service
@@ -272,8 +272,9 @@ public class CourseGoldenSetService {
       throw new ResourceNotFoundException("Una o más versiones no existen en el curso");
     }
     if (versionDetails.stream().anyMatch(detail -> !"PUBLISHED".equals(detail.state()))) {
-      throw new ResponseStatusException(
-          HttpStatus.UNPROCESSABLE_ENTITY, "Todas las versiones deben estar publicadas");
+      throw new CodedException(
+          CatalogCodes.LLM_GOLDEN_SET_VERSIONS_NOT_PUBLISHED,
+          "Todas las versiones deben estar publicadas");
     }
     return versionDetails;
   }
