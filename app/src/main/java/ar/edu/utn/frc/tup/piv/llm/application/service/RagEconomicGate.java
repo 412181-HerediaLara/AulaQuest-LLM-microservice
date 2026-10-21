@@ -1,0 +1,84 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalInvocationRequest;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.MultidomainBudgetGate;
+import ar.edu.utn.frc.tup.piv.llm.configuration.MultidomainBudgetSettings.Flow;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Supplier;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Component;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.web.server.ResponseStatusException;
+
+/** Núcleo económico RAG independiente de la coordinación del guard HTTP de #230. */
+@Component
+public final class RagEconomicGate {
+  /** Admisión canónica. */
+  private final MultidomainBudgetGate gate;
+  /** Inscripción real. */
+  private final CourseMembershipPort memberships;
+  /** Servicio M2M configurado, nunca identidad derivada de workbench. */
+  private final String trustedService;
+
+  /** @param gateParam admisión
+   * @param membershipsParam Courses */
+  public RagEconomicGate(MultidomainBudgetGate gateParam, CourseMembershipPort membershipsParam) {
+    this(gateParam, membershipsParam, "practice-service");
+  }
+
+  /** @param gateParam admisión
+   * @param membershipsParam Courses
+   * @param trustedServiceParam servicio configurado */
+  @Autowired
+  public RagEconomicGate(MultidomainBudgetGate gateParam, CourseMembershipPort membershipsParam,
+      @Value("${llm.rag.trusted-service:practice-service}") String trustedServiceParam) {
+    gate = gateParam;
+    memberships = membershipsParam;
+    trustedService = trustedServiceParam;
+  }
+
+  /** @param course cohorte
+   * @return habilitación explícita */
+  public boolean enabled(UUID course) {
+    return gate.enforces(Flow.RAG_CHAT, course);
+  }
+
+  /** @param request consulta
+   * @param actor identidad autenticada por el consumidor
+   * @throws ResponseStatusException sin identidad o inscripción */
+  public void validate(RagChatService.Request request, CallerIdentity actor) {
+    if (actor == null || actor.user() || !trustedService.equals(actor.serviceId()) || request.learnerId() == null
+        || !request.learnerId().equals(actor.delegatedUserId())) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Identidad económica RAG no verificable");
+    }
+    if (!memberships.membership(request.courseCohortId(), request.learnerId(), actor).isActiveStudent()) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "El alumno no pertenece a la cohorte");
+    }
+  }
+
+  /** @param request consulta
+   * @param actor identidad
+   * @param key idempotencia funcional
+   * @param fingerprint contenido íntegro
+   * @param timeout plazo del flujo */
+  public record Call(RagChatService.Request request, CallerIdentity actor, UUID key,
+      String fingerprint, Duration timeout) { }
+
+  /** @param call identidad, contenido y plazo
+   * @param body embedding y generación
+   * @return respuesta original */
+  public RagChatService.Response invoke(Call call, Supplier<RagChatService.Response> body) {
+    var request = call.request();
+    var attribution = new AiCallAttribution(AiCallDomain.RAG, request.courseCohortId(), request.learnerId());
+    return gate.invoke(Flow.RAG_CHAT, LogicalInvocationRequest.rag(call.actor(), attribution, call.key(), call.fingerprint()),
+        new MultidomainBudgetGate.Plan(call.timeout(), List.of(ModelFunction.EMBEDDING, ModelFunction.TUTOR)), body);
+  }
+}

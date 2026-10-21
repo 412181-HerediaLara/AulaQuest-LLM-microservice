@@ -5,7 +5,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagChatDocumentQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
@@ -104,10 +103,6 @@ public class RagChatService {
   private final RagQueryGuardrail guardrail;
   /** Registro de auditoría de cada respuesta del chat RAG. */
   private final RagChatAuditPort audit;
-  /** Repositorio de idempotencia, para no duplicar respuestas en reintentos. */
-  private final VerificationIdempotencyPort idempotency;
-  /** Mapper Jackson usado para persistir/leer el payload idempotente. */
-  private final ObjectMapper mapper;
   /** Métricas de consulta y retrieval RAG (#4010). */
   private final RagMetrics metrics;
   /** Búsqueda vectorial instrumentada, fuera de la orquestación. */
@@ -128,6 +123,8 @@ public class RagChatService {
   private final RagPromptBuilder userPrompts;
   /** Guarda de modo de IA por cohorte. */
   private CourseAiGuard guard;
+  /** Identidad, replay y admisión opt-in. */
+  private final RagChatInvocation invocation;
 
   /** @param embeddings vectorización de la pregunta del alumno
    * @param vectorStore almacén vectorial de búsqueda por similitud
@@ -167,12 +164,23 @@ public class RagChatService {
    * @param audit registro de auditoría
    * @param idempotency repositorio de idempotencia
    * @param mapper mapper Jackson para el payload idempotente
-   * @param metrics abstenciones por motivo (#3962) */
+   * @param metrics abstenciones por motivo (#3962)
+   * @param finance admisión financiera opt-in */
   public record Bookkeeping(
       RagChatAuditPort audit,
       VerificationIdempotencyPort idempotency,
       ObjectMapper mapper,
-      RagMetrics metrics) {
+      RagMetrics metrics,
+      RagEconomicGate finance) {
+    /** Compatibilidad sin activación financiera.
+     * @param auditParam auditoría
+     * @param idempotencyParam replay
+     * @param mapperParam JSON
+     * @param metricsParam métricas */
+    public Bookkeeping(RagChatAuditPort auditParam, VerificationIdempotencyPort idempotencyParam,
+        ObjectMapper mapperParam, RagMetrics metricsParam) {
+      this(auditParam, idempotencyParam, mapperParam, metricsParam, null);
+    }
     /** Sin métricas: no cuenta abstenciones.
      * @param auditParam registro de auditoría
      * @param idempotencyParam repositorio de idempotencia
@@ -212,9 +220,8 @@ public class RagChatService {
     this.messages = conversationStore.messages();
     this.guardrail = guardrailParam;
     this.audit = bookkeeping.audit();
-    this.idempotency = bookkeeping.idempotency();
-    this.mapper = bookkeeping.mapper();
     this.metrics = bookkeeping.metrics();
+    this.invocation = new RagChatInvocation(bookkeeping, conversations);
     this.retrievalService =
         new RagRetrievalService(
             retrieval.vectorStore(),
@@ -246,29 +253,10 @@ public class RagChatService {
     if (guard != null && request != null) {
       guard.requireAi(request.courseCohortId(), AiCallDomain.RAG);
     }
-    long startTime = System.nanoTime();
-    String hash = RagChatSupport.hash(request);
-    var replay = idempotency.replay(OPERATION, actor, idempotencyKey, hash);
-    if (replay.isPresent()) {
-      return RagChatSupport.parse(mapper, replay.get());
-    }
-
-    Response response;
-    try {
-      response = doRespond(request, actor);
-      idempotency.complete(
-          OPERATION, actor, idempotencyKey, UUID.randomUUID(), mapper.valueToTree(response));
-      String outcome = "OK".equals(response.estado()) ? "answered"
-          : ("UNAVAILABLE".equals(response.estado()) ? "error" : "abstained");
-      metrics.recordQueryDuration(Duration.ofNanos(System.nanoTime() - startTime), outcome);
-      return response;
-    } catch (RuntimeException ex) {
-      metrics.recordQueryDuration(Duration.ofNanos(System.nanoTime() - startTime), "error");
-      throw ex;
-    }
+    return invocation.respond(request, idempotencyKey, actor, hash -> doRespond(request, actor, idempotencyKey, hash));
   }
 
-  private Response doRespond(Request request, CallerIdentity actor) {
+  private Response doRespond(Request request, CallerIdentity actor, UUID key, String fingerprint) {
     List<UUID> requested = request.documentIds() == null ? List.of() : request.documentIds();
     if (requested.isEmpty()) {
       return sinFuente(request, actor);
@@ -308,7 +296,8 @@ public class RagChatService {
           new Sources(List.of(), request.conversacionId()));
     }
 
-    var cached = guardrail.getCachedResponse(docKey, request.pregunta());
+    var cached = invocation.enabled(request) ? Optional.<Response>empty()
+        : guardrail.getCachedResponse(docKey, request.pregunta());
     if (cached.isPresent()) {
       Response hit = cached.get();
       return new Response(
@@ -330,11 +319,19 @@ public class RagChatService {
       return respondLexically(answering, policy);
     }
 
+    return invocation.invoke(new RagEconomicGate.Call(request, actor, key, fingerprint, modelTimeout.plus(embeddingTimeout)),
+        () -> respondWithAi(answering, policy));
+  }
+
+  private Response respondWithAi(Answering answering, SupportPolicy policy) {
+    var request = answering.request();
+    var actor = answering.actor();
+    var authorizedDocIds = answering.authorizedDocIds();
     EmbeddingResult queryEmbedding;
     try {
       // ADR-027: la pregunta se vectoriza con el modelo de embeddings del curso.
       queryEmbedding = AiCallScope.with(
-          new AiCallAttribution(AiCallDomain.RAG, request.courseCohortId(), null),
+          RagChatInvocation.attribution(request.courseCohortId()),
           () -> embeddings.embed(request.pregunta(), embeddingTimeout));
     } catch (EmbeddingTimeoutException | InvalidEmbeddingException exception) {
       // LLM-EP09-H10 (T12): ante un fallo del proveedor de embeddings se reintenta
@@ -490,7 +487,7 @@ public class RagChatService {
             + "\",\"estado\":\""
             + estado
             + "\"}");
-    if (!ESTADOS_DESCARTADOS.contains(estado) && !degraded) {
+    if (!ESTADOS_DESCARTADOS.contains(estado) && !degraded && !invocation.enabled(request)) {
       guardrail.cacheResponse(docKey, request.pregunta(), response);
     }
     return response;
@@ -537,7 +534,9 @@ public class RagChatService {
             + "\",\"estado\":\""
             + ESTADO_OK
             + "\",\"modality\":\"SIN_IA\"}");
-    guardrail.cacheResponse(answering.docKey(), request.pregunta(), response);
+    if (!invocation.enabled(request)) {
+      guardrail.cacheResponse(answering.docKey(), request.pregunta(), response);
+    }
     return response;
   }
 
@@ -552,7 +551,7 @@ public class RagChatService {
       // HU 10113: con el curso en el scope se usa el tutor del curso,
       // igual que al vectorizar la pregunta.
       return Optional.of(AiCallScope.with(
-          new AiCallAttribution(AiCallDomain.RAG, courseCohortId, null),
+          RagChatInvocation.attribution(courseCohortId),
           () -> models.invokeWithActor(ModelFunction.TUTOR, systemPrompt, userPrompt, modelTimeout, actor)));
     } catch (ModelTimeoutException
         | InvalidModelResponseException
