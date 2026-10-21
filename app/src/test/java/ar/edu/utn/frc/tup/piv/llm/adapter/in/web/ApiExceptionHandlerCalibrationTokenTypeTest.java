@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import java.util.Locale;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ProblemDetail;
@@ -43,5 +44,46 @@ class ApiExceptionHandlerCalibrationTokenTypeTest {
             "CALIBRATION_DRAFT_REVISION_CONFLICT", "x"), request);
 
     assertThat(problem.getType().toString()).isEqualTo("about:blank");
+  }
+
+  @Test
+  void verificationTokensKeepTypeStatusAndDetailWithoutErrorExtension() {
+    Map<String, Integer> statuses = Map.of(
+        "MANUAL_VERIFICATION_REASON_REQUIRED", 400,
+        "VERIFICATION_DISABLE_REASON_REQUIRED", 400,
+        "VERIFICATION_NOT_FOUND", 404,
+        "VERIFICATION_ALREADY_OPEN", 409,
+        "HISTORICAL_CALIBRATION_NOT_REACTIVATABLE", 409,
+        "CALIBRATED_PROVIDER_UNAVAILABLE", 409,
+        "CALIBRATION_ACTIVATION_CONFLICT", 409,
+        "CALIBRATION_ACTIVATION_NOT_ACTIVE", 409,
+        "REACTIVATION_PRECONDITION_FAILED", 422);
+
+    statuses.forEach((code, status) -> {
+      ProblemDetail problem = handler.codedException(
+          CatalogCodes.calibrationConflict(code, Map.of("courseId", "c-1")), request);
+
+      assertThat(problem.getType().toString())
+          .isEqualTo("urn:tpi:llm:problem:" + code.toLowerCase(Locale.ROOT).replace('_', '-'));
+      assertThat(problem.getStatus()).isEqualTo(status);
+      assertThat(problem.getDetail()).isEqualTo(DETAIL);
+      assertThat(problem.getProperties())
+          .containsEntry("code", code)
+          .containsEntry("params", Map.of("courseId", "c-1"))
+          .doesNotContainKey("error");
+    });
+  }
+
+  @Test
+  void aVerificationCodeWithItsOwnDetailKeepsTheDefaultTypeAndLegacyStatus() {
+    ProblemDetail problem = handler.codedException(
+        new CodedException(
+            "VERIFICATION_NOT_FOUND", "verification policy does not exist").withHttpStatus(409),
+        request);
+
+    assertThat(problem.getType().toString()).isEqualTo("about:blank");
+    assertThat(problem.getStatus()).isEqualTo(409);
+    assertThat(problem.getDetail()).isEqualTo("verification policy does not exist");
+    assertThat(problem.getProperties()).containsEntry("code", "VERIFICATION_NOT_FOUND");
   }
 }

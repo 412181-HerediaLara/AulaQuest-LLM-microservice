@@ -65,6 +65,7 @@ class LlmErrorCodeTest {
   void calibrationPersistenceFailuresKeepTheirLegacyConflictAndValidationStatus() {
     assertThat(LlmErrorCode.CALIBRATION_OVERLAY_REVISION_CONFLICT.status())
         .isEqualTo(HttpStatus.CONFLICT);
+    assertThat(LlmErrorCode.CALIBRATION_ACTIVATION_NOT_ACTIVE.status()).isEqualTo(HttpStatus.CONFLICT);
     assertThat(LlmErrorCode.CALIBRATION_BASELINE_NOT_FOUND.status()).isEqualTo(HttpStatus.CONFLICT);
     assertThat(LlmErrorCode.CALIBRATION_CALLER_NOT_FOUND.status()).isEqualTo(HttpStatus.CONFLICT);
     assertThat(LlmErrorCode.CALIBRATION_POLICY_VERSION_CONFLICT.status())

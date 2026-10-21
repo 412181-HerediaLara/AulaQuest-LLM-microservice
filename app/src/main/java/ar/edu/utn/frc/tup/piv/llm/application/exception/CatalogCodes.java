@@ -109,6 +109,29 @@ public final class CatalogCodes {
   /** No hay un modelo candidato seleccionado para calibrar. */
   public static final String LLM_CALIBRATION_TARGET_NOT_SELECTED =
       "LLM_CALIBRATION_TARGET_NOT_SELECTED";
+  /** Falta el motivo para deshabilitar una verificación. */
+  public static final String VERIFICATION_DISABLE_REASON_REQUIRED =
+      "VERIFICATION_DISABLE_REASON_REQUIRED";
+  /** Falta el motivo de una verificación manual. */
+  public static final String MANUAL_VERIFICATION_REASON_REQUIRED =
+      "MANUAL_VERIFICATION_REASON_REQUIRED";
+  /** Verificación inexistente. */
+  public static final String VERIFICATION_NOT_FOUND = "VERIFICATION_NOT_FOUND";
+  /** La ventana de verificación ya está abierta. */
+  public static final String VERIFICATION_ALREADY_OPEN = "VERIFICATION_ALREADY_OPEN";
+  /** Corrida histórica no reactivable. */
+  public static final String HISTORICAL_CALIBRATION_NOT_REACTIVATABLE =
+      "HISTORICAL_CALIBRATION_NOT_REACTIVATABLE";
+  /** Sin deployment elegible calibrado. */
+  public static final String CALIBRATED_PROVIDER_UNAVAILABLE = "CALIBRATED_PROVIDER_UNAVAILABLE";
+  /** Precondición de reactivación no cumplida. */
+  public static final String REACTIVATION_PRECONDITION_FAILED =
+      "REACTIVATION_PRECONDITION_FAILED";
+  /** Activación concurrente de calibración perdida. */
+  public static final String CALIBRATION_ACTIVATION_CONFLICT = "CALIBRATION_ACTIVATION_CONFLICT";
+  /** La corrida indicada ya no es la calibración activa. */
+  public static final String CALIBRATION_ACTIVATION_NOT_ACTIVE =
+      "CALIBRATION_ACTIVATION_NOT_ACTIVE";
   /** Parámetro que nombra la dependencia que falló. */
   private static final String DEPENDENCY = "dependency";
   /** Detalle público fijo de los conflictos de calibración que viajan como token. */
@@ -153,6 +176,14 @@ public final class CatalogCodes {
    * @return falla con ese código y el detalle genérico de calibración */
   public static CodedException calibrationConflict(String code, Map<String, Object> params) {
     return new CodedException(code, CALIBRATION_CONFLICT_DETAIL, params);
+  }
+
+  /** Indica si la falla lleva el detalle público fijo de calibración, es decir
+   * que viaja con el tipo URN histórico de los tokens.
+   * @param exception falla codificada
+   * @return {@code true} si su detalle es el de {@link #calibrationConflict} */
+  public static boolean hasCalibrationConflictDetail(CodedException exception) {
+    return CALIBRATION_CONFLICT_DETAIL.equals(exception.getMessage());
   }
 
   /** Falla de validación sin detalle por campo.

@@ -304,6 +304,8 @@ public enum LlmErrorCode {
   CALIBRATION_BUDGET_EXCEEDED(HttpStatus.PAYLOAD_TOO_LARGE),
   /** Activación concurrente de calibración perdida. */
   CALIBRATION_ACTIVATION_CONFLICT(HttpStatus.CONFLICT),
+  /** La corrida indicada ya no es la calibración activa. */
+  CALIBRATION_ACTIVATION_NOT_ACTIVE(HttpStatus.CONFLICT),
   /** Política de calibración no configurada. */
   CALIBRATION_POLICY_NOT_CONFIGURED(HttpStatus.CONFLICT),
   /** La revisión del borrador de calibración cambió. */

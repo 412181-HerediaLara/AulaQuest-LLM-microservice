@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationBudgetExceede
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationCancellationUnsupportedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationDraftRevisionConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationPolicyNotConfiguredException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialInUseException;
@@ -92,7 +93,16 @@ public final class ApiExceptionHandler {
       "CALIBRATION_BASELINE_NOT_FOUND",
       "CALIBRATION_CALLER_NOT_FOUND",
       "CALIBRATION_POLICY_VERSION_CONFLICT",
-      "CALIBRATION_RESOURCE_NOT_ELIGIBLE");
+      "CALIBRATION_RESOURCE_NOT_ELIGIBLE",
+      "VERIFICATION_DISABLE_REASON_REQUIRED",
+      "MANUAL_VERIFICATION_REASON_REQUIRED",
+      "VERIFICATION_NOT_FOUND",
+      "VERIFICATION_ALREADY_OPEN",
+      "HISTORICAL_CALIBRATION_NOT_REACTIVATABLE",
+      "CALIBRATED_PROVIDER_UNAVAILABLE",
+      "REACTIVATION_PRECONDITION_FAILED",
+      "CALIBRATION_ACTIVATION_CONFLICT",
+      "CALIBRATION_ACTIVATION_NOT_ACTIVE");
 
   /** Nombre de la propiedad RFC 9457 con el código corto histórico. */
   private static final String PROP_ERROR = "error";
@@ -724,8 +734,10 @@ public final class ApiExceptionHandler {
   @ExceptionHandler(CodedException.class)
   ProblemDetail codedException(CodedException exception, HttpServletRequest request) {
     ProblemDetail problem = ProblemDetailsFactory.coded(exception, request);
-    if (CALIBRATION_TOKEN_CODES.contains(exception.code())) {
+    if (CALIBRATION_TOKEN_CODES.contains(exception.code())
+        && CatalogCodes.hasCalibrationConflictDetail(exception)) {
       problem.setType(CalibrationProblemDetails.type(exception.code()));
+      problem.getProperties().remove(PROP_ERROR);
     }
     return problem;
   }
