@@ -161,7 +161,7 @@ class RagIngestionJobWorkerTest {
             "c1", SourceType.FILE, url, null, version,
             new RagIngestionJob.Correlation("tp", "req"),
             "course-materials/cohorts/x/f.pdf", DECLARED_HASH, "application/pdf", "f.pdf",
-            1024L, null, null, null),
+            1024L, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, attempts, null, null));
   }
 
@@ -173,7 +173,7 @@ class RagIngestionJobWorkerTest {
             "c1", SourceType.FILE, url, null, 1,
             new RagIngestionJob.Correlation("tp", "req"),
             "course-materials/cohorts/x/" + fileName, DECLARED_HASH, mediaType, fileName,
-            1024L, null, null, null),
+            1024L, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 0, null, null));
   }
 
@@ -429,7 +429,7 @@ class RagIngestionJobWorkerTest {
             source.contentId(), source.sourceType(), source.url(), source.transcriptUrl(),
             source.version(), source.correlation(), source.objectRef(), sha256,
             source.mediaType(), source.fileName(), source.sizeBytes(), source.unit(),
-            source.topic(), source.language()),
+            source.topic(), source.language(), null),
         job.progress());
   }
 
@@ -670,7 +670,7 @@ class RagIngestionJobWorkerTest {
                 "c1", SourceType.FILE, "https://storage/obj?sig=1", null, 1,
                 new RagIngestionJob.Correlation("tp", "req"),
                 "course-materials/cohorts/x/f.pdf", "a".repeat(64), "application/pdf", "f.pdf",
-                30L * 1024 * 1024, null, null, null),
+                30L * 1024 * 1024, null, null, null, null),
             base.progress());
     onlyOneJob(tooBig);
 

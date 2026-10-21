@@ -315,6 +315,7 @@ class RagIngestionDeferredNoAiIT extends AbstractIntegrationIT {
                 (long) content.length,
                 null,
                 null,
+                null,
                 null))
         .orElseThrow();
   }

@@ -35,42 +35,6 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
       String language,
       MaterialPlacement placement) {
 
-    /** Constructor de compatibilidad sin ubicación de unidad (HU 11990).
-     * @param contentIdArg identidad del material
-     * @param sourceTypeArg tipo de origen
-     * @param urlArg fuente a descargar
-     * @param transcriptUrlArg transcripción de Cursos, o {@code null}
-     * @param versionArg versión del material
-     * @param correlationArg trazabilidad del trabajo
-     * @param objectRefArg referencia al objeto en el almacén
-     * @param contentHashArg huella del contenido
-     * @param mediaTypeArg tipo MIME del archivo
-     * @param fileNameArg nombre visible del archivo
-     * @param sizeBytesArg tamaño del archivo en bytes
-     * @param unitArg unidad del material, texto libre
-     * @param topicArg tema del material, texto libre
-     * @param languageArg idioma del material */
-    public Source(
-        String contentIdArg,
-        SourceType sourceTypeArg,
-        String urlArg,
-        String transcriptUrlArg,
-        int versionArg,
-        Correlation correlationArg,
-        String objectRefArg,
-        String contentHashArg,
-        String mediaTypeArg,
-        String fileNameArg,
-        Long sizeBytesArg,
-        String unitArg,
-        String topicArg,
-        String languageArg) {
-      this(
-          contentIdArg, sourceTypeArg, urlArg, transcriptUrlArg, versionArg, correlationArg,
-          objectRefArg, contentHashArg, mediaTypeArg, fileNameArg, sizeBytesArg,
-          unitArg, topicArg, languageArg, null);
-    }
-
     /** Constructor de compatibilidad mínimo: solo la identidad y la trazabilidad.
      * @param contentIdArg identidad del material
      * @param sourceTypeArg tipo de origen

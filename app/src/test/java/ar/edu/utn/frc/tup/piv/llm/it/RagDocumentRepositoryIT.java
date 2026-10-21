@@ -362,6 +362,7 @@ class RagDocumentRepositoryIT extends AbstractIntegrationIT {
             2048L,
             null,
             null,
+            null,
             null);
     repository.saveMaterial(doc, source, "a".repeat(64));
 
@@ -393,7 +394,8 @@ class RagDocumentRepositoryIT extends AbstractIntegrationIT {
             2048L,
             "Unidad 1",
             "Vectores",
-            "es");
+            "es",
+            null);
     repository.saveMaterial(document, source, "a".repeat(64));
     vectorStore.indexChunks(
         document.id(),

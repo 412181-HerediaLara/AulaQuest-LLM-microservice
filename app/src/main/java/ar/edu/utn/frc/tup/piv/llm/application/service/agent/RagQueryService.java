@@ -187,7 +187,7 @@ public class RagQueryService {
   /** Contenedor de documentos autorizados y vector de la consulta vectorizada.
    * @param authorizedDocIds identificadores de documentos activos de la cohorte
    * @param queryVector vector de la consulta */
-  private record PreparedSearch(List<UUID> authorizedDocIds, float[] queryVector) {}
+  private record PreparedSearch(List<UUID> authorizedDocIds, float[] queryVector) { }
 
   private PreparedSearch prepareSearch(UUID cohortId, String queryText, int topK) {
     // Mismo aislamiento por cohorte y documentos activos que queryCohortContext.

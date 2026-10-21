@@ -293,6 +293,7 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
                 2048L,
                 unit,
                 topic,
+                null,
                 null))
         .orElseThrow();
   }
@@ -317,6 +318,7 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
                     pptx,
                     "clase.pptx",
                     2048L,
+                    null,
                     null,
                     null,
                     null))

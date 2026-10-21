@@ -21,6 +21,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class TutorRagContextService implements TutorRagContextPort {
 
+  /** Logger de la clase. */
   private static final Logger LOG = LoggerFactory.getLogger(TutorRagContextService.class);
 
   /** Recuperación aislada por cohorte, sin el umbral propio del agente. */

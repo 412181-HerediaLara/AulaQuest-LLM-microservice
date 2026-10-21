@@ -19,11 +19,11 @@ public interface RagMaterialDocumentPort {
   record MaterialMetadata(String fileName, String unit, String topic, MaterialPlacement placement) {
 
     /** Constructor de compatibilidad sin ubicación de unidad (HU 11990).
-     * @param fileName nombre visible de la subida
-     * @param unit     unidad del material, o {@code null}
-     * @param topic    tema del material, o {@code null} */
-    public MaterialMetadata(String fileName, String unit, String topic) {
-      this(fileName, unit, topic, null);
+     * @param fileNameArg nombre visible de la subida
+     * @param unitArg     unidad del material, o {@code null}
+     * @param topicArg    tema del material, o {@code null} */
+    public MaterialMetadata(String fileNameArg, String unitArg, String topicArg) {
+      this(fileNameArg, unitArg, topicArg, null);
     }
   }
 
