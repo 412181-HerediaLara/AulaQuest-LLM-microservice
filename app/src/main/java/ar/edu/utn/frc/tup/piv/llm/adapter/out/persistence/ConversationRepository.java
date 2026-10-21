@@ -1,11 +1,15 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -23,10 +27,21 @@ public class ConversationRepository
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
+  /** Contexto de organización validado para la operación. */
+  private final OrganizationScopeContext organizationScope;
 
   /** @param jdbcParam plantilla JDBC del datasource propio del servicio. */
   public ConversationRepository(JdbcTemplate jdbcParam) {
+    this(jdbcParam, new OrganizationScopeContext("off"));
+  }
+
+  /** @param jdbcParam plantilla JDBC del datasource propio del servicio.
+   * @param organizationScopeParam contexto de organización del request */
+  @Autowired
+  public ConversationRepository(
+      JdbcTemplate jdbcParam, OrganizationScopeContext organizationScopeParam) {
     this.jdbc = jdbcParam;
+    this.organizationScope = organizationScopeParam;
   }
 
   /** Persiste una conversación de tutor.
@@ -36,14 +51,15 @@ public class ConversationRepository
   public Conversation save(Conversation conversation) {
     jdbc.update(
         "insert into llm.conversations (id, course_cohort_id, learner_id, challenge_id, titulo,"
-            + " estado, created_at) values (?, ?, ?, ?, ?, ?, ?)",
+            + " estado, created_at, organization_id) values (?, ?, ?, ?, ?, ?, ?, ?)",
         conversation.id(),
         conversation.courseCohortId(),
         conversation.learnerId(),
         conversation.challengeId(),
         conversation.titulo(),
         conversation.estado(),
-        conversation.createdAt());
+        conversation.createdAt(),
+        organizationScope.requireOrganizationId());
     return conversation;
   }
 
@@ -52,24 +68,17 @@ public class ConversationRepository
    * @return la conversación si existe. */
   @Override
   public Optional<Conversation> findById(UUID id) {
-    return jdbc
-        .query(
-            "select id, course_cohort_id, learner_id, challenge_id, titulo, estado, created_at "
-                + "from llm.conversations where id = ?",
-            (rs, row) ->
-                new Conversation(
-                    new Conversation.Identity(
-                        rs.getObject("id", UUID.class),
-                        rs.getObject("course_cohort_id", UUID.class),
-                        rs.getObject("learner_id", UUID.class),
-                        rs.getObject("challenge_id", UUID.class)),
-                    new Conversation.Details(
-                        rs.getString("titulo"),
-                        rs.getString("estado"),
-                        rs.getObject("created_at", OffsetDateTime.class))),
-            id)
-        .stream()
-        .findFirst();
+    Optional<UUID> organizationId = organizationScope.organizationId();
+    String sql =
+        "select id, course_cohort_id, learner_id, challenge_id, titulo, estado, created_at, "
+            + "organization_id from llm.conversations where id = ?";
+    List<Object> params = new ArrayList<>();
+    params.add(id);
+    if (organizationId.isPresent()) {
+      sql += " and organization_id = ?";
+      params.add(organizationId.get());
+    }
+    return jdbc.query(sql, this::mapConversation, params.toArray()).stream().findFirst();
   }
 
   /** Lista conversaciones filtradas por alumno y cohorte.
@@ -92,8 +101,9 @@ public class ConversationRepository
         new StringBuilder(SELECT_BASE_CAPACITY)
             .append(
                 "select id, course_cohort_id, learner_id, challenge_id, titulo, estado,"
-                    + " created_at from llm.conversations where 1 = 1");
+                    + " created_at, organization_id from llm.conversations where organization_id = ?");
     List<Object> params = new ArrayList<>();
+    params.add(organizationScope.requireOrganizationId());
     if (learnerId != null) {
       sql.append(" and learner_id = ?");
       params.add(learnerId);
@@ -109,17 +119,24 @@ public class ConversationRepository
     sql.append(" order by created_at desc");
     return jdbc.query(
         sql.toString(),
-        (rs, row) ->
-            new Conversation(
-                new Conversation.Identity(
-                    rs.getObject("id", UUID.class),
-                    rs.getObject("course_cohort_id", UUID.class),
-                    rs.getObject("learner_id", UUID.class),
-                    rs.getObject("challenge_id", UUID.class)),
-                new Conversation.Details(
-                    rs.getString("titulo"),
-                    rs.getString("estado"),
-                    rs.getObject("created_at", OffsetDateTime.class))),
+        this::mapConversation,
         params.toArray());
+  }
+
+  private Conversation mapConversation(ResultSet rs, int row) throws SQLException {
+    if (row < 0) {
+      throw new SQLException("JDBC row number must be non-negative");
+    }
+    organizationScope.bindResourceOrganization(rs.getObject("organization_id", UUID.class));
+    return new Conversation(
+        new Conversation.Identity(
+            rs.getObject("id", UUID.class),
+            rs.getObject("course_cohort_id", UUID.class),
+            rs.getObject("learner_id", UUID.class),
+            rs.getObject("challenge_id", UUID.class)),
+        new Conversation.Details(
+            rs.getString("titulo"),
+            rs.getString("estado"),
+            rs.getObject("created_at", OffsetDateTime.class)));
   }
 }

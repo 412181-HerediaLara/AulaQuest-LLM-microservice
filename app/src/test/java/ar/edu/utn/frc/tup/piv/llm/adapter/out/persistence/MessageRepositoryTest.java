@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -8,6 +9,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -44,7 +47,6 @@ class MessageRepositoryTest {
         .update(
             contains("insert into llm.messages"),
             eq(id),
-            eq(conversationId),
             eq("alumno"),
             eq("¿Cómo resuelvo este problema?"),
             eq(now),
@@ -54,11 +56,71 @@ class MessageRepositoryTest {
             eq("test-model"),
             eq("v1"),
             eq(100L),
-            eq((String) null));
+            eq((String) null),
+            eq(conversationId),
+            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID));
   }
 
   @Test
-  @DisplayName("findByConversationId: consulta la tabla llm.messages ordenado cronológicamente")
+  void saveDerivesOrganizationFromExistingConversationForServiceCaller() {
+    JdbcTemplate jdbc = mock(JdbcTemplate.class);
+    OrganizationScopeContext scope = new OrganizationScopeContext("on");
+    MessageRepository repository = new MessageRepository(jdbc, scope);
+    UUID organizationId = UUID.randomUUID();
+    UUID conversationId = UUID.randomUUID();
+    Message message =
+        new Message(
+            UUID.randomUUID(), conversationId, "alumno", "hola", OffsetDateTime.now());
+    when(jdbc.queryForList(
+            contains("select organization_id"), eq(UUID.class), eq(conversationId)))
+        .thenReturn(List.of(organizationId));
+    when(jdbc.update(any(String.class), any(Object[].class))).thenReturn(1);
+
+    try (var binding = scope.bindRequest("service", null)) {
+      assertThat(repository.save(message)).isEqualTo(message);
+    }
+
+    verify(jdbc).queryForList(
+        contains("select organization_id"), eq(UUID.class), eq(conversationId));
+    verify(jdbc)
+        .update(
+            contains("where c.id = ? and c.organization_id = ?"),
+            eq(message.id()),
+            eq("alumno"),
+            eq("hola"),
+            eq(message.timestamp()),
+            eq(null),
+            eq(null),
+            eq(null),
+            eq(null),
+            eq(null),
+            eq(null),
+            eq(null),
+            eq(conversationId),
+            eq(organizationId));
+  }
+
+  @Test
+  void saveForUnknownServiceConversationReturnsNotFound() {
+    JdbcTemplate jdbc = mock(JdbcTemplate.class);
+    OrganizationScopeContext scope = new OrganizationScopeContext("on");
+    MessageRepository repository = new MessageRepository(jdbc, scope);
+    UUID conversationId = UUID.randomUUID();
+    Message message =
+        new Message(
+            UUID.randomUUID(), conversationId, "alumno", "hola", OffsetDateTime.now());
+    when(jdbc.queryForList(
+            contains("select organization_id"), eq(UUID.class), eq(conversationId)))
+        .thenReturn(List.of());
+
+    try (var binding = scope.bindRequest("service", null)) {
+      assertThatThrownBy(() -> repository.save(message))
+          .isInstanceOf(ResourceNotFoundException.class);
+    }
+  }
+
+  @Test
+  @DisplayName("findByConversationId: filtra por organización y ordena cronológicamente")
   @SuppressWarnings("unchecked")
   void findByConversationIdQueriesChronologically() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
@@ -76,9 +138,10 @@ class MessageRepositoryTest {
             OffsetDateTime.now());
 
     when(jdbc.query(
-            contains("where conversation_id = ? order by created_at asc"),
+            contains("where m.conversation_id = ? and c.organization_id = ? order by m.created_at asc"),
             any(RowMapper.class),
-            eq(conversationId)))
+            eq(conversationId),
+            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID)))
         .thenReturn(List.of(m1, m2));
 
     List<Message> messages = repository.findByConversationId(conversationId);
@@ -86,9 +149,10 @@ class MessageRepositoryTest {
     assertThat(messages).containsExactly(m1, m2);
     verify(jdbc)
         .query(
-            contains("where conversation_id = ? order by created_at asc"),
+            contains("where m.conversation_id = ? and c.organization_id = ? order by m.created_at asc"),
             any(RowMapper.class),
-            eq(conversationId));
+            eq(conversationId),
+            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID));
   }
 
   @Test
@@ -98,12 +162,23 @@ class MessageRepositoryTest {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
     MessageRepository repository = new MessageRepository(jdbc);
     UUID convId = UUID.randomUUID();
-    when(jdbc.query(contains("limit ?"), any(RowMapper.class), eq(convId), eq(5)))
+    when(jdbc.query(
+            contains("where m.conversation_id = ? and c.organization_id = ?"),
+            any(RowMapper.class),
+            eq(convId),
+            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID),
+            eq(5)))
         .thenReturn(List.of());
 
     repository.findRecentByConversationId(convId, 5);
 
-    verify(jdbc).query(contains("limit ?"), any(RowMapper.class), eq(convId), eq(5));
+    verify(jdbc)
+        .query(
+            contains("limit ?"),
+            any(RowMapper.class),
+            eq(convId),
+            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID),
+            eq(5));
   }
 
   @Test
@@ -113,12 +188,21 @@ class MessageRepositoryTest {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
     MessageRepository repository = new MessageRepository(jdbc);
     UUID attemptId = UUID.randomUUID();
-    when(jdbc.query(contains("where attempt_id = ?"), any(RowMapper.class), eq(attemptId)))
+    when(jdbc.query(
+            contains("where m.attempt_id = ? and c.organization_id = ?"),
+            any(RowMapper.class),
+            eq(attemptId),
+            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID)))
         .thenReturn(List.of());
 
     repository.findByAttemptId(attemptId);
 
-    verify(jdbc).query(contains("where attempt_id = ?"), any(RowMapper.class), eq(attemptId));
+    verify(jdbc)
+        .query(
+            contains("where m.attempt_id = ? and c.organization_id = ?"),
+            any(RowMapper.class),
+            eq(attemptId),
+            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID));
   }
 
   @Test
@@ -128,7 +212,12 @@ class MessageRepositoryTest {
     MessageRepository repository = new MessageRepository(jdbc);
     UUID learnerId = UUID.randomUUID();
     UUID challengeId = UUID.randomUUID();
-    when(jdbc.queryForObject(contains("select count(m.id)"), eq(Long.class), eq(learnerId), eq(challengeId)))
+    when(jdbc.queryForObject(
+            contains("select count(m.id)"),
+            eq(Long.class),
+            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID),
+            eq(learnerId),
+            eq(challengeId)))
         .thenReturn(3L);
 
     long count = repository.countValidStudentMessagesForChallenge(learnerId, null, challengeId, null);

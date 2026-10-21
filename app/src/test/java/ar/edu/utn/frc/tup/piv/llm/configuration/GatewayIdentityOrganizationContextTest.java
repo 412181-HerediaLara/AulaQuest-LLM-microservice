@@ -1,16 +1,20 @@
 package ar.edu.utn.frc.tup.piv.llm.configuration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.ServletException;
 import java.io.IOException;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 class GatewayIdentityOrganizationContextTest {
 
@@ -20,6 +24,7 @@ class GatewayIdentityOrganizationContextTest {
   @AfterEach
   void clearSecurityContext() {
     SecurityContextHolder.clearContext();
+    RequestContextHolder.resetRequestAttributes();
   }
 
   @Test
@@ -59,6 +64,50 @@ class GatewayIdentityOrganizationContextTest {
     filter.doFilter(publicRequest, new MockHttpServletResponse(), publicChain);
 
     assertThat(publicChain.getRequest()).isSameAs(publicRequest);
+  }
+
+  @Test
+  void resolvesOrganizationFromGatewayHeadersInTheServletRequestContext() {
+    var organizationScope = new OrganizationScopeContext("on");
+    var request = userRequest("/api/llm/courses");
+    request.addHeader(IdentityHeaders.ORGANIZATION_ID, ORGANIZATION_ID);
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+
+    assertThat(organizationScope.requireOrganizationId())
+        .isEqualTo(UUID.fromString(ORGANIZATION_ID));
+  }
+
+  @Test
+  void keepsTupOrganizationWhenMultiOrgModeIsOff() {
+    var organizationScope = new OrganizationScopeContext("off");
+    var request = userRequest("/api/llm/courses");
+    request.addHeader(IdentityHeaders.ORGANIZATION_ID, UUID.randomUUID().toString());
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+
+    assertThat(organizationScope.requireOrganizationId())
+        .isEqualTo(OrganizationScopeContext.TUP_ORGANIZATION_ID);
+  }
+
+  @Test
+  void serviceCallerCanDeriveOrganizationFromItsPersistedResource() {
+    var organizationScope = new OrganizationScopeContext("on");
+    try (var binding = organizationScope.bindRequest("service", null)) {
+      assertThat(organizationScope.organizationId()).isEmpty();
+      organizationScope.bindResourceOrganization(UUID.fromString(ORGANIZATION_ID));
+      assertThat(organizationScope.requireOrganizationId())
+          .isEqualTo(UUID.fromString(ORGANIZATION_ID));
+    }
+    assertThat(organizationScope.organizationId()).isEmpty();
+  }
+
+  @Test
+  void serviceCallerWithoutAResourceCannotStartATenantWrite() {
+    var organizationScope = new OrganizationScopeContext("on");
+    try (var binding = organizationScope.bindRequest("service", null)) {
+      assertThatThrownBy(organizationScope::requireOrganizationId)
+          .isInstanceOf(
+              OrganizationScopeContext.OrganizationScopeUnavailableException.class);
+    }
   }
 
   private MockHttpServletRequest userRequest(String path) {

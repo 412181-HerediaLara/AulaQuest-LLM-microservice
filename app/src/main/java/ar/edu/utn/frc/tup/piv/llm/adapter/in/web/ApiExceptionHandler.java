@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.Inv
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.OptimisticLockException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelAssignmentPersistenceException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagBenchmarkService;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -637,6 +638,15 @@ public final class ApiExceptionHandler {
     ProblemDetail p = problem(HttpStatus.NOT_FOUND, exception.getMessage(), request);
     p.setProperty(PROP_ERROR, "not_found");
     return p;
+  }
+
+  @ExceptionHandler(OrganizationScopeUnavailableException.class)
+  ProblemDetail organizationScopeUnavailable(
+      OrganizationScopeUnavailableException exception, HttpServletRequest request) {
+    ProblemDetail problem =
+        problem(HttpStatus.NOT_FOUND, "El recurso solicitado no está disponible", request);
+    problem.setProperty(PROP_ERROR, ERROR_NOT_FOUND);
+    return problem;
   }
 
   @ExceptionHandler(IllegalStateException.class)
