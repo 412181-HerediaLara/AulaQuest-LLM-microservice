@@ -24,6 +24,7 @@ import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.KafkaException;
+import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -147,12 +148,12 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
         props.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
         props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
         consumer = new KafkaConsumer<>(props);
-        consumer.subscribe(List.of(KafkaTopics.LLM_EVENTS));
-        // En la suite completa el relay puede publicar antes de que el consumidor tenga
-        // asignada la partición. Se fuerza la asignación y se lee desde el inicio para no
-        // depender del timing de auto.offset.reset.
-        consumer.poll(Duration.ofMillis(500));
-        consumer.seekToBeginning(consumer.assignment());
+        // Se asigna la partición directamente: la suite completa publica antes de que el
+        // grupo termine el rebalanceo, y el test necesita leer desde el inicio sin depender
+        // del timing de auto.offset.reset.
+        TopicPartition partition = new TopicPartition(KafkaTopics.LLM_EVENTS, 0);
+        consumer.assign(List.of(partition));
+        consumer.seekToBeginning(List.of(partition));
     }
 
     @AfterEach
