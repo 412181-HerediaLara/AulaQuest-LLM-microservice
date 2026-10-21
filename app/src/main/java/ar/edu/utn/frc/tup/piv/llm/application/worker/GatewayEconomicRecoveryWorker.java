@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.IntSupplier;
@@ -60,6 +61,9 @@ public final class GatewayEconomicRecoveryWorker {
     try {
       recover("PHYSICAL", () -> physical.recoverPhysical(batch));
       recover("LOGICAL", () -> ledger.recover(batch));
+      if (ledger instanceof ProviderCostLedgerPort costs) {
+        recover("PROVIDER_COST", () -> costs.recoverRequests(batch));
+      }
     } finally {
       running.set(false);
     }

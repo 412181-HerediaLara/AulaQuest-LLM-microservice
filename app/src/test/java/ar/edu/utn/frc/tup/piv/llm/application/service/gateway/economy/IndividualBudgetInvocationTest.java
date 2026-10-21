@@ -1,0 +1,145 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy;
+
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.IndividualBudgetService;
+import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.StudentBudgetRejected;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+class IndividualBudgetInvocationTest {
+  private final UUID course = UUID.randomUUID();
+  private final UUID student = UUID.randomUUID();
+  private final IndividualBudgetService budgets = mock(IndividualBudgetService.class);
+  private final ProviderCostLedgerPort ledger = mock(ProviderCostLedgerPort.class);
+  private final ProviderCostQuotes quotes = mock(ProviderCostQuotes.class);
+  private final CourseAiModePort modes = mock(CourseAiModePort.class);
+  private final ProviderCostLedgerPort.Claim claim = new ProviderCostLedgerPort.Claim(UUID.randomUUID(), UUID.randomUUID());
+  private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+  private final CallerIdentity actor = CallerIdentity.ofUser(student, "request", "trace");
+  private IndividualBudgetInvocation invocation;
+  private LogicalInvocationRequest request;
+
+  @BeforeEach
+  void fixture() {
+    invocation = new IndividualBudgetInvocation(budgets, ledger, quotes, modes, meters);
+    var binding = new IndividualBudgetSettings.PriceBinding(
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        "a".repeat(64),
+        "ai_model_price:" + UUID.randomUUID(),
+        new IndividualBudgetSettings.TokenLimits(1000, 512, "BYTE_BPE"));
+    when(budgets.settings()).thenReturn(new IndividualBudgetSettings(
+        IndividualBudgetSettings.Mode.ENFORCE,
+        BigDecimal.ONE,
+        BigDecimal.ZERO,
+        new IndividualBudgetSettings.Activation(Instant.EPOCH, "synthetic-activation", Set.of(course)),
+        List.of(binding)));
+    when(budgets.initializeForInvocation(course, student, actor))
+        .thenReturn(new IndividualBudgetPort.Initialization(UUID.randomUUID(), "READY", UUID.randomUUID()));
+    when(modes.modeOf(course)).thenReturn(CourseAiMode.AI_ENABLED);
+    when(quotes.envelope(course, List.of(ModelFunction.TUTOR))).thenReturn(new BigDecimal("0.25"));
+    when(ledger.begin(any())).thenReturn(new ProviderCostLedgerPort.Admission(claim.requestId(), claim));
+    request = LogicalInvocationRequest.tutor(actor, new AiCallAttribution(AiCallDomain.TUTOR, course, student),
+        UUID.randomUUID(), "a".repeat(64));
+  }
+
+  @Test
+  void offPreservesBehaviorWithoutAnyFinancialAccess() {
+    when(budgets.settings()).thenReturn(new IndividualBudgetSettings(
+        null,
+        null,
+        null,
+        new IndividualBudgetSettings.Activation(null, null, null),
+        null));
+    assertEquals("legacy", invocation.invoke(request, Duration.ofSeconds(1), List.of(ModelFunction.TUTOR), () -> "legacy"));
+    verifyNoInteractions(ledger, quotes, modes);
+  }
+
+  @Test
+  void successfulFlowSharesExplicitContextAndClosesOnlyUnusedEnvelope() {
+    assertEquals("reply", invocation.invoke(request, Duration.ofSeconds(1), List.of(ModelFunction.TUTOR), () -> {
+      assertNotNull(ProviderCostScope.current());
+      return "reply";
+    }));
+    assertNull(ProviderCostScope.current());
+    verify(ledger).finish(claim);
+  }
+
+  @Test
+  void insufficientOrPendingPoolNeverExecutesBody() {
+    when(budgets.initializeForInvocation(course, student, actor))
+        .thenReturn(new IndividualBudgetPort.Initialization(UUID.randomUUID(), "PENDING_POOL", null));
+    var calls = new AtomicInteger();
+    var rejected = assertThrows(StudentBudgetRejected.class,
+        () -> invocation.invoke(request, Duration.ofSeconds(1), List.of(ModelFunction.TUTOR), calls::incrementAndGet));
+    assertEquals(StudentBudgetRejected.Code.AI_BALANCE_EXHAUSTED, rejected.code());
+    assertEquals(0, calls.get());
+    verifyNoInteractions(ledger);
+  }
+
+  @Test
+  void anAbsorbedFinancialFailureStillEscapesThePedagogicalFallback() {
+    var rejected = assertThrows(StudentBudgetRejected.class,
+        () -> invocation.invoke(request, Duration.ofSeconds(1), List.of(ModelFunction.TUTOR), () -> {
+          ProviderCostScope.current().reject(new EconomicFailure(EconomicFailure.Reason.INSUFFICIENT_BALANCE));
+          return "fallback must not hide this";
+        }));
+    assertEquals(StudentBudgetRejected.Code.AI_BALANCE_EXHAUSTED, rejected.code());
+    verify(ledger).finish(claim);
+    assertNull(ProviderCostScope.current());
+  }
+
+  @Test
+  void replayAndUnknownModeNeverSendAgain() {
+    when(ledger.begin(any())).thenReturn(new ProviderCostLedgerPort.Admission(claim.requestId(), null));
+    var calls = new AtomicInteger();
+    var replay = assertThrows(StudentBudgetRejected.class,
+        () -> invocation.invoke(request, Duration.ofSeconds(1), List.of(ModelFunction.TUTOR), calls::incrementAndGet));
+    assertEquals(StudentBudgetRejected.Code.OPERATION_UNAVAILABLE, replay.code());
+    when(modes.modeOf(course)).thenReturn(CourseAiMode.UNKNOWN);
+    assertThrows(StudentBudgetRejected.class,
+        () -> invocation.invoke(request, Duration.ofSeconds(1), List.of(ModelFunction.TUTOR), calls::incrementAndGet));
+    assertEquals(0, calls.get());
+  }
+
+  @Test
+  void workerContextIsPropagatedExplicitlyAndRestoredOnFailure() throws Exception {
+    invocation.invoke(request, Duration.ofSeconds(1), List.of(ModelFunction.TUTOR), () -> {
+      var captured = ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.propagate(ProviderCostScope::current);
+      try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+        assertNotNull(executor.submit(captured::get).get());
+        assertNull(executor.submit(ProviderCostScope::current).get());
+      } catch (Exception failure) {
+        throw new IllegalStateException(failure);
+      }
+      return true;
+    });
+    assertNull(ProviderCostScope.current());
+  }
+}

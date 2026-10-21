@@ -81,6 +81,22 @@ class CourseBudgetServiceTest {
   }
 
   @Test
+  void allocationCoveringStudentDebtDoesNotCountThatDebtTwiceAgainstThePool() {
+    var floors = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.LogicalBalanceFloorPort.class);
+    var settings = new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayEconomicSettings(true, false, "", true);
+    service = new CourseBudgetService(budgets, queries, memberships, bookkeeping,
+        new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalBalanceGuard(floors, settings));
+    when(floors.students(COURSE)).thenReturn(Map.of(STUDENT, new BigDecimal("1.30")));
+    when(floors.course(COURSE)).thenReturn(new BigDecimal("0.30"));
+    when(budgets.latestAllocations(COURSE)).thenReturn(Map.of(STUDENT, BigDecimal.ONE));
+    when(budgets.latestBudget(COURSE)).thenReturn(Optional.of(new CourseBudgetEntry(
+        UUID.randomUUID(), COURSE, 1, new BigDecimal("1.30"), TEACHER, null)));
+    assertThat(service.assign(command(List.of(STUDENT), "1.30")).pool().allocatedUsd()).isEqualByComparingTo("1.30");
+    assertThatThrownBy(() -> service.assign(command(List.of(STUDENT), "1.31")))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.consumption.BudgetExceededException.class);
+  }
+
+  @Test
   void courseCommitmentsCannotBeReassignedOrRemovedAndOffDoesNotReadFloors() {
     var floors = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.LogicalBalanceFloorPort.class);
     var guard = new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalBalanceGuard(floors,

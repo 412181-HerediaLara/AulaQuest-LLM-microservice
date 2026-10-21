@@ -523,7 +523,6 @@ class TutorInteractionServiceCoverageTest {
     var models = mock(ModelInvocationService.class);
     when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
         .thenReturn(new ModelInvocationResult("pista", "fake", "model"));
-    var service = service(models);
     var key = UUID.randomUUID();
     var request = request("¿me ayudás?", "low");
     var economic = mock(ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayLogicalInvocation.class);
@@ -536,7 +535,9 @@ class TutorInteractionServiceCoverageTest {
       assertThat(context.attribution().courseCohortId()).isEqualTo(request.courseCohortId());
       return invocation.<java.util.function.Supplier<?>>getArgument(2).get();
     });
-    org.springframework.test.util.ReflectionTestUtils.setField(service, "logicalInvocation", economic);
+    var idempotency = mock(IdempotencyRepository.class);
+    when(idempotency.replay(anyString(), any(), any(), anyString())).thenReturn(Optional.empty());
+    var service = service(models, idempotency, economic);
     assertThat(service.respond(request, key, actor).state()).isEqualTo("completed");
     verify(economic).invoke(any(), any(), any());
     org.mockito.Mockito.doThrow(new ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure(
@@ -575,6 +576,11 @@ class TutorInteractionServiceCoverageTest {
 
   private TutorInteractionService service(
       ModelInvocationService models, IdempotencyRepository idempotency) {
+    return service(models, idempotency, null);
+  }
+
+  private TutorInteractionService service(ModelInvocationService models, IdempotencyRepository idempotency,
+      ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayLogicalInvocation economic) {
     var conversations = mock(ConversationRepository.class);
     when(conversations.save(any()))
         .thenReturn(
@@ -586,7 +592,8 @@ class TutorInteractionServiceCoverageTest {
         new TutorInteractionService.Bookkeeping(idempotency, mock(AuditRepository.class), mapper),
         new TutorInteractionService.ConversationStore(conversations, messages),
         new TutorMetrics(),
-        1000);
+        1000,
+        new TutorInteractionService.Guards(null, null, null, null, economic));
   }
 
   /**

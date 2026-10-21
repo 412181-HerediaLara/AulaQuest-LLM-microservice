@@ -5,6 +5,7 @@ import static org.mockito.Mockito.*;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GatewayEconomicPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.LogicalBalanceFloorPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.math.BigDecimal;
 import java.util.List;
@@ -17,7 +18,8 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 class GatewayEconomicConfigurationTest {
   @Test
   void defaultsStartWithoutPoliciesAndWithoutAdmittingOrReadingBalances() {
-    new ApplicationContextRunner().withUserConfiguration(GatewayEconomicSettings.class, GatewayEconomicReadiness.class)
+    new ApplicationContextRunner().withUserConfiguration(GatewayEconomicSettings.class, GatewayEconomicReadiness.class,
+        IndividualBudgetConfiguration.class)
         .run(context -> {
           assertThat(context).hasNotFailed();
           var settings = context.getBean(GatewayEconomicSettings.class);
@@ -34,10 +36,15 @@ class GatewayEconomicConfigurationTest {
 
   @Test
   void activationWithoutAConfiguredPolicyFailsAtStartupNotEveryTutorTurn() {
-    new ApplicationContextRunner().withUserConfiguration(GatewayEconomicSettings.class, GatewayEconomicReadiness.class)
+    new ApplicationContextRunner().withUserConfiguration(GatewayEconomicSettings.class, GatewayEconomicReadiness.class,
+        IndividualBudgetConfiguration.class)
         .withPropertyValues("llm.gateway.economy.observation-enabled=true", "llm.gateway.economy.charging-enabled=true",
             "llm.gateway.economy.balance-protection-enabled=true", "llm.gateway.economy.enabled-functions=TUTOR")
-        .run(context -> assertThat(context).hasFailed());
+        .run(context -> {
+          assertThat(context).hasFailed();
+          assertThat(context.getStartupFailure()).isInstanceOf(IllegalStateException.class).hasMessage(
+              "charging-enabled requiere exactamente una política preparada para TUTOR");
+        });
   }
 
   @Test

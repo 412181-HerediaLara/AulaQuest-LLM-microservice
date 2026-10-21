@@ -3,6 +3,11 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.JdbcEconomicLedgerAdapter;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AiModelPriceRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.AccountOpening;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Attempt;
@@ -739,7 +744,254 @@ class EconomicLedgerIT {
   }
 
   private JdbcEconomicLedgerAdapter adapter(JdbcTemplate template) {
-    return new JdbcEconomicLedgerAdapter(template, new DataSourceTransactionManager(template.getDataSource()));
+    return new JdbcEconomicLedgerAdapter(template, new DataSourceTransactionManager(template.getDataSource()), new AuditRepository(template));
+  }
+
+  @Test
+  void initialGrantIsOncePerCohortAndExistingAssignmentsNeverReceiveAnotherGrant() throws Exception {
+    var newcomer = new EconomicAccount(EconomicAccount.Kind.STUDENT, course, UUID.randomUUID());
+    var opening = new AccountOpening(newcomer, Instant.EPOCH, BigDecimal.ZERO, "approved-prospective-cutover");
+    var results = race(() -> first.initialize(opening, new BigDecimal("0.5"), creditActor()),
+        () -> second.initialize(opening, new BigDecimal("0.5"), creditActor()));
+    assertEquals(results.getFirst().allocationId(), results.getLast().allocationId());
+    assertEquals("READY", results.getFirst().status());
+    assertEquals(0, first.balance(newcomer).allocatedUsd().compareTo(new BigDecimal("0.5")));
+    first.initialize(new AccountOpening(account, Instant.EPOCH, BigDecimal.ZERO, "preserve-existing-opening"),
+        new BigDecimal("5"), creditActor());
+    assertEquals(0, first.balance(account).allocatedUsd().compareTo(BigDecimal.ONE));
+    assertEquals(1, jdbc.queryForObject("select count(*) from llm.student_ai_allocation where student_id = ?",
+        Integer.class, newcomer.studentId()));
+    assertNull(jdbc.queryForObject("select created_by from llm.student_ai_allocation where student_id = ?",
+        UUID.class, newcomer.studentId()));
+    assertEquals("llm-service", jdbc.queryForObject("select actor_service from llm.student_ai_allocation where student_id = ?",
+        String.class, newcomer.studentId()));
+    assertEquals(1, jdbc.queryForObject("select count(*) from llm.audit_events where action = 'AI_BUDGET_INITIALIZED'"
+        + " and resource_id = ?", Integer.class, results.getFirst().allocationId()));
+  }
+
+  @Test
+  void initialGrantWaitsForPoolAndPreservesItsOriginalConfiguredAmount() {
+    var newcomer = new EconomicAccount(EconomicAccount.Kind.STUDENT, course, UUID.randomUUID());
+    var opening = new AccountOpening(newcomer, Instant.EPOCH, BigDecimal.ZERO, "approved-prospective-cutover");
+    assertEquals("PENDING_POOL", first.initialize(opening, new BigDecimal("20"), creditActor()).status());
+    assertEquals(0, first.balance(newcomer).allocatedUsd().signum());
+    jdbc.update("insert into llm.course_ai_budget(course_cohort_id,version,total_usd,created_by) values (?,2,30,?)", course, TEACHER);
+    assertEquals("READY", first.initialize(opening, new BigDecimal("25"), creditActor()).status());
+    assertEquals(0, first.balance(newcomer).allocatedUsd().compareTo(new BigDecimal("20")));
+    assertEquals("UNINITIALIZED", first.initialization(UUID.randomUUID()).status());
+  }
+
+  @Test
+  void topUpsAreIncrementsWithAtomicReplayAuditAndIsolatedNamespace() throws Exception {
+    var command = topUp(student, UUID.randomUUID(), new BigDecimal("0.25"));
+    var results = race(() -> first.topUp(command), () -> second.topUp(command));
+    assertEquals(results.getFirst().id(), results.getLast().id());
+    assertEquals(0, first.balance(account).allocatedUsd().compareTo(new BigDecimal("1.25")));
+    assertReason(EconomicFailure.Reason.IDEMPOTENCY_CONFLICT,
+        () -> first.topUp(topUp(UUID.randomUUID(), command.key(), command.amountUsd())));
+    assertReason(EconomicFailure.Reason.IDEMPOTENCY_CONFLICT,
+        () -> first.topUp(topUp(student, command.key(), BigDecimal.ONE)));
+    assertEquals(1, jdbc.queryForObject("select count(*) from llm.audit_events where resource_id = ?",
+        Integer.class, results.getFirst().id()));
+    var page = first.credits(course, student, null, 1);
+    assertEquals(results.getFirst().id(), page.getFirst().id());
+    assertEquals(1, first.credits(course, student, page.getFirst().id(), 1).size());
+    assertThrows(IllegalArgumentException.class, () -> first.credits(course, student, UUID.randomUUID(), 1));
+    assertThrows(IllegalArgumentException.class, () -> first.credits(course, student, null, 101));
+    assertThrows(BudgetExceededException.class, () -> first.topUp(topUp(student, UUID.randomUUID(), new BigDecimal("10"))));
+  }
+
+  @Test
+  void failedAuditRollsBackInitialGrantAndTopUpWithoutInventingCredit() {
+    var failing = new JdbcEconomicLedgerAdapter(jdbc, new DataSourceTransactionManager(jdbc.getDataSource()),
+        (action, type, resource, actor, details) -> { throw new IllegalStateException("synthetic audit unavailable"); });
+    assertThrows(IllegalStateException.class, () -> failing.topUp(topUp(student, UUID.randomUUID(), BigDecimal.ONE)));
+    assertEquals(0, first.balance(account).allocatedUsd().compareTo(BigDecimal.ONE));
+    var newcomer = new EconomicAccount(EconomicAccount.Kind.STUDENT, course, UUID.randomUUID());
+    var opening = new AccountOpening(newcomer, Instant.EPOCH, BigDecimal.ZERO, "synthetic-opening");
+    assertThrows(IllegalStateException.class, () -> failing.initialize(opening, BigDecimal.ONE, creditActor()));
+    assertFalse(first.balance(newcomer).opened());
+    assertEquals("UNINITIALIZED", first.initialization(newcomer.id()).status());
+  }
+
+  private IndividualBudgetPort.TopUp topUp(UUID recipient, UUID key, BigDecimal amount) {
+    return new IndividualBudgetPort.TopUp(new EconomicAccount(EconomicAccount.Kind.STUDENT, course, recipient),
+        amount, "synthetic top-up", key, creditActor(), true);
+  }
+
+  private CallerIdentity creditActor() {
+    return CallerIdentity.ofUser(TEACHER, "synthetic-request", "synthetic-trace");
+  }
+
+  @Test
+  void providerCostEnvelopeIsAtomicAcrossInstancesAndReplaysNeverDispatch() throws Exception {
+    var command = costRequest(UUID.randomUUID(), BigDecimal.ONE);
+    var results = race(() -> first.begin(command), () -> second.begin(command));
+    assertEquals(results.getFirst().requestId(), results.getLast().requestId());
+    assertEquals(1, results.stream().filter(value -> value.claim() != null).count());
+    assertEquals(0, first.balance(account).availableUsd().signum());
+    assertReason(EconomicFailure.Reason.INSUFFICIENT_BALANCE,
+        () -> second.begin(costRequest(UUID.randomUUID(), new BigDecimal("0.00000001"))));
+    var changed = new ProviderCostLedgerPort.Request(account,
+        new LogicalOperation.Key(command.key().caller(), command.key().operation(), command.key().idempotencyKey(), "b".repeat(64)),
+        command.attribution(), command.terms(), command.trace());
+    assertReason(EconomicFailure.Reason.IDEMPOTENCY_CONFLICT, () -> first.begin(changed));
+    var fresh = results.stream().filter(value -> value.claim() != null).findFirst().orElseThrow();
+    first.finish(fresh.claim());
+    second.finish(fresh.claim());
+    assertEquals(0, first.balance(account).reservedUsd().signum());
+    assertNull(first.begin(command).claim());
+  }
+
+  @Test
+  void providerCostFailoverChargesFailedAndWinningAttemptsOnceAndReleasesOnlyUnusedEnvelope() throws Exception {
+    var admission = first.begin(costRequest(UUID.randomUUID(), BigDecimal.ONE));
+    UUID child = UUID.randomUUID();
+    var failed = costAttempt(child, 1);
+    assertTrue(first.authorize(admission.claim(), failed, new BigDecimal("0.4")));
+    assertFalse(second.authorize(admission.claim(), failed, new BigDecimal("0.4")));
+    first.record(failed.attempt().id(), evidence(PhysicalEvidence.Outcome.FAILED,
+        new TokenUsage(100, 50, TokenUsage.Quality.REPORTED)));
+    var winner = costAttempt(child, 2);
+    assertTrue(first.authorize(admission.claim(), winner, new BigDecimal("0.4")));
+    var reply = evidence(PhysicalEvidence.Outcome.VALID, new TokenUsage(100, 50, TokenUsage.Quality.REPORTED));
+    race(() -> { first.record(winner.attempt().id(), reply); return true; },
+        () -> { second.record(winner.attempt().id(), reply); return true; });
+    first.finish(admission.claim());
+    assertEquals(0, first.balance(account).settledUsd().compareTo(new BigDecimal("0.4")));
+    assertEquals(0, first.balance(account).reservedUsd().signum());
+    assertEquals(0, first.balance(account).availableUsd().compareTo(new BigDecimal("0.6")));
+    assertEquals(2, countAttempts(child));
+    assertEquals("CONFIRMED", state(child));
+    assertEquals(2, jdbc.queryForObject("select count(*) from llm.gateway_economic_entries where account_id = ?",
+        Integer.class, account.id()));
+    assertThrows(DataAccessException.class, () -> jdbc.update(
+        "update llm.gateway_economic_entries set delta_usd = 0 where account_id = ?", account.id()));
+  }
+
+  @Test
+  void providerCostPartialUnknownAndLateOverrunNeverDisappear() {
+    var admission = first.begin(costRequest(UUID.randomUUID(), BigDecimal.ONE));
+    var physical = costAttempt(UUID.randomUUID(), 1);
+    first.authorize(admission.claim(), physical, BigDecimal.ONE);
+    first.record(physical.attempt().id(), evidence(PhysicalEvidence.Outcome.UNKNOWN, TokenUsage.unknown()));
+    first.finish(admission.claim());
+    assertEquals(0, first.balance(account).reservedUsd().compareTo(BigDecimal.ONE));
+    assertEquals("EXPOSED", state(physical.operation().id()));
+    first.record(physical.attempt().id(), evidence(PhysicalEvidence.Outcome.UNKNOWN,
+        new TokenUsage(100, null, TokenUsage.Quality.REPORTED)));
+    assertEquals(0, first.balance(account).settledUsd().compareTo(new BigDecimal("0.1")));
+    assertEquals(0, first.balance(account).reservedUsd().compareTo(new BigDecimal("0.9")));
+    assertNull(jdbc.queryForObject("select cost_usd from llm.ai_call_log where id = ?",
+        BigDecimal.class, physical.attempt().id()));
+    first.record(physical.attempt().id(), evidence(PhysicalEvidence.Outcome.VALID,
+        new TokenUsage(100, 600, TokenUsage.Quality.REPORTED)));
+    assertEquals(0, first.balance(account).settledUsd().compareTo(new BigDecimal("1.3")));
+    assertEquals(0, first.balance(account).availableUsd().compareTo(new BigDecimal("-0.3")));
+    assertEquals("CONFIRMED", state(physical.operation().id()));
+    assertReason(EconomicFailure.Reason.INSUFFICIENT_BALANCE,
+        () -> first.begin(costRequest(UUID.randomUUID(), new BigDecimal("0.01"))));
+    assertFalse(first.authorize(admission.claim(), physical, BigDecimal.ONE));
+    assertReason(EconomicFailure.Reason.OPERATION_CLOSED,
+        () -> first.authorize(admission.claim(), costAttempt(UUID.randomUUID(), 1), BigDecimal.ONE));
+    jdbc.update("insert into llm.course_ai_budget(course_cohort_id,version,total_usd,created_by) values (?,2,1.3,?)", course, TEACHER);
+    first.topUp(topUp(student, UUID.randomUUID(), new BigDecimal("0.3")));
+    assertEquals(0, first.balance(account).availableUsd().signum());
+    assertEquals(0, first.balance(new EconomicAccount(EconomicAccount.Kind.COURSE, course, null)).availableUsd().signum());
+    assertThrows(BudgetExceededException.class,
+        () -> first.topUp(topUp(student, UUID.randomUUID(), new BigDecimal("0.01"))));
+  }
+
+  @Test
+  void providerCostRefinementAppliesDeltaAndKeepsSubCentPrecision() {
+    var admission = first.begin(costRequest(UUID.randomUUID(), BigDecimal.ONE));
+    var physical = costAttempt(UUID.randomUUID(), 1);
+    first.authorize(admission.claim(), physical, BigDecimal.ONE);
+    first.record(physical.attempt().id(), evidence(PhysicalEvidence.Outcome.VALID,
+        new TokenUsage(10, 10, TokenUsage.Quality.ESTIMATED)));
+    first.finish(admission.claim());
+    assertEquals(0, first.balance(account).settledUsd().compareTo(new BigDecimal("0.03")));
+    var reported = evidence(PhysicalEvidence.Outcome.VALID, new TokenUsage(1, 1, TokenUsage.Quality.REPORTED));
+    second.record(physical.attempt().id(), reported);
+    first.record(physical.attempt().id(), reported);
+    assertEquals(0, first.balance(account).settledUsd().compareTo(new BigDecimal("0.003")));
+    assertEquals(2, jdbc.queryForObject("select count(*) from llm.gateway_economic_entries where account_id = ?",
+        Integer.class, account.id()));
+    assertEquals(0, jdbc.queryForObject("select min(delta_usd) from llm.gateway_economic_entries where account_id = ?",
+        BigDecimal.class, account.id()).compareTo(new BigDecimal("-0.027")));
+  }
+
+  @Test
+  void explicitZeroPriceIsARealSettlementAndNotAnUnknownCost() {
+    var admitted = first.begin(costRequest(UUID.randomUUID(), BigDecimal.ZERO));
+    var base = costAttempt(UUID.randomUUID(), 1);
+    var zero = new PriceSnapshot(BigDecimal.ZERO, BigDecimal.ZERO, "synthetic-free-verified", Instant.EPOCH);
+    var physical = new PhysicalAttemptPort.Request(base.operation(),
+        new Attempt(base.attempt().id(), 1, base.attempt().target(), zero), base.deadline());
+    assertTrue(first.authorize(admitted.claim(), physical, BigDecimal.ZERO));
+    first.record(physical.attempt().id(), evidence(PhysicalEvidence.Outcome.VALID,
+        new TokenUsage(100, 50, TokenUsage.Quality.REPORTED)));
+    first.finish(admitted.claim());
+    assertEquals("CONFIRMED", state(physical.operation().id()));
+    assertEquals(0, first.balance(account).settledUsd().signum());
+    assertEquals("CALCULATED", jdbc.queryForObject(
+        "select cost_quality from llm.gateway_economic_entries where attempt_id = ?", String.class, physical.attempt().id()));
+    assertEquals(0, jdbc.queryForObject("select cost_usd from llm.ai_call_log where id = ?",
+        BigDecimal.class, physical.attempt().id()).signum());
+  }
+
+  @Test
+  void concurrentRecoveryClosesAnExpiredEnvelopeButNeverRefundsExposedUncertainty() throws Exception {
+    var original = costRequest(UUID.randomUUID(), BigDecimal.ONE);
+    Instant deadline = Instant.now().plusSeconds(3).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
+    var request = new ProviderCostLedgerPort.Request(account, original.key(), original.attribution(),
+        new ProviderCostLedgerPort.RequestTerms(BigDecimal.ONE, BigDecimal.ZERO, deadline), original.trace());
+    var admitted = first.begin(request);
+    var base = costAttempt(UUID.randomUUID(), 1);
+    var physical = new PhysicalAttemptPort.Request(base.operation(), base.attempt(), deadline);
+    first.authorize(admitted.claim(), physical, new BigDecimal("0.4"));
+    org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(10)).until(() -> jdbc.queryForObject(
+        "select deadline <= clock_timestamp() from llm.gateway_economic_requests where id = ?",
+        Boolean.class, admitted.requestId()));
+    race(() -> first.recoverRequests(500), () -> second.recoverRequests(500));
+    assertEquals(0, first.balance(account).reservedUsd().compareTo(new BigDecimal("0.4")));
+    assertEquals(0, first.balance(account).settledUsd().signum());
+    assertEquals("EXPOSED", state(physical.operation().id()));
+    assertReason(EconomicFailure.Reason.OPERATION_CLOSED,
+        () -> first.authorize(admitted.claim(), costAttempt(UUID.randomUUID(), 1), new BigDecimal("0.1")));
+    assertFalse(first.authorize(admitted.claim(), physical, new BigDecimal("0.4")));
+    assertNull(first.begin(request).claim());
+  }
+
+  @Test
+  void financialCommitmentsRemainProtectedWhenNoNewAdmissionsAreMade() {
+    var admission = first.begin(costRequest(UUID.randomUUID(), BigDecimal.ONE));
+    var physical = costAttempt(UUID.randomUUID(), 1);
+    first.authorize(admission.claim(), physical, BigDecimal.ONE);
+    first.finish(admission.claim());
+    assertThrows(DataAccessException.class, () -> jdbc.update(
+        "insert into llm.student_ai_allocation(course_cohort_id,student_id,allocated_usd,source,idempotency_key,created_by)"
+            + " values (?,?,0,'ADMIN_POOL',?,?)", course, student, UUID.randomUUID(), TEACHER));
+    assertThrows(DataAccessException.class, () -> jdbc.update(
+        "insert into llm.course_ai_budget(course_cohort_id,version,total_usd,created_by) values (?,2,0,?)", course, TEACHER));
+    assertEquals(0, first.balance(account).reservedUsd().compareTo(BigDecimal.ONE));
+    assertThrows(DataAccessException.class, () -> jdbc.update(
+        "update llm.gateway_economic_requests set claim_token = ? where id = ?", UUID.randomUUID(), admission.requestId()));
+  }
+
+  private ProviderCostLedgerPort.Request costRequest(UUID key, BigDecimal maximum) {
+    return new ProviderCostLedgerPort.Request(account,
+        new LogicalOperation.Key("synthetic-service", "cost-request", key, "a".repeat(64)),
+        new AiCallAttribution(AiCallDomain.TUTOR, course, student),
+        new ProviderCostLedgerPort.RequestTerms(maximum, BigDecimal.ZERO, Instant.now().plusSeconds(60)),
+        new LogicalOperation.Trace("request", "synthetic-trace"));
+  }
+
+  private PhysicalAttemptPort.Request costAttempt(UUID child, int ordinal) {
+    var physical = new PhysicalAttemptPort.Operation(child, ModelFunction.TUTOR,
+        new AiCallAttribution(AiCallDomain.TUTOR, course, student), new LogicalOperation.Trace("request", "synthetic-trace"));
+    return new PhysicalAttemptPort.Request(physical, attempt(ordinal, "synthetic", price()),
+        Instant.now().plusSeconds(30).truncatedTo(java.time.temporal.ChronoUnit.MICROS));
   }
 
   @Test

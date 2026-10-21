@@ -161,6 +161,22 @@ llm:
       poll-delay-ms: ${LLM_GENERATOR_JOBS_POLL_DELAY_MS:2000}
       simulated-delay: ${LLM_GENERATOR_JOBS_SIMULATED_DELAY:0s}
   gateway:
+    # Presupuesto financiero: todo apagado por defecto. Bindings de precios en configuración
+    # externa autorizada; nunca se precargan tarifas, UUID de alumnos ni aperturas productivas.
+    economy:
+      observation-enabled: ${LLM_GATEWAY_ECONOMY_OBSERVATION_ENABLED:false}
+      charging-enabled: ${LLM_GATEWAY_ECONOMY_CHARGING_ENABLED:false}
+      enabled-functions: ${LLM_GATEWAY_ECONOMY_ENABLED_FUNCTIONS:}
+      balance-protection-enabled: ${LLM_GATEWAY_ECONOMY_BALANCE_PROTECTION_ENABLED:false}
+      recovery-enabled: ${LLM_GATEWAY_ECONOMY_RECOVERY_ENABLED:false}
+      individual:
+        mode: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_MODE:OFF}
+        initial-allocation-usd: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_INITIAL_ALLOCATION_USD:}
+        minimum-available-usd: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_MINIMUM_AVAILABLE_USD:0}
+        activation:
+          cutoff: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_CUTOFF:}
+          reference: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_REFERENCE:}
+          cohorts: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_COHORTS:}
     # Límites diarios provisorios de calibración, período UTC_DAY; ADMIN puede versionarlos por API.
     budget:
       evaluator:

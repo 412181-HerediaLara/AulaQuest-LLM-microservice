@@ -1,14 +1,19 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.0.0
+  version: 4.1.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
+    ## Cambios de la 4.1.0 (aditivo)
+
+    Presupuesto individual prospectivo: `GET /me/ai-economic-balance`, `GET /courses/{course_cohort_id}/ai-budget/students/{student_id}/balance`, `POST .../top-ups` y `GET .../credits`. APIs financieras separadas de los reportes informativos, con autorización por alumno/cohorte, recargas idempotentes y auditoría. Tutor puede responder 429 `ai_balance_exhausted` o 503 `ai_pricing_unavailable`/`dependency_unavailable` cuando se habilite expresamente ENFORCE. El curso sin IA conserva `ai_disabled` sin asignación, reserva ni despacho. Defaults económicos OFF.
+
     ## Cambios de la 4.0.0 (breaking)
 
     El generador de preguntas usa los nombres de tipo del banco de teóricos: `SINGLE_WORD` pasa a `SHORT_ANSWER` y `ESSAY` pasa a `OPEN_ANSWER`, en `type`, `type_percent` (en mayúscula y en snake_case) y en las respuestas de borrador. No hay alias: un pedido con `single_word` o `essay` responde 400. Los borradores guardados con los nombres viejos siguen legibles. Detalle en `docs/contracts/adendas/unificacion-tipos-generador.md`.
+
     ## Cambios de la 3.23.0 (aditivo)
 
     `GET /admin/moderation/providers` (ADMIN, solo lectura): proveedores de la moderación del chat en el orden del ruteo, con su modelo, si deciden en operación normal, si están registrados, el estado del breaker y el timeout propio. Sus modelos no se asignan por API: salen de la configuración del servicio. No expone claves ni URLs. Aditivo.
@@ -1250,11 +1255,16 @@ paths:
       summary: Invoke the protected tutor from practice-service
       description: |
         Requiere scope `llm.tutor.interact` (M2M, `aud=llm-service`); el alumno es el `learner_id`. Cualquier fallo del
-        modelo (timeout, proveedor caído, presupuesto agotado, función sin modelo) responde `200` con
+        modelo (timeout, proveedor caído, presupuesto operativo agotado, función sin modelo) responde `200` con
         `state: unavailable`. Si el alumno agota su cuota diaria responde `429` con cabecera `Retry-After`
         (segundos restantes hasta medianoche UTC); si supera el tope de mensajes por desafío responde `429`
         sin cabecera `Retry-After`. Un mismo `Idempotency-Key` con el mismo
         payload devuelve la respuesta original.
+        Excepción opt-in: en cohortes con presupuesto individual ENFORCE, la admisión monetaria precede a
+        clasificador, retrieval y generación. Sin capacidad responde 429 ai_balance_exhausted, sin tarifa
+        segura 503 ai_pricing_unavailable y sin durabilidad 503 dependency_unavailable. No se convierten
+        en fallback pedagógico. Un rechazo financiero completado también se repite con la misma clave;
+        luego de una recarga se inicia una operación nueva con otra clave. Los flags son OFF por defecto.
       operationId: createTutorInteraction
       security: [{gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}, {$ref: '#/components/parameters/AcceptLanguage'}]
@@ -1267,7 +1277,8 @@ paths:
         '404': { description: Conversación especificada en conversacion_id inexistente o ajena al alumno, content: { application/problem+json: { schema: { type: object } } } }
         '409': { description: Misma Idempotency-Key con la solicitud original todavía en curso, content: { application/problem+json: { schema: { type: object } } } }
         '422': { description: Cuerpo inválido (campo obligatorio ausente, risk_level fuera de high/medium/low) o Idempotency-Key reusada con otro payload, content: { application/problem+json: { schema: { type: object } } } }
-        '429': { description: Cuota diaria del alumno agotada (con cabecera Retry-After) o tope de consultas por desafío alcanzado (sin Retry-After), content: { application/problem+json: { schema: { type: object } } } }
+        '429': { description: 'Cuota diaria (con Retry-After), tope por desafío o presupuesto individual insuficiente (ai_balance_exhausted, sin Retry-After)', content: { application/problem+json: { schema: { type: object } } } }
+        '503': { description: 'En ENFORCE, ai_pricing_unavailable o dependency_unavailable; sin despacho inseguro', content: {application/problem+json: {schema: {type: object}}}}
   /attempts/{attemptId}/evaluation:
     get:
       summary: Nota explicada del intento, para su alumno (US #4423)
@@ -2471,6 +2482,95 @@ paths:
         - {name: course_cohort_id, in: query, required: true, schema: {type: string, format: uuid}}
       responses:
         '200': {description: Lo asignado y consumido por el alumno, content: {application/json: {schema: {$ref: '#/components/schemas/MyBudget'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /me/ai-economic-balance:
+    get:
+      tags: [AI consumption]
+      summary: Own prospective financial AI balance, without creating credit
+      description: |
+        Usuario autenticado que Courses confirma como alumno activo, o delegación M2M vigente del Tutor.
+        El saldo financiero no redefine el consumo físico de /me/ai-budget. El GET no inicializa cuentas.
+      operationId: getMyAiEconomicBalance
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters:
+        - {name: course_cohort_id, in: query, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200': {description: Saldo financiero propio, content: {application/json: {schema: {$ref: '#/components/schemas/AiEconomicBalance'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/students/{student_id}/balance:
+    get:
+      tags: [AI consumption]
+      summary: Financial balance for ADMIN or the course's authorized teacher
+      description: Consulta auditada; un rol PROFESSOR sin membresía no autoriza acceso a la cohorte.
+      operationId: getStudentAiEconomicBalance
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/BudgetCourseId'}, {$ref: '#/components/parameters/StudentId'}]
+      responses:
+        '200': {description: Saldo financiero, content: {application/json: {schema: {$ref: '#/components/schemas/AiEconomicBalance'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/students/{student_id}/top-ups:
+    post:
+      tags: [AI consumption]
+      summary: Increment one student's allocation within the finite course pool
+      description: |
+        ADMIN o docente con escritura en su cohorte. Comprueba inscripción activa del destinatario.
+        amount_usd es un incremento, no el total del PUT existente. Idempotency-Key conserva el resultado
+        original; otro importe, alumno o cohorte con la misma clave genera conflicto. Auditoría atómica.
+      operationId: topUpStudentAiBudget
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters:
+        - {$ref: '#/components/parameters/BudgetCourseId'}
+        - {$ref: '#/components/parameters/StudentId'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount_usd, reason]
+              properties:
+                amount_usd: {type: string, description: 'Incremento positivo, máximo 4 decimales y 8 dígitos enteros', example: '0.2500'}
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200': {description: Crédito original también en replay, content: {application/json: {schema: {$ref: '#/components/schemas/AiBudgetCredit'}}}}
+        '400': {description: Cabecera Idempotency-Key ausente}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '409': {description: Bolsa insuficiente o conflicto idempotente, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/students/{student_id}/credits:
+    get:
+      tags: [AI consumption]
+      summary: Audited allocation and credit history for ADMIN or the course's teacher
+      operationId: listStudentAiBudgetCredits
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters:
+        - {$ref: '#/components/parameters/BudgetCourseId'}
+        - {$ref: '#/components/parameters/StudentId'}
+        - {name: cursor, in: query, schema: {type: string, format: uuid}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+      responses:
+        '200':
+          description: Página descendente por fecha e identidad; cursor exclusivo de ese alumno/cohorte
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items: {type: array, maxItems: 100, items: {$ref: '#/components/schemas/AiBudgetCredit'}}
+                  next_cursor: {type: [string, 'null'], format: uuid}
         '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
@@ -5507,6 +5607,38 @@ components:
       properties:
         items: {type: array, description: 'Un ítem por alumno, en el orden recibido', items: {$ref: '#/components/schemas/StudentBudget'}}
         course_pool: {$ref: '#/components/schemas/CoursePoolAmounts'}
+    FinancialUsd:
+      type: string
+      pattern: '^-?[0-9]+\.[0-9]{8}$'
+      description: 'USD con ocho decimales; disponible negativo representa deuda excepcional auditable, nunca NULL convertido en cero.'
+      example: '0.25000000'
+    AiEconomicBalance:
+      type: object
+      required: [course_cohort_id, student_id, allocated_usd, historical_debit_usd, settled_usd, reserved_usd, available_usd, initialization_status, enforcement, allocation_version, queried_at]
+      properties:
+        course_cohort_id: {type: string, format: uuid}
+        student_id: {type: string, format: uuid}
+        allocated_usd: {$ref: '#/components/schemas/FinancialUsd'}
+        historical_debit_usd: {$ref: '#/components/schemas/FinancialUsd'}
+        settled_usd: {$ref: '#/components/schemas/FinancialUsd'}
+        reserved_usd: {$ref: '#/components/schemas/FinancialUsd'}
+        available_usd: {$ref: '#/components/schemas/FinancialUsd'}
+        initialization_status: {type: string, enum: [UNINITIALIZED, PENDING_POOL, READY]}
+        enforcement: {type: string, enum: [OFF, OBSERVE, ENFORCE]}
+        allocation_version: {type: [string, 'null'], format: uuid}
+        queried_at: {type: string, format: date-time}
+    AiBudgetCredit:
+      type: object
+      required: [id, source, delta_usd, allocated_usd, actor_id, actor_service, reason, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        source: {type: string, enum: [ADMIN_POOL, PROFESSOR_ASSIGNMENT, AUTO_INITIAL, ADMIN_TOP_UP, PROFESSOR_TOP_UP]}
+        delta_usd: {$ref: '#/components/schemas/FinancialUsd'}
+        allocated_usd: {$ref: '#/components/schemas/FinancialUsd'}
+        actor_id: {type: [string, 'null'], format: uuid}
+        actor_service: {type: [string, 'null']}
+        reason: {type: [string, 'null'], maxLength: 500}
+        created_at: {type: string, format: date-time}
     MyBudget:
       type: object
       required: [course_cohort_id, allocated_usd, consumed_usd, remaining_usd, enforcement]

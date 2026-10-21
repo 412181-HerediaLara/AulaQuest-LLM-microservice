@@ -17,6 +17,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort.RagContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostSession;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -36,6 +39,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -282,6 +286,21 @@ class TutorMaterialLayerTest {
         .isEqualTo(
             new AiCallAttribution(
                 AiCallDomain.TUTOR, request.courseCohortId(), request.learnerId()));
+  }
+
+  @Test
+  void retrievalWorkerCarriesTheSameFinancialCapabilityAndRestoresCallerContext() {
+    var request = request("¿cómo arranco?");
+    var seen = new AtomicReference<ProviderCostSession>();
+    when(rag.contextFor(any(), anyString())).thenAnswer(call -> {
+      seen.set(ProviderCostScope.current());
+      return supported(MATERIAL);
+    });
+    var session = new ProviderCostSession(mock(ProviderCostLedgerPort.class),
+        new ProviderCostLedgerPort.Claim(UUID.randomUUID(), UUID.randomUUID()), Instant.now().plusSeconds(30));
+    ProviderCostScope.with(session, () -> service(enabled(800)).respond(request, UUID.randomUUID(), actor));
+    assertThat(seen.get()).isSameAs(session);
+    assertThat(ProviderCostScope.current()).isNull();
   }
 
   @Test

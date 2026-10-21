@@ -206,12 +206,18 @@ public class CourseBudgetService {
     Map<UUID, BigDecimal> consumed = queries.consumedByUser(course, true);
     var floors = logicalBalances == null ? Map.<UUID, BigDecimal>of() : logicalBalances.students(course);
     BigDecimal increase = BigDecimal.ZERO;
+    BigDecimal absorbedExcess = BigDecimal.ZERO;
     for (UUID id : ids) {
+      BigDecimal before = current.getOrDefault(id, BigDecimal.ZERO);
+      BigDecimal commitment = floors.getOrDefault(id, BigDecimal.ZERO);
       AllocationRules.requireNotBelowConsumed(amount,
-          consumed.getOrDefault(id, BigDecimal.ZERO).max(floors.getOrDefault(id, BigDecimal.ZERO)));
-      increase = increase.add(amount.subtract(current.getOrDefault(id, BigDecimal.ZERO)));
+          consumed.getOrDefault(id, BigDecimal.ZERO).max(commitment));
+      increase = increase.add(amount.subtract(before));
+      absorbedExcess = absorbedExcess.add(commitment.subtract(before).max(BigDecimal.ZERO)
+          .subtract(commitment.subtract(amount).max(BigDecimal.ZERO)));
     }
-    AllocationRules.requireRoom(total, allocated.add(courseFloor(course)), increase);
+    // Cubrir deuda con asignación no reserva dos veces el exceso.
+    AllocationRules.requireRoom(total, allocated.add(courseFloor(course)).subtract(absorbedExcess), increase);
     budgets.appendAllocations(
         PROFESSOR_ASSIGNMENT,
         ids.stream()

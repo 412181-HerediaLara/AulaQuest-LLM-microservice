@@ -7,6 +7,20 @@ pagadores, tarifas, una activación general ni el reparto de fondos de ADR-027.
 
 ## Recorrido de lectura y fuentes
 
+**Ampliación prospectiva 2026-10-20:** el ledger canónico incorpora PROVIDER_COST y presupuesto
+individual para Tutor, conservando FIXED. La admisión envuelve clasificador, retrieval y
+generación; cada invocación posee operación hija, sin compartir una autorización entre ramas
+concurrentes. `ProviderCostScope` transporta capacidad explícita a workers y la restaura al
+salir; el ledger rechaza despachos de raíces cerradas/vencidas. `ai_call_log` sigue siendo el
+único hecho físico y la liquidación de su evidencia ocurre en la misma transacción JDBC.
+
+Los estados HELD/EXPOSED/CONFIRMED/RELEASED históricos no cambian: en PROVIDER_COST,
+CONFIRMED indica resolución financiera de la operación hija, no validez pedagógica. La
+evidencia parcial/UNKNOWN conserva retenciones; cierre de solicitud solo libera su sobre
+no utilizado. Los detalles de saldo, locks, inicialización, migración V165 y activación OFF →
+OBSERVE → ENFORCE están en el [estado económico y runbook](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-02/economia-durable.md).
+Las secciones históricas de tarifa fija no deben interpretarse como política del nuevo modo.
+
 Esta es la entrada arquitectónica del AI Gateway de llm-service. Para continuar:
 
 | Necesidad | Fuente única del detalle |
