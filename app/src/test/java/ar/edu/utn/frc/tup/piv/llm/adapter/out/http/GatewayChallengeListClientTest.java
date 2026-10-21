@@ -9,6 +9,8 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ChallengeListPort.ChallengeSummary;
 import java.util.UUID;
@@ -18,7 +20,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.server.ResponseStatusException;
 
 class GatewayChallengeListClientTest {
   private static final UUID COHORT = UUID.fromString("00000000-0000-4000-8000-000000000201");
@@ -79,9 +80,11 @@ class GatewayChallengeListClientTest {
     server.expect(requestTo(URL)).andRespond(withServerError().body("stacktrace secreto"));
 
     assertThatThrownBy(() -> client.challengesOf(COHORT, CALLER))
-        .isInstanceOfSatisfying(ResponseStatusException.class, ex -> {
-          assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-          assertThat(ex.getReason()).isEqualTo("Desafíos no está disponible").doesNotContain("secreto");
+        .isInstanceOfSatisfying(CodedException.class, ex -> {
+          assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+          assertThat(ex.getMessage()).isEqualTo("Desafíos no está disponible").doesNotContain("secreto");
+          assertThat(ex.code()).isEqualTo("SERVICE_UNAVAILABLE");
+          assertThat(ex.params()).containsEntry("dependency", "challenges");
         });
   }
 
@@ -90,8 +93,8 @@ class GatewayChallengeListClientTest {
     server.expect(requestTo(URL)).andRespond(withStatus(HttpStatus.FORBIDDEN));
 
     assertThatThrownBy(() -> client.challengesOf(COHORT, CALLER))
-        .isInstanceOfSatisfying(ResponseStatusException.class,
-            ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+        .isInstanceOfSatisfying(CodedException.class,
+            ex -> assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
   }
 
   @Test
