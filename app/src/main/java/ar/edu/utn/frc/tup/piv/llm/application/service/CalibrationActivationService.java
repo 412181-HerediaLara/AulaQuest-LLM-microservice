@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ChallengeCalibrationAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationHierarchyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CourseBaseline;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -110,9 +112,9 @@ public class CalibrationActivationService {
       UUID courseId, UUID runId, CallerIdentity actor) {
     var run =
         runs.findTargets(courseId, runId)
-            .orElseThrow(() -> new IllegalStateException("CALIBRATION_RUN_NOT_FOUND"));
+            .orElseThrow(() -> CatalogCodes.calibrationConflict(CatalogCodes.CALIBRATION_RUN_NOT_FOUND, Map.of("courseId", courseId, "runId", runId)));
     if (run.rubricVersionId() == null || run.goldenSetVersionId() == null) {
-      throw new IllegalStateException("CALIBRATION_RUN_TARGETS_MISSING");
+      throw CatalogCodes.calibrationConflict(CatalogCodes.CALIBRATION_RUN_TARGETS_MISSING, Map.of("courseId", courseId, "runId", runId));
     }
     hierarchy.saveBaseline(
         new CourseBaseline(
