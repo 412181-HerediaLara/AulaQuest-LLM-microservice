@@ -58,6 +58,12 @@ public final class CatalogCodes {
   public static final String LLM_AGENT_GUARDRAIL_BLOCKED = "LLM_AGENT_GUARDRAIL_BLOCKED";
   /** Cuota diaria o tope por desafío agotado. */
   public static final String LLM_QUOTA_EXCEEDED = "LLM_QUOTA_EXCEEDED";
+  /** Presupuesto de calibración excedido. */
+  public static final String CALIBRATION_BUDGET_EXCEEDED = "CALIBRATION_BUDGET_EXCEEDED";
+  /** Una dependencia de calibración no responde. */
+  public static final String CALIBRATION_DEPENDENCY_FAILURE = "CALIBRATION_DEPENDENCY_FAILURE";
+  /** Recurso de calibración no disponible (oculta existencia). */
+  public static final String CALIBRATION_RESOURCE_NOT_FOUND = "CALIBRATION_RESOURCE_NOT_FOUND";
   /** Parámetro que nombra la dependencia que falló. */
   private static final String DEPENDENCY = "dependency";
 

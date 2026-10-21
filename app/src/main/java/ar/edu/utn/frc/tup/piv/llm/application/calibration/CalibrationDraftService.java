@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.calibration;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationDraftRun;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
@@ -23,7 +25,6 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Calibration draft use cases and authorization-aware selection checks. */
 @Service
@@ -279,9 +280,11 @@ public class CalibrationDraftService {
     return run;
   }
 
-  private static ResponseStatusException providerLimitsUnavailable() {
-    return new ResponseStatusException(
-        org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "PROVIDER_LIMITS_UNAVAILABLE");
+  private static CodedException providerLimitsUnavailable() {
+    return new CodedException(
+        CatalogCodes.CALIBRATION_DEPENDENCY_FAILURE,
+        "PROVIDER_LIMITS_UNAVAILABLE",
+        Map.of("dependency", "gateway"));
   }
 
   /** Abandons an editable private draft.

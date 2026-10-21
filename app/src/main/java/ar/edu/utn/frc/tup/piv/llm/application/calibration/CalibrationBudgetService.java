@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.calibration;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.in.SkillManagementUseCase;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
@@ -19,11 +21,9 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.http.HttpStatus;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Calculates safe estimates and reserves Gateway quota for calibration runs. */
 @Service
@@ -182,7 +182,10 @@ public class CalibrationBudgetService {
     }
     Integer maxCount = policy.maxSkillCount();
     if (maxCount != null && selectedSkillVersionIds.size() >= maxCount) {
-      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Calibration skill count limit exceeded");
+      throw new CodedException(
+          CatalogCodes.CALIBRATION_BUDGET_EXCEEDED,
+          "Calibration skill count limit exceeded",
+          Map.of("limit", maxCount));
     }
     Long maxBytes = policy.maxSkillBytes();
     long bytes = markdown.getBytes(StandardCharsets.UTF_8).length;
@@ -196,7 +199,10 @@ public class CalibrationBudgetService {
       }
     }
     if (maxBytes != null && bytes > maxBytes) {
-      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Calibration skill size limit exceeded");
+      throw new CodedException(
+          CatalogCodes.CALIBRATION_BUDGET_EXCEEDED,
+          "Calibration skill size limit exceeded",
+          Map.of("limitBytes", maxBytes));
     }
   }
 
@@ -213,7 +219,10 @@ public class CalibrationBudgetService {
     }
     long limit = effectiveContextLimit(draftId, deploymentId);
     if (estimatedTokens > limit) {
-      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "Calibration context budget exceeded");
+      throw new CodedException(
+          CatalogCodes.CALIBRATION_BUDGET_EXCEEDED,
+          "Calibration context budget exceeded",
+          Map.of("limitTokens", limit));
     }
     return new ContextEstimate(estimatedTokens, limit);
   }
@@ -254,9 +263,11 @@ public class CalibrationBudgetService {
     return drafts.findById(draftId).orElseThrow(CalibrationResourceAuthorization::notFound);
   }
 
-  private static ResponseStatusException providerLimitsUnavailable() {
-    return new ResponseStatusException(
-        HttpStatus.SERVICE_UNAVAILABLE, PROVIDER_LIMITS_UNAVAILABLE);
+  private static CodedException providerLimitsUnavailable() {
+    return new CodedException(
+        CatalogCodes.CALIBRATION_DEPENDENCY_FAILURE,
+        PROVIDER_LIMITS_UNAVAILABLE,
+        Map.of("dependency", "gateway"));
   }
 
   /** Optional audit and skill collaborators.
