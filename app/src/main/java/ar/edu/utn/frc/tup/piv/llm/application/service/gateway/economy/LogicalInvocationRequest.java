@@ -4,6 +4,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -38,6 +40,41 @@ public record LogicalInvocationRequest(ModelFunction function, CallerIdentity ac
     } catch (IllegalArgumentException | NullPointerException invalid) {
       throw new ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure(
           ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure.Reason.MISSING_CONFIGURATION, invalid);
+    }
+  }
+
+  /** @param actorParam servicio autenticado
+   * @param attributionParam alumno y cohorte verificados
+   * @param keyParam clave HTTP original
+   * @param fingerprint huella canónica
+   * @return operación RAG, nunca una operación Tutor reutilizada */
+  public static LogicalInvocationRequest rag(CallerIdentity actorParam, AiCallAttribution attributionParam,
+      UUID keyParam, String fingerprint) {
+    return assistance(ModelFunction.TUTOR, "rag.chat", actorParam, attributionParam, keyParam, fingerprint);
+  }
+
+  /** @param actorParam servicio autenticado
+   * @param attributionParam alumno y cohorte verificados
+   * @param messageId identidad del mensaje, no identidad del alumno
+   * @param fingerprint huella canónica completa
+   * @return operación estable independiente del formato del message_id */
+  public static LogicalInvocationRequest agent(CallerIdentity actorParam, AiCallAttribution attributionParam,
+      String messageId, String fingerprint) {
+    if (messageId == null || messageId.isBlank()) {
+      throw new EconomicFailure(EconomicFailure.Reason.MISSING_CONFIGURATION);
+    }
+    UUID key = UUID.nameUUIDFromBytes(("agent.mention:" + actorParam.serviceId() + ":" + messageId)
+        .getBytes(StandardCharsets.UTF_8));
+    return assistance(ModelFunction.TUTOR, "agent.mention", actorParam, attributionParam, key, fingerprint);
+  }
+
+  private static LogicalInvocationRequest assistance(ModelFunction functionParam, String namespace,
+      CallerIdentity actorParam, AiCallAttribution attributionParam, UUID keyParam, String fingerprint) {
+    try {
+      return new LogicalInvocationRequest(functionParam, actorParam, attributionParam,
+          new LogicalOperation.Key(actorParam.serviceId(), namespace, keyParam, fingerprint));
+    } catch (IllegalArgumentException | NullPointerException invalid) {
+      throw new EconomicFailure(EconomicFailure.Reason.MISSING_CONFIGURATION, invalid);
     }
   }
 }
