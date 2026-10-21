@@ -60,9 +60,7 @@ class OpenAiCompatibleProviderAdapterDiscoveryTest {
 
     assertThat(adapter.discoverModels(credentialFor("https://openrouter.ai/api/v1")))
         .extracting(ModelDescriptor::modelId)
-        .containsExactly(
-            "meta-llama/llama-3.3-70b-instruct", "openai/gpt-oss-120b", "openai/gpt-oss-20b",
-            "qwen/qwen3.8-27b");
+        .containsExactly("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b");
   }
 
   @ParameterizedTest

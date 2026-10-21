@@ -28,9 +28,7 @@ public final class OpenAiModelCatalog {
   /** Modelos que ofrece el descubrimiento en OpenRouter. Solo la variante paga:
    * los ids {@code :free} quedan afuera. */
   private static final Set<String> OPENROUTER_MODELS =
-      Set.of(
-          "openai/gpt-oss-120b", "openai/gpt-oss-20b", "meta-llama/llama-3.3-70b-instruct",
-          "qwen/qwen3.8-27b");
+      Set.of("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b");
 
   /** Hosts cuyas credenciales restringen el descubrimiento a una lista fija; el
    * resto de los endpoints compatibles (OpenAI, institucionales o locales)

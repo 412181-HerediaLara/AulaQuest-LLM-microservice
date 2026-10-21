@@ -84,15 +84,15 @@ class OpenAiModelCatalogTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"openai/gpt-oss-120b", "openai/gpt-oss-20b",
-      "meta-llama/llama-3.3-70b-instruct", "qwen/qwen3.8-27b",
-      " Meta-Llama/Llama-3.3-70B-Instruct "})
+  @ValueSource(strings = {"openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b",
+      " Qwen/Qwen3.8-27B "})
   void openRouterOffersOnlyTheChosenPaidModels(String id) {
     assertThat(OpenAiModelCatalog.isOffered(OPENROUTER, id)).isTrue();
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"openai/gpt-oss-120b:free", "meta-llama/llama-3.3-70b-instruct:free",
+  @ValueSource(strings = {"openai/gpt-oss-120b:free", "meta-llama/llama-3.3-70b-instruct",
+      "meta-llama/llama-3.3-70b-instruct:free",
       "z-ai/glm-4.5", "z-ai/glm-5.3-flash:batch", "openai/gpt-4o", "qwen/qwen3.8-27b:free",
       "  ", ""})
   void openRouterHidesFreeVariantsAndEveryOtherModel(String id) {
