@@ -1,5 +1,99 @@
 # Economía durable — matriz y evidencia de validación
 
+## Gate definitivo multidominio — PASS (2026-10-21)
+
+Rama: `feature/s03/llm-s03-h9844-cierre-economico-multidominio`.
+HEAD de código y tests validado: **`ca2d3580e6fda83b013b3728db54dd29d30b1472`**.
+Base y origin/develop comprobado después del gate: `9765fe851f5ca882d11f8d0b1c0b6fb6ac4f4d9b`.
+El commit posterior que incorpora esta evidencia solo cambia este documento, no código,
+tests, contratos ni configuración. No hubo push, PR automática, merge ni despliegue.
+
+| Control | Resultado | Log fuera del repositorio |
+|---|---|---|
+| `git diff --check` y diff contra develop | PASS | Verificado antes y después del gate |
+| `.\mvnw.cmd -B clean compile` | BUILD SUCCESS, 37,158 s | final-compile4.log |
+| `.\mvnw.cmd -B clean verify '-Dintegration=true'` | BUILD SUCCESS, 21 min 16 s | final-verify4.log |
+| Checkstyle / PMD mediante verify | PASS; cero violaciones | final-verify4.log |
+| `.\mvnw.cmd -B jacoco:report` | BUILD SUCCESS, 8,136 s | final-jacoco-report.log |
+| `.\mvnw.cmd -B -pl app jacoco:check@check` | All coverage checks have been met; 3,013 s | final-jacoco-check.log |
+
+No se modificaron AGENTS.md, CLAUDE.md, POM, reglas, exclusiones, supresiones ni umbrales.
+
+### Cantidades y cobertura
+
+| Alcance | Pruebas | Fallos | Errores | Omitidas |
+|---|---:|---:|---:|---:|
+| app — unitarias | 7036 | 0 | 0 | 9 |
+| app — IT | 1333 | 0 | 0 | 3 |
+| Proveedores — unitarias (fake, compatible, ONNX) | 46 | 0 | 0 | 2 |
+| Lab fake-gateway — unitarias | 40 | 0 | 0 | 0 |
+| Lab platform-fixtures — unitarias / IT | 23 / 26 | 0 | 0 | 0 |
+| **Reactor completo — unitarias / IT** | **7145 / 1359** | **0** | **0** | **11 / 3** |
+
+Total: 8504 pruebas reportadas; 8490 ejecutadas satisfactoriamente y 14 omitidas.
+Dentro de las IT de app hay **79 casos críticos identificados**, todos PASS sin omisiones:
+EconomicLedgerIT 49, AgentMentionLogIT 7, AgentMentionIdempotencyIT 7,
+GatewayEconomicUpgradeIT 9 y TutorEconomicBudgetIT 7. PostgreSQL/Testcontainers y Flyway
+limpio/upgrade se ejecutaron realmente; no se presentan como E2E desplegada.
+
+JaCoCo de app (counters del XML, no estimación):
+
+- Instrucciones: 191917 cubiertas / 8691 sin cubrir → **95,6677 %** (piso 90 %).
+- Líneas: 36689 / 1700 → **95,5716 %**.
+- Ramas: 12449 / 2256 → **84,6583 %**; no se afirma un piso de ramas del 90 %.
+- Dominio RAG: 5439 / 29 instrucciones → **99,4696 %** (piso propio 97 %).
+
+### Omisiones explícitas y advertencias
+
+- app unitarias: Promtool (el bash de Maven no ve Docker); cinco pruebas de corpus/severidad
+  sin respuestas grabadas; dos recorders sin claves reales; generación de replay sin opt-in.
+- app IT: dos calibraciones de calidad RAG sin `LLM_ONNX_LOCAL_MODEL_PATH`; un test ya
+  deshabilitado de favoritos por el bug histórico FK RESTRICT de V104, ajeno a esta PR.
+- provider-onnx-local: dos pruebas con modelo real, sin la ruta al modelo.
+- Ninguna IT económica o de upgrade fue omitida. No se solicitaron claves ni modelos reales.
+- Promtool sí se validó suplementariamente mediante
+  `& 'C:\Program Files\Git\bin\bash.exe' scripts/validate-rag-alerts.sh --skip-exit-code=77`:
+  SUCCESS/exit 0 (`promtool-gitbash.log`). Esto no cambia la omisión registrada por Maven.
+- El gate verde conserva la advertencia de salida nativa de Surefire/Promtool. La advertencia
+  de cierre forzado de un fork pertenece a la ronda anterior fallida, no a esta. No se
+  confunden esas advertencias con resultados de tests ni se alteran sus reglas.
+
+### Trazabilidad y límites de cierre
+
+| Bloque | Commits de implementación/evidencia |
+|---|---|
+| Contexto común y aislamiento de Tutor | c07724ba6 |
+| Disponibilidad por revisión, candidatos, rotación y métricas | f72275461 |
+| Agente: identidad, fingerprint y fencing | a28529ff7 |
+| RAG: núcleo opt-in y propiedad antes de replay | 8dc99166c |
+| PostgreSQL y upgrade histórico | 32c6f36db |
+| Política, contratos y pendientes | c90fe84a4, d37cc3962 |
+| Precisión del fixture de deadline y whitelist segura SPI | 4f7ee0923 |
+| Exención docente respaldada por Courses, no por el body | 4f3da878f |
+| Constraints exactos de V166 y pruebas negativas | ca2d3580e |
+
+Taiga: **cero escrituras aplicadas**, cero reasignaciones, cero comentarios masivos y cero
+tareas creadas. Las filas #7914/#7917/#9873 siguen preparadas, sin aprobación por fila; la
+creación no está expuesta por el MCP. No se intentó eludir permisos ni confirmaciones.
+Las recomendaciones no son estados ya aplicados:
+
+| Tarea | Estado consultado | Recomendación | Criterio y pendiente |
+|---|---|---|---|
+| #7917 | In progress | Ready for test tras aprobar criterio y transición | Reservas/concurrencia/deuda tardía probadas; texto histórico requiere reconciliación aprobada. |
+| #9873 | In progress | Ready for test tras aprobar criterio y transición | Nueve upgrades y esquema final aprobados; ningún entorno persistente acreditado por ello. |
+| #7914 | In progress | Mantener | Matriz completa publicada; no consta firma/acta institucional. |
+| #7915/#7916/#7918 | In progress | Mantener mientras falte alcance | RAG HTTP estudiantil y criterios multidominio externos no se declaran terminados. |
+| #7919 | In progress | Mantener hasta aceptación exigida | Ejemplos/errores y OpenAPI preparados; no inventar aceptación de consumidores de Fase 2. |
+| #9888/#9890 | In progress | Mantener | F7/Picco y F5/G177 pendientes de coordinación. |
+| #9891 | New | Mantener | No iniciar otro adaptador presupuestario sin autoridad acordada. |
+
+Después del merge: comprobar presencia real en develop, criterios completos y versiones de
+Taiga antes de proponer Closed/Done. RAG HTTP sigue condicionado por #230; #222 no se copia;
+#256 sigue abierta y comparte configuración/OpenAPI, no nuestras migraciones. Se conservan
+OFF los nuevos flags. El servidor con V146–V149 divergentes no tiene compatibilidad acreditada.
+La aceptación previa de Back Office no cubre las APIs financieras nuevas. No hubo E2E real,
+activación ni operaciones sobre servidores. Todos esos pendientes se conservan en el runbook.
+
 ## Cierre multidominio — validación de la rama (2026-10-21)
 
 Base develop `9765fe851f5ca882d11f8d0b1c0b6fb6ac4f4d9b`. #230 y #222 siguen abiertas;
@@ -32,7 +126,7 @@ Resultados focalizados acumulados (no sumar como suite única ni confundir con e
   La sexta prueba económica se añadió y aprobó en el foco posterior.
 
 Los logs están fuera del repositorio, en el directorio padre del worktree de esta rama.
-El gate integral y su HEAD definitivo deben registrarse aquí antes de declarar lista la PR.
+El gate integral y su HEAD definitivo figuran en la sección de cierre superior.
 El histórico de #252 que sigue debajo se conserva sin convertirlo en evidencia de esta rama.
 
 Primer gate sobre `d37cc3962846f60b642f7dfce8dc85e8c10fd383`: compilación limpia PASS;
