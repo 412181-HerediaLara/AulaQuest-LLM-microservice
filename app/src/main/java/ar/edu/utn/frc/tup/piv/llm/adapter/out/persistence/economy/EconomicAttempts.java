@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure.Reason;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.ReservationState;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.TokenUsage;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation;
 import java.sql.Timestamp;
 import java.util.Optional;
 import java.util.UUID;
@@ -46,6 +47,7 @@ final class EconomicAttempts {
 
   boolean authorize(EconomicClaim claim, Attempt attempt) {
     var operation = operations.lock(claim.operationId());
+    requireFixed(operation);
     operations.requireClaim(operation, claim);
     var existing = find(attempt.id());
     if (existing.isPresent()) {
@@ -159,6 +161,7 @@ final class EconomicAttempts {
 
   void confirm(EconomicClaim claim, UUID winner) {
     var operation = operations.lock(claim.operationId());
+    requireFixed(operation);
     operations.requireClaim(operation, claim);
     if (operation.state() == ReservationState.CONFIRMED && winner.equals(operation.winner())) {
       return;
@@ -172,5 +175,11 @@ final class EconomicAttempts {
       throw EconomicSql.failure(Reason.INVALID_EVIDENCE);
     }
     operations.close(operation, ReservationState.CONFIRMED, "valid-response", winner);
+  }
+
+  private static void requireFixed(StoredEconomicOperation operation) {
+    if (operation.command().terms().mode() != LogicalOperation.SettlementMode.FIXED) {
+      throw EconomicSql.failure(Reason.INVALID_EVIDENCE);
+    }
   }
 }

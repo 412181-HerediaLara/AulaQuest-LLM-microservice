@@ -192,7 +192,7 @@ Headers: `Idempotency-Key: <uuid>`, `Content-Type: application/json`.
 {
   "kind": "THEORY",
   "total_questions": 10,
-  "type_percent": { "multiple_choice": 50, "true_false": 20, "single_word": 10, "essay": 20 },
+  "type_percent": { "multiple_choice": 50, "true_false": 20, "short_answer": 10, "open_answer": 20 },
   "difficulty_percent": { "easy": 30, "medium": 50, "hard": 20 },
   "documents": [
     { "document_id": "…", "page_from": 1, "page_to": 12 },
@@ -234,7 +234,7 @@ validación final es la del servicio:
   "failure_code": "INSUFFICIENT_MATERIAL",
   "failure_detail": "…",
   "parameters": {
-    "type_percent": { "multiple_choice": 50, "true_false": 20, "single_word": 10, "essay": 20 },
+    "type_percent": { "multiple_choice": 50, "true_false": 20, "short_answer": 10, "open_answer": 20 },
     "difficulty_percent": { "easy": 30, "medium": 50, "hard": 20 },
     "documents": [
       { "document_id": "…", "page_from": 1, "page_to": 12 },
@@ -333,8 +333,10 @@ validación final es la del servicio:
 |---|---|---|
 | `MULTIPLE_CHOICE` | `options`, `correct_option_index` | 4 opciones distintas de hasta 200 caracteres; índice desde 0, una sola correcta |
 | `TRUE_FALSE` | `correct_answer` (booleano) | sin opciones |
-| `SINGLE_WORD` | `expected_answer` (texto) | una palabra, sin espacios, hasta 40 caracteres, presente en `source.text` |
-| `ESSAY` | `expected_answer` (texto) | respuesta guía de 20 a 1000 caracteres; la corrige el docente |
+| `SHORT_ANSWER` | `expected_answer` (texto) | una palabra, sin espacios, hasta 40 caracteres, presente en `source.text` |
+| `OPEN_ANSWER` | `expected_answer` (texto) | respuesta guía de 20 a 1000 caracteres; la corrige el docente |
+
+> Los nombres son los del banco de teóricos (`ItemType`). Antes el generador usaba `SINGLE_WORD` y `ESSAY`; ver [`unificacion-tipos-generador.md`](unificacion-tipos-generador.md).
 
 **Campos comunes:**
 
@@ -355,7 +357,7 @@ validación final es la del servicio:
 { "statement": "…", "options": ["…", "…", "…", "…"], "correct_option_index": 0 }
 ```
 
-- Para `TRUE_FALSE` va `correct_answer`; para `SINGLE_WORD` y `ESSAY`, `expected_answer`.
+- Para `TRUE_FALSE` va `correct_answer`; para `SHORT_ANSWER` y `OPEN_ANSWER`, `expected_answer`.
 - Editar una pregunta aprobada o descartada la vuelve a `PENDING`.
 
 **E6, revisar:**
@@ -450,15 +452,15 @@ El front da de alta cada pregunta aprobada con `POST /api/theoretical-challenge/
 |---|---|---|---|
 | `MULTIPLE_CHOICE` | `MULTIPLE_CHOICE` | `{ "options": [<options>] }` | `{ "correct_index": <correct_option_index> }` |
 | `TRUE_FALSE` | `TRUE_FALSE` | `{}` | `{ "correct_value": <correct_answer> }` |
-| `SINGLE_WORD` | `SHORT_ANSWER` | `{}` | `{ "answers": [<expected_answer>] }` |
-| `ESSAY` | `OPEN_ANSWER` | `{ "instructions": <statement> }` | `{ "rubric": <expected_answer> }` |
+| `SHORT_ANSWER` | `SHORT_ANSWER` | `{}` | `{ "answers": [<expected_answer>] }` |
+| `OPEN_ANSWER` | `OPEN_ANSWER` | `{ "instructions": <statement> }` | `{ "rubric": <expected_answer> }` |
 
 - `statement` pasa igual en los cuatro tipos.
 - **Lo que no se importa:**
   - `difficulty`, porque el ítem no tiene ese campo;
   - `source`, que fue solo para la revisión;
   - los datos de la revisión.
-- **`ESSAY`:** `OPEN_ANSWER` exige una consigna (`payload.instructions`). Como el generador solo da el
+- **`OPEN_ANSWER`:** exige una consigna (`payload.instructions`). Como el generador solo da el
   enunciado, se usa el enunciado como consigna, y la respuesta guía queda como rúbrica del profesor.
 ### 9.1 Importación sin duplicados
 

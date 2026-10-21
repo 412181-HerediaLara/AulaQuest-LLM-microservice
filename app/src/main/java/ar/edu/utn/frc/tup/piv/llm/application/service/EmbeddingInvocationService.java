@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
@@ -74,7 +75,7 @@ public class EmbeddingInvocationService {
    * @param timeout timeout de la invocación al adaptador
    * @return resultado con el vector ya validado */
   public EmbeddingResult embed(String text, Duration timeout) {
-    return embed(text, timeout, AiCallAttribution.NONE);
+    return embed(text, timeout, AiCallScope.current());
   }
 
   /** Como {@link #embed(String, Duration)}, pero la llamada queda en el
@@ -117,7 +118,7 @@ public class EmbeddingInvocationService {
    * @param timeout timeout de la invocación al adaptador
    * @return un resultado por texto, en el mismo orden (posiblemente */
   public List<EmbeddingResult> embedBatch(List<String> texts, Duration timeout) {
-    return embedBatch(texts, timeout, AiCallAttribution.NONE);
+    return embedBatch(texts, timeout, AiCallScope.current());
   }
 
   /** Como {@link #embedBatch(List, Duration)}, pero el lote queda en el
@@ -169,14 +170,16 @@ public class EmbeddingInvocationService {
    * @return el deployment asignado y habilitado para la función embedding */
   private ModelDeploymentSummary requireEnabled() {
     var config = configurationFor().orElseThrow(
-        () -> new IllegalStateException("La función embedding no tiene modelo asignado"));
+        () -> new EmbeddingConfigurationException(
+            "La función embedding no tiene modelo asignado"));
     if (!config.enabled()) {
-      throw new IllegalStateException("La función embedding está deshabilitada");
+      throw new EmbeddingConfigurationException("La función embedding está deshabilitada");
     }
     return deployments
         .byId(config.modelDeploymentId())
         .orElseThrow(
-            () -> new IllegalStateException("El despliegue asignado a embedding ya no existe"));
+            () -> new EmbeddingConfigurationException(
+                "El despliegue asignado a embedding ya no existe"));
   }
 
   // ADR-027: el modelo del curso de la llamada; si no lo personalizó, el global.

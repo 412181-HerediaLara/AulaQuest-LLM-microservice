@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayLogicalInvocation;
-import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalInvocationRequest;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.IndividualBudgetInvocation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorInteractionAuditPort;
@@ -57,7 +57,7 @@ public class TutorInteractionService {
    * (nunca HTTP error). */
   private static final Logger LOG = LoggerFactory.getLogger(TutorInteractionService.class);
   /** Nombre de operación usado para idempotencia y auditoría. */
-  private static final String OPERATION = "tutor.interaction";
+  static final String OPERATION = "tutor.interaction";
   /** Estado de respuesta cuando el tutor respondió sin degradación. */
   private static final String STATE_COMPLETED = "completed";
   /** Estado de respuesta para indisponibilidad o curso sin IA. */
@@ -131,8 +131,8 @@ public class TutorInteractionService {
   private final TutorIntentGate intentGate;
   /** Tutor sin IA: responde por reglas cuando el modelo no responde. */
   private final TutorRulesFallback rulesFallback;
-  /** Integración opt-in; ausente solo en constructores de compatibilidad. */
-  private final GatewayLogicalInvocation logicalInvocation;
+  /** Admisión, modos y replays financieros, sin reglas pedagógicas. */
+  private final TutorEconomicGate economy;
   /** Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm). */
   private CourseAiGuard courseAiGuard;
 
@@ -151,18 +151,29 @@ public class TutorInteractionService {
   public record Bookkeeping(
       VerificationIdempotencyPort idempotency, TutorInteractionAuditPort audit, ObjectMapper mapper) { }
 
-  /** Cuota, intención y material antes del modelo; reglas si falla.
-   * @param quota política de cuotas y tope por desafío
+  /** @param quota política de cuotas y tope por desafío
    * @param classifier clasificador de intención, o {@code null} si no hay
    * @param material búsqueda de material del curso, o {@code null} si no hay
    * @param rules tutor sin IA para cuando el modelo falla, o {@code null}
-   * @param logical conexión económica opt-in, o {@code null} */
+   * @param logical conexión económica opt-in, o {@code null}
+   * @param individual presupuesto por costo, o null en fixtures anteriores */
   public record Guards(
       TutorQuotaPolicy quota,
       TutorIntentClassifier classifier,
       TutorMaterialLookup material,
       TutorRulesFallback rules,
-      GatewayLogicalInvocation logical) {
+      GatewayLogicalInvocation logical,
+      IndividualBudgetInvocation individual) {
+    /** Compatibilidad del modo fijo.
+     * @param quotaParam cuotas
+     * @param classifierParam clasificador
+     * @param materialParam retrieval
+     * @param rulesParam reglas
+     * @param logicalParam puente fijo */
+    public Guards(TutorQuotaPolicy quotaParam, TutorIntentClassifier classifierParam, TutorMaterialLookup materialParam,
+        TutorRulesFallback rulesParam, GatewayLogicalInvocation logicalParam) {
+      this(quotaParam, classifierParam, materialParam, rulesParam, logicalParam, null);
+    }
     /** Sin conexión económica.
      * @param quotaParam política de cuotas y tope por desafío
      * @param classifierParam clasificador de intención, o {@code null}
@@ -210,10 +221,10 @@ public class TutorInteractionService {
       @Value("${llm.tutor.invocation-timeout-ms:8000}") long timeoutMs,
       Guards guards) {
     TutorQuotaPolicy quotaPolicyParam = guards.quota();
+    economy = new TutorEconomicGate(guards, bookkeeping);
     this.models = modelsParam;
     this.metrics = metricsParam != null ? metricsParam : new TutorMetrics();
     this.intentGate = new TutorIntentGate(guards.classifier(), this.metrics);
-    this.logicalInvocation = guards.logical();
     this.idempotency = bookkeeping.idempotency();
     this.audit = bookkeeping.audit();
     this.conversations = store.conversations();
@@ -320,6 +331,7 @@ public class TutorInteractionService {
 
     var replay = idempotency.replay(OPERATION, actor, idempotencyKey, request.fingerprint());
     if (replay.isPresent()) {
+      economy.validateReplay(replay.get());
       return parse(replay.get());
     }
 
@@ -328,7 +340,7 @@ public class TutorInteractionService {
 
     TurnResult turn =
         shortCircuit(request, existing, traceId)
-            .orElseGet(() -> modelTurn(request, existing, traceId, actor, idempotencyKey));
+            .orElseGet(() -> modelTurn(request, existing, traceId, actor, idempotencyKey, interactionId));
     Response response = turn.response();
     Guardrail guard = turn.guard();
 
@@ -362,7 +374,7 @@ public class TutorInteractionService {
 
   // Turno normal: cuota, conversación y llamada al modelo con su alcance de IA.
   private TurnResult modelTurn(
-      Request request, Conversation existing, String traceId, CallerIdentity actor, UUID idempotencyKey) {
+      Request request, Conversation existing, String traceId, CallerIdentity actor, UUID idempotencyKey, UUID interactionId) {
     try {
       quotaPolicy.enforce(
           request.learnerId(),
@@ -380,7 +392,8 @@ public class TutorInteractionService {
         existing != null ? existing : conversations.save(nuevaConversacion(request));
     return AiCallScope.with(
         new AiCallAttribution(AiCallDomain.TUTOR, request.courseCohortId(), request.learnerId()),
-        () -> classifiedTurn(request, conversation, traceId, actor, idempotencyKey));
+        () -> economy.turn(new TutorEconomicGate.Input(actor, idempotencyKey, request.fingerprint(), interactionId),
+            timeout, () -> classifiedTurn(request, conversation, traceId, actor, idempotencyKey)));
   }
 
   // Capa 4: solo un mensaje legítimo (o uno que no se pudo clasificar) llega
@@ -641,12 +654,8 @@ public class TutorInteractionService {
     String system = prompt.system();
     long start = System.currentTimeMillis();
     try {
-      var result = logicalInvocation == null || !logicalInvocation.enabled(ModelFunction.TUTOR)
-          ? models.invokeWithActor(ModelFunction.TUTOR, system, userPrompt, budget, actor)
-          : logicalInvocation.invoke(
-              LogicalInvocationRequest.tutor(
-                  actor, AiCallScope.current(), idempotencyKey, request.fingerprint()), budget,
-              () -> models.invokeWithActor(ModelFunction.TUTOR, system, userPrompt, budget, actor));
+        var result = economy.model(actor, idempotencyKey, request.fingerprint(), budget,
+            () -> models.invokeWithActor(ModelFunction.TUTOR, system, userPrompt, budget, actor));
       long latenciaMs = Math.max(1L, System.currentTimeMillis() - start);
       return new InvocationOutcome(
           new Response(result.text(), STATE_COMPLETED, conversation.id()),

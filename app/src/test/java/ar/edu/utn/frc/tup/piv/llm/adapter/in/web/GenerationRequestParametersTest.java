@@ -57,7 +57,7 @@ class GenerationRequestParametersTest {
   }
 
   private static GenerationSpec bare(List<DocumentRange> documents) {
-    return spec(Map.of(QuestionType.ESSAY, 100), Map.of(Difficulty.EASY, 100), documents, null, null);
+    return spec(Map.of(QuestionType.OPEN_ANSWER, 100), Map.of(Difficulty.EASY, 100), documents, null, null);
   }
 
   private JsonNode parametersOf(GenerationSpec spec) throws Exception {
@@ -83,7 +83,7 @@ class GenerationRequestParametersTest {
 
     List<String> expected = Arrays.stream(types).map(t -> t.name().toLowerCase(Locale.ROOT)).toList();
     assertThat(names(parameters.get("type_percent"))).containsExactlyElementsOf(expected);
-    assertThat(expected).containsExactly("multiple_choice", "true_false", "single_word", "essay");
+    assertThat(expected).containsExactly("multiple_choice", "true_false", "short_answer", "open_answer");
     expected.forEach(key -> assertThat(parameters.get("type_percent").get(key).asInt()).isEqualTo(25));
   }
 
@@ -95,7 +95,7 @@ class GenerationRequestParametersTest {
       reversed.put(levels[i], 30 + i);
     }
 
-    JsonNode parameters = parametersOf(spec(Map.of(QuestionType.ESSAY, 100), reversed, List.of(), null, null));
+    JsonNode parameters = parametersOf(spec(Map.of(QuestionType.OPEN_ANSWER, 100), reversed, List.of(), null, null));
 
     assertThat(names(parameters.get("difficulty_percent"))).containsExactly("easy", "medium", "hard");
     assertThat(parameters.get("difficulty_percent").get("easy").asInt()).isEqualTo(30);
@@ -114,7 +114,7 @@ class GenerationRequestParametersTest {
     JsonNode parameters = parametersOf(spec(all, levels, List.of(), null, null));
 
     assertThat(names(parameters.get("type_percent")))
-        .containsExactly("multiple_choice", "true_false", "single_word", "essay");
+        .containsExactly("multiple_choice", "true_false", "short_answer", "open_answer");
     assertThat(names(parameters.get("difficulty_percent"))).containsExactly("easy", "medium", "hard");
   }
 
@@ -140,7 +140,7 @@ class GenerationRequestParametersTest {
     JsonNode parameters =
         parametersOf(
             spec(
-                Map.of(QuestionType.ESSAY, 100),
+                Map.of(QuestionType.OPEN_ANSWER, 100),
                 Map.of(Difficulty.EASY, 100),
                 List.of(new DocumentRange(DOCUMENT, null, null)),
                 "listas",

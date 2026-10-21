@@ -98,7 +98,7 @@ class JdbcGenerationDraftStoreIT extends AbstractGenerationIT {
         new ReviewedQuestion(
             UUID.randomUUID(),
             3,
-            QuestionType.SINGLE_WORD,
+            QuestionType.SHORT_ANSWER,
             Difficulty.HARD,
             "Palabra clave",
             new QuestionAnswer.SingleWord("Polimorfismo"),
@@ -112,7 +112,7 @@ class JdbcGenerationDraftStoreIT extends AbstractGenerationIT {
         new ReviewedQuestion(
             UUID.randomUUID(),
             4,
-            QuestionType.ESSAY,
+            QuestionType.OPEN_ANSWER,
             Difficulty.HARD,
             "Explique encapsulamiento",
             new QuestionAnswer.Essay("Respuesta esperada sobre encapsulamiento"),
@@ -151,6 +151,45 @@ class JdbcGenerationDraftStoreIT extends AbstractGenerationIT {
             Instant.now());
     ReviewDraft existing = draftStore.saveInitialDraftIfAbsent(duplicate);
     assertThat(existing.id()).isEqualTo(saved.id());
+  }
+
+  @Test
+  @DisplayName("una pregunta guardada con ESSAY se lee como OPEN_ANSWER")
+  void readsALegacyEssayQuestionAsOpenAnswer() {
+    UUID reqId = insertReadyRequest(UUID.randomUUID());
+    SourceFragment src = GeneratorFixtures.fragment(UUID.randomUUID(), "doc1.pdf", 1, 0, "Texto");
+    ReviewedQuestion essay =
+        new ReviewedQuestion(
+            UUID.randomUUID(),
+            1,
+            QuestionType.OPEN_ANSWER,
+            Difficulty.HARD,
+            "Explique encapsulamiento",
+            new QuestionAnswer.Essay("Respuesta esperada"),
+            ReviewStatus.PENDING,
+            false,
+            0,
+            List.of(),
+            src);
+    ReviewDraft draft =
+        ReviewDraft.initial(
+            UUID.randomUUID(),
+            reqId,
+            COHORT,
+            TEACHER,
+            new ModelUsage("groq", "llama-3.3-70b", "v1", 100L, 50L, 2),
+            List.of(essay),
+            Instant.now());
+    draftStore.saveInitialDraftIfAbsent(draft);
+    // La fila queda como la escribía la versión anterior al renombre.
+    jdbc.update(
+        "update llm.generation_draft_questions set question_type = 'ESSAY' where draft_id = ?",
+        draft.id());
+
+    ReviewDraft found = draftStore.findLatest(COHORT, reqId).orElseThrow();
+
+    assertThat(found.questions()).singleElement().extracting(ReviewedQuestion::type)
+        .isEqualTo(QuestionType.OPEN_ANSWER);
   }
 
   @Test

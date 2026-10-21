@@ -115,11 +115,11 @@ public final class QuestionPrompt {
               + " opciones distintas y una sola correcta (índice desde 0)";
       case TRUE_FALSE ->
           "{\"type\":\"TRUE_FALSE\",\"statement\":\"afirmación\",\"correctAnswer\":true}";
-      case SINGLE_WORD ->
-          "{\"type\":\"SINGLE_WORD\",\"statement\":\"...\",\"correctAnswer\":\"palabra\"} con una "
+      case SHORT_ANSWER ->
+          "{\"type\":\"SHORT_ANSWER\",\"statement\":\"...\",\"correctAnswer\":\"palabra\"} con una "
               + "sola palabra, tal como aparece en el fragmento";
-      case ESSAY ->
-          "{\"type\":\"ESSAY\",\"statement\":\"...\",\"expectedAnswer\":\"respuesta guía para el "
+      case OPEN_ANSWER ->
+          "{\"type\":\"OPEN_ANSWER\",\"statement\":\"...\",\"expectedAnswer\":\"respuesta guía para el "
               + "docente\"}";
     };
   }

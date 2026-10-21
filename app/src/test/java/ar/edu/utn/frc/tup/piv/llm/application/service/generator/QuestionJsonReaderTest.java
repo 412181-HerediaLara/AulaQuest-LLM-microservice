@@ -60,13 +60,13 @@ class QuestionJsonReaderTest {
             source);
     var word =
         reader.read(
-            "{\"type\":\"SINGLE_WORD\",\"statement\":\"" + STATEMENT + "\",\"correctAnswer\":\" hash \"}",
-            slot(QuestionType.SINGLE_WORD),
+            "{\"type\":\"SHORT_ANSWER\",\"statement\":\"" + STATEMENT + "\",\"correctAnswer\":\" hash \"}",
+            slot(QuestionType.SHORT_ANSWER),
             source);
     var essay =
         reader.read(
-            "{\"type\":\"ESSAY\",\"statement\":\"" + STATEMENT + "\",\"expectedAnswer\":\"Debe explicar el hash.\"}",
-            slot(QuestionType.ESSAY),
+            "{\"type\":\"OPEN_ANSWER\",\"statement\":\"" + STATEMENT + "\",\"expectedAnswer\":\"Debe explicar el hash.\"}",
+            slot(QuestionType.OPEN_ANSWER),
             source);
 
     assertThat(trueFalse.answer()).isEqualTo(new QuestionAnswer.TrueFalse(false));
@@ -94,10 +94,10 @@ class QuestionJsonReaderTest {
 
   @Test
   void rejectsAnythingThatIsNotAJsonObject() {
-    assertThat(errorsOf("no es json", QuestionType.ESSAY)).containsExactly("la respuesta no es JSON válido");
-    assertThat(errorsOf("[1,2]", QuestionType.ESSAY)).containsExactly("la respuesta debe ser un objeto JSON");
-    assertThat(errorsOf("", QuestionType.ESSAY)).containsExactly("la respuesta debe ser un objeto JSON");
-    assertThat(errorsOf(null, QuestionType.ESSAY)).containsExactly("la respuesta debe ser un objeto JSON");
+    assertThat(errorsOf("no es json", QuestionType.OPEN_ANSWER)).containsExactly("la respuesta no es JSON válido");
+    assertThat(errorsOf("[1,2]", QuestionType.OPEN_ANSWER)).containsExactly("la respuesta debe ser un objeto JSON");
+    assertThat(errorsOf("", QuestionType.OPEN_ANSWER)).containsExactly("la respuesta debe ser un objeto JSON");
+    assertThat(errorsOf(null, QuestionType.OPEN_ANSWER)).containsExactly("la respuesta debe ser un objeto JSON");
   }
 
   @Test
@@ -185,33 +185,33 @@ class QuestionJsonReaderTest {
 
   @Test
   void singleWordNeedsOneShortWord() {
-    var prefix = "{\"type\":\"SINGLE_WORD\",\"statement\":\"" + STATEMENT + "\",\"correctAnswer\":";
+    var prefix = "{\"type\":\"SHORT_ANSWER\",\"statement\":\"" + STATEMENT + "\",\"correctAnswer\":";
 
-    assertThat(errorsOf(prefix + "\"dos palabras\"}", QuestionType.SINGLE_WORD))
+    assertThat(errorsOf(prefix + "\"dos palabras\"}", QuestionType.SHORT_ANSWER))
         .containsExactly("correctAnswer debe ser una sola palabra");
-    assertThat(errorsOf(prefix + "\"\"}", QuestionType.SINGLE_WORD))
+    assertThat(errorsOf(prefix + "\"\"}", QuestionType.SHORT_ANSWER))
         .containsExactly("correctAnswer debe tener entre 1 y 40 caracteres");
-    assertThat(errorsOf(prefix + "\"" + "p".repeat(41) + "\"}", QuestionType.SINGLE_WORD))
+    assertThat(errorsOf(prefix + "\"" + "p".repeat(41) + "\"}", QuestionType.SHORT_ANSWER))
         .containsExactly("correctAnswer debe tener entre 1 y 40 caracteres");
-    assertThat(errorsOf(prefix + "true}", QuestionType.SINGLE_WORD)).hasSize(1);
+    assertThat(errorsOf(prefix + "true}", QuestionType.SHORT_ANSWER)).hasSize(1);
   }
 
   @Test
   void essayNeedsAGuideAnswerWithinTheConfiguredLength() {
-    var prefix = "{\"type\":\"ESSAY\",\"statement\":\"" + STATEMENT + "\",\"expectedAnswer\":";
+    var prefix = "{\"type\":\"OPEN_ANSWER\",\"statement\":\"" + STATEMENT + "\",\"expectedAnswer\":";
 
-    assertThat(errorsOf(prefix + "\"corta\"}", QuestionType.ESSAY))
+    assertThat(errorsOf(prefix + "\"corta\"}", QuestionType.OPEN_ANSWER))
         .containsExactly("expectedAnswer debe tener entre 20 y 1000 caracteres");
-    assertThat(errorsOf(prefix + "\"" + "r".repeat(1001) + "\"}", QuestionType.ESSAY)).hasSize(1);
-    assertThat(errorsOf("{\"type\":\"ESSAY\",\"statement\":\"" + STATEMENT + "\"}", QuestionType.ESSAY)).hasSize(1);
+    assertThat(errorsOf(prefix + "\"" + "r".repeat(1001) + "\"}", QuestionType.OPEN_ANSWER)).hasSize(1);
+    assertThat(errorsOf("{\"type\":\"OPEN_ANSWER\",\"statement\":\"" + STATEMENT + "\"}", QuestionType.OPEN_ANSWER)).hasSize(1);
   }
 
   @Test
   void reportsAllTheErrorsTogetherSoTheyCanGuideARegeneration() {
-    var json = "{\"type\":\"ESSAY\",\"statement\":\"corto\",\"expectedAnswer\":\"breve\"}";
+    var json = "{\"type\":\"OPEN_ANSWER\",\"statement\":\"corto\",\"expectedAnswer\":\"breve\"}";
 
-    assertThat(errorsOf(json, QuestionType.ESSAY)).hasSize(2);
-    assertThatThrownBy(() -> reader.read(json, slot(QuestionType.ESSAY), source))
+    assertThat(errorsOf(json, QuestionType.OPEN_ANSWER)).hasSize(2);
+    assertThatThrownBy(() -> reader.read(json, slot(QuestionType.OPEN_ANSWER), source))
         .isInstanceOf(InvalidQuestionException.class)
         .hasMessageContaining("statement")
         .hasMessageContaining("expectedAnswer");

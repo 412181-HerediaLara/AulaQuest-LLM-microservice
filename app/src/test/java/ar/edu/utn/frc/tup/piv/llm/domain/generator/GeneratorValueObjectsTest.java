@@ -13,15 +13,15 @@ class GeneratorValueObjectsTest {
 
   @Test
   void examPlanCountsEveryTypeAndLevelEvenWhenAbsent() {
-    var plan = new ExamPlan(List.of(new PlanSlot(QuestionType.ESSAY, Difficulty.HARD)));
+    var plan = new ExamPlan(List.of(new PlanSlot(QuestionType.OPEN_ANSWER, Difficulty.HARD)));
 
-    assertThat(plan.countByType()).hasSize(QuestionType.values().length).containsEntry(QuestionType.ESSAY, 1);
+    assertThat(plan.countByType()).hasSize(QuestionType.values().length).containsEntry(QuestionType.OPEN_ANSWER, 1);
     assertThat(plan.countByDifficulty()).hasSize(Difficulty.values().length).containsEntry(Difficulty.EASY, 0);
   }
 
   @Test
   void examPlanDoesNotShareItsListWithTheCaller() {
-    var slots = new ArrayList<>(List.of(new PlanSlot(QuestionType.ESSAY, Difficulty.HARD)));
+    var slots = new ArrayList<>(List.of(new PlanSlot(QuestionType.OPEN_ANSWER, Difficulty.HARD)));
     var plan = new ExamPlan(slots);
 
     slots.clear();
@@ -32,7 +32,7 @@ class GeneratorValueObjectsTest {
   @Test
   void requestsAndScopesTolerateMissingCollections() {
     assertThat(new PlanRequest(1, null, null).typePercent()).isEmpty();
-    assertThat(new PlanRequest(1, Map.of(QuestionType.ESSAY, 100), null).typePercent()).hasSize(1);
+    assertThat(new PlanRequest(1, Map.of(QuestionType.OPEN_ANSWER, 100), null).typePercent()).hasSize(1);
     assertThat(new MaterialScope(null, null).documents()).isEmpty();
     assertThat(new DocumentCandidates(UUID.randomUUID(), List.of()).fragments()).isEmpty();
   }
@@ -41,8 +41,8 @@ class GeneratorValueObjectsTest {
   void eachAnswerVariantReportsItsType() {
     assertThat(new QuestionAnswer.Choice(List.of("a", "b"), 0).type()).isEqualTo(QuestionType.MULTIPLE_CHOICE);
     assertThat(new QuestionAnswer.TrueFalse(true).type()).isEqualTo(QuestionType.TRUE_FALSE);
-    assertThat(new QuestionAnswer.SingleWord("hash").type()).isEqualTo(QuestionType.SINGLE_WORD);
-    assertThat(new QuestionAnswer.Essay("guía").type()).isEqualTo(QuestionType.ESSAY);
+    assertThat(new QuestionAnswer.SingleWord("hash").type()).isEqualTo(QuestionType.SHORT_ANSWER);
+    assertThat(new QuestionAnswer.Essay("guía").type()).isEqualTo(QuestionType.OPEN_ANSWER);
   }
 
   @Test

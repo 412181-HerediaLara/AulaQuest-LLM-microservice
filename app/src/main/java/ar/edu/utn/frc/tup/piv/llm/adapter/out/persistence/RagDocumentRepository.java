@@ -36,6 +36,9 @@ public class RagDocumentRepository
   /** Índice de V75: como mucho una versión activa por material y cohorte. */
   private static final String ONE_ACTIVE_VERSION_INDEX = "rag_documents_one_active_version_idx";
 
+  /** Cantidad de enlaces activos a partir de la cual el documento está compartido. */
+  private static final long SHARED_ACTIVE_LINKS = 2;
+
   /** Columnas comunes de metadata (sin los bytes del PDF) usadas por los SELECT
    * de esta clase. */
   private static final String COLUMNS =
@@ -310,9 +313,15 @@ public class RagDocumentRepository
   /** @param courseCohortId cohorte propietaria
    * @param contentId identidad del material en Tema 02
    * @param documentId documento canónico del contenido
-   * @param active si el material pasa a servir ese documento */
+   * @param active si el material pasa a servir ese documento
+   * @param metadata metadata propia de la subida, o {@code null} para conservarla */
   @Override
-  public void linkMaterial(UUID courseCohortId, String contentId, UUID documentId, boolean active) {
+  public void linkMaterial(
+      UUID courseCohortId,
+      String contentId,
+      UUID documentId,
+      boolean active,
+      RagMaterialDocumentPort.MaterialMetadata metadata) {
     if (courseCohortId == null || contentId == null || documentId == null) {
       return;
     }
@@ -325,14 +334,61 @@ public class RagDocumentRepository
           contentId,
           documentId);
     }
+    if (metadata == null) {
+      jdbc.update(
+          "insert into llm.rag_material_documents (course_cohort_id, content_id, document_id, active)"
+              + " values (?, ?, ?, ?) on conflict (course_cohort_id, content_id, document_id)"
+              + " do update set active = excluded.active",
+          courseCohortId,
+          contentId,
+          documentId,
+          active);
+      return;
+    }
+    // La metadata es del material, no del archivo: un mismo documento compartido
+    // por dos unidades conserva la unidad de cada enlace. Si el valor entrante es
+    // nulo, no se borra el que ya estaba (la unidad es opcional en el contrato).
     jdbc.update(
-        "insert into llm.rag_material_documents (course_cohort_id, content_id, document_id, active)"
-            + " values (?, ?, ?, ?) on conflict (course_cohort_id, content_id, document_id)"
-            + " do update set active = excluded.active",
+        "insert into llm.rag_material_documents (course_cohort_id, content_id, document_id,"
+            + " active, file_name, unit, topic) values (?, ?, ?, ?, ?, ?, ?) on conflict"
+            + " (course_cohort_id, content_id, document_id) do update set active = excluded.active,"
+            + " file_name = coalesce(excluded.file_name, llm.rag_material_documents.file_name),"
+            + " unit = coalesce(excluded.unit, llm.rag_material_documents.unit),"
+            + " topic = coalesce(excluded.topic, llm.rag_material_documents.topic)",
         courseCohortId,
         contentId,
         documentId,
-        active);
+        active,
+        metadata.fileName(),
+        metadata.unit(),
+        metadata.topic());
+    if (active) {
+      syncCanonicalMetadataWhenSoleLink(courseCohortId, documentId, metadata);
+    }
+  }
+
+  /** Mantiene la metadata del documento canónico para consumidores legacy, pero
+   * solo cuando el material es el único que sirve ese documento. Si está
+   * compartido, pisarla haría que una unidad viera la metadata de otra.
+   * @param courseCohortId cohorte propietaria
+   * @param documentId documento canónico
+   * @param metadata metadata de la subida */
+  private void syncCanonicalMetadataWhenSoleLink(
+      UUID courseCohortId,
+      UUID documentId,
+      RagMaterialDocumentPort.MaterialMetadata metadata) {
+    if (activeLinks(documentId) >= SHARED_ACTIVE_LINKS) {
+      return;
+    }
+    jdbc.update(
+        "update llm.rag_documents set file_name = coalesce(?, file_name),"
+            + " unit = coalesce(?, unit), topic = coalesce(?, topic)"
+            + " where id = ? and course_cohort_id = ?",
+        metadata.fileName(),
+        metadata.unit(),
+        metadata.topic(),
+        documentId,
+        courseCohortId);
   }
 
   /** @param courseCohortId cohorte propietaria
@@ -482,12 +538,17 @@ public class RagDocumentRepository
 
   /** @param courseCohortId cohorte propietaria
    * @param contentId identidad del material
-   * @param documentId documento que pasa a servir el material */
+   * @param documentId documento que pasa a servir el material
+   * @param metadata metadata de la subida, o {@code null} para conservarla */
   @Override
   @Transactional
-  public void switchActiveDocument(UUID courseCohortId, String contentId, UUID documentId) {
+  public void switchActiveDocument(
+      UUID courseCohortId,
+      String contentId,
+      UUID documentId,
+      RagMaterialDocumentPort.MaterialMetadata metadata) {
     replaceActiveMaterial(courseCohortId, contentId, documentId);
-    linkMaterial(courseCohortId, contentId, documentId, true);
+    linkMaterial(courseCohortId, contentId, documentId, true, metadata);
   }
 
   /** Shadow Indexing (CA3): desactiva la versión anterior del material y activa

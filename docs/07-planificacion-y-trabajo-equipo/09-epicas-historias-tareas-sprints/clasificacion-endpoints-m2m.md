@@ -291,6 +291,32 @@ Columnas: método y ruta completa, controller/mapping, clasificación vigente, m
 | 236 | POST | `/responses/completions` | `ModerationPolicyCalibrationController` L67 | Sin verificar (otro equipo) | Controlador que develop agregó o conserva; su identidad la documenta su dueño. |
 | 237 | POST | `/calibrations` | `ModerationPolicyCalibrationController` L77 | Sin verificar (otro equipo) | Controlador que develop agregó o conserva; su identidad la documenta su dueño. |
 | 238 | GET | `/versions/{version}/preview` | `ModerationPolicyCalibrationController` L85 | Sin verificar (otro equipo) | Controlador que develop agregó o conserva; su identidad la documenta su dueño. |
+### Ampliación financiera prospectiva — 2026-10-20
+
+Las cuatro operaciones siguientes son aditivas al inventario histórico, no sustituyen los
+presupuestos informativos. Admiten dos identidades explícitas; no se clasifican como A o C
+exclusivas. El IT estructural sigue probando ausencia de identidad en todos los mappings;
+CourseBudgetControllerIT cubre ADMIN, docente propio/ajeno, alumno y la delegación vigente.
+No se atribuye a este inventario una validación del Gateway desplegado.
+
+| # | Método | Ruta completa | Controller / mapping | Clase | Autorización efectiva y códigos 401/403 | Evidencia |
+|---:|---|---|---|---|---|---|
+| 239 | GET | `/api/llm/me/ai-economic-balance` | `IndividualBudgetController.mine` | **Mixta A/C** | Humano autenticado o servicio Tutor confiable con scope y sujeto delegado; inscripción activa en la cohorte; 401/403 sin identidad, delegación o pertenencia | `IndividualBudgetController.mine`, `IndividualBudgetService.mine`, `ActiveStudentCheck` |
+| 240 | GET | `/api/llm/courses/{course_cohort_id}/ai-budget/students/{student_id}/balance` | `IndividualBudgetController.balance` | **Mixta A/C** | ADMIN humano o delegación autorizada existente; docente con pertenencia activa comprobada por Courses; auditoría obligatoria antes de responder; 401/403 si no está autorizado | `IndividualBudgetController.manager`, `CourseAuthorization.requireCourseManager`, `IndividualBudgetService.auditRead` |
+| 241 | POST | `/api/llm/courses/{course_cohort_id}/ai-budget/students/{student_id}/top-ups` | `IndividualBudgetController.topUp` | **Mixta A/C** | ADMIN humano o delegación autorizada existente; docente con permiso real de escritura en Courses; alumno destinatario activo, Idempotency-Key y auditoría transaccional obligatorios; 401/403 sin permiso | `IndividualBudgetController.manager`, `CourseAuthorization.requireCourseEditor`, `IndividualBudgetService.topUp` |
+| 242 | GET | `/api/llm/courses/{course_cohort_id}/ai-budget/students/{student_id}/credits` | `IndividualBudgetController.credits` | **Mixta A/C** | Mismo permiso de lectura de cohorte y auditoría obligatoria que el saldo administrativo; cursor restringido a alumno/cohorte; 401/403 sin permiso | `IndividualBudgetController.credits`, `IndividualBudgetController.manager`, `IndividualBudgetService.auditRead` |
+
+El baseline del IT estructural pasó de 283 a 287 por estos cuatro recursos. Su tolerancia
+permanece en ±3; no se amplía para absorber endpoints sin registrar. La tabla inicial y sus
+totales son evidencia histórica del corte original, no un recuento actual completo del servicio.
+
+Al incorporar develop `7802790b` se suma la lectura administrativa de #251; el baseline
+estructural pasa a 288 sin alterar la tolerancia. No es una API financiera nueva de esta rama.
+
+| # | Método | Ruta completa | Controller / mapping | Clase | Autorización efectiva y códigos 401/403 | Evidencia |
+|---:|---|---|---|---|---|---|
+| 243 | GET | `/api/llm/admin/moderation/providers` | `ModerationProvidersAdminController.providers` | **Mixta A/B** | ADMIN humano o servicio administrativo confiable con scope y delegación ADMIN permitida; 401/403 sin autorización; solo lectura, sin claves ni URLs | `ModerationProvidersAdminController.providers`, `ModerationProvidersAdminIT` |
+
 ## 6. Notas de lectura y casos que requieren atención
 
 La clasificación describe el guard del controller y no convierte headers que el código no usa en requisitos. Los flujos de tutor, chat RAG y lectura de nota usan principal de servicio; su sujeto funcional es `learnerId` (body) o `learner_id` (query), según el endpoint. La mención de agente tiene guard condicional y se mantiene marcada como ambigua cuando no se puede afirmar una única clase.

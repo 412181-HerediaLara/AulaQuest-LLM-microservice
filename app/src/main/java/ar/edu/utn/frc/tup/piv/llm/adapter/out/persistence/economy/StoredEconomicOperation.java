@@ -11,6 +11,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.UUID;
+import java.util.Objects;
 
 /** Snapshot bloqueado, sin divulgar capacidades.
  * @param id identidad
@@ -34,7 +35,8 @@ record StoredEconomicOperation(UUID id, LogicalOperation command, ReservationSta
     var attribution = new AiCallAttribution(AiCallDomain.parse(rs.getString("domain")),
         account.courseCohortId(), rs.getObject("attributed_user_id", UUID.class));
     var command = new LogicalOperation(key, account, new LogicalOperation.Terms(ModelFunction.valueOf(rs.getString("function_key")),
-        rs.getString("tariff_version"), rs.getBigDecimal("amount_usd")), trace, attribution);
+        rs.getString("tariff_version"), rs.getBigDecimal("amount_usd"),
+        LogicalOperation.SettlementMode.valueOf(rs.getString("settlement_mode"))), trace, attribution);
     return new StoredEconomicOperation(id, command, ReservationState.valueOf(rs.getString("state")),
         new Lease(new EconomicClaim(id, rs.getObject("claim_token", UUID.class), rs.getLong("generation")),
             rs.getTimestamp("lease_expires_at").toInstant()),
@@ -69,8 +71,11 @@ record StoredEconomicOperation(UUID id, LogicalOperation command, ReservationSta
 
   boolean sameCommand(LogicalOperation other) {
     return command.key().equals(other.key()) && command.account().equals(other.account())
-        && command.function() == other.function() && command.tariffVersion().equals(other.tariffVersion())
-        && command.amountUsd().compareTo(other.amountUsd()) == 0 && command.attribution().equals(other.attribution());
+        && command.function() == other.function() && command.terms().mode() == other.terms().mode()
+        && Objects.equals(command.tariffVersion(), other.tariffVersion())
+        && (command.amountUsd() == null ? other.amountUsd() == null
+            : other.amountUsd() != null && command.amountUsd().compareTo(other.amountUsd()) == 0)
+        && command.attribution().equals(other.attribution());
   }
 
   /** @return descripción sin token del claim */

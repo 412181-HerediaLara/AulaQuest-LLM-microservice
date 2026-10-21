@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionAmountExc
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UnknownConsumptionDomainException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UnknownConsumptionProviderException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import org.slf4j.Logger;
@@ -26,7 +27,7 @@ import org.springframework.web.server.ResponseStatusException;
  * extension {@code error}, como pide el contrato. */
 @RestControllerAdvice(
     assignableTypes = {AiConsumptionController.class, CourseBudgetController.class,
-        AiCredentialFundsController.class})
+        AiCredentialFundsController.class, IndividualBudgetController.class})
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public final class AiConsumptionExceptionHandler {
   /** Prefijo de los tipos de problema del servicio. */
@@ -42,6 +43,28 @@ public final class AiConsumptionExceptionHandler {
   /** Crea el manejador con su logger. */
   public AiConsumptionExceptionHandler() {
     this.logger = LoggerFactory.getLogger(AiConsumptionExceptionHandler.class);
+  }
+
+  /** @param failure rechazo canónico, sin datos sensibles
+   * @param request petición
+   * @return error financiero explícito */
+  @ExceptionHandler(EconomicFailure.class)
+  ProblemDetail economicFailure(EconomicFailure failure, HttpServletRequest request) {
+    HttpStatus status = switch (failure.reason()) {
+      case INSUFFICIENT_BALANCE -> HttpStatus.TOO_MANY_REQUESTS;
+      case IDEMPOTENCY_CONFLICT, STALE_CLAIM, OPERATION_CLOSED, ATTEMPT_IN_FLIGHT -> HttpStatus.CONFLICT;
+      default -> HttpStatus.SERVICE_UNAVAILABLE;
+    };
+    String code = switch (failure.reason()) {
+      case INSUFFICIENT_BALANCE -> "ai_balance_exhausted";
+      case IDEMPOTENCY_CONFLICT -> "idempotency_conflict";
+      case STALE_CLAIM, OPERATION_CLOSED, ATTEMPT_IN_FLIGHT -> "operation_unavailable";
+      default -> "dependency_unavailable";
+    };
+    var result = problem(status, code.replace('_', '-'), "Operación económica no disponible",
+        "No fue posible completar la operación económica de forma segura", request);
+    result.setProperty(PROP_ERROR, code);
+    return result;
   }
 
   /** @param exception parametro invalido

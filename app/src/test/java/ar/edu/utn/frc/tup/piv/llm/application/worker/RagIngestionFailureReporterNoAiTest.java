@@ -156,7 +156,8 @@ class RagIngestionFailureReporterNoAiTest {
   @Test
   void recoverAndReportSuppressesEventWhenNoAiResultReportedIsTrue() {
     RagIngestionJob job = aReferenceJob();
-    when(failurePort.recoverStaleRunning(any(), anyInt(), any())).thenReturn(List.of(job));
+    when(failurePort.recoverStaleRunning(any(), anyInt(), any()))
+        .thenReturn(new RagIngestionFailurePort.RecoveredJobs(List.of(job), List.of()));
     when(queuePort.isNoAiResultReported(job.id())).thenReturn(true);
 
     List<RagIngestionJob> recovered =

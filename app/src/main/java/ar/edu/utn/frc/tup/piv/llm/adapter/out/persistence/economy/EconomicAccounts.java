@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.AccountOpening;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort.Balance;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure.Reason;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation;
@@ -52,17 +53,30 @@ final class EconomicAccounts {
 
   private void requireAvailable(LogicalOperation operation, BigDecimal required) {
     var account = operation.account();
-    var cut = opening(account).orElseThrow(() -> EconomicSql.failure(Reason.MISSING_CONFIGURATION));
-    BigDecimal ceiling = account.kind() == EconomicAccount.Kind.STUDENT ? studentCeiling(account) : courseCeiling(account);
-    BigDecimal reserved = jdbc.queryForObject("select coalesce(sum(amount_usd), 0)"
-        + " from llm.gateway_economic_operations where account_id = ? and state <> 'RELEASED'",
-        BigDecimal.class, account.id());
-    if (ceiling.subtract(cut.historicalDebitUsd()).subtract(reserved).compareTo(required) < 0) {
+    requireAvailable(account, required);
+  }
+
+  void requireAvailable(EconomicAccount account, BigDecimal required) {
+    var current = balance(account);
+    if (!current.opened()) {
+      throw EconomicSql.failure(Reason.MISSING_CONFIGURATION);
+    }
+    if (current.availableUsd().compareTo(required) < 0) {
       throw EconomicSql.failure(Reason.INSUFFICIENT_BALANCE);
     }
   }
 
-  private Optional<AccountOpening> opening(EconomicAccount account) {
+  Balance balance(EconomicAccount account) {
+    var usage = jdbc.query("select historical_debit_usd, settled_usd, reserved_usd"
+        + " from llm.gateway_economic_account_usage where account_id = ?",
+        (rs, row) -> new Balance(BigDecimal.ZERO, rs.getBigDecimal("historical_debit_usd"),
+            rs.getBigDecimal("settled_usd"), rs.getBigDecimal("reserved_usd"), true), account.id())
+        .stream().findFirst().orElse(new Balance(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, false));
+    BigDecimal ceiling = account.kind() == EconomicAccount.Kind.STUDENT ? studentCeiling(account) : courseCeiling(account);
+    return new Balance(ceiling, usage.historicalDebitUsd(), usage.settledUsd(), usage.reservedUsd(), usage.opened());
+  }
+
+  Optional<AccountOpening> opening(EconomicAccount account) {
     return jdbc.query("select kind, course_cohort_id, student_id, cutoff, historical_debit_usd, evidence_reference"
         + " from llm.gateway_economic_accounts where id = ?",
         (rs, row) -> new AccountOpening(new EconomicAccount(EconomicAccount.Kind.valueOf(rs.getString("kind")),
@@ -75,17 +89,25 @@ final class EconomicAccounts {
     return jdbc.query("select allocated_usd from llm.student_ai_allocation"
         + " where course_cohort_id = ? and student_id = ? order by created_at desc, id desc limit 1",
         (rs, row) -> rs.getBigDecimal("allocated_usd"), account.courseCohortId(), account.studentId())
-        .stream().findFirst().orElseThrow(() -> EconomicSql.failure(Reason.MISSING_CONFIGURATION));
+        .stream().findFirst().orElse(BigDecimal.ZERO);
   }
 
   private BigDecimal courseCeiling(EconomicAccount account) {
     BigDecimal total = jdbc.query("select total_usd from llm.course_ai_budget where course_cohort_id = ?"
         + " order by version desc limit 1", (rs, row) -> rs.getBigDecimal("total_usd"), account.courseCohortId())
-        .stream().findFirst().orElseThrow(() -> EconomicSql.failure(Reason.MISSING_CONFIGURATION));
+        .stream().findFirst().orElse(BigDecimal.ZERO);
     BigDecimal protectedAssignments = jdbc.queryForObject("select coalesce(sum(allocated_usd), 0) from"
         + " (select distinct on (student_id) allocated_usd from llm.student_ai_allocation"
         + " where course_cohort_id = ? order by student_id, created_at desc, id desc) s",
         BigDecimal.class, account.courseCohortId());
-    return total.subtract(protectedAssignments);
+    BigDecimal excess = jdbc.queryForObject("""
+        select coalesce(sum(greatest(u.committed_usd - coalesce(s.allocated_usd, 0), 0)), 0)
+        from llm.gateway_economic_account_usage u
+        left join lateral (select allocated_usd from llm.student_ai_allocation
+          where course_cohort_id = u.course_cohort_id and student_id = u.student_id
+          order by created_at desc, id desc limit 1) s on true
+        where u.course_cohort_id = ? and u.kind = 'STUDENT'
+        """, BigDecimal.class, account.courseCohortId());
+    return total.subtract(protectedAssignments).subtract(excess);
   }
 }

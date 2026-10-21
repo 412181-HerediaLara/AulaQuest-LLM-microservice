@@ -73,7 +73,7 @@ class GenerationRequestServiceTest {
         Map.of(
             QuestionType.MULTIPLE_CHOICE, 60,
             QuestionType.TRUE_FALSE, 20,
-            QuestionType.ESSAY, 20),
+            QuestionType.OPEN_ANSWER, 20),
         Map.of(Difficulty.MEDIUM, 100),
         List.of(documents),
         "  listas  ",

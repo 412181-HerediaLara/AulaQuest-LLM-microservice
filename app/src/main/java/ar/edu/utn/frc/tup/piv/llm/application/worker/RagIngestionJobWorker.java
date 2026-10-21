@@ -33,10 +33,14 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -104,14 +108,15 @@ public class RagIngestionJobWorker {
   /** details del evento cuando el material no supera el umbral de calidad. */
   static final String QUALITY_BELOW_THRESHOLD = "QUALITY_BELOW_THRESHOLD";
 
-  /** Intentos máximos antes de descartar un trabajo transitorio en DLQ: un
-   * primer intento más tres reintentos (US #4446). */
-  private static final int MAX_ATTEMPTS = 4;
+  /** Jobs reclamados por esta instancia que todavía están en ejecución. El
+   * heartbeat solo renueva estos: los de otra instancia no se tocan. */
+  private final Set<UUID> runningJobs = ConcurrentHashMap.newKeySet();
 
-  /** Antigüedad a partir de la cual un {@code RUNNING} se considera huérfano.
-   * Un trabajo real tarda un par de minutos (Tika sobre 25 MB más el embedding),
-   * así que el umbral es holgado para no robarle el job a un worker lento. */
-  private static final Duration STALE_JOB_AFTER = Duration.ofMinutes(15);
+  /** Intentos máximos antes de descartar un trabajo huérfano. */
+  private final int maxAttempts;
+
+  /** Antigüedad a partir de la cual un {@code RUNNING} es huérfano. */
+  private final Duration staleJobAfter;
 
   /** Cola interna de trabajos de ingesta. */
   private final RagIngestionWorkerQueuePort jobs;
@@ -163,18 +168,19 @@ public class RagIngestionJobWorker {
   /** Guarda de acceso a modelos por cohorte. */
   private final CourseAiGuard guard;
 
-  /** @param dependencies colaboradores de extracción e indexado
-   * @param options opciones de ejecución del worker */
-  public RagIngestionJobWorker(Dependencies dependencies, Options options) {
-    this(dependencies, options, null);
-  }
-
-  /** Constructor principal con guarda de acceso a modelos por cohorte.
+  /** Constructor principal con guarda de acceso a modelos y umbrales de lease.
    * @param dependencies colaboradores de extracción e indexado
    * @param options opciones de ejecución del worker
-   * @param guardParam guarda de acceso a modelos por cohorte */
+   * @param guardParam guarda de acceso a modelos por cohorte
+   * @param staleJobAfterParam umbral de huérfano
+   * @param maxAttemptsParam intentos máximos */
   @Autowired
-  public RagIngestionJobWorker(Dependencies dependencies, Options options, CourseAiGuard guardParam) {
+  public RagIngestionJobWorker(
+      Dependencies dependencies,
+      Options options,
+      CourseAiGuard guardParam,
+      @Value("${llm.rag.worker-stale-after:PT15M}") Duration staleJobAfterParam,
+      @Value("${llm.rag.worker-max-attempts:4}") int maxAttemptsParam) {
     this.jobs = dependencies.jobs();
     this.ingestion = dependencies.ingestion();
     this.urlExtraction = dependencies.extractors().urlExtraction();
@@ -195,6 +201,8 @@ public class RagIngestionJobWorker {
     this.metrics = dependencies.metrics();
     this.videoEnabled = options.videoEnabled();
     this.clock = options.clock();
+    this.maxAttempts = maxAttemptsParam;
+    this.staleJobAfter = staleJobAfterParam;
     // backoffFor() indexa esta lista: una configuracion vacia revienta en el
     // primer reintento, en medio de la ingesta y no al arrancar. Falla aqui.
     if (options.backoff().isEmpty()) {
@@ -202,6 +210,19 @@ public class RagIngestionJobWorker {
     }
     this.backoff = options.backoff();
     this.guard = guardParam;
+  }
+
+  /** Sin guarda, con umbrales de lease explícitos (tests).
+   * @param dependencies colaboradores de extracción e indexado
+   * @param options opciones de ejecución del worker
+   * @param staleJobAfterParam umbral de huérfano
+   * @param maxAttemptsParam intentos máximos */
+  public RagIngestionJobWorker(
+      Dependencies dependencies,
+      Options options,
+      Duration staleJobAfterParam,
+      int maxAttemptsParam) {
+    this(dependencies, options, null, staleJobAfterParam, maxAttemptsParam);
   }
 
   /** Extractores por tipo de material.
@@ -273,6 +294,15 @@ public class RagIngestionJobWorker {
     }
   }
 
+  /** Renueva el lease de los jobs que esta instancia está procesando. Lo invoca
+   * {@link RagHeartbeatScheduler} en un hilo propio, para no compartir el
+   * scheduler global ni el hilo de {@link #processNext()}. */
+  public void heartbeatRunningJobs() {
+    if (!runningJobs.isEmpty()) {
+      jobs.touchRunning(List.copyOf(runningJobs));
+    }
+  }
+
   /** Devuelve a la cola los trabajos que quedaron {@code RUNNING} sin cerrar, y
    * manda a DLQ los que además agotaron sus intentos, notificándolos a Tema 02.
    * Se corre en cada tick para que la recuperación no dependa de un reinicio. */
@@ -281,11 +311,11 @@ public class RagIngestionJobWorker {
     // lo que se agotó fueron los intentos de una plataforma que perdió al
     // worker. Avisar "reintentos agotados" induciría a Tema 02 a pedir al
     // docente que re-suba un archivo que en realidad está bien.
-    // backoffFor(1): un huérfano ya esperó STALE_JOB_AFTER, así que el primer
+    // backoffFor(1): un huérfano ya esperó staleJobAfter, así que el primer
     // peldaño del backoff basta para sacarlo del ciclo del tick.
     List<RagIngestionJob> discarded =
         failures.recoverAndReport(
-            OffsetDateTime.now(clock).minus(STALE_JOB_AFTER), MAX_ATTEMPTS,
+            OffsetDateTime.now(clock).minus(staleJobAfter), maxAttempts,
             backoffFor(1), PROCESSING_ERROR);
     if (!discarded.isEmpty()) {
       LOG.warn(
@@ -315,6 +345,7 @@ public class RagIngestionJobWorker {
       MDC.put(TraceContext.TRACEPARENT_MDC_KEY, job.traceparent());
     }
     MDC.put(TraceContext.COURSE_COHORT_ID_MDC_KEY, job.courseCohortId().toString());
+    runningJobs.add(job.id());
     boolean requeued = false;
     try {
       if (guard != null && !guard.allows(job.courseCohortId())) {
@@ -363,6 +394,7 @@ public class RagIngestionJobWorker {
           Duration.ofNanos(System.nanoTime() - start), job.sourceType().name(), "failure");
       requeued = handleFailure(job, failure);
     } finally {
+      runningJobs.remove(job.id());
       if (!requeued) {
         // Cerrado (indexado, fallido o descartado): la copia ya no se usa.
         materials.release(job);
@@ -490,8 +522,19 @@ public class RagIngestionJobWorker {
       failures.reportFailed(job, attempts, errorCode, QUALITY_BELOW_THRESHOLD);
       return false;
     }
+    if (failureClassifier.isPermanentEmbeddingFailure(failure)) {
+      // Configuración inválida del modelo o vector de dimensión incorrecta:
+      // reintentar no lo corrige. Queda FAILED y se reintenta por API una vez
+      // corregida la configuración.
+      LOG.warn(
+          "Ingesta RAG: fallo permanente de embeddings, queda FAILED [jobId={}, code={}]",
+          job.id(),
+          errorCode);
+      failures.reportFailed(job, attempts, errorCode, PROCESSING_ERROR);
+      return false;
+    }
     boolean transientFailure = failureClassifier.isTransient(failure);
-    if (transientFailure && attempts < MAX_ATTEMPTS) {
+    if (transientFailure && attempts < maxAttempts) {
       Duration wait = backoffFor(attempts);
       LOG.warn(
           "Ingesta transitoria, se reintenta en {} [jobId={}, attempts={}, code={}]",

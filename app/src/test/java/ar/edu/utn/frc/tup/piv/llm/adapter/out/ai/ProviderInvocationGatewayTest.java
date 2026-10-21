@@ -13,6 +13,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Cr
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialStatus;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeploymentVerificationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostSession;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.EmbeddingInputType;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
@@ -40,6 +44,27 @@ import org.springframework.web.client.HttpClientErrorException;
 import java.net.ConnectException;
 
 class ProviderInvocationGatewayTest {
+
+  @Test
+  void legacyNullSettingsStillReachTheProviderButProtectedCallsRequireAnExplicitOutputBound() {
+    var reply = new ProviderReply("synthetic", 1, 2, null);
+    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    java.util.function.Supplier<ProviderReply> dispatch = () -> {
+      calls.incrementAndGet();
+      return reply;
+    };
+    assertThat(PhysicalProviderCall.chat(null, credential(), "synthetic", "synthetic", null, dispatch)).isSameAs(reply);
+    var session = new ProviderCostSession(mock(ProviderCostLedgerPort.class),
+        new ProviderCostLedgerPort.Claim(UUID.randomUUID(), UUID.randomUUID()), Instant.now().plusSeconds(30));
+    ProviderCostScope.with(session, () -> {
+      assertThatThrownBy(() -> PhysicalProviderCall.chat(null, credential(), "synthetic", "synthetic", null, dispatch))
+          .isInstanceOf(EconomicFailure.class);
+      return true;
+    });
+    assertThat(calls.get()).isEqualTo(1);
+    assertThatThrownBy(session::throwIfRejected).isInstanceOf(EconomicFailure.class);
+    assertThat(ProviderCostScope.current()).isNull();
+  }
 
   private static Credential credential() {
     return new Credential(

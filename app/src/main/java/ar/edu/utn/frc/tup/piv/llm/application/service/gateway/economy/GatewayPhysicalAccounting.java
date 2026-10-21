@@ -43,6 +43,8 @@ public final class GatewayPhysicalAccounting {
   private final boolean observationActive;
   /** Consulta contextual, fuera de las transacciones de autorización. */
   private final CourseAiModePort courseModes;
+  /** Precios/cotas del modo por costo; no se consulta fuera de ese modo. */
+  private final ProviderCostQuotes costQuotes;
 
   /** @param physicalParam registro canónico
    * @param pricesParam snapshots vigentes
@@ -58,15 +60,29 @@ public final class GatewayPhysicalAccounting {
    * @param telemetryParam diagnóstico
    * @param enabledParam observación opt-in
    * @param modesParam modo de la cohorte */
-  @Autowired
   public GatewayPhysicalAccounting(PhysicalAttemptPort physicalParam, AiModelPricePort pricesParam,
       EconomicTelemetry telemetryParam,
       @Value("${llm.gateway.economy.observation-enabled:false}") boolean enabledParam, CourseAiModePort modesParam) {
+    this(physicalParam, pricesParam, telemetryParam, enabledParam, modesParam, null);
+  }
+
+  /** @param physicalParam registro único
+   * @param pricesParam catálogo
+   * @param telemetryParam observación
+   * @param enabledParam observación durable
+   * @param modesParam modo de cohorte
+   * @param quotesParam cotización de admisión */
+  @Autowired
+  public GatewayPhysicalAccounting(PhysicalAttemptPort physicalParam, AiModelPricePort pricesParam,
+      EconomicTelemetry telemetryParam,
+      @Value("${llm.gateway.economy.observation-enabled:false}") boolean enabledParam,
+      CourseAiModePort modesParam, ProviderCostQuotes quotesParam) {
     physical = physicalParam;
     prices = pricesParam;
     telemetry = telemetryParam;
     observationActive = enabledParam;
     courseModes = modesParam;
+    costQuotes = quotesParam;
   }
 
   /** @return habilitación técnica, independiente de charging-enabled */
@@ -163,6 +179,8 @@ public final class GatewayPhysicalAccounting {
     private boolean metricRecorded;
     /** Capacidad lógica explícita o null en observación. */
     private final GatewayLogicalSession logical;
+    /** Capacidad capturada antes de cruzar hilos, independiente de la función. */
+    private final ProviderCostSession providerCost = ProviderCostScope.current();
 
     private Session(PhysicalAttemptPort.Operation operationParam, int sequenceParam, Duration timeoutParam,
         GatewayLogicalSession logicalParam) {
@@ -175,6 +193,12 @@ public final class GatewayPhysicalAccounting {
     /** Autoriza una entrada al adapter tras resolver y validar la credencial.
      * @param target destino realmente resuelto */
     public synchronized void prepare(EconomicLedgerPort.Target target) {
+      prepare(target, null);
+    }
+
+    /** @param target destino realmente validado
+     * @param bounds cotas del payload; requeridas solo en PROVIDER_COST */
+    public synchronized void prepare(EconomicLedgerPort.Target target, ProviderCostQuotes.DispatchBounds bounds) {
       if (callerFinished || prepared != null || elapsed().compareTo(timeout) >= 0) {
         throw new EconomicFailure(EconomicFailure.Reason.ATTEMPT_IN_FLIGHT);
       }
@@ -186,9 +210,7 @@ public final class GatewayPhysicalAccounting {
         throw new EconomicFailure(EconomicFailure.Reason.ATTEMPT_IN_FLIGHT);
       }
       Duration pending = left.compareTo(MAX_PENDING) < 0 ? left : MAX_PENDING;
-      boolean fresh = durable(() -> logical == null
-          ? physical.prepare(new PhysicalAttemptPort.Request(operation, attempt, now.plus(pending)))
-          : logical.authorize(attempt));
+      boolean fresh = authorize(attempt, now.plus(pending), bounds);
       telemetry.authorization(fresh);
       if (!fresh) {
         throw new EconomicFailure(EconomicFailure.Reason.ATTEMPT_IN_FLIGHT);
@@ -197,6 +219,23 @@ public final class GatewayPhysicalAccounting {
       if (elapsed().compareTo(timeout) >= 0) {
         write(PhysicalEvidence.Outcome.UNKNOWN);
         throw new EconomicFailure(EconomicFailure.Reason.ATTEMPT_IN_FLIGHT);
+      }
+    }
+
+    private boolean authorize(EconomicLedgerPort.Attempt attempt, Instant deadline, ProviderCostQuotes.DispatchBounds bounds) {
+      if (providerCost == null) {
+        return durable(() -> logical == null
+            ? physical.prepare(new PhysicalAttemptPort.Request(operation, attempt, deadline)) : logical.authorize(attempt));
+      }
+      try {
+        if (costQuotes == null || logical != null) {
+          throw new EconomicFailure(EconomicFailure.Reason.MISSING_CONFIGURATION);
+        }
+        var maximum = costQuotes.quote(attempt.target(), attempt.price(), bounds);
+        return durable(() -> providerCost.authorize(new PhysicalAttemptPort.Request(operation, attempt, deadline), maximum));
+      } catch (EconomicFailure failure) {
+        providerCost.reject(failure);
+        throw failure;
       }
     }
 

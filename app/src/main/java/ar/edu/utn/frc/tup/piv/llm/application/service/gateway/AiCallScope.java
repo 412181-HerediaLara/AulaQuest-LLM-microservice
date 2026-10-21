@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import java.util.function.Supplier;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostScope;
 import org.slf4j.MDC;
 
 /** Alcance en el que las llamadas de IA se atribuyen a un dominio, curso y
@@ -43,7 +44,7 @@ public final class AiCallScope {
   public static <T> Supplier<T> propagate(Supplier<T> body) {
     AiCallAttribution attribution = current();
     var trace = MDC.getCopyOfContextMap();
-    Supplier<T> physical = ProviderDispatchScope.propagate(GatewayPhysicalScope.propagate(body));
+    Supplier<T> physical = ProviderCostScope.propagate(ProviderDispatchScope.propagate(GatewayPhysicalScope.propagate(body)));
     return () -> {
       var previous = MDC.getCopyOfContextMap();
       if (trace == null) {

@@ -84,12 +84,18 @@ public class TutorMaterialLookup {
     }
     Map<String, String> logContext = MDC.getCopyOfContextMap();
     long deadline = System.nanoTime() + timeout.toNanos();
+    var work = AiCallScope.propagate(() -> search(courseCohortId, question, attribution, logContext));
     return new Pending(
         CompletableFuture.supplyAsync(
-            () -> search(courseCohortId, question, attribution, logContext), executor),
+            work, executor),
         deadline,
         courseCohortId,
         timeout.toMillis());
+  }
+
+  /** @return si el flujo puede vectorizar material */
+  public boolean isEnabled() {
+    return enabled;
   }
 
   // Corre en otro hilo: la atribución y la correlación del log no se heredan.

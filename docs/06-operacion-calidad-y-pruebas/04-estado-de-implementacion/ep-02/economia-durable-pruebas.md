@@ -1,5 +1,357 @@
 # Economía durable — matriz y evidencia de validación
 
+## PR #252 — integración final de #245 y cadena V163/V164/V165
+
+Base incorporada: `9feac7f2bc8abe694db796cfa3811002ae0914a8`. #245 se integró mientras
+se ejecutaba el gate de la base anterior. Por eso aquel resultado se conserva abajo, pero
+no sustituye la validación de esta integración.
+
+- #245 publica su metadata RAG como **V164**, no como la V162 candidata anterior. Se conserva
+  su SQL intacto y se renumera únicamente nuestra migración económica a **V165**, libre en
+  develop y las demás PR abiertas consultadas. Su SQL funcional es idéntico al anterior.
+- Se resuelve el conflicto del upgrade conservando las aserciones de versiones exactas y
+  checksums. Se prueba también el baseline V164: solo debe aplicar V165; la metadata del
+  enlace material/documento y PROVIDER_COST deben coexistir. No se usa outOfOrder/repair.
+- Se preservan los cambios RAG y la herencia de AiCallScope incorporados por #245. OpenAPI
+  mantiene nuestra ampliación 4.1.0 sobre la 4.0.0 de develop y la descripción de retry RAG.
+- Se hereda sin edición manual el POM de develop, incluido el piso RAG 97 % aprobado en #245.
+  No se cambian reglas, supresiones ni umbrales para validar esta rama.
+
+Focos de este árbol: **51 unitarias + 10 IT PASS**, sin fallos, errores ni omisiones,
+6 min 49 s. Incluye atribución/ejecución de embeddings, indexado de materiales, coherencia
+de contrato, siete upgrades y tres casos Tutor económico (consumo/replay/bloqueo y NO_AI/UNKNOWN).
+
+```powershell
+.\mvnw.cmd -B -pl app -am test '-Dtest=EmbeddingInvocationServiceTest,EmbeddingInvocationServiceScopeAttributionTest,ContractCoherenceTest,RagMaterialIndexerTest' '-Dsurefire.failIfNoSpecifiedTests=false' test-compile failsafe:integration-test failsafe:verify '-Dit.test=GatewayEconomicUpgradeIT,TutorEconomicBudgetIT' '-Dfailsafe.failIfNoSpecifiedTests=false'
+```
+
+Se eliminó únicamente la copia generada obsoleta del SQL económico V164 en `app/target/classes`
+antes de copiar recursos; no se modificó ningún SQL de RAG ni ninguna base persistente.
+Gate sobre `4d14e418f0c36fd3a67fae4f20407041004b4b76`: **interrumpido por indicación
+expresa del usuario**, no aprobado. `git diff --check` pasó y la compilación limpia terminó
+en BUILD SUCCESS (1 min 10 s). `verify -Dintegration=true` se inició, pero fue detenido antes
+de completar la suite; no se ejecutaron después el reporte ni el control explícito de JaCoCo.
+Se conservan los logs `g03-pr252-develop-9fea-{compile,verify}.log` del directorio temporal.
+La interrupción controlada no dejó procesos Java de este worktree ejecutándose. Los focos
+51 + 10 aprobados y el gate anterior no sustituyen el gate completo de este último merge.
+No se declara este HEAD completamente validado ni listo para merge; no hubo push.
+
+## PR #252 — actualización posterior a #247, #253 y #254
+
+Base incorporada: `6bca0f21f5ab7d762643fb05926813d0b9869e32`. El gate sobre `29b09665a`
+de la sección siguiente se conserva como histórico y no acredita esta nueva integración.
+
+- #247 cambia los tipos públicos del generador y publica OpenAPI 4.0.0, con lectura de filas
+  y fingerprints anteriores. Se preservan íntegros su implementación, pruebas y adenda.
+- #253 añade pruebas de atribución/privacidad del corrector; #254 filtra los modelos ofrecidos
+  cuando una credencial ya tiene tres modelos registrados. Se conserva ese comportamiento.
+- Único conflicto textual: versión/changelog de OpenAPI. Se resuelve como **4.1.0 aditiva**
+  sobre 4.0.0, conservando los cambios incompatibles del generador y las APIs financieras
+  previamente aprobadas. No se amplían permisos ni se añaden campos financieros nuevos.
+- No entraron migraciones nuevas: RAG permanece en V163 y economía en V164, sin editar SQL.
+  Tampoco cambiaron POM, reglas de calidad ni instrucciones del repositorio.
+
+Validación focal: **269/269 PASS**, sin fallos, errores ni omisiones (2 min 31 s):
+contratos, compatibilidad de fingerprints/tipos del generador, credenciales y admisión individual.
+Comando desde la raíz:
+
+```powershell
+.\mvnw.cmd -B -pl app -am test '-Dtest=ContractCoherenceTest,ContractSnakeCaseAnalyzerTest,RequestIdAsyncApiContractTest,ProviderCredentialAdminServiceTest,GenerationSpecLegacyFingerprintTest,QuestionTypeTest,IndividualBudgetInvocationTest' '-Dsurefire.failIfNoSpecifiedTests=false'
+```
+
+Gate intermedio sobre `7e966d26b3ee5547a56730563a1a5c7af8dd20b3`: compilación, verify,
+Checkstyle, PMD y control de cobertura **BUILD SUCCESS**; verify duró 40 min 15 s. `app`
+contabilizó 6.949 unitarias (9 omitidas) y 1.315 IT (3 omitidas), sin fallos ni errores.
+Se registró un mensaje de cierre forzado de la JVM de Failsafe 30 s después de System.exit(0);
+el reactor y el check de cobertura terminaron con exit 0. No se modifica el timeout del runner.
+Logs `g03-pr252-develop-6bca-*` en el directorio temporal. Este gate ya es histórico por #245.
+No hubo push, despliegue, activación de flags ni operaciones en bases persistentes.
+
+## PR #252 — integración de develop y resolución de conflictos
+
+Base incorporada: `7802790b1809281821cfd9b4ff2a8437b5d4ad24`, posterior al gate de
+`7f75afe51`. El resultado previo se conserva abajo como histórico: no valida este merge.
+
+- Tutor conserva el corte NO_AI/UNKNOWN de develop antes de cuotas/modelos y de la nueva
+  admisión financiera. AI_ENABLED conserva clasificador, retrieval y generación protegidos.
+- La V163 RAG de develop queda intacta. Nuestra migración de costo por intento pasa a V164,
+  libre respecto de develop y las PR abiertas contrastadas; solo cambia su nombre/comentario,
+  no su SQL funcional. V162 de #245 sigue pendiente de coordinación de despliegue.
+- Upgrade comprueba versiones pendientes exactas desde V152/V154/V156/V161/V163 y V145,
+  conservación de historia/checksums y coexistencia de DEFERRED_NO_AI con PROVIDER_COST.
+- OpenAPI 3.24.0 conserva 3.22.0 (curso sin IA), 3.23.0 (proveedores de moderación) y añade
+  el changelog financiero. No se amplían permisos ni se alteran los DTO informativos.
+- Se añaden dos IT de Tutor con ENFORCE y NO_AI/UNKNOWN: replay del 200 ai_disabled,
+  sin cuenta, asignación, registro físico ni HTTP al proveedor.
+- Inventario de seguridad actualizado a 288 por la lectura de moderación incorporada;
+  tolerancia y aserciones de identidad intactas.
+
+Focos aprobados por módulo: 321 unitarias, seis upgrades económicos, cinco casos de V163 RAG,
+cinco del inventario y tres de Tutor. Cero fallos/errores/omisiones en esas comprobaciones
+finales. El primer comando detectó dos aserciones del fixture que incluían la lectura
+`enabled()` del constructor: se delimitó la verificación a la solicitud sin IA, manteniendo
+la aserción de cero interacciones durante ella. La segunda ronda aprobó unitarias/upgrade/
+inventario/RAG, pero no arrancó Tutor por un mock duplicado de CourseAiModePort añadido al
+fixture común en develop. Se reutiliza el mock heredado; repetición Tutor **3/3 PASS**,
+1 min 44 s. Checkstyle/PMD agrupados **BUILD SUCCESS**, 42,439 s, sin cambios de reglas.
+
+### Gate definitivo del merge — 2026-10-20
+
+Código validado: **`29b09665a9a07f0eb9940e4266d3233411449a7e`**, con develop
+`7802790b1809281821cfd9b4ff2a8437b5d4ad24` incorporado. Árbol limpio al comenzar;
+el commit posterior de esta entrega registra únicamente esta evidencia Markdown.
+
+Comandos secuenciales desde la raíz del worktree, sin Maven concurrente:
+
+```powershell
+git diff --check
+.\mvnw.cmd -B clean compile
+.\mvnw.cmd -B verify '-Dintegration=true'
+.\mvnw.cmd -B jacoco:report
+.\mvnw.cmd -B -pl app jacoco:check@check
+```
+
+Se comprobaron previamente los dos XML versionados de `.code_quality/` y los plugins
+Checkstyle/PMD del POM. `diff --check` sin errores; compilación limpia **BUILD SUCCESS**
+(35,276 s); `verify` de todo el reactor **BUILD SUCCESS** (22 min 54 s), incluyendo
+Checkstyle sin violaciones, PMD y Failsafe. Reporte JaCoCo **BUILD SUCCESS** (10,824 s);
+control explícito de cobertura **BUILD SUCCESS** (4,165 s), umbral de instrucciones cumplido.
+
+| Reportes XML del reactor | Casos contabilizados | Fallos | Errores | Omitidos |
+|---|---:|---:|---:|---:|
+| Surefire | 7.047 | 0 | 0 | 11 |
+| Failsafe | 1.335 | 0 | 0 | 3 |
+| Total | 8.382 | 0 | 0 | 14 |
+
+Los totales incluyen las omisiones: **8.368 casos ejecutados satisfactoriamente**.
+`app` aporta 6.941 unitarias (9 omitidas) y 1.309 IT (3 omitidas); los restantes corresponden
+a los proveedores y laboratorios del reactor. PostgreSQL/pgvector y Kafka usan Testcontainers
+efímeros, no bases persistentes. Incluye los seis upgrades económicos, cinco casos de V163,
+33 de contabilidad física, tres de Tutor económico y cinco del inventario de identidad.
+
+Cobertura de `app/target/site/jacoco/jacoco.xml`:
+
+- Instrucciones: **95,6000 %** (188.657 cubiertas / 197.340 totales).
+- Líneas: **95,4877 %** (36.102 / 37.808).
+- Ramas: **84,5100 %** (12.150 / 14.377); no sustituye el umbral de instrucciones.
+
+Omisiones existentes, no presentadas como aprobaciones:
+
+- Dos unitarias ONNX y dos IT `RagQualityCalibrationIT`: falta el modelo local configurado.
+- Ocho unitarias de corpus/recording/replay de Moderación: faltan respuestas grabadas,
+  credenciales de proveedores o habilitación explícita del generador de replay.
+- Una unitaria `RagAlertsPromtoolTest`: el bash utilizado no dispone de Promtool ni Docker,
+  aunque Docker Desktop sí permitió ejecutar Testcontainers desde Java.
+- Un IT `VersionedSkillRepositoryIT`: `@Disabled` preexistente por la FK RESTRICT del
+  historial de favoritos (V104). No se cambia su regla ni se elimina la prueba.
+
+Evidencia local: `target/surefire-reports` y `target/failsafe-reports` de cada módulo,
+`app/target/site/jacoco/jacoco.xml` y logs `g03-pr252-final-{compile,verify,jacoco,jacoco-check}.log`
+en el directorio temporal del equipo. No publicar logs crudos sin revisar sus datos de entorno.
+
+Después del gate se actualizaron referencias: develop sigue en `7802790b1` y el HEAD remoto
+de #252 en `3f2677e9b`; no hubo avance remoto que sobrescribir. GitHub muestra la PR abierta,
+no Draft y con revisión APPROVED, pero aún CONFLICTING sobre ese HEAD remoto anterior al merge
+local. Su check de naming no arrancó: la anotación informa fallo de pagos/límite de gasto de
+GitHub Actions. No es un fallo de naming ni un gate aprobado. Se requiere publicación humana
+y nueva comprobación de GitHub; no se altera el workflow para ocultarlo.
+
+No hubo push, merge remoto, activación de cobros ni operaciones de servidor. El gate local
+no acredita E2E desplegada, resolución de V162/#245 ni compatibilidad de bases persistentes
+con una V163 económica aplicada anteriormente o con las V146–V149 históricas divergentes.
+
+## Presupuesto individual prospectivo — 2026-10-20
+
+Primera rama del plan aprobado: `feature/s03/llm-s03-h9843-presupuesto-individual`.
+Base inicial `2e6c6ae4fcae40960f950ac2f37ad61bc261e029` (#249); integrar avances concurrentes
+antes del gate definitivo. Los gates históricos de abajo no validan este código.
+Se incorporó sin conflictos `origin/develop` `aaf39553be85d3e5d8c3acd190650d2c85ee8844`
+(#242); merge local `9b30c727b097ae5dc95922ae20c858f7f748a020`. V163 continúa libre en
+esa base y #245 permanece abierta con V162: coordinación de despliegue aún pendiente.
+
+| Suite | Evidencia que debe acreditar este incremento |
+|---|---|
+| EconomicLedgerIT | Reserva concurrente, todos los intentos con costo, delta tardío/negativo, NULL/retenciones, inicial único/pending, recarga/replay/auditoría y financiación protegida aun sin admisiones |
+| CourseBudgetControllerIT | Balance propio y administrativo, ADMIN/docente propio, docente ajeno rechazado, recarga incremental y replay, paginación/errores; contratos informativos anteriores conservados |
+| GatewayEconomicUpgradeIT | Esquema limpio y upgrade desde V152/V154/V156/V161 conservando filas/checksums y modalidad FIXED; V163 aditiva |
+| TutorEconomicBudgetIT | MockMvc + M1 + HTTP local WireMock + PostgreSQL reales: clasificador/embedding/generación, débito, replay, agotamiento sin envío, recarga y reanudación |
+| TutorMaterialLayerTest | Regresiones de retrieval y propagación/restauración explícita de capacidad económica al worker |
+| IndividualBudgetInvocationTest | OFF sin accesos financieros, pending sin body, replay, fallo financiero no absorbido y contexto entre hilos |
+| ProviderCostQuotesTest / IndividualBudgetSettingsTest | Binding exacto, tarifa/URL/credencial/cotas, precisión, defaults y fail-fast |
+
+La prueba vertical usa tarifa, credencial y datos **sintéticos**; Courses es un puerto simulado.
+Su plazo ampliado es local al fixture para separar arranque frío JDBC/HTTP del caso feliz.
+No acredita proveedor pago, autorización del Gateway desplegado, servicio Courses real ni FE.
+Los plazos productivos no se amplían. Los escenarios de timeout/incertidumbre se prueban
+separadamente en el ledger y suites existentes, no se eliminan para hacer pasar la vertical.
+
+Resultados focalizados iniciales: EconomicLedgerIT + CourseBudgetControllerIT **69/69 PASS**;
+otra ronda agregó la protección DB y el upgrade desde V161, con ledger/upgrade satisfactorios.
+Un ensayo de inicialización reveló actor de auditoría nulo: se corrigió para registrar al
+iniciador autenticado sin inventar aprobador. El primer ensayo Tutor no liquidó aún el
+clasificador dentro del plazo frío de 1 s; se separa la validación eventual del caso feliz.
+Una consulta diagnóstica del nuevo fixture usó nombres de columna erróneos y fue corregida.
+No se alteran reglas de calidad, aserciones económicas ni migraciones históricas.
+
+Repetición focal anterior al merge de #242: **66 unitarias + 1 IT Tutor PASS**, cero fallos,
+errores u omisiones, 4 min 40 s. El IT prueba 200 → replay 200 sin proveedor → 429 repetible
+sin proveedor → recarga 200 → nueva solicitud 200 y saldo `0.99960000`. Comando:
+
+```powershell
+.\mvnw.cmd -B -pl app -am test '-Dtest=IndividualBudgetInvocationTest,IndividualBudgetSettingsTest,ProviderCostQuotesTest,TutorMaterialLayerTest,TutorIntentLayerTest,TutorInteractionServiceCoverageTest' '-Dsurefire.failIfNoSpecifiedTests=false' test-compile failsafe:integration-test failsafe:verify '-Dit.test=TutorEconomicBudgetIT' '-Dfailsafe.failIfNoSpecifiedTests=false'
+```
+
+El resultado definitivo, cantidades y SHA del gate se registran en «Gate definitivo de la
+vertical Tutor», más abajo. Los focos anteriores no sustituyen ese ciclo completo.
+
+Ronda focal posterior a #242: **9 unitarias CourseBudgetServiceTest + 72 IT**
+(EconomicLedgerIT 49, CourseBudgetControllerIT 23), PASS sin fallos/errores/omisiones,
+3 min 53 s. Acredita precio cero explícito, recuperación concurrente del sobre sin devolver
+retenciones, recarga que absorbe deuda sin duplicarla contra la bolsa y campos JSON
+obligatorios anulables. Se normaliza el plazo a microsegundos de PostgreSQL, sin extenderlo.
+Un primer fixture confundió el constructor obsoleto de flags; se corrigió a los cuatro
+argumentos explícitos (admisión OFF, protección ON), sin cambiar el comportamiento productivo.
+La compilación preliminar pasó; se repite limpia porque se detectaron estas correcciones
+antes de ejecutar verify. No se atribuye un verify completo a esa comprobación preliminar.
+
+### Correcciones del primer gate y cobertura ampliada
+
+El primer verify sobre `e1b7c14b750c9802cd3b3289cf0ae044ee0f93f7` falló en unitarias:
+6632 casos app, un fallo, un error y 14 omisiones existentes. No alcanzó los IT del ciclo.
+Se corrigieron la lectura de settings opcionales nulos en invocación legacy y el registro de
+la configuración completa en el slice de arranque. La aserción ahora comprueba el motivo
+exacto de fail-fast, no cualquier error de contexto. Ninguna prueba fue eliminada/excluida.
+
+PMD detectó problemas del código nuevo; se resolvieron agrupando tipos inmutables, separando
+la frontera económica del Tutor y acortando documentación repetida. No se modificaron reglas,
+supresiones ni umbrales. El fixture del modo fijo usa construcción explícita en vez de
+reflexión sobre un campo que dejó de existir; conserva las mismas aserciones de idempotencia.
+
+La ampliación focal posterior acredita **106 unitarias + 73 IT PASS** (49 ledger, 23 API,
+1 Tutor), sin fallos, errores ni omisiones. El Tutor ahora usa retrieval real sobre una fuente
+sintética y embedding HTTP local: tres intentos/liquidaciones por turno, replay y 429 sin
+otros envíos, dos embeddings y cuatro chats en dos turnos; saldo final `0.99950000`.
+Las rutas JSON se conservaron planas y Checkstyle pasó sin violaciones. Ese comando terminó
+fallando únicamente por un constructor innecesario señalado por PMD, corregido después;
+no equivale todavía al gate completo. Tarifas/modelos/credenciales del fixture son sintéticos.
+
+La consulta RAG de cohorte preserva el contexto Tutor/alumno de esa cohorte; el test de
+aislamiento verifica que otra cohorte no hereda ese alumno. No se cambian búsquedas, scores,
+umbrales de respaldo ni permisos de RAG. La versión desplegada/Gateway real sigue pendiente.
+
+Después se validaron **5 casos del handler HTTP + Checkstyle y PMD PASS**, 2 min 10 s.
+El contador HTTP no es un contador de dinero; un slice sin MeterRegistry conserva el mismo
+ProblemDetail. No se inventa estado solo para satisfacer una regla de constructores.
+
+Antes del gate definitivo se integró `origin/develop`
+`13da98eddab8b02e774087de4095351a2d876fac` (#244/#246), sin conflictos, en
+`9982cd3bc1219dd2fd3f2482094b0136d93fe2b7`. Se preservan idioma y guardarraíles añadidos
+por esas PR y sus pruebas. No agregaron migraciones: V163 sigue libre y #245 sigue abierta
+con V162. El gate definitivo debe acreditar este árbol integrado, no solo los focos anteriores.
+
+La segunda ejecución completa sobre código `2e286cfaeecd0fdf70f539bfc3c4d601f49078fe`
+terminó **FAILURE**, 26 min 04 s: 6775 unitarias app sin fallos/errores (14 omisiones) y
+1282 casos Failsafe, un fallo, cero errores y 31 omisiones condicionadas del baseline.
+El único fallo fue el inventario de endpoints: agregamos cuatro APIs pero faltaba aumentar
+su recuento esperado (283 → 287). Se registran sus guards mixtos reales en el inventario
+documental; no se amplía la tolerancia ±3 ni se debilitan aserciones de identidad.
+Pasaron los 49 escenarios del ledger, 23 del controller, cinco de upgrade y la vertical
+Tutor completa. Checkstyle/PMD pasaron en ese ciclo; el resultado global sigue siendo rojo.
+La repetición definitiva añadirá `-Dintegration=true` para ejecutar también las pruebas
+Flyway/upgrade históricas condicionadas, además de Failsafe y la ampliación V163.
+
+La corrección del inventario se verificó focalmente: **AllEndpointsRequireIdentityIT 5/5
+PASS**, cero fallos/errores/omisiones, 2 min 22 s. Descubre 289 operaciones frente a 287
+del baseline actualizado, diferencia 2 dentro de la tolerancia existente. Se conservan
+los rechazos sin identidad y con principal incorrecto. Comando:
+
+```powershell
+.\mvnw.cmd -B -pl app -am test-compile failsafe:integration-test failsafe:verify '-Dit.test=AllEndpointsRequireIdentityIT' '-Dfailsafe.failIfNoSpecifiedTests=false'
+```
+
+### Gate definitivo de la vertical Tutor
+
+**PASS, 2026-10-20.** Código y pruebas validados en
+`7f75afe51b371bd04dea4fa4ca9ae2a43597498e`, con `origin/develop`
+`13da98eddab8b02e774087de4095351a2d876fac` incorporado. El fetch al cierre confirmó esa
+misma base. El commit posterior de evidencia solo cambia este Markdown; no atribuye una
+ejecución nueva a código modificado después del gate.
+
+Se comprobaron previamente ambos XML versionados de calidad y los plugins de Maven.
+No hubo comandos Maven concurrentes sobre el target, filtros de suites en el gate final,
+cambios de reglas, supresiones nuevas ni reducción de umbrales.
+
+| Comando desde la raíz | Resultado | Duración |
+|---|---|---|
+| `git diff --check` | PASS | Sin errores de whitespace |
+| `.\mvnw.cmd -B clean compile` | BUILD SUCCESS | 52,102 s |
+| `.\mvnw.cmd -B verify '-Dintegration=true'` | BUILD SUCCESS, reactor completo | 38 min 56 s |
+| `.\mvnw.cmd -B jacoco:report` | BUILD SUCCESS | 17,026 s |
+| `.\mvnw.cmd -B -pl app jacoco:check@check` | BUILD SUCCESS; todos los umbrales cumplidos | 7,478 s |
+
+Checkstyle: cero violaciones. PMD: check aprobado en el ciclo oficial. Java 21.0.9,
+Docker Desktop y PostgreSQL pgvector/pg16 efímero; sin base persistente ni proveedor pago.
+
+| Reportes XML finales | Casos | Fallos | Errores | Omisiones |
+|---|---:|---:|---:|---:|
+| Surefire app | 6775 | 0 | 0 | 9 |
+| Surefire otros módulos (fake 26, openai-compatible 1, ONNX 16, fake-gateway 3, fixtures 23) | 69 | 0 | 0 | 2 |
+| **Total unitarias del reactor** | **6844** | **0** | **0** | **11** |
+| **Failsafe PostgreSQL/Kafka/HTTP e integración** | **1282** | **0** | **0** | **3** |
+
+Omisiones preexistentes, no equivalentes a aprobaciones:
+
+- App: ocho casos de corpus/recording de Moderación sin respuestas grabadas y Promtool,
+  cuyo bash no dispone de promtool/Docker en este Windows, aunque Testcontainers sí funciona.
+- ONNX unitarias: dos casos sin archivo de modelo real configurado.
+- IT: dos casos de RagQualityCalibrationIT sin `LLM_ONNX_LOCAL_MODEL_PATH` y un caso
+  VersionedSkillRepositoryIT marcado `@Disabled` por el bug previo de borrado de favoritos
+  con historial y FK RESTRICT de V104. No se cambia esa prueba ni su módulo.
+- FlywaySchemaTest (4), V1IsolatedSchemaTest (1) y las migraciones/IT condicionadas por
+  `integration=true` sí se ejecutaron. No se presentan las omisiones del verify anterior
+  como aprobaciones: el ciclo definitivo redujo las omisiones IT de 31 a 3.
+
+| JaCoCo app | Cubierto | No cubierto | Porcentaje |
+|---|---:|---:|---:|
+| Instrucciones | 186536 | 8627 | **95,5796 %** |
+| Líneas | 35666 | 1693 | 95,4683 % |
+| Ramas | 11950 | 2209 | 84,3986 % |
+
+El requisito normativo de instrucciones ≥90 % está satisfecho. Las ramas se informan sin
+presentarlas como otro umbral aprobado. El reporte analiza 2384 clases de la aplicación.
+
+En este mismo ciclo pasaron EconomicLedgerIT 49, CourseBudgetControllerIT 23,
+GatewayEconomicUpgradeIT 5, GatewayPhysicalAccountingIT 33, AllEndpointsRequireIdentityIT 5,
+GatewayIdentityRealHttpIT 18 y TutorEconomicBudgetIT 1. La vertical confirma tres intentos
+por turno (clasificador, embedding y generación), saldo final `0.99950000`, replay/rechazo
+sin otro despacho y recarga/reanudación. Conserva los límites sintéticos ya descritos.
+
+Los logs de compile/verify/JaCoCo se conservaron fuera del repositorio con el prefijo local
+`g03-budget-final-*-3.log`; los XML Surefire/Failsafe y JaCoCo están en el target y en un
+respaldo local externo. No se publican logs de contextos ni credenciales de contenedores.
+
+La rama queda preparada para revisión humana de esta **primera PR**, sin push ni PR automática.
+La segunda rama del plan (RAG/agente directos, disponibilidad económica y cobertura ampliada)
+requiere antes el merge humano de esta vertical a develop. El gate no certifica esa segunda
+fase, aprobación del frontend financiero, despliegue ni una E2E real con Gateway/Courses.
+V162 de #245 sigue pendiente de coordinación previa al despliegue de V163; tampoco se
+acredita el servidor con historia V146–V149 divergente. Todos los flags quedan OFF por defecto.
+
+### Demo posterior autorizada
+
+1. Revisar versión desplegada/cadena Flyway y configuración siguiendo el runbook económico.
+2. Preparar dos alumnos activos y dos cohortes sintéticas; configurar monto inicial explícito.
+3. GET de saldo: UNINITIALIZED, sin asignación. Primer Tutor: READY una sola vez, cada intento
+   con evidencia y liquidación. Registrar cuenta/operación/intentos sin prompts ni secretos.
+4. Repetir Idempotency-Key: misma respuesta, sin nuevo despacho ni crédito.
+5. Agotar saldo con consumos controlados: 429 económico; verificar que no hubo otra llamada.
+6. Docente propio/ADMIN recarga: una versión y un evento auditado; replay no duplica.
+   Docente ajeno y alumno intentando recarga: 403 y sin escritura.
+7. Clave nueva permite consumir; otro alumno/cohorte permanece sin cambios. Uso tardío
+   refina el mismo intento; deuda excepcional visible bloquea hasta disponer de capacidad.
+8. Registrar códigos HTTP, saldos y filas de auditoría; no afirmar éxito de pantallas hasta
+   probar nuevas APIs con Back Office. No activar servidores desde esta sesión.
+
 ## Preparación de integración Back Office — 2026-10-18
 
 Rama `feature/s03/llm-s03-h9844-backoffice-consumption-readiness`, worktree aislado.

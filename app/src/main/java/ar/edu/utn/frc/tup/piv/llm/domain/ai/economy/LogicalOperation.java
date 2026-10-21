@@ -42,17 +42,37 @@ public record LogicalOperation(Key key, EconomicAccount account, Terms terms,
   /** Tarifa versionada sin valores de producción por defecto.
    * @param function función solicitada
    * @param tariffVersion versión explícita
-   * @param amountUsd importe lógico separado del costo físico */
-  public record Terms(ModelFunction function, String tariffVersion, BigDecimal amountUsd) {
+   * @param amountUsd importe lógico separado del costo físico
+   * @param mode modalidad explícita, sin tarifa ficticia */
+  public record Terms(ModelFunction function, String tariffVersion, BigDecimal amountUsd, SettlementMode mode) {
+    /** @param functionParam función
+     * @param tariffParam tarifa fija
+     * @param amountParam importe fijo */
+    public Terms(ModelFunction functionParam, String tariffParam, BigDecimal amountParam) {
+      this(functionParam, tariffParam, amountParam, SettlementMode.FIXED);
+    }
+
     /** Valida moneda y configuración requerida. */
     public Terms {
       Objects.requireNonNull(function, "function");
-      text(tariffVersion, REFERENCE_LENGTH);
-      if (amountUsd == null || amountUsd.signum() <= 0 || amountUsd.scale() > MONEY_SCALE
-          || amountUsd.precision() - amountUsd.scale() > MONEY_INTEGER_DIGITS) {
+      Objects.requireNonNull(mode, "mode");
+      if (mode == SettlementMode.FIXED) {
+        text(tariffVersion, REFERENCE_LENGTH);
+      }
+      if (mode == SettlementMode.PROVIDER_COST && (tariffVersion != null || amountUsd != null)
+          || mode == SettlementMode.FIXED && (amountUsd == null || amountUsd.signum() <= 0 || amountUsd.scale() > MONEY_SCALE
+          || amountUsd.precision() - amountUsd.scale() > MONEY_INTEGER_DIGITS)) {
         throw new IllegalArgumentException("Importe lógico explícito inválido");
       }
     }
+  }
+
+  /** Dos modalidades del mismo ledger. */
+  public enum SettlementMode {
+    /** Contrato anterior, intacto. */
+    FIXED,
+    /** Liquidaciones por intento; no tiene tarifa fija. */
+    PROVIDER_COST
   }
 
   /** @return función solicitada */

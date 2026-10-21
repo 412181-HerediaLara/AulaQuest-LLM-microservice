@@ -43,7 +43,7 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
   void seed() {
     jdbc.update("delete from llm.ai_call_log");
     // Las dos tablas son append-only (V91): el trigger rechaza DELETE, no TRUNCATE.
-    jdbc.execute("truncate llm.student_ai_allocation, llm.course_ai_budget");
+    jdbc.execute("truncate llm.gateway_economic_initializations, llm.student_ai_allocation, llm.course_ai_budget");
     jdbc.update(
         "insert into llm.course_ai_budget (course_cohort_id, version, total_usd, created_by)"
             + " values (?, 1, 10.0000, ?)",

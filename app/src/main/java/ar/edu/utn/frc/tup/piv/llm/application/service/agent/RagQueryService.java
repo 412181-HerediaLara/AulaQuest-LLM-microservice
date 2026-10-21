@@ -153,8 +153,10 @@ public class RagQueryService {
     float[] queryVector;
     try {
       // ADR-027: la consulta se vectoriza con el modelo de embeddings del curso.
-      EmbeddingResult embeddingResult = AiCallScope.with(
-          new AiCallAttribution(AiCallDomain.AGENT, cohortId, null), () -> embeddings.embed(queryText, timeout));
+      var current = AiCallScope.current();
+      var attribution = cohortId.equals(current.courseCohortId()) ? current
+          : new AiCallAttribution(AiCallDomain.AGENT, cohortId, null);
+      EmbeddingResult embeddingResult = AiCallScope.with(attribution, () -> embeddings.embed(queryText, timeout));
       queryVector = embeddingResult.vector();
     } catch (Exception e) {
       LOG.warn(

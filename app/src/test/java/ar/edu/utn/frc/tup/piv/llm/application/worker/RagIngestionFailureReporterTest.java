@@ -13,6 +13,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionFailurePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionFailurePort.RecoveredJobs;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexingFailureReason;
@@ -212,6 +213,21 @@ class RagIngestionFailureReporterTest {
   }
 
   @Test
+  void aRequeuedOrphanRecordsTheQueuedTransitionWithoutPublishing() {
+    RagIngestionJob orphan = aVideoJob();
+    when(jobs.recoverStaleRunning(any(), anyInt(), any()))
+        .thenReturn(new RecoveredJobs(List.of(), List.of(orphan)));
+
+    assertThat(
+            reporter.recoverAndReport(
+                OffsetDateTime.now().minusMinutes(15), 4, RETRY_DELAY, "PROCESSING_ERROR"))
+        .isEmpty();
+
+    verify(metrics).recordJobStateTransition(any(), eq(RagJobState.QUEUED));
+    verify(eventProducer, never()).enqueueResult(any(), any(), any(), any());
+  }
+
+  @Test
   void aDiscardedLegacyFileJobPublishesNoResult() {
     // Un FILE sin media_type es un job legacy: ni el fallo ni la recuperación avisan.
     reporter.discardAndReport(aLegacyFileJob(), 1, "causa", "SOURCE_REJECTED");
@@ -221,7 +237,8 @@ class RagIngestionFailureReporterTest {
 
   @Test
   void aRecoveredLegacyFileJobPublishesNoResult() {
-    when(jobs.recoverStaleRunning(any(), anyInt(), any())).thenReturn(List.of(aLegacyFileJob()));
+    when(jobs.recoverStaleRunning(any(), anyInt(), any()))
+        .thenReturn(new RecoveredJobs(List.of(aLegacyFileJob()), List.of()));
 
     reporter.recoverAndReport(
         OffsetDateTime.now().minusMinutes(15), 4, RETRY_DELAY, "PROCESSING_ERROR");
@@ -420,7 +437,8 @@ class RagIngestionFailureReporterTest {
   void aRecoveredJobWithoutCorrelationDoesNotFailTheWholeBatch() {
     RagIngestionJob orphan = aVideoJob();
     RagIngestionJob legacy = aVideoJobWithoutCorrelation();
-    when(jobs.recoverStaleRunning(any(), anyInt(), any())).thenReturn(List.of(orphan, legacy));
+    when(jobs.recoverStaleRunning(any(), anyInt(), any()))
+        .thenReturn(new RecoveredJobs(List.of(orphan, legacy), List.of()));
 
     List<RagIngestionJob> discarded =
         reporter.recoverAndReport(
@@ -438,7 +456,8 @@ class RagIngestionFailureReporterTest {
 
   @Test
   void recoveringReportsOnlyTheJobsThatTheRepositoryActuallyDiscarded() {
-    when(jobs.recoverStaleRunning(any(), anyInt(), any())).thenReturn(List.of());
+    when(jobs.recoverStaleRunning(any(), anyInt(), any()))
+        .thenReturn(new RecoveredJobs(List.of(), List.of()));
 
     assertThat(
             reporter.recoverAndReport(
@@ -450,7 +469,8 @@ class RagIngestionFailureReporterTest {
   @Test
   void anOrphanIsReportedAsAProcessingErrorNotAsExhaustedRetries() {
     RagIngestionJob orphan = aVideoJob();
-    when(jobs.recoverStaleRunning(any(), anyInt(), any())).thenReturn(List.of(orphan));
+    when(jobs.recoverStaleRunning(any(), anyInt(), any()))
+        .thenReturn(new RecoveredJobs(List.of(orphan), List.of()));
 
     reporter.recoverAndReport(
         OffsetDateTime.now().minusMinutes(15), 4, RETRY_DELAY, RagIngestionJobWorker.PROCESSING_ERROR);
@@ -478,7 +498,8 @@ class RagIngestionFailureReporterTest {
   void oneFailedEventDoesNotStopTheRecoveryOfTheRestOfTheBatch() {
     RagIngestionJob orphan = aVideoJob();
     RagIngestionJob legacy = aVideoJobWithoutCorrelation();
-    when(jobs.recoverStaleRunning(any(), anyInt(), any())).thenReturn(List.of(orphan, legacy));
+    when(jobs.recoverStaleRunning(any(), anyInt(), any()))
+        .thenReturn(new RecoveredJobs(List.of(orphan, legacy), List.of()));
     doThrow(new IllegalStateException("outbox caído"))
         .when(eventProducer)
         .enqueueResult(any(), any(), any(), any());

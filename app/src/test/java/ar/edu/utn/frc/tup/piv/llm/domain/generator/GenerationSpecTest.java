@@ -27,7 +27,7 @@ class GenerationSpecTest {
         new PlanRequest(
             10,
             Map.of(
-                QuestionType.ESSAY, 20,
+                QuestionType.OPEN_ANSWER, 20,
                 QuestionType.TRUE_FALSE, 20,
                 QuestionType.MULTIPLE_CHOICE, 60),
             Map.of(Difficulty.MEDIUM, 100));

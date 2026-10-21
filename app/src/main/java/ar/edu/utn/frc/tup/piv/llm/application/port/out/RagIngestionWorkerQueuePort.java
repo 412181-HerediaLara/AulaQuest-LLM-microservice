@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -10,6 +11,10 @@ import java.util.UUID;
 public interface RagIngestionWorkerQueuePort {
   /** @return the next queued job, when available */
   Optional<RagIngestionJob> claimNextQueued();
+
+  /** Renueva el lease de los trabajos que esta instancia sigue procesando.
+   * @param ids trabajos RUNNING reclamados por esta instancia */
+  void touchRunning(Collection<UUID> ids);
 
   /** Requeues a job after a transient failure.
    * @param id job identifier

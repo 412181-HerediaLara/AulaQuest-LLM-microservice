@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionFailurePort.RecoveredJobs;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
@@ -155,10 +156,10 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
         1,
         OffsetDateTime.now().minusHours(2));
 
-    List<RagIngestionJob> discarded =
+    RecoveredJobs recovered =
         repository.recoverStaleRunning(OffsetDateTime.now().minusMinutes(15), 3, RETRY_DELAY);
 
-    assertThat(discarded).isEmpty();
+    assertThat(recovered.discarded()).isEmpty();
     RagIngestionJob found = repository.findById(job.id()).orElseThrow();
     assertThat(found.state()).isEqualTo(RagJobState.QUEUED);
     assertThat(found.attempts()).isEqualTo(2);
@@ -167,6 +168,24 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
     // backoff configurado nunca llegaba a aplicarse.
     assertThat(nextAttemptAt(job.id()))
         .isAfter(OffsetDateTime.now().plusSeconds(RETRY_DELAY.toSeconds() - 5));
+  }
+
+  /** El heartbeat renueva updated_at: un job largo en curso no se recupera como
+   * huérfano mientras esta instancia sigue viva. */
+  @Test
+  void aHeartbeatPreventsAStaleRunningJobFromBeingRecovered() {
+    RagIngestionJob job = enqueued();
+    forceState(job.id(), RagJobState.RUNNING, 1, OffsetDateTime.now().minusHours(2));
+
+    repository.touchRunning(List.of(job.id()));
+
+    assertThat(
+            repository
+                .recoverStaleRunning(OffsetDateTime.now().minusMinutes(15), 3, RETRY_DELAY)
+                .isEmpty())
+        .isTrue();
+    assertThat(repository.findById(job.id()).orElseThrow().state())
+        .isEqualTo(RagJobState.RUNNING);
   }
 
   /** La URL prefirmada es un secreto y vence en 30 min: no se conserva tras cerrar el job. */
@@ -213,6 +232,42 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
 
     assertThat(repository.findById(job.id()).orElseThrow().source().url()).isEqualTo("https://x");
     assertThat(repository.retryFailed(job.id())).isTrue();
+  }
+
+  /** Un DLQ por interrupción del worker se puede devolver a la cola cuando una
+   * persona corrigió la causa raíz; cualquier otro DLQ queda terminal. */
+  @Test
+  void onlyWorkerInterruptedDeadLettersCanBeRetried() {
+    RagIngestionJob interrupted = enqueued();
+    forceState(interrupted.id(), RagJobState.DEAD_LETTER, 4, OffsetDateTime.now());
+    jdbc.update(
+        "update llm.rag_ingestion_jobs set last_error = 'WORKER_INTERRUPTED' where id = ?",
+        interrupted.id());
+    RagIngestionJob permanent = enqueued();
+    forceState(permanent.id(), RagJobState.DEAD_LETTER, 4, OffsetDateTime.now());
+    jdbc.update(
+        "update llm.rag_ingestion_jobs set last_error = 'PROCESSING_ERROR' where id = ?",
+        permanent.id());
+
+    assertThat(repository.retryFailed(interrupted.id())).isTrue();
+    assertThat(repository.findById(interrupted.id()).orElseThrow().state())
+        .isEqualTo(RagJobState.QUEUED);
+    assertThat(repository.retryFailed(permanent.id())).isFalse();
+    assertThat(repository.findById(permanent.id()).orElseThrow().state())
+        .isEqualTo(RagJobState.DEAD_LETTER);
+  }
+
+  @Test
+  void aDeadLetterWithoutUrlCannotBeRetried() {
+    RagIngestionJob job = enqueued();
+    forceState(job.id(), RagJobState.DEAD_LETTER, 4, OffsetDateTime.now());
+    jdbc.update(
+        "update llm.rag_ingestion_jobs set last_error = 'WORKER_INTERRUPTED', url = null"
+            + " where id = ?",
+        job.id());
+
+    assertThat(repository.retryFailed(job.id())).isFalse();
+    assertThat(stateOf(job.id())).isEqualTo(RagJobState.DEAD_LETTER);
   }
 
   private RagIngestionJob enqueuedDescriptor() {
@@ -327,15 +382,18 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
     RagIngestionJob job = enqueued();
     forceState(job.id(), RagJobState.RUNNING, 4, OffsetDateTime.now().minusHours(2));
 
-    List<RagIngestionJob> discarded =
+    RecoveredJobs recovered =
         repository.recoverStaleRunning(OffsetDateTime.now().minusMinutes(15), 4, RETRY_DELAY);
 
     // El reporte devuelve los descartes para que quien orchestra emita un aviso
     // por trabajo, sin tener que volver a consultar la fila ya cerrada.
-    assertThat(discarded).extracting(RagIngestionJob::id).containsExactly(job.id());
+    assertThat(recovered.discarded()).extracting(RagIngestionJob::id).containsExactly(job.id());
     RagIngestionJob found = repository.findById(job.id()).orElseThrow();
     assertThat(found.state()).isEqualTo(RagJobState.DEAD_LETTER);
     assertThat(found.lastError()).isEqualTo("WORKER_INTERRUPTED");
+    assertThat(found.source().url())
+        .as("la URL se conserva para que el reintento de WORKER_INTERRUPTED pueda reanudar")
+        .isEqualTo(job.source().url());
     assertThat(repository.claimNextQueued()).isEmpty();
     assertThat(payloadOf(job.id()))
         .containsEntry("attempts", "4")
@@ -348,7 +406,7 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
     RagIngestionJob job = enqueued();
     forceState(job.id(), RagJobState.RUNNING, 1, OffsetDateTime.now().minusMinutes(2));
 
-    assertThat(repository.recoverStaleRunning(OffsetDateTime.now().minusMinutes(15), 3, RETRY_DELAY)).isEmpty();
+    assertThat(repository.recoverStaleRunning(OffsetDateTime.now().minusMinutes(15), 3, RETRY_DELAY).isEmpty()).isTrue();
     assertThat(stateOf(job.id())).isEqualTo(RagJobState.RUNNING);
   }
 
@@ -358,7 +416,7 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
     RagIngestionJob done = enqueued();
     forceState(done.id(), RagJobState.SUCCEEDED, 0, OffsetDateTime.now().minusHours(5));
 
-    assertThat(repository.recoverStaleRunning(OffsetDateTime.now().minusMinutes(15), 3, RETRY_DELAY)).isEmpty();
+    assertThat(repository.recoverStaleRunning(OffsetDateTime.now().minusMinutes(15), 3, RETRY_DELAY).isEmpty()).isTrue();
     assertThat(stateOf(queued.id())).isEqualTo(RagJobState.QUEUED);
     assertThat(stateOf(done.id())).isEqualTo(RagJobState.SUCCEEDED);
   }

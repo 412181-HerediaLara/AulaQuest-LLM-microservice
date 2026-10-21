@@ -672,6 +672,51 @@ class RagControllerTest {
   }
 
   @Test
+  void retryJobReturns200WhenDeadLetterWasCausedByWorkerInterruption() {
+    var authorization = mock(RagGatewayAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
+    var jobs = mock(RagIngestionJobService.class);
+    when(authorization.require()).thenReturn(actor);
+    UUID jobId = UUID.randomUUID();
+    UUID cohortId = UUID.randomUUID();
+    RagIngestionJob interrupted =
+        new RagIngestionJob(
+            new RagIngestionJob.Identity(jobId, cohortId),
+            new RagIngestionJob.Source(
+                "cnt-1",
+                SourceType.FILE,
+                "http://example.com/file.pdf",
+                null,
+                1,
+                null),
+            new RagIngestionJob.Progress(
+                RagJobState.DEAD_LETTER, 4, null, RagIngestionJobService.WORKER_INTERRUPTED));
+    RagIngestionJob retried =
+        new RagIngestionJob(
+            interrupted.identity(),
+            interrupted.source(),
+            new RagIngestionJob.Progress(RagJobState.QUEUED, 0, null, null));
+    when(jobs.findById(jobId)).thenReturn(Optional.of(interrupted), Optional.of(retried));
+    when(jobs.retryFailed(jobId)).thenReturn(true);
+    RagController controller =
+        new RagController(
+            mock(RagIngestionService.class),
+            mock(RagChatService.class),
+            authorization,
+            courses,
+            new RagController.MaterialManagement(
+                mock(RagReindexService.class),
+                jobs,
+                mock(RagVersionActivationService.class)));
+
+    ResponseEntity<RagIngestionJobResponse> response = controller.retryJob(jobId);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(response.getBody().state()).isEqualTo("QUEUED");
+    verify(jobs).retryFailed(jobId);
+  }
+
+  @Test
   void retryJobThrows404WhenJobNotFound() {
     var authorization = mock(RagGatewayAuthorization.class);
     var jobs = mock(RagIngestionJobService.class);

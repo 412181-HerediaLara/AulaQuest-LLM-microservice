@@ -172,26 +172,33 @@ public class PgVectorStoreAdapter implements VectorStorePort {
     String inSql = String.join(",", Collections.nCopies(documentIds.size(), "?"));
     // El operador <=> queda en el esquema `llm` (la extensión se crea allí),
     // fuera del search_path por defecto.
-    // Cohorte y retiro lógico se filtran en el join, antes del ORDER BY/LIMIT:
-    // una fuente ajena o retirada no ocupa lugares del top-K aunque el
-    // llamador la haya pedido por id.
+    // El CTE MATERIALIZED acota primero el universo autorizado (cohorte,
+    // documentos pedidos, activos, modelo de embeddings y sospechosos) y recién
+    // después ordena por distancia. Sin MATERIALIZED, el planner puede reescribir
+    // la consulta y volver a resolver el ORDER BY/LIMIT con el índice HNSW,
+    // post-filtrando vecinos globales: con poco material en la cohorte, el top-K
+    // podía quedar vacío o incompleto aunque existieran fragmentos válidos. La
+    // búsqueda exacta sobre el conjunto ya filtrado garantiza el recall.
     String sql =
-        "select c.id, d.course_cohort_id, c.document_id, c.document_name, c.page_number,"
-            + " c.chunk_index, c.content, c.section_title, c.page_type, c.image_ref, (1 -"
-            + " (c.embedding OPERATOR(llm.<=>) ?)) as similarity from llm.rag_chunks c join"
+        "with scoped as materialized (select c.id, d.course_cohort_id, c.document_id,"
+            + " c.document_name, c.page_number, c.chunk_index, c.content, c.section_title,"
+            + " c.page_type, c.image_ref, c.embedding from llm.rag_chunks c join"
             + " llm.rag_documents d on d.id = c.document_id and d.active = true and"
             + " d.course_cohort_id = ? where c.document_id in ("
             + inSql
             + ") and c.embedding is not null "
             + (excludeInstructionSuspect ? "and c.instruction_suspect = false " : "")
             + "and (" + ACTIVE_EMBEDDING_MODEL + " is null or c.embedding_model = "
-            + ACTIVE_EMBEDDING_MODEL + ") "
-            + "order by c.embedding OPERATOR(llm.<=>) ? limit ?";
+            + ACTIVE_EMBEDDING_MODEL + ")) "
+            + "select id, course_cohort_id, document_id, document_name, page_number,"
+            + " chunk_index, content, section_title, page_type, image_ref, (1 -"
+            + " (embedding OPERATOR(llm.<=>) ?)) as similarity from scoped"
+            + " order by embedding OPERATOR(llm.<=>) ? limit ?";
 
     List<Object> params = new ArrayList<>();
-    params.add(pgQueryVector);
     params.add(courseCohortId);
     params.addAll(documentIds);
+    params.add(pgQueryVector);
     params.add(pgQueryVector);
     params.add(topK);
 

@@ -70,8 +70,8 @@ class SampleCourseGenerationFlowTest {
     return Map.of(
         QuestionType.MULTIPLE_CHOICE, mc,
         QuestionType.TRUE_FALSE, tf,
-        QuestionType.SINGLE_WORD, word,
-        QuestionType.ESSAY, essay);
+        QuestionType.SHORT_ANSWER, word,
+        QuestionType.OPEN_ANSWER, essay);
   }
 
   @Test
@@ -86,8 +86,8 @@ class SampleCourseGenerationFlowTest {
     assertThat(byType)
         .containsEntry(QuestionType.MULTIPLE_CHOICE, 6L)
         .containsEntry(QuestionType.TRUE_FALSE, 3L)
-        .containsEntry(QuestionType.SINGLE_WORD, 2L)
-        .containsEntry(QuestionType.ESSAY, 1L);
+        .containsEntry(QuestionType.SHORT_ANSWER, 2L)
+        .containsEntry(QuestionType.OPEN_ANSWER, 1L);
     Set<SourceFragment> stored =
         Set.copyOf(
             List.of(SampleCourseMaterial.NOTES, SampleCourseMaterial.GUIDE).stream()
@@ -179,16 +179,16 @@ class SampleCourseGenerationFlowTest {
           return question;
         };
       }
-      if (userPrompt.contains("Tipo: SINGLE_WORD")) {
+      if (userPrompt.contains("Tipo: SHORT_ANSWER")) {
         return fragment -> {
           Matcher word = LONG_WORD.matcher(fragment);
-          Map<String, Object> question = base("SINGLE_WORD", "¿Qué palabra completa la idea del material?");
+          Map<String, Object> question = base("SHORT_ANSWER", "¿Qué palabra completa la idea del material?");
           question.put("correctAnswer", word.find() ? word.group() : fragment);
           return question;
         };
       }
       return fragment -> {
-        Map<String, Object> question = base("ESSAY", "Explicá con tus palabras lo que dice el material.");
+        Map<String, Object> question = base("OPEN_ANSWER", "Explicá con tus palabras lo que dice el material.");
         question.put("expectedAnswer", "La respuesta debe retomar que " + firstSentence(fragment));
         return question;
       };

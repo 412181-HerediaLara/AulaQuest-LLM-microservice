@@ -134,6 +134,28 @@ class IngestionQualityEvaluatorTest {
   }
 
   @Test
+  void anEmptyReportFailsBothTheCharsAndWithoutChunksRules() {
+    QualityReport report =
+        evaluator.evaluate(UUID.randomUUID(), UUID.randomUUID(), null, 1, List.of());
+
+    assertThat(evaluator.failedRules(report))
+        .contains("MIN_CHARS_PER_PAGE", "MAX_PAGES_WITHOUT_CHUNKS_RATIO");
+  }
+
+  @Test
+  void withIndexedTextWithoutPagesReturnsEmpty() {
+    assertThat(IngestionQualityEvaluator.withIndexedText(null, List.of(chunk(1, "texto")))).isEmpty();
+  }
+
+  @Test
+  void aBlankChunkDoesNotRescueAPageWithoutText() {
+    List<ExtractedPage> effective =
+        IngestionQualityEvaluator.withIndexedText(pages(""), List.of(chunk(1, "   ")));
+
+    assertThat(effective).containsExactly(new ExtractedPage(1, ""));
+  }
+
+  @Test
   void rejectsInvalidThresholds() {
     assertThatThrownBy(() -> new QualityThresholds(-1, 0.05, 0.10))
         .isInstanceOf(IllegalArgumentException.class)

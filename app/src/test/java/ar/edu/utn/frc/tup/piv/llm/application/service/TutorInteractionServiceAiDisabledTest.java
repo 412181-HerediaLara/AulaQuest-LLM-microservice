@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -72,6 +73,9 @@ class TutorInteractionServiceAiDisabledTest {
             2000,
             new TutorInteractionService.Guards(quotaPolicy, classifier, material, rulesFallback));
     service.setCourseAiGuard(guard);
+    // La construcción consulta enabled() para describir etapas económicas; verificamos
+    // que la solicitud NO_AI no consulte ni invoque al clasificador después de ese armado.
+    clearInvocations(classifier);
   }
 
   @ParameterizedTest

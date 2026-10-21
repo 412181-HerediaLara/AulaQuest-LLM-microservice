@@ -1,8 +1,123 @@
 # Sprint 3 — infraestructura económica interna del Gateway
 
-## Cierre de consumos posterior a #190/#205/#211 integradas
+## Presupuesto individual prospectivo — implementación 2026-10-20
 
-La conexión técnica ahora existe en GatewayLogicalInvocation/GatewayLogicalSession, limitada
+Base de este incremento: `2e6c6ae4fcae40960f950ac2f37ad61bc261e029`, incluido #249.
+La aprobación del plan por el usuario autoriza las ampliaciones de persistencia y OpenAPI
+descritas aquí; no autoriza activar cobros ni desplegar sobre bases persistentes.
+
+El ledger canónico ahora distingue `FIXED` (compatibilidad histórica) y `PROVIDER_COST`.
+El segundo agrupa operaciones hijas por solicitud, reserva antes del clasificador/retrieval
+y liquida cada intento físico con costo sustentado, incluidos fallos y failover. No crea
+una segunda wallet ni redefine los reportes informativos. El flujo conectado en este
+incremento es **Tutor**; RAG directo/agente, indisponibilidad económica compartida y los
+trabajos institucionales ampliados corresponden a la segunda PR, posterior al merge de esta.
+
+Estado operativo: OFF por defecto. OBSERVE exige observación durable y no genera crédito
+automático ni débitos. ENFORCE exige cohorte seleccionada, inscripción activa, corte
+prospectivo, importe inicial, mínimo y bindings explícitos de tarifa/destino. La asignación
+inicial usa la bolsa existente; puede quedar PENDING_POOL. Una asignación anterior, incluso
+cero, impide un segundo importe inicial. No se recobran filas históricas de `ai_call_log`.
+Los débitos históricos conciliados existentes se conservan.
+
+La migración económica nueva es **V165**. Inicialmente se publicó como V163 en esta rama;
+al integrar develop `7802790b1809281821cfd9b4ff2a8437b5d4ad24`, se trasladó a V164 por
+la V163 de RAG (`DEFERRED_NO_AI`). Después se integró #245 en develop
+`9feac7f2bc8abe694db796cfa3811002ae0914a8`, con su metadata RAG en **V164**, no en la
+V162 candidata que había anunciado antes del merge. Se mueve únicamente nuestro SQL a V165,
+sin cambios funcionales; V163/V164 RAG quedan intactas. #245 ya no es una dependencia de merge
+pendiente. No usar outOfOrder, repair ni modificar SQL ya aplicado. Los datos anteriores
+conservan modalidad FIXED y no se ocupan los huecos V155/V162. Las pruebas previas que citan
+V163/V164 económicas son históricas; no acreditan V165 ni esta integración.
+
+No existe evidencia de despliegue persistente de nuestras antiguas V163/V164 económicas:
+esta sesión solo las aplicó a contenedores efímeros. Si alguien desplegó esos HEAD fuera de esas pruebas,
+su entorno requiere verificar la cadena y coordinar compatibilidad antes de actualizar;
+la renumeración del código no corrige ni acredita automáticamente esa base.
+
+Curso NO_AI/UNKNOWN: el corte de Tutor incorporado desde develop responde `ai_disabled`
+antes de clasificar, buscar material o entrar a la admisión económica. Incluso con ENFORCE
+no genera asignación inicial, cuenta, reserva, débito ni despacho. Conserva auditoría y replay
+del resultado sin IA. El flujo AI_ENABLED mantiene la admisión de la asistencia completa.
+
+### Invariantes financieras
+
+- Saldo: asignado − histórico conciliado − liquidaciones netas − reservas pendientes.
+  Dinero financiero a ocho decimales; créditos administrativos conservan cuatro decimales.
+- Bolsa de cohorte como techo: no descontar otra vez de ella el consumo cubierto por
+  asignaciones; sí proteger compromisos propios del curso y excesos individuales no cubiertos.
+- Lock único de cohorte, transacciones cortas sin red, reserva/autorización/hecho físico
+  atómicos. Los triggers protegen financiación comprometida aunque se apaguen admisiones.
+- Transferir reserva del sobre al intento no reserva dos veces. Las entradas por evidencia
+  son append-only; refinamientos aplican solamente el delta y pueden ser negativos.
+- Uso parcial liquida solo lo sustentado y retiene incertidumbre; NULL no es cero.
+  Costo tardío superior se registra completo, puede generar deuda y bloquea nuevos despachos.
+- Cerrar el flujo libera sobre no utilizado, nunca retenciones expuestas. Recuperación
+  idempotente cierra sobres vencidos sin reenviar al proveedor ni devolver dinero incierto.
+- `VALID` es calidad técnica, no precio conocido. PROVIDER_COST puede entregar una respuesta
+  válida con retención pendiente; FIXED conserva confirmación contra ganador VALID.
+- Rechazos financieros son ProblemDetail 429/409/503, no respuestas pedagógicas exitosas.
+  El replay del Tutor conserva el rechazo original; después de recargar se usa una clave nueva.
+
+`TutorEconomicGate` separa esa frontera de la conversación y sus guardarraíles. Las agrupaciones
+internas de autoría, saldo y activación son inmutables; JsonUnwrapped mantiene el JSON plano
+de OpenAPI. `llm.gateway.economy.http.rejections{reason}` cuenta respuestas HTTP rechazadas,
+incluidos replays: no representa intentos físicos, admisiones nuevas ni débitos. No sumar
+esa métrica con contadores financieros para inferir gasto.
+
+### Activación no productiva: precondiciones y configuración
+
+1. Validar SHA candidato y cadena Flyway completa, incluido el upgrade desde V161. El servidor
+   informado con V146–V149 divergentes sigue **no acreditado**; no se interviene su historial.
+2. Actualizar todos los escritores del presupuesto antes de ENFORCE. Un escritor anterior
+   no conoce retenciones PROVIDER_COST. Tener Courses y auditoría disponibles; verificar
+   identidad y sanitización del Gateway real. No utilizar headers fabricados en la demo.
+3. Preparar cohorte/alumnos sintéticos activos, bolsa y selección administrativa de modelos
+   mediante los contratos existentes. No insertar datos en producción ni conceder crédito con GET.
+4. Configurar primero `LLM_GATEWAY_ECONOMY_OBSERVATION_ENABLED=true` y
+   `LLM_GATEWAY_ECONOMY_INDIVIDUAL_MODE=OBSERVE`, con charging false. Verificar atribución y
+   precios sin débitos. Los fondos declarados de proveedor/credencial siguen informativos.
+5. Tras autorización operativa, establecer `LLM_GATEWAY_ECONOMY_INDIVIDUAL_MODE=ENFORCE`,
+   `LLM_GATEWAY_ECONOMY_CHARGING_ENABLED=true`, `LLM_GATEWAY_ECONOMY_ENABLED_FUNCTIONS=TUTOR`,
+   `LLM_GATEWAY_ECONOMY_BALANCE_PROTECTION_ENABLED=true`,
+   `LLM_GATEWAY_ECONOMY_RECOVERY_ENABLED=true` y observación true. Configurar explícitamente
+   `LLM_GATEWAY_ECONOMY_INDIVIDUAL_INITIAL_ALLOCATION_USD`,
+   `LLM_GATEWAY_ECONOMY_INDIVIDUAL_MINIMUM_AVAILABLE_USD` (default 0),
+   `LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_CUTOFF` (UTC ya iniciado),
+   `LLM_GATEWAY_ECONOMY_INDIVIDUAL_ACTIVATION_REFERENCE` y
+   `LLM_GATEWAY_ECONOMY_INDIVIDUAL_COHORTS` (UUID separados por coma).
+6. Proporcionar mediante configuración externa Spring autorizada la lista
+   `llm.gateway.economy.individual.prices`. Cada binding requiere `deployment-id`,
+   `credential-id`, `configuration-sha256`, `price-source=ai_model_price:<UUID>`,
+   `limits.max-input-tokens`, `limits.max-output-tokens` y
+   `limits.token-bound=BYTE_BPE`. Corte/referencia/cohortes se agrupan en
+   `individual.activation`; las variables de entorno escalares anteriores no cambian.
+   La huella se calcula con `ProviderCostQuotes.configurationFingerprint` sobre la
+   configuración pública exacta, sin secretos. No inventar huellas ni precios de ejemplo
+   para un destino real. `compose.server.yaml` propaga los escalares; no monta por sí solo
+   el archivo de bindings. El operador debe preparar el montaje/configuración externa y
+   recrear el contenedor; esta implementación no ejecuta esos pasos.
+7. El primer vertical acepta únicamente destinos `openai-compatible` con cota BYTE_BPE
+   certificada por el responsable del destino: bytes UTF-8 + margen de framing y máximo de
+   salida efectivamente enviado. No es una garantía para cualquier tokenizer/protocolo.
+   Sin binding, tarifa específica vigente, coincidencia de configuración o cotas suficientes,
+   no se despacha. Cambios de URL/configuración, credencial o revisión de precio requieren
+   revalidar el binding. Un fallback genérico nunca habilita enforcement.
+8. Comprobar inicial único, consumo de clasificador y generación (embeddings cuando retrieval
+   esté habilitado), replay sin proveedor, agotamiento, recarga y nuevo consumo. Contrato y
+   responsabilidades de Back Office en su documento canónico; no afirmar E2E por mocks locales.
+
+Rollback operativo: deshabilitar nuevas admisiones con modo OFF y charging false; mantener
+observación, protección y recuperación para evidencia/compromisos pendientes. No borrar
+cuentas, entradas ni historial. OFF no perdona deudas ni resuelve costos desconocidos.
+La recuperación exige scheduling real; fail-fast comprueba su infraestructura, no su salud continua.
+No degradar al binario anterior después de crear operaciones PROVIDER_COST: ese lector no
+conoce sus términos ni retenciones. El rollback descrito es de flags sobre el binario nuevo,
+no una reversión de migraciones ni del historial.
+
+## Antecedente: cierre posterior a #190/#205/#211 integradas
+
+En ese incremento la conexión técnica existía en GatewayLogicalInvocation/GatewayLogicalSession, limitada
 a la llamada principal de Tutor y detrás de flags false más enabled-functions vacío.
 No hay implementación productiva de GatewayEconomicPolicyPort ni aperturas automáticas.
 El contrato de presupuestos permanece INFORMATIVE y no se publica un nuevo 429.

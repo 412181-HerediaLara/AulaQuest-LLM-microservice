@@ -22,7 +22,7 @@ class FakeOnlyQuestionModelTest {
 
   private static final UUID DEPLOYMENT_ID = UUID.fromString("00000000-0000-0000-0000-0000000000aa");
   private static final ModelInvocationResult REPLY =
-      new ModelInvocationResult("{\"type\":\"ESSAY\"}", "fake", "fake-generator", 10, 5);
+      new ModelInvocationResult("{\"type\":\"OPEN_ANSWER\"}", "fake", "fake-generator", 10, 5);
 
   private final FunctionModelConfigRepository configs = mock(FunctionModelConfigRepository.class);
   private final ModelDeploymentRepository deployments = mock(ModelDeploymentRepository.class);

@@ -46,10 +46,10 @@ final class GeneratorQuestionFactory {
   private static final String TYPE_TRUE_FALSE = "TRUE_FALSE";
 
   /** Tipo de respuesta de una palabra, igual que en {@code QuestionType}. */
-  private static final String TYPE_SINGLE_WORD = "SINGLE_WORD";
+  private static final String TYPE_SHORT_ANSWER = "SHORT_ANSWER";
 
   /** Tipo de desarrollo, igual que en {@code QuestionType}. */
-  private static final String TYPE_ESSAY = "ESSAY";
+  private static final String TYPE_OPEN_ANSWER = "OPEN_ANSWER";
 
   /** Largo máximo del enunciado fake, bajo el tope por defecto de 500. */
   private static final int STATEMENT_MAX_CHARS = 480;
@@ -93,8 +93,8 @@ final class GeneratorQuestionFactory {
       }
       case TYPE_TRUE_FALSE ->
           body.put("correctAnswer", sequence % PARITY == 0);
-      case TYPE_SINGLE_WORD -> body.put("correctAnswer", singleWord(fragment, sequence));
-      case TYPE_ESSAY -> body.put("expectedAnswer", essayAnswer(fragment, sequence));
+      case TYPE_SHORT_ANSWER -> body.put("correctAnswer", singleWord(fragment, sequence));
+      case TYPE_OPEN_ANSWER -> body.put("expectedAnswer", essayAnswer(fragment, sequence));
       default ->
           throw new ProviderException(
               "UNKNOWN_QUESTION_TYPE", "Tipo de pregunta no soportado: " + type);
