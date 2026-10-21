@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.TeacherEvaluationState;
 import ar.edu.utn.frc.tup.piv.llm.application.model.TeacherEvaluationSummary;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluationCorrectionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherEvaluationQueryPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -27,7 +29,8 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
    * por comas; nulo si no está marcado. Exige la misma cohorte que la fila. */
   private static final String REVIEW_SIGNALS =
       ", (select array_to_string(f.signals, ',') from llm.evaluation_review_flags f"
-          + " where f.attempt_id = %1$s.attempt_id and f.course_cohort_id = %1$s.course_cohort_id)"
+          + " where f.attempt_id = %1$s.attempt_id and f.course_cohort_id = %1$s.course_cohort_id"
+          + " and f.organization_id = ?)"
           + " as review_signals";
 
   /** Intentos publicados del curso; el filtro de puntaje se agrega después. */
@@ -37,7 +40,7 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
           + " null::varchar as last_reason"
           + REVIEW_SIGNALS.formatted("p")
           + " from llm.published_evaluations p"
-          + " where p.course_cohort_id = ?";
+          + " where p.course_cohort_id = ? and p.organization_id = ?";
 
   /** Qué es un intento sin nota en un curso: diferido, no completado y sin
    * evaluación publicada. Lo comparte el conteo del bloqueo de cierre de curso
@@ -60,7 +63,7 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
           + " p.evaluated_content_hash, p.score::int as score, p.confidence, p.request_id,"
           + " p.traceparent, p.rubric_version_id, p.rubric_kind, p.provider, p.model_version_id,"
           + " p.prompt_version, p.policy_version from llm.published_evaluations p"
-          + " where p.attempt_id = ? and p.course_cohort_id = ?";
+          + " where p.attempt_id = ? and p.course_cohort_id = ? and p.organization_id = ?";
 
   /** Cabecera de un intento diferido del curso que todavía no tiene nota. */
   private static final String DEFERRED_DETAIL =
@@ -84,15 +87,23 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
 
   /** Correcciones docentes de la evaluación. */
   private final EvaluationCorrectionPort corrections;
+  /** Contexto de organización validado para lecturas tenant-owned. */
+  private final OrganizationScopeContext organizationScope;
 
   /** @param jdbcParam acceso JDBC
    * @param mapperParam lector de JSON
-   * @param correctionsParam correcciones docentes */
+   * @param correctionsParam correcciones docentes
+   * @param organizationScopeParam contexto de organización de la operación */
+  @Autowired
   public TeacherEvaluationQueryAdapter(
-      JdbcTemplate jdbcParam, ObjectMapper mapperParam, EvaluationCorrectionPort correctionsParam) {
+      JdbcTemplate jdbcParam,
+      ObjectMapper mapperParam,
+      EvaluationCorrectionPort correctionsParam,
+      OrganizationScopeContext organizationScopeParam) {
     this.jdbc = jdbcParam;
     this.mapper = mapperParam;
     this.corrections = correctionsParam;
+    this.organizationScope = organizationScopeParam;
   }
 
   /** {@inheritDoc} */
@@ -103,13 +114,14 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
     var minScore = criteria.minScore();
     var maxScore = criteria.maxScore();
     boolean scored = minScore != null || maxScore != null;
+    UUID organizationId = organizationScope.requireOrganizationId();
     List<Object> params = new ArrayList<>();
     List<String> parts = new ArrayList<>();
     if (state == null || state == TeacherEvaluationState.PUBLISHED) {
-      parts.add(publishedRows(courseId, minScore, maxScore, params));
+      parts.add(publishedRows(courseId, minScore, maxScore, params, organizationId));
     }
     if (!scored && state != TeacherEvaluationState.PUBLISHED) {
-      parts.add(deferredRows(courseId, state, params));
+      parts.add(deferredRows(courseId, state, params, organizationId));
     }
     if (parts.isEmpty()) {
       return new TeacherEvaluationPage(List.of(), 0, page, size);
@@ -149,8 +161,14 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
   }
 
   private static String publishedRows(
-      UUID courseId, Integer minScore, Integer maxScore, List<Object> params) {
+      UUID courseId,
+      Integer minScore,
+      Integer maxScore,
+      List<Object> params,
+      UUID organizationId) {
+    params.add(organizationId);
     params.add(courseId);
+    params.add(organizationId);
     if (minScore != null) {
       params.add(minScore);
     }
@@ -163,7 +181,11 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
   }
 
   private static String deferredRows(
-      UUID courseId, TeacherEvaluationState state, List<Object> params) {
+      UUID courseId,
+      TeacherEvaluationState state,
+      List<Object> params,
+      UUID organizationId) {
+    params.add(organizationId);
     params.add(courseId);
     if (state == null) {
       return DEFERRED_ROWS;
@@ -197,7 +219,8 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
             PUBLISHED_DETAIL,
             (rs, row) -> publishedDetail(rs, page, size),
             attemptId,
-            courseId)
+            courseId,
+            organizationScope.requireOrganizationId())
         .stream()
         .findFirst();
   }

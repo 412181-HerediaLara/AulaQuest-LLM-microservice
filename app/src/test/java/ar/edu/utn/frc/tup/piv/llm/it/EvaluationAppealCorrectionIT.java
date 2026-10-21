@@ -367,9 +367,10 @@ class EvaluationAppealCorrectionIT extends AbstractIntegrationIT {
         "INSERT INTO llm.published_evaluations (id, attempt_id, course_cohort_id, learner_id,"
             + " rubric_version_id, rubric_kind, provider, model_version_id, prompt_version,"
             + " policy_version, evaluated_content_hash, score, created_at, confidence,"
-            + " effective_prompt, request_id, traceparent) VALUES (?, ?, ?, ?, ?::uuid,"
+            + " effective_prompt, request_id, traceparent, organization_id)"
+            + " VALUES (?, ?, ?, ?, ?::uuid,"
             + " 'MODULAR_CUSTOM', 'fake', 'fake-evaluator-v1', 'p-1', 'pol-1', ?, ?, ?, 0.9, ?,"
-            + " 'req-1', ?)",
+            + " 'req-1', ?, '00000000-0000-4000-8000-000000000001'::uuid)",
         evaluation, attempt, courseId, learnerId, SEEDED_RUBRIC, "a".repeat(64), score,
         Timestamp.from(createdAt), PROMPT, "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
     jdbc.update(

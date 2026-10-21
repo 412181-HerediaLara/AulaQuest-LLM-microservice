@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.DimensionRow;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository.EvaluationRow;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -38,7 +39,7 @@ class PublishedEvaluationRepositoryTest {
   }
 
   private void headerInsertReturns(int rows) {
-    when(jdbc.update(anyString(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+    when(jdbc.update(anyString(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
         .thenReturn(rows);
   }
 
@@ -92,7 +93,8 @@ class PublishedEvaluationRepositoryTest {
         isNull(),
         isNull(),
         isNull(),
-        isNull());
+        isNull(),
+        eq(OrganizationScopeContext.TUP_ORGANIZATION_ID));
 
     // Verify 2 dimension insertions
     verify(jdbc, times(2)).update(
@@ -103,7 +105,9 @@ class PublishedEvaluationRepositoryTest {
         anyString(),
         any(java.math.BigDecimal.class),
         any(Integer.class),
-        any(Integer.class));
+        any(Integer.class),
+        eq(evaluationId),
+        eq(OrganizationScopeContext.TUP_ORGANIZATION_ID));
   }
 
   @Test
@@ -149,7 +153,8 @@ class PublishedEvaluationRepositoryTest {
         isNull(),
         isNull(),
         isNull(),
-        isNull());
+        isNull(),
+        eq(OrganizationScopeContext.TUP_ORGANIZATION_ID));
   }
 
   @Test
@@ -175,6 +180,8 @@ class PublishedEvaluationRepositoryTest {
     when(rsEvaluation.getString("evaluated_content_hash")).thenReturn("c".repeat(64));
     when(rsEvaluation.getInt("score")).thenReturn(92);
     when(rsEvaluation.getTimestamp("created_at")).thenReturn(createdAt);
+    when(rsEvaluation.getObject("organization_id", UUID.class))
+        .thenReturn(OrganizationScopeContext.TUP_ORGANIZATION_ID);
 
     ResultSet rsDim = mock(ResultSet.class);
     UUID dimId = UUID.randomUUID();
@@ -192,13 +199,21 @@ class PublishedEvaluationRepositoryTest {
     ArgumentCaptor<RowMapper<DimensionRow>> dimMapperCaptor = ArgumentCaptor.forClass(RowMapper.class);
 
     // Mock query execution
-    when(jdbc.query(anyString(), evalMapperCaptor.capture(), eq(attemptId)))
+    when(jdbc.query(
+            anyString(),
+            evalMapperCaptor.capture(),
+            eq(attemptId),
+            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID)))
         .thenAnswer(invocation -> {
           RowMapper<EvaluationRow> mapper = evalMapperCaptor.getValue();
           return List.of(mapper.mapRow(rsEvaluation, 1));
         });
 
-    when(jdbc.query(anyString(), dimMapperCaptor.capture(), eq(evaluationId)))
+    when(jdbc.query(
+            anyString(),
+            dimMapperCaptor.capture(),
+            eq(evaluationId),
+            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID)))
         .thenAnswer(invocation -> {
           RowMapper<DimensionRow> mapper = dimMapperCaptor.getValue();
           return List.of(mapper.mapRow(rsDim, 1));
@@ -220,11 +235,68 @@ class PublishedEvaluationRepositoryTest {
   @Test
   void findByAttempt_returnsEmptyWhenNotFound() {
     UUID attemptId = UUID.randomUUID();
-    when(jdbc.query(anyString(), any(RowMapper.class), eq(attemptId)))
+    when(jdbc.query(
+            anyString(),
+            any(RowMapper.class),
+            eq(attemptId),
+            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID)))
         .thenReturn(List.of());
 
     Optional<EvaluationRow> result = repository.findByAttempt(attemptId);
     assertThat(result).isEmpty();
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void findByAttemptScopesForeignEvaluationsInBothDirections() {
+    OrganizationScopeContext scope = new OrganizationScopeContext("on");
+    PublishedEvaluationRepository scopedRepository = new PublishedEvaluationRepository(jdbc, scope);
+    UUID organizationA = UUID.randomUUID();
+    UUID organizationB = UUID.randomUUID();
+    UUID attemptInA = UUID.randomUUID();
+    UUID attemptInB = UUID.randomUUID();
+    when(jdbc.query(
+            anyString(),
+            any(RowMapper.class),
+            eq(attemptInB),
+            eq(organizationA)))
+        .thenReturn(List.of());
+    when(jdbc.query(
+            anyString(),
+            any(RowMapper.class),
+            eq(attemptInA),
+            eq(organizationB)))
+        .thenReturn(List.of());
+
+    try (var binding = scope.bindRequest("user", organizationA.toString())) {
+      assertThat(scopedRepository.findByAttempt(attemptInB)).isEmpty();
+    }
+    try (var binding = scope.bindRequest("user", organizationB.toString())) {
+      assertThat(scopedRepository.findByAttempt(attemptInA)).isEmpty();
+    }
+
+    verify(jdbc)
+        .query(
+            org.mockito.ArgumentMatchers.contains("WHERE attempt_id = ? AND organization_id = ?"),
+            any(RowMapper.class),
+            eq(attemptInB),
+            eq(organizationA));
+    verify(jdbc)
+        .query(
+            org.mockito.ArgumentMatchers.contains("WHERE attempt_id = ? AND organization_id = ?"),
+            any(RowMapper.class),
+            eq(attemptInA),
+            eq(organizationB));
+  }
+
+  @Test
+  void findByAttemptRequiresOrganizationWhenMultiOrgIsEnabled() {
+    OrganizationScopeContext scope = new OrganizationScopeContext("on");
+    PublishedEvaluationRepository scopedRepository = new PublishedEvaluationRepository(jdbc, scope);
+
+    assertThat(org.assertj.core.api.Assertions.catchThrowable(
+            () -> scopedRepository.findByAttempt(UUID.randomUUID())))
+        .isInstanceOf(OrganizationScopeContext.OrganizationScopeUnavailableException.class);
   }
 
   @Test

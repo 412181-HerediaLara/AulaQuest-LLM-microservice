@@ -235,9 +235,10 @@ class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
         "INSERT INTO llm.published_evaluations (id, attempt_id, course_cohort_id, learner_id,"
             + " rubric_version_id, rubric_kind, provider, model_version_id, prompt_version,"
             + " policy_version, evaluated_content_hash, score, confidence, effective_prompt,"
-            + " request_id, traceparent) VALUES (?, ?, ?, ?,"
+            + " request_id, traceparent, organization_id) VALUES (?, ?, ?, ?,"
             + " '10000000-0000-0000-0000-000000000002'::uuid, 'MODULAR_CUSTOM', 'fake',"
-            + " 'fake-evaluator-v1', 'p-1', 'pol-1', ?, 80, 0.90, 'prompt', 'req-1', 'tp-1')",
+            + " 'fake-evaluator-v1', 'p-1', 'pol-1', ?, 80, 0.90, 'prompt', 'req-1', 'tp-1',"
+            + " '00000000-0000-4000-8000-000000000001'::uuid)",
         UUID.randomUUID(), attempt, courseId, UUID.randomUUID(), "a".repeat(64));
   }
 

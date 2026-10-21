@@ -144,8 +144,10 @@ class PublishedEvaluationPersistenceIT extends AbstractIntegrationIT {
     assertThatThrownBy(() -> jdbc.update(
             "INSERT INTO llm.published_evaluations (attempt_id, course_cohort_id, learner_id,"
                 + " rubric_version_id, rubric_kind, provider, model_version_id,"
-                + " evaluated_content_hash, score) VALUES (?, gen_random_uuid(), gen_random_uuid(),"
-                + " ?, 'DEFAULT_INSTITUTIONAL', 'fake', 'm', ?, 50)",
+                + " evaluated_content_hash, score, organization_id)"
+                + " VALUES (?, gen_random_uuid(), gen_random_uuid(),"
+                + " ?, 'DEFAULT_INSTITUTIONAL', 'fake', 'm', ?, 50,"
+                + " '00000000-0000-4000-8000-000000000001'::uuid)",
             attemptId, rubricVersionId, contentHash))
         .isInstanceOf(DataIntegrityViolationException.class);
   }

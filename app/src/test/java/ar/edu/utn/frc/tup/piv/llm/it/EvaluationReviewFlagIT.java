@@ -70,8 +70,9 @@ class EvaluationReviewFlagIT extends AbstractIntegrationIT {
     assertThatThrownBy(
             () ->
                 jdbc.update(
-                    "insert into llm.evaluation_review_flags (attempt_id, course_cohort_id, signals)"
-                        + " values (?, ?, '{}')",
+                    "insert into llm.evaluation_review_flags"
+                        + " (attempt_id, course_cohort_id, signals, organization_id)"
+                        + " values (?, ?, '{}', '00000000-0000-4000-8000-000000000001'::uuid)",
                     UUID.randomUUID(),
                     course))
         .isInstanceOf(DataAccessException.class);
@@ -138,8 +139,10 @@ class EvaluationReviewFlagIT extends AbstractIntegrationIT {
         "INSERT INTO llm.published_evaluations (id, attempt_id, course_cohort_id, learner_id,"
             + " rubric_version_id, rubric_kind, provider, model_version_id, prompt_version,"
             + " policy_version, evaluated_content_hash, score, confidence, effective_prompt,"
-            + " request_id, traceparent) VALUES (?, ?, ?, ?, ?::uuid, 'MODULAR_CUSTOM', 'fake',"
-            + " 'fake-evaluator-v1', 'p-1', 'pol-1', ?, 80, 0.90, 'prompt', 'req-1', ?)",
+            + " request_id, traceparent, organization_id)"
+            + " VALUES (?, ?, ?, ?, ?::uuid, 'MODULAR_CUSTOM', 'fake',"
+            + " 'fake-evaluator-v1', 'p-1', 'pol-1', ?, 80, 0.90, 'prompt', 'req-1', ?, '"
+            + "00000000-0000-4000-8000-000000000001'::uuid)",
         UUID.randomUUID(), attempt, courseId, UUID.randomUUID(), SEEDED_RUBRIC, "a".repeat(64),
         "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
     return attempt;
