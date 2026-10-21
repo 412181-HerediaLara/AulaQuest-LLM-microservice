@@ -10,7 +10,7 @@ info:
 
     Cada modelo de `ProviderConnectionTest` ("Probar conexión" de un proveedor nuevo o guardado, global, del curso o de "Mis keys") suma el campo opcional `recommended_for`: las funciones (`tutor`, `evaluator`, `generator`, `moderator`) para las que ese modelo es el recomendado. Se omite si el modelo no es recomendado para ninguna. Es una sugerencia para destacar en los selectores: no cambia qué se puede registrar ni asignar. Sin migración.
 
-    El descubrimiento de Groq, OpenRouter y Gemini se filtra a una lista fija de modelos: "Probar conexión" devuelve solo los que el proveedor publica y están en esa lista. Los modelos ya registrados siguen funcionando. Si ninguno coincide, la lista llega vacía.
+    El descubrimiento de Groq, OpenRouter y Gemini se filtra a una lista fija de modelos: "Probar conexión" devuelve solo los que el proveedor publica y están en esa lista. Los modelos ya registrados siguen funcionando. Si ninguno coincide, la lista llega vacía. Registrar un modelo de chat que no está en esa lista responde 400 `validation_error`; los embeddings y el safeguard de Groq se siguen registrando a mano.
 
     ## Cambios de la 4.3.0 (aditivo)
 
