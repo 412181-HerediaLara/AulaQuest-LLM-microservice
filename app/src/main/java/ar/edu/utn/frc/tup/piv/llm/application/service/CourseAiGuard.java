@@ -1,17 +1,24 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationDependencyUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
  * Guarda de aplicación que decide si un curso/cohorte puede consumir IA.
  * Consulta {@link CourseAiModePort} en cada llamada; sin caché propia
  * (la de 60 s de {@code GatewayCourseAiEnabledClient} es suficiente).
+ * Para calibración usa además {@link CourseCalibrationPermissionPort}, que
+ * distingue el rechazo de la imposibilidad de verificar el permiso.
  */
 @Service
 public class CourseAiGuard {
@@ -19,11 +26,29 @@ public class CourseAiGuard {
   /** Puerto de salida para consultar el modo de IA de la cohorte. */
   private final CourseAiModePort modes;
 
+  /** Puerto de salida para consultar el permiso de calibración. */
+  private final CourseCalibrationPermissionPort calibrationPermissions;
+
   /**
+   * Constructor de compatibilidad: sin fuente de permiso de calibración,
+   * cualquier consulta de calibración queda denegada.
+   *
    * @param modesParam puerto hacia el dato de modo de IA por cohorte
    */
   public CourseAiGuard(CourseAiModePort modesParam) {
+    this(modesParam, courseCohortId -> CalibrationPermission.DENIED);
+  }
+
+  /**
+   * @param modesParam puerto hacia el dato de modo de IA por cohorte
+   * @param calibrationPermissionsParam puerto hacia el permiso de calibración
+   */
+  @Autowired
+  public CourseAiGuard(
+      CourseAiModePort modesParam,
+      CourseCalibrationPermissionPort calibrationPermissionsParam) {
     this.modes = modesParam;
+    this.calibrationPermissions = calibrationPermissionsParam;
   }
 
   /** {@code true} solo con {@code AI_ENABLED}; con {@code null}, {@code UNKNOWN}
@@ -41,6 +66,23 @@ public class CourseAiGuard {
     }
   }
 
+  /** Resuelve el permiso de calibración sin cortocircuitar con {@link #allows(UUID)}:
+   * si Cursos no responde, devuelve {@link CalibrationPermission#UNAVAILABLE}
+   * aunque ai_enabled esté cacheado en true.
+   * @param courseCohortId identificador de la cohorte
+   * @return el permiso de calibración; nunca lanza */
+  public CalibrationPermission calibrationPermission(UUID courseCohortId) {
+    if (courseCohortId == null) {
+      return CalibrationPermission.UNAVAILABLE;
+    }
+    try {
+      CalibrationPermission permission = calibrationPermissions.permissionOf(courseCohortId);
+      return permission == null ? CalibrationPermission.UNAVAILABLE : permission;
+    } catch (RuntimeException e) {
+      return CalibrationPermission.UNAVAILABLE;
+    }
+  }
+
   /**
    * Verifica que la cohorte tenga IA habilitada y lanza si no la tiene.
    *
@@ -51,6 +93,24 @@ public class CourseAiGuard {
   public void requireAi(UUID courseCohortId, AiCallDomain domain) {
     if (!allows(courseCohortId)) {
       throw new CourseAiDisabledException(courseCohortId, domain);
+    }
+  }
+
+  /** Verifica que la cohorte pueda calibrar y lanza según el estado de Cursos.
+   * @param courseCohortId identificador de la cohorte a verificar
+   * @param domain dominio funcional de la llamada
+   * @throws CourseAiDisabledException si Cursos deniega el permiso
+   * @throws CourseCohortNotFoundException si la cohorte no existe
+   * @throws CalibrationDependencyUnavailableException si no se pudo verificar */
+  public void requireCalibration(UUID courseCohortId, AiCallDomain domain) {
+    switch (calibrationPermission(courseCohortId)) {
+      case ALLOWED -> {
+        // La cohorte puede gastar IA en calibración.
+      }
+      case DENIED -> throw new CourseAiDisabledException(courseCohortId, domain);
+      case NOT_FOUND -> throw new CourseCohortNotFoundException(courseCohortId);
+      case UNAVAILABLE -> throw new CalibrationDependencyUnavailableException(courseCohortId);
+      default -> throw new CalibrationDependencyUnavailableException(courseCohortId);
     }
   }
 
