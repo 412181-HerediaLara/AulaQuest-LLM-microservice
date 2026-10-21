@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -21,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialPlacement;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagJobState;
@@ -35,6 +37,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.PlatformTransactionManager;
 
@@ -487,5 +490,48 @@ class RagMaterialIndexerTest {
     assertThatThrownBy(() -> indexer.ingestText(job, List.of(new ExtractedPage(1, "material"))))
         .isInstanceOf(DuplicateKeyException.class);
     verify(documents, times(1)).saveMaterial(any(), any(), any());
+  }
+  @Test
+  void aJobWithPlacementPassesItsPlacementToLinkMaterial() {
+    MaterialPlacement placement =
+        new MaterialPlacement(UUID.randomUUID(), UUID.randomUUID(), 2);
+    RagIngestionJob job =
+        new RagIngestionJob(
+            new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
+            new RagIngestionJob.Source(
+                "cnt-1",
+                SourceType.FILE,
+                "http://example.com/f.pdf",
+                null,
+                1,
+                null,
+                null,
+                null,
+                "application/pdf",
+                "apunte.pdf",
+                1024L,
+                "Unidad I",
+                "Tema A",
+                "es",
+                placement),
+            new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
+    List<ExtractedPage> pages =
+        List.of(new ExtractedPage(1, "contenido suficientemente largo"));
+    stubFullIngestion(job, false);
+
+    indexer.ingestText(job, pages);
+
+    ArgumentCaptor<MaterialMetadata> metadataCaptor =
+        ArgumentCaptor.forClass(MaterialMetadata.class);
+    verify(documents, atLeastOnce())
+        .linkMaterial(
+            eq(job.courseCohortId()),
+            eq(job.contentId()),
+            any(),
+            eq(true),
+            metadataCaptor.capture());
+    assertThat(metadataCaptor.getAllValues())
+        .isNotEmpty()
+        .allMatch(meta -> placement.equals(meta.placement()));
   }
 }

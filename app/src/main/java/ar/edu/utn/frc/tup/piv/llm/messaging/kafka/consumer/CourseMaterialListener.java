@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.CourseMaterialKafkaConfiguration
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.RagSourceProperties;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentUploadValidator;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialPlacement;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportedMediaTypes;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
@@ -271,7 +272,11 @@ public class CourseMaterialListener {
             sizeBytes,
             text(payload, "unit"),
             text(payload, "topic"),
-            language);
+            language,
+            MaterialPlacement.ofNullable(
+                uuidOrNull(payload, "course_section_id"),
+                uuidOrNull(payload, "unit_section_id"),
+                unitOrderOrNull(payload)));
     materialIngestion
         .enqueue(UUID.fromString(courseCohortId), source)
         .ifPresentOrElse(
@@ -336,7 +341,11 @@ public class CourseMaterialListener {
             null,
             text(payload, "unit"),
             text(payload, "topic"),
-            text(payload, "language"));
+            text(payload, "language"),
+            MaterialPlacement.ofNullable(
+                uuidOrNull(payload, "course_section_id"),
+                uuidOrNull(payload, "unit_section_id"),
+                unitOrderOrNull(payload)));
     materialIngestion
         .enqueue(UUID.fromString(courseCohortId), source)
         .ifPresentOrElse(
@@ -631,6 +640,48 @@ public class CourseMaterialListener {
   private static String text(JsonNode payload, String field) {
     JsonNode node = payload.get(field);
     return node == null || node.isNull() ? null : node.asText();
+  }
+
+  /** Extrae un UUID opcional del payload si tiene un formato válido; si no,
+   * registra debug con el nombre del campo sin el valor ni el payload y devuelve {@code null} (HU 11990).
+   * @param payload nodo raíz del payload del evento
+   * @param field nombre del campo a extraer
+   * @return el UUID parseado, o {@code null} si falta o no es un UUID válido */
+  private static UUID uuidOrNull(JsonNode payload, String field) {
+    if (payload == null) {
+      return null;
+    }
+    JsonNode node = payload.get(field);
+    if (node == null || node.isNull()) {
+      return null;
+    }
+    String text = node.asText();
+    if (isUuid(text)) {
+      return UUID.fromString(text);
+    }
+    LOG.debug("Campo {} no es un UUID válido", field);
+    return null;
+  }
+
+  /** Extrae el orden de unidad si es un entero >= 0 dentro del rango de int (HU 11990).
+   * @param payload nodo payload o nodo del campo unit_order
+   * @return el orden de unidad, o {@code null} si falta o no es un entero >= 0 */
+  private static Integer unitOrderOrNull(JsonNode payload) {
+    if (payload == null) {
+      return null;
+    }
+    JsonNode node = payload.isObject() ? payload.get("unit_order") : payload;
+    if (node == null || node.isNull()) {
+      return null;
+    }
+    if (node.isIntegralNumber() && node.canConvertToInt()) {
+      int value = node.intValue();
+      if (value >= 0) {
+        return value;
+      }
+    }
+    LOG.debug("Campo unit_order no es un entero >= 0 válido");
+    return null;
   }
 
   private static boolean isUuid(String value) {

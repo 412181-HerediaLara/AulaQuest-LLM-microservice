@@ -175,7 +175,8 @@ public class RagMaterialIndexer {
     }
     String fileName = materialName(job.source(), contentId);
     MaterialMetadata metadata =
-        new MaterialMetadata(fileName, job.source().unit(), job.source().topic());
+        new MaterialMetadata(
+            fileName, job.source().unit(), job.source().topic(), job.source().placement());
     Optional<Integer> activeVersion = documents.activeVersion(courseCohortId, contentId);
     if (activeVersion.filter(indexed -> indexed >= version).isPresent()) {
       // Evento fuera de orden o reentrega: la versión activa ya es igual o más

@@ -20,6 +20,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationServic
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.RagSourceProperties;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialPlacement;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -946,5 +948,176 @@ class CourseMaterialListenerTest {
 
     verify(deadLetterPublisher).send(any(), any(), any(), any());
     verify(materialIngestion, never()).enqueue(any(), any());
+  }
+  @Test
+  void publishedFileWithPlacementFieldsEnqueuesWithMaterialPlacement() {
+    UUID cohort = UUID.randomUUID();
+    UUID materialId = UUID.randomUUID();
+    UUID courseSectionId = UUID.randomUUID();
+    UUID unitSectionId = UUID.randomUUID();
+    int unitOrder = 3;
+
+    String payload =
+        publishedPayload(cohort, materialId)
+            .replace(
+                "\"course_cohort_id\":\"" + cohort + "\",",
+                "\"course_cohort_id\":\"" + cohort + "\","
+                    + "\"course_section_id\":\"" + courseSectionId + "\","
+                    + "\"unit_section_id\":\"" + unitSectionId + "\","
+                    + "\"unit_order\":" + unitOrder + ",");
+    String body = envelope("COURSE_MATERIAL_PUBLISHED", payload);
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    ArgumentCaptor<RagIngestionJob.Source> captor =
+        ArgumentCaptor.forClass(RagIngestionJob.Source.class);
+    verify(materialIngestion).enqueue(eq(cohort), captor.capture());
+    RagIngestionJob.Source source = captor.getValue();
+    assertThat(source.placement())
+        .isEqualTo(new MaterialPlacement(courseSectionId, unitSectionId, unitOrder));
+    assertThat(source.contentId()).isEqualTo(materialId.toString());
+    assertThat(source.sourceType()).isEqualTo(SourceType.FILE);
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
+  void publishedLinkWithPlacementFieldsEnqueuesWithMaterialPlacement() {
+    listener = newListener(true, false);
+    UUID cohort = UUID.randomUUID();
+    UUID materialId = UUID.randomUUID();
+    UUID courseSectionId = UUID.randomUUID();
+    UUID unitSectionId = UUID.randomUUID();
+    int unitOrder = 0;
+    String url = "https://example.com/guia";
+
+    String payload =
+        externalPayload(cohort, materialId, "LINK", url)
+            .replace(
+                "\"course_cohort_id\":\"" + cohort + "\",",
+                "\"course_cohort_id\":\"" + cohort + "\","
+                    + "\"course_section_id\":\"" + courseSectionId + "\","
+                    + "\"unit_section_id\":\"" + unitSectionId + "\","
+                    + "\"unit_order\":" + unitOrder + ",");
+    String body = envelope("COURSE_MATERIAL_PUBLISHED", payload);
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    ArgumentCaptor<RagIngestionJob.Source> captor =
+        ArgumentCaptor.forClass(RagIngestionJob.Source.class);
+    verify(materialIngestion).enqueue(eq(cohort), captor.capture());
+    RagIngestionJob.Source source = captor.getValue();
+    assertThat(source.placement())
+        .isEqualTo(new MaterialPlacement(courseSectionId, unitSectionId, unitOrder));
+    assertThat(source.contentId()).isEqualTo(materialId.toString());
+    assertThat(source.sourceType()).isEqualTo(SourceType.LINK);
+    assertThat(source.url()).isEqualTo(url);
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
+  void publishedMaterialWithoutPlacementFieldsHasNullPlacementAndIdenticalSource() {
+    UUID cohort = UUID.randomUUID();
+    UUID materialId = UUID.randomUUID();
+    String body = envelope("COURSE_MATERIAL_PUBLISHED", publishedPayload(cohort, materialId));
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    ArgumentCaptor<RagIngestionJob.Source> captor =
+        ArgumentCaptor.forClass(RagIngestionJob.Source.class);
+    verify(materialIngestion).enqueue(eq(cohort), captor.capture());
+    RagIngestionJob.Source source = captor.getValue();
+    assertThat(source.placement()).isNull();
+    assertThat(source.contentId()).isEqualTo(materialId.toString());
+    assertThat(source.sourceType()).isEqualTo(SourceType.FILE);
+    assertThat(source.fileName()).isEqualTo("apunte.pdf");
+    assertThat(source.sizeBytes()).isEqualTo(2048L);
+    assertThat(source.version()).isEqualTo(1);
+    assertThat(source.mediaType()).isEqualTo("application/pdf");
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+      "\"unit_order\": -1",
+      "\"unit_order\": 2.5",
+      "\"unit_order\": \"tres\"",
+      "\"unit_order\": \"0\""
+  })
+  void publishedMaterialWithInvalidUnitOrderSetsPlacementFieldNullWithoutDeadLetter(String invalidUnitOrder) {
+    UUID cohort = UUID.randomUUID();
+    UUID materialId = UUID.randomUUID();
+    UUID courseSectionId = UUID.randomUUID();
+    UUID unitSectionId = UUID.randomUUID();
+
+    String payload =
+        publishedPayload(cohort, materialId)
+            .replace(
+                "\"course_cohort_id\":\"" + cohort + "\",",
+                "\"course_cohort_id\":\"" + cohort + "\","
+                    + "\"course_section_id\":\"" + courseSectionId + "\","
+                    + "\"unit_section_id\":\"" + unitSectionId + "\","
+                    + invalidUnitOrder + ",");
+    String body = envelope("COURSE_MATERIAL_PUBLISHED", payload);
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    ArgumentCaptor<RagIngestionJob.Source> captor =
+        ArgumentCaptor.forClass(RagIngestionJob.Source.class);
+    verify(materialIngestion).enqueue(eq(cohort), captor.capture());
+    RagIngestionJob.Source source = captor.getValue();
+    assertThat(source.placement())
+        .isEqualTo(new MaterialPlacement(courseSectionId, unitSectionId, null));
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
+  void publishedMaterialWithInvalidUuidsSetsPlacementFieldsNullWithoutDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    UUID materialId = UUID.randomUUID();
+
+    String payload =
+        publishedPayload(cohort, materialId)
+            .replace(
+                "\"course_cohort_id\":\"" + cohort + "\",",
+                "\"course_cohort_id\":\"" + cohort + "\","
+                    + "\"course_section_id\":\"not-a-uuid\","
+                    + "\"unit_section_id\":\"also-not-uuid\","
+                    + "\"unit_order\": 5,");
+    String body = envelope("COURSE_MATERIAL_PUBLISHED", payload);
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    ArgumentCaptor<RagIngestionJob.Source> captor =
+        ArgumentCaptor.forClass(RagIngestionJob.Source.class);
+    verify(materialIngestion).enqueue(eq(cohort), captor.capture());
+    RagIngestionJob.Source source = captor.getValue();
+    assertThat(source.placement())
+        .isEqualTo(new MaterialPlacement(null, null, 5));
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
+  void publishedMaterialWithAllPlacementFieldsInvalidResultsInNullPlacementWithoutDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+    UUID materialId = UUID.randomUUID();
+
+    String payload =
+        publishedPayload(cohort, materialId)
+            .replace(
+                "\"course_cohort_id\":\"" + cohort + "\",",
+                "\"course_cohort_id\":\"" + cohort + "\","
+                    + "\"course_section_id\":\"invalid-uuid\","
+                    + "\"unit_section_id\":\"invalid-uuid\","
+                    + "\"unit_order\": -5,");
+    String body = envelope("COURSE_MATERIAL_PUBLISHED", payload);
+
+    listener.onMessage(body, cohort.toString(), headers());
+
+    ArgumentCaptor<RagIngestionJob.Source> captor =
+        ArgumentCaptor.forClass(RagIngestionJob.Source.class);
+    verify(materialIngestion).enqueue(eq(cohort), captor.capture());
+    RagIngestionJob.Source source = captor.getValue();
+    assertThat(source.placement()).isNull();
+    verifyNoInteractions(deadLetterPublisher);
   }
 }
