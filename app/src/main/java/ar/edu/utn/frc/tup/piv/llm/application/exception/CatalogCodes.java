@@ -231,16 +231,28 @@ public final class CatalogCodes {
     return new CodedException(VALIDATION_ERROR, detail);
   }
 
-  /** Falla de validación de un campo que responde 422, el estado que el
-   * endpoint ya devolvía antes de que {@code VALIDATION_ERROR} fuera 400.
+  /** Validación de un campo que responde 422, el estado histórico del endpoint.
    * @param detail texto para humanos
    * @param field nombre del campo inválido
    * @param fieldCode código de validación del campo
-   * @param params datos variables de la regla (límites, valores permitidos)
+   * @param params datos variables de la regla
    * @return falla {@code VALIDATION_ERROR} con un error por campo y estado 422 */
   public static CodedException unprocessable(
       String detail, String field, String fieldCode, Map<String, Object> params) {
-    return invalid(detail, field, fieldCode, params).withHttpStatus(HTTP_UNPROCESSABLE);
+    return unprocessable(detail, field, fieldCode, params, null);
+  }
+
+  /** @param detail texto para humanos
+   * @param field campo inválido
+   * @param fieldCode código del campo
+   * @param params datos variables
+   * @param cause causa original, puede ser {@code null}
+   * @return la misma falla de 422, con su causa */
+  public static CodedException unprocessable(
+      String detail, String field, String fieldCode, Map<String, Object> params, Throwable cause) {
+    return new CodedException(
+            VALIDATION_ERROR, detail, Map.of(), List.of(fieldError(field, fieldCode, params)), cause)
+        .withHttpStatus(HTTP_UNPROCESSABLE);
   }
 
   /** Falla de validación con varios errores por campo que responde 422.

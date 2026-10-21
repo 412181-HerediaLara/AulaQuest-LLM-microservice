@@ -112,9 +112,14 @@ public class CalibrationActivationService {
       UUID courseId, UUID runId, CallerIdentity actor) {
     var run =
         runs.findTargets(courseId, runId)
-            .orElseThrow(() -> CatalogCodes.calibrationConflict(CatalogCodes.CALIBRATION_RUN_NOT_FOUND, Map.of("courseId", courseId, "runId", runId)));
+            .orElseThrow(
+                () ->
+                    CatalogCodes.calibrationConflict(
+                        CatalogCodes.CALIBRATION_RUN_NOT_FOUND,
+                        Map.of("courseId", courseId, "runId", runId)));
     if (run.rubricVersionId() == null || run.goldenSetVersionId() == null) {
-      throw CatalogCodes.calibrationConflict(CatalogCodes.CALIBRATION_RUN_TARGETS_MISSING, Map.of("courseId", courseId, "runId", runId));
+      throw CatalogCodes.calibrationConflict(
+          CatalogCodes.CALIBRATION_RUN_TARGETS_MISSING, Map.of("courseId", courseId, "runId", runId));
     }
     hierarchy.saveBaseline(
         new CourseBaseline(

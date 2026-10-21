@@ -406,22 +406,22 @@ public class CalibrationDraftService {
 
   private static void validateBaseline(String baseline) {
     if (baseline == null || baseline.isBlank() || baseline.length() > MAX_BASELINE_LENGTH) {
-      throw baselineInvalid();
+      throw baselineInvalid(null);
     }
     try {
       JsonNode value = JSON.readTree(baseline);
       if (value == null || !value.isObject()) {
-        throw baselineInvalid();
+        throw baselineInvalid(null);
       }
     } catch (java.io.IOException unreadable) {
-      throw baselineInvalid();
+      throw baselineInvalid(unreadable);
     }
   }
 
-  private static CodedException baselineInvalid() {
+  private static CodedException baselineInvalid(Throwable cause) {
     return CatalogCodes.unprocessable(
         "Calibration draft baseline must be a JSON object",
-        "baseline", CatalogCodes.VALIDATION_INVALID_FORMAT, Map.of());
+        "baseline", CatalogCodes.VALIDATION_INVALID_FORMAT, Map.of(), cause);
   }
 
   private static void requireEditable(CalibrationDraft draft) {
