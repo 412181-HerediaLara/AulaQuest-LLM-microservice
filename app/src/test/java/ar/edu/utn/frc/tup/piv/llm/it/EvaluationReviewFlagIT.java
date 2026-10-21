@@ -152,8 +152,9 @@ class EvaluationReviewFlagIT extends AbstractIntegrationIT {
     UUID attempt = UUID.randomUUID();
     jdbc.update(
         "INSERT INTO llm.deferred_evaluations (attempt_id, course_cohort_id, learner_id,"
-            + " transcript, retry_count, state, last_reason)"
-            + " VALUES (?, ?, ?, '[]'::jsonb, 1, 'DEFERRED', 'MODEL_UNAVAILABLE')",
+            + " transcript, retry_count, state, last_reason, organization_id)"
+            + " VALUES (?, ?, ?, '[]'::jsonb, 1, 'DEFERRED', 'MODEL_UNAVAILABLE',"
+            + " '00000000-0000-4000-8000-000000000001'::uuid)",
         attempt, courseId, UUID.randomUUID());
     return attempt;
   }

@@ -171,8 +171,9 @@ class NotificationKafkaRecoveryIT extends AbstractIntegrationIT {
     for (UUID cohortId : List.of(firstCohort, lastCohort)) {
       jdbc.update("""
           insert into llm.deferred_evaluations
-            (attempt_id, course_cohort_id, learner_id, transcript, state, incident_id, last_reason)
-          values (?, ?, ?, null, 'COMPLETED', ?, 'MODEL_UNAVAILABLE')
+            (attempt_id, course_cohort_id, learner_id, transcript, state, incident_id, last_reason, organization_id)
+          values (?, ?, ?, null, 'COMPLETED', ?, 'MODEL_UNAVAILABLE',
+                  '00000000-0000-4000-8000-000000000001'::uuid)
           """, UUID.randomUUID(), cohortId, UUID.randomUUID(), incidentId);
       when(recipients.resolve(eq(cohortId), eq(Role.ADMIN), isNull(), any(Correlation.class)))
           .thenReturn(List.of(adminId));
@@ -223,8 +224,9 @@ class NotificationKafkaRecoveryIT extends AbstractIntegrationIT {
     UUID teacherId = UUID.randomUUID();
     jdbc.update("""
         insert into llm.deferred_evaluations
-          (attempt_id, course_cohort_id, learner_id, transcript, state, last_reason)
-        values (?, ?, ?, null, 'RETRY_EXHAUSTED', 'MODEL_UNAVAILABLE')
+          (attempt_id, course_cohort_id, learner_id, transcript, state, last_reason, organization_id)
+        values (?, ?, ?, null, 'RETRY_EXHAUSTED', 'MODEL_UNAVAILABLE',
+                '00000000-0000-4000-8000-000000000001'::uuid)
         """, attemptId, cohortId, UUID.randomUUID());
     when(recipients.resolve(eq(cohortId), eq(Role.ADMIN), isNull(), any(Correlation.class)))
         .thenReturn(List.of(adminId));
@@ -252,8 +254,9 @@ class NotificationKafkaRecoveryIT extends AbstractIntegrationIT {
         """, incidentId, "MODEL_UNAVAILABLE");
     jdbc.update("""
         insert into llm.deferred_evaluations
-          (attempt_id, course_cohort_id, learner_id, transcript, state, incident_id, last_reason)
-        values (?, ?, ?, null, 'COMPLETED', ?, 'MODEL_UNAVAILABLE')
+          (attempt_id, course_cohort_id, learner_id, transcript, state, incident_id, last_reason, organization_id)
+        values (?, ?, ?, null, 'COMPLETED', ?, 'MODEL_UNAVAILABLE',
+                '00000000-0000-4000-8000-000000000001'::uuid)
         """, UUID.randomUUID(), cohortId, UUID.randomUUID(), incidentId);
   }
 

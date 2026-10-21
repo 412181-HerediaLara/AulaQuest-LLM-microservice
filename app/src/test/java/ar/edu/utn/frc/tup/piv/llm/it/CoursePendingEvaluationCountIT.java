@@ -224,8 +224,9 @@ class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
     boolean open = "DEFERRED".equals(state) || "RUNNING".equals(state);
     jdbc.update(
         "INSERT INTO llm.deferred_evaluations (attempt_id, course_cohort_id, learner_id,"
-            + " transcript, retry_count, state, last_reason, created_at)"
-            + " VALUES (?, ?, ?, ?::jsonb, 1, ?, 'MODEL_UNAVAILABLE', ?)",
+            + " transcript, retry_count, state, last_reason, created_at, organization_id)"
+            + " VALUES (?, ?, ?, ?::jsonb, 1, ?, 'MODEL_UNAVAILABLE', ?,"
+            + " '00000000-0000-4000-8000-000000000001'::uuid)",
         attempt, courseId, UUID.randomUUID(), open ? "[]" : null, state, createdAt);
     return attempt;
   }

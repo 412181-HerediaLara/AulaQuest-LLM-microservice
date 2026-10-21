@@ -307,8 +307,9 @@ class SkillIncidentReprocessingIT extends AbstractIntegrationIT {
     jdbc.update(
         "insert into llm.deferred_evaluations"
             + " (attempt_id, course_cohort_id, learner_id, transcript, state,"
-            + " evaluation_profile_snapshot_id, last_reason, retry_count)"
-            + " values (?, ?, ?, null, 'RETRY_EXHAUSTED', ?, 'MODEL_UNAVAILABLE', 5)",
+            + " evaluation_profile_snapshot_id, last_reason, retry_count, organization_id)"
+            + " values (?, ?, ?, null, 'RETRY_EXHAUSTED', ?, 'MODEL_UNAVAILABLE', 5,"
+            + " '00000000-0000-4000-8000-000000000001'::uuid)",
         attempt,
         course,
         UUID.randomUUID(),
@@ -322,9 +323,9 @@ class SkillIncidentReprocessingIT extends AbstractIntegrationIT {
     jdbc.update(
         "insert into llm.deferred_evaluations"
             + " (attempt_id, course_cohort_id, learner_id, transcript, state,"
-            + " evaluation_profile_snapshot_id, last_reason, retry_count)"
+            + " evaluation_profile_snapshot_id, last_reason, retry_count, organization_id)"
             + " values (?, ?, ?, '[\"origin transcript\"]'::jsonb, 'DEFERRED', ?,"
-            + " 'MODEL_UNAVAILABLE', 2)",
+            + " 'MODEL_UNAVAILABLE', 2, '00000000-0000-4000-8000-000000000001'::uuid)",
         attempt,
         course,
         UUID.randomUUID(),

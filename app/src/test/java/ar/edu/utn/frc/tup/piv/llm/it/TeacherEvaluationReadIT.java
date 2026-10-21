@@ -286,8 +286,9 @@ class TeacherEvaluationReadIT extends AbstractIntegrationIT {
     boolean withTranscript = "DEFERRED".equals(state) || "RUNNING".equals(state);
     jdbc.update(
         "INSERT INTO llm.deferred_evaluations (attempt_id, course_cohort_id, learner_id,"
-            + " transcript, retry_count, state, last_reason, incident_id)"
-            + " VALUES (?, ?, ?, ?::jsonb, 2, ?, 'PROVIDER_DOWN', ?)",
+            + " transcript, retry_count, state, last_reason, incident_id, organization_id)"
+            + " VALUES (?, ?, ?, ?::jsonb, 2, ?, 'PROVIDER_DOWN', ?,"
+            + " '00000000-0000-4000-8000-000000000001'::uuid)",
         attempt, courseId, UUID.randomUUID(), withTranscript ? transcript(2) : null, state, incident);
   }
 

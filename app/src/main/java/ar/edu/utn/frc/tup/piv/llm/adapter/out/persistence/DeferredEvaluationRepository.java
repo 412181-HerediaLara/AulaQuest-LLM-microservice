@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -14,6 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,12 +47,26 @@ public class DeferredEvaluationRepository {
   private final JdbcTemplate jdbc;
   /** Serializa y lee la transcripción guardada como JSONB. */
   private final ObjectMapper mapper;
+  /** Organization scope captured when the attempt is enqueued. */
+  private final OrganizationScopeContext organizationScope;
 
   /** @param jdbcParam plantilla JDBC del datasource
    * @param mapperParam mapper Jackson para la transcripción */
   public DeferredEvaluationRepository(JdbcTemplate jdbcParam, ObjectMapper mapperParam) {
+    this(jdbcParam, mapperParam, new OrganizationScopeContext("off"));
+  }
+
+  /** @param jdbcParam plantilla JDBC del datasource
+   * @param mapperParam mapper Jackson para la transcripción
+   * @param organizationScopeParam verified organization context */
+  @Autowired
+  public DeferredEvaluationRepository(
+      JdbcTemplate jdbcParam,
+      ObjectMapper mapperParam,
+      OrganizationScopeContext organizationScopeParam) {
     this.jdbc = jdbcParam;
     this.mapper = mapperParam;
+    this.organizationScope = organizationScopeParam;
   }
 
   /** Registra un intento diferido, o lo vuelve a diferir si ya estaba.
@@ -66,8 +82,9 @@ public class DeferredEvaluationRepository {
         """
         insert into llm.deferred_evaluations (
           attempt_id, course_cohort_id, learner_id, challenge_id, transcript, state,
-          last_reason, next_retry_at, next_attempt_at, incident_id, max_retries, deferral_cause
-        ) values (?, ?, ?, ?, ?::jsonb, 'DEFERRED', ?, ?, ?, ?, ?, ?)
+          last_reason, next_retry_at, next_attempt_at, incident_id, max_retries, deferral_cause,
+          organization_id
+        ) values (?, ?, ?, ?, ?::jsonb, 'DEFERRED', ?, ?, ?, ?, ?, ?, ?)
         on conflict (attempt_id) do update set
           transcript = excluded.transcript,
           challenge_id = coalesce(excluded.challenge_id, deferred_evaluations.challenge_id),
@@ -89,6 +106,7 @@ public class DeferredEvaluationRepository {
           deferral_cause = excluded.deferral_cause,
           incident_id = coalesce(excluded.incident_id, deferred_evaluations.incident_id),
           updated_at = now()
+        where deferred_evaluations.organization_id = excluded.organization_id
         """,
         attempt.attemptId(),
         attempt.courseCohortId(),
@@ -100,8 +118,9 @@ public class DeferredEvaluationRepository {
         Timestamp.from(nextRetryAt),
         attempt.incidentId(),
         maxRetries,
-        deferralCause(reason));
-    resumeWaitingReprocessing(attempt.attemptId());
+        deferralCause(reason),
+        organizationScope.requireOrganizationId());
+    resumeWaitingReprocessing(attempt.attemptId(), organizationScope.requireOrganizationId());
   }
 
   /** Estaciona un intento que espera algo externo (la bolsa del curso): queda
@@ -115,8 +134,8 @@ public class DeferredEvaluationRepository {
         """
         insert into llm.deferred_evaluations (
           attempt_id, course_cohort_id, learner_id, challenge_id, transcript, state,
-          last_reason, next_retry_at, incident_id, max_retries
-        ) values (?, ?, ?, ?, ?::jsonb, 'DEFERRED', ?, null, null, ?)
+          last_reason, next_retry_at, incident_id, max_retries, organization_id
+        ) values (?, ?, ?, ?, ?::jsonb, 'DEFERRED', ?, null, null, ?, ?)
         on conflict (attempt_id) do update set
           transcript = excluded.transcript,
           challenge_id = coalesce(excluded.challenge_id, deferred_evaluations.challenge_id),
@@ -138,6 +157,7 @@ public class DeferredEvaluationRepository {
           lease_id = null,
           lease_until = null,
           updated_at = now()
+        where deferred_evaluations.organization_id = excluded.organization_id
         """,
         attempt.attemptId(),
         attempt.courseCohortId(),
@@ -145,7 +165,8 @@ public class DeferredEvaluationRepository {
         attempt.challengeId(),
         toJson(attempt.transcript()),
         reason,
-        maxRetries);
+        maxRetries,
+        organizationScope.requireOrganizationId());
   }
 
   /** @param reason motivo con el que esperan los intentos estacionados
@@ -203,9 +224,10 @@ public class DeferredEvaluationRepository {
         reason);
   }
 
-  /** Completa el reproceso pendiente sólo después de recibir el transcript de origen.
-   * @param attemptId intento cuyo origen reenvió el transcript */
-  private void resumeWaitingReprocessing(UUID attemptId) {
+  /** Completes the pending retry after receiving the source transcript.
+   * @param attemptId attempt whose source resent the transcript
+   * @param organizationId organization that owns the attempt */
+  private void resumeWaitingReprocessing(UUID attemptId, UUID organizationId) {
     jdbc.update(
         """
         with waiting as (
@@ -220,7 +242,8 @@ public class DeferredEvaluationRepository {
                  origin_incident_id = waiting.origin_incident_id,
                  updated_at = now()
             from waiting
-           where d.attempt_id = ? and d.state = 'DEFERRED' and d.transcript is not null
+           where d.attempt_id = ? and d.organization_id = ? and d.state = 'DEFERRED'
+             and d.transcript is not null
           returning d.attempt_id, d.resume_epoch - 1 as previous_epoch,
                     d.resume_epoch as new_epoch, waiting.reprocessing_run_id,
                     waiting.idempotency_key, waiting.request_id, waiting.traceparent
@@ -241,7 +264,8 @@ public class DeferredEvaluationRepository {
            and exists (select 1 from audited where audited.attempt_id = rearmed.attempt_id)
         """,
         attemptId,
-        attemptId);
+        attemptId,
+        organizationId);
   }
 
   /** Lee los límites vigentes desde la política persistida del evaluador.

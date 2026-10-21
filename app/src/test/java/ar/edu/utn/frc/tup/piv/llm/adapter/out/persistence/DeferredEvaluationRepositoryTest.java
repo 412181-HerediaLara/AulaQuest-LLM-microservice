@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredAttempt;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredEvaluationEntry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.DeferredEvaluationRepository.DeferredRetryPolicy;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -87,7 +88,8 @@ class DeferredEvaluationRepositoryTest {
             eq(Timestamp.from(retryAt)),
             eq(incidentId),
             eq(MAX_RETRIES),
-            eq("EVALUATOR_UNAVAILABLE"));
+            eq("EVALUATOR_UNAVAILABLE"),
+            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID));
   }
 
   @Test
@@ -114,7 +116,8 @@ class DeferredEvaluationRepositoryTest {
             any(Timestamp.class),
             any(),
             eq(MAX_RETRIES),
-            isNull());
+            isNull(),
+            eq(OrganizationScopeContext.TUP_ORGANIZATION_ID));
     assertThat(json.getValue().toString()).contains("alumno").contains("hola");
   }
 

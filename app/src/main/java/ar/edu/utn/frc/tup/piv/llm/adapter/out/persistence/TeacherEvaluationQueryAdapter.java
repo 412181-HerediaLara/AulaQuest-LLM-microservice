@@ -46,9 +46,9 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
    * evaluación publicada. Lo comparte el conteo del bloqueo de cierre de curso
    * (US #4996) para que los dos números no puedan desalinearse. */
   static final String UNSCORED_DEFERRED =
-      " from llm.deferred_evaluations d where d.course_cohort_id = ?"
+      " from llm.deferred_evaluations d where d.course_cohort_id = ? and d.organization_id = ?"
           + " and d.state <> 'COMPLETED' and not exists (select 1 from llm.published_evaluations x"
-          + " where x.attempt_id = d.attempt_id)";
+          + " where x.attempt_id = d.attempt_id and x.organization_id = d.organization_id)";
 
   /** Intentos diferidos del curso que todavía no tienen nota publicada. */
   private static final String DEFERRED_ROWS =
@@ -69,7 +69,8 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
   private static final String DEFERRED_DETAIL =
       "select d.attempt_id, d.course_cohort_id, d.learner_id, d.created_at, d.state,"
           + " d.retry_count, d.last_reason, d.incident_id from llm.deferred_evaluations d"
-          + " where d.attempt_id = ? and d.course_cohort_id = ? and d.state <> 'COMPLETED'";
+          + " where d.attempt_id = ? and d.course_cohort_id = ? and d.organization_id = ?"
+          + " and d.state <> 'COMPLETED'";
 
   /** Dimensiones con su justificación, en el orden de la rúbrica. */
   private static final String DIMENSIONS =
@@ -155,7 +156,8 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
             DEFERRED_DETAIL,
             (rs, row) -> deferredDetail(rs, page, size),
             attemptId,
-            courseId)
+            courseId,
+            organizationScope.requireOrganizationId())
         .stream()
         .findFirst();
   }
@@ -187,6 +189,7 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
       UUID organizationId) {
     params.add(organizationId);
     params.add(courseId);
+    params.add(organizationId);
     if (state == null) {
       return DEFERRED_ROWS;
     }
@@ -295,9 +298,11 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
   private TeacherEvaluationDetail.Transcript publishedTranscript(
       UUID evaluationId, int page, int size) {
     return transcript(
-        "select transcript::text from llm.published_evaluation_transcripts"
-            + " where evaluation_id = ?",
+        "select t.transcript::text from llm.published_evaluation_transcripts t"
+            + " join llm.published_evaluations p on p.id = t.evaluation_id"
+            + " where t.evaluation_id = ? and p.organization_id = ?",
         evaluationId,
+        organizationScope.requireOrganizationId(),
         page,
         size);
   }
@@ -305,16 +310,17 @@ public class TeacherEvaluationQueryAdapter implements TeacherEvaluationQueryPort
   private TeacherEvaluationDetail.Transcript deferredTranscript(
       UUID attemptId, int page, int size) {
     return transcript(
-        "select transcript::text from llm.deferred_evaluations where attempt_id = ?",
+        "select transcript::text from llm.deferred_evaluations where attempt_id = ? and organization_id = ?",
         attemptId,
+        organizationScope.requireOrganizationId(),
         page,
         size);
   }
 
   // Pagina la transcripción guardada; vacía si no se guardó (RETRY_EXHAUSTED).
   private TeacherEvaluationDetail.Transcript transcript(
-      String sql, UUID id, int page, int size) {
-    List<String> stored = jdbc.query(sql, (rs, row) -> rs.getString(1), id);
+      String sql, UUID id, UUID organizationId, int page, int size) {
+    List<String> stored = jdbc.query(sql, (rs, row) -> rs.getString(1), id, organizationId);
     JsonNode all = stored.isEmpty() || stored.get(0) == null ? null : parse(stored.get(0));
     if (all == null || !all.isArray()) {
       return new TeacherEvaluationDetail.Transcript(List.of(), 0, page, size);

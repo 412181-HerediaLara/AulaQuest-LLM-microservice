@@ -308,8 +308,10 @@ class DeferredEvaluationScopeNotifierIT extends AbstractIntegrationIT {
     UUID attemptId = newDeferredAttempt();
     jdbc.update(
         "insert into llm.deferred_evaluations"
-            + " (attempt_id, course_cohort_id, learner_id, transcript, state, incident_id, last_reason)"
-            + " values (?, ?, ?, '[]'::jsonb, 'DEFERRED', ?, 'MODEL_UNAVAILABLE')",
+            + " (attempt_id, course_cohort_id, learner_id, transcript, state, incident_id, last_reason,"
+            + " organization_id)"
+            + " values (?, ?, ?, '[]'::jsonb, 'DEFERRED', ?, 'MODEL_UNAVAILABLE',"
+            + " '00000000-0000-4000-8000-000000000001'::uuid)",
         attemptId,
         cohortId,
         UUID.randomUUID(),

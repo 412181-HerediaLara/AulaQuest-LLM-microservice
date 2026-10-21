@@ -63,8 +63,9 @@ class DeferredEvaluationSummaryIT extends AbstractIntegrationIT {
     String transcript = "RETRY_EXHAUSTED".equals(state) ? null : "[]";
     jdbc.update(
         "insert into llm.deferred_evaluations (attempt_id, course_cohort_id, learner_id,"
-            + " transcript, retry_count, max_retries, state, last_reason, created_at, updated_at)"
-            + " values (?, ?, ?, ?::jsonb, ?, 5, ?, 'MODEL_UNAVAILABLE', ?, ?) ",
+            + " transcript, retry_count, max_retries, state, last_reason, created_at, updated_at, organization_id)"
+            + " values (?, ?, ?, ?::jsonb, ?, 5, ?, 'MODEL_UNAVAILABLE', ?, ?,"
+            + " '00000000-0000-4000-8000-000000000001'::uuid) ",
         attemptId,
         courseId,
         UUID.randomUUID(),
