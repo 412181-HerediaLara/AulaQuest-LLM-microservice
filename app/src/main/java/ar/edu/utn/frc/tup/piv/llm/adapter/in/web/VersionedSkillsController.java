@@ -56,7 +56,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.server.ResponseStatusException;
 import jakarta.validation.Valid;
 
 /** Web adapter for additive, UUID-addressed skill operations. */
@@ -512,10 +511,8 @@ public class VersionedSkillsController {
     }
   }
 
-  private static boolean isServerError(RuntimeException exception) {
-    return exception instanceof CodedException coded
-        ? LlmErrorCode.statusOf(coded).is5xxServerError()
-        : ((ResponseStatusException) exception).getStatusCode().is5xxServerError();
+  private static boolean isServerError(CodedException exception) {
+    return LlmErrorCode.statusOf(exception).is5xxServerError();
   }
 
   private void authorizeCourseMutation(UUID courseId, CallerIdentity actor) {
@@ -524,7 +521,7 @@ public class VersionedSkillsController {
     }
     try {
       resourceAuthorization.requireCourseMutation(courseId, actor);
-    } catch (ResponseStatusException | CodedException exception) {
+    } catch (CodedException exception) {
       if (isServerError(exception)) {
         throw new SkillManagementService.SkillDependencyException(
           "Courses no está disponible", exception);
@@ -539,7 +536,7 @@ public class VersionedSkillsController {
     }
     try {
       resourceAuthorization.requireCourseTeacher(courseId, actor);
-    } catch (ResponseStatusException | CodedException exception) {
+    } catch (CodedException exception) {
       if (isServerError(exception)) {
         throw new SkillManagementService.SkillDependencyException(
             "Courses no está disponible", exception);
@@ -599,7 +596,7 @@ public class VersionedSkillsController {
       try {
         resourceAuthorization.requireCourseTeacher(courseId, caller);
         return true;
-      } catch (ResponseStatusException | CodedException exception) {
+      } catch (CodedException exception) {
         if (isServerError(exception)) {
           throw new SkillManagementService.SkillDependencyException(
               "Courses no está disponible", exception);

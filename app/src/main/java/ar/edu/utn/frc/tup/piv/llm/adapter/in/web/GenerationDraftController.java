@@ -36,7 +36,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * EP-11·H03: el docente consulta, edita, descarta, regenera y aprueba las
@@ -205,19 +204,13 @@ public class GenerationDraftController {
     CallerIdentity actor = authorization.require();
     try {
       courses.requireGenerationTeacher(courseCohortId, actor);
-    } catch (ResponseStatusException | CodedException exception) {
-      if (isForbidden(exception)) {
+    } catch (CodedException exception) {
+      if (LlmErrorCode.statusOf(exception) == HttpStatus.FORBIDDEN) {
         throw notFoundWithCause(exception);
       }
       throw exception;
     }
     return actor;
-  }
-
-  private static boolean isForbidden(RuntimeException exception) {
-    return exception instanceof CodedException coded
-        ? LlmErrorCode.statusOf(coded) == HttpStatus.FORBIDDEN
-        : ((ResponseStatusException) exception).getStatusCode() == HttpStatus.FORBIDDEN;
   }
 
   // Mismo 404 que un borrador inexistente: el 403 de la autorización no se filtra.

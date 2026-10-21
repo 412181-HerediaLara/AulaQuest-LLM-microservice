@@ -38,7 +38,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.server.ResponseStatusException;
 
 /** `/api/llm/rag/**` — `docs/contracts/llm-service-v1.openapi.yaml` (EP-09).
  * Reusa {@link RagGatewayAuthorization}: scope M2M propio, distinto del tutor
@@ -173,7 +172,7 @@ public class RagController {
             .orElseThrow(() -> new RagDocumentNotFoundException(id));
     try {
       courseAuthorization.requireCourseMutation(courseCohortId, actor);
-    } catch (ResponseStatusException | CodedException forbidden) {
+    } catch (CodedException forbidden) {
       var notFound = new RagDocumentNotFoundException(id);
       notFound.initCause(forbidden);
       throw notFound;
@@ -322,7 +321,7 @@ public class RagController {
                     jobNotFound(id, null));
     try {
       courseAuthorization.requireCourseMutation(job.courseCohortId(), actor);
-    } catch (ResponseStatusException | CodedException forbidden) {
+    } catch (CodedException forbidden) {
       throw jobNotFound(id, forbidden);
     }
     if (!RagIngestionJobService.canRetry(job)) {
@@ -374,7 +373,7 @@ public class RagController {
   private void requireCourseMutationOrNotFound(UUID courseCohortId, CallerIdentity actor, UUID id) {
     try {
       courseAuthorization.requireCourseMutation(courseCohortId, actor);
-    } catch (ResponseStatusException | CodedException forbidden) {
+    } catch (CodedException forbidden) {
       var notFound = new RagDocumentNotFoundException(id);
       notFound.initCause(forbidden);
       throw notFound;
@@ -384,7 +383,7 @@ public class RagController {
   private void requireTeacherOrNotFound(UUID courseCohortId, CallerIdentity actor, UUID id) {
     try {
       courseAuthorization.requireCourseTeacher(courseCohortId, actor);
-    } catch (ResponseStatusException | CodedException forbidden) {
+    } catch (CodedException forbidden) {
       var notFound = new RagDocumentNotFoundException(id);
       notFound.initCause(forbidden);
       throw notFound;

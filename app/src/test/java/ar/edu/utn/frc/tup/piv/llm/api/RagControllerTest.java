@@ -50,7 +50,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.web.server.ResponseStatusException;
 
 class RagControllerTest {
   private final CallerIdentity actor =
@@ -218,9 +217,7 @@ class RagControllerTest {
     RagDocument document = sampleDocument();
     when(ingestion.get(document.id())).thenReturn(Optional.of(document));
     Mockito.doThrow(
-            new ResponseStatusException(
-                org.springframework.http.HttpStatus.FORBIDDEN,
-                "El actor no puede administrar este curso"))
+            LlmErrorCode.FORBIDDEN.exception("El actor no puede administrar este curso"))
         .when(courses)
         .requireCourseMutation(document.courseCohortId(), actor);
     RagController controller =
@@ -264,7 +261,7 @@ class RagControllerTest {
     UUID id = UUID.randomUUID();
     when(ingestion.get(id)).thenReturn(Optional.of(document(id)));
     org.mockito.Mockito.doThrow(
-            new ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN))
+            LlmErrorCode.FORBIDDEN.exception("forbidden"))
         .when(courses)
         .requireCourseMutation(any(UUID.class), any(CallerIdentity.class));
     RagController controller =
@@ -859,10 +856,10 @@ class RagControllerTest {
     when(jobs.findById(jobId)).thenReturn(Optional.of(job));
     var versionActivation = mock(RagVersionActivationService.class);
     // El actor no administra la cohorte del recurso: debe verse como 404, no 403.
-    Mockito.doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN))
+    Mockito.doThrow(LlmErrorCode.FORBIDDEN.exception("forbidden"))
         .when(courses)
         .requireCourseTeacher(any(UUID.class), ArgumentMatchers.eq(actor));
-    Mockito.doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN))
+    Mockito.doThrow(LlmErrorCode.FORBIDDEN.exception("forbidden"))
         .when(courses)
         .requireCourseMutation(any(UUID.class), ArgumentMatchers.eq(actor));
     RagController controller =
