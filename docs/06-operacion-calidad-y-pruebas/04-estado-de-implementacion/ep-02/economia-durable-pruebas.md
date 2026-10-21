@@ -35,6 +35,19 @@ Los logs están fuera del repositorio, en el directorio padre del worktree de es
 El gate integral y su HEAD definitivo deben registrarse aquí antes de declarar lista la PR.
 El histórico de #252 que sigue debajo se conserva sin convertirlo en evidencia de esta rama.
 
+Primer gate sobre `d37cc3962846f60b642f7dfce8dc85e8c10fd383`: compilación limpia PASS;
+`clean verify -Dintegration=true` terminó FAILURE en Surefire (app: 7035 pruebas, dos fallos,
+cero errores, nueve omisiones). No alcanzó las IT. Se conserva `final-verify.log`:
+
+- `ProviderFailureContractTest` esperaba dos componentes del SPI. Se actualizó la whitelist
+  estricta a category/httpStatus/economicExhausted: solo señal booleana, sin cuerpos ni secretos.
+- `GatewayDeadlineRunTest.eachAttemptWaitsAtMostWhatIsLeft` daba 100 ms a la guarda y cero al
+  timeout del primer intento. Se conserva 100 ms en ambas lecturas y cero para el retry;
+  se mantienen las aserciones de timeout, límite de duración y exactamente una invocación.
+  Ni LegacyGatewayExecution ni LegacyTimedCall se modifican.
+- Foco de corrección: 26 pruebas PASS, sin fallos/errores/omisiones (`gate-failure-focus.log`).
+  Esta corrección no sustituye la repetición del gate completo.
+
 ```powershell
 .\mvnw.cmd -B -pl app -am test '-Dtest=RagChatInvocationTest,ProviderCostCandidateCapacityTest,CredentialEconomicAvailabilityTest' '-Dsurefire.failIfNoSpecifiedTests=false' test-compile failsafe:integration-test failsafe:verify '-Dit.test=EconomicLedgerIT,TutorEconomicBudgetIT,AgentMentionLogIT' '-Dfailsafe.failIfNoSpecifiedTests=false'
 ```
