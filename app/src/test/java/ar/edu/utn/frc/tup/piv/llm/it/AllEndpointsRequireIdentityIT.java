@@ -80,7 +80,8 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   //   POST y DELETE .../activation, GET .../governing).
   // + 4 recursos financieros prospectivos: saldo propio, saldo administrado, recarga e historial.
   // + 1 lectura ADMIN de proveedores de moderación incorporada desde develop (#251).
-  private static final int INVENTARIO_ESPERADO = 288;
+  // + 3 consultas docentes de consumo por cohorte (resumen, dominios y evolución).
+  private static final int INVENTARIO_ESPERADO = 291;
   private static final int TOLERANCIA_INVENTARIO = 3;
   private static final String PAQUETE_SERVICIO = "ar.edu.utn.frc.tup.piv.llm";
   private static final Pattern VARIABLE_DE_RUTA = Pattern.compile("\\{[^}]+}");
