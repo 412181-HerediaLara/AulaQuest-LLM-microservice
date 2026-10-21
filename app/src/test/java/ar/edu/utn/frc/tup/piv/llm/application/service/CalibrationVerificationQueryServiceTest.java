@@ -36,7 +36,11 @@ class CalibrationVerificationQueryServiceTest {
 
     assertThatThrownBy(() -> service.get(course, verificationId))
         .isInstanceOfSatisfying(CodedException.class,
-        error -> assertCoded(error, "VERIFICATION_NOT_FOUND", HttpStatus.NOT_FOUND));
+        error -> {
+          assertCoded(error, "VERIFICATION_NOT_FOUND", HttpStatus.NOT_FOUND);
+          assertThat(error.params())
+              .containsEntry("courseCohortId", course).containsEntry("verificationId", verificationId);
+        });
   }
 
   private static void assertCoded(CodedException error, String code, HttpStatus status) {

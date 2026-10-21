@@ -1,8 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationVerification;
 import java.time.Clock;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -10,8 +12,6 @@ import org.springframework.transaction.annotation.Transactional;
 /** Creates an explicitly requested verification window for the active calibration. */
 @Service
 public class ManualVerificationRequestService {
-  /** Error code for a pre-existing manual window. */
-  private static final String ALREADY_OPEN = "VERIFICATION_ALREADY_OPEN";
   /** Durable verification repository. */
   private final VerificationRepository repository;
   /** Injected clock. */
@@ -53,12 +53,15 @@ public class ManualVerificationRequestService {
     String reason = request.reason();
     VerificationPolicyService.RequestContext context = request.context();
     if (reason == null || reason.isBlank()) {
-      throw new IllegalArgumentException("MANUAL_VERIFICATION_REASON_REQUIRED");
+      throw CatalogCodes.calibrationConflict(
+          CatalogCodes.MANUAL_VERIFICATION_REASON_REQUIRED, Map.of("courseCohortId", courseCohortId));
     }
     var active = repository.findActiveActivation(courseCohortId)
-        .orElseThrow(() -> new IllegalStateException("CALIBRATED_PROVIDER_UNAVAILABLE"));
+        .orElseThrow(() -> CatalogCodes.calibrationConflict(
+            CatalogCodes.CALIBRATED_PROVIDER_UNAVAILABLE, Map.of("courseCohortId", courseCohortId)));
     if (expectedActivationId != null && !expectedActivationId.equals(active.activationId())) {
-      throw new IllegalStateException("CALIBRATION_ACTIVATION_NOT_ACTIVE");
+      throw CatalogCodes.calibrationConflict(CatalogCodes.CALIBRATION_ACTIVATION_NOT_ACTIVE,
+          Map.of("courseCohortId", courseCohortId, "activationId", expectedActivationId));
     }
     String windowKey = "MANUAL_" + idempotencyKey;
     var requested = new CalibrationVerification(
@@ -68,7 +71,8 @@ public class ManualVerificationRequestService {
             actorId, reason.trim()), CalibrationVerification.Status.QUEUED, clock.instant());
     var persisted = repository.saveWindow(requested);
     if (!persisted.verificationId().equals(requested.verificationId())) {
-      throw new IllegalStateException(ALREADY_OPEN);
+      throw CatalogCodes.calibrationConflict(
+          CatalogCodes.VERIFICATION_ALREADY_OPEN, Map.of("courseCohortId", courseCohortId));
     }
     repository.auditPolicy(new VerificationRepository.PolicyAudit(courseCohortId, actorId,
         new VerificationRepository.PolicyAction("MANUAL_REQUESTED", false, true, reason.trim()),
