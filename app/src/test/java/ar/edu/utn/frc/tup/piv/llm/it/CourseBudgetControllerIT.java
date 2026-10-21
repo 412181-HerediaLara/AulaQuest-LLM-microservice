@@ -91,6 +91,58 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void humanTeacherReadsAndAllocatesWithoutPretendingToBeAService() throws Exception {
+    fixTotal("10");
+    assertThat(call(human(get(BUDGET), TEACHER, "PROFESSOR")).getStatus()).isEqualTo(200);
+    assertThat(call(human(get(BUDGET + "/students"), TEACHER, "PROFESSOR")).getStatus()).isEqualTo(200);
+    var assigned = call(human(put(BUDGET + "/students/" + S1), TEACHER, "PROFESSOR")
+        .header(KEY, UUID.randomUUID()).content("{\"allocated_usd\":\"1.0000\",\"reason\":\"Synthetic\"}"));
+    assertThat(assigned.getStatus()).isEqualTo(200);
+    var bulkAssigned = call(human(post(BUDGET + "/students/bulk"), TEACHER, "PROFESSOR")
+        .header(KEY, UUID.randomUUID())
+        .content("{\"student_ids\":[\"" + S2 + "\"],\"allocated_usd\":\"1.0000\"}"));
+    assertThat(bulkAssigned.getStatus()).isEqualTo(200);
+    assertThat(allocationRows()).isEqualTo(2);
+  }
+
+  @Test
+  void humanAdminReadsAndWritesAndReadOnlyTeacherCannotWrite() throws Exception {
+    fixTotal("10");
+    assertThat(call(human(get(BUDGET), OUTSIDER, "ADMIN")).getStatus()).isEqualTo(200);
+    assertThat(call(human(put(BUDGET + "/students/" + S1), OUTSIDER, "ADMIN")
+        .header(KEY, UUID.randomUUID()).content("{\"allocated_usd\":\"1\"}")).getStatus()).isEqualTo(200);
+    org.mockito.Mockito.doReturn(new Membership("TEACHER", "ACTIVE", true, false))
+        .when(memberships).membership(any(), any(), any());
+    assertThat(call(human(get(BUDGET), TEACHER, "PROFESSOR")).getStatus()).isEqualTo(200);
+    assertThat(call(human(get(BUDGET + "/students"), TEACHER, "PROFESSOR")).getStatus()).isEqualTo(200);
+    assertThat(call(human(put(BUDGET + "/students/" + S2), TEACHER, "PROFESSOR")
+        .header(KEY, UUID.randomUUID()).content("{\"allocated_usd\":\"1\"}")).getStatus()).isEqualTo(403);
+    assertThat(call(human(post(BUDGET + "/students/bulk"), TEACHER, "PROFESSOR")
+        .header(KEY, UUID.randomUUID()).content("{\"student_ids\":[\"" + S2 + "\"],\"allocated_usd\":\"1\"}"))
+        .getStatus()).isEqualTo(403);
+    assertThat(allocationRows()).isEqualTo(1);
+  }
+
+  @Test
+  void humanOutsiderStudentAndCoursesOutageNeverGrantBudgetAdministration() throws Exception {
+    fixTotal("10");
+    assertBudgetDenied(OUTSIDER, "PROFESSOR", 403);
+    assertBudgetDenied(S1, "STUDENT", 403);
+    coursesDown.set(true);
+    assertBudgetDenied(TEACHER, "PROFESSOR", 503);
+    assertThat(allocationRows()).isZero();
+  }
+
+  private void assertBudgetDenied(UUID actor, String role, int status) throws Exception {
+    assertThat(call(human(get(BUDGET), actor, role)).getStatus()).isEqualTo(status);
+    assertThat(call(human(get(BUDGET + "/students"), actor, role)).getStatus()).isEqualTo(status);
+    assertThat(call(human(put(BUDGET + "/students/" + S1), actor, role)
+        .header(KEY, UUID.randomUUID()).content("{\"allocated_usd\":\"1\"}")).getStatus()).isEqualTo(status);
+    assertThat(call(human(post(BUDGET + "/students/bulk"), actor, role).header(KEY, UUID.randomUUID())
+        .content("{\"student_ids\":[\"" + S1 + "\"],\"allocated_usd\":\"1\"}")).getStatus()).isEqualTo(status);
+  }
+
+  @Test
   void financialAdminTopUpIsIncrementalIdempotentAndKeepsInformativeContract() throws Exception {
     fixTotal("10");
     call(assign(S1, "1", UUID.randomUUID().toString()));
