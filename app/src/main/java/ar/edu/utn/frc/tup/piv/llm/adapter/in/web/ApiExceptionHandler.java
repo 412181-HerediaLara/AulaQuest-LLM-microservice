@@ -54,6 +54,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -85,6 +86,14 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 public final class ApiExceptionHandler {
   /** Logger de infraestructura del handler. */
   private final Logger logger;
+  /** Tokens de calibración que conservan el type URN que emitía el handler de ISE. */
+  private static final Set<String> CALIBRATION_TOKEN_CODES = Set.of(
+      "CALIBRATION_OVERLAY_REVISION_CONFLICT",
+      "CALIBRATION_BASELINE_NOT_FOUND",
+      "CALIBRATION_CALLER_NOT_FOUND",
+      "CALIBRATION_POLICY_VERSION_CONFLICT",
+      "CALIBRATION_RESOURCE_NOT_ELIGIBLE");
+
   /** Nombre de la propiedad RFC 9457 con el código corto histórico. */
   private static final String PROP_ERROR = "error";
 
@@ -714,7 +723,11 @@ public final class ApiExceptionHandler {
    * @return problema RFC 9457 con el código, params y errors de la falla. */
   @ExceptionHandler(CodedException.class)
   ProblemDetail codedException(CodedException exception, HttpServletRequest request) {
-    return ProblemDetailsFactory.coded(exception, request);
+    ProblemDetail problem = ProblemDetailsFactory.coded(exception, request);
+    if (CALIBRATION_TOKEN_CODES.contains(exception.code())) {
+      problem.setType(CalibrationProblemDetails.type(exception.code()));
+    }
+    return problem;
   }
 
   @ExceptionHandler(MethodArgumentNotValidException.class)
