@@ -47,8 +47,7 @@ public final class CredentialEconomicAvailability {
     Key key = key(credential);
     requireCurrent(credential, key);
     if (!key.equals(probe.get()) && store.suspension(key).isPresent()) {
-      throw new ProviderException("CREDENTIAL_ECONOMICALLY_SUSPENDED", "Credencial sin disponibilidad económica",
-          null, ProviderFailure.of(ProviderFailureCategory.CAPACITY_LIMITED));
+      throw suspended("Credencial sin disponibilidad económica");
     }
     try {
       return call.get();
@@ -83,8 +82,8 @@ public final class CredentialEconomicAvailability {
     try {
       T result = inference.get();
       requireCurrent(credential, key);
-      if (suspension != null) {
-        store.reopen(key, suspension, actor);
+      if (suspension != null && !store.reopen(key, suspension, actor)) {
+        throw suspended("La suspensión cambió durante la prueba; la credencial sigue suspendida");
       }
       return result;
     } finally {
@@ -109,6 +108,11 @@ public final class CredentialEconomicAvailability {
       throw new ProviderException("CREDENTIAL_REVISION_CHANGED", "La revisión de credencial ya no está activa", null,
           ProviderFailure.of(ProviderFailureCategory.INVALID_CONFIGURATION));
     }
+  }
+
+  private static ProviderException suspended(String message) {
+    return new ProviderException("CREDENTIAL_ECONOMICALLY_SUSPENDED", message, null,
+        ProviderFailure.of(ProviderFailureCategory.CAPACITY_LIMITED));
   }
 
   private static Key key(Credential credential) {

@@ -209,13 +209,12 @@ public class AgentMentionController {
 
     CallerIdentity actor = financialActor == null ? extractActor(headers, request.studentId()) : financialActor;
     Optional<AgentMentionService.Response> serviceResponse =
-        service.processMention(toServiceRequest(request), actor);
+        service.processMention(functionalRequest, actor);
 
     return serviceResponse
         .<ResponseEntity<?>>map(res -> ResponseEntity.ok(toResponse(res)))
         .orElseGet(() -> ResponseEntity.noContent().build());
   }
-
 
   private static AgentMentionResponse toResponse(AgentMentionService.Response res) {
     List<MentionCitationDto> citations =

@@ -41,8 +41,10 @@ import org.springframework.web.client.RestClientResponseException;
  * Strategy. */
 @Component
 public class ProviderInvocationGateway {
-  /** Etapa y etiqueta sin datos de la credencial. */
+  /** Etapa de despacho al proveedor. */
   private static final String PROVIDER_STAGE = "provider";
+  /** Etiqueta del proveedor en el temporizador, sin datos de la credencial. */
+  private static final String PROVIDER_TAG = "provider";
   /** Código de fallo para operaciones no soportadas por un proveedor. */
   private static final String UNSUPPORTED_OPERATION = "UNSUPPORTED_OPERATION";
   /** Catálogo de adaptadores de proveedor instalados. */
@@ -377,7 +379,7 @@ public class ProviderInvocationGateway {
     try {
       return call.get();
     } finally {
-      sample.stop(meters.timer("llm.gateway.invocation.stage", "stage", stage, PROVIDER_STAGE, credential.providerKey()));
+      sample.stop(meters.timer("llm.gateway.invocation.stage", "stage", stage, PROVIDER_TAG, credential.providerKey()));
     }
   }
 }

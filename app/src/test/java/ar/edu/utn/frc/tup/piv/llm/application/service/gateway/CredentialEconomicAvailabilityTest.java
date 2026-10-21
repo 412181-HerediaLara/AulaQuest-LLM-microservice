@@ -70,10 +70,21 @@ class CredentialEconomicAvailabilityTest {
   void onlyExplicitInferenceCanBypassAndReopenTheObservedSuspension() {
     UUID suspension = UUID.randomUUID();
     when(store.suspension(any())).thenReturn(Optional.of(suspension));
+    when(store.reopen(any(), any(), any())).thenReturn(true);
     var result = availability.administrativeProbe(credential, actor, () -> availability.execute(credential, () -> "real-inference"));
     assertEquals("real-inference", result);
     verify(store).reopen(new CredentialEconomicAvailabilityPort.Key(id, CredentialRevision.of(credential)), suspension, actor);
     assertThrows(ProviderException.class, () -> availability.execute(credential, () -> "not-authorized"));
+  }
+
+  @Test
+  void probeFailsWhenTheSuspensionChangedBeforeReopening() {
+    when(store.suspension(any())).thenReturn(Optional.of(UUID.randomUUID()));
+    when(store.reopen(any(), any(), any())).thenReturn(false);
+    var failure = assertThrows(ProviderException.class, () -> availability.administrativeProbe(credential, actor,
+        () -> availability.execute(credential, () -> "real-inference")));
+    assertEquals("CREDENTIAL_ECONOMICALLY_SUSPENDED", failure.code());
+    assertThrows(ProviderException.class, () -> availability.execute(credential, () -> "still-suspended"));
   }
 
   @Test
