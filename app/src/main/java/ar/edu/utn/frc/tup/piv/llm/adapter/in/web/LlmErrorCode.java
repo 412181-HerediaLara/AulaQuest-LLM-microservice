@@ -308,6 +308,24 @@ public enum LlmErrorCode {
   CALIBRATION_POLICY_NOT_CONFIGURED(HttpStatus.CONFLICT),
   /** La revisión del borrador de calibración cambió. */
   CALIBRATION_DRAFT_REVISION_CONFLICT(HttpStatus.CONFLICT),
+  /** La revisión del overlay del desafío cambió. */
+  CALIBRATION_OVERLAY_REVISION_CONFLICT(HttpStatus.CONFLICT),
+  /** El baseline del curso no existe. */
+  CALIBRATION_BASELINE_NOT_FOUND(HttpStatus.CONFLICT),
+  /** No hay un usuario delegado que firme la operación. */
+  CALIBRATION_CALLER_NOT_FOUND(HttpStatus.CONFLICT),
+  /** La política de límites cambió en forma concurrente. */
+  CALIBRATION_POLICY_VERSION_CONFLICT(HttpStatus.CONFLICT),
+  /** La rúbrica o el golden set elegidos no están publicados en el curso. */
+  CALIBRATION_RESOURCE_NOT_ELIGIBLE(HttpStatus.CONFLICT),
+  /** La nueva política de límites debe empezar después de la vigente. */
+  LLM_CALIBRATION_POLICY_START_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Faltan la rúbrica o el golden set institucionales publicados. */
+  LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED(HttpStatus.CONFLICT),
+  /** No hay perfil de calibración institucional configurado. */
+  LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED(HttpStatus.CONFLICT),
+  /** No hay un modelo candidato seleccionado para calibrar. */
+  LLM_CALIBRATION_TARGET_NOT_SELECTED(HttpStatus.CONFLICT),
   /** Una dependencia de calibración no responde. */
   CALIBRATION_DEPENDENCY_FAILURE(HttpStatus.SERVICE_UNAVAILABLE),
   /** Falta el motivo para deshabilitar una verificación. */

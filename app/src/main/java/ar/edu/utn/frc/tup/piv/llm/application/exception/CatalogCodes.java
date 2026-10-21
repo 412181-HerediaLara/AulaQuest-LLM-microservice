@@ -84,8 +84,36 @@ public final class CatalogCodes {
   public static final String LLM_IDEMPOTENCY_KEY_REUSED = "LLM_IDEMPOTENCY_KEY_REUSED";
   /** El pedido original con esa clave de idempotencia sigue en curso. */
   public static final String LLM_REQUEST_IN_PROGRESS = "LLM_REQUEST_IN_PROGRESS";
+  /** La revisión del overlay del desafío cambió. */
+  public static final String CALIBRATION_OVERLAY_REVISION_CONFLICT =
+      "CALIBRATION_OVERLAY_REVISION_CONFLICT";
+  /** El baseline del curso no existe. */
+  public static final String CALIBRATION_BASELINE_NOT_FOUND = "CALIBRATION_BASELINE_NOT_FOUND";
+  /** No hay un usuario delegado que firme la operación. */
+  public static final String CALIBRATION_CALLER_NOT_FOUND = "CALIBRATION_CALLER_NOT_FOUND";
+  /** La política de límites cambió en forma concurrente. */
+  public static final String CALIBRATION_POLICY_VERSION_CONFLICT =
+      "CALIBRATION_POLICY_VERSION_CONFLICT";
+  /** La rúbrica o el golden set elegidos no están publicados en el curso. */
+  public static final String CALIBRATION_RESOURCE_NOT_ELIGIBLE =
+      "CALIBRATION_RESOURCE_NOT_ELIGIBLE";
+  /** La nueva política de límites debe empezar después de la vigente. */
+  public static final String LLM_CALIBRATION_POLICY_START_INVALID =
+      "LLM_CALIBRATION_POLICY_START_INVALID";
+  /** Faltan la rúbrica o el golden set institucionales publicados. */
+  public static final String LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED =
+      "LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED";
+  /** No hay perfil de calibración institucional configurado. */
+  public static final String LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED =
+      "LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED";
+  /** No hay un modelo candidato seleccionado para calibrar. */
+  public static final String LLM_CALIBRATION_TARGET_NOT_SELECTED =
+      "LLM_CALIBRATION_TARGET_NOT_SELECTED";
   /** Parámetro que nombra la dependencia que falló. */
   private static final String DEPENDENCY = "dependency";
+  /** Detalle público fijo de los conflictos de calibración que viajan como token. */
+  private static final String CALIBRATION_CONFLICT_DETAIL =
+      "La operación de verificación de calibración no pudo completarse.";
 
   private CatalogCodes() {
   }
@@ -117,6 +145,14 @@ public final class CatalogCodes {
   public static boolean isIdempotencyConflict(CodedException exception) {
     return LLM_IDEMPOTENCY_KEY_REUSED.equals(exception.code())
         || LLM_REQUEST_IN_PROGRESS.equals(exception.code());
+  }
+
+  /** Conflicto de calibración con detalle público fijo.
+   * @param code código del catálogo del conflicto
+   * @param params datos variables, sin valores nulos
+   * @return falla con ese código y el detalle genérico de calibración */
+  public static CodedException calibrationConflict(String code, Map<String, Object> params) {
+    return new CodedException(code, CALIBRATION_CONFLICT_DETAIL, params);
   }
 
   /** Falla de validación sin detalle por campo.

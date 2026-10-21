@@ -60,4 +60,24 @@ class LlmErrorCodeTest {
     assertThat(LlmErrorCode.LLM_SKILL_TARGET_ALREADY_EXISTS.status())
         .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
   }
+
+  @Test
+  void calibrationPersistenceFailuresKeepTheirLegacyConflictAndValidationStatus() {
+    assertThat(LlmErrorCode.CALIBRATION_OVERLAY_REVISION_CONFLICT.status())
+        .isEqualTo(HttpStatus.CONFLICT);
+    assertThat(LlmErrorCode.CALIBRATION_BASELINE_NOT_FOUND.status()).isEqualTo(HttpStatus.CONFLICT);
+    assertThat(LlmErrorCode.CALIBRATION_CALLER_NOT_FOUND.status()).isEqualTo(HttpStatus.CONFLICT);
+    assertThat(LlmErrorCode.CALIBRATION_POLICY_VERSION_CONFLICT.status())
+        .isEqualTo(HttpStatus.CONFLICT);
+    assertThat(LlmErrorCode.CALIBRATION_RESOURCE_NOT_ELIGIBLE.status())
+        .isEqualTo(HttpStatus.CONFLICT);
+    assertThat(LlmErrorCode.LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED.status())
+        .isEqualTo(HttpStatus.CONFLICT);
+    assertThat(LlmErrorCode.LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED.status())
+        .isEqualTo(HttpStatus.CONFLICT);
+    assertThat(LlmErrorCode.LLM_CALIBRATION_TARGET_NOT_SELECTED.status())
+        .isEqualTo(HttpStatus.CONFLICT);
+    assertThat(LlmErrorCode.LLM_CALIBRATION_POLICY_START_INVALID.status())
+        .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+  }
 }

@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationMetricsRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationHierarchyRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.ChallengeOverlay;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDimensionOverride;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationSkillOverlay;
@@ -18,7 +20,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.dao.InvalidDataAccessApiUsageException;
 
 class CalibrationMetricsRepositoryIT extends AbstractIntegrationIT {
   @Autowired CalibrationMetricsRepository metrics;
@@ -122,8 +123,8 @@ class CalibrationMetricsRepositoryIT extends AbstractIntegrationIT {
     assertThatThrownBy(() -> hierarchy.saveOverlay(new ChallengeOverlay(overlayId,
         fixture.courseId, challengeId, baseline.id(), "REVIEW_REQUIRED", 2, "INHERITED",
         overlay.skills(), reordered.dimensions(), null), actor))
-        .isInstanceOf(InvalidDataAccessApiUsageException.class)
-        .hasRootCauseMessage("CALIBRATION_OVERLAY_REVISION_CONFLICT");
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value())
+            .isEqualTo("CALIBRATION_OVERLAY_REVISION_CONFLICT:409"));
     assertThat(jdbc.queryForObject("select overlay::text from llm.challenge_calibration_overlays "
         + "where overlay_id=?", String.class, overlayId)).isEqualTo(firstJson);
     assertThat(hierarchy.findOverlay(fixture.courseId, challengeId).orElseThrow().dimensions())
@@ -202,8 +203,8 @@ class CalibrationMetricsRepositoryIT extends AbstractIntegrationIT {
     CallerIdentity actor = new CallerIdentity("it", UUID.randomUUID(), "req", "trace");
 
     assertThatThrownBy(() -> hierarchy.saveOverlay(overlay, actor))
-        .isInstanceOf(InvalidDataAccessApiUsageException.class)
-        .hasMessage("CALIBRATION_BASELINE_NOT_FOUND");
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value())
+            .isEqualTo("CALIBRATION_BASELINE_NOT_FOUND:409"));
     assertThat(hierarchy.findOverlay(fixture.courseId, challengeId)).isEmpty();
   }
 

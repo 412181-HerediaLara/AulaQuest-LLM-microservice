@@ -13,6 +13,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -431,7 +433,8 @@ class CalibrationRunRepositoryCoverageTest {
                     new CalibrationRunRepository.CalibrationTarget(
                         UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()),
                     UUID.randomUUID()))
-        .isInstanceOf(IllegalStateException.class);
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value())
+            .isEqualTo("LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED:409"));
   }
 
   @Test
@@ -592,11 +595,13 @@ class CalibrationRunRepositoryCoverageTest {
     when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(golden), eq(rubric)))
         .thenReturn(null);
     assertThatThrownBy(() -> repository.profile(golden, rubric, actor))
-        .isInstanceOf(IllegalStateException.class);
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value())
+            .isEqualTo("LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED:409"));
 
     when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(golden), eq(rubric))).thenReturn(0);
     assertThatThrownBy(() -> repository.profile(golden, rubric, actor))
-        .isInstanceOf(IllegalStateException.class);
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value())
+            .isEqualTo("LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED:409"));
 
     when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(golden), eq(rubric))).thenReturn(1);
     repository.profile(golden, rubric, actor);

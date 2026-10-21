@@ -3,9 +3,11 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationDraftRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationLimitPolicyRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationDraftRevisionConflictException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationLimitPolicyPort.Limits;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationLimitPolicyPort.LimitPolicy;
@@ -181,7 +183,8 @@ class CalibrationDraftRepositoryIT extends AbstractIntegrationIT {
 
     assertThatThrownBy(() -> policies.saveVersion(
         new LimitPolicy(UUID.randomUUID(), course, secondLimits, secondStart, null), TEACHER, "x"))
-        .isInstanceOf(InvalidDataAccessApiUsageException.class)
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value())
+            .isEqualTo("LLM_CALIBRATION_POLICY_START_INVALID:422"))
         .hasMessageContaining("must start after");
     assertThatThrownBy(() -> policies.findEffective(course, null))
         .isInstanceOf(InvalidDataAccessApiUsageException.class);

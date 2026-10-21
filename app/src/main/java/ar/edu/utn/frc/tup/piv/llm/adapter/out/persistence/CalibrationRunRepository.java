@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.HistoricalCalibrationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort;
@@ -164,7 +166,9 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         + " and f.scope='COURSE' and f.course_id=?)", id, course, target.rubric(), target.golden(),
         target.deployment(), actor, key, draftId, target.rubric(), course, target.golden(), course);
     if (inserted == 0) {
-      throw new IllegalStateException("CALIBRATION_RESOURCE_NOT_ELIGIBLE");
+      throw CatalogCodes.calibrationConflict(
+          CatalogCodes.CALIBRATION_RESOURCE_NOT_ELIGIBLE,
+          Map.of("courseId", course, "draftId", draftId));
     }
     return byId(id).orElseThrow();
   }
@@ -267,7 +271,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
    * @param key clave de idempotencia, o {@code null}.
    * @param actor usuario que encola la corrida.
    * @return la corrida creada o la ya existente con esa clave.
-   * @throws IllegalStateException si no son institucionales publicados */
+   * @throws CodedException si no son institucionales publicados (409) */
   public Run createPlatform(CalibrationTarget target, UUID key, UUID actor) {
     if (key != null) {
       var existing =
@@ -303,7 +307,8 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
             target.rubric(),
             target.golden());
     if (n == 0) {
-      throw new IllegalStateException(
+      throw new CodedException(
+          CatalogCodes.LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED,
           "El perfil institucional requiere versiones PLATFORM publicadas");
     }
     return byId(id).orElseThrow();
@@ -534,7 +539,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
    * @param golden versión de golden set institucional a usar.
    * @param rubric versión de rúbrica institucional a usar.
    * @param actor usuario que configura el perfil.
-   * @throws IllegalStateException si alguna versión no es institucional */
+   * @throws CodedException si alguna versión no es institucional (409) */
   public void profile(UUID golden, UUID rubric, UUID actor) {
     Integer valid =
         jdbc.queryForObject(
@@ -547,7 +552,8 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
             golden,
             rubric);
     if (valid == null || valid != 1) {
-      throw new IllegalStateException(
+      throw new CodedException(
+          CatalogCodes.LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED,
           "El perfil requiere Golden Set y rúbrica institucionales publicados");
     }
     jdbc.update(
