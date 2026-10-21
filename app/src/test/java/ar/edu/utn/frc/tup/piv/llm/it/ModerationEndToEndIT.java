@@ -131,9 +131,9 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
         // El outbox es un recurso de todo el JVM: el PostgreSQL de Testcontainers se comparte entre los
         // ITs, así que los anteriores dejan filas sin publicar. El relay publica de a lotes de 50
         // (findUnpublished) y, con ese backlog por delante, una sola pasada no llega a la fila de este
-        // test y la espera vence. Se marcan publicadas las ajenas (la clave propia lleva el prefijo
-        // it-int05-) para que el poll solo vea el outbox de este test.
-        jdbc.update("UPDATE llm.event_outbox SET published_at = now() WHERE published_at IS NULL AND message_key NOT LIKE 'it-int05-%'");
+        // test y la espera vence. Se marcan publicadas todas las filas previas para que el poll solo
+        // vea el outbox que crea este test.
+        jdbc.update("UPDATE llm.event_outbox SET published_at = now() WHERE published_at IS NULL");
         PROVIDERS_UP.set(true);
         PROVIDER_CALLS.set(0);
         // The relay's own scheduler runs once at startup, whatever its poll: from any thread but the test's, a send
