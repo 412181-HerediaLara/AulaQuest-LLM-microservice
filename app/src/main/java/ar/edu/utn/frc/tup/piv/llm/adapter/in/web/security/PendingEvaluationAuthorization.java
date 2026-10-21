@@ -26,7 +26,7 @@ public class PendingEvaluationAuthorization {
   }
 
   /** @return el servicio llamador, con su usuario delegado si lo informó
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401 sin permiso o sin servicio
+   * @throws CodedException 401 sin permiso o sin servicio
    *     configurado; 403 si el usuario delegado viene y es inválido */
   public CallerIdentity require() {
     if (trustedService == null || trustedService.isBlank()) {

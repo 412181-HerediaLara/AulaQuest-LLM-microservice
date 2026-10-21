@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.api.mapper;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProblemDetailsFactory;
-import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ContextMessageRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationCorpusCasePatchRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationCorpusCaseRequest;

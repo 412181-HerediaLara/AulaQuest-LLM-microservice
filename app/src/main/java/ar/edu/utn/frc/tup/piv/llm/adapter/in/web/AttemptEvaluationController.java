@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.AttemptEvaluationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.EvaluationReadAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.LearnerEvaluationQueryService;
 import java.util.Map;
 import java.util.UUID;

@@ -36,7 +36,7 @@ public class GeneratorGatewayAuthorization {
   /** Resuelve la identidad del docente: como usuario del Gateway o, si no, como
    * servicio confiable con su scope y docente delegado.
    * @return la identidad del docente resuelta.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
+   * @throws CodedException 401/403
    *     según falte el permiso o la identidad delegada sea inválida */
   public CallerIdentity require() {
     CallerIdentity teacher = teacherUser();

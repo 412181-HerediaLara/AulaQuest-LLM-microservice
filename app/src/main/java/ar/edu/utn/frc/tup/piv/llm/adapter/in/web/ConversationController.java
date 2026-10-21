@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.tutor.ConversationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.tutor.MessageResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TutorGatewayAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService.ConversationIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
@@ -63,7 +64,7 @@ public class ConversationController {
     UUID effectiveLearnerId =
         actor.delegatedUserId() != null ? actor.delegatedUserId() : body.learnerId();
     if (effectiveLearnerId == null) {
-      throw ProblemDetailsFactory.requiredField(LEARNER_ID_REQUIRED, "learnerId");
+      throw learnerIdRequired();
     }
     Conversation conversation =
         service.create(
@@ -90,7 +91,7 @@ public class ConversationController {
     UUID effectiveLearnerId =
         actor.delegatedUserId() != null ? actor.delegatedUserId() : learnerId;
     if (effectiveLearnerId == null) {
-      throw ProblemDetailsFactory.requiredField(LEARNER_ID_REQUIRED, "learnerId");
+      throw learnerIdRequired();
     }
     return ConversationResponse.from(service.list(effectiveLearnerId, courseCohortId, challengeId));
   }
@@ -113,7 +114,7 @@ public class ConversationController {
     UUID effectiveLearnerId =
         actor.delegatedUserId() != null ? actor.delegatedUserId() : learnerId;
     if (effectiveLearnerId == null) {
-      throw ProblemDetailsFactory.requiredField(LEARNER_ID_REQUIRED, "learnerId");
+      throw learnerIdRequired();
     }
     if (isTeacher) {
       return MessageResponse.from(service.messages(id, effectiveLearnerId, teacherCourseIds, true));
@@ -139,7 +140,7 @@ public class ConversationController {
     UUID effectiveLearnerId =
         actor.delegatedUserId() != null ? actor.delegatedUserId() : targetLearnerId;
     if (effectiveLearnerId == null) {
-      throw ProblemDetailsFactory.requiredField(LEARNER_ID_REQUIRED, "learnerId");
+      throw learnerIdRequired();
     }
     Message message =
         service.appendMessage(
@@ -181,5 +182,9 @@ public class ConversationController {
     public AppendMessageRequest(String texto, UUID alumnoId) {
       this(texto, alumnoId, null);
     }
+  }
+
+  private static CodedException learnerIdRequired() {
+    return ProblemDetailsFactory.requiredField(LEARNER_ID_REQUIRED, "learnerId");
   }
 }

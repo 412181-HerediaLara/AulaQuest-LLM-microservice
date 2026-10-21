@@ -144,8 +144,8 @@ public class GatewayUsageController {
           "Política de cuota inválida",
           Map.of(),
           List.of(),
-          HttpStatus.UNPROCESSABLE_ENTITY.value(),
-          invalid);
+          invalid)
+          .withHttpStatus(HttpStatus.UNPROCESSABLE_ENTITY.value());
     }
   }
 

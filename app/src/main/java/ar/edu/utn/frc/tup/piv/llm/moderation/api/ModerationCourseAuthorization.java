@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProblemDetailsFactory;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
-import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.HashSet;
 import java.util.Locale;

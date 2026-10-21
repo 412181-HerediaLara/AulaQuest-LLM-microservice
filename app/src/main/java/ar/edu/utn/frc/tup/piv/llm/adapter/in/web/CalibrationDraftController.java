@@ -269,7 +269,7 @@ public class CalibrationDraftController {
       @JsonProperty("rubric_version_id") UUID rubricVersionId,
       @JsonProperty("golden_set_version_id") UUID goldenSetVersionId,
       @JsonProperty(JSON_CHALLENGE_ID) UUID challengeId,
-      @JsonProperty("skill_version_ids") java.util.List<UUID> skillVersionIds) {
+      @JsonProperty("skill_version_ids") List<UUID> skillVersionIds) {
     private ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection toPort() {
       return new ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection(
           rubricVersionId, goldenSetVersionId, challengeId, skillVersionIds);
@@ -304,7 +304,7 @@ public class CalibrationDraftController {
       @JsonProperty("rubric_version_id") UUID rubricVersionId,
       @JsonProperty("golden_set_version_id") UUID goldenSetVersionId,
       @JsonProperty(JSON_CHALLENGE_ID) UUID challengeId,
-      @JsonProperty("skill_version_ids") java.util.List<UUID> skillVersionIds) {
+      @JsonProperty("skill_version_ids") List<UUID> skillVersionIds) {
     private static DraftResourcesResponse from(
         ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection selection) {
       return new DraftResourcesResponse(selection.rubricVersionId(), selection.goldenSetVersionId(),

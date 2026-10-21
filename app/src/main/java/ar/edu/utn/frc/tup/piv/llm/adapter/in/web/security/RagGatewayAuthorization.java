@@ -29,7 +29,7 @@ public class RagGatewayAuthorization {
 
   /** Resuelve la identidad para operar sobre RAG (workbench o M2M delegada).
    * @return la identidad resuelta.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
+   * @throws CodedException 401/403
    *     según falte el permiso o la identidad delegada sea inválida */
   public CallerIdentity require() {
     return GatewayIdentitySupport.requireServiceAndScope(trustedService, requiredScope);
@@ -46,7 +46,7 @@ public class RagGatewayAuthorization {
    * como sujeto. Sin identidad delegada ni alumno no hay sujeto.
    * @param learnerId alumno del cuerpo, puede ser {@code null}.
    * @return servicio como actor y el alumno como sujeto.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+   * @throws CodedException 401/403 */
   public CallerIdentity requireLearner(java.util.UUID learnerId) {
     CallerIdentity identity =
         GatewayIdentitySupport.requireServiceAndScopeForLearner(

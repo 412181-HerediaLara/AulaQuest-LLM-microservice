@@ -31,7 +31,7 @@ public class TutorGatewayAuthorization {
 
   /** Valida servicio/scope y resuelve la identidad delegada.
    * @return la identidad delegada resuelta.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
+   * @throws CodedException 401/403
    *     según falte el permiso o la identidad delegada sea inválida */
   public CallerIdentity require() {
     return GatewayIdentitySupport.requireServiceAndScope(trustedService, requiredScope);
@@ -40,7 +40,7 @@ public class TutorGatewayAuthorization {
   /** Resuelve al alumno: el delegado si llega, si no {@code learnerId}.
    * @param learnerId alumno declarado en el cuerpo de la interacción.
    * @return la identidad del alumno que interactúa.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+   * @throws CodedException 401/403 */
   public CallerIdentity requireLearner(java.util.UUID learnerId) {
     return GatewayIdentitySupport.requireServiceAndScopeForLearner(
         trustedService, requiredScope, learnerId);

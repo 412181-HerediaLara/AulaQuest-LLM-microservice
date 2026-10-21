@@ -140,8 +140,8 @@ public class EvaluatorSkillsController {
           "La nueva clave de skill es obligatoria",
           Map.of(),
           List.of(ProblemDetailsFactory.validationError("newSkillKey", LlmErrorCode.VALIDATION_REQUIRED)),
-          HttpStatus.UNPROCESSABLE_ENTITY.value(),
-          null);
+          null)
+          .withHttpStatus(HttpStatus.UNPROCESSABLE_ENTITY.value());
     }
     EvaluatorSkill cloned = repository.cloneSkill(
         skillKey,

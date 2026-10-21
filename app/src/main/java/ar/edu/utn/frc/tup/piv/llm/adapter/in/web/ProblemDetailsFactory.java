@@ -88,7 +88,7 @@ public final class ProblemDetailsFactory {
 
   /** Convierte una falla codificada en su problema RFC 9457. El estado sale del
    * override de la falla o del catálogo; un código desconocido nunca expone su
-   * mensaje y responde 500. Conserva la extensión histórica {@code error} en 403 y 400.
+   * mensaje y responde 500. En 403 y 400 conserva la extensión {@code error}.
    * @param exception falla codificada
    * @param request pedido HTTP, puede ser {@code null}
    * @return el problema con código, params y errors de la falla */
@@ -125,13 +125,13 @@ public final class ProblemDetailsFactory {
   public static CodedException invalidFields(
       String detail, List<Map<String, Object>> errors, Throwable cause) {
     return new CodedException(
-        LlmErrorCode.VALIDATION_ERROR.code(), detail, Map.of(), errors, null, cause);
+        LlmErrorCode.VALIDATION_ERROR.code(), detail, Map.of(), errors, cause);
   }
 
   /** Falla de validación por un único campo obligatorio ausente.
    * @param detail texto para humanos
    * @param field nombre del campo ausente
-   * @return una falla {@code VALIDATION_ERROR} con {@code VALIDATION_REQUIRED} en el campo */
+   * @return falla {@code VALIDATION_ERROR} con el campo requerido */
   public static CodedException requiredField(String detail, String field) {
     return invalidFields(detail, List.of(validationError(field, LlmErrorCode.VALIDATION_REQUIRED)));
   }

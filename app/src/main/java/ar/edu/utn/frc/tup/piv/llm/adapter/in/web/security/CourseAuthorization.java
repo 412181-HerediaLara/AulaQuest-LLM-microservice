@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
-import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseResourceAuthorizationPort;
@@ -168,6 +167,10 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
     }
   }
 
+  private static Map<String, Object> courseParams(UUID courseId) {
+    return courseId == null ? Map.of() : Map.of("courseId", courseId.toString());
+  }
+
   /**
    * Solo cuenta el ADMIN del request en curso: el actor tiene que ser ese
    * mismo usuario del Gateway, así un worker o un servicio no hereda el rol.
@@ -175,10 +178,6 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    * @param actor identidad del llamador.
    * @return si el actor es el usuario ADMIN que hace el request.
    */
-  private static Map<String, Object> courseParams(UUID courseId) {
-    return courseId == null ? Map.of() : Map.of("courseId", courseId.toString());
-  }
-
   private static boolean isGatewayAdmin(CallerIdentity actor) {
     if (actor == null || !actor.user() || actor.delegatedUserId() == null) {
       return false;

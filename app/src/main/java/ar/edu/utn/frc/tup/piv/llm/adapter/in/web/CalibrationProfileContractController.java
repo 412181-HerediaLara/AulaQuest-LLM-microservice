@@ -143,7 +143,7 @@ public final class CalibrationProfileContractController {
       activationService.activateAndMigrate(courseId, runId, actor,
           input.previewToken(), java.util.Set.copyOf(input.challengeIds()));
       var response = new OperationResponse(runId, "ACTIVE", Instant.now(),
-          java.util.List.of(), java.util.List.of());
+          List.of(), List.of());
       idempotency.complete(ACTIVATE_OPERATION, actor, key, runId, response);
       return ResponseEntity.status(HttpStatus.CREATED).body(response);
     } catch (RuntimeException exception) {
@@ -161,7 +161,6 @@ public final class CalibrationProfileContractController {
           "Idempotency-Key debe ser un UUID",
           Map.of("parameter", "Idempotency-Key"),
           List.of(),
-          null,
           exception);
     }
   }

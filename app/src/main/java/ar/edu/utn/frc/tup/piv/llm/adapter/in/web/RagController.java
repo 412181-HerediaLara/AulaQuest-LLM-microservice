@@ -402,7 +402,7 @@ public class RagController {
     return cause == null
         ? LlmErrorCode.LLM_RAG_INGESTION_JOB_NOT_FOUND.exception(detail, params)
         : new CodedException(
-            LlmErrorCode.LLM_RAG_INGESTION_JOB_NOT_FOUND.code(), detail, params, List.of(), null, cause);
+            LlmErrorCode.LLM_RAG_INGESTION_JOB_NOT_FOUND.code(), detail, params, List.of(), cause);
   }
 
   private static Map<String, Object> retryParams(RagIngestionJob job) {

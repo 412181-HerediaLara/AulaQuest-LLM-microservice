@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.AppealRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.AppealResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AppealAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationAppealService;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
