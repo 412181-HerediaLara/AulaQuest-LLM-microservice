@@ -23,10 +23,14 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Adapter para OpenAI, Groq y cualquier endpoint con el contrato de OpenAI
  * chat-completions. */
 final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
+  /** Avisos del descubrimiento de modelos; nunca registra la API key. */
+  private static final Logger LOG = LoggerFactory.getLogger(OpenAiCompatibleProviderAdapter.class);
   /** Nombre del campo de credencial que guarda la API key. */
   private static final String API_KEY_FIELD = "apiKey";
   /** Nombre de host del loopback IPv4/IPv6 local. */
@@ -137,12 +141,21 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
               .build();
       JsonNode values = json.readTree(responseTransport.apply(request)).path("data");
       String baseUrl = baseUrl(credential);
-      return values.findValuesAsText("id").stream()
+      List<String> chat = values.findValuesAsText("id").stream()
           .filter(OpenAiModelCatalog::isChatModel)
+          .toList();
+      List<ModelDescriptor> offered = chat.stream()
           .filter(id -> OpenAiModelCatalog.isOffered(baseUrl, id))
           .sorted()
           .map(value -> new ModelDescriptor(value, value, null, capabilitiesFor(value), Map.of()))
           .toList();
+      // Una lista fija que no coincide con nada de lo publicado suele ser un
+      // modelo renombrado o dado de baja: el selector queda vacío sin error.
+      if (offered.isEmpty() && !chat.isEmpty() && OpenAiModelCatalog.hasFixedList(baseUrl)) {
+        LOG.warn("Descubrimiento sin modelos en {}: publica {} de chat y ninguno está en su lista fija",
+            OpenAiModelCatalog.host(baseUrl), chat.size());
+      }
+      return offered;
     } catch (java.io.IOException exception) {
       throw new ProviderException(
           "MODEL_DISCOVERY_FAILED", "No se pudieron descubrir modelos", exception);

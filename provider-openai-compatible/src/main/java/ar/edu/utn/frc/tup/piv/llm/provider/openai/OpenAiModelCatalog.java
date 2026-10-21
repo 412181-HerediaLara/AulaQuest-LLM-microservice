@@ -58,6 +58,12 @@ public final class OpenAiModelCatalog {
     return fixed == null || fixed.contains(normalized(modelId));
   }
 
+  /** @param baseUrl URL base de la credencial
+   * @return {@code true} si el host restringe el descubrimiento a una lista fija */
+  public static boolean hasFixedList(String baseUrl) {
+    return MODELS_BY_HOST.containsKey(host(baseUrl));
+  }
+
   /** @param modelId id del modelo
    * @return {@code true} si es un modelo de razonamiento, que fija sus parámetros */
   public static boolean isReasoningModel(String modelId) {
@@ -84,7 +90,9 @@ public final class OpenAiModelCatalog {
         base.providerFingerprint());
   }
 
-  private static String host(String baseUrl) {
+  /** @param baseUrl URL base de la credencial
+   * @return su host en minúsculas, o vacío si no se puede leer */
+  static String host(String baseUrl) {
     if (baseUrl == null) {
       return "";
     }

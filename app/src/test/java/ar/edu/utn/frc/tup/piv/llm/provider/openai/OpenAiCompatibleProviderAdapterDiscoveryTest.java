@@ -7,9 +7,13 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
+@ExtendWith(OutputCaptureExtension.class)
 class OpenAiCompatibleProviderAdapterDiscoveryTest {
   private static final ProviderCredentialMaterial GROQ = new ProviderCredentialMaterial(
       "openai-compatible",
@@ -73,5 +77,23 @@ class OpenAiCompatibleProviderAdapterDiscoveryTest {
     assertThat(adapter.discoverModels(credentialFor(baseUrl)))
         .extracting(ModelDescriptor::modelId)
         .containsExactly("gpt-4o", "gpt-4o-mini", "openai/gpt-oss-120b");
+  }
+
+  @Test
+  void aFixedListThatMatchesNothingIsLogged(CapturedOutput output) {
+    var adapter = catalog("openai/gpt-oss-120b-renamed", "z-ai/glm-4.5");
+
+    assertThat(adapter.discoverModels(credentialFor("https://openrouter.ai/api/v1"))).isEmpty();
+    assertThat(output).contains("Descubrimiento sin modelos en openrouter.ai: publica 2 de chat");
+    assertThat(output).doesNotContain("synthetic-key");
+  }
+
+  @Test
+  void anEmptyCatalogOrAnOpenHostIsNotLogged(CapturedOutput output) {
+    assertThat(catalog().discoverModels(GROQ)).isEmpty();
+    assertThat(catalog("gpt-4o").discoverModels(credentialFor("https://api.openai.com/v1"))).hasSize(1);
+    assertThat(catalog("openai/gpt-oss-20b").discoverModels(GROQ)).hasSize(1);
+
+    assertThat(output).doesNotContain("Descubrimiento sin modelos");
   }
 }

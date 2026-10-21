@@ -41,10 +41,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.StreamSupport;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Adapter para el proveedor Google Gemini, vía LangChain4j + HTTP directo
  * para el descubrimiento de modelos. */
 final class GeminiProviderAdapter implements AiProviderAdapter {
+  /** Avisos del descubrimiento de modelos; nunca registra la API key. */
+  private static final Logger LOG = LoggerFactory.getLogger(GeminiProviderAdapter.class);
   /** Nombre del campo de credencial que guarda la API key. */
   private static final String API_KEY_FIELD = "apiKey";
   /** Cabecera documentada por Google para autenticar llamadas a Gemini API. */
@@ -117,14 +121,23 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
               .GET()
               .build();
       JsonNode values = json.readTree(responseTransport.apply(request)).path("models");
-      return StreamSupport.stream(values.spliterator(), false)
+      List<JsonNode> text = StreamSupport.stream(values.spliterator(), false)
           .filter(GeminiProviderAdapter::supportsGenerateContent)
           .filter(model -> GeminiModelCatalog.isTextModel(model.path("name").asText()))
+          .toList();
+      List<ModelDescriptor> offered = text.stream()
           .filter(model -> GeminiModelCatalog.isOffered(model.path("name").asText()))
           .map(GeminiProviderAdapter::toModelDescriptor)
           .filter(model -> !model.modelId().isBlank())
           .sorted(Comparator.comparing(ModelDescriptor::modelId))
           .toList();
+      // Si Google renombra o retira el modelo de la lista, el selector queda
+      // vacío sin error: se avisa para corregir la lista.
+      if (offered.isEmpty() && !text.isEmpty()) {
+        LOG.warn("Descubrimiento sin modelos en Gemini: publica {} de texto y ninguno está en su lista fija",
+            text.size());
+      }
+      return offered;
     } catch (java.io.IOException exception) {
       throw new ProviderException(
           "MODEL_DISCOVERY_FAILED", "No se pudieron descubrir modelos", exception);
