@@ -172,8 +172,10 @@ class GatewayDeadlineRunTest {
   void eachAttemptWaitsAtMostWhatIsLeft() {
     long started = System.nanoTime();
 
+    // La guarda de admisión y el timeout del primer intento leen el reloj por separado.
+    // Dar cero en la segunda lectura creaba una carrera de get(0) con el contador del worker.
     assertThatThrownBy(() -> executor.run(spec(GatewayDeadlineRunTest::slow), remaining(
-            Duration.ofMillis(100), Duration.ZERO)))
+            Duration.ofMillis(100), Duration.ofMillis(100), Duration.ZERO)))
         .isInstanceOf(ModelTimeoutException.class);
     // Sin el plazo esperaría el timeout por llamada (5 s): el margen es amplio a propósito.
     assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(4));

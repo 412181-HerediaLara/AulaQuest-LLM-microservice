@@ -27,7 +27,7 @@ public final class AiCallScope {
     AiCallAttribution previous = ACTIVE_SCOPE.get();
     ACTIVE_SCOPE.set(attribution);
     try {
-      return body.get();
+      return institutional(attribution) ? ProviderCostScope.with(null, body) : body.get();
     } finally {
       if (previous == null) {
         ACTIVE_SCOPE.remove();
@@ -35,6 +35,16 @@ public final class AiCallScope {
         ACTIVE_SCOPE.set(previous);
       }
     }
+  }
+
+  private static boolean institutional(AiCallAttribution attribution) {
+    if (attribution == null || attribution.domain() == null) {
+      return false;
+    }
+    return switch (attribution.domain()) {
+      case PLATFORM, MODERATION, EVALUATOR, GENERATOR, OPEN_ANSWER_GRADER -> true;
+      default -> false;
+    };
   }
 
   /** Captura atribución, correlación física y trazas para un worker explícito.

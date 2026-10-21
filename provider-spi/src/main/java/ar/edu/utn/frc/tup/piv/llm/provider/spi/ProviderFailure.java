@@ -5,8 +5,9 @@ import java.util.Objects;
 
 /** Información segura del fallo; nunca contiene mensajes, bodies ni headers.
  * @param category categoría observada, sin acciones de resiliencia
- * @param httpStatus status estructurado, o {@code null} si no existe */
-public record ProviderFailure(ProviderFailureCategory category, Integer httpStatus) implements Serializable {
+ * @param httpStatus status estructurado, o {@code null} si no existe
+ * @param economicExhausted código explícito de cuota económica, no rate limit */
+public record ProviderFailure(ProviderFailureCategory category, Integer httpStatus, boolean economicExhausted) implements Serializable {
   /** Versión del contrato serializado. */
   private static final long serialVersionUID = 1L;
   /** Fallo sin información normalizada, usado también por excepciones legacy. */
@@ -27,6 +28,13 @@ public record ProviderFailure(ProviderFailureCategory category, Integer httpStat
   private static final int HTTP_TIMEOUT = 408;
   /** HTTP límite de capacidad. */
   private static final int HTTP_CAPACITY_LIMITED = 429;
+
+  /** Compatibilidad: un status aislado nunca demuestra agotamiento económico.
+   * @param categoryParam categoría
+   * @param status status HTTP */
+  public ProviderFailure(ProviderFailureCategory categoryParam, Integer status) {
+    this(categoryParam, status, false);
+  }
 
   /** @param category categoría obligatoria
    * @param httpStatus status opcional, obtenido sin inspeccionar mensajes */

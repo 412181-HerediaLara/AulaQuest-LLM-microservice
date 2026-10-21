@@ -35,6 +35,72 @@ class AgentMentionLogIT extends AbstractIntegrationIT {
   @Autowired JdbcTemplate jdbc;
   @Autowired QuotaRegistry quotas;
   @Autowired AgentMentionLogPort mentionLog;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.application.port.out.CredentialEconomicAvailabilityPort economicAvailability;
+
+  @Test
+  void protectedClaimPreservesIdentityAndFencesExpiredWorkers() {
+    String message = "protected-" + UUID.randomUUID();
+    UUID course = UUID.randomUUID();
+    UUID student = UUID.randomUUID();
+    var mention = new AgentMentionLogPort.Mention(message, course, "thread", "student", student, "full content");
+    var pending = new AgentMentionLogPort.Entry(mention, "processing", null, List.of(), "request", "trace");
+    var first = new AgentMentionLogPort.Protection("a".repeat(64), UUID.randomUUID(), null);
+    var second = new AgentMentionLogPort.Protection(first.fingerprint(), UUID.randomUUID(), null);
+    assertThat(mentionLog.claimProtected(pending, first)).isTrue();
+    assertThat(mentionLog.find(message).orElseThrow().fingerprint()).isEqualTo(first.fingerprint());
+    mentionLog.release(message);
+    assertThat(mentionLog.find(message)).isPresent();
+    jdbc.update("update llm.agent_mentions set created_at = now() - interval '10 minutes' where message_id = ?", message);
+    assertThat(mentionLog.claimProtected(pending, new AgentMentionLogPort.Protection("b".repeat(64), UUID.randomUUID(), null))).isFalse();
+    assertThat(mentionLog.claimProtected(pending, second)).isTrue();
+    var completed = new AgentMentionLogPort.Entry(mention, "answered", "original", List.of(), "request", "trace");
+    assertThat(mentionLog.recordProtected(completed, first)).isFalse();
+    mentionLog.releaseProtected(message, first);
+    assertThat(mentionLog.find(message).orElseThrow().inProgress()).isTrue();
+    assertThat(mentionLog.recordProtected(completed, second)).isTrue();
+    assertThat(mentionLog.recordProtected(completed, second)).isFalse();
+    assertThat(mentionLog.find(message).orElseThrow().actorUserId()).isEqualTo(student);
+  }
+
+  @Test
+  void protectedEconomicRejectionIsNotAResponseOrAQuotaThatResetsDaily() {
+    String message = "rejected-" + UUID.randomUUID();
+    var mention = new AgentMentionLogPort.Mention(message, UUID.randomUUID(), "thread", "student", UUID.randomUUID(), "question");
+    var pending = new AgentMentionLogPort.Entry(mention, "processing", null, List.of(), "request", "trace");
+    var protection = new AgentMentionLogPort.Protection("c".repeat(64), UUID.randomUUID(), null);
+    assertThat(mentionLog.claimProtected(pending, protection)).isTrue();
+    assertThat(mentionLog.recordProtected(new AgentMentionLogPort.Entry(mention, "economic_rejected", null, List.of(), "request", "trace"),
+        new AgentMentionLogPort.Protection(protection.fingerprint(), protection.token(), "AI_BALANCE_EXHAUSTED"))).isTrue();
+    jdbc.update("update llm.agent_mentions set created_at = now() - interval '2 days' where message_id = ?", message);
+    assertThat(mentionLog.claim(pending)).isFalse();
+    assertThat(mentionLog.claimProtected(pending, protection)).isFalse();
+    var row = mentionLog.find(message).orElseThrow();
+    assertThat(row.replyText()).isNull();
+    assertThat(row.economicError()).isEqualTo("AI_BALANCE_EXHAUSTED");
+  }
+
+  @Test
+  void economicSuspensionIsSharedAndReopeningIsFencedAndAuditedAtomically() {
+    UUID credential = UUID.randomUUID();
+    jdbc.update("insert into llm.provider_credentials(id,provider_key,display_name,secret_mask,created_by_user_id,"
+        + " scope,secret_source,secret_ref,secret_version) values (?,'openai-compatible','synthetic','mask',?,'GLOBAL','VAULT','synthetic/only',1)",
+        credential, TEACHER);
+    var key = new ar.edu.utn.frc.tup.piv.llm.application.port.out.CredentialEconomicAvailabilityPort.Key(credential, "a".repeat(64));
+    var otherReplica = new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcCredentialEconomicAvailability(jdbc,
+        new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository(jdbc));
+    economicAvailability.suspend(key);
+    UUID first = otherReplica.suspension(key).orElseThrow();
+    otherReplica.suspend(key);
+    UUID second = economicAvailability.suspension(key).orElseThrow();
+    var actor = ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity.ofUser(TEACHER, "synthetic-reopen", "trace");
+    assertThat(economicAvailability.reopen(key, first, actor)).isFalse();
+    org.junit.jupiter.api.Assertions.assertThrows(RuntimeException.class, () -> economicAvailability.reopen(key, second, null));
+    assertThat(otherReplica.suspension(key)).contains(second);
+    assertThat(economicAvailability.reopen(key, second, actor)).isTrue();
+    assertThat(otherReplica.suspension(key)).isEmpty();
+    assertThat(jdbc.queryForObject("select count(*) from llm.audit_events where action = 'gateway.credential.economic-reopened'"
+        + " and resource_id = ?", Integer.class, credential)).isEqualTo(1);
+  }
 
   @BeforeEach
   void limpiar() {

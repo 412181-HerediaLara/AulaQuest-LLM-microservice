@@ -56,6 +56,8 @@ public class AgentMentionController {
 
   /** Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm). */
   private final CourseAiGuard courseAiGuard;
+  /** Identidad financiera y replay, separados del anti-bucle. */
+  private final AgentFinancialAdmission finance;
 
   /** @param serviceParam servicio que resuelve la mención (RAG + citas)
    * @param senderValidatorParam valida que el rol del remitente pueda
@@ -78,6 +80,7 @@ public class AgentMentionController {
     MentionAdmission safeAdmission =
         admission != null ? admission : MentionAdmission.none();
     this.gatewayAuthorization = safeAdmission.gatewayAuthorization();
+    this.finance = new AgentFinancialAdmission(serviceParam, safeAdmission.gatewayAuthorization());
     this.enablement = safeAdmission.enablement();
     this.metrics = safeAdmission.metrics();
     this.courseAiGuard = courseAiGuardParam;
@@ -181,12 +184,11 @@ public class AgentMentionController {
 
     // 1d. Reintento de una mención ya resuelta: se repite antes del anti-bucle
     //     para que no consuma la ventana del hilo (#6686)
-    if (service != null) {
-      Optional<AgentMentionService.Response> stored =
-          service.storedResult(toServiceRequest(request));
-      if (stored.isPresent()) {
-        return ResponseEntity.ok(toResponse(stored.get()));
-      }
+    var functionalRequest = toServiceRequest(request);
+    CallerIdentity financialActor = finance.actor(functionalRequest);
+    var stored = finance.stored(functionalRequest, financialActor);
+    if (stored.isPresent()) {
+      return ResponseEntity.ok(toResponse(stored.get()));
     }
 
     // 2. Control de bucle por hilo (LLM-S18-H02 CA4)
@@ -205,9 +207,9 @@ public class AgentMentionController {
       return ResponseEntity.ok(new AgentMentionResponse(clean, Collections.emptyList(), "OK"));
     }
 
-    CallerIdentity actor = extractActor(headers, request.studentId());
+    CallerIdentity actor = financialActor == null ? extractActor(headers, request.studentId()) : financialActor;
     Optional<AgentMentionService.Response> serviceResponse =
-        service.processMention(toServiceRequest(request), actor);
+        service.processMention(functionalRequest, actor);
 
     return serviceResponse
         .<ResponseEntity<?>>map(res -> ResponseEntity.ok(toResponse(res)))

@@ -39,12 +39,17 @@ class ProviderFailureContractTest {
   }
 
   @Test
-  void metadataContainsOnlyCategoryAndOptionalStatus() throws Exception {
+  void metadataContainsOnlySafeCategoryStatusAndEconomicSignal() throws Exception {
     var metadata = ProviderFailure.http(429);
     var json = new ObjectMapper().valueToTree(metadata);
-    assertThat(json.size()).isEqualTo(2);
+    assertThat(json.properties()).extracting(java.util.Map.Entry::getKey)
+        .containsExactlyInAnyOrder("category", "httpStatus", "economicExhausted");
     assertThat(json.path("category").asText()).isEqualTo("CAPACITY_LIMITED");
     assertThat(json.path("httpStatus").asInt()).isEqualTo(429);
+    assertThat(json.path("economicExhausted").asBoolean()).isFalse();
+    var economic = new ObjectMapper().valueToTree(new ProviderFailure(ProviderFailureCategory.CAPACITY_LIMITED, 429, true));
+    assertThat(economic.path("economicExhausted").asBoolean()).isTrue();
+    assertThat(economic.size()).isEqualTo(json.size());
     assertThatThrownBy(() -> new ProviderFailure(null, null)).isInstanceOf(NullPointerException.class);
     assertThatThrownBy(() -> new ProviderException("legacy", "safe", null, null))
         .isInstanceOf(NullPointerException.class);

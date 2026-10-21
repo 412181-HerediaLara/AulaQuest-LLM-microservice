@@ -18,6 +18,21 @@ class SecretCacheTest {
   private final MutableClock clock = new MutableClock();
 
   @Test
+  void aRotatedVersionNeverReadsTheOldKeyOnAnotherReplicaEvenWithoutAnInvalidationBus() {
+    var first = new SecretCache(Duration.ofMinutes(5), clock);
+    var second = new SecretCache(Duration.ofMinutes(5), clock);
+    first.put(V1, Map.of("apiKey", "synthetic-old"));
+    second.put(V1, Map.of("apiKey", "synthetic-old"));
+    first.evict(V1.path());
+    first.put(V2, Map.of("apiKey", "synthetic-new"));
+    assertThat(second.get(V2)).isEmpty();
+    second.put(V2, Map.of("apiKey", "synthetic-new"));
+    assertThat(second.get(V2)).contains(Map.of("apiKey", "synthetic-new"));
+    assertThat(second.get(V1)).contains(Map.of("apiKey", "synthetic-old"));
+    assertThat(first.get(V2)).isEqualTo(second.get(V2));
+  }
+
+  @Test
   void keepsTheSecretUntilTheTtlAndThenForgetsIt() {
     var cache = new SecretCache(Duration.ofMinutes(1), clock);
     cache.put(V1, Map.of("apiKey", "k"));

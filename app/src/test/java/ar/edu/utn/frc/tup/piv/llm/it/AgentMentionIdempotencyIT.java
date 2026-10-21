@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -40,6 +41,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -124,7 +126,7 @@ class AgentMentionIdempotencyIT extends AbstractIntegrationIT {
   }
 
   @Test
-  @DisplayName("V68 reemplazó el CHECK de outcome de V65: queda uno solo y admite 'processing'")
+  @DisplayName("V68/V166 conservan un CHECK de outcome y agregan las guardas económicas")
   void v68ReplacedTheOutcomeCheckOfV65() {
     // Si el CHECK en línea de V65 tuviera otro nombre, el DROP IF EXISTS no haría nada y
     // quedarían dos CHECK sobre outcome: el viejo seguiría rechazando 'processing'.
@@ -137,8 +139,11 @@ class AgentMentionIdempotencyIT extends AbstractIntegrationIT {
     assertThat(checks)
         .extracting(check -> check.get("conname"))
         .containsExactly(
+            "agent_mentions_economic_error_check", "agent_mentions_fingerprint_format",
             "agent_mentions_outcome_check", "agent_mentions_reply_only_when_answered");
-    assertThat((String) checks.get(0).get("def")).contains("'processing'", "'loop_suspected'");
+    assertThat(checks.stream().filter(check -> "agent_mentions_outcome_check".equals(check.get("conname"))))
+        .singleElement().satisfies(check -> assertThat((String) check.get("def"))
+            .contains("'processing'", "'loop_suspected'", "'economic_rejected'"));
     String messageId = "msg-v68-" + UUID.randomUUID();
     jdbc.update(
         "insert into llm.agent_mentions (message_id, course_cohort_id, thread_id, outcome,"
@@ -146,6 +151,15 @@ class AgentMentionIdempotencyIT extends AbstractIntegrationIT {
         messageId,
         UUID.randomUUID());
     assertThat(row(messageId).get("outcome")).isEqualTo("processing");
+    assertThatThrownBy(() -> jdbc.update("update llm.agent_mentions set request_fingerprint = 'invalid' where message_id = ?", messageId))
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThatThrownBy(() -> jdbc.update("update llm.agent_mentions set outcome = 'economic_rejected',"
+        + " economic_error_code = 'UNTRUSTED' where message_id = ?", messageId))
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThat(row(messageId).get("outcome")).isEqualTo("processing");
+    jdbc.update("update llm.agent_mentions set outcome = 'economic_rejected', request_fingerprint = ?,"
+        + " economic_error_code = 'AI_BALANCE_EXHAUSTED' where message_id = ?", "a".repeat(64), messageId);
+    assertThat(row(messageId).get("outcome")).isEqualTo("economic_rejected");
   }
 
   @Test
