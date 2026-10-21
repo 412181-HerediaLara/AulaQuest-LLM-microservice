@@ -46,6 +46,47 @@ import java.net.ConnectException;
 class ProviderInvocationGatewayTest {
 
   @Test
+  void stageTimersRecordExactlyTheRealCredentialValidationAndProviderBoundaries() {
+    var registry = mock(ProviderRegistry.class);
+    var secrets = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.class);
+    var adapter = mock(AiProviderAdapter.class);
+    var credential = credential();
+    var meters = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+    when(registry.required(credential.providerKey())).thenReturn(adapter);
+    when(secrets.resolve(any())).thenReturn(Map.of("apiKey", "synthetic-private"));
+    when(adapter.invoke(any(), any())).thenReturn(new ProviderReply("valid", 1, 1, null));
+    var gateway = new ProviderInvocationGateway(registry, secrets, null, null, meters);
+    gateway.invoke(credential, new ProviderInvocation("model", "synthetic", null, Duration.ofSeconds(1)));
+    for (String stage : List.of("credential", "preparation", "provider")) {
+      assertThat(meters.get("llm.gateway.invocation.stage").tag("stage", stage).timer().count()).isEqualTo(1);
+    }
+    assertThat(meters.getMeters().stream().flatMap(meter -> meter.getId().getTags().stream())
+        .map(io.micrometer.core.instrument.Tag::getValue)).doesNotContain("synthetic-private", credential.id().toString());
+  }
+
+  @Test
+  void administrativeReopeningRequiresANonEmptyRealInference() {
+    var registry = mock(ProviderRegistry.class);
+    var secrets = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.class);
+    var state = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.CredentialEconomicAvailabilityPort.class);
+    var credentials = mock(ProviderCredentialPort.class);
+    var adapter = mock(AiProviderAdapter.class);
+    var credential = credential();
+    when(credentials.get(credential.id())).thenReturn(java.util.Optional.of(credential));
+    when(state.suspension(any())).thenReturn(java.util.Optional.of(UUID.randomUUID()));
+    when(registry.required(credential.providerKey())).thenReturn(adapter);
+    when(secrets.resolve(any())).thenReturn(Map.of("apiKey", "synthetic-private"));
+    when(adapter.invoke(any(), any())).thenReturn(new ProviderReply("", 0, 0, null));
+    var availability = new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomicAvailability(
+        true, state, credentials);
+    var gateway = new ProviderInvocationGateway(registry, secrets, null, availability);
+    var actor = ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity.ofUser(UUID.randomUUID(), "request", "trace");
+    assertThatThrownBy(() -> gateway.administrativeProbe(credential,
+        new ProviderInvocation("model", "synthetic", null, Duration.ofSeconds(1)), actor)).isInstanceOf(ProviderException.class);
+    org.mockito.Mockito.verify(state, org.mockito.Mockito.never()).reopen(any(), any(), any());
+  }
+
+  @Test
   void legacyNullSettingsStillReachTheProviderButProtectedCallsRequireAnExplicitOutputBound() {
     var reply = new ProviderReply("synthetic", 1, 2, null);
     var calls = new java.util.concurrent.atomic.AtomicInteger();

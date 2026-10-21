@@ -36,7 +36,7 @@ class MultidomainBudgetGateTest {
     var settings = new MultidomainBudgetSettings(null);
     var gate = new MultidomainBudgetGate(settings, individual);
     assertFalse(gate.enforces(Flow.AGENT_MENTION, course));
-    assertEquals("legacy", gate.invoke(Flow.AGENT_MENTION, request(), Duration.ofSeconds(1), stages, () -> "legacy"));
+    assertEquals("legacy", gate.invoke(Flow.AGENT_MENTION, request(), new MultidomainBudgetGate.Plan(Duration.ofSeconds(1), stages), () -> "legacy"));
     verifyNoInteractions(individual);
   }
 
@@ -45,7 +45,7 @@ class MultidomainBudgetGateTest {
     var gate = gate();
     assertFalse(gate.enforces(Flow.AGENT_MENTION, course));
     assertFalse(gate.enforces(Flow.RAG_CHAT, course));
-    assertEquals("legacy", gate.invoke(Flow.AGENT_MENTION, request(), Duration.ofSeconds(1), stages, () -> "legacy"));
+    assertEquals("legacy", gate.invoke(Flow.AGENT_MENTION, request(), new MultidomainBudgetGate.Plan(Duration.ofSeconds(1), stages), () -> "legacy"));
   }
 
   @Test
@@ -53,12 +53,12 @@ class MultidomainBudgetGateTest {
     var gate = gate();
     var request = request();
     when(individual.enforces(course)).thenReturn(true);
-    when(individual.invoke(eq(request), eq(Duration.ofSeconds(1)), eq(stages), any())).thenAnswer(call -> {
+    when(individual.invokeMultidomain(eq(request), eq(Duration.ofSeconds(1)), eq(stages), any())).thenAnswer(call -> {
       Supplier<?> body = call.getArgument(3);
       return body.get();
     });
     assertThrows(IllegalStateException.class, () -> gate.invoke(Flow.AGENT_MENTION, request,
-        Duration.ofSeconds(1), stages, () -> {
+        new MultidomainBudgetGate.Plan(Duration.ofSeconds(1), stages), () -> {
           assertEquals(attribution, AiCallScope.current());
           throw new IllegalStateException("synthetic");
         }));

@@ -102,6 +102,12 @@ final class ProviderCostRequests {
         request.remaining().subtract(maximum).max(BigDecimal.ZERO), request.id());
   }
 
+  BigDecimal capacity(Claim claim) {
+    var request = lock(claim, true);
+    return accounts.balance(request.account()).availableUsd().add(request.remaining())
+        .subtract(request.minimum()).max(BigDecimal.ZERO);
+  }
+
   void finish(Claim claim) {
     var stored = lock(claim, false);
     if (!stored.closed()) {

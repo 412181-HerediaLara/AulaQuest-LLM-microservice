@@ -7,6 +7,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Target
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomicAvailability;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -24,6 +26,8 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -43,6 +47,7 @@ class ProviderCostQuotesTest {
   private final ProviderCredentialPort.Credential credential = mock(ProviderCredentialPort.Credential.class);
   private final PriceSnapshot price = new PriceSnapshot(new BigDecimal("0.000001"), new BigDecimal("0.000002"), source, Instant.EPOCH);
   private ProviderCostQuotes quotes;
+  private IndividualBudgetSettings settings;
   private Target target;
 
   @BeforeEach
@@ -53,7 +58,7 @@ class ProviderCostQuotesTest {
         hash,
         source,
         new IndividualBudgetSettings.TokenLimits(1000, 512, "BYTE_BPE"));
-    var settings = new IndividualBudgetSettings(
+    settings = new IndividualBudgetSettings(
         IndividualBudgetSettings.Mode.ENFORCE,
         BigDecimal.ONE,
         BigDecimal.ZERO,
@@ -62,6 +67,7 @@ class ProviderCostQuotesTest {
     quotes = new ProviderCostQuotes(settings, prices, assignments, deployments, credentials);
     target = new Target("openai-compatible", "synthetic-model", deployment, new CredentialAttribution(credentialId, "USER"));
     when(credentials.get(credentialId)).thenReturn(Optional.of(credential));
+    when(credential.id()).thenReturn(credentialId);
     when(credential.providerKey()).thenReturn("openai-compatible");
     when(credential.scopeName()).thenReturn("USER");
     when(credential.configuration()).thenReturn(config);
@@ -71,6 +77,27 @@ class ProviderCostQuotesTest {
     when(assignments.findConfiguration(ModelFunction.TUTOR, course))
         .thenReturn(Optional.of(new FunctionModelConfiguration(deployment, true)));
     when(prices.findSnapshot(eq("openai-compatible"), eq("synthetic-model"), any())).thenReturn(Optional.of(price));
+  }
+
+  @Test
+  void multidomainOnlyQuotesConfiguredLivePricedAndEconomicallyAvailableCandidates() {
+    var chains = mock(ModelCandidateChainPort.class);
+    var availability = mock(CredentialEconomicAvailability.class);
+    var candidate = new ModelCandidateChainPort.ModelCandidate(0, deployments.byId(deployment).orElseThrow(), credentialId);
+    when(chains.loadRuntime(ModelFunction.TUTOR, course))
+        .thenReturn(new ModelCandidateChainPort.RuntimeChain(ModelFunction.TUTOR, true, List.of(candidate)));
+    when(chains.readLive(deployment)).thenReturn(new ModelCandidateChainPort.LiveCandidateState(
+        true, "ENABLED", credentialId, "openai-compatible", "synthetic-model", true, "ACTIVE", "openai-compatible"));
+    quotes = new ProviderCostQuotes(settings, prices, assignments, deployments, credentials, new EconomicCandidates(chains, availability));
+    assertThrows(EconomicFailure.class, () -> quotes.multidomainEnvelope(course, List.of(ModelFunction.TUTOR)));
+    when(availability.permits(credentialId)).thenReturn(true);
+    assertTrue(quotes.eligible(deployment));
+    assertEquals(quotes.envelope(course, List.of(ModelFunction.TUTOR)), quotes.multidomainEnvelope(course, List.of(ModelFunction.TUTOR)));
+    assertThrows(EconomicFailure.class,
+        () -> quotes.multidomainEnvelope(course, List.of(ModelFunction.TUTOR), BigDecimal.ZERO));
+    when(prices.findSnapshot(any(), any(), any())).thenReturn(Optional.empty());
+    assertFalse(quotes.eligible(deployment));
+    assertThrows(EconomicFailure.class, () -> quotes.multidomainEnvelope(course, List.of(ModelFunction.TUTOR)));
   }
 
   @Test

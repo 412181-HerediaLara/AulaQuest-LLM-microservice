@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Creden
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomicAvailability;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
@@ -24,6 +26,7 @@ import java.util.Objects;
 import java.util.TreeMap;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /** Reserva con precios y cotas explícitos; nunca usa el fallback legacy. */
 @Component
@@ -42,6 +45,10 @@ public final class ProviderCostQuotes {
   private final ModelDeploymentPort deployments;
   /** Configuración pública de la credencial, sin leer Vault. */
   private final ProviderCredentialPort credentials;
+  /** Cadena administrativa, sin búsqueda global de modelos. */
+  private final ModelCandidateChainPort chains;
+  /** Disponibilidad compartida. */
+  private final CredentialEconomicAvailability availability;
 
   /** @param settingsParam bindings
    * @param pricesParam catálogo
@@ -50,11 +57,105 @@ public final class ProviderCostQuotes {
    * @param credentialsParam configuración pública */
   public ProviderCostQuotes(IndividualBudgetSettings settingsParam, AiModelPricePort pricesParam,
       FunctionModelAssignmentPort assignmentsParam, ModelDeploymentPort deploymentsParam, ProviderCredentialPort credentialsParam) {
+    this(settingsParam, pricesParam, assignmentsParam, deploymentsParam, credentialsParam, new EconomicCandidates(null, null));
+  }
+
+  /** @param settingsParam bindings
+   * @param pricesParam precios
+   * @param assignmentsParam asignaciones
+   * @param deploymentsParam destinos
+   * @param credentialsParam credenciales
+   * @param candidates candidatos y disponibilidad */
+  @Autowired
+  public ProviderCostQuotes(IndividualBudgetSettings settingsParam, AiModelPricePort pricesParam,
+      FunctionModelAssignmentPort assignmentsParam, ModelDeploymentPort deploymentsParam, ProviderCredentialPort credentialsParam,
+      EconomicCandidates candidates) {
     settings = settingsParam;
     prices = pricesParam;
     assignments = assignmentsParam;
     deployments = deploymentsParam;
     credentials = credentialsParam;
+    chains = candidates.chains();
+    availability = candidates.availability();
+  }
+
+  /** @param course cohorte
+   * @param stages etapas; solo TUTOR dispone del selector de respaldo M1
+   * @return cotización de las primeras alternativas técnicamente utilizables */
+  public BigDecimal multidomainEnvelope(UUID course, List<ModelFunction> stages) {
+    return multidomainEnvelope(course, stages, null);
+  }
+
+  /** @param course cohorte
+   * @param stages etapas
+   * @param spendable snapshot previo; begin vuelve a validar atómicamente
+   * @return sobre de alternativas asequibles en su prioridad administrativa */
+  public BigDecimal multidomainEnvelope(UUID course, List<ModelFunction> stages, BigDecimal spendable) {
+    if (chains == null) {
+      return envelope(course, stages);
+    }
+    BigDecimal total = BigDecimal.ZERO;
+    for (ModelFunction function : stages) {
+      if (function != ModelFunction.TUTOR) {
+        total = total.add(stageMaximum(course, function));
+        requireAffordable(total, spendable);
+        continue;
+      }
+      BigDecimal remaining = spendable == null ? null : spendable.subtract(total);
+      total = total.add(selectMaximum(course, function, remaining));
+    }
+    return EconomicMoney.nonNegative(total);
+  }
+
+  private BigDecimal selectMaximum(UUID course, ModelFunction function, BigDecimal remaining) {
+    var chain = chains.loadRuntime(function, course);
+    if (!chain.enabled()) {
+      throw unpriced();
+    }
+    var candidates = chain.candidates().stream().filter(this::quoteableCandidate).toList();
+    if (candidates.isEmpty()) {
+      throw unpriced();
+    }
+    return candidates.stream().map(candidate -> candidateMaximum(candidate.deployment().id()))
+        .filter(maximum -> remaining == null || maximum.compareTo(remaining) <= 0).findFirst()
+        .orElseThrow(() -> new EconomicFailure(EconomicFailure.Reason.INSUFFICIENT_BALANCE));
+  }
+
+  private boolean quoteableCandidate(ModelCandidateChainPort.ModelCandidate candidate) {
+    var live = chains.readLive(candidate.deployment().id());
+    return candidate.credentialId() != null && live.deploymentExists() && "ENABLED".equals(live.deploymentState())
+        && live.credentialExists() && "ACTIVE".equals(live.credentialState())
+        && candidate.credentialId().equals(live.credentialId())
+        && (availability == null || availability.permits(candidate.credentialId())) && eligible(candidate.deployment().id());
+  }
+
+  private static void requireAffordable(BigDecimal amount, BigDecimal spendable) {
+    if (spendable != null && amount.compareTo(spendable) > 0) {
+      throw new EconomicFailure(EconomicFailure.Reason.INSUFFICIENT_BALANCE);
+    }
+  }
+
+  /** @param deployment destino real
+   * @return si tiene precio y binding verificables, sin usar fallback */
+  public boolean eligible(UUID deployment) {
+    try {
+      candidateMaximum(deployment);
+      return true;
+    } catch (EconomicFailure unpriced) {
+      return false;
+    }
+  }
+
+  /** @param deployment destino verificado
+   * @return máximo sustentado para el filtro previo de candidatos */
+  public BigDecimal candidateMaximum(UUID deployment) {
+    var model = deployments.byId(deployment).orElseThrow(ProviderCostQuotes::unpriced);
+    var binding = binding(model.id());
+    var credential = credentials.get(binding.credentialId()).orElseThrow(ProviderCostQuotes::unpriced);
+    var price = prices.findSnapshot(model.provider(), model.modelId(), Instant.now()).orElseThrow(ProviderCostQuotes::unpriced);
+    verify(new Target(model.provider(), model.modelId(), model.id(),
+        new CredentialAttribution(credential.id(), credential.scopeName())), price);
+    return maximum(binding, price);
   }
 
   /** @param course cohorte

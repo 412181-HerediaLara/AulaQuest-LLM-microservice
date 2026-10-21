@@ -38,8 +38,7 @@ public record LogicalInvocationRequest(ModelFunction function, CallerIdentity ac
       return new LogicalInvocationRequest(ModelFunction.TUTOR, actorParam, attributionParam,
           new LogicalOperation.Key(actorParam.serviceId(), "tutor.model-invocation", keyParam, fingerprint));
     } catch (IllegalArgumentException | NullPointerException invalid) {
-      throw new ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure(
-          ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure.Reason.MISSING_CONFIGURATION, invalid);
+      throw new EconomicFailure(EconomicFailure.Reason.MISSING_CONFIGURATION, invalid);
     }
   }
 
