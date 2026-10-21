@@ -155,14 +155,7 @@ public class PgVectorStoreAdapter implements VectorStorePort {
     return search(courseCohortId, documentIds, queryVector, topK, true, null);
   }
 
-  /** Búsqueda semántica con acotamiento por orden de unidad (HU 11990).
-   * @param courseCohortId cohorte propietaria de los documentos.
-   * @param documentIds documentos sobre los que se restringe la búsqueda.
-   * @param queryVector vector de la consulta.
-   * @param topK cantidad máxima de fragmentos a devolver.
-   * @param excludeInstructionSuspect si es {@code true}, excluye sospechosos (#3960).
-   * @param maxUnitOrder tope de orden de unidad.
-   * @return los fragmentos más similares acotados por unidad */
+  /** {@inheritDoc} */
   @Override
   public List<DocumentChunk> searchTopKUpToUnit(
       UUID courseCohortId,
@@ -199,8 +192,9 @@ public class PgVectorStoreAdapter implements VectorStorePort {
     // El operador <=> queda en el esquema `llm` (la extensión se crea allí),
     // fuera del search_path por defecto.
     // El CTE MATERIALIZED acota primero el universo autorizado (cohorte,
-    // documentos pedidos, activos, modelo de embeddings y sospechosos) y recién
-    // después ordena por distancia. Con maxUnitOrder acota además por unidad (HU 11990).
+    // documentos pedidos, activos, modelo de embeddings y sospechosos) y
+    // recién después ordena por distancia. Con maxUnitOrder acota además
+    // por unidad (HU 11990).
     // Sin MATERIALIZED, el planner puede reescribir
     // la consulta y volver a resolver el ORDER BY/LIMIT con el índice HNSW,
     // post-filtrando vecinos globales: con poco material en la cohorte, el top-K

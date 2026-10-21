@@ -9,13 +9,12 @@ import java.util.UUID;
 
 /** Document version operations used by the material indexer. */
 public interface RagMaterialDocumentPort {
-  /** Metadata pedagógica que pertenece al material (no al archivo canónico).
-   * Un valor nulo conserva el existente en el vínculo; para borrarlo hay que
-   * enviar cadena vacía.
-   * @param fileName  nombre visible de la subida
-   * @param unit      unidad del material, o {@code null}
-   * @param topic     tema del material, o {@code null}
-   * @param placement ubicación de unidad del material (HU 11990), o {@code null} */
+  /** Metadata pedagógica del material. Nulo conserva el existente;
+   * cadena vacía lo borra.
+   * @param fileName nombre visible de la subida
+   * @param unit unidad del material, o {@code null}
+   * @param topic tema del material, o {@code null}
+   * @param placement ubicación de unidad (HU 11990), o {@code null} */
   record MaterialMetadata(String fileName, String unit, String topic, MaterialPlacement placement) {
 
     /** Constructor de compatibilidad sin ubicación de unidad (HU 11990).

@@ -35,8 +35,7 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
       String language,
       MaterialPlacement placement) {
 
-    /** Constructor de compatibilidad mínimo: solo la identidad y la trazabilidad.
-     * @param contentIdArg identidad del material
+    /** @param contentIdArg identidad del material
      * @param sourceTypeArg tipo de origen
      * @param urlArg fuente a descargar
      * @param transcriptUrlArg transcripción de Cursos, o {@code null}

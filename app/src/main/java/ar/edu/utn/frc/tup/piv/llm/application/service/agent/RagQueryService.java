@@ -147,16 +147,12 @@ public class RagQueryService {
     return chunks == null ? List.of() : chunks;
   }
 
-  /** Fragmentos de la cohorte acotados por orden de unidad (HU 11990).
-   * Con {@code maxUnitOrder == null} delega en {@link #retrieveCohortContext(UUID, String, int, boolean)}.
-   * Con valor, la búsqueda excluye los documentos posteriores a la unidad indicada.
-   *
-   * @param cohortId id de la cohorte a la que se restringe la búsqueda
+  /** @param cohortId id de la cohorte a la que se restringe la búsqueda
    * @param queryText texto de la consulta, a vectorizar
-   * @param topK cantidad máxima a recuperar (debe ser positiva)
-   * @param excludeInstructionSuspect si se excluyen los fragmentos marcados
-   * @param maxUnitOrder tope de orden de unidad, o {@code null} si no se filtra por unidad
-   * @return por similitud; vacía si no hay material o falló el embedding */
+   * @param topK cantidad máxima a recuperar
+   * @param excludeInstructionSuspect si se excluyen sospechosos
+   * @param maxUnitOrder tope de orden de unidad, o {@code null}
+   * @return fragmentos similares acotados por unidad */
   public List<DocumentChunk> retrieveCohortContext(
       UUID cohortId,
       String queryText,

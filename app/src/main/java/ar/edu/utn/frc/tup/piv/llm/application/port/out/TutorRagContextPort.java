@@ -16,16 +16,11 @@ public interface TutorRagContextPort {
    *     y un {@link SupportAssessment.InsufficientSupport} */
   RagContext contextFor(UUID courseCohortId, String question);
 
-  /** Variante con sección del desafío para acotar el material por unidad (HU 11990).
-   * El default delega en {@link #contextFor(UUID, String)} sin filtro, manteniendo
-   * el comportamiento actual cuando la sección es {@code null} o desconocida (FR-007, AC-2).
-   *
-   * @param courseCohortId  cohorte del alumno (partición obligatoria)
-   * @param courseSectionId sección del desafío cuyo orden de unidad se resuelve,
-   *                        o {@code null} si no viene en el pedido
-   * @param question        pregunta o mensaje del alumno
-   * @return el contexto; sin material o sin respaldo, fragmentos y citas vacíos
-   *     y un {@link SupportAssessment.InsufficientSupport} */
+  /** Contexto acotado por orden de unidad de la sección (HU 11990).
+   * @param courseCohortId cohorte del alumno (partición obligatoria)
+   * @param courseSectionId sección del desafío, o {@code null}
+   * @param question pregunta o mensaje del alumno
+   * @return contexto resuelto para el tutor */
   default RagContext contextFor(UUID courseCohortId, UUID courseSectionId, String question) {
     return contextFor(courseCohortId, question);
   }
