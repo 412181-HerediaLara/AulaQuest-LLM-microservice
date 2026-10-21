@@ -196,6 +196,8 @@ deployment, credencial, configuración/destino y cotas. Tener un precio no habil
 - LLM: SHA candidato realmente desplegado, contrato presente y cadena Flyway compatible.
 - Gateway/Infra: JWT, headers sanitizados, /api/llm encaminado, sin puerto público LLM.
 - Courses: profesor propio/ajeno, alumno y cohortes sintéticas; lectura y can_write diferenciados.
+- Para invocar Tutor, Courses debe informar ai_enabled=true para esa cohorte. UNKNOWN no autoriza
+  gasto; no sortear el guard con un bypass de demo. Las consultas históricas no requieren invocar IA.
 - Picco/operador: Vault/key sintética o autorizada, discovery, dos credenciales distintas y destino verificado.
 - Frontend: integrar tres rutas docentes, filtros UTC, estimated y errores; conservar pantallas existentes.
 - Probar cadena principal/respaldo/reordenamiento; alumno no elige modelo.
@@ -204,6 +206,13 @@ deployment, credencial, configuración/destino y cotas. Tener un precio no habil
 - Registrar ruta, rol, cohorte sintética, HTTP, request-id, SHA y resultado esperado/real sin tokens secretos.
 
 Pruebas locales PostgreSQL/Testcontainers y adapter fake no sustituyen esta E2E.
+
+Los reportes no requieren activar cobros: preservar
+LLM_GATEWAY_ECONOMY_INDIVIDUAL_MODE=OFF y LLM_GATEWAY_ECONOMY_CHARGING_ENABLED=false.
+Registrar el valor efectivo de LLM_GATEWAY_ECONOMY_OBSERVATION_ENABLED (default false);
+true elige la bitácora durable existente, no se habilita desde esta entrega.
+Con persistencia legacy asíncrona esperar su cola antes de comparar cifras; el buffer local del Gateway
+no es la fuente de estos reportes. LLM_CONSUMPTION_USER_VIEW_ENABLED no es requisito de agregados docentes.
 
 ## Taiga
 
