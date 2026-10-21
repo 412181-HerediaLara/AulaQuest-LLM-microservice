@@ -72,6 +72,6 @@ public class TeacherEvaluationController {
 
   private void authorize(UUID courseId) {
     var actor = identity.require();
-    courses.requireTeacher(courseId, actor);
+    courses.requireCourseTeacher(courseId, actor);
   }
 }

@@ -52,7 +52,7 @@ el mismo `403`. La llamada de servicio valida siempre a su docente delegado cont
 el usuario con rol `PROFESSOR` no se consulta contra cursos y puede operar sobre cualquier cohorte. Es solo
 para el server mientras el token de servicio contra cursos no sea válido (historia 8091); se vuelve a `true`
 cuando Identity dé el alta del cliente. La regla es solo del generador
-(`CourseAuthorization.requireGenerationTeacher`): el resto de `llm-service` sigue con `requireTeacher`.
+(`CourseAuthorization.requireGenerationTeacher`): el resto de `llm-service` sigue con `requireCourseTeacher` (lectura) y `requireCourseMutation` (escritura).
 
 **Límite de la excepción:** el productor real (`LLM_GENERATOR_JOBS_PRODUCER=real`, el que gasta modelo) **no
 arranca** con `LLM_GENERATOR_REQUIRE_MEMBERSHIP=false`: el contexto falla al iniciar con un mensaje que lo

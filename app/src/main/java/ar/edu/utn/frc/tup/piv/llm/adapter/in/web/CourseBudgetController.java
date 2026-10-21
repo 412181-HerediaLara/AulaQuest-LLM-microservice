@@ -86,7 +86,7 @@ public class CourseBudgetController {
       @PathVariable(COURSE) String courseId,
       @RequestParam(name = INCLUDE_NON_AI, required = false) String includeNonAi) {
     UUID course = uuid(COURSE, courseId);
-    courses.requireTeacher(course, authorization.require());
+    courses.requireCourseTeacher(course, authorization.require());
     return CourseBudgetResponse.from(
         service.budget(course, ConsumptionFilter.parseIncludeNonAi(includeNonAi)));
   }
@@ -99,7 +99,7 @@ public class CourseBudgetController {
       @PathVariable(COURSE) String courseId,
       @RequestParam(name = INCLUDE_NON_AI, required = false) String includeNonAi) {
     UUID course = uuid(COURSE, courseId);
-    courses.requireTeacher(course, authorization.require());
+    courses.requireCourseTeacher(course, authorization.require());
     boolean nonAi = ConsumptionFilter.parseIncludeNonAi(includeNonAi);
     return StudentBudgetListResponse.of(course, nonAi, service.students(course, nonAi));
   }
