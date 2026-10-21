@@ -65,6 +65,17 @@ Promtool: el test Maven se omite porque el bash elegido por Windows no ve Docker
 directa del mismo script mediante Git Bash sí terminó SUCCESS/exit 0, sin editar pruebas ni
 reglas (`promtool-gitbash.log`). Se distinguirá esta evidencia de las omisiones del gate.
 
+Tercera ronda sobre `4f3da878fbb7132296d70662a5ccffa1e7eee0fe` (`final-verify3.log`):
+7036 unitarias de app, cero fallos/errores y nueve omisiones; 1333 IT, un fallo, cero errores
+y tres omisiones. Checkstyle y PMD pasaron. Failsafe terminó FAILURE a los 19 min 17 s:
+`AgentMentionIdempotencyIT` todavía esperaba exactamente los dos CHECK anteriores a V166.
+Se actualiza la lista exacta de cuatro guardas, se identifica outcome por nombre (no índice)
+y se comprueban huella inválida/error no permitido rechazados, processing histórico válido
+y economic_rejected válido. No se modifica SQL ni se rebaja la aserción a «contains».
+Esta ronda no acredita un verify verde; se conserva como evidencia del diagnóstico.
+El foco corregido `agent-schema-focus.log` pasó sus siete IT PostgreSQL sin fallos,
+errores ni omisiones (1 min 54 s), incluidas las dos solicitudes concurrentes y el replay.
+
 ```powershell
 .\mvnw.cmd -B -pl app -am test '-Dtest=RagChatInvocationTest,ProviderCostCandidateCapacityTest,CredentialEconomicAvailabilityTest' '-Dsurefire.failIfNoSpecifiedTests=false' test-compile failsafe:integration-test failsafe:verify '-Dit.test=EconomicLedgerIT,TutorEconomicBudgetIT,AgentMentionLogIT' '-Dfailsafe.failIfNoSpecifiedTests=false'
 ```
