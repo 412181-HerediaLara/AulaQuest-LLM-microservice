@@ -21,7 +21,6 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 /** `POST/GET /api/llm/tutor/conversations` y `GET /{id}/messages` —
  * `docs/contracts/llm-service-v1.openapi.yaml`. El CRUD que
@@ -64,7 +63,7 @@ public class ConversationController {
     UUID effectiveLearnerId =
         actor.delegatedUserId() != null ? actor.delegatedUserId() : body.learnerId();
     if (effectiveLearnerId == null) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, LEARNER_ID_REQUIRED);
+      throw ProblemDetailsFactory.requiredField(LEARNER_ID_REQUIRED, "learnerId");
     }
     Conversation conversation =
         service.create(
@@ -91,7 +90,7 @@ public class ConversationController {
     UUID effectiveLearnerId =
         actor.delegatedUserId() != null ? actor.delegatedUserId() : learnerId;
     if (effectiveLearnerId == null) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, LEARNER_ID_REQUIRED);
+      throw ProblemDetailsFactory.requiredField(LEARNER_ID_REQUIRED, "learnerId");
     }
     return ConversationResponse.from(service.list(effectiveLearnerId, courseCohortId, challengeId));
   }
@@ -114,7 +113,7 @@ public class ConversationController {
     UUID effectiveLearnerId =
         actor.delegatedUserId() != null ? actor.delegatedUserId() : learnerId;
     if (effectiveLearnerId == null) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, LEARNER_ID_REQUIRED);
+      throw ProblemDetailsFactory.requiredField(LEARNER_ID_REQUIRED, "learnerId");
     }
     if (isTeacher) {
       return MessageResponse.from(service.messages(id, effectiveLearnerId, teacherCourseIds, true));
@@ -140,7 +139,7 @@ public class ConversationController {
     UUID effectiveLearnerId =
         actor.delegatedUserId() != null ? actor.delegatedUserId() : targetLearnerId;
     if (effectiveLearnerId == null) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, LEARNER_ID_REQUIRED);
+      throw ProblemDetailsFactory.requiredField(LEARNER_ID_REQUIRED, "learnerId");
     }
     Message message =
         service.appendMessage(

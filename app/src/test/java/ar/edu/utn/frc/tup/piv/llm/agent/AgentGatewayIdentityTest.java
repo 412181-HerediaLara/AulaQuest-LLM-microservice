@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ApiExceptionHandler;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.AgentMentionController;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.MentionAdmission;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.validation.MentionSenderValidator;
@@ -30,7 +31,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 @DisplayName("LLM-S18-H02 #4060 — El rol declarado se contrasta con la identidad del Gateway")
 class AgentGatewayIdentityTest {
@@ -98,14 +99,15 @@ class AgentGatewayIdentityTest {
     void untrustedCallerGets401() {
       authenticate("otro-servicio", List.of(SCOPE), USER, Set.of("STUDENT"));
       assertThatThrownBy(() -> authorization.check("student"))
-          .isInstanceOf(ResponseStatusException.class)
-          .hasMessageContaining("401");
+          .isInstanceOfSatisfying(
+              CodedException.class,
+              e -> assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(401));
       authenticate("chat-service", List.of("llm.moderation.decide"), USER, Set.of("STUDENT"));
       assertThatThrownBy(() -> authorization.check("student"))
-          .isInstanceOf(ResponseStatusException.class);
+          .isInstanceOf(CodedException.class);
       SecurityContextHolder.clearContext();
       assertThatThrownBy(() -> authorization.check("student"))
-          .isInstanceOf(ResponseStatusException.class);
+          .isInstanceOf(CodedException.class);
       assertThat(authorization.callerServiceId()).isNull();
     }
 

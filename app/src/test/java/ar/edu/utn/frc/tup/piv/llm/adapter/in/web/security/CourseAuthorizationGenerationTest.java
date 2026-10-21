@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -17,7 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 /** Quién opera el generador: el usuario con rol PROFESSOR; el servicio, según su docente. */
 class CourseAuthorizationGenerationTest {
@@ -57,8 +58,8 @@ class CourseAuthorizationGenerationTest {
 
     assertThatThrownBy(() -> authorization.requireGenerationTeacher(UUID.randomUUID(), actor))
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+            CodedException.class,
+            e -> assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.FORBIDDEN));
   }
 
   @Test
@@ -68,8 +69,8 @@ class CourseAuthorizationGenerationTest {
 
     assertThatThrownBy(() -> authorization.requireGenerationTeacher(UUID.randomUUID(), user))
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+            CodedException.class,
+            e -> assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.FORBIDDEN));
     verify(memberships).membership(any(), any(), any());
   }
 
@@ -83,7 +84,7 @@ class CourseAuthorizationGenerationTest {
         .doesNotThrowAnyException();
     verify(memberships, never()).membership(any(), any(), any());
     assertThatThrownBy(() -> relaxed.requireGenerationTeacher(UUID.randomUUID(), actor))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
   }
 
   @Test
@@ -96,7 +97,7 @@ class CourseAuthorizationGenerationTest {
             () ->
                 relaxed.requireGenerationTeacher(
                     UUID.randomUUID(), new CallerIdentity(id.toString(), id, null, null)))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
   }
 
   @Test
@@ -104,7 +105,7 @@ class CourseAuthorizationGenerationTest {
     membershipIs("STUDENT", "ACTIVE");
 
     assertThatThrownBy(() -> authorization.requireGenerationTeacher(UUID.randomUUID(), actor))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
     verify(memberships).membership(any(), any(), any());
   }
 
@@ -113,19 +114,19 @@ class CourseAuthorizationGenerationTest {
     membershipIs("PROFESSOR", "ACTIVE");
 
     assertThatThrownBy(() -> authorization.requireTeacher(UUID.randomUUID(), actor))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
   }
 
   @Test
   void aMissingCourseOrActorIsForbidden() {
     assertThatThrownBy(() -> authorization.requireGenerationTeacher(null, actor))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> authorization.requireGenerationTeacher(UUID.randomUUID(), null))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
     assertThatThrownBy(
             () ->
                 authorization.requireGenerationTeacher(
                     UUID.randomUUID(), new CallerIdentity("u", null, null, null)))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
   }
 }

@@ -2,7 +2,9 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.http.HttpStatus;
 
@@ -380,6 +382,43 @@ public enum LlmErrorCode {
       return Optional.empty();
     }
     return Arrays.stream(values()).filter(value -> value.name().equals(code)).findFirst();
+  }
+
+  /** @param detail texto para humanos
+   * @return una falla codificada con este código */
+  public CodedException exception(String detail) {
+    return new CodedException(name(), detail);
+  }
+
+  /** @param detail texto para humanos
+   * @param params datos variables del mensaje
+   * @return una falla codificada con este código */
+  public CodedException exception(String detail, Map<String, Object> params) {
+    return new CodedException(name(), detail, params);
+  }
+
+  /** @param detail texto para humanos
+   * @param cause causa original
+   * @return una falla codificada con este código */
+  public CodedException exception(String detail, Throwable cause) {
+    return new CodedException(name(), detail, cause);
+  }
+
+  /** @param detail texto para humanos
+   * @param params datos variables del mensaje
+   * @param errors errores de validación por campo
+   * @return una falla codificada con este código */
+  public CodedException exception(
+      String detail, Map<String, Object> params, List<Map<String, Object>> errors) {
+    return new CodedException(name(), detail, params, errors);
+  }
+
+  /** Falla con un estado HTTP distinto del canónico, para conservar el histórico.
+   * @param status estado HTTP a responder
+   * @param detail texto para humanos
+   * @return una falla codificada con este código y ese estado */
+  public CodedException exceptionWithStatus(HttpStatus status, String detail) {
+    return CodedException.withStatus(status.value(), name(), detail);
   }
 
   /** @param exception falla codificada

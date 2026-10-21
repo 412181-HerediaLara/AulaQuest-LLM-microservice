@@ -31,7 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 class AdminCalibrationAuditControllerTest {
 
@@ -113,7 +113,7 @@ class AdminCalibrationAuditControllerTest {
     assertThatThrownBy(() -> controller.list("Compliance audit",
         new AdminCalibrationAuditController.AuditQueryParams(null, null, null, 0, 20),
         "req-1", "trace-1"))
-        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class);
     verifyNoInteractions(audit);
   }
 
@@ -123,11 +123,19 @@ class AdminCalibrationAuditControllerTest {
         new AdminCalibrationAuditController.AuditQueryParams(null, null, null, 0, 20);
 
     assertThatThrownBy(() -> controller.list("", query, "req-1", "trace-1"))
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .hasMessageContaining("ADMIN_REASON_REQUIRED");
+    assertThatThrownBy(() -> controller.list("", query, "req-1", "trace-1"))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> {
+              assertThat(e.code()).isEqualTo("VALIDATION_ERROR");
+              assertThat(e.errors()).singleElement().satisfies(error ->
+                  assertThat(error).containsEntry("field", "reason"));
+            });
 
     assertThatThrownBy(() -> controller.list(null, query, "req-1", "trace-1"))
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .hasMessageContaining("ADMIN_REASON_REQUIRED");
   }
 
@@ -136,25 +144,25 @@ class AdminCalibrationAuditControllerTest {
     AdminCalibrationAuditController.AuditQueryParams queryNegPage =
         new AdminCalibrationAuditController.AuditQueryParams(null, null, null, -1, 20);
     assertThatThrownBy(() -> controller.list("reason", queryNegPage, "req-1", "trace-1"))
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .hasMessageContaining("DRAFT_REQUEST_INVALID");
 
     AdminCalibrationAuditController.AuditQueryParams queryZeroSize =
         new AdminCalibrationAuditController.AuditQueryParams(null, null, null, 0, 0);
     assertThatThrownBy(() -> controller.list("reason", queryZeroSize, "req-1", "trace-1"))
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .hasMessageContaining("DRAFT_REQUEST_INVALID");
 
     AdminCalibrationAuditController.AuditQueryParams queryHugeSize =
         new AdminCalibrationAuditController.AuditQueryParams(null, null, null, 0, 101);
     assertThatThrownBy(() -> controller.list("reason", queryHugeSize, "req-1", "trace-1"))
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .hasMessageContaining("DRAFT_REQUEST_INVALID");
 
     AdminCalibrationAuditController.AuditQueryParams validQuery =
         new AdminCalibrationAuditController.AuditQueryParams(null, null, null, 0, 20);
     assertThatThrownBy(() -> controller.list("reason", validQuery, "", "trace-1"))
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .hasMessageContaining("DRAFT_REQUEST_INVALID");
   }
 
@@ -174,7 +182,7 @@ class AdminCalibrationAuditControllerTest {
   @Test
   void listDrafts_missingRequestId_throws400() {
     assertThatThrownBy(() -> controller.listDrafts("reason", 0, 20, "", "trace-1"))
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .hasMessageContaining("DRAFT_REQUEST_INVALID");
   }
 
@@ -186,8 +194,8 @@ class AdminCalibrationAuditControllerTest {
     SecurityContextHolder.getContext().setAuthentication(auth);
 
     assertThatThrownBy(() -> controller.listDrafts("reason", 0, 20, "req-1", "trace-1"))
-        .isInstanceOf(ResponseStatusException.class)
-        .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode())
+        .isInstanceOf(CodedException.class)
+        .satisfies(ex -> assertThat(LlmErrorCode.statusOf((CodedException) ex))
             .isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN));
   }
 

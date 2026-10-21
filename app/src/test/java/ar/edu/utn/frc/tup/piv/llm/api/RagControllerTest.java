@@ -9,7 +9,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.RagController;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.DiagramDecodeRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.QualityReportResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagChatResponse;
@@ -292,14 +294,14 @@ class RagControllerTest {
             new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
 
     assertThatThrownBy(() -> controller.chunks(id))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> controller.images(id))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> controller.decodeImage(id, 0))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> controller.indexDiagram(
             id, DiagramDecodeRequest.from(DiagramDecodeResult.vacio(0))))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
   }
 
   @Test
@@ -383,8 +385,13 @@ class RagControllerTest {
             new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
 
     assertThatThrownBy(() -> controller.images(id))
-        .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("404");
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> {
+              assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.NOT_FOUND);
+              assertThat(e.code()).isEqualTo("LLM_RAG_DOCUMENT_NOT_FOUND");
+              assertThat(e.params()).containsEntry("documentId", id.toString());
+            });
     verify(ingestion, never()).detectImages(any());
   }
 
@@ -531,9 +538,12 @@ class RagControllerTest {
             new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
 
     assertThatThrownBy(() -> controller.getQualityReport(id))
-        .isInstanceOf(ResponseStatusException.class)
-        .extracting(e -> ((ResponseStatusException) e).getStatusCode())
+        .isInstanceOf(CodedException.class)
+        .extracting(e -> LlmErrorCode.statusOf((CodedException) e))
         .isEqualTo(HttpStatus.NOT_FOUND);
+    assertThatThrownBy(() -> controller.getQualityReport(id))
+        .isInstanceOfSatisfying(
+            CodedException.class, e -> assertThat(e.code()).isEqualTo("LLM_RAG_QUALITY_REPORT_NOT_FOUND"));
   }
 
   @Test
@@ -582,8 +592,8 @@ class RagControllerTest {
             new RagController.MaterialManagement(mock(RagReindexService.class), mock(RagIngestionJobService.class), mock(RagVersionActivationService.class)));
 
     assertThatThrownBy(() -> controller.activateDocument(id))
-        .isInstanceOf(ResponseStatusException.class)
-        .extracting(e -> ((ResponseStatusException) e).getStatusCode())
+        .isInstanceOf(CodedException.class)
+        .extracting(e -> LlmErrorCode.statusOf((CodedException) e))
         .isEqualTo(HttpStatus.NOT_FOUND);
   }
 
@@ -735,8 +745,8 @@ class RagControllerTest {
                 mock(RagVersionActivationService.class)));
 
     assertThatThrownBy(() -> controller.retryJob(jobId))
-        .isInstanceOf(ResponseStatusException.class)
-        .extracting(e -> ((ResponseStatusException) e).getStatusCode())
+        .isInstanceOf(CodedException.class)
+        .extracting(e -> LlmErrorCode.statusOf((CodedException) e))
         .isEqualTo(HttpStatus.NOT_FOUND);
   }
 
@@ -772,9 +782,16 @@ class RagControllerTest {
                 mock(RagVersionActivationService.class)));
 
     assertThatThrownBy(() -> controller.retryJob(jobId))
-        .isInstanceOf(ResponseStatusException.class)
-        .extracting(e -> ((ResponseStatusException) e).getStatusCode())
+        .isInstanceOf(CodedException.class)
+        .extracting(e -> LlmErrorCode.statusOf((CodedException) e))
         .isEqualTo(HttpStatus.CONFLICT);
+    assertThatThrownBy(() -> controller.retryJob(jobId))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> {
+              assertThat(e.code()).isEqualTo("LLM_RAG_INGESTION_JOB_NOT_RETRYABLE");
+              assertThat(e.params()).containsEntry("jobId", jobId.toString()).containsKey("state");
+            });
   }
 
   @Test
@@ -810,9 +827,16 @@ class RagControllerTest {
                 mock(RagVersionActivationService.class)));
 
     assertThatThrownBy(() -> controller.retryJob(jobId))
-        .isInstanceOf(ResponseStatusException.class)
-        .extracting(e -> ((ResponseStatusException) e).getStatusCode())
+        .isInstanceOf(CodedException.class)
+        .extracting(e -> LlmErrorCode.statusOf((CodedException) e))
         .isEqualTo(HttpStatus.CONFLICT);
+    assertThatThrownBy(() -> controller.retryJob(jobId))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> {
+              assertThat(e.code()).isEqualTo("LLM_RAG_INGESTION_JOB_NOT_RETRYABLE");
+              assertThat(e.params()).containsEntry("jobId", jobId.toString()).containsKey("state");
+            });
   }
 
   @Test
@@ -852,8 +876,8 @@ class RagControllerTest {
     assertThatThrownBy(() -> controller.activateDocument(docId))
         .isInstanceOf(RagDocumentNotFoundException.class);
     assertThatThrownBy(() -> controller.retryJob(jobId))
-        .isInstanceOf(ResponseStatusException.class)
-        .extracting(e -> ((ResponseStatusException) e).getStatusCode())
+        .isInstanceOf(CodedException.class)
+        .extracting(e -> LlmErrorCode.statusOf((CodedException) e))
         .isEqualTo(HttpStatus.NOT_FOUND);
     verify(ingestion, never()).getQualityReport(any());
     verify(versionActivation, never()).activate(any(), any(), any());
@@ -908,11 +932,11 @@ class RagControllerTest {
 
     assertThatThrownBy(() -> controller.listDocuments(cohortId))
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+            CodedException.class,
+            ex -> assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.FORBIDDEN));
     assertThatThrownBy(() -> controller.listJobs(cohortId))
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+            CodedException.class,
+            ex -> assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.FORBIDDEN));
   }
 }

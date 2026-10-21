@@ -1,8 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -82,6 +84,63 @@ public final class ProblemDetailsFactory {
         : ProblemDetail.forStatusAndDetail(status, detail);
     addCorrelation(problem, request);
     return decorate(problem, code, Map.of(), List.of());
+  }
+
+  /** Convierte una falla codificada en su problema RFC 9457. El estado sale del
+   * override de la falla o del catálogo; un código desconocido nunca expone su
+   * mensaje y responde 500. Conserva la extensión histórica {@code error} en 403 y 400.
+   * @param exception falla codificada
+   * @param request pedido HTTP, puede ser {@code null}
+   * @return el problema con código, params y errors de la falla */
+  public static ProblemDetail coded(CodedException exception, HttpServletRequest request) {
+    LlmErrorCode known = LlmErrorCode.from(exception.code()).orElse(null);
+    if (known == null) {
+      return build(HttpStatus.INTERNAL_SERVER_ERROR, null, LlmErrorCode.INTERNAL_ERROR.code(), request);
+    }
+    HttpStatus status = LlmErrorCode.statusOf(exception);
+    ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, exception.getMessage());
+    addCorrelation(problem, request);
+    decorate(problem, known.code(), exception.params(), exception.errors());
+    if (status == HttpStatus.FORBIDDEN) {
+      problem.setProperty("error", "forbidden");
+    } else if (status == HttpStatus.BAD_REQUEST) {
+      problem.setProperty("error", "validation_error");
+    }
+    return problem;
+  }
+
+  /** Falla de validación de entrada con el detalle de cada campo.
+   * @param detail texto para humanos
+   * @param errors errores por campo, ver {@link #validationError}
+   * @return una falla {@code VALIDATION_ERROR} con esos errores */
+  public static CodedException invalidFields(String detail, List<Map<String, Object>> errors) {
+    return LlmErrorCode.VALIDATION_ERROR.exception(detail, Map.of(), errors);
+  }
+
+  /** Falla de validación por un único campo obligatorio ausente.
+   * @param detail texto para humanos
+   * @param field nombre del campo ausente
+   * @return una falla {@code VALIDATION_ERROR} con {@code VALIDATION_REQUIRED} en el campo */
+  public static CodedException requiredField(String detail, String field) {
+    return invalidFields(detail, List.of(validationError(field, LlmErrorCode.VALIDATION_REQUIRED)));
+  }
+
+  /** Errores de validación de una paginación fuera de rango.
+   * @param page página pedida, base cero
+   * @param size tamaño pedido
+   * @param maxSize tamaño máximo permitido
+   * @return un error por cada parámetro fuera de rango, vacío si ambos son válidos */
+  public static List<Map<String, Object>> pagingErrors(int page, int size, int maxSize) {
+    List<Map<String, Object>> errors = new ArrayList<>();
+    if (page < 0) {
+      errors.add(validationError("page", LlmErrorCode.VALIDATION_OUT_OF_RANGE, Map.of("min", 0)));
+    }
+    if (size < 1 || size > maxSize) {
+      errors.add(
+          validationError(
+              "size", LlmErrorCode.VALIDATION_OUT_OF_RANGE, Map.of("min", 1, "max", maxSize)));
+    }
+    return errors;
   }
 
   /** Arma una entrada de error de validación por campo.

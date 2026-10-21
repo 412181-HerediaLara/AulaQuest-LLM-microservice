@@ -54,6 +54,32 @@ class AiConsumptionExceptionHandlerTest {
   }
 
   @Test
+  void codedAuthorizationFailuresGetTheSameProblemsAsTheirStatusEquivalents() {
+    var forbidden = handler.coded(LlmErrorCode.FORBIDDEN.exception("Requiere rol ADMIN"), request);
+    var unauthorized =
+        handler.coded(LlmErrorCode.UNAUTHENTICATED.exception("Falta el permiso"), request);
+
+    assertThat(forbidden.getStatus()).isEqualTo(403);
+    assertThat(forbidden.getType().toString()).isEqualTo("urn:tpi:llm:problem:forbidden");
+    assertThat(forbidden.getProperties()).containsEntry("code", "FORBIDDEN");
+    assertThat(unauthorized.getStatus()).isEqualTo(401);
+    assertThat(unauthorized.getProperties()).containsEntry("error", "unauthorized");
+  }
+
+  @Test
+  void otherCodedFailuresKeepTheirCodeAndParamsInsteadOfBeingRethrown() {
+    var problem =
+        handler.coded(
+            LlmErrorCode.LLM_CONSUMPTION_DOMAIN_UNKNOWN.exception("x", java.util.Map.of("domain", "d")),
+            request);
+
+    assertThat(problem.getStatus()).isEqualTo(404);
+    assertThat(problem.getProperties())
+        .containsEntry("code", "LLM_CONSUMPTION_DOMAIN_UNKNOWN")
+        .containsEntry("params", java.util.Map.of("domain", "d"));
+  }
+
+  @Test
   void anyOtherStatusIsNotMislabeledAsUnauthenticated() {
     var other = new ResponseStatusException(HttpStatus.BAD_GATEWAY, "otro estado");
 

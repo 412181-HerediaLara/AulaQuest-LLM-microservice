@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GeneratorGatewayAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
@@ -204,13 +205,19 @@ public class GenerationDraftController {
     CallerIdentity actor = authorization.require();
     try {
       courses.requireGenerationTeacher(courseCohortId, actor);
-    } catch (ResponseStatusException exception) {
-      if (exception.getStatusCode() == HttpStatus.FORBIDDEN) {
+    } catch (ResponseStatusException | CodedException exception) {
+      if (isForbidden(exception)) {
         throw notFoundWithCause(exception);
       }
       throw exception;
     }
     return actor;
+  }
+
+  private static boolean isForbidden(RuntimeException exception) {
+    return exception instanceof CodedException coded
+        ? LlmErrorCode.statusOf(coded) == HttpStatus.FORBIDDEN
+        : ((ResponseStatusException) exception).getStatusCode() == HttpStatus.FORBIDDEN;
   }
 
   // Mismo 404 que un borrador inexistente: el 403 de la autorización no se filtra.

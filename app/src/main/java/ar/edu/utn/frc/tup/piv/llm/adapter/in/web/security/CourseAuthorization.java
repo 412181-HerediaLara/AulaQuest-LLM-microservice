@@ -1,17 +1,18 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseResourceAuthorizationPort;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Authorizes course-scoped teacher operations against the owner: courses-service. */
 @Component
@@ -56,15 +57,15 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    *
    * @param courseId curso sobre el que se exige el rol.
    * @param actor identidad del llamador.
-   * @throws ResponseStatusException 403 si el actor no es docente activo del curso.
+   * @throws CodedException 403 si el actor no es docente activo del curso.
    */
   public void requireTeacher(UUID courseId, CallerIdentity actor) {
     if (courseId == null
         || actor == null
         || actor.delegatedUserId() == null
         || !memberships.membership(courseId, actor.delegatedUserId(), actor).isActiveTeacher()) {
-      throw new ResponseStatusException(
-          HttpStatus.FORBIDDEN, "El actor no puede administrar este curso");
+      throw LlmErrorCode.LLM_COURSE_NOT_TEACHER.exception(
+          "El actor no puede administrar este curso", courseParams(courseId));
     }
   }
 
@@ -104,7 +105,7 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    *
    * @param courseId curso sobre el que se exige el rol.
    * @param actor identidad del llamador.
-   * @throws ResponseStatusException 403 si el actor no es docente activo del curso.
+   * @throws CodedException 403 si el actor no es docente activo del curso.
    */
   @Override
   public void requireCourseTeacher(UUID courseId, CallerIdentity actor) {
@@ -117,8 +118,8 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
         || !memberships
             .membership(courseId, actor.delegatedUserId(), actor)
             .isActiveCourseTeacher()) {
-      throw new ResponseStatusException(
-          HttpStatus.FORBIDDEN, "El actor no puede administrar este curso");
+      throw LlmErrorCode.LLM_COURSE_NOT_TEACHER.exception(
+          "El actor no puede administrar este curso", courseParams(courseId));
     }
   }
 
@@ -128,7 +129,7 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    *
    * @param courseId curso sobre el que se exige el rol.
    * @param actor identidad del llamador.
-   * @throws ResponseStatusException 403 si el actor no puede operar el generador.
+   * @throws CodedException 403 si el actor no puede operar el generador.
    */
   public void requireGenerationTeacher(UUID courseId, CallerIdentity actor) {
     if (!requireMembership && actor != null && actor.user()) {
@@ -140,8 +141,8 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
         || !memberships
             .membership(courseId, actor.delegatedUserId(), actor)
             .isActiveGenerationTeacher()) {
-      throw new ResponseStatusException(
-          HttpStatus.FORBIDDEN, "El actor no puede administrar este curso");
+      throw LlmErrorCode.LLM_COURSE_NOT_TEACHER.exception(
+          "El actor no puede administrar este curso", courseParams(courseId));
     }
   }
 
@@ -151,7 +152,7 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    *
    * @param courseId curso sobre el que se exige el permiso.
    * @param actor identidad del llamador.
-   * @throws ResponseStatusException 403 si el actor no puede mutar el curso.
+   * @throws CodedException 403 si el actor no puede mutar el curso.
    */
   @Override
   public void requireCourseMutation(UUID courseId, CallerIdentity actor) {
@@ -162,8 +163,8 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
         || actor == null
         || actor.delegatedUserId() == null
         || !memberships.membership(courseId, actor.delegatedUserId(), actor).canMutate()) {
-      throw new ResponseStatusException(
-          HttpStatus.FORBIDDEN, "El actor no tiene permisos de escritura en este curso");
+      throw LlmErrorCode.FORBIDDEN.exception(
+          "El actor no tiene permisos de escritura en este curso", courseParams(courseId));
     }
   }
 
@@ -174,6 +175,10 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    * @param actor identidad del llamador.
    * @return si el actor es el usuario ADMIN que hace el request.
    */
+  private static Map<String, Object> courseParams(UUID courseId) {
+    return courseId == null ? Map.of() : Map.of("courseId", courseId.toString());
+  }
+
   private static boolean isGatewayAdmin(CallerIdentity actor) {
     if (actor == null || !actor.user() || actor.delegatedUserId() == null) {
       return false;

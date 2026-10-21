@@ -1,15 +1,14 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationJobsEnabled;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Validación de identidad para el pedido de generación
  * ({@code /api/llm/v1/courses/{id}/generation-requests}). Acepta al docente
@@ -37,7 +36,7 @@ public class GeneratorGatewayAuthorization {
   /** Resuelve la identidad del docente: como usuario del Gateway o, si no, como
    * servicio confiable con su scope y docente delegado.
    * @return la identidad del docente resuelta.
-   * @throws org.springframework.web.server.ResponseStatusException 401/403
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
    *     según falte el permiso o la identidad delegada sea inválida */
   public CallerIdentity require() {
     CallerIdentity teacher = teacherUser();
@@ -60,7 +59,7 @@ public class GeneratorGatewayAuthorization {
       return null;
     }
     if (!hasTeacherRole(auth)) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "El usuario no es docente");
+      throw LlmErrorCode.FORBIDDEN.exception("El usuario no es docente");
     }
     GatewayCallerDetails details = GatewayIdentitySupport.detailsOf(auth);
     return CallerIdentity.ofUser(userId, details.requestId(), details.traceparent());

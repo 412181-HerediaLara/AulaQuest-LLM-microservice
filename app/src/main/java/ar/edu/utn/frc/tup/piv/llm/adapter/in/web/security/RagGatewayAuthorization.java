@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -28,7 +29,7 @@ public class RagGatewayAuthorization {
 
   /** Resuelve la identidad para operar sobre RAG (workbench o M2M delegada).
    * @return la identidad resuelta.
-   * @throws org.springframework.web.server.ResponseStatusException 401/403
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
    *     según falte el permiso o la identidad delegada sea inválida */
   public CallerIdentity require() {
     return GatewayIdentitySupport.requireServiceAndScope(trustedService, requiredScope);
@@ -45,14 +46,14 @@ public class RagGatewayAuthorization {
    * como sujeto. Sin identidad delegada ni alumno no hay sujeto.
    * @param learnerId alumno del cuerpo, puede ser {@code null}.
    * @return servicio como actor y el alumno como sujeto.
-   * @throws org.springframework.web.server.ResponseStatusException 401/403 */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
   public CallerIdentity requireLearner(java.util.UUID learnerId) {
     CallerIdentity identity =
         GatewayIdentitySupport.requireServiceAndScopeForLearner(
             trustedService, requiredScope, learnerId);
     if (identity.delegatedUserId() == null) {
-      throw new org.springframework.web.server.ResponseStatusException(
-          org.springframework.http.HttpStatus.FORBIDDEN, "Identidad delegada ausente");
+      throw LlmErrorCode.LLM_DELEGATED_IDENTITY_INVALID.exception(
+          "Identidad delegada ausente");
     }
     return identity;
   }

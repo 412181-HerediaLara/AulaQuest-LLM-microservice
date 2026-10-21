@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ConsumptionFormat;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.AmountBelowMinimumException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException;
@@ -222,7 +223,23 @@ public final class AiConsumptionExceptionHandler {
    * @return 401 o 403; cualquier otro estado se relanza para que lo resuelva Spring */
   @ExceptionHandler(ResponseStatusException.class)
   ProblemDetail status(ResponseStatusException exception, HttpServletRequest request) {
-    HttpStatus status = HttpStatus.valueOf(exception.getStatusCode().value());
+    ProblemDetail handled = byStatus(HttpStatus.valueOf(exception.getStatusCode().value()), request);
+    if (handled == null) {
+      throw exception;
+    }
+    return handled;
+  }
+
+  /** @param exception falla codificada de autenticación o de autorización
+   * @param request peticion en curso
+   * @return el mismo problema que para 401, 403 y 503; otros estados, la forma común */
+  @ExceptionHandler(CodedException.class)
+  ProblemDetail coded(CodedException exception, HttpServletRequest request) {
+    ProblemDetail handled = byStatus(LlmErrorCode.statusOf(exception), request);
+    return handled == null ? ProblemDetailsFactory.coded(exception, request) : handled;
+  }
+
+  private ProblemDetail byStatus(HttpStatus status, HttpServletRequest request) {
     if (status == HttpStatus.SERVICE_UNAVAILABLE) {
       logger.warn("Una dependencia del reparto de IA no responde");
       return unavailable(request);
@@ -241,7 +258,7 @@ public final class AiConsumptionExceptionHandler {
       return problem;
     }
     if (status != HttpStatus.UNAUTHORIZED) {
-      throw exception;
+      return null;
     }
     ProblemDetail problem =
         problem(

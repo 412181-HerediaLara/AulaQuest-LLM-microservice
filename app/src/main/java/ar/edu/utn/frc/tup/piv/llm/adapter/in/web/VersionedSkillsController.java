@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.skill.SkillUsageResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.skill.SkillVersionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.skill.SkillVisibilityRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.skill.UpdateSkillMetadataRequest;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationResourceAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.port.in.SkillManagementUseCase;
@@ -511,14 +512,20 @@ public class VersionedSkillsController {
     }
   }
 
+  private static boolean isServerError(RuntimeException exception) {
+    return exception instanceof CodedException coded
+        ? LlmErrorCode.statusOf(coded).is5xxServerError()
+        : ((ResponseStatusException) exception).getStatusCode().is5xxServerError();
+  }
+
   private void authorizeCourseMutation(UUID courseId, CallerIdentity actor) {
     if (courseId == null) {
       return;
     }
     try {
       resourceAuthorization.requireCourseMutation(courseId, actor);
-    } catch (ResponseStatusException exception) {
-      if (exception.getStatusCode().is5xxServerError()) {
+    } catch (ResponseStatusException | CodedException exception) {
+      if (isServerError(exception)) {
         throw new SkillManagementService.SkillDependencyException(
           "Courses no está disponible", exception);
       }
@@ -532,8 +539,8 @@ public class VersionedSkillsController {
     }
     try {
       resourceAuthorization.requireCourseTeacher(courseId, actor);
-    } catch (ResponseStatusException exception) {
-      if (exception.getStatusCode().is5xxServerError()) {
+    } catch (ResponseStatusException | CodedException exception) {
+      if (isServerError(exception)) {
         throw new SkillManagementService.SkillDependencyException(
             "Courses no está disponible", exception);
       }
@@ -592,8 +599,8 @@ public class VersionedSkillsController {
       try {
         resourceAuthorization.requireCourseTeacher(courseId, caller);
         return true;
-      } catch (ResponseStatusException exception) {
-        if (exception.getStatusCode().is5xxServerError()) {
+      } catch (ResponseStatusException | CodedException exception) {
+        if (isServerError(exception)) {
           throw new SkillManagementService.SkillDependencyException(
               "Courses no está disponible", exception);
         }

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillManagementService;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillContentRejected;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillMarkdownSanitizer;
@@ -111,6 +112,18 @@ public final class SkillProblemHandler {
   @ExceptionHandler(ResponseStatusException.class)
   ProblemDetail status(ResponseStatusException exception, HttpServletRequest request) {
     HttpStatus status = HttpStatus.valueOf(exception.getStatusCode().value());
+    String code = status.is5xxServerError() ? "SKILL_DEPENDENCY_FAILURE"
+        : status == HttpStatus.FORBIDDEN ? "SKILL_FORBIDDEN" : "SKILL_REQUEST_INVALID";
+    return problem(status, code, null, request);
+  }
+
+  /** Misma respuesta que para el estado equivalente de una excepción de estado.
+   * @param exception falla codificada de autorización o de dependencia
+   * @param request current request
+   * @return RFC 7807 problem */
+  @ExceptionHandler(CodedException.class)
+  ProblemDetail coded(CodedException exception, HttpServletRequest request) {
+    HttpStatus status = LlmErrorCode.statusOf(exception);
     String code = status.is5xxServerError() ? "SKILL_DEPENDENCY_FAILURE"
         : status == HttpStatus.FORBIDDEN ? "SKILL_FORBIDDEN" : "SKILL_REQUEST_INVALID";
     return problem(status, code, null, request);

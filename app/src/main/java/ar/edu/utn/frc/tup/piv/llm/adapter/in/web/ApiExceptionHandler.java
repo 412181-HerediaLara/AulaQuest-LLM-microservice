@@ -708,20 +708,7 @@ public final class ApiExceptionHandler {
    * @return problema RFC 9457 con el código, params y errors de la falla. */
   @ExceptionHandler(CodedException.class)
   ProblemDetail codedException(CodedException exception, HttpServletRequest request) {
-    LlmErrorCode known = LlmErrorCode.from(exception.code()).orElse(null);
-    if (known == null) {
-      return problem(
-          HttpStatus.INTERNAL_SERVER_ERROR, null, LlmErrorCode.INTERNAL_ERROR, request);
-    }
-    HttpStatus status = LlmErrorCode.statusOf(exception);
-    ProblemDetail p = problem(status, exception.getMessage(), request);
-    ProblemDetailsFactory.decorate(p, known.code(), exception.params(), exception.errors());
-    if (status == HttpStatus.FORBIDDEN) {
-      p.setProperty(PROP_ERROR, "forbidden");
-    } else if (status == HttpStatus.BAD_REQUEST) {
-      p.setProperty(PROP_ERROR, ERROR_VALIDATION);
-    }
-    return p;
+    return ProblemDetailsFactory.coded(exception, request);
   }
 
   @ExceptionHandler(MethodArgumentNotValidException.class)

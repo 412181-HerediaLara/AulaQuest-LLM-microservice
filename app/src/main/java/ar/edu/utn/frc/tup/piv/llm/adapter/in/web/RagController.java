@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagDocumentViewResponse
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagIngestionJobResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RagGatewayAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService;
@@ -172,7 +173,7 @@ public class RagController {
             .orElseThrow(() -> new RagDocumentNotFoundException(id));
     try {
       courseAuthorization.requireCourseMutation(courseCohortId, actor);
-    } catch (ResponseStatusException forbidden) {
+    } catch (ResponseStatusException | CodedException forbidden) {
       var notFound = new RagDocumentNotFoundException(id);
       notFound.initCause(forbidden);
       throw notFound;
@@ -193,8 +194,7 @@ public class RagController {
             .get(id)
             .orElseThrow(
                 () ->
-                    new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "No existe reporte de calidad para el documento: " + id));
+                    documentNotFound("No existe reporte de calidad para el documento: " + id, id));
     requireTeacherOrNotFound(doc.courseCohortId(), actor, id);
     return ingestion
         .getQualityReport(id)
@@ -202,8 +202,9 @@ public class RagController {
         .map(ResponseEntity::ok)
         .orElseThrow(
             () ->
-                new ResponseStatusException(
-                    HttpStatus.NOT_FOUND, "No existe reporte de calidad para el documento: " + id));
+                LlmErrorCode.LLM_RAG_QUALITY_REPORT_NOT_FOUND.exception(
+                    "No existe reporte de calidad para el documento: " + id,
+                    Map.of("documentId", id.toString())));
   }
 
   /** Activa una versión del material para la cohorte (Shadow Indexing, HU #4008).
@@ -217,8 +218,7 @@ public class RagController {
             .get(id)
             .orElseThrow(
                 () ->
-                    new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, MISSING_SOURCE_MESSAGE + id));
+                    documentNotFound(MISSING_SOURCE_MESSAGE + id, id));
     requireCourseMutationOrNotFound(doc.courseCohortId(), actor, id);
     RagDocument activated =
         versionActivation.activate(id, doc.courseCohortId(), auditActor(actor));
@@ -319,24 +319,22 @@ public class RagController {
         jobs.findById(id)
             .orElseThrow(
                 () ->
-                    new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Trabajo de ingesta no encontrado: " + id));
+                    jobNotFound(id, null));
     try {
       courseAuthorization.requireCourseMutation(job.courseCohortId(), actor);
-    } catch (ResponseStatusException forbidden) {
-      throw new ResponseStatusException(
-          HttpStatus.NOT_FOUND, "Trabajo de ingesta no encontrado: " + id, forbidden);
+    } catch (ResponseStatusException | CodedException forbidden) {
+      throw jobNotFound(id, forbidden);
     }
     if (!RagIngestionJobService.canRetry(job)) {
-      throw new ResponseStatusException(
-          HttpStatus.CONFLICT,
+      throw LlmErrorCode.LLM_RAG_INGESTION_JOB_NOT_RETRYABLE.exception(
           "Solo se pueden reintentar trabajos en FAILED o en DEAD_LETTER por WORKER_INTERRUPTED"
-              + " (estado actual: " + job.state() + ")");
+              + " (estado actual: " + job.state() + ")",
+          retryParams(job));
     }
     boolean retried = jobs.retryFailed(id);
     if (!retried) {
-      throw new ResponseStatusException(
-          HttpStatus.CONFLICT, "No se pudo reintentar el trabajo: " + id);
+      throw LlmErrorCode.LLM_RAG_INGESTION_JOB_NOT_RETRYABLE.exception(
+          "No se pudo reintentar el trabajo: " + id, retryParams(job));
     }
     RagIngestionJob updated = jobs.findById(id).orElse(job);
     return ResponseEntity.ok(RagIngestionJobResponse.from(updated));
@@ -354,8 +352,7 @@ public class RagController {
             .get(id)
             .orElseThrow(
                 () ->
-                    new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, MISSING_SOURCE_MESSAGE + id));
+                    documentNotFound(MISSING_SOURCE_MESSAGE + id, id));
     requireTeacherOrNotFound(document.courseCohortId(), actor, id);
   }
 
@@ -364,7 +361,7 @@ public class RagController {
         ingestion
             .get(id)
             .orElseThrow(
-                () -> new ResponseStatusException(HttpStatus.NOT_FOUND, MISSING_SOURCE_MESSAGE + id));
+                () -> documentNotFound(MISSING_SOURCE_MESSAGE + id, id));
     requireCourseMutationOrNotFound(document.courseCohortId(), actor, id);
   }
 
@@ -377,7 +374,7 @@ public class RagController {
   private void requireCourseMutationOrNotFound(UUID courseCohortId, CallerIdentity actor, UUID id) {
     try {
       courseAuthorization.requireCourseMutation(courseCohortId, actor);
-    } catch (ResponseStatusException forbidden) {
+    } catch (ResponseStatusException | CodedException forbidden) {
       var notFound = new RagDocumentNotFoundException(id);
       notFound.initCause(forbidden);
       throw notFound;
@@ -387,18 +384,36 @@ public class RagController {
   private void requireTeacherOrNotFound(UUID courseCohortId, CallerIdentity actor, UUID id) {
     try {
       courseAuthorization.requireCourseTeacher(courseCohortId, actor);
-    } catch (ResponseStatusException forbidden) {
+    } catch (ResponseStatusException | CodedException forbidden) {
       var notFound = new RagDocumentNotFoundException(id);
       notFound.initCause(forbidden);
       throw notFound;
     }
   }
 
+  private static CodedException documentNotFound(String detail, UUID id) {
+    return LlmErrorCode.LLM_RAG_DOCUMENT_NOT_FOUND.exception(
+        detail, Map.of("documentId", id.toString()));
+  }
+
+  private static CodedException jobNotFound(UUID id, Throwable cause) {
+    Map<String, Object> params = Map.of("jobId", id.toString());
+    String detail = "Trabajo de ingesta no encontrado: " + id;
+    return cause == null
+        ? LlmErrorCode.LLM_RAG_INGESTION_JOB_NOT_FOUND.exception(detail, params)
+        : new CodedException(
+            LlmErrorCode.LLM_RAG_INGESTION_JOB_NOT_FOUND.code(), detail, params, List.of(), null, cause);
+  }
+
+  private static Map<String, Object> retryParams(RagIngestionJob job) {
+    return Map.of("jobId", job.id().toString(), "state", String.valueOf(job.state()));
+  }
+
   private byte[] resolvePdfBytesOrThrow(UUID id) {
     return ingestion
         .getPdfBytes(id)
         .orElseThrow(
-            () -> new ResponseStatusException(HttpStatus.NOT_FOUND, MISSING_SOURCE_MESSAGE + id));
+            () -> documentNotFound(MISSING_SOURCE_MESSAGE + id, id));
   }
 
   /** Espejo de `RagChatRequest` del contrato v1.

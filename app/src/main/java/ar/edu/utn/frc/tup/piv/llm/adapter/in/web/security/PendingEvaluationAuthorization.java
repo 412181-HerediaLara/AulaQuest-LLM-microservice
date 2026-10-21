@@ -1,10 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Validación gateway→servicio del conteo de pendientes de un curso (US
  * #4996). Es una consulta de servicio: el usuario delegado es opcional. El
@@ -27,12 +26,12 @@ public class PendingEvaluationAuthorization {
   }
 
   /** @return el servicio llamador, con su usuario delegado si lo informó
-   * @throws ResponseStatusException 401 sin permiso o sin servicio
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401 sin permiso o sin servicio
    *     configurado; 403 si el usuario delegado viene y es inválido */
   public CallerIdentity require() {
     if (trustedService == null || trustedService.isBlank()) {
       // Sin consumidor acordado todavía: nadie puede consultar, tampoco el bypass local.
-      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Falta el permiso requerido");
+      throw LlmErrorCode.UNAUTHENTICATED.exception("Falta el permiso requerido");
     }
     return GatewayIdentitySupport.requireServiceOnly(trustedService, requiredScope);
   }
