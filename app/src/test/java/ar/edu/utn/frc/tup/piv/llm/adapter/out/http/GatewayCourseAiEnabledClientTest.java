@@ -54,12 +54,19 @@ class GatewayCourseAiEnabledClientTest {
   }
 
   private static Object cohort(Boolean aiEnabled) throws Exception {
+    return cohort(aiEnabled, null, null);
+  }
+
+  private static Object cohort(
+      Boolean aiEnabled, String calibrationStatus, java.time.OffsetDateTime aiRequestedAt)
+      throws Exception {
     Class<?> type =
         Class.forName(
             "ar.edu.utn.frc.tup.piv.llm.adapter.out.http.GatewayCourseAiEnabledClient$CohortResponse");
-    Constructor<?> constructor = type.getDeclaredConstructor(Boolean.class);
+    Constructor<?> constructor =
+        type.getDeclaredConstructor(Boolean.class, String.class, java.time.OffsetDateTime.class);
     constructor.setAccessible(true);
-    return constructor.newInstance(aiEnabled);
+    return constructor.newInstance(aiEnabled, calibrationStatus, aiRequestedAt);
   }
 
   private static final class MutableClock extends Clock {

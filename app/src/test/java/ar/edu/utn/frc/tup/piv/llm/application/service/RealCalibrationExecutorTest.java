@@ -33,6 +33,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationResultEventPor
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.gateway.BudgetReservation;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -45,6 +47,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class RealCalibrationExecutorTest {
   private final ObjectMapper json = new ObjectMapper();
@@ -132,6 +136,18 @@ class RealCalibrationExecutorTest {
         new ProviderCredentialPort.CredentialIdentity(id, "openai-compatible", "OpenAI"),
         new ProviderCredentialPort.CredentialSecrets(new byte[0], new byte[0], "sk-***"),
         new ProviderCredentialPort.CredentialStatus(Map.of(), "ACTIVE", Instant.now()));
+  }
+
+  private RealCalibrationExecutor executorWithGuard(
+      CalibrationRunRepository runs,
+      ProviderCredentialRepository usage,
+      CalibrationProviderPort gateway,
+      CourseAiGuard guard) {
+    CalibrationRunExecutionPort port = runPort(runs);
+    return new RealCalibrationExecutor(port, credentialPort(usage), gateway,
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
+            mock(CalibrationEvaluatorSkillsPort.class), budgetFor(UUID.randomUUID())),
+        new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion, guard);
   }
 
   private RealCalibrationExecutor executorWithBudget(
@@ -267,6 +283,30 @@ class RealCalibrationExecutorTest {
     return new BudgetReservation(
         UUID.randomUUID(), ModelFunction.EVALUATOR, LocalDate.now(), null, runId, courseId,
         BudgetReservation.Status.HELD, 2, 8_000, 0.0, Instant.now(), Instant.now().plusSeconds(300));
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+      "DENIED,AI_DISABLED",
+      "NOT_FOUND,COURSE_COHORT_NOT_FOUND",
+      "UNAVAILABLE,CALIBRATION_DEPENDENCY_UNAVAILABLE"
+  })
+  void aDeniedPermissionFailsTheRunWithoutCallingTheProvider(
+      CalibrationPermission permission, String expectedCode) {
+    UUID runId = UUID.randomUUID();
+    var runs = mock(CalibrationRunRepository.class);
+    when(runs.execution(runId)).thenReturn(execution(runId, 0L));
+    when(runs.fail(eq(runId), anyString(), anyString())).thenReturn(true);
+    var usage = mock(ProviderCredentialRepository.class);
+    var provider = provider();
+    var guard = new CourseAiGuard(id -> CourseAiMode.AI_ENABLED, id -> permission);
+    var executor = executorWithGuard(runs, usage, provider, guard);
+
+    executor.execute(runId);
+
+    verify(provider, never()).invoke(any(), any(), any());
+    verify(runs).fail(eq(runId), eq(expectedCode), anyString());
+    verify(runs).refreshStability(runId);
   }
 
   @Test

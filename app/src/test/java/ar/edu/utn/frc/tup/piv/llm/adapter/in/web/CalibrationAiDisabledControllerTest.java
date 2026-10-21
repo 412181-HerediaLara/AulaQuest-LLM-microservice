@@ -28,6 +28,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.HistoricalCalibrationActiv
 import ar.edu.utn.frc.tup.piv.llm.application.service.ManualVerificationRequestService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.VerificationPolicyService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import java.util.Optional;
@@ -83,7 +84,8 @@ class CalibrationAiDisabledControllerTest {
   @Test
   @DisplayName("CalibrationRunController.create no lanza si curso tiene AI_ENABLED")
   void calibrationRunControllerPermiteConAiEnabled() {
-    CourseAiGuard guard = new CourseAiGuard(id -> CourseAiMode.AI_ENABLED);
+    CourseAiGuard guard = new CourseAiGuard(
+        id -> CourseAiMode.AI_ENABLED, id -> CalibrationPermission.ALLOWED);
     var auth = mock(GoldenSetAuthorization.class);
     when(auth.requireHumanTeacherOrService())
         .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
@@ -111,7 +113,8 @@ class CalibrationAiDisabledControllerTest {
   @Test
   @DisplayName("CalibrationRunController invoca courseAuthorization cuando IA está habilitada")
   void calibrationRunControllerInvocaCourseAuthorizationConAiEnabled() {
-    CourseAiGuard guard = new CourseAiGuard(id -> CourseAiMode.AI_ENABLED);
+    CourseAiGuard guard = new CourseAiGuard(
+        id -> CourseAiMode.AI_ENABLED, id -> CalibrationPermission.ALLOWED);
     var auth = mock(GoldenSetAuthorization.class);
     CallerIdentity actor = new CallerIdentity("workbench", UUID.randomUUID(), null, null);
     when(auth.requireHumanTeacherOrService()).thenReturn(actor);

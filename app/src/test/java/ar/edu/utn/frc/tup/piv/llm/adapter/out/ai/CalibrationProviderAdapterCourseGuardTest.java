@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
@@ -102,7 +103,8 @@ class CalibrationProviderAdapterCourseGuardTest {
   @Test
   void invokePassesWhenScopeHasCourseWithAiEnabled() {
     when(modes.modeOf(COURSE_ID)).thenReturn(CourseAiMode.AI_ENABLED);
-    var adapter = new CalibrationProviderAdapter(gateway, registry, credentials, guard, true);
+    var allowedGuard = new CourseAiGuard(modes, id -> CalibrationPermission.ALLOWED);
+    var adapter = new CalibrationProviderAdapter(gateway, registry, credentials, allowedGuard, true);
 
     var reply =
         AiCallScope.with(
