@@ -329,7 +329,12 @@ public final class ApiExceptionHandler {
   ProblemDetail requestInProgress(
       ar.edu.utn.frc.tup.piv.llm.application.exception.RequestInProgressException exception,
       HttpServletRequest request) {
-    ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+    ProblemDetail p =
+        problem(
+            HttpStatus.CONFLICT,
+            exception.getMessage(),
+            LlmErrorCode.LLM_REQUEST_IN_PROGRESS,
+            request);
     p.setProperty(PROP_ERROR, "request_in_progress");
     return p;
   }

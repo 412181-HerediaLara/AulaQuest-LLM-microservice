@@ -110,6 +110,15 @@ public final class CatalogCodes {
         BAD_GATEWAY, detail, Map.of(DEPENDENCY, dependency), List.of(), cause);
   }
 
+  /** Indica si la falla del registro de idempotencia es un conflicto: la clave
+   * se usó con otro contenido o el pedido original sigue en curso.
+   * @param exception falla lanzada por el registro de idempotencia
+   * @return {@code true} si es uno de esos dos conflictos */
+  public static boolean isIdempotencyConflict(CodedException exception) {
+    return LLM_IDEMPOTENCY_KEY_REUSED.equals(exception.code())
+        || LLM_REQUEST_IN_PROGRESS.equals(exception.code());
+  }
+
   /** Falla de validación sin detalle por campo.
    * @param detail texto para humanos
    * @return falla {@code VALIDATION_ERROR} */

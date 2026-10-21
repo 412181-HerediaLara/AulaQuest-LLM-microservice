@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -88,7 +89,8 @@ public class CourseAiSetupController {
           UUID.fromString(replayed.get().path("credential_id").asText()), actor.delegatedUserId(),
           request.newCredential().secrets())) {
         // Misma clave, otra key: es otro pedido aunque el resto coincida.
-        throw new IllegalArgumentException("La Idempotency-Key fue usada con otro payload");
+        throw LlmErrorCode.LLM_IDEMPOTENCY_KEY_REUSED.exceptionWithStatus(
+            HttpStatus.UNPROCESSABLE_ENTITY, "La Idempotency-Key fue usada con otro payload");
       }
       return replayed.get();
     }
