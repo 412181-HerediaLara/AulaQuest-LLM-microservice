@@ -20,11 +20,11 @@ import org.springframework.stereotype.Repository;
 /** No une con credenciales: una key GLOBAL también genera consumo de su cohorte. */
 @Repository
 public class JdbcCourseConsumptionQueries implements CourseConsumptionQueryPort {
-  /** SUM ignora NULL: el importe resultante es solo un subtotal conocido, no gasto exacto. */
+  /** SUM ignora NULL: subtotal conocido, no gasto exacto. */
   private static final String MEASURES = "count(*) calls, coalesce(sum(input_tokens),0) tokens_in,"
       + " coalesce(sum(output_tokens),0) tokens_out, coalesce(sum(cost_usd),0) cost_usd,"
       + " count(*) filter (where outcome not in ('OK','VALID')) errors, coalesce(avg(latency_ms),0) avg_latency";
-  /** Cliente con parámetros nombrados para que ningún filtro de usuario se concatene al SQL. */
+  /** Cliente con parámetros, sin concatenar filtros al SQL. */
   private final NamedParameterJdbcTemplate jdbc;
 
   /** @param jdbcParam base propia de LLM */

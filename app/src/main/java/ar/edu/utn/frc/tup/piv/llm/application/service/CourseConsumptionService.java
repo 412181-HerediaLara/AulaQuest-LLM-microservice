@@ -19,15 +19,15 @@ import java.util.HashMap;
 import java.util.List;
 import org.springframework.stereotype.Service;
 
-/** Lecturas informativas de cohorte: auditoría obligatoria antes de consultar consumo. */
+/** Lecturas de cohorte, con auditoría antes de consultar consumo. */
 @Service
 public final class CourseConsumptionService {
-  /** Un período vacío no simula llamadas. No permite concluir que los costos desconocidos sean gratuitos. */
+  /** Un período vacío no implica gratuidad de costos desconocidos. */
   private static final ConsumptionTotals EMPTY = new ConsumptionTotals(0, 0, 0, BigDecimal.ZERO);
   /** Consultas del registro físico canónico. */
   private final CourseConsumptionQueryPort queries;
   /** Bitácora existente; su fallo debe impedir exponer los datos. */
-  private final UserConsumptionAuditPort audit;
+  private final UserConsumptionAuditPort auditLog;
   /** Detalle seguro de filtros. */
   private final ObjectMapper mapper;
   /** Día UTC para períodos en curso. */
@@ -40,7 +40,7 @@ public final class CourseConsumptionService {
   public CourseConsumptionService(CourseConsumptionQueryPort queriesParam, UserConsumptionAuditPort auditParam,
       ObjectMapper mapperParam, Clock clockParam) {
     queries = queriesParam;
-    audit = auditParam;
+    auditLog = auditParam;
     mapper = mapperParam;
     clock = clockParam;
   }
@@ -51,7 +51,7 @@ public final class CourseConsumptionService {
   public Summary summary(CourseConsumptionQuery query, CallerIdentity actor) {
     audit(query, actor, "summary", null);
     var providers = queries.byProvider(query);
-    // Una sola lectura SQL: un insert concurrente no puede desalinear total y desglose.
+    // Un snapshot SQL mantiene alineados total y desglose.
     var total = providers.stream().map(ProviderConsumption::totals).reduce(EMPTY,
         (left, right) -> new ConsumptionTotals(left.calls() + right.calls(),
             left.tokensIn() + right.tokensIn(), left.tokensOut() + right.tokensOut(),
@@ -92,7 +92,7 @@ public final class CourseConsumptionService {
         .put("include_non_ai", query.filter().includeNonAi()).put("provider", query.provider())
         .put("domain", query.domain() == null ? null : query.domain().wire())
         .put("granularity", granularity == null ? null : granularity.wire());
-    audit.record("consumption.course." + operation + ".queried", "ai-consumption-course", query.courseCohortId(),
+    auditLog.record("consumption.course." + operation + ".queried", "ai-consumption-course", query.courseCohortId(),
         actor, details.toString());
   }
 

@@ -23,7 +23,7 @@ public record CourseConsumptionQuery(UUID courseCohortId, ConsumptionFilter filt
     if (ChronoUnit.DAYS.between(filter.from(), filter.to()) >= MAX_DAYS) {
       throw new InvalidConsumptionParameterException("from", "El rango admite hasta 366 días inclusivos");
     }
-    provider = provider == null || provider.isBlank() ? null : provider.trim().toLowerCase(Locale.ROOT);
+    provider = normalizedProvider(provider);
     if (provider != null && !provider.matches("[a-z0-9][a-z0-9._-]{0,63}")) {
       throw new InvalidConsumptionParameterException("provider", "Proveedor inválido");
     }
@@ -40,5 +40,9 @@ public record CourseConsumptionQuery(UUID courseCohortId, ConsumptionFilter filt
     } catch (IllegalArgumentException failure) {
       throw new InvalidConsumptionParameterException("domain", "Dominio inválido", failure);
     }
+  }
+
+  private static String normalizedProvider(String text) {
+    return text == null || text.isBlank() ? null : text.trim().toLowerCase(Locale.ROOT);
   }
 }
