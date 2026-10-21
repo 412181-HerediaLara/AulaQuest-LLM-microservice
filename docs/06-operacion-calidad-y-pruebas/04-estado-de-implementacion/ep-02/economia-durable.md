@@ -1,5 +1,127 @@
 # Sprint 3 — infraestructura económica interna del Gateway
 
+## Cierre multidominio — rama de implementación, 2026-10-21
+
+Base: develop `9765fe851` (#252 mergeada). Esta sección describe código de la nueva rama,
+no un despliegue. La evidencia de pruebas se mantiene en [la matriz](economia-durable-pruebas.md).
+El incremento no crea otro ledger ni modifica la contabilidad histórica de Tutor.
+
+### Política funcional (#7914)
+
+Fuente: [decisiones prospectivas de Facu comunicadas por el usuario](../../../registro/2026-10-20-presupuesto-individual-prospectivo.md).
+No consta acta firmada ni aprobación institucional adicional; no se atribuyen firmas.
+
+| Función/recorrido real | Iniciador | Pagador/cuenta | Agotamiento y alternativa | Evidencia de imputación |
+|---|---|---|---|---|
+| Tutor y su clasificador de intención | Alumno | Alumno + cohorte | 429, sin otro despacho; recarga autorizada | Identidad, membresía, idempotencia e intentos |
+| Agente: recuperación y generación | Alumno vía chat-service | Alumno + cohorte | 429 explícito, no abstención por falta de saldo | Mensaje, fingerprint íntegro y claim con token |
+| Chat RAG: embedding y respuesta | Alumno vía servicio confiable | Alumno + cohorte | Núcleo protegido; HTTP estudiantil condicionado a #230 | Membresía, conversación propia, clave y operaciones hijas |
+| Embeddings de asistencia | Heredado del flujo | Misma cuenta del alumno | Misma reserva; no inferir pagador de EMBEDDING | Scope original y destino físico |
+| Ingesta/reindexación de RAG | Docente o worker de material | Curso | Conservar diferido/NO_AI existente, sin consultar saldo del alumno | Trabajo y cohorte del material |
+| Evaluador y corrector institucional | Proceso académico | Curso/plataforma | Conservar cuotas, diferido y revisión vigentes | Operación académica; no identidad estudiantil heredada |
+| Moderación de seguridad | Sistema | Curso/plataforma | Preservar decisión/retención; nunca cobrarla al alumno | Dominio de moderación; scope financiero individual excluido |
+| Calibración | Docente/administración | Curso/plataforma del recorrido vigente | No añadir otra reserva de corrida | Corrida e intento físico |
+| Generación institucional de material/Golden Set | Docente/administración | Curso/plataforma | Conservar límites operativos; no imputar al alumno | Job y propósito institucional |
+| Shadow, benchmark y mantenimiento | Plataforma | Plataforma | Fuera de admisión individual | Propósito interno explícito |
+| Desafío personalizado | Alumno, si existe consumidor imputable | Política de alumno/cohorte | No se inventa consumidor productivo para completar el tablero | Integración productiva no localizada: pendiente explícito |
+
+### Identidad, reservas y compatibilidad
+
+`MultidomainBudgetGate` delega en `IndividualBudgetInvocation`. Cada raíz RAG/agente tiene
+namespace propio; sus invocaciones hijas comparten cuenta, no attempt_id. La autorización física
+y la liquidación continúan en V165. Un replay no autoriza un nuevo despacho.
+
+El agente valida identidad antes de revelar un replay. El fingerprint incluye servicio, mensaje,
+cohorte, alumno, hilo, rol y texto completo; no se reconstruye desde mention_text truncado.
+La finalización/liberación usa token de propietario. Un registro histórico sin fingerprint
+suficiente produce conflicto en enforcement, sin recobro ni sobreescritura del resultado viejo.
+La retención funcional no elimina la identidad durable del ledger.
+
+RAG valida propietario de conversación antes de historial/caché/gasto y excluye la caché
+conversacional compartida del nuevo flujo protegido. La ingesta no hereda ese pagador.
+El guard HTTP de #230 no se modifica unilateralmente: RAG_CHAT no debe habilitarse en un entorno
+hasta coordinarlo, aunque la configuración interna permita probar el núcleo en IT.
+
+La admisión normal no sobrecompromete saldo. Costos tardíos excepcionales se registran completos,
+con deuda auditada y bloqueo posterior; esto reemplaza el criterio histórico absoluto de #7917,
+sin cambiar la política aprobada ni liberar EXPOSED por timeout. NULL no es cero.
+
+### Disponibilidad económica y rotación
+
+V167 guarda disponibilidad por credencial/revisión, no fondos ni otra autoridad de saldo.
+El adapter compatible distingue los códigos explícitos insufficient_quota y billing_hard_limit_reached
+de un rate limit genérico. Los cuerpos de error no se persisten ni se registran.
+La cadena mantiene prioridad administrativa entre candidatos elegibles; los bindings requieren precio
+específico y destino verificado. Fallback genérico no habilita cargos.
+
+La prueba existente POST /admin/provider-credentials/{id}/test-model conserva su autorización y DTO.
+Solo una inferencia explícita exitosa puede reabrir la suspensión observada, con auditoría y comparación
+de revisión/token; listar modelos o una respuesta cacheada no acreditan fondos. Una suspensión nueva
+durante la prueba no se elimina. No hay reapertura automática por alumnos.
+
+El breaker distingue revisión pública de credencial: configuración, versión de Vault y rotación.
+No se calcula ni expone una huella de la API key. Los estados viejos no se aplican a la revisión nueva.
+La caché de Vault continúa versionada; no se añade Kafka ni un bus de invalidación.
+
+### Configuración y operación
+
+| Variable | Default | Efecto |
+|---|---|---|
+| LLM_GATEWAY_ECONOMY_MULTIDOMAIN_FLOWS | Vacío | Selección explícita AGENT_MENTION/RAG_CHAT, subordinada a modo ENFORCE y cohortes existentes |
+| LLM_GATEWAY_ECONOMY_CREDENTIAL_AVAILABILITY_ENABLED | false | Suspensión compartida por cuota económica explícita |
+
+OFF/OBSERVE no crean créditos o cargos multidominio. Conservar también observación, recuperación,
+protección y bindings exigidos por el modo individual. No se precargan precios ni saldos reales.
+El temporizador llm.gateway.invocation.stage distingue credential (resolución del secreto),
+preparation (validación del adapter) y provider (ejecución del adapter); no es una medida end-to-end
+ni del total de admisión JDBC. No usa etiquetas de alumno, credencial o endpoint.
+
+La aprobación del código no habilita servidores. Activación: cadena Flyway íntegra, todos los
+escritores actualizados, precios/destinos verificados, identidad y Courses reales, datos sintéticos,
+acuerdos de consumidores y evidencia integrada. La divergencia histórica V146–V149 del servidor
+de Picco sigue siendo un bloqueo de ese entorno: no se certifica compatibilidad ni se usa repair.
+
+F5/#177 y el acuerdo de ownership F7 continúan externos. Los fondos declarados de proveedor/key
+no se restan otra vez del saldo individual ni se convierten en saldo real conocido del proveedor.
+
+### Seguimiento de Taiga: propuestas, no escrituras acreditadas
+
+Proyecto 1804026, épica #170/367417. El inventario de partida contiene 13 US abiertas y
+34 tareas no cerradas; no debe interpretarse como cierre técnico de todas ellas. El MCP
+permite estados, comentarios y descripciones con versión. No expone creación de tareas,
+aunque el usuario tenga add_task. No se usa API directa ni otra vía para eludirlo.
+
+La aprobación del plan no sustituye la aprobación por fila de la skill taiga-backlog.
+Estas ediciones propias se presentaron y permanecen pendientes; no se cambiaron estados,
+responsables, descripciones ni comentarios en Taiga durante su preparación:
+
+| Tarea / versión consultada | Fragmento propuesto | Respaldo y límite |
+|---|---|---|
+| #7917 / v3 | La admisión normal no sobrecompromete mediante reservas atómicas. Evidencia tardía puede producir deuda excepcional íntegra y auditada; saldo insuficiente bloquea nuevas admisiones. Conservar idempotencia y concurrencia. | Decisión de Facu y aclaración expresa del usuario; reemplaza solo «saldo nunca negativo». |
+| #9873 / v3 | Probar base limpia, upgrade V140→cadena final y V165→migraciones nuevas; preservar checksums y datos anteriores. Economía histórica V146–V148, correlación V157, PROVIDER_COST V165. | Renumeraciones aprobadas; no reducir el objetivo de compatibilidad ni editar SQL aplicado. |
+| #7914 / v3 | Referenciar la matriz de funciones de este documento y las decisiones registradas de Facu. No consta acta firmada ni aprobación institucional adicional. | Conservar los criterios válidos; una firma oficial realmente exigible sigue pendiente, no se presume obtenida. |
+
+Antes de aplicar cualquier fila: releer responsable/estado/version, confirmar la aprobación,
+enviar solo el campo autorizado y releer. Conflicto o 403 deja la operación pendiente.
+Los estados de partida de las tres tareas son In progress y su responsable es 855555.
+
+| Trabajo | Recomendación condicionada al gate/merge | Pendiente que no debe ocultarse |
+|---|---|---|
+| #7914, #7919 | Ready for test cuando documento y validación estén completos y se apruebe la fila de transición | #7914 no acredita firma institucional; #7919 requiere aceptación de consumidores, no solo ejemplo HTTP. |
+| #7915–#7918 | Mantener In progress si falta un recorrido/criterio; proponer Ready for test solo sobre alcance completo acreditado | RAG HTTP estudiantil #230 y cualquier función sin consumidor productivo. Un IT no es E2E desplegada. |
+| #9873 | Ready for test tras clean/upgrade y gate satisfactorios, con criterio reconciliado aprobado | Historial persistente divergente no resuelto por Testcontainers. |
+| #9888 | In progress | Acuerdo F7 con Picco no confirmado. |
+| #9890 / #9891 | In progress / New | F5/G177: no implementar otro adaptador hasta acordar la autoridad. |
+| #10357, #10359, #10360 | Evidencia de rotación/caché/métricas para sus responsables | No reasignar ni cerrar trabajo de Picco o tareas sin asignar. |
+| #10132–#10134, #10364, #8180 | Propuesta/evidencia para coordinación | ADR-027 y delegación no se redefinen unilateralmente. |
+| #10117, #10367, #8172 y dependencias de integración | Validación externa | Courses/Gateway/Back Office reales y aceptación correspondiente. |
+
+No se crearon tareas artificiales ni IDs. Si surge un entregable nuevo no duplicado, su
+ficha deberá especificar US existente de #170, criterio verificable, propietario 855555 y
+New/In progress, pero quedará sin crear hasta habilitar una herramienta MCP apropiada.
+Closed/Done exigen merge comprobado en develop, criterio completo, aprobación por fila y
+relectura de versión. La inconsistencia administrativa de #10340 no se corrige automáticamente.
+
 ## Presupuesto individual prospectivo — implementación 2026-10-20
 
 Base de este incremento: `2e6c6ae4fcae40960f950ac2f37ad61bc261e029`, incluido #249.
@@ -404,7 +526,7 @@ No decide por sí mismo la política monetaria de incertidumbre. Existe un worke
 Un crash después de commit sin acknowledgement no se interpreta como rollback ni habilita
 otra llamada. Un timeout tampoco garantiza cancelación física del proveedor.
 
-## Flags y superficie deliberadamente desactivada
+## Flags y superficie deliberadamente desactivada — modalidad FIXED histórica
 
 | observation-enabled | charging-enabled | Comportamiento |
 |---|---|---|
@@ -423,7 +545,8 @@ La protección usa un flag separado, también false por defecto. Para una futura
 encender protección antes de admitir cargos y conservarla al apagar charging mientras existan
 compromisos. No se ejecuta esa habilitación en este trabajo. La recuperación puede continuar con
 admisión/observación apagadas: procesa HELD y pendientes físicos, nunca resuelve EXPOSED.
-No se añade esquema ni otra autoridad de presupuesto. Ver arquitectura §7 y runbook.
+Este núcleo fijo no crea otra autoridad de presupuesto. Las ampliaciones PROVIDER_COST y
+V166/V167 están descritas en el apartado multidominio; ver también arquitectura y runbook.
 
 ## Trazabilidad y antecedentes preservados
 

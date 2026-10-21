@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.1.0
+  version: 4.2.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
@@ -1980,6 +1980,9 @@ paths:
     post:
       summary: Ask the course material (RAG) with source citations or an explicit abstention
       description: |
+        El guard HTTP estudiantil de la ampliación económica sigue condicionado a la coordinación de #230;
+        no se publica acceso humano nuevo ni se habilita el cobro por defecto. El núcleo opt-in conserva
+        alumno/cohorte, valida propietario de conversación y no convierte rechazos financieros en abstenciones.
         Requiere scope `llm.rag.query` del servicio confiable (`llm.rag.trusted-service`) e identidad delegada
         autorizada sobre `course_cohort_id`. La búsqueda queda restringida a los documentos activos de esa cohorte
         aunque se pidan ids ajenos. Las abstenciones y bloqueos responden `200` con un `estado` distinto de `OK`
@@ -2013,8 +2016,10 @@ paths:
         '400': {description: Falta el header Idempotency-Key o el cuerpo no es JSON válido, content: {application/problem+json: {schema: {type: object}}}}
         '401': {description: Servicio o scope incorrecto, content: {application/problem+json: {schema: {type: object}}}}
         '403': {description: 'Identidad delegada sin autorización sobre la cohorte, o conversacion_id de otra cohorte', content: {application/problem+json: {schema: {type: object}}}}
-        '409': {$ref: '#/components/responses/AiDisabled'}
+        '409': {description: 'IA deshabilitada, o operation_unavailable en el recorrido económico opt-in; no autoriza reenviar gasto', content: {application/problem+json: {schema: {type: object}}}}
         '422': {description: Idempotency-Key reusada con otro payload, content: {application/problem+json: {schema: {type: object}}}}
+        '429': {description: 'ai_balance_exhausted: no se autorizó un nuevo despacho por capacidad insuficiente', content: {application/problem+json: {schema: {type: object}}}}
+        '503': {description: 'ai_pricing_unavailable o dependency_unavailable en admisión económica; no es abstención pedagógica', content: {application/problem+json: {schema: {type: object}}}}
   /rag/documents:
     get:
       summary: Lista los documentos RAG indexados de una cohorte

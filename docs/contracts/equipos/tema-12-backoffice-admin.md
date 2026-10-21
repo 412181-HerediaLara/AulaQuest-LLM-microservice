@@ -21,7 +21,7 @@
 sesión humana ADMIN; consumo, fondos por key y PUT de bolsa usan requireConsumptionAdmin.
 No se exigen simultáneamente principal humano y servicio. El camino M2M histórico conserva
 sus requisitos. GET /admin/gateway/usage y calls aún son M2M mediante require(): el acceso
-humano S1 está pendiente de aprobación y no se publica. Esto no cambia otras rutas de esta
+humano S1 fue descartado de la integración de consumos y no se publica. Esto no cambia otras rutas de esta
 tabla. Ver [matriz operativa por endpoint](tema-12-consumo-ia-pantallas.md#9-matriz-operativa-verificada--base-e66a29a57-2026-10-18)
 y [guía E2E segura con Franco y Lucho](tema-12-consumo-ia-pantallas.md#10-guía-e2e-con-franco-y-lucho).
 El slice de consumo es de Back Office, no una entrega frontend pendiente de LLM. La validación
@@ -55,8 +55,8 @@ local de permisos no acredita validación JWT ni sanitización de headers del Ga
   (`llm.gateway.trusted-service`). El generador, el tutor, RAG y el resto de los dominios mantienen
   su propio servicio confiable.
 - **Credenciales (payload vigente):** `provider_key`, `display_name`, `configuration` y
-  `secrets.apiKey` (`writeOnly`). La referencia a vault (`secret_ref`) es de una etapa posterior:
-  ver [`tema-12-adenda-secretos-por-referencia-borrador.md`](tema-12-adenda-secretos-por-referencia-borrador.md).
+  `secrets.apiKey` (`writeOnly`). El servicio guarda el secreto en Vault y administra su referencia
+  internamente; el frontend no debe enviar una ruta secret_ref siguiendo un borrador anterior.
 
 ## 2. Qué nos llama Tema 12 (operando la API de Tema 07)
 

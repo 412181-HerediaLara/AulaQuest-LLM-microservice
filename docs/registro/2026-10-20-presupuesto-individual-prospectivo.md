@@ -25,6 +25,22 @@ firmas ni aprobación institucional; tampoco constituye autorización operativa 
 
 ## Alcance autorizado y entregas
 
+### Ampliación aprobada el 2026-10-21
+
+El usuario aprobó el plan de cierre económico multidominio en una sola rama/PR: contexto
+compartido, agente, núcleo RAG, disponibilidad por revisión de credencial, rotación, métricas,
+contratos, V166/V167 candidatas y pruebas. La numeración debe comprobarse antes de publicar.
+La autorización HTTP estudiantil RAG queda condicionada al acuerdo o merge compatible de #230.
+Sin esa condición no se declara habilitada ni completada, aunque el núcleo se valide localmente.
+
+También se autorizó mantener Taiga #170 con estados, comentarios y correcciones propias de
+descripción expresamente aprobadas por fila. No se autorizan cierres antes del merge,
+reasignaciones ajenas ni cambios de requisitos oficiales. Crear tareas requiere una herramienta
+MCP expuesta: el permiso add_task del usuario no reemplaza esa capacidad.
+
+Este registro conserva el origen en instrucciones del usuario, que comunica el acuerdo del equipo;
+no acredita acta, firma institucional, despliegue ni aceptación de contratos por otro equipo.
+
 Se autoriza ampliar el ledger existente, nuevas migraciones aditivas y los cuatro contratos
 financieros descritos en OpenAPI, con ADMIN/docente de cohorte/alumno propio. No se crea
 otra autoridad F5/G177 ni wallet. Primera PR: presupuesto, liquidación y Tutor vertical.

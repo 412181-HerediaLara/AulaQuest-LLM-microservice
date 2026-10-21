@@ -128,7 +128,13 @@ calibración, ingesta, shadow y mantenimiento no pasan a cobrar alumnos por esta
 La recuperación de cohorte conserva dominio y usuario del contexto de esa misma cohorte,
 incluido Tutor; sin contexto mantiene AGENT sin usuario. Nunca hereda un alumno de otra
 cohorte. El embedding del retrieval no pierde su atribución al cambiar al worker.
-RAG directo/agente y disponibilidad económica compartida se integrarán en una segunda PR.
+La ampliación multidominio de la rama incorpora agente y núcleo RAG opt-in con la misma
+cuenta y liquidación. No acredita su despliegue: RAG HTTP estudiantil sigue condicionado
+por #230. El agente conserva actor/cohorte/fingerprint y token de procesamiento (V166);
+replay legítimo no repite embeddings ni generación y un replay ambiguo falla cerrado.
+Seguridad y evaluación institucional suspenden explícitamente la capacidad del alumno,
+sin perder sus hechos físicos. La suspensión económica compartida (V167) no representa
+fondos declarados ni una segunda wallet y está apagada por defecto.
 Costo conocido o estimado sustentado se liquida con ocho decimales; evidencia posterior
 ajusta por delta. Uso parcial deja retención, ausencia de precio/uso no produce débito cero.
 Un saldo negativo por costo tardío es visible y bloquea nuevas admisiones.
@@ -138,7 +144,9 @@ Para admitir requiere binding explícito del destino/configuración y tarifa esp
 vigente; no se usa la tarifa genérica legacy. El SQL de precios no autoriza por sí solo el
 enforcement ni valida todos los endpoints comerciales compatibles con un mismo protocolo.
 Los endpoints informativos mantienen `consumed_usd` y unidad de `calls`; los saldos financieros
-se consultan en las APIs nuevas de OpenAPI 4.1.0. No sumarlos como dos costos independientes.
+se consultan en las APIs financieras existentes. OpenAPI 4.2.0 documenta los rechazos
+económicos RAG sin cambiar DTO de consumo ni ampliar su autorización. No sumar reportes
+físicos y saldos como dos costos independientes.
 
 ### Camino legacy: estimación informativa
 

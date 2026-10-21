@@ -1,5 +1,48 @@
 # Economía durable — matriz y evidencia de validación
 
+## Cierre multidominio — validación de la rama (2026-10-21)
+
+Base develop `9765fe851f5ca882d11f8d0b1c0b6fb6ac4f4d9b`. #230 y #222 siguen abiertas;
+#256 de Calibración también está abierta y comparte únicamente configuración/contrato con
+este diff. No se copian sus ramas ni se acredita autorización HTTP estudiantil RAG.
+Las pruebas siguientes son locales; no certifican despliegue ni E2E de plataforma.
+
+| Invariante | Evidencia nueva o ampliada |
+|---|---|
+| Tutor conserva su modo y namespaces no colisionan | MultidomainBudgetGateTest; regresiones de TutorEconomicBudgetIT |
+| Replay de agente verifica identidad antes de exponer resultado | ProtectedMentionExecutorTest, AgentGatewayIdentityTest, AgentMentionLogIT |
+| Claim vencido no permite finalizar/reemplazar resultado ajeno | AgentMentionLogIT: fingerprint/token; finalización y liberación CAS |
+| RAG exige conversación propia antes de replay/historial | RagEconomicGateTest y RagChatInvocationTest |
+| Rechazo económico no se oculta como abstención | RagChatInvocationTest, TutorEconomicBudgetIT (429 agente antes de embedding) |
+| RAG y agente liquidan embedding + generación por alumno | TutorEconomicBudgetIT: pgvector, HTTP fake y JDBC reales; 0.00030000 por alumno, dos intentos, replay sin nuevos envíos |
+| Capacidad de candidato no sustituye autorización atómica | ProviderCostCandidateCapacityTest, ProviderCostQuotesTest y EconomicLedgerIT |
+| Institucionales no heredan capacidad de alumno | InstitutionalCostScopeTest; scopes anidados/restauración |
+| Quota económica no equivale a rate limit | OpenAiEconomicFailureTest y CredentialEconomicAvailabilityTest; OFF conserva clasificación previa |
+| Suspensión compartida, reapertura CAS y auditoría atómica | AgentMentionLogIT; dos adaptadores, fallo de auditoría revierte reapertura |
+| Rotación aísla breaker y cachés | CredentialEconomicAvailabilityTest y SecretCacheTest; revisión anterior no reabre la nueva |
+| Métricas no contienen secretos ni IDs de alumnos/keys | ProviderInvocationGatewayTest: credential/preparation/provider |
+| Migraciones compatibles con historia | GatewayEconomicUpgradeIT: nueve casos; V140 y baselines V152/V154/V156/V161/V163/V164/V165, checksums y filas históricas intactos |
+
+Resultados focalizados acumulados (no sumar como suite única ni confundir con el gate):
+
+- `refactor-focused2.log`: 65 unitarias PASS, sin fallos/errores/omisiones.
+- `multidomain-postgres-final-focus.log`: 14 unitarias + 62 IT PASS, sin fallos/errores/omisiones,
+  2 min 54 s. Incluye 49 EconomicLedgerIT, 7 AgentMentionLogIT y 6 TutorEconomicBudgetIT.
+- `economic-focused-recheck.log`: nueve upgrades + cinco casos económicos previos PASS.
+  La sexta prueba económica se añadió y aprobó en el foco posterior.
+
+Los logs están fuera del repositorio, en el directorio padre del worktree de esta rama.
+El gate integral y su HEAD definitivo deben registrarse aquí antes de declarar lista la PR.
+El histórico de #252 que sigue debajo se conserva sin convertirlo en evidencia de esta rama.
+
+```powershell
+.\mvnw.cmd -B -pl app -am test '-Dtest=RagChatInvocationTest,ProviderCostCandidateCapacityTest,CredentialEconomicAvailabilityTest' '-Dsurefire.failIfNoSpecifiedTests=false' test-compile failsafe:integration-test failsafe:verify '-Dit.test=EconomicLedgerIT,TutorEconomicBudgetIT,AgentMentionLogIT' '-Dfailsafe.failIfNoSpecifiedTests=false'
+```
+
+La ampliación V166/V167 está autorizada expresamente por el plan aprobado en esta conversación,
+registrado en [la decisión prospectiva](../../../registro/2026-10-20-presupuesto-individual-prospectivo.md).
+No se editan migraciones históricas ni bases persistentes; no se usa repair/outOfOrder.
+
 ## PR #252 — integración final de #245 y cadena V163/V164/V165
 
 Base incorporada: `9feac7f2bc8abe694db796cfa3811002ae0914a8`. #245 se integró mientras
