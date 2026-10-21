@@ -69,7 +69,7 @@ public class ChallengeSubcalibrationController {
       @PathVariable UUID challengeId, @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
     CallerIdentity actor = mutation(courseCohorteId);
     if (courseAiGuard != null) {
-      courseAiGuard.requireAi(courseCohorteId, AiCallDomain.PLATFORM);
+      courseAiGuard.requireCalibration(courseCohorteId, AiCallDomain.PLATFORM);
     }
     var run = subcalibrations.start(new ChallengeSubcalibrationService.Start(
         courseCohorteId, challengeId, idempotencyKey, actor));

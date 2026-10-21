@@ -15,6 +15,8 @@ import org.springframework.stereotype.Repository;
 /** {@link AgentMentionLogPort} sobre {@code llm.agent_mentions} (V65, V68). */
 @Repository
 public class JdbcAgentMentionLog implements AgentMentionLogPort {
+  /** Fingerprint, token y TTL agregados a los valores de la reserva protegida. */
+  private static final int PROTECTED_EXTRA_PARAMS = 3;
   /** Columnas que escriben tanto la reserva como el resultado final. */
   private static final String INSERT_COLUMNS =
       "insert into llm.agent_mentions (message_id, course_cohort_id, thread_id, sender_role,"
@@ -69,7 +71,8 @@ public class JdbcAgentMentionLog implements AgentMentionLogPort {
   @Override
   public void record(Entry entry) {
     jdbc.update(
-        INSERT_COLUMNS + SET_FROM_EXCLUDED + " where llm.agent_mentions.outcome = 'processing'",
+        INSERT_COLUMNS + SET_FROM_EXCLUDED + " where llm.agent_mentions.outcome = 'processing'"
+            + " and llm.agent_mentions.request_fingerprint is null",
         values(entry, entry.outcome()));
   }
 
@@ -87,7 +90,8 @@ public class JdbcAgentMentionLog implements AgentMentionLogPort {
             INSERT_COLUMNS
                 + SET_FROM_EXCLUDED
                 + ", created_at = now() where llm.agent_mentions.course_cohort_id ="
-                + " excluded.course_cohort_id and ((llm.agent_mentions.outcome = 'processing'"
+                + " excluded.course_cohort_id and llm.agent_mentions.request_fingerprint is null"
+                + " and ((llm.agent_mentions.outcome = 'processing'"
                 + " and llm.agent_mentions.created_at < now() - make_interval(secs => ?))"
                 + " or (llm.agent_mentions.outcome = 'quota_exceeded'"
                 + " and llm.agent_mentions.created_at"
@@ -100,7 +104,7 @@ public class JdbcAgentMentionLog implements AgentMentionLogPort {
   @Override
   public void release(String messageId) {
     jdbc.update(
-        "delete from llm.agent_mentions where message_id = ? and outcome = 'processing'",
+        "delete from llm.agent_mentions where message_id = ? and outcome = 'processing' and request_fingerprint is null",
         messageId);
   }
 
@@ -123,17 +127,63 @@ public class JdbcAgentMentionLog implements AgentMentionLogPort {
   public Optional<Recorded> find(String messageId) {
     return jdbc.query(
             "select course_cohort_id, outcome, reply_text, citations::text as citations,"
-                + " created_at from llm.agent_mentions where message_id = ?",
+                + " created_at, actor_user_id, request_fingerprint, economic_error_code"
+                + " from llm.agent_mentions where message_id = ?",
             (rs, row) ->
                 new Recorded(
                     rs.getObject("course_cohort_id", UUID.class),
                     rs.getString("outcome"),
                     rs.getString("reply_text"),
                     citations(rs.getString("citations")),
-                    rs.getObject("created_at", OffsetDateTime.class)),
+                    rs.getObject("created_at", OffsetDateTime.class),
+                    new FinancialIdentity(rs.getObject("actor_user_id", UUID.class),
+                    rs.getString("request_fingerprint"),
+                    rs.getString("economic_error_code"))),
             messageId)
         .stream()
         .findFirst();
+  }
+
+  /** @param pending mención
+   * @param protection identidad y propietario
+   * @return reserva nueva o vencida de la misma identidad */
+  @Override
+  public boolean claimProtected(Entry pending, Protection protection) {
+    Object[] base = values(pending, PROCESSING);
+    Object[] params = java.util.Arrays.copyOf(base, base.length + PROTECTED_EXTRA_PARAMS);
+    params[base.length] = protection.fingerprint();
+    params[base.length + 1] = protection.token();
+    params[base.length + 2] = claimTtlSeconds;
+    return jdbc.update("insert into llm.agent_mentions (message_id, course_cohort_id, thread_id, sender_role,"
+        + " actor_user_id, outcome, mention_text, reply_text, citations, request_id, traceparent,"
+        + " request_fingerprint, processing_token) values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?)"
+        + " on conflict (message_id) do update set processing_token = excluded.processing_token,"
+        + " created_at = now(), request_id = excluded.request_id, traceparent = excluded.traceparent"
+        + " where llm.agent_mentions.outcome = 'processing'"
+        + " and llm.agent_mentions.request_fingerprint = excluded.request_fingerprint"
+        + " and llm.agent_mentions.course_cohort_id = excluded.course_cohort_id"
+        + " and llm.agent_mentions.actor_user_id = excluded.actor_user_id"
+        + " and llm.agent_mentions.created_at < now() - make_interval(secs => ?)", params) > 0;
+  }
+
+  /** @param entry resultado
+   * @param protection propietario
+   * @return solo el propietario vigente puede finalizar */
+  @Override
+  public boolean recordProtected(Entry entry, Protection protection) {
+    return jdbc.update("update llm.agent_mentions set outcome = ?, reply_text = ?, citations = ?::jsonb,"
+        + " economic_error_code = ? where message_id = ? and request_fingerprint = ?"
+        + " and processing_token = ? and outcome = 'processing'", entry.outcome(), entry.replyText(),
+        citationsJson(entry), protection.economicError(), entry.mention().messageId(),
+        protection.fingerprint(), protection.token()) > 0;
+  }
+
+  /** @param messageId mensaje
+   * @param protection propietario */
+  @Override
+  public void releaseProtected(String messageId, Protection protection) {
+    jdbc.update("delete from llm.agent_mentions where message_id = ? and request_fingerprint = ?"
+        + " and processing_token = ? and outcome = 'processing'", messageId, protection.fingerprint(), protection.token());
   }
 
   /** Corta en un límite de code point para no partir un emoji a la mitad.

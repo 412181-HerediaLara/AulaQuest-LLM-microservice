@@ -5,6 +5,6 @@ import org.springframework.context.annotation.Configuration;
 
 /** Registra propiedades sin activar cobro ni configuración externa. */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(IndividualBudgetSettings.class)
+@EnableConfigurationProperties({IndividualBudgetSettings.class, MultidomainBudgetSettings.class})
 public class IndividualBudgetConfiguration {
 }

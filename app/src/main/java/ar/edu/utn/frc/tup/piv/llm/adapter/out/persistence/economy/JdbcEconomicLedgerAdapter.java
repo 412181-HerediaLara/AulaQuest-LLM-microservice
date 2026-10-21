@@ -149,6 +149,12 @@ public final class JdbcEconomicLedgerAdapter
 
   /** {@inheritDoc} */
   @Override
+  public BigDecimal capacity(Claim claim) {
+    return command(() -> costRequests.capacity(claim));
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public int recoverRequests(int limit) {
     return command(() -> costAttempts.recover(limit));
   }

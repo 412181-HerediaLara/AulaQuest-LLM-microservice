@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.FallbackInvocationExecutor;
@@ -376,6 +377,10 @@ public class ModelInvocationService {
         failures.record(candidate, attempt.failure(), access);
       }
       trail.exhausted();
+      var financial = ProviderCostScope.current();
+      if (financial != null) {
+        financial.requireEconomicCandidate();
+      }
       failures.exhausted();
       throw new ProviderUnavailableException("La función tutor no tiene candidato invocable");
     } finally {

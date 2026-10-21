@@ -1,10 +1,16 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationHierarchyRepository;
@@ -33,7 +39,15 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
   @Autowired CalibrationRunWorker worker;
   @Autowired CalibrationRunRepository runs;
   @Autowired CalibrationHierarchyRepository hierarchy;
+  @MockitoBean CourseCalibrationPermissionPort calibrationPermissions;
   HttpServer server;
+
+  /** En tests Courses no está levantado: el permiso de calibración se resuelve como ALLOWED. */
+  @BeforeEach
+  void allowCalibrationPermissions() {
+    lenient().when(calibrationPermissions.permissionOf(any()))
+        .thenReturn(CalibrationPermission.ALLOWED);
+  }
 
   /** El claim es global: drena corridas en cola de otros ITs para reclamar solo las propias. */
   @BeforeEach

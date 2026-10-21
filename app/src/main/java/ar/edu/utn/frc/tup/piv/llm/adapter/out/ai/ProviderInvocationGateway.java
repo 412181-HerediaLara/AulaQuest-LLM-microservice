@@ -3,6 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.ProviderDispatchScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomicAvailability;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostScope;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.SecretStoreUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
@@ -18,6 +21,8 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeploymentVerificationPort;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
 import java.net.ConnectException;
 import java.net.SocketException;
@@ -27,6 +32,7 @@ import java.util.IdentityHashMap;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientResponseException;
@@ -35,6 +41,10 @@ import org.springframework.web.client.RestClientResponseException;
  * Strategy. */
 @Component
 public class ProviderInvocationGateway {
+  /** Etapa de despacho al proveedor. */
+  private static final String PROVIDER_STAGE = "provider";
+  /** Etiqueta del proveedor en el temporizador, sin datos de la credencial. */
+  private static final String PROVIDER_TAG = "provider";
   /** Código de fallo para operaciones no soportadas por un proveedor. */
   private static final String UNSUPPORTED_OPERATION = "UNSUPPORTED_OPERATION";
   /** Catálogo de adaptadores de proveedor instalados. */
@@ -45,6 +55,10 @@ public class ProviderInvocationGateway {
 
   /** Durable live provider observations. */
   private final DeploymentVerificationPort deploymentObservations;
+  /** Suspensiones opt-in, ausente solo en fixtures anteriores. */
+  private final CredentialEconomicAvailability availability;
+  /** Temporizadores sin etiquetas de usuario, credencial o endpoint. */
+  private final MeterRegistry meters;
 
   /** Atajo con el puerto de secretos y sin observaciones de despliegue.
    * @param registryParam catálogo de adaptadores de proveedor instalados.
@@ -57,12 +71,33 @@ public class ProviderInvocationGateway {
    * @param registryParam catálogo de adaptadores de proveedor instalados.
    * @param secretStoreParam almacén de secretos de las credenciales.
    * @param observationsParam puerto de observaciones de despliegue. */
-  @Autowired
   public ProviderInvocationGateway(ProviderRegistry registryParam, ProviderSecretStorePort secretStoreParam,
       DeploymentVerificationPort observationsParam) {
+    this(registryParam, secretStoreParam, observationsParam, null);
+  }
+
+  /** @param registryParam adapters
+   * @param secretStoreParam Vault
+   * @param observationsParam observaciones
+   * @param availabilityParam disponibilidad por revisión */
+  public ProviderInvocationGateway(ProviderRegistry registryParam, ProviderSecretStorePort secretStoreParam,
+      DeploymentVerificationPort observationsParam, CredentialEconomicAvailability availabilityParam) {
+    this(registryParam, secretStoreParam, observationsParam, availabilityParam, null);
+  }
+
+  /** @param registryParam adapters
+   * @param secretStoreParam secretos
+   * @param observationsParam observaciones
+   * @param availabilityParam disponibilidad
+   * @param metersParam métricas */
+  @Autowired
+  public ProviderInvocationGateway(ProviderRegistry registryParam, ProviderSecretStorePort secretStoreParam,
+      DeploymentVerificationPort observationsParam, CredentialEconomicAvailability availabilityParam, MeterRegistry metersParam) {
     this.registry = registryParam;
     this.secretStore = secretStoreParam;
     this.deploymentObservations = observationsParam;
+    this.availability = availabilityParam;
+    this.meters = metersParam;
   }
 
   /** Atajo con el almacén local (secretos cifrados con la clave maestra).
@@ -128,9 +163,13 @@ public class ProviderInvocationGateway {
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     try {
-      adapter.validate(material);
-      return PhysicalProviderCall.chat(deploymentId, credential, invocation.modelId(), invocation.prompt(),
-          invocation.settings() == null ? null : invocation.settings().maxOutputTokens(), () -> adapter.invoke(material, invocation));
+      measured("preparation", credential, () -> {
+        adapter.validate(material);
+        return null;
+      });
+      return available(credential, () -> PhysicalProviderCall.chat(deploymentId, credential, invocation.modelId(), invocation.prompt(),
+          invocation.settings() == null ? null : invocation.settings().maxOutputTokens(),
+          () -> measured(PROVIDER_STAGE, credential, () -> adapter.invoke(material, invocation))));
     } catch (RuntimeException failure) {
       throw safeFailure(failure, material);
     }
@@ -153,13 +192,17 @@ public class ProviderInvocationGateway {
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     try {
-      adapter.validate(material);
-      return PhysicalProviderCall.chat(deploymentId, credential, invocation.modelId(), invocation.prompt(),
-          invocation.settings() == null ? null : invocation.settings().maxOutputTokens(), () -> adapter.stream(
+      measured("preparation", credential, () -> {
+        adapter.validate(material);
+        return null;
+      });
+      return available(credential, () -> PhysicalProviderCall.chat(deploymentId, credential, invocation.modelId(), invocation.prompt(),
+          invocation.settings() == null ? null : invocation.settings().maxOutputTokens(),
+          () -> measured(PROVIDER_STAGE, credential, () -> adapter.stream(
           material,
           new ProviderInvocation(
               invocation.modelId(), invocation.prompt(), invocation.settings(), invocation.timeout()),
-          onDelta));
+          onDelta))));
     } catch (RuntimeException failure) {
       throw safeFailure(failure, material);
     }
@@ -200,11 +243,15 @@ public class ProviderInvocationGateway {
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     try {
-      adapter.validate(material);
+      measured("preparation", credential, () -> {
+        adapter.validate(material);
+        return null;
+      });
       int estimatedInput = request.texts().stream().mapToInt(
           GatewayUsageLog::estimateTokens).sum();
-      return PhysicalProviderCall.embed(deploymentId, credential, request.modelId(), request.texts(), estimatedInput,
-          () -> adapter.embed(material, request));
+      return available(credential, () -> PhysicalProviderCall.embed(deploymentId, credential,
+          request.modelId(), request.texts(), estimatedInput,
+          () -> measured(PROVIDER_STAGE, credential, () -> adapter.embed(material, request))));
     } catch (ProviderException failure) {
       if (UNSUPPORTED_OPERATION.equals(failure.code())) {
         throw failure;
@@ -282,6 +329,10 @@ public class ProviderInvocationGateway {
    * @return el material listo para invocar al proveedor.
    * @throws ProviderException si no se puede descifrar o deserializar */
   public ProviderCredentialMaterial material(ProviderCredentialPort.Credential credential) {
+    return measured("credential", credential, () -> resolveMaterial(credential));
+  }
+
+  private ProviderCredentialMaterial resolveMaterial(ProviderCredentialPort.Credential credential) {
     try {
       var secrets =
           secretStore.resolve(
@@ -295,6 +346,40 @@ public class ProviderInvocationGateway {
     } catch (Exception exception) {
       throw new ProviderException(
           "INVALID_CREDENTIAL", "No se pudo preparar la credencial del proveedor", exception);
+    }
+  }
+
+  /** Inferencia explícita; conserva la autorización del controller.
+   * @param credential revisión
+   * @param invocation prueba real y acotada
+   * @param actor administrador autenticado
+   * @return respuesta; no se imputa al alumno */
+  public ProviderReply administrativeProbe(ProviderCredentialPort.Credential credential,
+      ProviderInvocation invocation, CallerIdentity actor) {
+    return ProviderCostScope.with(null, () -> availability == null ? invoke(credential, invocation)
+        : availability.administrativeProbe(credential, actor, () -> {
+          var reply = invoke(credential, invocation);
+          if (reply == null || reply.text() == null || reply.text().isBlank()) {
+            throw new ProviderException("INVALID_RESPONSE", "La prueba no produjo una inferencia válida", null,
+                ProviderFailure.UNKNOWN);
+          }
+          return reply;
+        }));
+  }
+
+  private <T> T available(ProviderCredentialPort.Credential credential, Supplier<T> call) {
+    return availability == null ? call.get() : availability.execute(credential, call);
+  }
+
+  private <T> T measured(String stage, ProviderCredentialPort.Credential credential, Supplier<T> call) {
+    if (meters == null) {
+      return call.get();
+    }
+    Timer.Sample sample = Timer.start(meters);
+    try {
+      return call.get();
+    } finally {
+      sample.stop(meters.timer("llm.gateway.invocation.stage", "stage", stage, PROVIDER_TAG, credential.providerKey()));
     }
   }
 }

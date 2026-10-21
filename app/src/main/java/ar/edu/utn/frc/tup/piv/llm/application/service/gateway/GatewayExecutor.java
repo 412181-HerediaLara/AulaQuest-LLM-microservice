@@ -49,10 +49,10 @@ public class GatewayExecutor {
   private GatewayPhysicalAccounting physicalAccounting;
   /** Reloj monotónico para operaciones TUTOR. */
   private final LongSupplier ticker;
-  /** Guarda de IA por curso; nula si no se cableó. */
-  private CourseAiGuard guard;
-  /** Si la guarda por curso está activa. */
-  private boolean enforce = true;
+  /** Revisión pública de la key; null en constructores históricos de prueba. */
+  private final GatewayTargetRevision revisions;
+  /** Guarda existente de IA por curso, sin alterar su configuración. */
+  private GatewayCourseAccess courseAccess = new GatewayCourseAccess(null, true);
 
   /** @param properties configuración del gateway (`llm.gateway.*`)
    * @param budgetParam presupuesto diario por función
@@ -67,10 +67,23 @@ public class GatewayExecutor {
    * @param budgetParam autoridad presupuestaria existente
    * @param usageLogParam métricas compatibles
    * @param accountingParam observación física propia */
-  @Autowired
   public GatewayExecutor(GatewayProperties properties, GatewayBudget budgetParam,
       GatewayUsageLog usageLogParam, GatewayPhysicalAccounting accountingParam) {
-    this(properties, budgetParam, usageLogParam);
+    this(properties, budgetParam, usageLogParam, accountingParam, null);
+  }
+
+  /** @param properties configuración
+   * @param budgetParam presupuesto operativo
+   * @param usageLogParam registro
+   * @param accountingParam contabilidad física
+   * @param revisionsParam revisiones, sin resolver secretos */
+  @Autowired
+  public GatewayExecutor(GatewayProperties properties, GatewayBudget budgetParam,
+      GatewayUsageLog usageLogParam, GatewayPhysicalAccounting accountingParam,
+      GatewayTargetRevision revisionsParam) {
+    this(properties.policy(), budgetParam, usageLogParam, new ProviderBreakers(properties.policy()),
+        properties.getTutor(), System::nanoTime,
+        revisionsParam);
     physicalAccounting = accountingParam;
   }
 
@@ -97,19 +110,25 @@ public class GatewayExecutor {
   @Autowired(required = false)
   void setCourseAiGuard(
       CourseAiGuard guardParam, @Value("${llm.course-ai.enforce:true}") boolean enforceParam) {
-    this.guard = guardParam;
-    this.enforce = enforceParam;
+    courseAccess = new GatewayCourseAccess(guardParam, enforceParam);
   }
 
   GatewayExecutor(GatewayPolicy policyParam, GatewayBudget budgetParam,
       GatewayUsageLog usageLogParam, ProviderBreakers breakersParam,
       GatewayProperties.Tutor tutorLimitsParam, LongSupplier tickerParam) {
+    this(policyParam, budgetParam, usageLogParam, breakersParam, tutorLimitsParam, tickerParam, null);
+  }
+
+  private GatewayExecutor(GatewayPolicy policyParam, GatewayBudget budgetParam,
+      GatewayUsageLog usageLogParam, ProviderBreakers breakersParam,
+      GatewayProperties.Tutor tutorLimitsParam, LongSupplier tickerParam, GatewayTargetRevision revisionsParam) {
     this.policy = policyParam;
     this.budget = budgetParam;
     this.usageLog = usageLogParam;
     this.breakers = breakersParam;
     this.tutorLimits = tutorLimitsParam;
     this.ticker = tickerParam;
+    revisions = revisionsParam == null ? new GatewayTargetRevision(null) : revisionsParam;
   }
 
   /** Abre el plazo antes de resolver la configuración de la función.
@@ -138,8 +157,17 @@ public class GatewayExecutor {
    * @param function función solicitada
    * @param provider proveedor destino
    * @param model modelo destino
-   * @param credentialId key con la que se llama, o {@code null} si no se conoce */
-  public record Target(ModelFunction function, String provider, String model, UUID credentialId) {
+   * @param credentialId key con la que se llama, o {@code null} si no se conoce
+   * @param revision revisión pública de la key, opcional por compatibilidad */
+  public record Target(ModelFunction function, String provider, String model, UUID credentialId, String revision) {
+    /** Compatibilidad con consumidores sin resolución de revisión.
+     * @param functionParam función
+     * @param providerParam proveedor
+     * @param modelParam modelo
+     * @param credentialParam credencial */
+    public Target(ModelFunction functionParam, String providerParam, String modelParam, UUID credentialParam) {
+      this(functionParam, providerParam, modelParam, credentialParam, null);
+    }
     /** Sin key conocida: el breaker y el registro quedan por proveedor, como antes.
      * @param functionParam función solicitada
      * @param providerParam proveedor destino
@@ -154,8 +182,7 @@ public class GatewayExecutor {
      * proveedor.
      * @return la clave del breaker de esta llamada */
     public String breakerKey() {
-      String normalized = provider == null ? "" : provider.toLowerCase(java.util.Locale.ROOT);
-      return credentialId == null ? normalized : normalized + ":" + credentialId;
+      return GatewayTargetRevision.breakerKey(this);
     }
   }
 
@@ -290,9 +317,7 @@ public class GatewayExecutor {
   /** Corta la llamada si el curso/cohorte no tiene permitido el uso de IA.
    * @param spec especificación de la llamada a ejecutar */
   private void checkCourseAiGuard(Spec<?> spec) {
-    if (enforce && guard != null) {
-      guard.requireForCall(spec == null ? null : spec.attribution());
-    }
+    courseAccess.check(spec);
   }
 
   /** Ejecuta una llamada al proveedor aplicando presupuesto, circuit breaker,
@@ -303,7 +328,8 @@ public class GatewayExecutor {
    * @return resultado de la llamada, ya validado */
   public <T> T run(Spec<T> spec) {
     checkCourseAiGuard(spec);
-    return GatewayPhysicalScope.operation(() -> new LegacyGatewayExecution(this, policy, breakers).run(spec));
+    var resolved = revisions.resolve(spec);
+    return GatewayPhysicalScope.operation(() -> new LegacyGatewayExecution(this, policy, breakers).run(resolved));
   }
 
   // Como run(spec), dentro del plazo de una operación que encadena varias
@@ -316,8 +342,9 @@ public class GatewayExecutor {
    * @return resultado de la llamada, ya validado */
   public <T> T run(Spec<T> spec, OperationDeadline deadline) {
     checkCourseAiGuard(spec);
+    var resolved = revisions.resolve(spec);
     return GatewayPhysicalScope.operation(
-        () -> new LegacyGatewayExecution(this, policy, breakers).run(spec, deadline));
+        () -> new LegacyGatewayExecution(this, policy, breakers).run(resolved, deadline));
   }
 
   /** Observación segura del fallo original y su intención, sin causa técnica.
@@ -333,7 +360,8 @@ public class GatewayExecutor {
    * @return resultado validado, o el error controlado compatible */
   public <T> T runTutor(Spec<T> spec, Consumer<FailureObservation> observer) {
     checkCourseAiGuard(spec);
-    return GatewayPhysicalScope.operation(() -> new TutorGatewayExecution(this, policy, breakers).run(spec, observer));
+    var resolved = revisions.resolve(spec);
+    return GatewayPhysicalScope.operation(() -> new TutorGatewayExecution(this, policy, breakers).run(resolved, observer));
   }
 
   /** Ejecuta TUTOR sujeto al contexto global compartido.
@@ -345,7 +373,8 @@ public class GatewayExecutor {
   public <T> T runTutor(Spec<T> spec, TutorOperation operation,
       Consumer<FailureObservation> observer) {
     checkCourseAiGuard(spec);
-    return GatewayPhysicalScope.operation(() -> new TutorGatewayExecution(this, policy, breakers).run(spec, observer, operation));
+    var resolved = revisions.resolve(spec);
+    return GatewayPhysicalScope.operation(() -> new TutorGatewayExecution(this, policy, breakers).run(resolved, observer, operation));
   }
 
   /** HU 10086 y tarea 10139: a qué proveedor y con qué key se llama.

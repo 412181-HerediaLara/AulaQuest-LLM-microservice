@@ -33,6 +33,13 @@ public interface ProviderCostLedgerPort {
    * @return proyección financiera */
   Balance balance(EconomicAccount account);
 
+  /** Snapshot para filtrar candidatos; authorize conserva la autoridad atómica.
+   * @param claim solicitud vigente
+   * @return disponible más reserva propia, menos el mínimo */
+  default BigDecimal capacity(Claim claim) {
+    throw new UnsupportedOperationException("El ledger no soporta vista de capacidad de solicitud");
+  }
+
   /** Recupera sobres vencidos sin reenviar ni devolver retenciones expuestas.
    * @param limit tamaño acotado
    * @return solicitudes cerradas */

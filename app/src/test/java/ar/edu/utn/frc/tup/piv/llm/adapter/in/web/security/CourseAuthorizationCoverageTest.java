@@ -26,7 +26,7 @@ class CourseAuthorizationCoverageTest {
 
     assertForbidden(
         () ->
-            authorization.requireTeacher(
+            authorization.requireCourseTeacher(
                 null, new CallerIdentity("x", UUID.randomUUID(), null, null)));
     verify(memberships, never()).membership(any(), any(), any());
   }
@@ -35,7 +35,7 @@ class CourseAuthorizationCoverageTest {
   void rejectsANullActor() {
     var authorization = new CourseAuthorization(memberships);
 
-    assertForbidden(() -> authorization.requireTeacher(UUID.randomUUID(), null));
+    assertForbidden(() -> authorization.requireCourseTeacher(UUID.randomUUID(), null));
     verify(memberships, never()).membership(any(), any(), any());
   }
 
@@ -45,20 +45,20 @@ class CourseAuthorizationCoverageTest {
 
     assertForbidden(
         () ->
-            authorization.requireTeacher(
+            authorization.requireCourseTeacher(
                 UUID.randomUUID(), new CallerIdentity("x", null, null, null)));
     verify(memberships, never()).membership(any(), any(), any());
   }
 
   @Test
-  void rejectsWhenMembershipIsNotAnActiveTeacher() {
+  void rejectsWhenMembershipIsNotAnActiveCourseTeacher() {
     var authorization = new CourseAuthorization(memberships);
     when(memberships.membership(any(), any(), any()))
         .thenReturn(new CourseMembershipPort.Membership("STUDENT", "ACTIVE"));
 
     assertForbidden(
         () ->
-            authorization.requireTeacher(
+            authorization.requireCourseTeacher(
                 UUID.randomUUID(),
                 new CallerIdentity("x", UUID.randomUUID(), null, null)));
   }

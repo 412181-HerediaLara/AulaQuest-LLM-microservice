@@ -53,7 +53,7 @@ public class RequiredResourceController {
       SynchronizeRequiredResourceSnapshotUseCase syncParam,
       GoldenSetAuthorization identityParam,
       CourseAuthorization coursesParam,
-      @Value("${llm.required-resources.trusted-service:courses-service}")
+      @Value("${llm.required-resources.trusted-service:course-service}")
           String trustedCoursesServiceParam) {
     this.list = listParam;
     this.status = statusParam;

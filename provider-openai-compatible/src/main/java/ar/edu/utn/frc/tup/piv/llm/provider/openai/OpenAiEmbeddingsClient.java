@@ -64,7 +64,7 @@ final class OpenAiEmbeddingsClient {
             "PROVIDER_HTTP_" + response.statusCode(),
             "El proveedor de embeddings respondió HTTP " + response.statusCode(),
             null,
-            ProviderFailure.http(response.statusCode()));
+            OpenAiEconomicFailure.from(response.statusCode(), response.body(), json));
       }
       return fromResponse(json.readTree(response.body()), request.texts().size());
     } catch (IOException exception) {

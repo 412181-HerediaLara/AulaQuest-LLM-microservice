@@ -34,20 +34,33 @@ public class AgentMentionServiceConfig {
     return new AgentMentionService.Retrieval(ragQueryService, ragContext);
   }
 
+  /** @param auditRepository bitácora de auditoría, o null
+   * @param metrics métricas
+   * @param mentionLog registro de menciones
+   * @param finance identidad monetaria */
+  public record TrackingResources(AuditLoggingPort auditRepository, AgentMentionMetrics metrics,
+      AgentMentionLogPort mentionLog, ProtectedMentionExecutor finance) { }
+
+  /** @param auditRepository bitácora opcional
+   * @param metrics métricas
+   * @param mentionLog registro de menciones
+   * @param finance identidad monetaria
+   * @return puertos de seguimiento */
+  @Bean
+  public TrackingResources agentTrackingResources(@Autowired(required = false) AuditLoggingPort auditRepository,
+      AgentMentionMetrics metrics, AgentMentionLogPort mentionLog, ProtectedMentionExecutor finance) {
+    return new TrackingResources(auditRepository, metrics, mentionLog, finance);
+  }
+
   /** @param quotaRegistry control de cuotas diarias por alumno y función
-   * @param auditRepository bitácora de auditoría, o {@code null}
-   * @param metrics métricas de resultado de las menciones (#4051)
-   * @param mentionLog registro persistente de menciones (#4049)
-   * @param inFlightWaitMs espera por el mismo mensaje en proceso (#6686)
-   * @return cuotas, auditoría, métricas y registro en {@code UsageTracking} */
+   * @param resources persistencia y observabilidad
+   * @param inFlightWaitMs espera por el mismo mensaje en proceso
+   * @return seguimiento de menciones */
   @Bean
   public AgentMentionService.UsageTracking agentMentionUsageTracking(
-      QuotaRegistry quotaRegistry,
-      @Autowired(required = false) AuditLoggingPort auditRepository,
-      AgentMentionMetrics metrics,
-      AgentMentionLogPort mentionLog,
+      QuotaRegistry quotaRegistry, TrackingResources resources,
       @Value("${llm.agent.mentions.in-flight-wait-ms:2500}") long inFlightWaitMs) {
-    return new AgentMentionService.UsageTracking(
-        quotaRegistry, auditRepository, metrics, mentionLog, Duration.ofMillis(inFlightWaitMs));
+    return new AgentMentionService.UsageTracking(quotaRegistry, resources.auditRepository(), resources.metrics(),
+        resources.mentionLog(), Duration.ofMillis(inFlightWaitMs), resources.finance());
   }
 }

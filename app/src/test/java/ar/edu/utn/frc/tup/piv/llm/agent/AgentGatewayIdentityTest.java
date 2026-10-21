@@ -43,6 +43,30 @@ class AgentGatewayIdentityTest {
     SecurityContextHolder.clearContext();
   }
 
+  @Test
+  void economicAdmissionNeverUsesTheLegacyObservationOnlyAuthorization() {
+    var authorization = new AgentGatewayAuthorization("chat-service", SCOPE, false);
+    assertThatThrownBy(() -> authorization.requireBudgetActor(UUID.fromString(USER)))
+        .isInstanceOf(ResponseStatusException.class);
+    authenticate("other-service", List.of(SCOPE), USER, Set.of("STUDENT"));
+    assertThatThrownBy(() -> authorization.requireBudgetActor(UUID.fromString(USER)))
+        .isInstanceOf(ResponseStatusException.class);
+    authenticate("chat-service", List.of("unrelated.scope"), USER, Set.of("STUDENT"));
+    assertThatThrownBy(() -> authorization.requireBudgetActor(UUID.fromString(USER)))
+        .isInstanceOf(ResponseStatusException.class);
+  }
+
+  @Test
+  void economicFunctionalStudentMustMatchDelegationWhenPresent() {
+    var authorization = new AgentGatewayAuthorization("chat-service", SCOPE, false);
+    authenticate("chat-service", List.of(SCOPE), USER, Set.of("STUDENT"));
+    assertThat(authorization.requireBudgetActor(UUID.fromString(USER)).delegatedUserId()).isEqualTo(UUID.fromString(USER));
+    assertThatThrownBy(() -> authorization.requireBudgetActor(UUID.randomUUID()))
+        .isInstanceOf(ResponseStatusException.class);
+    authenticate("chat-service", List.of(SCOPE), null, Set.of());
+    assertThat(authorization.requireBudgetActor(UUID.fromString(USER)).delegatedUserId()).isEqualTo(UUID.fromString(USER));
+  }
+
   private static void authenticate(
       String serviceId, List<String> scopes, String delegatedUser, Set<String> roles) {
     var token =

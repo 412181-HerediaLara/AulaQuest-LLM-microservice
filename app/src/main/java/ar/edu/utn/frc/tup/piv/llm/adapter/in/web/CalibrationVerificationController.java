@@ -162,7 +162,7 @@ public class CalibrationVerificationController {
           @RequestHeader(value = "traceparent", required = false) String traceparent) {
     CallerIdentity actor = authorizeCourseMutation(courseId);
     if (courseAiGuard != null) {
-      courseAiGuard.requireAi(courseId, AiCallDomain.PLATFORM);
+      courseAiGuard.requireCalibration(courseId, AiCallDomain.PLATFORM);
     }
     String requestHash = sha256(courseId + "|" + body.reason());
     var replay = idempotency.replay(MANUAL_OPERATION, actor, idempotencyKey, requestHash);

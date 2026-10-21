@@ -11,7 +11,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalAccounting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
@@ -179,15 +178,17 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
         : GatewayPhysicalScope.operation(() -> invokeWithRetries(deploymentId, persistenceCredential, request));
   }
 
-  /** Corta la invocación si la calibración pertenece a un curso con IA deshabilitada. */
+  /** Corta la invocación si Cursos retiró el permiso de calibración durante la
+   * corrida. El permiso completo (incluida la dependencia disponible) ya lo
+   * exigió {@code RealCalibrationExecutor} al empezar. */
   private void checkCourseAiGuard() {
     if (!enforce || guard == null) {
       return;
     }
     AiCallAttribution scope = AiCallScope.current();
     UUID courseCohortId = scope.courseCohortId();
-    if (courseCohortId != null && !guard.allows(courseCohortId)) {
-      throw new CourseAiDisabledException(courseCohortId, scope.domain());
+    if (courseCohortId != null) {
+      guard.requireCalibrationNotRevoked(courseCohortId, scope.domain());
     }
   }
 

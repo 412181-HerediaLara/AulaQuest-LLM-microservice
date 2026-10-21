@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.CalibrationInferencePolicy;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GatewayBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationProviderPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort;
@@ -45,8 +46,19 @@ public class RealCalibrationExecutor {
   private static final String STAGE_PLATFORM = "PLATFORM";
   /** Código de falla si el curso no tiene IA (#prob-curso-sin-ia-sin-llm). */
   public static final String FAILURE_AI_DISABLED = "AI_DISABLED";
+  /** Código de falla si Cursos no conoce la cohorte. */
+  public static final String FAILURE_COHORT_NOT_FOUND = "COURSE_COHORT_NOT_FOUND";
+  /** Código de falla si no se pudo confirmar el permiso de calibración. */
+  public static final String FAILURE_DEPENDENCY_UNAVAILABLE =
+      "CALIBRATION_DEPENDENCY_UNAVAILABLE";
   /** Detalle seguro para el rechazo por curso sin IA. */
   private static final String DETAIL_AI_DISABLED = "Este curso no usa IA.";
+  /** Detalle seguro para la cohorte inexistente. */
+  private static final String DETAIL_COHORT_NOT_FOUND =
+      "La cohorte no existe o está dada de baja.";
+  /** Detalle seguro para la dependencia no disponible. */
+  private static final String DETAIL_DEPENDENCY_UNAVAILABLE =
+      "No se pudo confirmar el permiso de calibración con Cursos. Reintentá más tarde.";
   /** Repositorio de corridas de calibración. */
   private final CalibrationRunExecutionPort runs;
   /** Repositorio de credenciales de proveedor, para uso/activación de
@@ -118,10 +130,13 @@ public class RealCalibrationExecutor {
     boolean executionCompleted = false;
     try {
       execution = runs.loadExecution(runId);
-      if (execution.courseId() != null && guard != null && !guard.allows(execution.courseId())) {
-        publisher.failAndPublish(runId, execution.courseId(), FAILURE_AI_DISABLED, DETAIL_AI_DISABLED);
-        runs.refreshStability(runId);
-        return;
+      if (execution.courseId() != null && guard != null) {
+        CalibrationPermission permission = guard.calibrationPermission(execution.courseId());
+        if (permission != CalibrationPermission.ALLOWED) {
+          failForPermission(runId, execution.courseId(), permission);
+          runs.refreshStability(runId);
+          return;
+        }
       }
       var credential =
           usage
@@ -165,6 +180,34 @@ public class RealCalibrationExecutor {
     } catch (Exception failure) {
       handleFailure(runId, execution, reservationId, executionCompleted, failure);
     }
+  }
+
+  /** Cierra la corrida con el código que corresponde al permiso informado por Cursos.
+   * @param runId corrida rechazada
+   * @param courseId cohorte de la corrida
+   * @param permission permiso informado por la guarda */
+  private void failForPermission(UUID runId, UUID courseId, CalibrationPermission permission) {
+    String code;
+    String detail;
+    switch (permission) {
+      case DENIED -> {
+        code = FAILURE_AI_DISABLED;
+        detail = DETAIL_AI_DISABLED;
+      }
+      case NOT_FOUND -> {
+        code = FAILURE_COHORT_NOT_FOUND;
+        detail = DETAIL_COHORT_NOT_FOUND;
+      }
+      case UNAVAILABLE -> {
+        code = FAILURE_DEPENDENCY_UNAVAILABLE;
+        detail = DETAIL_DEPENDENCY_UNAVAILABLE;
+      }
+      default -> {
+        code = FAILURE_DEPENDENCY_UNAVAILABLE;
+        detail = DETAIL_DEPENDENCY_UNAVAILABLE;
+      }
+    }
+    publisher.failAndPublish(runId, courseId, code, detail);
   }
 
   private void handleFailure(UUID runId, CalibrationRunExecution execution,

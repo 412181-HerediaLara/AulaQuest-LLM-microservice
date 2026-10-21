@@ -1,9 +1,10 @@
 # 15 — AI Gateway interno y economía durable
 
-Estado: cierre de consumos sobre develop `0dcddce82`, con #190/#205/#206/#210/#211/#215/#217 integradas.
+Estado: ampliación multidominio sobre develop `9765fe851`, con #252 integrada.
 Las evidencias previas de #211 son históricas y no acreditan este incremento; ver la matriz vigente.
 La infraestructura económica existe y sus flags están apagados. Este documento no aprueba
-pagadores, tarifas, una activación general ni el reparto de fondos de ADR-027.
+una activación general ni un acuerdo F5/F7. Las políticas de pagador aprobadas por Facu
+se registran en el runbook; la tarifa/destino concretos y el despliegue requieren validación.
 
 ## Recorrido de lectura y fuentes
 
@@ -20,6 +21,31 @@ evidencia parcial/UNKNOWN conserva retenciones; cierre de solicitud solo libera 
 no utilizado. Los detalles de saldo, locks, inicialización, migración V165 y activación OFF →
 OBSERVE → ENFORCE están en el [estado económico y runbook](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-02/economia-durable.md).
 Las secciones históricas de tarifa fija no deben interpretarse como política del nuevo modo.
+
+**Ampliación multidominio 2026-10-21 (rama, no despliegue):** `MultidomainBudgetGate`
+reutiliza PROVIDER_COST con namespaces independientes para RAG y agente. La cuenta es la
+misma del alumno/cohorte; las operaciones hijas y los intentos no comparten identidad física.
+Nuevos flujos requieren `LLM_GATEWAY_ECONOMY_MULTIDOMAIN_FLOWS` explícito, vacío por defecto,
+además de ENFORCE y la cohorte autorizada. No cambia el selector económico histórico de Tutor.
+
+El agente verifica delegación e inscripción antes del replay y reserva antes del retrieval.
+V166 conserva las menciones históricas sin fingerprint: en enforcement no son evidencia
+suficiente para repetir una respuesta; un token de procesamiento impide que otro worker la
+finalice. RAG verifica propietario antes del historial/replay y evita caché conversacional
+compartida. Su núcleo económico no habilita el guard HTTP estudiantil pendiente de #230:
+sin integración/coordinación compatible, RAG_CHAT debe permanecer desactivado.
+
+La elegibilidad filtra la cadena administrativa por cotización específica, revisión activa,
+suspensión económica y capacidad. La vista de capacidad no autoriza gasto: begin/authorize
+mantienen el lock y la comprobación atómica. V167 almacena suspensión por key/revisión;
+solo códigos explícitos de cuota económica la activan, no cualquier 429. Una inferencia
+administrativa exitosa puede reabrir mediante CAS y auditoría; ni alumnos, ni caché, ni
+listado de modelos levantan una suspensión. El flag de disponibilidad permanece OFF.
+El breaker incluye la revisión pública de la credencial para aislar rotaciones.
+
+Los scopes institucionales suspenden explícitamente la capacidad del alumno y la restauran
+al salir: moderación, evaluación, calibración y plataforma conservan registro físico pero no
+consumen su saldo. Las métricas separan credencial, preparación y proveedor, sin secretos.
 
 Esta es la entrada arquitectónica del AI Gateway de llm-service. Para continuar:
 

@@ -291,7 +291,7 @@ public class ProviderCredentialController {
   public ChatResponse testModel(
       @PathVariable UUID id,
       @Valid @RequestBody CreateDeployment request) {
-    authorize();
+    var actor = authorize();
     var credential = credential(id);
     String prueba = "Respondé únicamente: conexión operativa.";
     var material = gateway.material(credential);
@@ -302,12 +302,9 @@ public class ProviderCredentialController {
           request.modelId().trim(),
           prueba,
           TEST_MODEL_TIMEOUT_SECONDS,
-          () -> gateway.invoke(
-              credential,
-              request.modelId().trim(),
-              prueba,
-              defaults(),
-              Duration.ofSeconds(TEST_MODEL_TIMEOUT_SECONDS)));
+          () -> gateway.administrativeProbe(credential,
+              new ProviderInvocation(request.modelId().trim(), prueba,
+                  defaults(), Duration.ofSeconds(TEST_MODEL_TIMEOUT_SECONDS)), actor));
     } catch (RuntimeException failure) {
       throw ProviderInvocationGateway.redacted(failure, material);
     }

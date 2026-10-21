@@ -22,12 +22,13 @@ import org.testcontainers.utility.DockerImageName;
 class GatewayEconomicUpgradeIT {
   @ParameterizedTest
   @CsvSource({
-      "152,153;154;156;157;158;159;160;161;163;164;165",
-      "154,156;157;158;159;160;161;163;164;165",
-      "156,157;158;159;160;161;163;164;165",
-      "161,163;164;165",
-      "163,164;165",
-      "164,165"})
+      "152,153;154;156;157;158;159;160;161;163;164;165;166;167",
+      "154,156;157;158;159;160;161;163;164;165;166;167",
+      "156,157;158;159;160;161;163;164;165;166;167",
+      "161,163;164;165;166;167",
+      "163,164;165;166;167",
+      "164,165;166;167",
+      "165,166;167"})
   void upgradeFromIntegratedBaselinesPreservesHistoryAndAddsProviderCostMode(String baselineVersion, String expectedVersions) {
     try (var database = new PostgreSQLContainer<>(DockerImageName.parse("pgvector/pgvector:pg16")
         .asCompatibleSubstituteFor("postgres"))) {
@@ -54,7 +55,7 @@ class GatewayEconomicUpgradeIT {
       assertEquals(expected, Arrays.stream(combined.info().pending()).map(info -> info.getVersion().toString()).toList());
       assertEquals(expected.size(), combined.migrate().migrationsExecuted);
       combined.validate();
-      assertEquals("165", combined.info().current().getVersion().toString());
+      assertEquals("167", combined.info().current().getVersion().toString());
       assertEquals(expected, jdbc.queryForList("select version from llm.flyway_schema_history"
           + " where installed_rank > ? order by installed_rank", String.class, lastRank));
       assertEquals(0, jdbc.queryForObject("select count(*) from llm.gateway_economic_entries", Integer.class));
@@ -81,6 +82,32 @@ class GatewayEconomicUpgradeIT {
       assertEquals("b".repeat(200), jdbc.queryForObject("select request_id from llm.ai_call_log where id = ?", String.class, id));
       assertThrows(org.springframework.dao.DataIntegrityViolationException.class,
           () -> jdbc.update("update llm.ai_call_log set request_id = ? where id = ?", "c".repeat(201), id));
+    }
+  }
+
+  @Test
+  void upgradeFromOriginalV140PreservesHistoryAndLegacyMentionWithoutInventingFingerprint() {
+    try (var database = new PostgreSQLContainer<>(DockerImageName.parse("pgvector/pgvector:pg16")
+        .asCompatibleSubstituteFor("postgres"))) {
+      database.start();
+      var baseline = Flyway.configure().dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
+          .schemas("llm").defaultSchema("llm").target("140").load();
+      baseline.migrate();
+      var jdbc = new JdbcTemplate(new DriverManagerDataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword()));
+      var history = jdbc.queryForList("select version,checksum from llm.flyway_schema_history order by installed_rank");
+      int lastRank = jdbc.queryForObject("select max(installed_rank) from llm.flyway_schema_history", Integer.class);
+      jdbc.update("insert into llm.agent_mentions(message_id,course_cohort_id,thread_id,outcome,mention_text)"
+          + " values ('synthetic-legacy',?,'thread','abstained','original')", UUID.randomUUID());
+      var upgraded = Flyway.configure().dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
+          .schemas("llm").defaultSchema("llm").load();
+      upgraded.migrate();
+      upgraded.validate();
+      assertEquals(history, jdbc.queryForList("select version,checksum from llm.flyway_schema_history"
+          + " where installed_rank <= ? order by installed_rank", lastRank));
+      var legacy = jdbc.queryForMap("select mention_text,request_fingerprint,processing_token,economic_error_code"
+          + " from llm.agent_mentions where message_id = 'synthetic-legacy'");
+      assertEquals("original", legacy.get("mention_text"));
+      assertTrue(legacy.entrySet().stream().filter(entry -> !"mention_text".equals(entry.getKey())).allMatch(entry -> entry.getValue() == null));
     }
   }
 
@@ -121,7 +148,7 @@ class GatewayEconomicUpgradeIT {
       // V156 (origen rules del tutor sin IA, #209), V157 (capacidad de request_id), V158-V160 (dedup RAG)
       // V161 (prioridad de re-moderación), V163 (DEFERRED_NO_AI), V164 (metadata RAG) y V165 (costo por intento).
       List<String> expectedVersions = List.of("146", "147", "148", "149", "150", "151", "152", "153", "154",
-          "156", "157", "158", "159", "160", "161", "163", "164", "165");
+          "156", "157", "158", "159", "160", "161", "163", "164", "165", "166", "167");
       assertEquals(expectedVersions, Arrays.stream(combined.info().pending()).map(info -> info.getVersion().toString()).toList());
       assertEquals(expectedVersions.size(), combined.migrate().migrationsExecuted);
       combined.validate();

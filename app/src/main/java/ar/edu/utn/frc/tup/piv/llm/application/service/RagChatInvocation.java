@@ -1,0 +1,94 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.StudentBudgetRejected;
+import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
+import java.time.Duration;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
+/** Identidad, replay y admisión del chat separados de su respuesta pedagógica. */
+final class RagChatInvocation {
+  /** Namespace funcional histórico. */
+  private static final String OPERATION = "rag.chat";
+  /** Persistencia y métricas vigentes. */
+  private final RagChatService.Bookkeeping bookkeeping;
+  /** Propiedad de la conversación antes de acceder al replay o al historial. */
+  private final ConversationRepository conversations;
+
+  RagChatInvocation(RagChatService.Bookkeeping bookkeepingParam, ConversationRepository conversationsParam) {
+    bookkeeping = bookkeepingParam;
+    conversations = conversationsParam;
+  }
+
+  boolean enabled(RagChatService.Request request) {
+    return bookkeeping.finance() != null && bookkeeping.finance().enabled(request.courseCohortId());
+  }
+
+  RagChatService.Response respond(RagChatService.Request request, UUID key, CallerIdentity actor,
+      Function<String, RagChatService.Response> body) {
+    long start = System.nanoTime();
+    if (enabled(request)) {
+      bookkeeping.finance().validate(request, actor);
+      validateOwner(request);
+    }
+    String hash = RagChatSupport.hash(request);
+    var replay = bookkeeping.idempotency().replay(OPERATION, actor, key, hash);
+    if (replay.isPresent()) {
+      var error = replay.get().get("_economic_error");
+      if (error != null) {
+        throw new StudentBudgetRejected(StudentBudgetRejected.Code.valueOf(error.asText()), null);
+      }
+      return RagChatSupport.parse(bookkeeping.mapper(), replay.get());
+    }
+    try {
+      var response = body.apply(hash);
+      bookkeeping.idempotency().complete(OPERATION, actor, key, UUID.randomUUID(), bookkeeping.mapper().valueToTree(response));
+      String outcome = "OK".equals(response.estado()) ? "answered"
+          : ("UNAVAILABLE".equals(response.estado()) ? "error" : "abstained");
+      recordDuration(start, outcome);
+      return response;
+    } catch (StudentBudgetRejected rejected) {
+      bookkeeping.idempotency().complete(OPERATION, actor, key, UUID.randomUUID(),
+          bookkeeping.mapper().createObjectNode().put("_economic_error", rejected.code().name()));
+      recordDuration(start, "error");
+      throw rejected;
+    } catch (RuntimeException failure) {
+      recordDuration(start, "error");
+      throw failure;
+    }
+  }
+
+  RagChatService.Response invoke(RagEconomicGate.Call call, Supplier<RagChatService.Response> body) {
+    return enabled(call.request()) ? bookkeeping.finance().invoke(call, body) : body.get();
+  }
+
+  static AiCallAttribution attribution(UUID course) {
+    var current = AiCallScope.current();
+    return new AiCallAttribution(AiCallDomain.RAG, course,
+        ProviderCostScope.current() != null && course.equals(current.courseCohortId()) ? current.userId() : null);
+  }
+
+  private void recordDuration(long start, String outcome) {
+    bookkeeping.metrics().recordQueryDuration(Duration.ofNanos(System.nanoTime() - start), outcome);
+  }
+
+  private void validateOwner(RagChatService.Request request) {
+    if (request.conversacionId() == null) {
+      return;
+    }
+    var conversation = conversations.findById(request.conversacionId())
+        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Conversación no encontrada"));
+    if (!request.courseCohortId().equals(conversation.courseCohortId())
+        || !request.learnerId().equals(conversation.learnerId())) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "La conversación no pertenece al alumno y cohorte");
+    }
+  }
+}

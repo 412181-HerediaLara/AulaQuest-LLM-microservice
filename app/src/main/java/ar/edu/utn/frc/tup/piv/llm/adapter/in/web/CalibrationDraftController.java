@@ -225,10 +225,10 @@ public class CalibrationDraftController {
           @RequestHeader(HEADER_IDEMPOTENCY_KEY) UUID idempotencyKey,
           @RequestHeader(HEADER_REQUEST_ID) String requestId,
           @RequestHeader(value = HEADER_TRACEPARENT, required = false) String traceparent) {
-    if (courseAiGuard != null) {
-      courseAiGuard.requireAi(courseId, AiCallDomain.PLATFORM);
-    }
     var actor = CallerContext.withCorrelation(requireMutationActor(courseId), requestId, traceparent);
+    if (courseAiGuard != null) {
+      courseAiGuard.requireCalibration(courseId, AiCallDomain.PLATFORM);
+    }
     var response = drafts.startRun(courseId, draftId, idempotencyKey, actor);
     var body = new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse(
         response.id(), response.courseId(), response.stage(), response.state(), response.progress(),
