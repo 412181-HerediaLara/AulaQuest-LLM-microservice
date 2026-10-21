@@ -1,6 +1,8 @@
 # Configuración docente y consumo por cohorte — integración frontend
 
 2026-10-21. Base develop e19701b753ea31c61f383f4e1170e5ba7695edb6.
+Antes del gate final se incorpora develop 1fd46cb7baea81474d45a743e7b6f138231de6df
+(#260, generador), sin solapamientos ni modificaciones propias a ese incremento.
 [OpenAPI 4.4.0](../llm-service.openapi.yaml) es el contrato ejecutable.
 Todas las rutas llevan prefijo **/api/llm**, exclusivamente por API Gateway.
 No se acredita despliegue ni E2E real desde pruebas locales.
