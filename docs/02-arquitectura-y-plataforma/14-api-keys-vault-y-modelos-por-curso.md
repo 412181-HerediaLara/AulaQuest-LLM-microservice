@@ -458,6 +458,11 @@ Ningún mensaje de error incluye la key: `ProviderInvocationGateway.redacted` se
 
 ## 15. "Mis keys", paso único y lo demás del 16/10
 
+Validación local posterior (2026-10-21): el recorrido key USER propia → cadena TUTOR por cohorte
+→ principal/failover con GLOBAL se cubre en TeacherModelChainIT, preservando los servicios existentes.
+Prioridades de respaldo 1–2 sin duplicados; máximo dos y credenciales distintas. No se amplía
+test-model ADMIN a docentes. Ver [handoff frontend y consultas docentes](../contracts/equipos/docentes-ia-consumo.md).
+
 Implementa la [enmienda de ADR-027](../00-gobierno-y-evolucion/adr/ADR-027-api-keys-en-vault-y-configuracion-por-curso.md#enmienda-del-2026-10-16-informe-keys-de-proveedores-de-ia-por-curso).
 OpenAPI 3.15.0.
 

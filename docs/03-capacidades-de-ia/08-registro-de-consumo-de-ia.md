@@ -386,6 +386,12 @@ Decisión y riesgos de privacidad:
 
 ## Limitaciones conocidas
 
+Las nuevas consultas docentes por cohorte filtran course_cohort_id y fechas en SQL antes de agregar,
+sin depender del dueño de la key. Auditoría previa obligatoria; costo NULL conserva su semántica:
+el DTO muestra subtotales conocidos con estimated=true, no costo exacto. Contrato, ejemplos y
+verificación operativa de tarifa Qwen en [integración docente](../contracts/equipos/docentes-ia-consumo.md).
+El catálogo versionado no prueba su carga en el servidor ni sustituye el binding financiero.
+
 - La fila se escribe en un hilo propio (`AiCallLogWriter`) con una cola acotada: si la base se degrada
   la llamada de IA no espera. Con la cola llena (`llm.consumption.queue-capacity`, 1000 por defecto)
   se descarta la fila y queda un warning, y las filas en cola se pierden si el proceso muere. Para
