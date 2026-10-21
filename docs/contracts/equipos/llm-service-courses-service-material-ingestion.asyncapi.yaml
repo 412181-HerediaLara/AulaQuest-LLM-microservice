@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service and Courses Service — Material Ingestion
-  version: 1.5.0
+  version: 1.6.0
   description: >
     Contrato de ingesta de material del curso entre courses-service (Tema 02, dueño del material)
     y llm-service (Tema 07, dueño del índice RAG).
@@ -52,6 +52,13 @@ info:
     y COURSE_MATERIAL_RETIRED se consumen de `courses.events`; MATERIAL_INDEXED y MATERIAL_INDEXING_FAILED
     se publican por el outbox en `llm.events`, con resultado terminal, clasificación de errores y key
     `material_id`.
+
+    UBICACIÓN DEL MATERIAL (v1.6.0, opcional). `course_section_id`, `unit_section_id` y `unit_order`
+    dicen en qué sección y en qué unidad de primer nivel está el material, y el orden de esa unidad.
+    llm-service los guarda por material para que el tutor use solo el material de la unidad del
+    desafío y de las anteriores. Sin ellos, el material es visible para cualquier unidad (como hasta
+    la 1.5.0). Un valor inválido (no uuid, o un orden negativo o no entero) se ignora, no rechaza el
+    material.
 defaultContentType: application/json
 servers:
   eventBus:
@@ -306,6 +313,25 @@ components:
                 course_cohort_id: { type: string, format: uuid, description: "Clave de partición y de auditoría." }
                 unit: { type: string, description: "Título de la sección; se omite si cuelga directo de la cohorte." }
                 topic: { type: string, description: "Título del contenido." }
+                course_section_id:
+                  type: string
+                  format: uuid
+                  description: >
+                    Opcional (v1.6.0). Sección de Cursos donde está el material (unidad o sub-unidad).
+                    Se omite si el material cuelga directo de la cohorte. Cursos ya lo envía.
+                unit_section_id:
+                  type: string
+                  format: uuid
+                  description: >
+                    Opcional (v1.6.0). Sección de primer nivel (unidad) del material: la propia, o la
+                    sección padre si el material está en una sub-unidad. Se omite sin sección.
+                unit_order:
+                  type: integer
+                  minimum: 0
+                  description: >
+                    Opcional (v1.6.0). `order_index` de la sección de primer nivel (`unit_section_id`).
+                    Si se reordena una unidad o cambia el padre de una sección, Cursos republica el
+                    material afectado. Se omite sin sección.
                 language: { type: string, pattern: '^[a-z]{2}$', default: es, description: "ISO 639-1; por defecto es." }
                 ownership: { $ref: '#/components/schemas/Ownership' }
                 published_at: { type: string, format: date-time, pattern: 'Z$' }
@@ -387,6 +413,13 @@ components:
 
 # Historial de versiones
 
+# - **v1.6.0 (2026-10-21):** campos opcionales de ubicación del material en
+#   `COURSE_MATERIAL_PUBLISHED`: `course_section_id` (uuid, ya enviado por Tema 02), `unit_section_id`
+#   (uuid de la unidad de primer nivel) y `unit_order` (entero ≥ 0, `order_index` de esa unidad).
+#   llm-service los persiste por material y el tutor los usa para no mostrar material de unidades
+#   posteriores a la del desafío (HU 11990). Aditivo: sin ellos todo sigue como en la v1.5.0, y un
+#   valor inválido se ignora sin dead-letter. Sin cambios en canales, keys, envelope ni eventos
+#   de resultado. La adopción por Tema 02 se pide por issue.
 # - **v1.5.0 (2026-10-18):** LINK y VIDEO pasan de PROPUESTOS a **IMPLEMENTADOS**. llm-service los
 #   ingesta de punta a punta y publica su resultado terminal (`MATERIAL_INDEXED`/`MATERIAL_INDEXING_FAILED`)
 #   igual que FILE. Los flags `llm.rag.sources.link-enabled`/`video-enabled` quedan en `true` por

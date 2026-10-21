@@ -30,7 +30,10 @@ class CourseMaterialIngestionAsyncApiContractTest {
             "media_type",
             "file_name",
             "course_cohort_id",
-            "published_at")
+            "published_at",
+            "course_section_id",
+            "unit_section_id",
+            "unit_order")
         .doesNotContain(
             "materialId",
             "contentHash",
@@ -38,7 +41,10 @@ class CourseMaterialIngestionAsyncApiContractTest {
             "mediaType",
             "fileName",
             "courseCohortId",
-            "publishedAt");
+            "publishedAt",
+            "courseSectionId",
+            "unitSectionId",
+            "unitOrder");
     assertThat(propertyNames(payloadProperties(document, "CourseMaterialRetiredEvent")))
         .contains("material_id", "course_cohort_id", "retired_by", "retired_at")
         .doesNotContain("materialId", "courseCohortId", "retiredBy", "retiredAt");
