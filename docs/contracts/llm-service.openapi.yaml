@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 3.23.0
+  version: 3.24.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 3.24.0 (aditivo)
+
+    Calibración de cohortes con pedido de IA: `POST /courses/{courseId}/calibrations` documenta `404 COURSE_COHORT_NOT_FOUND` (Cursos no conoce la cohorte) y `503 CALIBRATION_DEPENDENCY_UNAVAILABLE` (no se pudo verificar el permiso con Cursos). El `409 AI_DISABLED` sigue aplicando a una cohorte existente sin `ai_requested_at`. `CalibrationRun.failure_code` suma `COURSE_COHORT_NOT_FOUND` y `CALIBRATION_DEPENDENCY_UNAVAILABLE`. La lectura de servicio de Cursos usa la identidad `course-service` (singular). Aditivo.
 
     ## Cambios de la 3.23.0 (aditivo)
 
@@ -22,7 +26,7 @@ info:
 
     Golden Set del curso: `GET /courses/{courseId}/golden-sets/base-versions` lista las versiones publicadas del Golden Set base que se pueden copiar con `copy-from-base`; `DELETE /courses/{courseId}/golden-sets/{goldenSetVersionId}/cases/{caseId}` quita un caso de un borrador; y el detalle de una versión devuelve por caso `challengeContext`, `metadata`, `author`, `review_state` y `score_justifications`, como ya declaraba `GoldenSetCase`, para que editar un caso no pierda datos.
 
-    Lectura de Cursos (issue #158): `GET /courses/{courseId}/active-calibration`, `GET /courses/{courseId}/calibrations`, `GET /courses/{courseId}/calibrations/{runId}`, `GET /courses/{courseId}/calibrations/stability-groups` y `GET /courses/{courseId}/challenge-calibration-assignments` aceptan a `courses-service` como servicio con el scope `llm.calibration.read`, sin docente delegado ni membresía. Ese scope solo lee: crear, activar o reactivar una calibración sigue exigiendo al docente con permiso de escritura.
+    Lectura de Cursos (issue #158): `GET /courses/{courseId}/active-calibration`, `GET /courses/{courseId}/calibrations`, `GET /courses/{courseId}/calibrations/{runId}`, `GET /courses/{courseId}/calibrations/stability-groups` y `GET /courses/{courseId}/challenge-calibration-assignments` aceptan a `course-service` como servicio con el scope `llm.calibration.read`, sin docente delegado ni membresía. Ese scope solo lee: crear, activar o reactivar una calibración sigue exigiendo al docente con permiso de escritura.
 
     ## Cambios de la 3.20.0 (aditivo)
 
@@ -582,7 +586,7 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {$ref: '#/components/requestBodies/CalibrationInput'}
-      responses: {'202': {$ref: '#/components/responses/CalibrationRun'}, '409': {$ref: '#/components/responses/AiDisabled'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'202': {$ref: '#/components/responses/CalibrationRun'}, '404': {$ref: '#/components/responses/CourseCohortNotFound'}, '409': {$ref: '#/components/responses/AiDisabled'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CalibrationDependencyUnavailable'}}
   /courses/{courseId}/calibrations/{runId}:
     get:
       summary: Get Calibration Run
@@ -3858,6 +3862,31 @@ components:
             code: AI_DISABLED
             error: ai_disabled
             course_cohort_id: 0776184b-0000-4000-8000-000000000000
+    CourseCohortNotFound:
+      description: Cursos no conoce la cohorte o está dada de baja. No se llamó a ningún modelo.
+      content:
+        application/problem+json:
+          schema: {type: object}
+          example:
+            type: 'urn:tpi:llm:problem:course-cohort-not-found'
+            title: Course cohort not found
+            status: 404
+            detail: La cohorte no existe o está dada de baja.
+            code: COURSE_COHORT_NOT_FOUND
+            error: course_cohort_not_found
+            course_cohort_id: 0776184b-0000-4000-8000-000000000000
+    CalibrationDependencyUnavailable:
+      description: No se pudo confirmar el permiso de calibración con Cursos. Reintentable; no se llamó a ningún modelo.
+      content:
+        application/problem+json:
+          schema: {type: object}
+          example:
+            type: 'urn:tpi:llm:problem:calibration-dependency-unavailable'
+            title: Calibration dependency unavailable
+            status: 503
+            detail: No se pudo confirmar el permiso de calibración con Cursos.
+            code: CALIBRATION_DEPENDENCY_UNAVAILABLE
+            error: calibration_dependency_unavailable
     RateLimited:
       description: 'Too many connection tests in the last minute for this user (HU 10087). Retry-After says how many seconds to wait; the problem carries error=rate_limited and retry_after.'
       headers: {Retry-After: {schema: {type: integer, minimum: 1}}}
@@ -4277,7 +4306,7 @@ components:
         max_individual_error: {type: integer}
         reason: {type: string}
         finished_at: {type: string, format: date-time}
-        failure_code: {type: string, description: 'Código de falla técnica si state=FAILED. Valores conocidos: AI_DISABLED (el curso no usa IA), entre otros.'}
+        failure_code: {type: string, description: 'Código de falla técnica si state=FAILED. Valores conocidos: AI_DISABLED (el curso no usa IA), COURSE_COHORT_NOT_FOUND (Cursos no conoce la cohorte), CALIBRATION_DEPENDENCY_UNAVAILABLE (no se pudo verificar el permiso con Cursos), entre otros.'}
         failure_detail: {type: string}
         expiration_reason: {type: string}
         results: {type: array, items: {$ref: '#/components/schemas/CalibrationCaseResult'}}

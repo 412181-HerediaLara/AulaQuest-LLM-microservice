@@ -82,7 +82,7 @@ No se usan “examen corregido”, “respuesta esperada”, “corrector LLM”
 
 ## 6. Pares y comunicación
 
-Los service IDs canónicos son `practice-service`, `challenges-service`, `courses-service` y `admin-service`.
+Los service IDs canónicos son `practice-service`, `challenges-service`, `course-service` y `admin-service`.
 
 > ⚠️ **Cambió el 2026-09-13.** `llm-service` dejó de comunicarse directo con `challenges-service`
 > (Tema 03). Todo el intercambio del evaluador — cierre de intento y entrega del score — pasa
@@ -94,7 +94,7 @@ Los service IDs canónicos son `practice-service`, `challenges-service`, `course
 |---|---|
 | `practice-service` | `llm.tutor.interact`; desde el 2026-09-13 también publica el cierre de intento y consume el score del evaluador (🟡 nombre de scope todavía no acordado) |
 | `challenges-service` | — ya no llama directo a `llm-service` (🟡 retirado; antes `llm.evaluation.read`). La nota y la apelación del alumno las llama `practice-service` (`llm.evaluation.read`, `llm.evaluation.appeal`) |
-| `courses-service` | `llm.calibration.read`, `llm.pending.read` |
+| `course-service` | `llm.calibration.read`, `llm.pending.read` |
 | `admin-service` | `llm.golden-set.manage`, `llm.calibration.manage`, `llm.model-assignment.manage` (`llm.evaluation.override` no existe: el docente corrige con su identidad, ver ADR-025 del registro narrado) |
 
 - `practice-service` invoca tutoría por M2M. Desde el 2026-09-13, también publica el cierre de
@@ -103,7 +103,7 @@ Los service IDs canónicos son `practice-service`, `challenges-service`, `course
 - `challenges-service` **ya no habla directo con `llm-service`**: aplica el modificador de XP a
   partir del resultado que le reenvía `practice-service`. LLM nunca asigna XP — eso no cambió,
   solo se movió quién nos habla.
-- `courses-service` consulta calibración y evaluaciones pendientes antes de cambiar el estado del curso.
+- `course-service` consulta calibración y evaluaciones pendientes antes de cambiar el estado del curso.
 - `admin-service` administra modelos, golden set y calibraciones mediante M2M delegado.
 - Kafka es el bus compartido para eventos asíncronos. No sustituye al Gateway para solicitudes HTTP. Su estándar
   es la skill **`contratos-kafka`** del Skill Hub (grupo de Notificaciones, dueño del broker), resumida en
