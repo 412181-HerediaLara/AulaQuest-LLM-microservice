@@ -268,8 +268,12 @@ llm:
   # asignaciones por desafío antes de habilitar IA en una cohorte. Sin docente delegado ni membresía.
   # Mismo X-Service-Id de Cursos que llm.required-resources; vacío deshabilita la lectura.
   calibration-status:
-    trusted-service: ${LLM_CALIBRATION_STATUS_TRUSTED_SERVICE:courses-service}
+    trusted-service: ${LLM_CALIBRATION_STATUS_TRUSTED_SERVICE:course-service}
     required-scope: ${LLM_CALIBRATION_STATUS_REQUIRED_SCOPE:llm.calibration.read}
+  # Identidad de Cursos en la plataforma (spring.application.name / app.client-id).
+  # El Gateway inyecta X-Service-Id desde el token; debe coincidir con este valor.
+  required-resources:
+    trusted-service: ${LLM_REQUIRED_RESOURCES_TRUSTED_SERVICE:course-service}
   evaluation:
     # Evaluación de intentos cerrados (ATTEMPT_CLOSED → SCORE_*, ambos en llm.events).
     # Rúbrica por defecto: la plantilla institucional sembrada (V14). Solo se usa con
@@ -424,6 +428,10 @@ llm:
     base-url: ${LLM_COURSES_BASE_URL}
     service-token: ${LLM_COURSES_SERVICE_TOKEN:}
     token-uri: ${LLM_COURSES_TOKEN_URI:/api/users/public/auth/token}
+    # El permiso de calibración no puede esperar los 60 s de ai_enabled: Cursos
+    # escribe ai_requested_at justo antes de calibrar. Una ventana corta evita
+    # consultar a Courses en cada caso de la corrida sin bloquear el pedido.
+    calibration-permission-cache-ttl-seconds: ${LLM_COURSES_CALIBRATION_PERMISSION_CACHE_TTL_SECONDS:3}
   users:
     base-url: ${LLM_USERS_BASE_URL:http://api-gateway}
   context-budget:

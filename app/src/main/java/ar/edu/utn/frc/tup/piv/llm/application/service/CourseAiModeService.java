@@ -59,7 +59,7 @@ public class CourseAiModeService implements CourseAiModePort {
     if (courseCohortId == null) {
       return CourseAiMode.UNKNOWN;
     }
-    if (allCohortsForced || forcedAiCohorts.contains(courseCohortId)) {
+    if (forcesAi(courseCohortId)) {
       return CourseAiMode.AI_ENABLED;
     }
     try {
@@ -67,6 +67,13 @@ public class CourseAiModeService implements CourseAiModePort {
     } catch (RuntimeException exception) {
       return CourseAiMode.UNKNOWN;
     }
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public boolean forcesAi(UUID courseCohortId) {
+    return courseCohortId != null
+        && (allCohortsForced || forcedAiCohorts.contains(courseCohortId));
   }
 
   /** @param raw ids separados por coma; los que no son UUID se ignoran

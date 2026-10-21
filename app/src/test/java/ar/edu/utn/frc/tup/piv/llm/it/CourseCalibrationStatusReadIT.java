@@ -14,7 +14,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 /** Issue #158: Cursos consulta como servicio el estado de calibración de una cohorte antes de
  * habilitar IA, sin docente delegado. Solo lee: crear corridas sigue siendo del docente. */
 class CourseCalibrationStatusReadIT extends AbstractIntegrationIT {
-  private static final String SERVICE = "courses-service";
+  private static final String SERVICE = "course-service";
   private static final String SCOPE = "llm.calibration.read";
 
   private final UUID course = UUID.randomUUID();

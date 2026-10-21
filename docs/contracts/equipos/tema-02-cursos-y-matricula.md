@@ -25,7 +25,7 @@
 
 ## 2. Qué nos llama Tema 02 (consultando a Tema 07)
 
-Base: `/api/llm` por el Gateway. Todos requieren el JWT M2M de servicio: `X-Service-Id: courses-service`
+Base: `/api/llm` por el Gateway. Todos requieren el JWT M2M de servicio: `X-Service-Id: course-service`
 y el scope `llm.calibration.read`, sin docente delegado (issue #158, §4.1). La excepción es §2.5.
 
 ### 2.1 `GET /courses/{courseId}/calibrations` — Historial de corridas
@@ -193,8 +193,9 @@ scope con el que hoy pide el token Tema 07 mientras Identity no registre `course
 
 | Campo de respuesta | Tipo | Uso en Tema 07 |
 |---|---|---|
-| `ai_enabled` | boolean | `true` → `AI_ENABLED`; `false` → `NO_AI`. Es lo único que se lee. |
-| `calibration_status` | `PENDING` \| `APPROVED` \| `REJECTED` | No se usa para elegir el camino. |
+| `ai_enabled` | boolean | `true` → `AI_ENABLED`; `false` → `NO_AI`. |
+| `calibration_status` | `PENDING` \| `APPROVED` \| `REJECTED` | Para calibración, `PENDING` junto con `ai_requested_at` habilita el gasto. |
+| `ai_requested_at` | ISO-8601 UTC con `Z`, o `null` | Instante del pedido explícito de IA. Se lee para decidir si una cohorte con `ai_enabled=false` puede calibrarse. |
 
 Respuestas: `200`; `401` sin identidad; `403` sin scope; `404` si la cohorte no existe o está dada
 de baja.
@@ -203,6 +204,11 @@ de baja.
 ante 4xx, 5xx o timeout usa el último valor cacheado y, si no hay, no informa dato (`UNKNOWN`), que
 quien decide el camino trata como sin IA (ante la duda no se gasta). Ante `404` no asume «con IA» y
 descarta lo cacheado. El valor no sale en ninguna respuesta hacia afuera.
+
+**Calibración:** el permiso se cachea 3 s (`llm.courses.calibration-permission-cache-ttl-seconds`) y
+nunca reutiliza un valor viejo ante una falla. La regla es `ai_enabled=true` **o**
+(`calibration_status=PENDING` **y** `ai_requested_at != null`). Si la cohorte no existe, LLM responde
+`404 COURSE_COHORT_NOT_FOUND`; si Cursos no se puede consultar, `503 CALIBRATION_DEPENDENCY_UNAVAILABLE`.
 
 **Respuestas de Tema 02** (issue [tpi-course#111](https://github.com/2026-P4-BE/tpi-course/issues/111),
 respondió Alexis Cantonati, confirmado por Tema 07 el 2026-10-11):
@@ -249,8 +255,8 @@ escucha los eventos y, para decidir, consulta.
 **Antes de persistir `ai_enabled = true`, Cursos consulta `GET /courses/{courseId}/active-calibration`**
 (§2.3): `200` es la fuente de verdad de "calibrada" aunque se haya perdido un evento; `404` quiere decir
 que no hay calibración activa. Esta lectura, junto con §2.1, §2.2 y §2.4, la hace Cursos como servicio,
-**sin docente delegado**: `X-Service-Id: courses-service` (configurable con
-`LLM_CALIBRATION_STATUS_TRUSTED_SERVICE`) y el scope **`llm.calibration.read`**, que tiene que habilitar el
+**sin docente delegado**: `X-Service-Id: course-service` (configurable con
+`LLM_CALIBRATION_STATUS_TRUSTED_SERVICE`, default `course-service`) y el scope **`llm.calibration.read`**, que tiene que habilitar el
 API Gateway. Ese scope solo lee: iniciar o activar una calibración sigue siendo del docente.
 
 También existe, hacia el tópico ajeno `sistema.notificaciones` (Tema 11), el evento

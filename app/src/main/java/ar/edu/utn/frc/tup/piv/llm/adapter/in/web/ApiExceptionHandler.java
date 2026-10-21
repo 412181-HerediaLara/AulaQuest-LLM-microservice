@@ -5,7 +5,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.Inv
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.OptimisticLockException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelAssignmentPersistenceException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagBenchmarkService;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationDependencyUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -332,6 +334,46 @@ public final class ApiExceptionHandler {
     p.setTitle("AI disabled");
     p.setProperty(PROP_CODE, "AI_DISABLED");
     p.setProperty(PROP_ERROR, "ai_disabled");
+    if (exception.courseCohortId() != null) {
+      p.setProperty("course_cohort_id", exception.courseCohortId().toString());
+    }
+    return p;
+  }
+
+  /** Cursos no conoce la cohorte: 404 COURSE_COHORT_NOT_FOUND.
+   * @param exception excepción con el id de la cohorte inexistente
+   * @param request petición HTTP en curso, usada para propagar el request id
+   * @return problema RFC 7807 con estado 404 y los campos del contrato */
+  @ExceptionHandler(CourseCohortNotFoundException.class)
+  ProblemDetail courseCohortNotFound(
+      CourseCohortNotFoundException exception, HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.NOT_FOUND,
+        "La cohorte no existe o está dada de baja.", request);
+    p.setType(java.net.URI.create(
+        CalibrationProblemDetails.TYPE_URN_PREFIX + "course-cohort-not-found"));
+    p.setTitle("Course cohort not found");
+    p.setProperty(PROP_CODE, "COURSE_COHORT_NOT_FOUND");
+    p.setProperty(PROP_ERROR, "course_cohort_not_found");
+    if (exception.courseCohortId() != null) {
+      p.setProperty("course_cohort_id", exception.courseCohortId().toString());
+    }
+    return p;
+  }
+
+  /** No se pudo confirmar el permiso de calibración con Cursos: 503.
+   * @param exception excepción con el id de la cohorte no verificada
+   * @param request petición HTTP en curso, usada para propagar el request id
+   * @return problema RFC 7807 con estado 503 y los campos del contrato */
+  @ExceptionHandler(CalibrationDependencyUnavailableException.class)
+  ProblemDetail calibrationDependencyUnavailable(
+      CalibrationDependencyUnavailableException exception, HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.SERVICE_UNAVAILABLE,
+        "No se pudo confirmar el permiso de calibración con Cursos.", request);
+    p.setType(java.net.URI.create(
+        CalibrationProblemDetails.TYPE_URN_PREFIX + "calibration-dependency-unavailable"));
+    p.setTitle("Calibration dependency unavailable");
+    p.setProperty(PROP_CODE, "CALIBRATION_DEPENDENCY_UNAVAILABLE");
+    p.setProperty(PROP_ERROR, "calibration_dependency_unavailable");
     if (exception.courseCohortId() != null) {
       p.setProperty("course_cohort_id", exception.courseCohortId().toString());
     }
