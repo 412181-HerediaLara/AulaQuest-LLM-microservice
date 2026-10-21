@@ -137,7 +137,14 @@ services:
       # al modelo calibrado. Apagado, la corrida solo verifica y activa el deployment. Encenderlo
       # solo donde se acordó (p. ej. servidor compartido donde Tema 05 prueba contra el bot).
       LLM_CALIBRATIONS_PROMOTE_EVALUATOR_ENABLED: "${LLM_CALIBRATIONS_PROMOTE_EVALUATOR_ENABLED:-false}"
-      # courses-service vía Gateway. El token estático es opcional: vacío, el servicio pide uno renovable
+      # Identidad real de Cursos (spring.application.name / app.client-id). El Gateway inyecta
+      # X-Service-Id desde el token; con otro valor, la lectura de servicio responde 401.
+      LLM_CALIBRATION_STATUS_TRUSTED_SERVICE: "${LLM_CALIBRATION_STATUS_TRUSTED_SERVICE:-course-service}"
+      LLM_CALIBRATION_STATUS_REQUIRED_SCOPE: "${LLM_CALIBRATION_STATUS_REQUIRED_SCOPE:-llm.calibration.read}"
+      LLM_REQUIRED_RESOURCES_TRUSTED_SERVICE: "${LLM_REQUIRED_RESOURCES_TRUSTED_SERVICE:-course-service}"
+      # Ventana corta para ver el pedido de IA recién registrado por Cursos.
+      LLM_COURSES_CALIBRATION_PERMISSION_CACHE_TTL_SECONDS: "${LLM_COURSES_CALIBRATION_PERMISSION_CACHE_TTL_SECONDS:-3}"
+      # course-service vía Gateway. El token estático es opcional: vacío, el servicio pide uno renovable
       # por client_credentials a Users (LLM_USERS_BASE_URL + APP_CLIENT_ID/APP_CLIENT_SECRET). Un valor
       # cargado tiene prioridad, así que un marcador como "pendiente-..." hace fallar las consultas con 401.
       LLM_COURSES_BASE_URL: "${LLM_COURSES_BASE_URL:-${GATEWAY_URL:-http://tpi-plataforma.tail767776.ts.net:8080}}"
