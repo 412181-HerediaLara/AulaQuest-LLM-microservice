@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.3.0
+  version: 4.4.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.4.0 (aditivo)
+
+    Cada modelo de `ProviderConnectionTest` ("Probar conexión" de un proveedor nuevo o guardado, global, del curso o de "Mis keys") suma el campo opcional `recommended_for`: las funciones (`tutor`, `evaluator`, `generator`, `moderator`) para las que ese modelo es el recomendado. Se omite si el modelo no es recomendado para ninguna. Es una sugerencia para destacar en los selectores: no cambia qué se puede registrar ni asignar. Sin migración.
 
     ## Cambios de la 4.3.0 (aditivo)
 
@@ -4762,7 +4766,14 @@ components:
     DiscoveredProviderModel:
       type: object
       required: [model_id, kind]
-      properties: {model_id: {type: string}, display_name: {type: string}, kind: {type: string, enum: [chat, embedding]}}
+      properties:
+        model_id: {type: string}
+        display_name: {type: string}
+        kind: {type: string, enum: [chat, embedding]}
+        recommended_for:
+          type: array
+          description: Funciones para las que es el modelo recomendado. Se omite si no lo es para ninguna.
+          items: {type: string, enum: [tutor, evaluator, generator, moderator]}
     ProviderModelRegistration:
       type: object
       required: [model_id]

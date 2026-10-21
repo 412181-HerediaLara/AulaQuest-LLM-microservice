@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Cr
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretSlot;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.VaultSecret;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.RecommendedModels;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
 import java.time.Instant;
 import java.util.HashMap;
@@ -343,7 +344,8 @@ public class ProviderCredentialAdminService {
     long latency = (System.nanoTime() - start) / NANOS_PER_MILLI;
     return new ConnectionResult(latency, models.stream()
         .filter(m -> allowlist.allowed(m.modelId()))
-        .map(m -> new DiscoveredModel(m.modelId(), m.displayName(), kindOf(m.modelId(), null))).toList());
+        .map(m -> new DiscoveredModel(m.modelId(), m.displayName(), kindOf(m.modelId(), null),
+            RecommendedModels.functionsFor(m.modelId()))).toList());
   }
 
   /** Proveedores con sus modelos y usos, para las tarjetas de un curso.
@@ -399,8 +401,10 @@ public class ProviderCredentialAdminService {
 
   /** @param modelId modelo del proveedor
    * @param displayName nombre visible
-   * @param kind {@code chat} o {@code embedding} */
-  public record DiscoveredModel(String modelId, String displayName, String kind) { }
+   * @param kind {@code chat} o {@code embedding}
+   * @param recommendedFor funciones para las que es el modelo recomendado;
+   *     vacía si ninguna */
+  public record DiscoveredModel(String modelId, String displayName, String kind, List<String> recommendedFor) { }
 
   /** @param id modelo registrado
    * @param modelId modelo del proveedor

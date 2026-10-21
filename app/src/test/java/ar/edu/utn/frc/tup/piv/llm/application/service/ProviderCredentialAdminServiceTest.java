@@ -190,8 +190,25 @@ class ProviderCredentialAdminServiceTest {
     assertThat(result.latencyMs()).isNotNegative();
     assertThat(result.models()).extracting(ProviderCredentialAdminService.DiscoveredModel::kind)
         .containsExactly("chat", "embedding");
+    assertThat(result.models()).allSatisfy(m -> assertThat(m.recommendedFor()).isEmpty());
     verify(secrets, never()).store(any(), any());
     verify(repository, never()).create(any(ProviderCredentialPort.StoredCredential.class), any());
+  }
+
+  @Test
+  void testingAConnectionMarksTheModelRecommendedForEachFunction() {
+    when(registry.required("openai-compatible")).thenReturn(adapter);
+    when(adapter.descriptor()).thenReturn(new ProviderDescriptor("openai-compatible", "OpenAI compatible", "1",
+        List.of(new CredentialField("apiKey", "API key", true, true, null)), CAPS));
+    when(adapter.discoverModels(any())).thenReturn(List.of(
+        new ModelDescriptor("openai/gpt-oss-120b", "openai/gpt-oss-120b", null, CAPS, Map.of()),
+        new ModelDescriptor("qwen/qwen3.8-27b", "qwen/qwen3.8-27b", null, CAPS, Map.of()),
+        new ModelDescriptor("meta-llama/llama-3.3-70b-instruct", "Llama", null, CAPS, Map.of())));
+
+    var result = service.testConnection("openai-compatible", Map.of(), Map.of("apiKey", "synthetic-key"));
+
+    assertThat(result.models()).extracting(ProviderCredentialAdminService.DiscoveredModel::recommendedFor)
+        .containsExactly(List.of("tutor", "generator"), List.of("evaluator"), List.of());
   }
 
   @Test
