@@ -12,6 +12,8 @@ import org.springframework.transaction.annotation.Transactional;
 /** Creates an explicitly requested verification window for the active calibration. */
 @Service
 public class ManualVerificationRequestService {
+  /** Param name for the cohort. */
+  private static final String COURSE_PARAM = "courseCohortId";
   /** Durable verification repository. */
   private final VerificationRepository repository;
   /** Injected clock. */
@@ -54,14 +56,14 @@ public class ManualVerificationRequestService {
     VerificationPolicyService.RequestContext context = request.context();
     if (reason == null || reason.isBlank()) {
       throw CatalogCodes.calibrationConflict(
-          CatalogCodes.MANUAL_VERIFICATION_REASON_REQUIRED, Map.of("courseCohortId", courseCohortId));
+          CatalogCodes.MANUAL_VERIFICATION_REASON_REQUIRED, Map.of(COURSE_PARAM, courseCohortId));
     }
     var active = repository.findActiveActivation(courseCohortId)
         .orElseThrow(() -> CatalogCodes.calibrationConflict(
-            CatalogCodes.CALIBRATED_PROVIDER_UNAVAILABLE, Map.of("courseCohortId", courseCohortId)));
+            CatalogCodes.CALIBRATED_PROVIDER_UNAVAILABLE, Map.of(COURSE_PARAM, courseCohortId)));
     if (expectedActivationId != null && !expectedActivationId.equals(active.activationId())) {
       throw CatalogCodes.calibrationConflict(CatalogCodes.CALIBRATION_ACTIVATION_NOT_ACTIVE,
-          Map.of("courseCohortId", courseCohortId, "activationId", expectedActivationId));
+          Map.of(COURSE_PARAM, courseCohortId, "activationId", expectedActivationId));
     }
     String windowKey = "MANUAL_" + idempotencyKey;
     var requested = new CalibrationVerification(
@@ -72,7 +74,7 @@ public class ManualVerificationRequestService {
     var persisted = repository.saveWindow(requested);
     if (!persisted.verificationId().equals(requested.verificationId())) {
       throw CatalogCodes.calibrationConflict(
-          CatalogCodes.VERIFICATION_ALREADY_OPEN, Map.of("courseCohortId", courseCohortId));
+          CatalogCodes.VERIFICATION_ALREADY_OPEN, Map.of(COURSE_PARAM, courseCohortId));
     }
     repository.auditPolicy(new VerificationRepository.PolicyAudit(courseCohortId, actorId,
         new VerificationRepository.PolicyAction("MANUAL_REQUESTED", false, true, reason.trim()),

@@ -76,7 +76,7 @@ public class VerificationPolicyService {
   /** Reads a configured policy and its persistence metadata.
    * @param courseCohortId policy owner
    * @return policy and response metadata
-   * @throws CodedException {@code VERIFICATION_NOT_FOUND} if the policy is not configured */
+   * @throws CodedException if the policy is not configured */
   @Transactional(readOnly = true)
   public VerificationRepository.PolicyDetails getPolicy(UUID courseCohortId) {
     return repository.findPolicyDetails(courseCohortId)

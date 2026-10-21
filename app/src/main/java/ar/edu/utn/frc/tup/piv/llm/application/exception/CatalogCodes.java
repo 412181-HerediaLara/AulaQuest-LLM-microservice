@@ -178,7 +178,7 @@ public final class CatalogCodes {
     return new CodedException(code, CALIBRATION_CONFLICT_DETAIL, params);
   }
 
-  /** @return detalle público fijo de los conflictos de calibración que viajan como token */
+  /** @return detalle público fijo de los conflictos de calibración */
   public static String calibrationConflictDetail() {
     return CALIBRATION_CONFLICT_DETAIL;
   }
