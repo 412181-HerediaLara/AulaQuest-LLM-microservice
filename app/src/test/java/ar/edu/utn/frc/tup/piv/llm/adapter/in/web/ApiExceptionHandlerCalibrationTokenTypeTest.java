@@ -86,4 +86,30 @@ class ApiExceptionHandlerCalibrationTokenTypeTest {
     assertThat(problem.getDetail()).isEqualTo("verification policy does not exist");
     assertThat(problem.getProperties()).containsEntry("code", "VERIFICATION_NOT_FOUND");
   }
+
+  @Test
+  void hierarchyAndOverlayTokensKeepTypeStatusAndDetailWithoutErrorExtension() {
+    Map<String, Integer> statuses = Map.of(
+        "CALIBRATION_RUN_NOT_FOUND", 409,
+        "CALIBRATION_RUN_TARGETS_MISSING", 409,
+        "CALIBRATION_CHALLENGE_NOT_ELIGIBLE", 409,
+        "CALIBRATION_REBASE_CONFLICT", 409,
+        "CALIBRATION_PRECONDITION_REQUIRED", 409,
+        "CALIBRATION_DRAFT_EXPIRED", 409,
+        "CALIBRATION_OVERLAY_INVALID", 422,
+        "CALIBRATION_OVERLAY_WEIGHT_INVALID", 422,
+        "CALIBRATION_OVERLAY_SKILL_INVALID", 422,
+        "CALIBRATION_GOLDEN_SET_NOT_AVAILABLE", 422);
+
+    statuses.forEach((code, status) -> {
+      ProblemDetail problem =
+          handler.codedException(CatalogCodes.calibrationConflict(code, Map.of()), request);
+
+      assertThat(problem.getType().toString())
+          .isEqualTo("urn:tpi:llm:problem:" + code.toLowerCase(Locale.ROOT).replace('_', '-'));
+      assertThat(problem.getStatus()).isEqualTo(status);
+      assertThat(problem.getDetail()).isEqualTo(DETAIL);
+      assertThat(problem.getProperties()).containsEntry("code", code).doesNotContainKey("error");
+    });
+  }
 }

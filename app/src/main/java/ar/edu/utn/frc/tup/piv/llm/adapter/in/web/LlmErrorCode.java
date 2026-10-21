@@ -328,6 +328,36 @@ public enum LlmErrorCode {
   LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED(HttpStatus.CONFLICT),
   /** No hay un modelo candidato seleccionado para calibrar. */
   LLM_CALIBRATION_TARGET_NOT_SELECTED(HttpStatus.CONFLICT),
+  /** La corrida de calibración no existe. */
+  CALIBRATION_RUN_NOT_FOUND(HttpStatus.CONFLICT),
+  /** La corrida no tiene rúbrica o golden set. */
+  CALIBRATION_RUN_TARGETS_MISSING(HttpStatus.CONFLICT),
+  /** El desafío no es elegible para calibrarse. */
+  CALIBRATION_CHALLENGE_NOT_ELIGIBLE(HttpStatus.CONFLICT),
+  /** El overlay cambió o el baseline no existe al hacer rebase. */
+  CALIBRATION_REBASE_CONFLICT(HttpStatus.CONFLICT),
+  /** Falta la calibración base del curso. */
+  CALIBRATION_PRECONDITION_REQUIRED(HttpStatus.CONFLICT),
+  /** El overlay del desafío es inválido. */
+  CALIBRATION_OVERLAY_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Los pesos del overlay son inválidos. */
+  CALIBRATION_OVERLAY_WEIGHT_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Las skills del overlay son inválidas. */
+  CALIBRATION_OVERLAY_SKILL_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** El borrador de calibración venció. */
+  CALIBRATION_DRAFT_EXPIRED(HttpStatus.CONFLICT),
+  /** El golden set elegido no está disponible en el curso. */
+  CALIBRATION_GOLDEN_SET_NOT_AVAILABLE(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Faltan rúbrica o golden set en el borrador de calibración. */
+  LLM_CALIBRATION_DRAFT_INCOMPLETE(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** El borrador de calibración ya no se puede editar. */
+  LLM_CALIBRATION_DRAFT_NOT_EDITABLE(HttpStatus.CONFLICT),
+  /** Transición de estado de calibración inválida. */
+  LLM_CALIBRATION_INVALID_TRANSITION(HttpStatus.CONFLICT),
+  /** El curso no tiene una calibración activa para comparar. */
+  LLM_SHADOW_NO_ACTIVE_CALIBRATION(HttpStatus.CONFLICT),
+  /** La rúbrica candidata es la activa del curso. */
+  LLM_SHADOW_CANDIDATE_IS_ACTIVE(HttpStatus.UNPROCESSABLE_ENTITY),
   /** Una dependencia de calibración no responde. */
   CALIBRATION_DEPENDENCY_FAILURE(HttpStatus.SERVICE_UNAVAILABLE),
   /** Falta el motivo para deshabilitar una verificación. */

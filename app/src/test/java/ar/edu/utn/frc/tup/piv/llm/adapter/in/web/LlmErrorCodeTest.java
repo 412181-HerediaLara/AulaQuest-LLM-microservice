@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 
@@ -80,5 +81,28 @@ class LlmErrorCodeTest {
         .isEqualTo(HttpStatus.CONFLICT);
     assertThat(LlmErrorCode.LLM_CALIBRATION_POLICY_START_INVALID.status())
         .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+  }
+
+  @Test
+  void calibrationApplicationFailuresKeepTheirLegacyConflictAndValidationStatus() {
+    List.of(
+            LlmErrorCode.CALIBRATION_RUN_NOT_FOUND,
+            LlmErrorCode.CALIBRATION_RUN_TARGETS_MISSING,
+            LlmErrorCode.CALIBRATION_CHALLENGE_NOT_ELIGIBLE,
+            LlmErrorCode.CALIBRATION_REBASE_CONFLICT,
+            LlmErrorCode.CALIBRATION_PRECONDITION_REQUIRED,
+            LlmErrorCode.CALIBRATION_DRAFT_EXPIRED,
+            LlmErrorCode.LLM_CALIBRATION_DRAFT_NOT_EDITABLE,
+            LlmErrorCode.LLM_CALIBRATION_INVALID_TRANSITION,
+            LlmErrorCode.LLM_SHADOW_NO_ACTIVE_CALIBRATION)
+        .forEach(code -> assertThat(code.status()).isEqualTo(HttpStatus.CONFLICT));
+    List.of(
+            LlmErrorCode.CALIBRATION_OVERLAY_INVALID,
+            LlmErrorCode.CALIBRATION_OVERLAY_WEIGHT_INVALID,
+            LlmErrorCode.CALIBRATION_OVERLAY_SKILL_INVALID,
+            LlmErrorCode.CALIBRATION_GOLDEN_SET_NOT_AVAILABLE,
+            LlmErrorCode.LLM_CALIBRATION_DRAFT_INCOMPLETE,
+            LlmErrorCode.LLM_SHADOW_CANDIDATE_IS_ACTIVE)
+        .forEach(code -> assertThat(code.status()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY));
   }
 }

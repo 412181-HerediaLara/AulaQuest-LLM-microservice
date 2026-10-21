@@ -132,6 +132,43 @@ public final class CatalogCodes {
   /** La corrida indicada ya no es la calibración activa. */
   public static final String CALIBRATION_ACTIVATION_NOT_ACTIVE =
       "CALIBRATION_ACTIVATION_NOT_ACTIVE";
+  /** La corrida de calibración no existe. */
+  public static final String CALIBRATION_RUN_NOT_FOUND = "CALIBRATION_RUN_NOT_FOUND";
+  /** La corrida no tiene rúbrica o golden set. */
+  public static final String CALIBRATION_RUN_TARGETS_MISSING = "CALIBRATION_RUN_TARGETS_MISSING";
+  /** El desafío no es elegible para calibrarse. */
+  public static final String CALIBRATION_CHALLENGE_NOT_ELIGIBLE =
+      "CALIBRATION_CHALLENGE_NOT_ELIGIBLE";
+  /** El overlay cambió o el baseline no existe al hacer rebase. */
+  public static final String CALIBRATION_REBASE_CONFLICT = "CALIBRATION_REBASE_CONFLICT";
+  /** Falta la calibración base del curso. */
+  public static final String CALIBRATION_PRECONDITION_REQUIRED =
+      "CALIBRATION_PRECONDITION_REQUIRED";
+  /** El overlay del desafío es inválido. */
+  public static final String CALIBRATION_OVERLAY_INVALID = "CALIBRATION_OVERLAY_INVALID";
+  /** Los pesos del overlay son inválidos. */
+  public static final String CALIBRATION_OVERLAY_WEIGHT_INVALID =
+      "CALIBRATION_OVERLAY_WEIGHT_INVALID";
+  /** Las skills del overlay son inválidas. */
+  public static final String CALIBRATION_OVERLAY_SKILL_INVALID =
+      "CALIBRATION_OVERLAY_SKILL_INVALID";
+  /** El borrador de calibración venció. */
+  public static final String CALIBRATION_DRAFT_EXPIRED = "CALIBRATION_DRAFT_EXPIRED";
+  /** El golden set elegido no está disponible en el curso. */
+  public static final String CALIBRATION_GOLDEN_SET_NOT_AVAILABLE =
+      "CALIBRATION_GOLDEN_SET_NOT_AVAILABLE";
+  /** Faltan rúbrica o golden set en el borrador de calibración. */
+  public static final String LLM_CALIBRATION_DRAFT_INCOMPLETE = "LLM_CALIBRATION_DRAFT_INCOMPLETE";
+  /** El borrador de calibración ya no se puede editar. */
+  public static final String LLM_CALIBRATION_DRAFT_NOT_EDITABLE =
+      "LLM_CALIBRATION_DRAFT_NOT_EDITABLE";
+  /** Transición de estado de calibración inválida. */
+  public static final String LLM_CALIBRATION_INVALID_TRANSITION =
+      "LLM_CALIBRATION_INVALID_TRANSITION";
+  /** El curso no tiene una calibración activa para comparar. */
+  public static final String LLM_SHADOW_NO_ACTIVE_CALIBRATION = "LLM_SHADOW_NO_ACTIVE_CALIBRATION";
+  /** La rúbrica candidata es la activa del curso. */
+  public static final String LLM_SHADOW_CANDIDATE_IS_ACTIVE = "LLM_SHADOW_CANDIDATE_IS_ACTIVE";
   /** Parámetro que nombra la dependencia que falló. */
   private static final String DEPENDENCY = "dependency";
   /** Detalle público fijo de los conflictos de calibración que viajan como token. */
