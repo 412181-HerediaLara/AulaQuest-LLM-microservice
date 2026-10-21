@@ -178,7 +178,9 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
         : GatewayPhysicalScope.operation(() -> invokeWithRetries(deploymentId, persistenceCredential, request));
   }
 
-  /** Corta la invocación si la cohorte no tiene permiso de calibración. */
+  /** Corta la invocación si Cursos retiró el permiso de calibración durante la
+   * corrida. El permiso completo (incluida la dependencia disponible) ya lo
+   * exigió {@code RealCalibrationExecutor} al empezar. */
   private void checkCourseAiGuard() {
     if (!enforce || guard == null) {
       return;
@@ -186,7 +188,7 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
     AiCallAttribution scope = AiCallScope.current();
     UUID courseCohortId = scope.courseCohortId();
     if (courseCohortId != null) {
-      guard.requireCalibration(courseCohortId, scope.domain());
+      guard.requireCalibrationNotRevoked(courseCohortId, scope.domain());
     }
   }
 

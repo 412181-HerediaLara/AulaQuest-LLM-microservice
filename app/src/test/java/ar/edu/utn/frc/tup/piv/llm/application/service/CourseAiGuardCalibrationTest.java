@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationDependencyUnavailableException;
@@ -12,6 +13,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /** Permiso de calibración: los cuatro estados y su traducción a excepciones. */
 class CourseAiGuardCalibrationTest {
@@ -77,6 +80,56 @@ class CourseAiGuardCalibrationTest {
 
     assertThat(guard.calibrationPermission(COHORT))
         .isEqualTo(CalibrationPermission.DENIED);
+  }
+
+  @Test
+  void aForcedDemoCohortCalibratesWithoutAskingCourses() {
+    var forced = new CourseAiModePort() {
+      @Override
+      public CourseAiMode modeOf(UUID courseCohortId) {
+        return CourseAiMode.AI_ENABLED;
+      }
+
+      @Override
+      public boolean forcesAi(UUID courseCohortId) {
+        return true;
+      }
+    };
+    CourseCalibrationPermissionPort courses = id -> {
+      throw new AssertionError("no debe consultar a Cursos");
+    };
+
+    var guard = new CourseAiGuard(forced, courses);
+
+    assertThat(guard.calibrationPermission(COHORT)).isEqualTo(CalibrationPermission.ALLOWED);
+    guard.requireCalibration(COHORT, AiCallDomain.PLATFORM);
+  }
+
+  @Test
+  void aCohortThatIsNotForcedStillAsksCourses() {
+    var guard = new CourseAiGuard(id -> CourseAiMode.AI_ENABLED, id -> CalibrationPermission.DENIED);
+
+    assertThat(guard.calibrationPermission(COHORT)).isEqualTo(CalibrationPermission.DENIED);
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = CalibrationPermission.class, names = {"ALLOWED", "UNAVAILABLE"})
+  void aRunInProgressContinuesUnlessCoursesRevokesIt(CalibrationPermission permission) {
+    guard(permission).requireCalibrationNotRevoked(COHORT, AiCallDomain.PLATFORM);
+  }
+
+  @Test
+  void aRunInProgressStopsWhenThePermissionIsRevoked() {
+    assertThatThrownBy(() -> guard(CalibrationPermission.DENIED)
+        .requireCalibrationNotRevoked(COHORT, AiCallDomain.PLATFORM))
+        .isInstanceOf(CourseAiDisabledException.class);
+  }
+
+  @Test
+  void aRunInProgressStopsWhenTheCohortNoLongerExists() {
+    assertThatThrownBy(() -> guard(CalibrationPermission.NOT_FOUND)
+        .requireCalibrationNotRevoked(COHORT, AiCallDomain.PLATFORM))
+        .isInstanceOf(CourseCohortNotFoundException.class);
   }
 
   @Test

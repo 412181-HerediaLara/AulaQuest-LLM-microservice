@@ -124,4 +124,17 @@ class CourseAiModeServiceTest {
 
     assertThat(service.modeOf(null)).isEqualTo(CourseAiMode.UNKNOWN);
   }
+
+  @Test
+  void forcesAiReportsOnlyTheForcedCohorts() {
+    var listed = new CourseAiModeService(id -> Optional.of(false), COHORT.toString());
+    var all = new CourseAiModeService(id -> Optional.of(false), "*");
+    var none = new CourseAiModeService(id -> Optional.of(true));
+
+    assertThat(listed.forcesAi(COHORT)).isTrue();
+    assertThat(listed.forcesAi(UUID.randomUUID())).isFalse();
+    assertThat(all.forcesAi(UUID.randomUUID())).isTrue();
+    assertThat(all.forcesAi(null)).isFalse();
+    assertThat(none.forcesAi(COHORT)).isFalse();
+  }
 }

@@ -66,9 +66,8 @@ public class CourseAiGuard {
     }
   }
 
-  /** Resuelve el permiso de calibración sin cortocircuitar con {@link #allows(UUID)}:
-   * si Cursos no responde, devuelve {@link CalibrationPermission#UNAVAILABLE}
-   * aunque ai_enabled esté cacheado en true.
+  /** Permiso de calibración: si Cursos no responde, {@code UNAVAILABLE} aunque
+   * ai_enabled esté cacheado; una cohorte forzada por demo calibra sin consultarlo.
    * @param courseCohortId identificador de la cohorte
    * @return el permiso de calibración; nunca lanza */
   public CalibrationPermission calibrationPermission(UUID courseCohortId) {
@@ -76,6 +75,9 @@ public class CourseAiGuard {
       return CalibrationPermission.UNAVAILABLE;
     }
     try {
+      if (modes.forcesAi(courseCohortId)) {
+        return CalibrationPermission.ALLOWED;
+      }
       CalibrationPermission permission = calibrationPermissions.permissionOf(courseCohortId);
       return permission == null ? CalibrationPermission.UNAVAILABLE : permission;
     } catch (RuntimeException e) {
@@ -111,6 +113,22 @@ public class CourseAiGuard {
       case NOT_FOUND -> throw new CourseCohortNotFoundException(courseCohortId);
       case UNAVAILABLE -> throw new CalibrationDependencyUnavailableException(courseCohortId);
       default -> throw new CalibrationDependencyUnavailableException(courseCohortId);
+    }
+  }
+
+  /** Re-verifica una corrida ya autorizada: corta solo si Cursos retiró el permiso
+   * o la cohorte no existe; una caída de Cursos no pierde el gasto ya hecho.
+   * @param courseCohortId identificador de la cohorte de la corrida
+   * @param domain dominio funcional de la llamada
+   * @throws CourseAiDisabledException si Cursos retiró el permiso
+   * @throws CourseCohortNotFoundException si la cohorte dejó de existir */
+  public void requireCalibrationNotRevoked(UUID courseCohortId, AiCallDomain domain) {
+    switch (calibrationPermission(courseCohortId)) {
+      case DENIED -> throw new CourseAiDisabledException(courseCohortId, domain);
+      case NOT_FOUND -> throw new CourseCohortNotFoundException(courseCohortId);
+      default -> {
+        // ALLOWED, o UNAVAILABLE en una corrida que ya se autorizó al empezar.
+      }
     }
   }
 
