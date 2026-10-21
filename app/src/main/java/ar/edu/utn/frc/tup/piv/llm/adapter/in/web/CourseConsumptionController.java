@@ -91,7 +91,8 @@ public final class CourseConsumptionController {
     } catch (IllegalArgumentException failure) {
       throw new InvalidConsumptionParameterException(COURSE, "course_cohort_id debe ser UUID", failure);
     }
-    CallerIdentity actor = courses.requireCourseManager(course, authorization::require);
+    CallerIdentity actor = authorization.requireHumanTeacherOrService();
+    courses.requireCourseTeacher(course, actor);
     var filter = ConsumptionFilter.parse(parameters.from(), parameters.to(), parameters.includeNonAi(), clock);
     return new AuthorizedQuery(new CourseConsumptionQuery(course, filter,
         parameters.provider(), CourseConsumptionQuery.parseDomain(parameters.domain())), actor);

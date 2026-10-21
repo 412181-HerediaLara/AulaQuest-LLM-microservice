@@ -86,7 +86,8 @@ public class CourseBudgetController {
       @PathVariable(COURSE) String courseId,
       @RequestParam(name = INCLUDE_NON_AI, required = false) String includeNonAi) {
     UUID course = uuid(COURSE, courseId);
-    CallerIdentity actor = courses.requireCourseManager(course, authorization::require);
+    CallerIdentity actor = authorization.requireHumanTeacherOrService();
+    courses.requireCourseTeacher(course, actor);
     boolean nonAi = ConsumptionFilter.parseIncludeNonAi(includeNonAi);
     service.auditRead(course, actor, nonAi, false);
     return CourseBudgetResponse.from(service.budget(course, nonAi));
@@ -100,7 +101,8 @@ public class CourseBudgetController {
       @PathVariable(COURSE) String courseId,
       @RequestParam(name = INCLUDE_NON_AI, required = false) String includeNonAi) {
     UUID course = uuid(COURSE, courseId);
-    CallerIdentity actor = courses.requireCourseManager(course, authorization::require);
+    CallerIdentity actor = authorization.requireHumanTeacherOrService();
+    courses.requireCourseTeacher(course, actor);
     boolean nonAi = ConsumptionFilter.parseIncludeNonAi(includeNonAi);
     service.auditRead(course, actor, nonAi, true);
     return StudentBudgetListResponse.of(course, nonAi, service.students(course, nonAi));
@@ -118,7 +120,8 @@ public class CourseBudgetController {
       @RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
       @RequestBody AllocationRequest body) {
     UUID course = uuid(COURSE, courseId);
-    CallerIdentity actor = courses.requireCourseEditor(course, authorization::require);
+    CallerIdentity actor = authorization.requireHumanTeacherOrService();
+    courses.requireCourseMutation(course, actor);
     var command =
         new AssignAllocation(
             course,
@@ -140,7 +143,8 @@ public class CourseBudgetController {
       @RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
       @RequestBody BulkAllocationRequest body) {
     UUID course = uuid(COURSE, courseId);
-    CallerIdentity actor = courses.requireCourseEditor(course, authorization::require);
+    CallerIdentity actor = authorization.requireHumanTeacherOrService();
+    courses.requireCourseMutation(course, actor);
     List<String> raw = body.studentIds() == null ? List.of() : body.studentIds();
     var command =
         new AssignAllocation(

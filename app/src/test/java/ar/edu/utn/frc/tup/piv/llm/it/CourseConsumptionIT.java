@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.doReturn;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
@@ -138,6 +139,15 @@ class CourseConsumptionIT extends AbstractIntegrationIT {
       var error = body(human(BASE + suffix, STRANGER, "ADMIN").param("granularity", "day"), 503);
       assertThat(error.toString()).doesNotContain("0.3000", "synthetic audit outage");
     }
+  }
+
+  @Test
+  void aStudentPrincipalNeverBecomesATeacherThroughAnInconsistentMembershipReply() throws Exception {
+    doReturn(new Membership("PROFESSOR", "ACTIVE", true, true)).when(memberships).membership(any(), any(), any());
+    for (String suffix : new String[]{"", "/domains", "/timeseries"}) {
+      body(human(BASE + suffix, STRANGER, "STUDENT").param("granularity", "day"), 403);
+    }
+    body(human("/api/llm/courses/" + COURSE + "/ai-budget", STRANGER, "STUDENT"), 403);
   }
 
   @Test
