@@ -117,6 +117,17 @@ public final class ProblemDetailsFactory {
     return LlmErrorCode.VALIDATION_ERROR.exception(detail, Map.of(), errors);
   }
 
+  /** Falla de validación de entrada con el detalle de cada campo y su causa.
+   * @param detail texto para humanos
+   * @param errors errores por campo, ver {@link #validationError}
+   * @param cause causa original
+   * @return una falla {@code VALIDATION_ERROR} con esos errores */
+  public static CodedException invalidFields(
+      String detail, List<Map<String, Object>> errors, Throwable cause) {
+    return new CodedException(
+        LlmErrorCode.VALIDATION_ERROR.code(), detail, Map.of(), errors, null, cause);
+  }
+
   /** Falla de validación por un único campo obligatorio ausente.
    * @param detail texto para humanos
    * @param field nombre del campo ausente

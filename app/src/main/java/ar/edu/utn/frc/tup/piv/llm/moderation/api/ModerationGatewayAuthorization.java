@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProblemDetailsFactory;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -50,7 +52,8 @@ public class ModerationGatewayAuthorization {
                 .map(GrantedAuthority::getAuthority)
                 .anyMatch(a -> requiredScope.equals(a) || ("ROLE_" + requiredScope).equals(a));
     if (!hasAuthority) {
-      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Missing scope: " + requiredScope);
+      throw LlmErrorCode.UNAUTHENTICATED.exception(
+          "Missing scope: " + requiredScope, Map.of("scope", requiredScope));
     }
   }
 }

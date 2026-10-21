@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api.mapper;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProblemDetailsFactory;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationPolicyActivationResponse;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationPolicyActivationsResponse;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationPolicyVersionRequest;
@@ -16,8 +19,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.function.Function;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Traduce las políticas al cable (severidad LOW/MEDIUM/HIGH, claves en orden). */
 public final class ModerationPolicyApiMapper {
@@ -27,7 +28,7 @@ public final class ModerationPolicyApiMapper {
   /** @param request cuerpo del alta
    * @param change motivo y ADMIN
    * @return el pedido de aplicación
-   * @throws ResponseStatusException 400 si una severidad no es del cable o un
+   * @throws CodedException 400 si una severidad no es del cable o un
    *     umbral media supera a alta */
   public static CreatePolicyCommand toCommand(
       ModerationPolicyVersionRequest request, ChangeContext change) {
@@ -87,7 +88,11 @@ public final class ModerationPolicyApiMapper {
 
   private static SeverityThresholds threshold(ModerationPolicyVersionRequest.Threshold one) {
     if (one.media() > one.alta()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "media must not exceed alta");
+      throw ProblemDetailsFactory.invalidFields(
+          "media must not exceed alta",
+          List.of(
+              ProblemDetailsFactory.validationError(
+                  "media", LlmErrorCode.VALIDATION_OUT_OF_RANGE, Map.of("max", one.alta()))));
     }
     return new SeverityThresholds(one.media(), one.alta());
   }
