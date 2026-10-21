@@ -5,10 +5,15 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.net.URI;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.lang.NonNull;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.GrantedAuthority;
@@ -54,6 +59,20 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
    * alcanzable sin pasar por el Gateway. */
   @Value("${app.security.trust-unsigned-bearer:false}")
   private boolean trustUnsignedBearer;
+
+  /**
+   * Enables the organization header requirement after rollout.
+   */
+  @Value("${multi-org.mode:off}")
+  private String multiOrgMode = "off";
+
+  /** Private path requiring a Gateway organization identity. */
+  @Value("${app.api.private-path:/api/llm}")
+  private String privateApiPath = "/api/llm";
+
+  /** Public API path remains outside organization selection. */
+  @Value("${app.api.public-path:/api/llm/public}")
+  private String publicApiPath = "/api/llm/public";
 
   /** Usado solo para decodificar el payload del bearer sin firma en {@link
    * #autenticarBearer}. */
@@ -125,7 +144,50 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
     }
     // Sin headers y sin workbench -> ruta pública. No autentica y no falla.
 
+    if (requiresOrganization(req, tipo)
+        && !isUuid(req.getHeader(IdentityHeaders.ORGANIZATION_ID))) {
+      organizationContextNotFound(req, res);
+      return;
+    }
+
     chain.doFilter(req, res);
+  }
+
+  private boolean requiresOrganization(HttpServletRequest request, String principalType) {
+    String path = request.getRequestURI();
+    return "on".equalsIgnoreCase(multiOrgMode)
+        && TIPO_USER.equals(principalType)
+        && (path.equals(privateApiPath) || path.startsWith(privateApiPath + "/"))
+        && !(path.equals(publicApiPath) || path.startsWith(publicApiPath + "/"));
+  }
+
+  private boolean isUuid(String value) {
+    return value != null
+        && value.matches("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
+  }
+
+  private void organizationContextNotFound(HttpServletRequest request, HttpServletResponse response)
+      throws IOException {
+    Map<String, Object> problem = new LinkedHashMap<>();
+    problem.put("type", URI.create("about:blank"));
+    problem.put("title", "Recurso no disponible");
+    problem.put("status", HttpStatus.NOT_FOUND.value());
+    problem.put("detail", "El recurso solicitado no está disponible");
+    problem.put("error", "not_found");
+    problem.put("request_id", request.getHeader(IdentityHeaders.REQUEST_ID));
+    String traceparent = request.getHeader(IdentityHeaders.TRACEPARENT);
+    if (traceparent != null) {
+      problem.put(IdentityHeaders.TRACEPARENT, traceparent);
+    }
+    response.setStatus(HttpStatus.NOT_FOUND.value());
+    response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+    objectMapper.writeValue(response.getOutputStream(), problem);
+  }
+
+  /** Sets the multi-organization mode in focused filter tests.
+   * @param mode configured multi-organization mode */
+  public void setMultiOrgMode(String mode) {
+    this.multiOrgMode = mode;
   }
 
   /** Lee, una única vez y siempre case-insensitive vía {@link
