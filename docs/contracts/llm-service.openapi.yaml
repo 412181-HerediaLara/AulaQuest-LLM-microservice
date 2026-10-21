@@ -1,10 +1,20 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.3.0
+  version: 4.4.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.4.0 (aditivo)
+
+    Consultas informativas por cohorte: GET /courses/{course_cohort_id}/ai-consumption, /domains y /timeseries.
+    ADMIN humano o docente activo de esa cohorte validado por Courses; camino M2M anterior conservado.
+    Auditoría obligatoria, rango máximo 366 días inclusivos y filtro SQL de cohorte antes de agregar.
+    No exponen fondos globales ni saldos individuales, ni amplían /admin/consumption.
+    Las cuatro operaciones docentes de bolsa/asignaciones admiten también identidad humana;
+    las escrituras exigen can_write. Se validan prioridades de respaldo 1–2 y sin duplicados.
+    Contratos docentes nuevos pendientes de integración/aceptación frontend, no de despliegue implícito.
 
     ## Cambios de la 4.3.0 (aditivo)
 
@@ -2394,6 +2404,81 @@ paths:
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-consumption:
+    get:
+      tags: [AI consumption]
+      summary: Informative physical consumption of one authorized cohort
+      description: |-
+        NUEVO. ADMIN humano o docente activo autorizado por Courses (incluido solo lectura).
+        Conserva M2M confiable/delegado existente. No requiere ser dueño de la credencial:
+        incluye GLOBAL, COURSE y USER con esa atribución de cohorte.
+        Auditoría obligatoria antes de leer. Rango máximo 366 días inclusivos.
+        calls cuenta filas físicas (también fallos), no operaciones lógicas.
+        Tokens y cost_usd son subtotales conocidos; NULL no acredita gratuidad. estimated siempre true.
+        Sin registros devuelve ceros y providers vacío, no consumos simulados.
+        No depende de user-view-enabled ni devuelve identidades de alumnos.
+      operationId: getCourseAiConsumption
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters:
+        - {$ref: '#/components/parameters/BudgetCourseId'}
+        - {$ref: '#/components/parameters/ConsumptionFrom'}
+        - {$ref: '#/components/parameters/ConsumptionTo'}
+        - {$ref: '#/components/parameters/IncludeNonAi'}
+        - {$ref: '#/components/parameters/CourseConsumptionProvider'}
+        - {$ref: '#/components/parameters/CourseConsumptionDomain'}
+      responses:
+        '200': {description: Subtotales informativos de la cohorte, content: {application/json: {schema: {$ref: '#/components/schemas/CourseConsumptionSummary'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-consumption/domains:
+    get:
+      tags: [AI consumption]
+      summary: Physical consumption by domain in one authorized cohort
+      description: |-
+        NUEVO. Misma autorización, auditoría, período máximo y semántica informativa que el resumen de cohorte.
+        El filtro obligatorio de cohorte se aplica antes del GROUP BY. Sin filas, items vacío.
+      operationId: listCourseAiConsumptionDomains
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters:
+        - {$ref: '#/components/parameters/BudgetCourseId'}
+        - {$ref: '#/components/parameters/ConsumptionFrom'}
+        - {$ref: '#/components/parameters/ConsumptionTo'}
+        - {$ref: '#/components/parameters/IncludeNonAi'}
+        - {$ref: '#/components/parameters/CourseConsumptionProvider'}
+        - {$ref: '#/components/parameters/CourseConsumptionDomain'}
+      responses:
+        '200': {description: Dominios de esa cohorte ordenados por costo descendente, content: {application/json: {schema: {$ref: '#/components/schemas/DomainConsumptionList'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-consumption/timeseries:
+    get:
+      tags: [AI consumption]
+      summary: UTC physical consumption series of one authorized cohort
+      description: |-
+        NUEVO. Misma autorización y auditoría que el resumen. Hasta 366 días inclusivos, sin paginación:
+        como máximo 366 puntos diarios. Semanas ISO y meses calendario; los límites del bucket pueden
+        exceder el rango, pero solo se suman filas dentro de las fechas pedidas.
+        Períodos sin filas se completan con ceros; is_partial indica período actual o futuro.
+      operationId: getCourseAiConsumptionTimeseries
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters:
+        - {$ref: '#/components/parameters/BudgetCourseId'}
+        - {$ref: '#/components/parameters/ConsumptionFrom'}
+        - {$ref: '#/components/parameters/ConsumptionTo'}
+        - {$ref: '#/components/parameters/IncludeNonAi'}
+        - {$ref: '#/components/parameters/CourseConsumptionProvider'}
+        - {$ref: '#/components/parameters/CourseConsumptionDomain'}
+        - {name: granularity, in: query, required: true, schema: {type: string, enum: [day, week, month]}, description: 'Ausente o inválida: 422.'}
+      responses:
+        '200': {description: Serie de la cohorte, content: {application/json: {schema: {$ref: '#/components/schemas/ConsumptionTimeseries'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
   /admin/courses/{course_cohort_id}/ai-budget:
     put:
       tags: [AI consumption]
@@ -2416,10 +2501,11 @@ paths:
       tags: [AI consumption]
       summary: Total, assigned and available AI money of a course
       description: |-
-        Docente activo del curso, validado contra Courses. Un curso sin bolsa devuelve total 0.0000 y versión 0.
+        ADMIN humano o docente activo del curso, validado contra Courses; conserva M2M delegado.
+        Consulta auditada. Un curso sin bolsa devuelve total 0.0000 y versión 0.
         `consumed_usd` respeta `include_non_ai`.
       operationId: getCourseAiBudget
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/BudgetCourseId'}, {$ref: '#/components/parameters/IncludeNonAi'}]
       responses:
         '200': {description: Bolsa del curso, content: {application/json: {schema: {$ref: '#/components/schemas/CourseBudget'}}}}
@@ -2432,10 +2518,11 @@ paths:
       tags: [AI consumption]
       summary: Assigned, consumed and remaining AI money per student
       description: |-
-        Docente activo del curso. Lista solo a los alumnos con dinero asignado; el resto del padrón lo completa quien
+        ADMIN humano o docente activo del curso; conserva M2M delegado. Consulta auditada.
+        Lista solo a los alumnos con dinero asignado; el resto del padrón lo completa quien
         consulta con la lista de Courses. Solo UUID de alumnos, sin nombres.
       operationId: listCourseStudentAiBudgets
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/BudgetCourseId'}, {$ref: '#/components/parameters/IncludeNonAi'}]
       responses:
         '200': {description: Alumnos con dinero asignado, content: {application/json: {schema: {$ref: '#/components/schemas/StudentBudgetList'}}}}
@@ -2448,12 +2535,13 @@ paths:
       tags: [AI consumption]
       summary: Assign AI money to one student
       description: |-
-        Docente activo del curso. `allocated_usd` es el monto total asignado al alumno (valor absoluto), no un
+        ADMIN humano o docente activo del curso con can_write confirmado por Courses; conserva M2M delegado.
+        `allocated_usd` es el monto total asignado al alumno (valor absoluto), no un
         incremento: reasignar reemplaza el anterior. Idempotente por `Idempotency-Key`: misma clave y mismo cuerpo
         devuelve la respuesta original; misma clave con otro cuerpo, 409. El destinatario debe ser alumno activo del
         curso (403 si no). Con Courses caído responde 503 y no cambia nada.
       operationId: assignCourseStudentAiBudget
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/BudgetCourseId'}, {$ref: '#/components/parameters/StudentId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAllocationInput'}}}}
       responses:
@@ -2468,11 +2556,12 @@ paths:
       tags: [AI consumption]
       summary: Assign the same AI money to several students at once
       description: |-
-        Docente activo del curso. Una sola operación atómica: o se aplican todos los alumnos o ninguno. Hasta 500
+        ADMIN humano o docente activo del curso con can_write confirmado por Courses; conserva M2M delegado.
+        Una sola operación atómica: o se aplican todos los alumnos o ninguno. Hasta 500
         alumnos por pedido; los repetidos cuentan una vez. Si un destinatario no es alumno activo del curso el pedido
         completo responde 403. Idempotente por `Idempotency-Key`.
       operationId: assignCourseStudentsAiBudgetBulk
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/BudgetCourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BulkAllocationInput'}}}}
       responses:
@@ -3949,6 +4038,8 @@ components:
     ConsumptionTo: {name: to, in: query, description: 'Último día (ISO-8601, UTC, inclusivo). Por defecto, hoy.', schema: {type: string, format: date}}
     IncludeNonAi: {name: include_non_ai, in: query, description: 'Si suma el consumo de cursos con la IA desactivada.', schema: {type: boolean, default: false}}
     ProviderKey: {name: provider_key, in: path, required: true, schema: {type: string, maxLength: 64}}
+    CourseConsumptionProvider: {name: provider, in: query, description: 'Clave de protocolo opcional, normalizada a minúsculas; 1–64 caracteres. No filtra por dueño de credencial.', schema: {type: string, maxLength: 64, pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$'}}
+    CourseConsumptionDomain: {name: domain, in: query, description: 'Dominio opcional; inválido responde 422.', schema: {$ref: '#/components/schemas/ConsumptionDomain'}}
     ConsumptionDomain: {name: domain, in: path, required: true, schema: {$ref: '#/components/schemas/ConsumptionDomain'}}
     BudgetCourseId: {name: course_cohort_id, in: path, required: true, schema: {type: string, format: uuid}}
     StudentId: {name: student_id, in: path, required: true, schema: {type: string, format: uuid}}
@@ -4792,7 +4883,7 @@ components:
       required: [principal_model_deployment_id]
       properties:
         principal_model_deployment_id: {type: string, format: uuid}
-        backups: {type: array, maxItems: 2, items: {$ref: '#/components/schemas/CourseModelBackup'}, description: 'Only for tutor'}
+        backups: {type: array, maxItems: 2, items: {$ref: '#/components/schemas/CourseModelBackup'}, description: 'Only for tutor. Priorities must be distinct (duplicate: 422); outside 1–2 or null item: 400. Distinct credentials required.'}
     CourseModelAssignment:
       type: object
       required: [function, source, backups, activation_state]
@@ -5494,6 +5585,29 @@ components:
       type: object
       required: [funded_usd, consumed_usd, remaining_usd]
       properties: {funded_usd: {$ref: '#/components/schemas/UsdAmount'}, consumed_usd: {$ref: '#/components/schemas/UsdAmount'}, remaining_usd: {$ref: '#/components/schemas/UsdAmount'}}
+    CourseConsumptionSummary:
+      type: object
+      required: [course_cohort_id, period, include_non_ai, estimated, calls, tokens_in, tokens_out, cost_usd, providers]
+      properties:
+        course_cohort_id: {type: string, format: uuid}
+        period: {$ref: '#/components/schemas/ConsumptionPeriod'}
+        include_non_ai: {type: boolean, default: false}
+        estimated: {type: boolean, const: true, description: 'Subtotal informativo; no certifica costo completo ni gratuidad de filas NULL.'}
+        calls: {type: integer, format: int64, minimum: 0}
+        tokens_in: {type: integer, format: int64, minimum: 0}
+        tokens_out: {type: integer, format: int64, minimum: 0}
+        cost_usd: {$ref: '#/components/schemas/UsdAmount'}
+        providers:
+          type: array
+          items:
+            type: object
+            required: [provider, calls, tokens_in, tokens_out, cost_usd]
+            properties:
+              provider: {type: string, description: 'Protocolo del registro; no identifica por sí solo al vendedor comercial.'}
+              calls: {type: integer, format: int64, minimum: 0}
+              tokens_in: {type: integer, format: int64, minimum: 0}
+              tokens_out: {type: integer, format: int64, minimum: 0}
+              cost_usd: {$ref: '#/components/schemas/UsdAmount'}
     ConsumptionSummary:
       type: object
       required: [period, include_non_ai, month, balance, estimated]

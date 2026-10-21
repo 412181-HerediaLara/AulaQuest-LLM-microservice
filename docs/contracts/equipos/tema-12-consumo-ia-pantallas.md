@@ -8,6 +8,13 @@
 
 ## 0. Quién es dueño de qué
 
+### Ampliación docente aditiva — 2026-10-21
+
+[Contrato docente y guía de pricing](docentes-ia-consumo.md): tres lecturas nuevas de consumo por
+cohorte, autorización humana corregida de bolsa/reparto y validación de prioridades. OpenAPI 4.4.0.
+Las pantallas administrativas aceptadas no cambian; los reportes docentes requieren integración y
+aceptación frontend nueva. No se acredita E2E ni carga de tarifas en un servidor.
+
 ### Ampliación financiera aditiva — 2026-10-20 (pendiente de integración FE)
 
 La conformidad previa de las seis pantallas cubre los contratos **informativos**, no acredita
