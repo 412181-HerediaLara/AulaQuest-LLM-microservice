@@ -37,6 +37,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/admin/consumption")
 public class AiConsumptionController {
+
+  /** Authorization rule for these endpoints. */
+  private static final String AUTHZ_PERMISSION_LLM_BUDGET_READ = "llm.budget.read";
   /** Parametro con el primer dia del rango. */
   private static final String PARAM_FROM = "from";
   /** Parametro con el ultimo dia del rango. */
@@ -81,6 +84,7 @@ public class AiConsumptionController {
    * @param to ultimo dia, ISO-8601; por defecto hoy
    * @param includeNonAi si incluye cursos sin IA; por defecto false
    * @return el consumo del mes en curso frente al techo mensual */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_BUDGET_READ)
   @GetMapping("/summary")
   public SummaryResponse summary(
       @RequestParam(name = PARAM_FROM, required = false) String from,
@@ -99,6 +103,7 @@ public class AiConsumptionController {
    * @param page numero de pagina, desde cero
    * @param size filas por pagina, hasta 100
    * @return asignado, consumido y restante de cada usuario, solo UUID */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_BUDGET_READ)
   @GetMapping("/users")
   public UsersResponse users(
       @RequestParam(name = "role", required = false) String role,
@@ -113,6 +118,7 @@ public class AiConsumptionController {
 
   /** @param includeNonAi si cuenta el consumo de cursos sin IA; por defecto false
    * @return el saldo de cada proveedor con uso, sin depender de un rango */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_BUDGET_READ)
   @GetMapping("/providers")
   public ProvidersResponse providers(
       @RequestParam(name = PARAM_INCLUDE_NON_AI, required = false) String includeNonAi) {
@@ -126,6 +132,7 @@ public class AiConsumptionController {
    * @param idempotencyKey UUID que identifica el pedido; obligatorio
    * @param body monto vigente y motivo
    * @return el saldo del proveedor tras la carga */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.write")
   @PutMapping("/providers/{provider_key}/funds")
   public ProviderItemResponse declareFunds(
       @PathVariable("provider_key") String providerKey,
@@ -150,6 +157,7 @@ public class AiConsumptionController {
    * @param to ultimo dia, ISO-8601; por defecto hoy
    * @param includeNonAi si incluye cursos sin IA; por defecto false
    * @return el consumo por dominio, del que mas cuesta al que menos */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_BUDGET_READ)
   @GetMapping("/domains")
   public DomainsResponse domains(
       @RequestParam(name = PARAM_FROM, required = false) String from,
@@ -166,6 +174,7 @@ public class AiConsumptionController {
    * @param to ultimo dia, ISO-8601; por defecto hoy
    * @param includeNonAi si incluye cursos sin IA; por defecto false
    * @return la evolucion del consumo, con todos los periodos del rango */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_BUDGET_READ)
   @GetMapping("/timeseries")
   public TimeseriesResponse timeseries(
       @RequestParam(name = "granularity", required = false) String granularity,
@@ -186,6 +195,7 @@ public class AiConsumptionController {
    * @param to ultimo dia, ISO-8601; por defecto hoy
    * @param includeNonAi si incluye cursos sin IA; por defecto false
    * @return el detalle del dominio, con su latencia y sus modelos */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_BUDGET_READ)
   @GetMapping("/domains/{domain}")
   public DomainDetailResponse domain(
       @PathVariable("domain") String domain,

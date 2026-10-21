@@ -67,6 +67,7 @@ public class CalibrationActivationController {
    * @param courseId curso propietario de la calibración.
    * @param runId calibración a activar.
    * @return preview con el token y los desafíos migrables/bloqueados. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
   @PostMapping("/activate-preview")
   public ActivationPreview preview(
       @PathVariable UUID courseId, @PathVariable UUID runId) {
@@ -81,6 +82,7 @@ public class CalibrationActivationController {
    * @param runId calibración a activar.
    * @param input token de confirmación y desafíos a migrar.
    * @return la calibración activa resultante. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
   @PostMapping("/activate")
   public ResponseEntity<ActiveCalibrationResponse> activate(
       @PathVariable UUID courseId,

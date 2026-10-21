@@ -41,6 +41,7 @@ public class GoldenSetUpdateProposalController {
    * del curso.
    * @param courseId curso a consultar.
    * @return propuestas pendientes del curso. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.read")
   @GetMapping
   public List<GoldenSetUpdateProposalResponse> pending(
       @PathVariable UUID courseId) {

@@ -31,7 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** HTTP contract endpoints for calibration profiles and lifecycle operations. */
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}")
-public final class CalibrationProfileContractController {
+public class CalibrationProfileContractController {
   /** Request correlation header name. */
   private static final String REQUEST_ID_HEADER = "X-Request-Id";
   /** W3C trace context header name. */
@@ -92,6 +92,7 @@ public final class CalibrationProfileContractController {
    * @param runId calibration run to preview
    * @param request HTTP request headers
    * @return created preview receipt */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
   @PostMapping("/calibration-runs/{runId}/activation-previews")
   public ResponseEntity<CalibrationActivationPreviewResponse> activationPreview(
       @PathVariable UUID courseId, @PathVariable UUID runId,
@@ -122,6 +123,7 @@ public final class CalibrationProfileContractController {
    * @param input activation command
    * @param request HTTP request headers
    * @return created activation receipt */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
   @PostMapping("/calibration-activations")
   public ResponseEntity<OperationResponse> activate(
       @PathVariable UUID courseId, @Valid @RequestBody ActivationInput input,

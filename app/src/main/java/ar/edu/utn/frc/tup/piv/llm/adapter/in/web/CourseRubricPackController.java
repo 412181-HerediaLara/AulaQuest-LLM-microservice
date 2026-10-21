@@ -26,7 +26,10 @@ import org.springframework.web.bind.annotation.RestController;
 /** Recurso de packs modulares configurables por curso. */
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/rubric-packs")
-public final class CourseRubricPackController {
+public class CourseRubricPackController {
+
+  /** Authorization rule for these endpoints. */
+  private static final String AUTHZ_PERMISSION_LLM_RUBRIC_WRITE = "llm.rubric.write";
   /** Casos de uso de packs configurables. */
   private final CourseRubricPackService packs;
   /** Autoriza identidad docente humana. */
@@ -52,6 +55,7 @@ public final class CourseRubricPackController {
    * @param courseId curso propietario
    * @return página de versiones
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rubric.read")
   @GetMapping
   public PackPage list(@PathVariable UUID courseId) {
     authorize(courseId);
@@ -64,6 +68,7 @@ public final class CourseRubricPackController {
    * @param input contenido inicial
    * @return respuesta creada
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RUBRIC_WRITE)
   @PostMapping
   public ResponseEntity<RubricPackResponse> create(@PathVariable UUID courseId,
       @RequestBody RubricPackInputRequest input) {
@@ -78,6 +83,7 @@ public final class CourseRubricPackController {
    * @param versionId versión solicitada
    * @return contenido del pack
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rubric.read")
   @GetMapping("/{versionId}")
   public RubricPackResponse get(@PathVariable UUID courseId, @PathVariable UUID versionId) {
     authorize(courseId);
@@ -92,6 +98,7 @@ public final class CourseRubricPackController {
    * @param input contenido nuevo
    * @return borrador actualizado
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RUBRIC_WRITE)
   @PatchMapping("/{versionId}")
   public RubricPackResponse update(@PathVariable UUID courseId, @PathVariable UUID versionId,
       @RequestHeader("If-Match") long revision, @RequestBody RubricPackInputRequest input) {
@@ -106,6 +113,7 @@ public final class CourseRubricPackController {
    * @param request Golden Set usado para validar las referencias de cada clave
    * @return versión publicada
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RUBRIC_WRITE)
   @PostMapping("/{versionId}/publish")
   public RubricPackResponse publish(@PathVariable UUID courseId, @PathVariable UUID versionId,
       @RequestBody RubricPackPublishRequest request) {
@@ -121,6 +129,7 @@ public final class CourseRubricPackController {
    * @param request Golden Set publicado del que se parte
    * @return el nuevo borrador de Golden Set, con las claves ya estampadas
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RUBRIC_WRITE)
   @PostMapping("/{versionId}/derive-golden-set")
   public ResponseEntity<CourseGoldenSetVersionResponse> deriveGoldenSet(
       @PathVariable UUID courseId, @PathVariable UUID versionId,
@@ -137,6 +146,7 @@ public final class CourseRubricPackController {
    * @param versionId versión publicada origen
    * @return respuesta creada
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RUBRIC_WRITE)
   @PostMapping("/{versionId}/next-version")
   public ResponseEntity<RubricPackResponse> nextVersion(@PathVariable UUID courseId,
       @PathVariable UUID versionId) {
@@ -151,6 +161,7 @@ public final class CourseRubricPackController {
    * @param versionId versión de la familia a retirar
    * @return respuesta vacía
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RUBRIC_WRITE)
   @DeleteMapping("/{versionId}")
   public ResponseEntity<Void> retire(@PathVariable UUID courseId, @PathVariable UUID versionId) {
     packs.retire(courseId, versionId, authorizeMutation(courseId));

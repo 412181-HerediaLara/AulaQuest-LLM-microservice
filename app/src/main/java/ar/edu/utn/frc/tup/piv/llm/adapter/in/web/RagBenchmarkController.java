@@ -45,6 +45,7 @@ public class RagBenchmarkController {
    *     concurrentes)
    * @param body cohorte y política opcional de la corrida
    * @return la corrida evaluada con sus KPIs */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rag.write")
   @PostMapping("/runs")
   public RagBenchmarkRunResponse execute(
       @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
@@ -58,6 +59,7 @@ public class RagBenchmarkController {
   /** Consulta una corrida por id.
    * @param runId corrida a consultar
    * @return la corrida con su detalle */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rag.read")
   @GetMapping("/runs/{runId}")
   public RagBenchmarkRunResponse get(@PathVariable UUID runId) {
     authorization.requireAdmin();
@@ -67,6 +69,7 @@ public class RagBenchmarkController {
   /** Carga un caso de prueba del benchmark.
    * @param body caso a cargar
    * @return el caso persistido */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rag.write")
   @PostMapping("/cases")
   @ResponseStatus(HttpStatus.CREATED)
   public RagBenchmarkCaseResponse createCase(

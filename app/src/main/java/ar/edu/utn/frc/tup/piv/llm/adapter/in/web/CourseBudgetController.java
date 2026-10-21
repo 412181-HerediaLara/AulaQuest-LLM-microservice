@@ -70,6 +70,7 @@ public class CourseBudgetController {
   /** @param courseId curso-cohorte
    * @param body total en USD y motivo
    * @return la bolsa vigente; repetir el mismo total no agrega una version */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.write")
   @PutMapping("/admin/courses/{course_cohort_id}/ai-budget")
   public CourseBudgetResponse fixTotal(
       @PathVariable(COURSE) String courseId, @RequestBody CourseBudgetRequest body) {
@@ -81,6 +82,7 @@ public class CourseBudgetController {
   /** @param courseId curso-cohorte
    * @param includeNonAi si cuenta el consumo cuando el curso no usa IA
    * @return total, asignado, disponible y consumido del curso */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.read")
   @GetMapping(BUDGET_PATH)
   public CourseBudgetResponse budget(
       @PathVariable(COURSE) String courseId,
@@ -94,6 +96,7 @@ public class CourseBudgetController {
   /** @param courseId curso-cohorte
    * @param includeNonAi si cuenta el consumo cuando el curso no usa IA
    * @return los alumnos con dinero asignado */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.read")
   @GetMapping(BUDGET_PATH + "/students")
   public StudentBudgetListResponse students(
       @PathVariable(COURSE) String courseId,
@@ -109,6 +112,7 @@ public class CourseBudgetController {
    * @param idempotencyKey UUID que identifica el pedido; obligatorio
    * @param body monto total asignado y motivo opcional
    * @return lo del alumno y la bolsa resultante */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.write")
   @PutMapping(BUDGET_PATH + "/students/{student_id}")
   public AssignmentResponse assign(
       @PathVariable(COURSE) String courseId,
@@ -133,6 +137,7 @@ public class CourseBudgetController {
    * @param idempotencyKey UUID que identifica el pedido; obligatorio
    * @param body alumnos, monto total asignado a cada uno y motivo opcional
    * @return lo de cada alumno y la bolsa resultante; todo o nada */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.write")
   @PostMapping(BUDGET_PATH + "/students/bulk")
   public BulkAssignmentResponse assignBulk(
       @PathVariable(COURSE) String courseId,
@@ -155,6 +160,7 @@ public class CourseBudgetController {
 
   /** @param courseId curso-cohorte
    * @return lo asignado y consumido por el propio alumno en ese curso */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.read")
   @GetMapping("/me/ai-budget")
   public MyBudgetResponse mine(
       @RequestParam(name = COURSE, required = false) String courseId) {

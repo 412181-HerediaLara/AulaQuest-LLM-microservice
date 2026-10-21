@@ -30,6 +30,11 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("${app.api.private-path}")
 public class EvaluatorSkillsController {
 
+  /** Authorization rule for these endpoints. */
+  private static final String AUTHZ_PERMISSION_LLM_SKILL_READ = "llm.skill.read";
+  /** Authorization rule for these endpoints. */
+  private static final String AUTHZ_PERMISSION_LLM_SKILL_WRITE = "llm.skill.write";
+
   /** Catálogo de skills del evaluador y su activación por curso. */
   private final EvaluatorSkillRepository repository;
 
@@ -66,6 +71,7 @@ public class EvaluatorSkillsController {
 
   /** Lista el catálogo completo de skills disponibles para el evaluador.
    * @return el catálogo de skills, con si están habilitadas por defecto. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_READ)
   @GetMapping("/evaluator-skills")
   public List<EvaluatorSkillResponse> listCatalog() {
     if (authorization.isHumanCaller()) {
@@ -84,6 +90,7 @@ public class EvaluatorSkillsController {
    * con filtro opcional por etiqueta.
    * @param tag etiqueta de filtro; {@code null} lista todo lo visible.
    * @return el catálogo de skills visibles. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_READ)
   @GetMapping(value = "/evaluator-skills", params = "tag")
   public List<EvaluatorSkillResponse> listCatalog(
       @RequestParam(name = "tag", required = false) String tag) {
@@ -101,6 +108,7 @@ public class EvaluatorSkillsController {
   /** Obtiene el contenido completo de una skill bajo demanda (D-44).
    * @param skillKey clave de la skill.
    * @return el contenido e instrucciones de sistema. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_READ)
   @GetMapping("/evaluator-skills/{skillKey}/content")
   public SkillContentResponse getSkillContent(@PathVariable String skillKey) {
     CallerIdentity actor = authorization.requireHumanTeacher();
@@ -123,6 +131,7 @@ public class EvaluatorSkillsController {
    * @param skillKey clave de la skill a clonar.
    * @param request datos de la nueva skill clonada.
    * @return la skill creada. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_WRITE)
   @PostMapping("/evaluator-skills/{skillKey}/clones")
   @ResponseStatus(HttpStatus.CREATED)
   public EvaluatorSkillResponse cloneSkill(
@@ -143,6 +152,7 @@ public class EvaluatorSkillsController {
 
   /** Lista las skills marcadas como favoritas por el usuario (D-06, D-135).
    * @return lista de favoritos. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_READ)
   @GetMapping("/evaluator-skills/favorites")
   public List<SkillFavoriteResponse> listFavorites() {
     CallerIdentity actor = authorization.requireHumanTeacher();
@@ -156,6 +166,7 @@ public class EvaluatorSkillsController {
   /** Marca una skill como favorita para el usuario actual fijada a la versión
    * vigente (D-06).
    * @param skillKey clave de la skill. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_WRITE)
   @PutMapping("/evaluator-skills/{skillKey}/favorite")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void addFavorite(@PathVariable String skillKey) {
@@ -167,6 +178,7 @@ public class EvaluatorSkillsController {
 
   /** Quita una skill de los favoritos del usuario actual.
    * @param skillKey clave de la skill. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_WRITE)
   @DeleteMapping("/evaluator-skills/{skillKey}/favorite")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void removeFavorite(@PathVariable String skillKey) {
@@ -176,6 +188,7 @@ public class EvaluatorSkillsController {
 
   /** Lista las etiquetas disponibles en el catálogo para el usuario (D-125, D-126).
    * @return lista de etiquetas. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_READ)
   @GetMapping("/evaluator-skills/tags")
   public List<String> listTags() {
     CallerIdentity actor = authorization.requireHumanTeacher();
@@ -185,6 +198,7 @@ public class EvaluatorSkillsController {
   /** Lista las skills del evaluador con su estado de activación en el curso.
    * @param courseId curso a consultar.
    * @return skills del curso, con si están activas. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_READ)
   @GetMapping("/courses/{courseId}/evaluator-skills")
   public List<EvaluatorSkillResponse> listCourseSkills(
       @PathVariable UUID courseId) {
@@ -205,6 +219,7 @@ public class EvaluatorSkillsController {
    * @param request claves de las skills que deben quedar activas.
    * @return el estado actualizado de las skills del curso.
    * @throws UnknownSkillKeyException si alguna clave de skill no existe */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_SKILL_WRITE)
   @PutMapping("/courses/{courseId}/evaluator-skills")
   public List<EvaluatorSkillResponse> updateCourseSkills(
       @PathVariable UUID courseId,

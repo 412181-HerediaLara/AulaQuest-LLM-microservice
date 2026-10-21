@@ -38,6 +38,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}")
 public class CourseProviderCredentialController {
+
+  /** Authorization rule for these endpoints. */
+  private static final String AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE = "llm.provider-credential.write";
   /** Alta con la key en el Vault. */
   private final ProviderCredentialService credentials;
 
@@ -72,6 +75,7 @@ public class CourseProviderCredentialController {
    * de ADMIN, así que el curso expone los mismos protocolos.
    * @param courseId curso
    * @return los protocolos instalados y los campos que pide cada uno */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider-credential.read")
   @GetMapping("/providers")
   public ProviderPage providers(@PathVariable UUID courseId) {
     courses.requireCourseManager(courseId, authorization::require);
@@ -82,6 +86,7 @@ public class CourseProviderCredentialController {
    * bloquean el alta y la rotación.
    * @param courseId curso
    * @return almacén y disponibilidad */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider-credential.read")
   @GetMapping("/secret-store/status")
   public SecretStoreStatusResponse status(@PathVariable UUID courseId) {
     courses.requireCourseManager(courseId, authorization::require);
@@ -91,6 +96,7 @@ public class CourseProviderCredentialController {
 
   /** @param courseId curso
    * @return las tarjetas de las keys del curso */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider-credential.read")
   @GetMapping("/provider-credentials")
   public CourseCredentialPage list(@PathVariable UUID courseId) {
     courses.requireCourseManager(courseId, authorization::require);
@@ -101,6 +107,7 @@ public class CourseProviderCredentialController {
   /** @param courseId curso
    * @param request protocolo, nombre, configuración y key
    * @return la tarjeta creada */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
   @PostMapping("/provider-credentials")
   public CredentialSummaryResponse create(@PathVariable UUID courseId, @Valid @RequestBody CreateCourseCredential request) {
     var actor = courses.requireCourseEditor(courseId, authorization::require);
@@ -115,6 +122,7 @@ public class CourseProviderCredentialController {
   /** @param courseId curso
    * @param request protocolo, configuración y key a probar; no se guarda nada
    * @return latencia y modelos */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
   @PostMapping("/provider-credentials/connection-test")
   public ConnectionTestResponse testNew(@PathVariable UUID courseId, @Valid @RequestBody ConnectionTestRequest request) {
     courses.requireCourseEditor(courseId, authorization::require);
@@ -126,6 +134,7 @@ public class CourseProviderCredentialController {
   /** @param courseId curso
    * @param id key del curso
    * @return latencia y modelos */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
   @PostMapping("/provider-credentials/{id}/connection-test")
   public ConnectionTestResponse testExisting(@PathVariable UUID courseId, @PathVariable UUID id) {
     courses.requireCourseEditor(courseId, authorization::require);
@@ -136,6 +145,7 @@ public class CourseProviderCredentialController {
    * @param id key del curso
    * @param request nombre y/o configuración
    * @return la tarjeta actualizada */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
   @PatchMapping("/provider-credentials/{id}")
   public CredentialSummaryResponse update(
       @PathVariable UUID courseId, @PathVariable UUID id, @RequestBody UpdateCredential request) {
@@ -150,6 +160,7 @@ public class CourseProviderCredentialController {
    * @param id key del curso
    * @param request key nueva
    * @return la tarjeta con la key rotada */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
   @PutMapping("/provider-credentials/{id}/secret")
   public CredentialSummaryResponse rotate(
       @PathVariable UUID courseId, @PathVariable UUID id, @Valid @RequestBody RotateSecret request) {
@@ -160,6 +171,7 @@ public class CourseProviderCredentialController {
 
   /** @param courseId curso
    * @param id key del curso; 409 si una función del curso la usa */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
   @DeleteMapping("/provider-credentials/{id}")
   public void remove(@PathVariable UUID courseId, @PathVariable UUID id) {
     courses.requireCourseEditor(courseId, authorization::require);
@@ -170,6 +182,7 @@ public class CourseProviderCredentialController {
    * @param id key del curso
    * @param request modelo y tipo
    * @return el modelo registrado */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
   @PostMapping("/provider-credentials/{id}/models")
   public CredentialSummaryResponse.Model registerModel(
       @PathVariable UUID courseId, @PathVariable UUID id, @Valid @RequestBody RegisterModel request) {
@@ -180,6 +193,7 @@ public class CourseProviderCredentialController {
 
   /** @param courseId curso
    * @param id modelo de una key del curso; 409 si una función lo usa */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
   @DeleteMapping("/model-deployments/{id}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void removeModel(@PathVariable UUID courseId, @PathVariable UUID id) {

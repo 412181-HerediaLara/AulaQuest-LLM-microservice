@@ -44,6 +44,7 @@ public class TeacherEvaluationController {
    * @param courseId curso a consultar
    * @param query filtros (estado y rango de puntaje) y página
    * @return la página de evaluaciones */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.evaluation.read")
   @GetMapping("/evaluations")
   public TeacherEvaluationPageResponse list(
       @PathVariable UUID courseId, @ModelAttribute TeacherEvaluationQuery query) {
@@ -59,6 +60,7 @@ public class TeacherEvaluationController {
    * @param page página de la transcripción, desde 0
    * @param size tamaño de página de la transcripción, de 1 a 100
    * @return el detalle del intento */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.evaluation.read")
   @GetMapping("/attempts/{attemptId}/evaluation")
   public TeacherAttemptEvaluationResponse detail(
       @PathVariable UUID courseId,

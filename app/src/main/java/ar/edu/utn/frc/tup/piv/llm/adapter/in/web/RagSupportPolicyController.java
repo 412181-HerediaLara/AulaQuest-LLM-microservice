@@ -33,6 +33,7 @@ public class RagSupportPolicyController {
   }
 
   /** @return la política vigente y quién la cambió por última vez */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rag.read")
   @GetMapping
   public RagSupportPolicyResponse get() {
     authorization.requireAdmin();
@@ -43,6 +44,7 @@ public class RagSupportPolicyController {
    * invariantes son las del constructor de {@code SupportPolicy}).
    * @param body nuevos parámetros
    * @return la política aplicada */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rag.write")
   @PutMapping
   public RagSupportPolicyResponse put(@Valid @RequestBody RagSupportPolicyRequest body) {
     var actor = authorization.requireAdmin();

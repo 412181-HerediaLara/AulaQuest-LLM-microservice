@@ -28,6 +28,9 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}")
 public class CalibrationHistoryController {
+
+  /** Authorization rule for these endpoints. */
+  private static final String AUTHZ_PERMISSION_LLM_CALIBRATION_READ = "llm.calibration.read";
   /** HTTP correlation header names. */
   private static final String REQUEST_ID_HEADER = "X-Request-Id";
   /** W3C trace correlation header name. */
@@ -72,6 +75,7 @@ public class CalibrationHistoryController {
    * @param requestId request correlation identifier
    * @param traceparent W3C trace context
    * @return safe run history */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_CALIBRATION_READ)
   @GetMapping("/calibration-history")
   public HistoryPage list(
       @PathVariable UUID courseId,
@@ -96,6 +100,7 @@ public class CalibrationHistoryController {
    * @param traceparent W3C trace context
    * @return safe calibration run status projection
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_CALIBRATION_READ)
   @GetMapping("/calibration-runs/{runId}")
   public RunStatus getRun(
       @PathVariable UUID courseId, @PathVariable UUID runId,
@@ -127,6 +132,7 @@ public class CalibrationHistoryController {
    * @param requestId request correlation identifier
    * @param traceparent W3C trace context
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
   @PostMapping("/calibration-runs/{runId}/cancellation")
   public void rejectCancellation(
       @PathVariable UUID courseId, @PathVariable UUID runId,
@@ -146,6 +152,7 @@ public class CalibrationHistoryController {
    * @param traceparent W3C trace context
    * @return effective policy
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_CALIBRATION_READ)
   @GetMapping("/calibration-limits")
   public AdminCalibrationAuditController.CalibrationLimitsResponse limits(
       @PathVariable UUID courseId, @RequestHeader(REQUEST_ID_HEADER) String requestId,
@@ -164,6 +171,7 @@ public class CalibrationHistoryController {
    * @param traceparent W3C trace context
    * @return safe audit event page response
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_CALIBRATION_READ)
   @GetMapping("/audit-events")
   public AdminCalibrationAuditController.AuditPageResponse courseAudit(
       @PathVariable UUID courseId,

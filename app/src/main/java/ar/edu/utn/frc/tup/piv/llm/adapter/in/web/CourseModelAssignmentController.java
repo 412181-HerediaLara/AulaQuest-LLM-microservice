@@ -44,6 +44,7 @@ public class CourseModelAssignmentController {
   /** "Modelos del curso": las cuatro funciones con su origen.
    * @param courseId curso
    * @return lo que rige para cada función */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider-credential.read")
   @GetMapping("${app.api.private-path}/courses/{courseId}/model-assignments")
   public AssignmentPage list(@PathVariable UUID courseId) {
     courses.requireCourseManager(courseId, authorization::require);
@@ -55,6 +56,7 @@ public class CourseModelAssignmentController {
    * @param function tutor, moderator, evaluator o embedding
    * @param request principal y respaldos (solo tutor)
    * @return la función como queda */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider-credential.write")
   @PutMapping("${app.api.private-path}/courses/{courseId}/model-assignments/{function}")
   public AssignmentView assign(
       @PathVariable UUID courseId, @PathVariable String function, @Valid @RequestBody AssignmentRequest request) {
@@ -72,6 +74,7 @@ public class CourseModelAssignmentController {
    * @param courseId curso
    * @param function función
    * @return la función como queda */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider-credential.write")
   @DeleteMapping("${app.api.private-path}/courses/{courseId}/model-assignments/{function}")
   public AssignmentView reset(@PathVariable UUID courseId, @PathVariable String function) {
     courses.requireCourseEditor(courseId, authorization::require);
@@ -80,6 +83,7 @@ public class CourseModelAssignmentController {
 
   /** Indicador "N cursos lo personalizan" de Modelos LLM (solo ADMIN).
    * @return qué cursos personalizan cada función */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider-credential.read")
   @GetMapping("${app.api.private-path}/admin/course-model-overrides")
   public OverridePage overrides() {
     authorization.requireModelAdmin();

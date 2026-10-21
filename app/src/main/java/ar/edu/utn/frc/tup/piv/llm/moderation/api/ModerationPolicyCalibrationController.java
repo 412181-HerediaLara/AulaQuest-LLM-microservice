@@ -55,6 +55,7 @@ public class ModerationPolicyCalibrationController {
   }
 
   /** @return por proveedor, qué hay guardado, qué falta y si hay una corrida */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.moderation.read")
   @GetMapping(BASE + "/responses")
   public ModerationPolicyResponsesResponse responses() {
     authorization.requireManager();
@@ -64,6 +65,7 @@ public class ModerationPolicyCalibrationController {
   /** Confirma y completa en segundo plano las respuestas que faltan.
    * @param request proveedor, set y las llamadas que el ADMIN vio que faltaban
    * @return 202 con el estado, con la corrida en curso */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.moderation.write")
   @PostMapping(BASE + "/responses/completions")
   public ResponseEntity<ModerationPolicyResponsesResponse> complete(
       @Valid @RequestBody ModerationPolicyCompletionRequest request) {
@@ -74,6 +76,7 @@ public class ModerationPolicyCalibrationController {
   }
 
   /** @return lo recomendado por proveedor con las respuestas guardadas */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.moderation.write")
   @PostMapping(BASE + "/calibrations")
   public ModerationPolicyCalibrationResponse calibrate() {
     authorization.requireManager();
@@ -82,6 +85,7 @@ public class ModerationPolicyCalibrationController {
 
   /** @param version versión a examinar
    * @return la diferencia con la que rige y el examen contra su golden pareado */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.moderation.read")
   @GetMapping(BASE + "/versions/{version}/preview")
   public ModerationPolicyPreviewResponse preview(@PathVariable("version") int version) {
     authorization.requireManager();

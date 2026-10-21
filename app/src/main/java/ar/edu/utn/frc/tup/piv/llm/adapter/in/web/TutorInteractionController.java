@@ -46,6 +46,7 @@ public class TutorInteractionController {
    * @return la respuesta del tutor.
    * @throws IllegalArgumentException si faltan campos o {@code riskLevel}
    *     es inválido */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.conversation.write")
   @PostMapping("/interactions")
   public TutorInteractionResponse create(
       @RequestBody Request body,

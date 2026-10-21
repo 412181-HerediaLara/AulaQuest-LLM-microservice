@@ -42,6 +42,7 @@ public class SyntheticGoldenSetController {
    * @param courseId curso propietario del golden set.
    * @param request cantidad de casos a proponer (2 si no se especifica)
    * @return 202 Accepted con el resultado de la propuesta. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.write")
   @PostMapping
   public ResponseEntity<SyntheticProposalResponse> propose(
       @PathVariable UUID courseId,

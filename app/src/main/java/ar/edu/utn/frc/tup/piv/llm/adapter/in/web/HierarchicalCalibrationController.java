@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** HTTP facade for course-partitioned hierarchical calibration workflows. */
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseCohorteId}")
-public final class HierarchicalCalibrationController {
+public class HierarchicalCalibrationController {
   /** Challenge draft use case. */
   private final ChallengeCalibrationService challenges;
   /** Hierarchy query use case. */
@@ -54,6 +54,7 @@ public final class HierarchicalCalibrationController {
    * @param courseCohorteId course partition
    * @param request creation input
    * @return created overlay */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
   @PostMapping("/challenge-calibrations")
   public ResponseEntity<?> create(@PathVariable UUID courseCohorteId,
       @RequestBody ChallengeCalibrationRequest request) {
@@ -67,6 +68,7 @@ public final class HierarchicalCalibrationController {
    * @param challengeId challenge identifier
    * @param request draft input
    * @return updated overlay */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
   @PutMapping("/challenge-calibrations/{challengeId}/draft")
   public ResponseEntity<?> draft(@PathVariable UUID courseCohorteId, @PathVariable UUID challengeId,
       @RequestBody ChallengeCalibrationDraftRequest request) {
@@ -90,6 +92,7 @@ public final class HierarchicalCalibrationController {
    * @param challengeId challenge identifier
    * @param request rebase input
    * @return rebased overlay */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
   @PostMapping("/challenge-calibrations/{challengeId}/rebase")
   public ResponseEntity<?> rebase(@PathVariable UUID courseCohorteId, @PathVariable UUID challengeId,
       @RequestBody RebaseRequest request) {
@@ -102,6 +105,7 @@ public final class HierarchicalCalibrationController {
    * @param courseCohorteId course partition
    * @param challengeId challenge identifier
    * @return review state */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
   @GetMapping("/challenge-calibrations/{challengeId}/reviews")
   public ResponseEntity<?> review(@PathVariable UUID courseCohorteId, @PathVariable UUID challengeId) {
     authorize(courseCohorteId);
@@ -112,6 +116,7 @@ public final class HierarchicalCalibrationController {
    * @param courseCohorteId course partition
    * @param runId calibration run
    * @return metrics response */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
   @GetMapping("/calibrations/{runId}/metrics")
   public CalibrationMetricsResponse metrics(@PathVariable UUID courseCohorteId,
       @PathVariable UUID runId) {

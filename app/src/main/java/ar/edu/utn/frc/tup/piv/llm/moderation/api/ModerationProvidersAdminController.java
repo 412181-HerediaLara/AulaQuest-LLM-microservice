@@ -43,6 +43,7 @@ public class ModerationProvidersAdminController {
 
   /** No pensado para extensión.
    * @return modo de ruteo y proveedores en orden, sin claves ni URLs */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.moderation.read")
   @GetMapping(PATH)
   public ModerationProvidersResponse providers() {
     if (HumanPrincipalSupport.isHumanCaller()) {

@@ -27,7 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** Administración aditiva: ADMIN o pertenencia real del docente, nunca solo su rol. */
 @RestController
 @RequestMapping("/api/llm")
-public final class IndividualBudgetController {
+public class IndividualBudgetController {
   /** Prefijo de los recursos de un alumno. */
   private static final String STUDENT = "/courses/{course_cohort_id}/ai-budget/students/{student_id}";
   /** Clave pública de cohorte. */
@@ -57,6 +57,7 @@ public final class IndividualBudgetController {
 
   /** @param courseId cohorte
    * @return saldo propio; un GET nunca genera crédito */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.read")
   @GetMapping("/me/ai-economic-balance")
   public EconomicBalanceResponse mine(@RequestParam(COHORT_ID) String courseId) {
     UUID course = uuid(COHORT_ID, courseId);
@@ -68,6 +69,7 @@ public final class IndividualBudgetController {
   /** @param courseId cohorte
    * @param studentId alumno
    * @return saldo financiero autorizado */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.read")
   @GetMapping(STUDENT + "/balance")
   public EconomicBalanceResponse balance(@PathVariable(COHORT_ID) String courseId,
       @PathVariable(STUDENT_ID) String studentId) {
@@ -84,6 +86,7 @@ public final class IndividualBudgetController {
    * @param key clave del comando
    * @param body incremento y motivo
    * @return crédito original en replay */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.write")
   @PostMapping(STUDENT + "/top-ups")
   public BudgetCreditResponse topUp(@PathVariable(COHORT_ID) String courseId,
       @PathVariable(STUDENT_ID) String studentId, @RequestHeader("Idempotency-Key") String key,
@@ -100,6 +103,7 @@ public final class IndividualBudgetController {
    * @param cursor fila anterior, opcional
    * @param limit máximo 100
    * @return página de historia, sin datos de otras cohortes */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.read")
   @GetMapping(STUDENT + "/credits")
   public CreditPage credits(@PathVariable(COHORT_ID) String courseId, @PathVariable(STUDENT_ID) String studentId,
       @RequestParam(required = false) String cursor, @RequestParam(defaultValue = "20") int limit) {

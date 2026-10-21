@@ -44,6 +44,7 @@ public class SkillIncidentReprocessingController {
    * @param traceparent W3C trace context
    * @param request affected skill, attempt, and reason
    * @return created or existing reprocessing run */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.moderation.write")
   @PostMapping("/{incidentId}/reprocess")
   @ResponseStatus(HttpStatus.ACCEPTED)
   public SkillIncidentReprocessResponse reprocess(

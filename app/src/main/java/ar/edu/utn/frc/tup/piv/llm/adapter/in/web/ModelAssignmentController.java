@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** Consulta y edición de qué modelo atiende a cada función de IA. */
 @RestController
 @RequestMapping("${app.api.private-path}/model-assignments")
-public final class ModelAssignmentController {
+public class ModelAssignmentController {
   /** Resuelve la identidad del llamador a partir de las cabeceras. */
   private final ModelAssignmentService assignments;
   /** Identificador del servicio administrativo confiable. */
@@ -52,6 +52,7 @@ public final class ModelAssignmentController {
    * @return la asignación vigente para la función.
    * @throws IllegalStateException si la función no tiene modelo asignado.
    * @throws IllegalArgumentException si {@code function} no es una función */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider-credential.read")
   @GetMapping("/{function}")
   public Assignment get(@PathVariable String function) {
     authorize();
@@ -64,6 +65,7 @@ public final class ModelAssignmentController {
    * @param idempotencyKey clave de idempotencia para evitar asignaciones
    * @return la asignación aplicada.
    * @throws IllegalArgumentException si {@code function} no es una función */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider-credential.write")
   @PutMapping("/{function}")
   public Assignment put(
       @PathVariable String function,
@@ -79,6 +81,7 @@ public final class ModelAssignmentController {
 
   /** @param function valor de la ruta de función
    * @return configuración de candidatos TUTOR */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider-credential.read")
   @GetMapping("/{function}/candidates")
   public CandidateResponse candidates(@PathVariable String function) {
     authorize();
@@ -94,6 +97,7 @@ public final class ModelAssignmentController {
    * @param body cadena de candidatos
    * @param idempotencyKey clave de la solicitud
    * @return configuración de candidatos TUTOR persistida */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider-credential.write")
   @PutMapping("/{function}/candidates")
   public CandidateResponse putCandidates(@PathVariable String function, @Valid @RequestBody CandidatePutRequest body,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {

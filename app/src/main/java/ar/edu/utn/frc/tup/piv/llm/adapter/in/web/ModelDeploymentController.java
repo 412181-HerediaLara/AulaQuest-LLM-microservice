@@ -47,6 +47,7 @@ public class ModelDeploymentController {
   /** Lista los modelos habilitados disponibles para el curso.
    * @param courseId curso a consultar.
    * @return página con los modelos habilitados. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider-credential.read")
   @GetMapping("${app.api.private-path}/courses/{courseId}/model-deployments")
   public CourseModelDeploymentPage listForCourse(
       @PathVariable UUID courseId) {
@@ -58,6 +59,7 @@ public class ModelDeploymentController {
   /** Lista los adaptadores de proveedor instalados, con los modelos habilitados
    * de cada uno.
    * @return página con los adaptadores y sus modelos. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider-credential.read")
   @GetMapping("${app.api.private-path}/admin/model-adapters")
   public ModelAdapterPage listAdapters() {
     if (authorization.isHumanCaller()) {

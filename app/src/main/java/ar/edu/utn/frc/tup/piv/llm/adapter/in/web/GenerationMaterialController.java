@@ -50,6 +50,7 @@ public class GenerationMaterialController {
    * @param courseCohortId curso-cohorte
    * @return los documentos, ordenados por nombre
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.generation.read")
   @GetMapping("/documents")
   public Page list(@PathVariable UUID courseCohortId) {
     CallerIdentity actor = authorization.require();

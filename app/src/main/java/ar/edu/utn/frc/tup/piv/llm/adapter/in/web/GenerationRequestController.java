@@ -105,6 +105,7 @@ public class GenerationRequestController {
    * @param key clave de idempotencia del pedido
    * @return 202 con el pedido, o 200 si es un pedido repetido
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.generation.write")
   @PostMapping
   public ResponseEntity<Status> create(
       @PathVariable UUID courseCohortId,
@@ -128,6 +129,7 @@ public class GenerationRequestController {
    * @param id pedido
    * @return el estado del pedido
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.generation.read")
   @GetMapping("/{id}")
   public Status get(@PathVariable UUID courseCohortId, @PathVariable UUID id) {
     CallerIdentity actor = authorize(courseCohortId);
@@ -140,6 +142,7 @@ public class GenerationRequestController {
    * @param courseCohortId curso-cohorte
    * @return sus pedidos, el más nuevo primero
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.generation.read")
   @GetMapping
   public Page list(@PathVariable UUID courseCohortId) {
     CallerIdentity actor = authorize(courseCohortId);

@@ -31,6 +31,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/rubrics")
 public class RubricController {
+
+  /** Authorization rule for these endpoints. */
+  private static final String AUTHZ_PERMISSION_LLM_RUBRIC_WRITE = "llm.rubric.write";
   /** Longitud máxima aceptada para el nombre de una rúbrica. */
   private static final int MAX_NAME_LENGTH = 160;
 
@@ -73,6 +76,7 @@ public class RubricController {
   /** Lista las versiones de rúbrica del curso.
    * @param courseId curso a consultar.
    * @return página con las versiones de rúbrica. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rubric.read")
   @GetMapping
   public RubricPage list(@PathVariable UUID courseId) {
     authorize(courseId);
@@ -84,6 +88,7 @@ public class RubricController {
    * @param courseId curso propietario de la rúbrica.
    * @param versionId versión a consultar.
    * @return la versión solicitada. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rubric.read")
   @GetMapping("/{versionId}")
   public RubricVersionResponse get(
       @PathVariable UUID courseId,
@@ -97,6 +102,7 @@ public class RubricController {
    * @param courseId curso propietario de la rúbrica.
    * @param input plantilla base y nombre de la nueva rúbrica.
    * @return 201 Created con el borrador creado. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RUBRIC_WRITE)
   @PostMapping
   public ResponseEntity<RubricVersionResponse> create(
       @PathVariable UUID courseId,
@@ -120,6 +126,7 @@ public class RubricController {
    * @param revision revisión esperada (control de concurrencia optimista
    * @param input contenido actualizado de la rúbrica.
    * @return la versión de rúbrica actualizada. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RUBRIC_WRITE)
   @PatchMapping("/{versionId}")
   public RubricVersionResponse autosave(
       @PathVariable UUID courseId,
@@ -139,6 +146,7 @@ public class RubricController {
    * @param versionId versión publicada de la que se parte.
    * @param idempotencyKey clave del pedido, opcional.
    * @return 201 Created con el nuevo borrador. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RUBRIC_WRITE)
   @PostMapping("/{versionId}/next-version")
   public ResponseEntity<RubricVersionResponse> createNextVersion(
       @PathVariable UUID courseId,
@@ -176,6 +184,7 @@ public class RubricController {
    * @param courseId curso propietario de la rúbrica.
    * @param versionId versión a publicar.
    * @return 204 No Content. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RUBRIC_WRITE)
   @PostMapping("/{versionId}/publish")
   public ResponseEntity<Void> publish(
       @PathVariable UUID courseId,

@@ -53,6 +53,7 @@ public class InstitutionalCalibrationController {
    * golden set vigentes).
    * @return el perfil configurado.
    * @throws IllegalStateException si no hay perfil institucional */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
   @GetMapping("/profile")
   public InstitutionalProfileResponse profile() {
     authorization.requireHumanAdminOrInstitutionalManager();
@@ -65,6 +66,7 @@ public class InstitutionalCalibrationController {
    * usar).
    * @param request versión de rúbrica y de golden set a configurar.
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
   @PostMapping("/profile")
   public void configure(@RequestBody ProfileRequest request) {
     CallerIdentity actor = authorization.requireHumanAdminOrInstitutionalManager();
@@ -73,6 +75,7 @@ public class InstitutionalCalibrationController {
 
   /** Lista las corridas de calibración institucional (a nivel plataforma).
    * @return página con las corridas institucionales. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
   @GetMapping("/runs")
   public Page list() {
     authorization.requireHumanAdminOrInstitutionalManager();
@@ -84,6 +87,7 @@ public class InstitutionalCalibrationController {
    * @param key clave de idempotencia para evitar corridas duplicadas.
    * @return 202 Accepted con la corrida encolada.
    * @throws IllegalStateException si no hay perfil institucional */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
   @PostMapping("/runs")
   public ResponseEntity<CalibrationRunResponse> create(
       @RequestHeader("Idempotency-Key") UUID key) {
@@ -114,6 +118,7 @@ public class InstitutionalCalibrationController {
    * @param runId corrida institucional a consultar.
    * @return la corrida y sus errores por dimensión.
    * @throws ResourceNotFoundException si no existe o no es institucional */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
   @GetMapping("/runs/{runId}")
   public RunDetail get(@PathVariable UUID runId) {
     authorization.requireHumanAdminOrInstitutionalManager();

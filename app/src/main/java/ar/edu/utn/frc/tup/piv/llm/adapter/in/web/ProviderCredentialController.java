@@ -51,6 +51,11 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @RestController
 @RequestMapping("${app.api.private-path}/admin")
 public class ProviderCredentialController {
+
+  /** Authorization rule for these endpoints. */
+  private static final String AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_READ = "llm.provider-credential.read";
+  /** Authorization rule for these endpoints. */
+  private static final String AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE = "llm.provider-credential.write";
   /** Timeout de la prueba de conexión rápida de una credencial/modelo. */
   private static final int TEST_MODEL_TIMEOUT_SECONDS = 30;
 
@@ -182,6 +187,7 @@ public class ProviderCredentialController {
 
   /** Lista los adaptadores de proveedor instalados.
    * @return página con los proveedores disponibles. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_READ)
   @GetMapping("/providers")
   public ProviderPage providers() {
     authorize();
@@ -191,6 +197,7 @@ public class ProviderCredentialController {
 
   /** Lista las credenciales de proveedor configuradas.
    * @return página con las credenciales configuradas. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_READ)
   @GetMapping("/provider-credentials")
   public CredentialPage credentials() {
     authorize();
@@ -202,6 +209,7 @@ public class ProviderCredentialController {
    * @param request proveedor, nombre visible, configuración y secretos
    * @return la credencial creada (sin exponer los secretos).
    * @throws IllegalArgumentException si los secretos no se pueden */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
   @PostMapping("/provider-credentials")
   public CredentialSummaryResponse create(
       @Valid @RequestBody CreateCredential request) {
@@ -244,6 +252,7 @@ public class ProviderCredentialController {
    * su key del Vault, archiva sus modelos y lo deshabilita (ADR-027).
    * @param id proveedor a quitar.
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
   @DeleteMapping("/provider-credentials/{id}")
   public void disable(@PathVariable UUID id) {
     authorize();
@@ -254,6 +263,7 @@ public class ProviderCredentialController {
    * @param id credencial activa a usar.
    * @return los modelos descubiertos que el servidor permite registrar.
    * @throws IllegalStateException si la credencial no está activa. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
   @PostMapping("/provider-credentials/{id}/discover-models")
   public ModelPage discover(@PathVariable UUID id) {
     authorize();
@@ -276,6 +286,7 @@ public class ProviderCredentialController {
    * @param request modelo a probar.
    * @return la respuesta del modelo a la prueba.
    * @throws IllegalStateException si la credencial no está activa */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
   @PostMapping("/provider-credentials/{id}/test-model")
   public ChatResponse testModel(
       @PathVariable UUID id,
@@ -308,6 +319,7 @@ public class ProviderCredentialController {
    * @param request modelo y slot del candidato.
    * @return el candidato registrado.
    * @throws IllegalStateException si la credencial no está activa. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
   @PostMapping("/provider-credentials/{id}/deployments")
   public DeploymentResponse deployment(
       @PathVariable UUID id,
@@ -327,6 +339,7 @@ public class ProviderCredentialController {
 
   /** Lista todos los modelos candidatos (deployments) registrados.
    * @return página con los modelos candidatos. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_READ)
   @GetMapping("/evaluator-models")
   public DeploymentPage deployments() {
     authorize();
@@ -336,6 +349,7 @@ public class ProviderCredentialController {
 
   /** Obtiene el modelo actualmente activo como evaluador.
    * @return 200 con el modelo activo, o con cuerpo nulo si no hay ninguno. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_READ)
   @GetMapping("/evaluator-models/active")
   public ResponseEntity<DeploymentResponse> active() {
     authorize();
@@ -347,6 +361,7 @@ public class ProviderCredentialController {
    * Los docentes pueden leerlo para calcular y ejecutar la calibración de su
    * curso; la administración del modelo conserva la autorización de ADMIN.
    * @return 200 con el modelo objetivo, o con cuerpo nulo si no hay ninguno. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_READ)
   @GetMapping("/evaluator-models/calibration-target")
   public ResponseEntity<DeploymentResponse> calibrationTarget() {
     authorization.requireHumanTeacherOrService();
@@ -357,6 +372,7 @@ public class ProviderCredentialController {
   /** Se suscribe a los eventos de cambio de modelo activo, vía Server-Sent
    * Events.
    * @return el emitter suscrito. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_READ)
   @GetMapping(value = "/evaluator-models/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
   public SseEmitter subscribeToEvents() {
     authorize();
@@ -368,6 +384,7 @@ public class ProviderCredentialController {
    * @param request mensaje a enviar.
    * @return la respuesta del modelo.
    * @throws ResourceNotFoundException si el modelo no existe. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
   @PostMapping("/evaluator-models/{id}/chat")
   public ChatResponse chat(
       @PathVariable UUID id,
@@ -397,6 +414,7 @@ public class ProviderCredentialController {
    * @param request mensaje a enviar.
    * @return el emitter con los eventos de la respuesta en streaming.
    * @throws ResourceNotFoundException si el modelo no existe. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
   @PostMapping(
       value = "/evaluator-models/{id}/chat/stream",
       produces = MediaType.TEXT_EVENT_STREAM_VALUE)
@@ -439,6 +457,7 @@ public class ProviderCredentialController {
    * por SSE.
    * @param id modelo candidato a activar.
    * @return el modelo activado. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
   @PostMapping("/evaluator-models/{id}/activate")
   public DeploymentResponse activate(
       @PathVariable UUID id) {
@@ -453,6 +472,7 @@ public class ProviderCredentialController {
   /** Archiva un modelo candidato, liberando su slot.
    * @param id modelo candidato a archivar.
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
   @DeleteMapping("/evaluator-models/{id}")
   public void archiveCandidate(@PathVariable UUID id) {
     authorize();
@@ -462,6 +482,7 @@ public class ProviderCredentialController {
   /** Selecciona un modelo candidato como objetivo de la próxima calibración.
    * @param id modelo candidato a seleccionar.
    * @return el modelo seleccionado. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
   @PostMapping("/evaluator-models/{id}/select-for-calibration")
   public DeploymentResponse selectForCalibration(
       @PathVariable UUID id) {
@@ -473,6 +494,7 @@ public class ProviderCredentialController {
   /** Consulta el consumo de tokens acumulado de un modelo candidato.
    * @param id modelo candidato a consultar.
    * @return el consumo acumulado del modelo. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_READ)
   @GetMapping("/evaluator-models/{id}/usage")
   public UsageResponse usage(
       @PathVariable UUID id) {

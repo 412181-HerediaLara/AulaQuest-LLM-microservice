@@ -32,6 +32,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/golden-sets")
 public class CourseGoldenSetController {
+
+  /** Authorization rule for these endpoints. */
+  private static final String AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE = "llm.golden-set.write";
   /** Prefijo de ruta común a las URIs `Location` que devuelve este controller. */
   private static final String COURSES_PATH = "/api/llm/courses/";
 
@@ -73,6 +76,7 @@ public class CourseGoldenSetController {
    * @param courseId curso propietario de la copia.
    * @param baseVersionId versión base institucional a copiar.
    * @return 201 Created con el borrador copiado. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE)
   @PostMapping("/copy-from-base/{baseVersionId}")
   public ResponseEntity<CourseGoldenSetVersionResponse> copyFromBase(
       @PathVariable UUID courseId,
@@ -89,6 +93,7 @@ public class CourseGoldenSetController {
    * {@code copy-from-base}.
    * @param courseId curso desde el que se consulta.
    * @return página con las versiones base publicadas. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.read")
   @GetMapping("/base-versions")
   public BaseVersionPage baseVersions(@PathVariable UUID courseId) {
     var actor = authorization.requireHumanTeacherOrService();
@@ -100,6 +105,7 @@ public class CourseGoldenSetController {
   /** Lista las versiones del golden set del curso.
    * @param courseId curso a consultar.
    * @return página con las versiones del golden set. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.read")
   @GetMapping
   public GoldenSetPage list(@PathVariable UUID courseId) {
     var actor = authorization.requireHumanTeacherOrService();
@@ -112,6 +118,7 @@ public class CourseGoldenSetController {
    * @param courseId curso propietario del golden set.
    * @param request nombre del golden set a crear.
    * @return 201 Created con el borrador creado. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE)
   @PostMapping
   public ResponseEntity<CourseGoldenSetVersionResponse> create(
       @PathVariable UUID courseId,
@@ -129,6 +136,7 @@ public class CourseGoldenSetController {
    * @param versionId versión en borrador a la que se agrega el caso.
    * @param input datos del caso a agregar.
    * @return 201 Created con el caso agregado. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE)
   @PostMapping("/{versionId}/cases")
   public ResponseEntity<GoldenSetCaseSummaryResponse> addCase(
       @PathVariable UUID courseId,
@@ -152,6 +160,7 @@ public class CourseGoldenSetController {
    * @param courseId curso propietario del golden set.
    * @param versionId versión a consultar.
    * @return el detalle de la versión solicitada. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.read")
   @GetMapping("/{versionId}")
   public GoldenSetDetailResponse get(
       @PathVariable UUID courseId,
@@ -166,6 +175,7 @@ public class CourseGoldenSetController {
    * @param request versiones publicadas solicitadas.
    * @return detalles con sus casos, en el orden recibido.
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE)
   @PostMapping("/details:batch")
   public GoldenSetDetailsBatchResponse getDetailsBatch(
       @PathVariable UUID courseId,
@@ -180,6 +190,7 @@ public class CourseGoldenSetController {
    * @param caseId caso a actualizar.
    * @param input datos actualizados del caso.
    * @return el caso actualizado. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE)
   @PatchMapping("/{versionId}/cases/{caseId}")
   public GoldenSetCaseSummaryResponse updateCase(
       @PathVariable UUID courseId,
@@ -197,6 +208,7 @@ public class CourseGoldenSetController {
    * @param versionId versión en borrador a la que pertenece el caso.
    * @param caseId caso a quitar.
    * @return 204 No Content. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE)
   @DeleteMapping("/{versionId}/cases/{caseId}")
   public ResponseEntity<Void> deleteCase(
       @PathVariable UUID courseId,
@@ -212,6 +224,7 @@ public class CourseGoldenSetController {
    * @param courseId curso propietario del golden set.
    * @param versionId versión a publicar.
    * @return 200 OK. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE)
   @PostMapping("/{versionId}/publish")
   public ResponseEntity<Void> publish(
       @PathVariable UUID courseId,
@@ -230,6 +243,7 @@ public class CourseGoldenSetController {
    * @param versionId versión publicada de la que se parte.
    * @param idempotencyKey clave del pedido, opcional.
    * @return 201 Created con el nuevo borrador. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE)
   @PostMapping("/{versionId}/next-version")
   public ResponseEntity<CourseGoldenSetVersionResponse> createNextVersion(
       @PathVariable UUID courseId,
@@ -261,6 +275,7 @@ public class CourseGoldenSetController {
    * @param courseId curso propietario del golden set.
    * @param versionId borrador a eliminar.
    * @return 204 No Content. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE)
   @DeleteMapping("/{versionId}")
   public ResponseEntity<Void> deleteUnusedDraft(
       @PathVariable UUID courseId,

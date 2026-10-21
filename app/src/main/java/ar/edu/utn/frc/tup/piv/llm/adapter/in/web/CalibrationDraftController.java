@@ -32,6 +32,9 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/calibration-drafts")
 public class CalibrationDraftController {
+
+  /** Authorization rule for these endpoints. */
+  private static final String AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE = "llm.calibration.write";
   /** Number of random hexadecimal characters used in generated draft keys. */
   private static final int DRAFT_KEY_SUFFIX_LENGTH = 25;
   /** Header name for mutation idempotency. */
@@ -88,6 +91,7 @@ public class CalibrationDraftController {
   }
 
   /* Creates a partial draft without invoking a model provider. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE)
   @PostMapping
   final ResponseEntity<DraftResponse> create(
       @PathVariable UUID courseId,
@@ -111,6 +115,7 @@ public class CalibrationDraftController {
    * @param traceparent trace context
    * @return private draft
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
   @GetMapping("/{draftId}")
   public DraftResponse get(
       @PathVariable UUID courseId,
@@ -128,6 +133,7 @@ public class CalibrationDraftController {
    * @param traceparent distributed trace context
    * @return selected resource references
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
   @GetMapping("/{draftId}/resources")
   public DraftResourcesResponse resources(
       @PathVariable UUID courseId, @PathVariable UUID draftId,
@@ -139,6 +145,7 @@ public class CalibrationDraftController {
   }
 
   /* Replaces draft resource references with optimistic revision control. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE)
   @PatchMapping("/{draftId}/resources")
   final DraftResponse updateResources(
       @PathVariable UUID courseId, @PathVariable UUID draftId,
@@ -155,6 +162,7 @@ public class CalibrationDraftController {
   }
 
   /* Replaces a draft baseline and selections with optimistic revision. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE)
   @PatchMapping("/{draftId}")
   final DraftResponse update(
       @PathVariable UUID courseId,
@@ -171,6 +179,7 @@ public class CalibrationDraftController {
   }
 
   /* Sanitizes and attaches an uploaded skill to the draft atomically. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE)
   @PostMapping(value = "/{draftId}/skills", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   final ResponseEntity<SkillUploadResponse> uploadSkill(
       @PathVariable UUID courseId,
@@ -207,6 +216,7 @@ public class CalibrationDraftController {
   }
 
   /* Starts one calibration run from a complete private draft. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE)
   @PostMapping("/{draftId}/runs")
   final ResponseEntity<ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse>
       startRun(

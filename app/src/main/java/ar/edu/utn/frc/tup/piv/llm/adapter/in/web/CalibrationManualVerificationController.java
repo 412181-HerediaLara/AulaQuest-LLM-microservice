@@ -21,7 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** Enqueues a manual verification for an active calibration run. */
 @RestController
 @RequestMapping("/api/llm/admin/calibration-activations")
-public final class CalibrationManualVerificationController {
+public class CalibrationManualVerificationController {
   /** Gateway scope and course authorization. */
   private final CalibrationVerificationAuthorization authorization;
   /** Active run ownership lookup and idempotent window lookup. */
@@ -49,6 +49,7 @@ public final class CalibrationManualVerificationController {
    * @param traceparent W3C trace context
    * @return durable verification window
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
   @PostMapping("/{activationId}/verifications")
   public ResponseEntity<OperationResponse> verify(
       @PathVariable UUID activationId,

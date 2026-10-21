@@ -52,6 +52,7 @@ public class ModerationPolicyAdminController {
   }
 
   /** @return las versiones, de la más nueva a la más vieja, y cuál rige */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.moderation.read")
   @GetMapping(BASE + "/versions")
   public ModerationPolicyVersionsResponse versions() {
     authorization.requireManager();
@@ -61,6 +62,7 @@ public class ModerationPolicyAdminController {
   /** Guarda una versión sin activarla.
    * @param request umbrales, mapas del proveedor y motivo
    * @return 201 con la versión guardada */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.moderation.write")
   @PostMapping(BASE + "/versions")
   public ResponseEntity<ModerationPolicyVersionResponse> createVersion(
       @Valid @RequestBody ModerationPolicyVersionRequest request) {
@@ -71,6 +73,7 @@ public class ModerationPolicyAdminController {
   }
 
   /** @return el registro de activaciones, de la más nueva a la más vieja */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.moderation.read")
   @GetMapping(BASE + "/activations")
   public ModerationPolicyActivationsResponse activations() {
     authorization.requireManager();
@@ -82,6 +85,7 @@ public class ModerationPolicyAdminController {
    * @param idempotencyKey UUID que identifica el pedido; obligatorio
    * @param request versión, la que el ADMIN vio vigente y motivos
    * @return 201 con la activación registrada */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.moderation.write")
   @PostMapping(BASE + "/activations")
   public ResponseEntity<ModerationPolicyActivationResponse> activate(
       @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,

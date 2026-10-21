@@ -41,6 +41,7 @@ public class OpenAnswerCorrectionController {
    * @param body pedido de corrección
    * @param key clave de idempotencia
    * @return la sugerencia, siempre para revisión del docente */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.evaluation.write")
   @PostMapping
   public OpenAnswerCorrectionResponse correct(
       @PathVariable UUID courseCohortId,

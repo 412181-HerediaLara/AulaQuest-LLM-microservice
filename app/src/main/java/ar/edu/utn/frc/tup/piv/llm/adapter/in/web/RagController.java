@@ -45,6 +45,11 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("${app.api.private-path}/rag")
 public class RagController {
+
+  /** Authorization rule for these endpoints. */
+  private static final String AUTHZ_PERMISSION_LLM_RAG_READ = "llm.rag.read";
+  /** Authorization rule for these endpoints. */
+  private static final String AUTHZ_PERMISSION_LLM_RAG_WRITE = "llm.rag.write";
   /** Message prefix returned when a document source does not exist. */
   private static final String MISSING_SOURCE_MESSAGE = "Fuente no encontrada: ";
   /** Nombre de cable del parámetro {@code course_cohort_id}. */
@@ -104,6 +109,7 @@ public class RagController {
   /** Lista los documentos RAG indexados para una cohorte de curso.
    * @param courseCohortId cohorte a consultar.
    * @return documentos de la cohorte. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RAG_READ)
   @GetMapping("/documents")
   public List<RagDocumentViewResponse> listDocuments(
       @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId) {
@@ -122,6 +128,7 @@ public class RagController {
    * @param idempotencyKey clave de idempotencia para evitar cargas duplicadas.
    * @return 201 Created con el documento registrado.
    * @throws IOException si no se puede leer el contenido del archivo. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RAG_WRITE)
   @PostMapping("/documents")
   public ResponseEntity<RagDocumentViewResponse> uploadDocument(
       @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId,
@@ -146,6 +153,7 @@ public class RagController {
    * @param idempotencyKey clave de idempotencia para evitar cargas duplicadas.
    * @return 201 Created con el documento de muestra registrado.
    * @throws IOException si no se puede leer el contenido de la muestra. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RAG_WRITE)
   @PostMapping("/documents/sample")
   public ResponseEntity<RagDocumentResponse> uploadSample(
       @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId,
@@ -161,6 +169,7 @@ public class RagController {
    * Inexistente o de cohorte ajena responde 404 (no 403), para no filtrar.
    * @param id documento a retirar.
    * @return 204, o 404 si no existe o el actor no administra su cohorte */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RAG_WRITE)
   @DeleteMapping("/documents/{id}")
   public ResponseEntity<Void> deleteDocument(
       @PathVariable UUID id) {
@@ -185,6 +194,7 @@ public class RagController {
   /** Obtiene el último reporte de calidad de una fuente documental (HU #4008).
    * @param id identificador del documento.
    * @return el reporte de calidad, o 404 si no existe */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RAG_READ)
   @GetMapping("/documents/{id}/quality-report")
   public ResponseEntity<QualityReportResponse> getQualityReport(@PathVariable UUID id) {
     CallerIdentity actor = authorization.require();
@@ -209,6 +219,7 @@ public class RagController {
   /** Activa una versión del material para la cohorte (Shadow Indexing, HU #4008).
    * @param id documento a activar.
    * @return 200 OK con el documento activado */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RAG_WRITE)
   @PostMapping("/documents/{id}/activate")
   public ResponseEntity<RagDocumentViewResponse> activateDocument(@PathVariable UUID id) {
     CallerIdentity actor = authorization.require();
@@ -229,6 +240,7 @@ public class RagController {
   /** Lista los fragmentos de texto indexados de un documento.
    * @param id documento a consultar.
    * @return los fragmentos del documento. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RAG_READ)
   @GetMapping("/documents/{id}/chunks")
   public List<DocumentChunkResponse> chunks(@PathVariable UUID id) {
     CallerIdentity actor = authorization.require();
@@ -239,6 +251,7 @@ public class RagController {
   /** Detecta las imágenes candidatas a diagrama dentro del PDF de un documento.
    * @param id documento a analizar.
    * @return las imágenes detectadas. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RAG_READ)
   @GetMapping("/documents/{id}/images")
   public List<ImageDetectionResponse> images(@PathVariable UUID id) {
     CallerIdentity actor = authorization.require();
@@ -251,6 +264,7 @@ public class RagController {
    * @param id documento propietario de la imagen.
    * @param imageIndex índice de la imagen dentro del documento.
    * @return el resultado de la decodificación. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RAG_WRITE)
   @PostMapping("/documents/{id}/images/{imageIndex}/decode")
   public DiagramDecodeResponse decodeImage(
       @PathVariable UUID id, @PathVariable int imageIndex) {
@@ -265,6 +279,7 @@ public class RagController {
    * @param id documento propietario del diagrama.
    * @param result descripción decodificada a indexar.
    * @return 201 Created. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RAG_WRITE)
   @PostMapping("/documents/{id}/diagrams")
   public ResponseEntity<Void> indexDiagram(
       @PathVariable UUID id,
@@ -279,6 +294,7 @@ public class RagController {
    * @param body pregunta, cohorte, documentos y conversación asociada.
    * @param idempotencyKey clave de idempotencia para evitar respuestas
    * @return la respuesta generada. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RAG_WRITE)
   @PostMapping("/chat")
   public RagChatResponse chat(
       @RequestBody ChatRequest body,
@@ -298,6 +314,7 @@ public class RagController {
   /** Lista los trabajos de ingesta asíncrona de una cohorte (HU #4008).
    * @param courseCohortId cohorte a consultar.
    * @return lista de trabajos de ingesta */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RAG_READ)
   @GetMapping("/jobs")
   public List<RagIngestionJobResponse> listJobs(
       @RequestParam(COURSE_COHORT_ID_PARAM) UUID courseCohortId) {
@@ -312,6 +329,7 @@ public class RagController {
    * la causa fue una interrupción del worker (WORKER_INTERRUPTED).
    * @param id identificador del trabajo.
    * @return 200 OK con el trabajo reencolado, o 409 si no es reintentable */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RAG_WRITE)
   @PostMapping("/jobs/{id}/retry")
   public ResponseEntity<RagIngestionJobResponse> retryJob(@PathVariable UUID id) {
     CallerIdentity actor = authorization.require();

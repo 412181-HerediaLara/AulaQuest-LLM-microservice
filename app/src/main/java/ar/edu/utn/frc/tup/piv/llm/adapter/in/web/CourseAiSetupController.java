@@ -74,6 +74,7 @@ public class CourseAiSetupController {
    * @param request una key propia o una nueva, el modelo y las funciones
    * @param idempotencyKey clave del pedido, opcional
    * @return la key, el modelo y cómo quedó cada función */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider-credential.write")
   @PostMapping("${app.api.private-path}/courses/{courseId}/ai-setup")
   public Object apply(@PathVariable UUID courseId, @Valid @RequestBody SetupRequest request,
       @RequestHeader(name = "Idempotency-Key", required = false) UUID idempotencyKey) {

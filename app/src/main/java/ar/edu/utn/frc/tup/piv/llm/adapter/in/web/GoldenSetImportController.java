@@ -24,6 +24,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/golden-set-imports")
 public class GoldenSetImportController {
+
+  /** Authorization rule for these endpoints. */
+  private static final String AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE = "llm.golden-set.write";
   /** Orquesta la importación masiva de casos a un golden set (creación,
    * validación, commit). */
   private final GoldenSetImportService service;
@@ -49,6 +52,7 @@ public class GoldenSetImportController {
    * @param r formato y filas a importar.
    * @param key clave de idempotencia para evitar lotes duplicados.
    * @return 201 Created con el lote creado. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE)
   @PostMapping
   public ResponseEntity<ImportBatchResponse> create(
       @PathVariable UUID courseId,
@@ -75,6 +79,7 @@ public class GoldenSetImportController {
    * @param courseId curso propietario del golden set.
    * @param batchId lote a validar.
    * @return el lote con su resultado de validación. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE)
   @PostMapping("/{batchId}/validate")
   public ImportBatchResponse validate(
       @PathVariable UUID courseId, @PathVariable UUID batchId) {
@@ -88,6 +93,7 @@ public class GoldenSetImportController {
    * @param rowNumber número de la fila a reemplazar.
    * @param p contenido corregido de la fila.
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE)
   @PatchMapping("/{batchId}/rows/{rowNumber}")
   public void replace(
       @PathVariable UUID courseId,
@@ -103,6 +109,7 @@ public class GoldenSetImportController {
    * @param courseId curso propietario del golden set.
    * @param batchId lote a confirmar.
    * @return 201 Created. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE)
   @PostMapping("/{batchId}/commit")
   public ResponseEntity<Void> commit(
       @PathVariable UUID courseId, @PathVariable UUID batchId) {

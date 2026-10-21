@@ -41,6 +41,7 @@ public class AiCredentialFundsController {
 
   /** @param includeNonAi si cuenta el consumo de cursos sin IA; por defecto false
    * @return el saldo de cada key global activa */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.read")
   @GetMapping("/credentials")
   public CredentialsResponse credentials(@RequestParam(name = "include_non_ai", required = false) String includeNonAi) {
     authorization.requireConsumptionAdmin();
@@ -52,6 +53,7 @@ public class AiCredentialFundsController {
    * @param idempotencyKey UUID que identifica el pedido; obligatorio
    * @param body monto vigente y motivo
    * @return el saldo de la key tras la carga */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.write")
   @PutMapping("/credentials/{credential_id}/funds")
   public CredentialItem declare(
       @PathVariable("credential_id") UUID credentialId,

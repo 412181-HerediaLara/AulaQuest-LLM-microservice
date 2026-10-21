@@ -22,6 +22,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/admin/rubric-templates")
 public class RubricTemplateController {
+
+  /** Authorization rule for these endpoints. */
+  private static final String AUTHZ_PERMISSION_LLM_RUBRIC_WRITE = "llm.rubric.write";
   /** Plantillas institucionales de rúbrica. */
   private final RubricTemplateService templates;
 
@@ -38,6 +41,7 @@ public class RubricTemplateController {
 
   /** Lista todas las plantillas de rúbrica, publicadas o no.
    * @return página con todas las plantillas. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rubric.read")
   @GetMapping
   public TemplatePage list() {
     authorization.requireHumanAdminOrTemplateManager();
@@ -48,6 +52,7 @@ public class RubricTemplateController {
   /** Obtiene una plantilla de rúbrica puntual.
    * @param id plantilla a consultar.
    * @return la plantilla solicitada. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.rubric.read")
   @GetMapping("/{id}")
   public RubricVersionResponse get(
       @PathVariable UUID id) {
@@ -58,6 +63,7 @@ public class RubricTemplateController {
   /** Crea una nueva plantilla de rúbrica institucional.
    * @param input contenido de la plantilla.
    * @return 201 Created con la plantilla creada. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RUBRIC_WRITE)
   @PostMapping
   public ResponseEntity<RubricVersionResponse> create(
       @RequestBody RubricInputRequest input) {
@@ -71,6 +77,7 @@ public class RubricTemplateController {
    * @param revision revisión esperada (control de concurrencia optimista
    * @param input contenido actualizado de la plantilla.
    * @return la plantilla actualizada. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RUBRIC_WRITE)
   @PatchMapping("/{id}")
   public RubricVersionResponse update(
       @PathVariable UUID id,
@@ -83,6 +90,7 @@ public class RubricTemplateController {
   /** Publica una plantilla de rúbrica como vigente.
    * @param id plantilla a publicar.
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RUBRIC_WRITE)
   @PostMapping("/{id}/publish")
   public void publish(@PathVariable UUID id) {
     authorization.requireHumanAdminOrTemplateManager();
@@ -92,6 +100,7 @@ public class RubricTemplateController {
   /** Crea una nueva versión de plantilla a partir de una publicada.
    * @param id plantilla publicada de la que se parte.
    * @return 201 Created con la nueva versión. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_RUBRIC_WRITE)
   @PostMapping("/{id}/next-version")
   public ResponseEntity<RubricVersionResponse> next(
       @PathVariable UUID id) {

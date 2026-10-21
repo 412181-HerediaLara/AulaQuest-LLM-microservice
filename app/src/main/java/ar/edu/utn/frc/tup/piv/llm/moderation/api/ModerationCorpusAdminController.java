@@ -39,6 +39,9 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 public class ModerationCorpusAdminController {
 
+  /** Authorization rule for these endpoints. */
+  private static final String AUTHZ_PERMISSION_LLM_MODERATION_READ = "llm.moderation.read";
+
   /** Ruta base bajo el prefijo del Gateway (H01-06). */
   private static final String BASE =
       "${app.api.private-path:/api/llm}/admin/moderation/corpus";
@@ -66,6 +69,7 @@ public class ModerationCorpusAdminController {
    * @param page número de página, desde 0
    * @param size casos por página, de 1 a 100
    * @return la página y la versión vigente del corpus */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_MODERATION_READ)
   @GetMapping(BASE + "/cases")
   public ModerationCorpusPageResponse list(
       @RequestParam(required = false) String dataset,
@@ -91,6 +95,7 @@ public class ModerationCorpusAdminController {
   /** Sugerencias del buscador: hasta 10 casos y 10 categorías.
    * @param q texto a buscar, de 2 o más letras o números
    * @return los casos y categorías que contienen lo escrito */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_MODERATION_READ)
   @GetMapping(BASE + "/suggestions")
   public ModerationCorpusSuggestionsResponse suggestions(
       @RequestParam(required = false) String q) {
@@ -107,6 +112,7 @@ public class ModerationCorpusAdminController {
    * archivos que usa el CI.
    * @param dataset CALIBRATION o GOLDEN
    * @return una línea JSON por caso, en orden de referencia */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_MODERATION_READ)
   @GetMapping(BASE + "/export")
   public ResponseEntity<String> export(
       @RequestParam(required = false) String dataset) {
@@ -126,6 +132,7 @@ public class ModerationCorpusAdminController {
 
   /** Las 12 categorías con su severidad y cantidad de casos.
    * @return una fila por categoría */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_MODERATION_READ)
   @GetMapping(BASE + "/categories")
   public ModerationCorpusCategoriesResponse categories() {
     authorization.requireManager();
@@ -135,6 +142,7 @@ public class ModerationCorpusAdminController {
   /** Agrega un caso al set de calibración.
    * @param request datos del caso y motivo
    * @return 201 con el caso y la versión nueva del corpus */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.moderation.write")
   @PostMapping(BASE + "/cases")
   public ResponseEntity<ModerationCorpusWriteResponse> create(
       @Valid @RequestBody ModerationCorpusCaseRequest request) {
@@ -151,6 +159,7 @@ public class ModerationCorpusAdminController {
    * @param caseId caso a editar
    * @param request campos nuevos y motivo
    * @return el caso y la versión nueva del corpus */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.moderation.write")
   @PatchMapping(BASE + "/cases/{caseId}")
   public ModerationCorpusWriteResponse update(@PathVariable UUID caseId,
       @Valid @RequestBody ModerationCorpusCasePatchRequest request) {
@@ -167,6 +176,7 @@ public class ModerationCorpusAdminController {
    * @param caseId caso a borrar
    * @param request motivo de la baja
    * @return el caso borrado y la versión nueva del corpus */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.moderation.write")
   @DeleteMapping(BASE + "/cases/{caseId}")
   public ModerationCorpusWriteResponse delete(@PathVariable UUID caseId,
       @Valid @RequestBody ModerationCorpusDeleteRequest request) {

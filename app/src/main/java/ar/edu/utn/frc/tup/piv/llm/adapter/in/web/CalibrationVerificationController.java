@@ -100,6 +100,7 @@ public class CalibrationVerificationController {
   /** Reads the policy configured for a course cohort.
    * @param courseId cohort identifier provided as {@code course_id}
    * @return policy and persistence metadata */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
   @GetMapping("/admin/calibration-verification-policy")
   public CalibrationVerificationDtos.PolicyResponse getPolicy(
       @RequestParam("course_id") UUID courseId) {
@@ -113,6 +114,7 @@ public class CalibrationVerificationController {
    * @param requestId request correlation header
    * @param traceparent W3C trace context
    * @return saved policy */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
   @PutMapping("/admin/calibration-verification-policy")
   @Transactional
   public CalibrationVerificationDtos.PolicyResponse updatePolicy(
@@ -150,6 +152,7 @@ public class CalibrationVerificationController {
    * @param traceparent W3C trace context
    * @return accepted verification window
    */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
   @PostMapping("/courses/{courseId}/calibration-verifications")
   public ResponseEntity<CalibrationVerificationDtos.VerificationSummaryResponse>
       triggerManualVerification(@PathVariable UUID courseId,
@@ -185,6 +188,7 @@ public class CalibrationVerificationController {
    * @param courseId course cohort identifier
    * @param verificationId verification identifier
    * @return verification state and result */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
   @GetMapping("/courses/{courseId}/calibration-verifications/{verificationId}")
   public CalibrationVerificationDtos.VerificationDetailResponse getVerification(
       @PathVariable UUID courseId, @PathVariable UUID verificationId) {
@@ -217,6 +221,7 @@ public class CalibrationVerificationController {
    * @param idempotencyKey request idempotency key
    * @param request optional correlation and trace headers
    * @return activated calibration */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
   @PostMapping("/courses/{courseId}/calibrations/{runId}/reactivate")
   @Transactional
   public ActiveCalibrationResponse reactivateHistoricalCalibration(@PathVariable UUID courseId,

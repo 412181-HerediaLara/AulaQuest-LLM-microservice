@@ -36,6 +36,7 @@ public class EvaluationAppealController {
    * @return la apelación abierta
    * @throws ResponseStatusException 401 sin alumno, 404 si no existe o es
    *     ajeno, 409 si ya fue apelada, 422 si venció el plazo */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.evaluation.appeal")
   @PostMapping("/{attemptId}/appeal")
   @ResponseStatus(HttpStatus.CREATED)
   public AppealResponse appeal(
