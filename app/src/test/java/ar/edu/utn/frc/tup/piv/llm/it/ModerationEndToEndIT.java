@@ -148,6 +148,11 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
         props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
         consumer = new KafkaConsumer<>(props);
         consumer.subscribe(List.of(KafkaTopics.LLM_EVENTS));
+        // En la suite completa el relay puede publicar antes de que el consumidor tenga
+        // asignada la partición. Se fuerza la asignación y se lee desde el inicio para no
+        // depender del timing de auto.offset.reset.
+        consumer.poll(Duration.ofMillis(500));
+        consumer.seekToBeginning(consumer.assignment());
     }
 
     @AfterEach
