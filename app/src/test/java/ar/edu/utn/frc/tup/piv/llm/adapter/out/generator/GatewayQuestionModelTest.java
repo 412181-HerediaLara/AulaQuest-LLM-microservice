@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionModelFailureException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -187,6 +188,40 @@ class GatewayQuestionModelTest {
     assertThatThrownBy(() -> model.ask("s", "u"))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("Fallo al invocar el modelo del generador");
+  }
+
+  @Test
+  void aProviderFailureAfterTheRetriesIsAQuestionModelFailureWithItsCause() {
+    var model =
+        model(
+            enabled(),
+            Optional.of(DEPLOYMENT),
+            port(
+                invocation -> {
+                  throw new IllegalStateException("boom");
+                }));
+
+    assertThatThrownBy(() -> model.ask("s", "u"))
+        .isInstanceOf(QuestionModelFailureException.class)
+        .hasMessage(GatewayQuestionModel.PROVIDER_FAILURE_MESSAGE)
+        .hasRootCauseMessage("boom");
+  }
+
+  @Test
+  void anotherGatewayRejectionKeepsItsOwnTypeAndMessage() {
+    var executor = mock(GatewayExecutor.class);
+    when(executor.run(any())).thenThrow(new IllegalStateException("presupuesto agotado"));
+    var model =
+        new GatewayQuestionModel(
+            configs(enabled()),
+            deployments(Optional.of(DEPLOYMENT)),
+            port(invocation -> null),
+            executor,
+            Duration.ofSeconds(2));
+
+    assertThatThrownBy(() -> model.ask("s", "u"))
+        .isExactlyInstanceOf(IllegalStateException.class)
+        .hasMessage("presupuesto agotado");
   }
 
   @Test
