@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Optional;
@@ -379,6 +380,18 @@ public enum LlmErrorCode {
       return Optional.empty();
     }
     return Arrays.stream(values()).filter(value -> value.name().equals(code)).findFirst();
+  }
+
+  /** @param exception falla codificada
+   * @return su estado HTTP explícito si lo tiene, si no el del catálogo;
+   *     500 si el código no pertenece al catálogo */
+  public static HttpStatus statusOf(CodedException exception) {
+    if (exception.httpStatus() != null) {
+      return HttpStatus.valueOf(exception.httpStatus());
+    }
+    return from(exception.code())
+        .map(LlmErrorCode::status)
+        .orElse(HttpStatus.INTERNAL_SERVER_ERROR);
   }
 
   /** @param ruleCode regla en minúsculas (por ejemplo {@code exam_missing})
