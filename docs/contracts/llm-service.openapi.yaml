@@ -10,6 +10,8 @@ info:
 
     Cada modelo de `ProviderConnectionTest` ("Probar conexión" de un proveedor nuevo o guardado, global, del curso o de "Mis keys") suma el campo opcional `recommended_for`: las funciones (`tutor`, `evaluator`, `generator`, `moderator`) para las que ese modelo es el recomendado. Se omite si el modelo no es recomendado para ninguna. Es una sugerencia para destacar en los selectores: no cambia qué se puede registrar ni asignar. Sin migración.
 
+    El descubrimiento de Groq, OpenRouter y Gemini se filtra a una lista fija de modelos: "Probar conexión" devuelve solo los que el proveedor publica y están en esa lista. Los modelos ya registrados siguen funcionando. Si ninguno coincide, la lista llega vacía.
+
     ## Cambios de la 4.3.0 (aditivo)
 
     El núcleo económico RAG opt-in declara 429 `ai_balance_exhausted`, 409 `operation_unavailable` y 503 `ai_pricing_unavailable`/`dependency_unavailable`, sin cambiar DTO ni habilitar nuevas identidades. El acceso HTTP estudiantil permanece condicionado a la coordinación de #230. Las APIs informativas y financieras existentes conservan su semántica. Los nuevos recorridos están apagados por defecto.
