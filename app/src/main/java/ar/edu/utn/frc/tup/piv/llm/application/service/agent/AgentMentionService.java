@@ -265,9 +265,9 @@ public class AgentMentionService {
   }
 
   /** @param request mención
-   * @return si requiere identidad y replay financieros */
-  public boolean enforcesBudget(Request request) {
-    return execution.enabled(request);
+   * @return si la cohorte exige validar también una exención docente */
+  public boolean requiresBudgetIdentity(Request request) {
+    return execution.controls(request);
   }
 
   /** @param request mención

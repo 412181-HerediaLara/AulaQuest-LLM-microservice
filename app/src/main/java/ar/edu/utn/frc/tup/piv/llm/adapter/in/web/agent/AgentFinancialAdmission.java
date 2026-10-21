@@ -21,7 +21,7 @@ final class AgentFinancialAdmission {
   }
 
   CallerIdentity actor(AgentMentionService.Request request) {
-    if (service == null || !service.enforcesBudget(request)) {
+    if (service == null || !service.requiresBudgetIdentity(request)) {
       return null;
     }
     if (authorization == null) {

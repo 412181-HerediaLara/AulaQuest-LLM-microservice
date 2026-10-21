@@ -31,7 +31,11 @@ No consta acta firmada ni aprobación institucional adicional; no se atribuyen f
 namespace propio; sus invocaciones hijas comparten cuenta, no attempt_id. La autorización física
 y la liquidación continúan en V165. Un replay no autoriza un nuevo despacho.
 
-El agente valida identidad antes de revelar un replay. El fingerprint incluye servicio, mensaje,
+El agente valida identidad antes de revelar un replay. En cohortes protegidas verifica también
+la declaración docente contra Courses antes de excluirla del saldo: un alumno no elude el cobro
+cambiando sender_role a teacher, aun con el guard legacy en observación. Un docente real de
+esa cohorte conserva el recorrido no imputable a alumnos. No se activa el flag global de
+identidad legacy ni se amplían servicios/scopes. El fingerprint incluye servicio, mensaje,
 cohorte, alumno, hilo, rol y texto completo; no se reconstruye desde mention_text truncado.
 La finalización/liberación usa token de propietario. Un registro histórico sin fingerprint
 suficiente produce conflicto en enforcement, sin recobro ni sobreescritura del resultado viejo.

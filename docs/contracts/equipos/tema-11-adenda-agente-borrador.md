@@ -19,6 +19,9 @@ No se transforma esta adenda en un contrato acordado ni se agrega una ruta nueva
 En cohortes ENFORCE con AGENT_MENTION explícito, la asistencia del alumno exige servicio confiable,
 scope, UUID funcional real y membresía de Courses. La delegación, si existe, debe coincidir.
 Workbench y la identidad tolerante histórica no acreditan un pagador financiero.
+La exención docente exige pertenencia docente activa verificable por Courses antes del replay,
+incluso si el control legacy global sigue en observación. Cambiar solo sender_role no permite
+evitar el saldo del alumno. Esto no amplía roles/scopes ni habilita la identidad de workbench.
 
 La admisión precede a embeddings y generación; la moderación de seguridad queda fuera del saldo
 del alumno. El replay financiero verifica servicio, alumno, cohorte y fingerprint íntegro;
@@ -30,7 +33,8 @@ Errores financieros: 429 ai_balance_exhausted; 503 ai_pricing_unavailable/depend
 No convertirlos en respuesta pedagógica exitosa. Activación requiere coordinación del consumidor;
 OFF conserva el recorrido previo descrito abajo, sin afirmar que sus reglas históricas son financieras.
 
-Hoy `llm-service` confía en el `sender_role` del cuerpo: cualquier servicio con un token válido
+Fuera del recorrido económico opt-in, `llm-service` confía en el `sender_role` del cuerpo:
+cualquier servicio con un token válido
 puede declarar `"student"` por un bot. Ya está construido el control, **apagado**
 (`LLM_AGENT_ENFORCE_GATEWAY_IDENTITY=false`: solo deja un WARN con la discrepancia). Para
 encenderlo hace falta acordar:

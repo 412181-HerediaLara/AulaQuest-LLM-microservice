@@ -56,14 +56,20 @@ public final class ProtectedMentionExecutor {
   /** @param request mención
    * @return únicamente alumnos y cohortes explícitamente habilitados */
   public boolean enabled(AgentMentionService.Request request) {
-    return "student".equalsIgnoreCase(request.senderRole()) && gate.enforces(Flow.AGENT_MENTION, request.cohortUuid());
+    return "student".equalsIgnoreCase(request.senderRole()) && controls(request);
+  }
+
+  /** @param request mención, también si declara docente
+   * @return si exige identidad antes de excluir el saldo individual */
+  public boolean controls(AgentMentionService.Request request) {
+    return gate.enforces(Flow.AGENT_MENTION, request.cohortUuid());
   }
 
   /** @param request mención
    * @param actor identidad ya autenticada
    * @return respuesta original, nunca un replay entre alumnos */
   public Optional<AgentMentionService.Response> stored(AgentMentionService.Request request, CallerIdentity actor) {
-    validate(request, actor);
+    validateActor(request, actor);
     return log.find(request.messageId()).flatMap(row -> repeat(row, request, fingerprint(request, actor)));
   }
 
@@ -129,7 +135,10 @@ public final class ProtectedMentionExecutor {
     return true;
   }
 
-  private void validate(AgentMentionService.Request request, CallerIdentity actor) {
+  /** El rol declarado no decide por sí solo quién queda exento del saldo.
+   * @param request mención
+   * @param actor servicio ya autenticado */
+  public void validateActor(AgentMentionService.Request request, CallerIdentity actor) {
     UUID student;
     UUID course;
     try {
@@ -141,8 +150,11 @@ public final class ProtectedMentionExecutor {
     if (actor == null || actor.user() || !student.equals(actor.delegatedUserId())) {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Identidad económica no verificable");
     }
-    if (!memberships.membership(course, student, actor).isActiveStudent()) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "El alumno no pertenece a la cohorte");
+    var member = memberships.membership(course, student, actor);
+    boolean matches = "student".equalsIgnoreCase(request.senderRole()) ? member.isActiveStudent()
+        : "teacher".equalsIgnoreCase(request.senderRole()) && member.isActiveCourseTeacher();
+    if (!matches) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "El rol no coincide con la membresía de la cohorte");
     }
   }
 

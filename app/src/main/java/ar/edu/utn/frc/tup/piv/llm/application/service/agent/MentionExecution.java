@@ -26,10 +26,15 @@ final class MentionExecution {
     return finance != null && finance.enabled(request);
   }
 
+  boolean controls(AgentMentionService.Request request) {
+    return finance != null && finance.controls(request);
+  }
+
   Optional<AgentMentionService.Response> stored(AgentMentionService.Request request, CallerIdentity actor) {
     if (enabled(request)) {
       return finance.stored(request, actor);
     }
+    validateExemption(request, actor);
     return legacy.flatMap(protocol -> protocol.stored(request));
   }
 
@@ -38,10 +43,17 @@ final class MentionExecution {
     if (enabled(request)) {
       return finance.execute(pending, request, actor, timeout, body);
     }
+    validateExemption(request, actor);
     return legacy.map(protocol -> protocol.run(request, pending, body)).orElseGet(body);
   }
 
   boolean record(AgentMentionLogPort.Entry entry) {
     return finance != null && finance.record(entry);
+  }
+
+  private void validateExemption(AgentMentionService.Request request, CallerIdentity actor) {
+    if (controls(request)) {
+      finance.validateActor(request, actor);
+    }
   }
 }

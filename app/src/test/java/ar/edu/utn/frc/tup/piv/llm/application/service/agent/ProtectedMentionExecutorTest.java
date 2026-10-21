@@ -51,6 +51,22 @@ class ProtectedMentionExecutorTest {
   }
 
   @Test
+  void declaringTeacherIsNotAnExemptionWithoutCoursesEvidence() {
+    when(gate.enforces(Flow.AGENT_MENTION, course)).thenReturn(true);
+    var teacher = new AgentMentionService.Request("message", course.toString(), "thread", "teacher", student.toString(), "q");
+    assertTrue(executor.controls(teacher));
+    assertFalse(executor.enabled(teacher));
+    assertThrows(ResponseStatusException.class, () -> executor.validateActor(teacher, actor));
+    when(memberships.membership(course, student, actor))
+        .thenReturn(new CourseMembershipPort.Membership("PROFESSOR", "ACTIVE", true, true));
+    executor.validateActor(teacher, actor);
+    when(memberships.membership(course, student, actor))
+        .thenReturn(new CourseMembershipPort.Membership("PROFESSOR", "INACTIVE", true, true));
+    assertThrows(ResponseStatusException.class, () -> executor.validateActor(teacher, actor));
+    verify(log, never()).find(any());
+  }
+
+  @Test
   void fingerprintUsesFullTextAndAuthenticatedService() {
     assertNotEquals(ProtectedMentionExecutor.fingerprint(request("x".repeat(2100)), actor),
         ProtectedMentionExecutor.fingerprint(request("x".repeat(2100) + "tail"), actor));

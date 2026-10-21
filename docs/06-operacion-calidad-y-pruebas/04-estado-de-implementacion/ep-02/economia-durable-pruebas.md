@@ -48,6 +48,23 @@ cero errores, nueve omisiones). No alcanzó las IT. Se conserva `final-verify.lo
 - Foco de corrección: 26 pruebas PASS, sin fallos/errores/omisiones (`gate-failure-focus.log`).
   Esta corrección no sustituye la repetición del gate completo.
 
+La segunda ronda (`final-compile2.log` / `final-verify2.log`) aprobó compilación y se
+interrumpió controladamente durante Surefire al detectar en la revisión final que una
+declaración docente podía saltar el saldo con la identidad legacy en observación. No se
+presenta como gate aprobado. Se añade comprobación opt-in de pertenencia docente real en
+Courses, sin activar el guard global ni ampliar permisos. Se conserva el registro de esa
+ronda y no quedaron procesos Java de este worktree ejecutándose.
+
+La corrección del rol se valida en `agent-exemption-focus4.log`: 29 unitarias + 7 IT PASS,
+sin fallos/errores/omisiones, 1 min 57 s. Un alumno que declara teacher recibe 403 sin
+despacho; un docente real mantiene un hecho físico por curso y no se crea una cuenta
+financiera estudiantil para él. El test no convierte un SUM sin filas en costo cero.
+Se mantienen las seis regresiones económicas previas, incluido Tutor y replay multidominio.
+
+Promtool: el test Maven se omite porque el bash elegido por Windows no ve Docker. La ejecución
+directa del mismo script mediante Git Bash sí terminó SUCCESS/exit 0, sin editar pruebas ni
+reglas (`promtool-gitbash.log`). Se distinguirá esta evidencia de las omisiones del gate.
+
 ```powershell
 .\mvnw.cmd -B -pl app -am test '-Dtest=RagChatInvocationTest,ProviderCostCandidateCapacityTest,CredentialEconomicAvailabilityTest' '-Dsurefire.failIfNoSpecifiedTests=false' test-compile failsafe:integration-test failsafe:verify '-Dit.test=EconomicLedgerIT,TutorEconomicBudgetIT,AgentMentionLogIT' '-Dfailsafe.failIfNoSpecifiedTests=false'
 ```

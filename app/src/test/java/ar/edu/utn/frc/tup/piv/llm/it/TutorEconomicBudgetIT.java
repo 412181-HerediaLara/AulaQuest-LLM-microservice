@@ -225,6 +225,11 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
     String message = UUID.randomUUID().toString();
     String body = json.writeValueAsString(Map.of("message_id", message, "cohort_id", COURSE,
         "thread_id", "synthetic-" + message, "sender_role", "student", "student_id", student, "text", "¿Qué significa una variable?"));
+    String spoofedRole = body.replace("\"sender_role\":\"student\"", "\"sender_role\":\"teacher\"");
+    var spoofed = mvc.perform(agentAs(student, post("/api/llm/v1/agent/mentions")).content(spoofedRole))
+        .andReturn().getResponse();
+    assertThat(spoofed.getStatus()).as(spoofed.getContentAsString()).isEqualTo(403);
+    assertThat(attemptCount(student)).isZero();
     var first = mvc.perform(agentAs(student, post("/api/llm/v1/agent/mentions")).content(body)).andReturn().getResponse();
     assertThat(first.getStatus()).as(first.getContentAsString()).isEqualTo(200);
     assertThat(attemptCount(student)).isEqualTo(1);
@@ -253,6 +258,23 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
         .header("X-User-Roles", "STUDENT").header("X-Request-Id", UUID.randomUUID())
         .header("traceparent", "00-12345678901234567890123456789012-1234567890123456-01")
         .contentType(org.springframework.http.MediaType.APPLICATION_JSON);
+  }
+
+  @Test
+  void aRealCourseTeacherRemainsOutsideIndividualChargingWithoutTheGlobalLegacyIdentityFlag() throws Exception {
+    String message = UUID.randomUUID().toString();
+    String body = json.writeValueAsString(Map.of("message_id", message, "cohort_id", COURSE,
+        "thread_id", "synthetic-" + message, "sender_role", "teacher", "student_id", TEACHER, "text", "¿Qué significa una variable?"));
+    long attemptsBefore = jdbc.queryForObject("select count(*) from llm.ai_call_log where course_cohort_id = ?", Long.class, COURSE);
+    var reply = mvc.perform(agentAs(TEACHER, post("/api/llm/v1/agent/mentions"))
+        .header("X-User-Roles", "TEACHER").content(body)).andReturn().getResponse();
+    assertThat(reply.getStatus()).as(reply.getContentAsString()).isEqualTo(200);
+    // El recorrido docente legacy conserva atribución de curso, no inventa pagador alumno.
+    assertThat(jdbc.queryForObject("select count(*) from llm.ai_call_log where course_cohort_id = ?", Long.class, COURSE))
+        .isEqualTo(attemptsBefore + 1);
+    assertThat(jdbc.queryForObject("select count(*) from llm.gateway_economic_accounts"
+        + " where course_cohort_id = ? and student_id = ?", Long.class, COURSE, TEACHER)).isZero();
+    PROVIDER.verify(1, WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/embeddings")));
   }
 
   @Test
