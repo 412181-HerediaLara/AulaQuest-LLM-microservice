@@ -356,6 +356,26 @@ public enum LlmErrorCode {
   LLM_SHADOW_NO_ACTIVE_CALIBRATION(HttpStatus.CONFLICT),
   /** La rúbrica candidata es la activa del curso. */
   LLM_SHADOW_CANDIDATE_IS_ACTIVE(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** El recurso ya no es un borrador. */
+  LLM_RESOURCE_NOT_DRAFT(HttpStatus.CONFLICT),
+  /** Solo una versión publicada puede originar una nueva versión. */
+  LLM_VERSION_SOURCE_NOT_PUBLISHED(HttpStatus.CONFLICT),
+  /** El recurso cambió mientras se publicaba. */
+  LLM_RESOURCE_MODIFIED_DURING_PUBLISH(HttpStatus.CONFLICT),
+  /** El recurso tiene usos vinculados y no se puede retirar. */
+  LLM_RESOURCE_IN_USE(HttpStatus.CONFLICT),
+  /** Las dimensiones de la rúbrica son inválidas. */
+  LLM_RUBRIC_DIMENSIONS_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Los pesos de las dimensiones son inválidos. */
+  LLM_RUBRIC_WEIGHTS_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Las anclas de una dimensión son inválidas. */
+  LLM_RUBRIC_ANCHORS_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** La plantilla institucional publicada no existe. */
+  LLM_RUBRIC_TEMPLATE_NOT_FOUND(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** El golden set elegido no está publicado en el curso. */
+  LLM_GOLDEN_SET_NOT_PUBLISHED(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** El golden set no tiene referencias humanas completas. */
+  LLM_GOLDEN_SET_REFERENCES_INCOMPLETE(HttpStatus.UNPROCESSABLE_ENTITY),
   /** Una dependencia de calibración no responde. */
   CALIBRATION_DEPENDENCY_FAILURE(HttpStatus.SERVICE_UNAVAILABLE),
   /** Falta el motivo para deshabilitar una verificación. */

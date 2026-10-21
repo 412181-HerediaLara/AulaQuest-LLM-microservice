@@ -171,6 +171,28 @@ public final class CatalogCodes {
   public static final String LLM_SHADOW_NO_ACTIVE_CALIBRATION = "LLM_SHADOW_NO_ACTIVE_CALIBRATION";
   /** La rúbrica candidata es la activa del curso. */
   public static final String LLM_SHADOW_CANDIDATE_IS_ACTIVE = "LLM_SHADOW_CANDIDATE_IS_ACTIVE";
+  /** El recurso ya no es un borrador. */
+  public static final String LLM_RESOURCE_NOT_DRAFT = "LLM_RESOURCE_NOT_DRAFT";
+  /** Solo una versión publicada puede originar una nueva versión. */
+  public static final String LLM_VERSION_SOURCE_NOT_PUBLISHED = "LLM_VERSION_SOURCE_NOT_PUBLISHED";
+  /** El recurso cambió mientras se publicaba. */
+  public static final String LLM_RESOURCE_MODIFIED_DURING_PUBLISH =
+      "LLM_RESOURCE_MODIFIED_DURING_PUBLISH";
+  /** El recurso tiene usos vinculados y no se puede retirar. */
+  public static final String LLM_RESOURCE_IN_USE = "LLM_RESOURCE_IN_USE";
+  /** Las dimensiones de la rúbrica son inválidas. */
+  public static final String LLM_RUBRIC_DIMENSIONS_INVALID = "LLM_RUBRIC_DIMENSIONS_INVALID";
+  /** Los pesos de las dimensiones son inválidos. */
+  public static final String LLM_RUBRIC_WEIGHTS_INVALID = "LLM_RUBRIC_WEIGHTS_INVALID";
+  /** Las anclas de una dimensión son inválidas. */
+  public static final String LLM_RUBRIC_ANCHORS_INVALID = "LLM_RUBRIC_ANCHORS_INVALID";
+  /** La plantilla institucional publicada no existe. */
+  public static final String LLM_RUBRIC_TEMPLATE_NOT_FOUND = "LLM_RUBRIC_TEMPLATE_NOT_FOUND";
+  /** El golden set elegido no está publicado en el curso. */
+  public static final String LLM_GOLDEN_SET_NOT_PUBLISHED = "LLM_GOLDEN_SET_NOT_PUBLISHED";
+  /** El golden set no tiene referencias humanas completas. */
+  public static final String LLM_GOLDEN_SET_REFERENCES_INCOMPLETE =
+      "LLM_GOLDEN_SET_REFERENCES_INCOMPLETE";
   /** Estado HTTP que los endpoints de calibración devolvían ante un dato inválido. */
   private static final int HTTP_UNPROCESSABLE = 422;
   /** Parámetro que nombra la dependencia que falló. */

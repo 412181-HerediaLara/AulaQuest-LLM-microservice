@@ -104,4 +104,22 @@ class LlmErrorCodeTest {
             LlmErrorCode.LLM_SHADOW_CANDIDATE_IS_ACTIVE)
         .forEach(code -> assertThat(code.status()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY));
   }
+
+  @Test
+  void rubricAuthoringFailuresKeepTheirLegacyConflictAndValidationStatus() {
+    List.of(
+            LlmErrorCode.LLM_RESOURCE_NOT_DRAFT,
+            LlmErrorCode.LLM_VERSION_SOURCE_NOT_PUBLISHED,
+            LlmErrorCode.LLM_RESOURCE_MODIFIED_DURING_PUBLISH,
+            LlmErrorCode.LLM_RESOURCE_IN_USE)
+        .forEach(code -> assertThat(code.status()).isEqualTo(HttpStatus.CONFLICT));
+    List.of(
+            LlmErrorCode.LLM_RUBRIC_DIMENSIONS_INVALID,
+            LlmErrorCode.LLM_RUBRIC_WEIGHTS_INVALID,
+            LlmErrorCode.LLM_RUBRIC_ANCHORS_INVALID,
+            LlmErrorCode.LLM_RUBRIC_TEMPLATE_NOT_FOUND,
+            LlmErrorCode.LLM_GOLDEN_SET_NOT_PUBLISHED,
+            LlmErrorCode.LLM_GOLDEN_SET_REFERENCES_INCOMPLETE)
+        .forEach(code -> assertThat(code.status()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY));
+  }
 }
