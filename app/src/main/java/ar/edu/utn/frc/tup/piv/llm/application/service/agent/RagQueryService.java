@@ -7,8 +7,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.StudentBudgetRejected;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.StudentBudgetRejected;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
@@ -132,21 +132,79 @@ public class RagQueryService {
    * @return por similitud; vacía si no hay material o falló el embedding */
   public List<DocumentChunk> retrieveCohortContext(
       UUID cohortId, String queryText, int topK, boolean excludeInstructionSuspect) {
+    PreparedSearch prepared = prepareSearch(cohortId, queryText, topK);
+    if (prepared == null) {
+      return List.of();
+    }
+
+    // 3. Búsqueda vectorial multi-documento en el espacio de la cohorte
+    List<DocumentChunk> chunks =
+        excludeInstructionSuspect
+            ? vectorStore.searchTopKExcludingSuspects(
+                cohortId, prepared.authorizedDocIds(), prepared.queryVector(), topK)
+            : vectorStore.searchTopK(
+                cohortId, prepared.authorizedDocIds(), prepared.queryVector(), topK);
+    return chunks == null ? List.of() : chunks;
+  }
+
+  /** Fragmentos de la cohorte acotados por orden de unidad (HU 11990).
+   * Con {@code maxUnitOrder == null} delega en {@link #retrieveCohortContext(UUID, String, int, boolean)}.
+   * Con valor, la búsqueda excluye los documentos posteriores a la unidad indicada.
+   *
+   * @param cohortId id de la cohorte a la que se restringe la búsqueda
+   * @param queryText texto de la consulta, a vectorizar
+   * @param topK cantidad máxima a recuperar (debe ser positiva)
+   * @param excludeInstructionSuspect si se excluyen los fragmentos marcados
+   * @param maxUnitOrder tope de orden de unidad, o {@code null} si no se filtra por unidad
+   * @return por similitud; vacía si no hay material o falló el embedding */
+  public List<DocumentChunk> retrieveCohortContext(
+      UUID cohortId,
+      String queryText,
+      int topK,
+      boolean excludeInstructionSuspect,
+      Integer maxUnitOrder) {
+    if (maxUnitOrder == null) {
+      return retrieveCohortContext(cohortId, queryText, topK, excludeInstructionSuspect);
+    }
+
+    PreparedSearch prepared = prepareSearch(cohortId, queryText, topK);
+    if (prepared == null) {
+      return List.of();
+    }
+
+    // 3. Búsqueda vectorial multi-documento acotada por orden de unidad
+    List<DocumentChunk> chunks =
+        vectorStore.searchTopKUpToUnit(
+            cohortId,
+            prepared.authorizedDocIds(),
+            prepared.queryVector(),
+            topK,
+            excludeInstructionSuspect,
+            maxUnitOrder);
+    return chunks == null ? List.of() : chunks;
+  }
+
+  /** Contenedor de documentos autorizados y vector de la consulta vectorizada.
+   * @param authorizedDocIds identificadores de documentos activos de la cohorte
+   * @param queryVector vector de la consulta */
+  private record PreparedSearch(List<UUID> authorizedDocIds, float[] queryVector) {}
+
+  private PreparedSearch prepareSearch(UUID cohortId, String queryText, int topK) {
     // Mismo aislamiento por cohorte y documentos activos que queryCohortContext.
     if (cohortId == null || queryText == null || queryText.isBlank() || topK <= 0) {
-      return List.of();
+      return null;
     }
 
     if (guard != null && !guard.allows(cohortId)) {
       LOG.debug("Cohorte '{}' sin IA habilitada: retornando contexto vacío", cohortId);
-      return List.of();
+      return null;
     }
 
     // 1. Filtrar estrictamente documentos activos de la cohorte
     List<RagDocument> activeDocs = documents.findActiveByCourse(cohortId);
     if (activeDocs.isEmpty()) {
       LOG.debug("No hay documentos RAG activos para la cohorte '{}'", cohortId);
-      return List.of();
+      return null;
     }
 
     List<UUID> authorizedDocIds = activeDocs.stream().map(RagDocument::id).toList();
@@ -166,14 +224,9 @@ public class RagQueryService {
     } catch (Exception e) {
       LOG.warn(
           "Falla al generar embedding para consulta de cohorte '{}': {}", cohortId, e.getMessage());
-      return List.of();
+      return null;
     }
 
-    // 3. Búsqueda vectorial multi-documento en el espacio de la cohorte
-    List<DocumentChunk> chunks =
-        excludeInstructionSuspect
-            ? vectorStore.searchTopKExcludingSuspects(cohortId, authorizedDocIds, queryVector, topK)
-            : vectorStore.searchTopK(cohortId, authorizedDocIds, queryVector, topK);
-    return chunks == null ? List.of() : chunks;
+    return new PreparedSearch(authorizedDocIds, queryVector);
   }
 }

@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -132,6 +133,76 @@ class RagQueryServiceTest {
     assertThat(service.queryCohortContext(null, "una pregunta", 3)).isEmpty();
     assertThat(service.queryCohortContext(cohort, "   ", 3)).isEmpty();
     verify(documents, never()).findActiveByCourse(any());
+    verify(vectorStore, never()).searchTopK(any(), any(), any(), anyInt());
+  }
+
+  @Test
+  void withUnitOrderCallsSearchTopKUpToUnitWithGivenCapAndSuspectFlag() {
+    UUID docId = UUID.randomUUID();
+    var documents = mock(RagDocumentRepository.class);
+    when(documents.findActiveByCourse(cohort)).thenReturn(List.of(activeDocument(docId)));
+    var vectorStore = mock(VectorStorePort.class);
+    when(vectorStore.searchTopKUpToUnit(any(), any(), any(), anyInt(), anyBoolean(), anyInt()))
+        .thenReturn(
+            List.of(
+                DocumentChunk.of(
+                    new DocumentChunk.Identity(UUID.randomUUID(), UUID.randomUUID(), docId),
+                    new DocumentChunk.Location("material.pdf", 3, 0),
+                    new DocumentChunk.Content("fragmento relevante", 0.91))));
+
+    var service = new RagQueryService(documents, embeddingsReturning768(), vectorStore);
+
+    List<DocumentChunk> chunksWithSuspect =
+        service.retrieveCohortContext(cohort, "pregunta", 3, true, 2);
+    assertThat(chunksWithSuspect).hasSize(1);
+    verify(vectorStore).searchTopKUpToUnit(eq(cohort), eq(List.of(docId)), any(), eq(3), eq(true), eq(2));
+    verify(vectorStore, never()).searchTopK(any(), any(), any(), anyInt());
+    verify(vectorStore, never()).searchTopKExcludingSuspects(any(), any(), any(), anyInt());
+
+    List<DocumentChunk> chunksWithoutSuspect =
+        service.retrieveCohortContext(cohort, "pregunta", 3, false, 2);
+    assertThat(chunksWithoutSuspect).hasSize(1);
+    verify(vectorStore).searchTopKUpToUnit(eq(cohort), eq(List.of(docId)), any(), eq(3), eq(false), eq(2));
+  }
+
+  @Test
+  void withNullUnitOrderDelegatesToFourArgumentRetrieval() {
+    UUID docId = UUID.randomUUID();
+    var documents = mock(RagDocumentRepository.class);
+    when(documents.findActiveByCourse(cohort)).thenReturn(List.of(activeDocument(docId)));
+    var vectorStore = mock(VectorStorePort.class);
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(List.of());
+    when(vectorStore.searchTopKExcludingSuspects(any(), any(), any(), anyInt())).thenReturn(List.of());
+
+    var service = new RagQueryService(documents, embeddingsReturning768(), vectorStore);
+
+    service.retrieveCohortContext(cohort, "pregunta", 3, false, null);
+    verify(vectorStore).searchTopK(eq(cohort), eq(List.of(docId)), any(), eq(3));
+
+    service.retrieveCohortContext(cohort, "pregunta", 3, true, null);
+    verify(vectorStore).searchTopKExcludingSuspects(eq(cohort), eq(List.of(docId)), any(), eq(3));
+
+    verify(vectorStore, never())
+        .searchTopKUpToUnit(any(), any(), any(), anyInt(), anyBoolean(), anyInt());
+  }
+
+  @Test
+  void guardsReturnEmptyWithoutTouchingSearchEvenWithUnitOrder() {
+    var documents = mock(RagDocumentRepository.class);
+    var vectorStore = mock(VectorStorePort.class);
+    var service = new RagQueryService(documents, embeddingsReturning768(), vectorStore);
+
+    assertThat(service.retrieveCohortContext(null, "pregunta", 3, false, 2)).isEmpty();
+    assertThat(service.retrieveCohortContext(cohort, null, 3, false, 2)).isEmpty();
+    assertThat(service.retrieveCohortContext(cohort, "   ", 3, false, 2)).isEmpty();
+    assertThat(service.retrieveCohortContext(cohort, "pregunta", 0, false, 2)).isEmpty();
+
+    // Cohorte sin documentos activos
+    when(documents.findActiveByCourse(cohort)).thenReturn(List.of());
+    assertThat(service.retrieveCohortContext(cohort, "pregunta", 3, false, 2)).isEmpty();
+
+    verify(vectorStore, never())
+        .searchTopKUpToUnit(any(), any(), any(), anyInt(), anyBoolean(), anyInt());
     verify(vectorStore, never()).searchTopK(any(), any(), any(), anyInt());
   }
 }
