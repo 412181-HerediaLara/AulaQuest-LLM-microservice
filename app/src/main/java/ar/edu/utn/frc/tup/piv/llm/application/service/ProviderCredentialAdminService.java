@@ -215,6 +215,13 @@ public class ProviderCredentialAdminService {
     if (!allowlist.allowed(model)) {
       throw new IllegalArgumentException("El modelo " + model + " no está habilitado en este servidor.");
     }
+    // La misma lista que "Probar conexión": por API no se registra un modelo de
+    // chat que el selector no ofrece. Los embeddings no pasan por esa lista.
+    if (!"embedding".equals(kindOf(model, kind))
+        && !registry.required(current.providerKey()).isRegistrable(current.configuration(), model)) {
+      throw new IllegalArgumentException(
+          "El modelo " + model + " no está disponible en «" + current.displayName() + "».");
+    }
     if (existing.size() >= MAX_MODELS_PER_PROVIDER) {
       throw new ModelLimitException("Este proveedor ya tiene 3 modelos activos (los archivados que una función usa no cuentan)."
           + " Quitá uno para agregar otro.");

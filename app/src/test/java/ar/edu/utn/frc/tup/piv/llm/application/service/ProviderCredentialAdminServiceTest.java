@@ -63,6 +63,9 @@ class ProviderCredentialAdminServiceTest {
   @BeforeEach
   void setUp() {
     service = service(List.of());
+    // Sin lista fija salvo en los tests que la prueban.
+    when(registry.required(any())).thenReturn(adapter);
+    when(adapter.isRegistrable(any(), any())).thenReturn(true);
   }
 
   private ProviderCredentialAdminService service(List<String> allowedModels) {
@@ -384,6 +387,29 @@ class ProviderCredentialAdminServiceTest {
         .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("claude-sonnet-5-5");
     assertThat(restricted.registerModel(null, ID, "claude-opus-5-5", null).id()).isEqualTo(legacy.id());
     verify(admin, never()).register(any(), any(), any(), any());
+  }
+
+  @Test
+  void aChatModelOutsideTheProviderListIsNotRegistered() {
+    stored("openai-compatible", Map.of("baseUrl", "https://openrouter.ai/api/v1"), "ACTIVE", null);
+    when(admin.liveModels(ID)).thenReturn(List.of());
+    when(adapter.isRegistrable(any(), eq("anthropic/claude-opus-4.6"))).thenReturn(false);
+
+    assertThatThrownBy(() -> service.registerModel(null, ID, "anthropic/claude-opus-4.6", null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("anthropic/claude-opus-4.6 no está disponible");
+    verify(admin, never()).register(any(), any(), any(), any());
+  }
+
+  @Test
+  void embeddingsSkipTheProviderList() {
+    stored("openai-compatible", Map.of("baseUrl", "http://localhost:11434/v1"), "ACTIVE", null);
+    when(admin.liveModels(ID)).thenReturn(List.of());
+    when(adapter.isRegistrable(any(), any())).thenReturn(false);
+    when(admin.register(ID, "openai-compatible", "nomic-embed-text", "embedding"))
+        .thenReturn(new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "nomic-embed-text", "embedding"));
+
+    assertThat(service.registerModel(null, ID, "nomic-embed-text", "embedding").kind()).isEqualTo("embedding");
   }
 
   @Test

@@ -54,4 +54,12 @@ class GeminiModelDiscoveryTest {
     assertThat(GeminiModelCatalog.isOffered("gemini-2.5-flash-lite")).isFalse();
     assertThat(GeminiModelCatalog.isOffered(null)).isFalse();
   }
+
+  @Test
+  void isRegistrable_followsTheOfferedList() {
+    var adapter = new GeminiProviderAdapter(new ObjectMapper(), request -> CATALOG);
+
+    assertThat(adapter.isRegistrable(Map.of(), "gemini-3.5-flash-lite")).isTrue();
+    assertThat(adapter.isRegistrable(Map.of(), "gemini-3.5-flash")).isFalse();
+  }
 }

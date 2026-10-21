@@ -30,6 +30,12 @@ public final class OpenAiModelCatalog {
   private static final Set<String> OPENROUTER_MODELS =
       Set.of("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b");
 
+  /** Modelos que el descubrimiento oculta pero se registran a mano: el
+   * safeguard de Groq sirve a la capa clasificador y su nombre contiene
+   * «guard», que {@link #isChatModel} descarta. */
+  private static final Map<String, Set<String>> MANUAL_BY_HOST =
+      Map.of("api.groq.com", Set.of("openai/gpt-oss-safeguard-20b"));
+
   /** Hosts cuyas credenciales restringen el descubrimiento a una lista fija; el
    * resto de los endpoints compatibles (OpenAI, institucionales o locales)
    * conserva el descubrimiento genérico. */
@@ -56,6 +62,14 @@ public final class OpenAiModelCatalog {
   public static boolean isOffered(String baseUrl, String modelId) {
     Set<String> fixed = MODELS_BY_HOST.get(host(baseUrl));
     return fixed == null || fixed.contains(normalized(modelId));
+  }
+
+  /** @param baseUrl URL base de la credencial
+   * @param modelId modelo de chat a registrar
+   * @return {@code true} si se ofrece o es uno de los que se registran a mano */
+  public static boolean isRegistrable(String baseUrl, String modelId) {
+    return isOffered(baseUrl, modelId)
+        || MANUAL_BY_HOST.getOrDefault(host(baseUrl), Set.of()).contains(normalized(modelId));
   }
 
   /** @param baseUrl URL base de la credencial

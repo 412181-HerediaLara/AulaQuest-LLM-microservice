@@ -130,4 +130,13 @@ class OpenAiModelCatalogTest {
   void regularModelsKeepTheProviderCapabilities() {
     assertThat(OpenAiModelCatalog.capabilitiesFor("gpt-4o", BASE)).isEqualTo(BASE);
   }
+
+  @Test
+  void registrationFollowsTheOfferedListPlusTheGroqSafeguard() {
+    assertThat(OpenAiModelCatalog.isRegistrable(OPENROUTER, "openai/gpt-oss-120b")).isTrue();
+    assertThat(OpenAiModelCatalog.isRegistrable(OPENROUTER, "anthropic/claude-opus-4.6")).isFalse();
+    assertThat(OpenAiModelCatalog.isRegistrable(GROQ, "openai/gpt-oss-safeguard-20b")).isTrue();
+    assertThat(OpenAiModelCatalog.isRegistrable(OPENROUTER, "openai/gpt-oss-safeguard-20b")).isFalse();
+    assertThat(OpenAiModelCatalog.isRegistrable("https://api.openai.com/v1", "gpt-5-nano")).isTrue();
+  }
 }

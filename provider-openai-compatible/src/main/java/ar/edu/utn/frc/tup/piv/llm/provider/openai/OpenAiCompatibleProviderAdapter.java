@@ -33,6 +33,8 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   private static final Logger LOG = LoggerFactory.getLogger(OpenAiCompatibleProviderAdapter.class);
   /** Nombre del campo de credencial que guarda la API key. */
   private static final String API_KEY_FIELD = "apiKey";
+  /** Nombre del campo de credencial que guarda la URL base. */
+  private static final String BASE_URL_FIELD = "baseUrl";
   /** Nombre de host del loopback IPv4/IPv6 local. */
   private static final String LOCALHOST = "localhost";
   /** Capacidades soportadas por este adapter (chat, streaming, tools, etc.). */
@@ -80,14 +82,14 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
         "OpenAI compatible",
         "1",
         List.of(
-            new CredentialField("baseUrl", "URL base", false, true, "https://api.openai.com"),
+            new CredentialField(BASE_URL_FIELD, "URL base", false, true, "https://api.openai.com"),
             new CredentialField(API_KEY_FIELD, "API key", true, true, "Nunca se devuelve al cliente")),
         CAPABILITIES);
   }
 
   @Override
   public void validate(ProviderCredentialMaterial credential) {
-    String baseUrl = credential.configuration("baseUrl");
+    String baseUrl = credential.configuration(BASE_URL_FIELD);
     if (baseUrl == null || baseUrl.isBlank() || !esUrlSegura(baseUrl)) {
       throw invalidBaseUrl(null);
     }
@@ -163,6 +165,11 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   }
 
   @Override
+  public boolean isRegistrable(Map<String, String> configuration, String modelId) {
+    return OpenAiModelCatalog.isRegistrable(configuration.get(BASE_URL_FIELD), modelId);
+  }
+
+  @Override
   public ProviderCapabilities capabilitiesFor(String modelId) {
     return OpenAiModelCatalog.capabilitiesFor(modelId, CAPABILITIES);
   }
@@ -200,7 +207,7 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   }
 
   private String baseUrl(ProviderCredentialMaterial credential) {
-    String value = credential.configuration("baseUrl").replaceFirst("/+$", "");
+    String value = credential.configuration(BASE_URL_FIELD).replaceFirst("/+$", "");
     return value.endsWith("/v1") || value.endsWith("/openai") ? value : value + "/v1";
   }
 

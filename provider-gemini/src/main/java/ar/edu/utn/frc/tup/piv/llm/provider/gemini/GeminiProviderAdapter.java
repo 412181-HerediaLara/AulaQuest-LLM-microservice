@@ -110,6 +110,11 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   }
 
   @Override
+  public boolean isRegistrable(Map<String, String> configuration, String modelId) {
+    return GeminiModelCatalog.isOffered(modelId);
+  }
+
+  @Override
   public List<ModelDescriptor> discoverModels(ProviderCredentialMaterial credential) {
     validate(credential);
     try {
