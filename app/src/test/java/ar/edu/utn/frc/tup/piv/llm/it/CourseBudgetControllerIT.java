@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -111,8 +112,9 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
     assertThat(call(human(get(BUDGET), OUTSIDER, "ADMIN")).getStatus()).isEqualTo(200);
     assertThat(call(human(put(BUDGET + "/students/" + S1), OUTSIDER, "ADMIN")
         .header(KEY, UUID.randomUUID()).content("{\"allocated_usd\":\"1\"}")).getStatus()).isEqualTo(200);
+    // Solo el actor pierde escritura: S2 conserva su membresía de alumno activo.
     org.mockito.Mockito.doReturn(new Membership("TEACHER", "ACTIVE", true, false))
-        .when(memberships).membership(any(), any(), any());
+        .when(memberships).membership(eq(COURSE), eq(TEACHER), any());
     assertThat(call(human(get(BUDGET), TEACHER, "PROFESSOR")).getStatus()).isEqualTo(200);
     assertThat(call(human(get(BUDGET + "/students"), TEACHER, "PROFESSOR")).getStatus()).isEqualTo(200);
     assertThat(call(human(put(BUDGET + "/students/" + S2), TEACHER, "PROFESSOR")
@@ -120,6 +122,8 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
     assertThat(call(human(post(BUDGET + "/students/bulk"), TEACHER, "PROFESSOR")
         .header(KEY, UUID.randomUUID()).content("{\"student_ids\":[\"" + S2 + "\"],\"allocated_usd\":\"1\"}"))
         .getStatus()).isEqualTo(403);
+    org.mockito.Mockito.verify(memberships, org.mockito.Mockito.never())
+        .membership(eq(COURSE), eq(S2), any());
     assertThat(allocationRows()).isEqualTo(1);
   }
 

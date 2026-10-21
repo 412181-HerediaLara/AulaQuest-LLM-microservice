@@ -230,3 +230,46 @@ expuesta. Fichas propuestas, **no tareas creadas**, responsable Francisco 855555
 No se reabre una US Done ni se fuerza el cambio bajo una tarea F5. Pruebas de prioridades/cadena
 aportan evidencia para #10108 sin apropiarse de tareas de Picco. Estados propios requieren matriz
 y aprobación de taiga-backlog. Ninguna tarea local se declara Closed antes del merge.
+
+## Revisión de aceptación: regresiones locales y coordinación externa
+
+Los escenarios negativos deben aislar la regla que verifican:
+
+- En CourseBudgetControllerIT, solo el docente de la cohorte pierde can_write. El alumno
+  destinatario conserva su membresía activa; un rechazo no puede atribuirse a que dejó de ser alumno.
+  PUT individual y POST bulk deben rechazar antes de consultar la membresía del destinatario.
+- En TeacherModelChainIT, el caso de prioridades repetidas usa principal y dos respaldos con
+  tres credenciales distintas y comprueba el detalle del rechazo, además de la cadena persistida.
+- Validación de regresión: los tests deben pasar con producción original y fallar al sustituir
+  requireCourseMutation por requireCourseTeacher en cada escritura de presupuesto, o al quitar
+  el guard de prioridades duplicadas. Las mutaciones se hacen solo en un worktree temporal.
+
+### CI y versión del contrato
+
+La ejecución de GitHub Actions 39668291573 del HEAD f1322b25 no inició por facturación/cupo
+de la cuenta. No fue un rechazo del nombre de rama: feature/s03/... cumple el regex vigente.
+La solución corresponde al administrador de GitHub Actions; no se relaja el workflow ni se
+renombra la rama para resolver ese problema.
+
+Orden de integración acordado para esta revisión: **#262 primero, conservando 4.4.0; #261
+después**. Son incrementos separados. No se incorpora el contrato de discovery/recomendaciones
+de #261 sin su implementación. Antes de integrar #261 en segundo lugar:
+
+1. Confirmar cuál PR entró primero y actualizar las referencias de develop.
+2. Simular la integración contra ese develop y conservar ambos cambios y changelogs.
+3. Ajustar la versión y el changelog de #261 sobre el 4.4.0 publicado por #262; 4.5.0 es la
+   siguiente versión aditiva propuesta. Revisar todas sus referencias documentales.
+4. Ejecutar nuevamente el gate sobre el árbol final integrado.
+
+### Evidencia externa que no sustituye el gate local
+
+| Pendiente | Evidencia necesaria | Responsable |
+|---|---|---|
+| Aceptación de los tres GET docentes | Acuerdo del consumidor sobre DTO, filtros UTC, estimated y errores | Equipo frontend/Back Office |
+| Check remoto efectivo | Resolver facturación/cupo y ejecutar el check sobre el HEAD candidato | Administrador de GitHub Actions |
+| E2E desplegada | SHA de cada componente, roles/cohortes, headers sanitizados y resultados con request-id | LLM, Gateway/Infra, Courses y frontend |
+| Pricing efectivo | Deployment, destino comercial, binding y tarifa vigente realmente cargada | Operador autorizado de LLM |
+| Trazabilidad formal | CA/BDD/Done vigentes y asociación de tareas sin duplicaciones | Responsables de Taiga |
+
+Estas evidencias siguen pendientes hasta que sus dueños las aporten. Corregir los tests no
+acredita aceptación frontend, despliegue ni pricing operativo, y no habilita flags económicos.

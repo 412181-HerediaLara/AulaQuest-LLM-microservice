@@ -80,9 +80,12 @@ class TeacherModelChainIT extends AbstractIntegrationIT {
       call(teacher, put(path).content(assignment(global, valid, priority)), 400);
     }
     call(teacher, put(path).content("{\"principal_model_deployment_id\":\"" + global + "\",\"backups\":[null]}"), 400);
-    call(teacher, put(path).content("{\"principal_model_deployment_id\":\"" + global
+    // Tres credenciales distintas: ningún otro rechazo debe ocultar prioridades repetidas.
+    var duplicatePriority = call(teacher, put(path).content("{\"principal_model_deployment_id\":\"" + global
         + "\",\"backups\":[{\"model_deployment_id\":\"" + valid + "\",\"priority\":1},"
-        + "{\"model_deployment_id\":\"" + invalid + "\",\"priority\":1}]}"), 422);
+        + "{\"model_deployment_id\":\"" + secondOwn + "\",\"priority\":1}]}"), 422);
+    assertThat(duplicatePriority.path("detail").asText())
+        .isEqualTo("Las prioridades de respaldo no pueden repetirse");
     assertThat(chains.loadRuntime(ModelFunction.TUTOR, course).candidates())
         .extracting(c -> c.deployment().id().toString()).containsExactly(global, valid);
     call(UUID.randomUUID(), put(path).content(request), 422); // No puede usar la key USER del otro docente.
