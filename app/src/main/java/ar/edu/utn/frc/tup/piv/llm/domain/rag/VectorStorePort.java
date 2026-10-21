@@ -59,6 +59,39 @@ public interface VectorStorePort {
     return searchTopK(courseCohortId, documentIds, queryVector, topK);
   }
 
+  /** Búsqueda semántica con acotamiento por orden de unidad (HU 11990).
+   * Excluye los documentos cuyos vínculos activos de la cohorte tienen todos
+   * {@code unit_order} y el menor es {@code > maxUnitOrder}; los documentos con
+   * algún vínculo activo sin {@code unit_order} siempre son visibles (AC-4).
+   * Las implementaciones sin soporte de vínculos de material no filtran.
+   *
+   * <p>La implementación por defecto delega en
+   * {@link #searchTopKExcludingSuspects} si {@code excludeInstructionSuspect},
+   * o en {@link #searchTopK} si no, sin aplicar ningún filtro de unidad.
+   * {@code PgVectorStoreAdapter} sobrescribe este método con el filtro real.
+   *
+   * @param courseCohortId          cohorte propietaria de los documentos
+   * @param documentIds             documentos sobre los que se restringe la búsqueda
+   * @param queryVector             vector de la consulta
+   * @param topK                    cantidad máxima de fragmentos a devolver
+   * @param excludeInstructionSuspect si es {@code true}, excluye además los fragmentos
+   *                                marcados como sospechosos de instrucción (#3960)
+   * @param maxUnitOrder            tope de orden de unidad: se excluyen los documentos
+   *                                con menor {@code unit_order} activo {@code > maxUnitOrder}
+   * @return los fragmentos más similares al vector de consulta, acotados por unidad */
+  default List<DocumentChunk> searchTopKUpToUnit(
+      UUID courseCohortId,
+      List<UUID> documentIds,
+      float[] queryVector,
+      int topK,
+      boolean excludeInstructionSuspect,
+      int maxUnitOrder) {
+    if (excludeInstructionSuspect) {
+      return searchTopKExcludingSuspects(courseCohortId, documentIds, queryVector, topK);
+    }
+    return searchTopK(courseCohortId, documentIds, queryVector, topK);
+  }
+
   /** @param documentId documento cuyos fragmentos se listan
    * @return todos los fragmentos indexados de ese documento */
   List<DocumentChunk> getChunks(UUID documentId);
