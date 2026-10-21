@@ -246,6 +246,25 @@ public final class CatalogCodes {
     return invalid(detail, field, fieldCode, params).withHttpStatus(HTTP_UNPROCESSABLE);
   }
 
+  /** Falla de validación con varios errores por campo que responde 422.
+   * @param detail texto para humanos
+   * @param errors errores por campo, ver {@link #fieldError}
+   * @return falla {@code VALIDATION_ERROR} con esos errores y estado 422 */
+  public static CodedException unprocessable(String detail, List<Map<String, Object>> errors) {
+    return new CodedException(VALIDATION_ERROR, detail, Map.of(), errors)
+        .withHttpStatus(HTTP_UNPROCESSABLE);
+  }
+
+  /** Error de un campo para {@link #unprocessable(String, List)}.
+   * @param field nombre del campo inválido
+   * @param fieldCode código de validación del campo
+   * @param params datos variables de la regla
+   * @return el error por campo */
+  public static Map<String, Object> fieldError(
+      String field, String fieldCode, Map<String, Object> params) {
+    return Map.of("field", field, "code", fieldCode, "params", params);
+  }
+
   /** Falla de validación que señala un campo y la regla que incumple.
    * @param detail texto para humanos
    * @param field nombre del campo inválido
@@ -258,6 +277,6 @@ public final class CatalogCodes {
         VALIDATION_ERROR,
         detail,
         Map.of(),
-        List.of(Map.of("field", field, "code", fieldCode, "params", params)));
+        List.of(fieldError(field, fieldCode, params)));
   }
 }
