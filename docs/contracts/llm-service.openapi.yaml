@@ -6,6 +6,10 @@ info:
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
+    ## Cambios de la 4.2.0 (aditivo)
+
+    El núcleo económico RAG opt-in declara 429 `ai_balance_exhausted`, 409 `operation_unavailable` y 503 `ai_pricing_unavailable`/`dependency_unavailable`, sin cambiar DTO ni habilitar nuevas identidades. El acceso HTTP estudiantil permanece condicionado a la coordinación de #230. Las APIs informativas y financieras existentes conservan su semántica. Los nuevos recorridos están apagados por defecto.
+
     ## Cambios de la 4.1.0 (aditivo)
 
     Presupuesto individual prospectivo: `GET /me/ai-economic-balance`, `GET /courses/{course_cohort_id}/ai-budget/students/{student_id}/balance`, `POST .../top-ups` y `GET .../credits`. APIs financieras separadas de los reportes informativos, con autorización por alumno/cohorte, recargas idempotentes y auditoría. Tutor puede responder 429 `ai_balance_exhausted` o 503 `ai_pricing_unavailable`/`dependency_unavailable` cuando se habilite expresamente ENFORCE. El curso sin IA conserva `ai_disabled` sin asignación, reserva ni despacho. Defaults económicos OFF.
