@@ -69,14 +69,8 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   private static final int CONNECT_TIMEOUT_SECONDS = 10;
   /** Timeout del descubrimiento de modelos, más lento que una invocación normal. */
   private static final int MODEL_DISCOVERY_TIMEOUT_SECONDS = 20;
-  /** Clave del catálogo de modelos que declara la ventana de contexto. */
-  private static final String CONTEXT_WINDOW_TOKENS = "context_window_tokens";
-  /** Campo del catálogo de Gemini con el tope de tokens de entrada. */
-  private static final String INPUT_TOKEN_LIMIT = "inputTokenLimit";
   /** Método de generación que anuncia el catálogo de Gemini. */
   private static final String GENERATE_CONTENT = "generateContent";
-  /** Clave de metadata con el método de generación soportado. */
-  private static final String GENERATION_METHOD = "generation_method";
   /** Límite inferior (inclusive) del rango de códigos HTTP considerados éxito. */
   private static final int HTTP_SUCCESS_LOWER_BOUND = 200;
   /** Límite superior (exclusivo) del rango de códigos HTTP considerados éxito. */
@@ -135,12 +129,12 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
               .build();
       JsonNode values = json.readTree(responseTransport.apply(request)).path("models");
       List<JsonNode> text = StreamSupport.stream(values.spliterator(), false)
-          .filter(GeminiProviderAdapter::supportsGenerateContent)
+          .filter(GeminiModelCatalog::supportsGenerateContent)
           .filter(model -> GeminiModelCatalog.isTextModel(model.path("name").asText()))
           .toList();
       List<ModelDescriptor> offered = text.stream()
           .filter(model -> GeminiModelCatalog.isOffered(model.path("name").asText()))
-          .map(GeminiProviderAdapter::toModelDescriptor)
+          .map(model -> GeminiModelCatalog.toDescriptor(model, CAPABILITIES))
           .filter(model -> !model.modelId().isBlank())
           .sorted(Comparator.comparing(ModelDescriptor::modelId))
           .toList();
@@ -155,49 +149,6 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
       throw new ProviderException(
           "MODEL_DISCOVERY_FAILED", "No se pudieron descubrir modelos", exception);
     }
-  }
-
-  /** Google lista recursos de imagen, audio y agentes junto a los modelos de
-   * chat. Solo se ofrecen candidatos de texto que el proveedor declara
-   * invocables con {@code generateContent}.
-   *
-   * @param model recurso del catálogo devuelto por el proveedor
-   * @return {@code true} si el modelo admite {@code generateContent} */
-  private static boolean supportsGenerateContent(JsonNode model) {
-    return StreamSupport.stream(model.path("supportedGenerationMethods").spliterator(), false)
-        .map(JsonNode::asText)
-        .anyMatch(GENERATE_CONTENT::equals);
-  }
-
-  /** Conserva la etiqueta y revisión del catálogo para que el selector pueda
-   * diferenciar los modelos compatibles sin inventar capacidades.
-   *
-   * @param model recurso del catálogo devuelto por el proveedor
-   * @return descriptor normalizado del modelo con sus capacidades */
-  private static ModelDescriptor toModelDescriptor(JsonNode model) {
-    String id = model.path("name").asText().replaceFirst("^models/", "").trim();
-    String displayName = model.path("displayName").asText().trim();
-    String revision = model.path("version").asText().trim();
-    return new ModelDescriptor(
-        id,
-        displayName.isBlank() ? id : displayName,
-        revision.isBlank() ? null : revision,
-        CAPABILITIES,
-        metadataOf(model));
-  }
-
-  /** Conserva el método de generación y, si Google lo publica, el tope de
-   * tokens de entrada como ventana de contexto certificable.
-   * @param model recurso del catálogo devuelto por el proveedor
-   * @return metadatos del modelo sin valores por defecto */
-  private static Map<String, Object> metadataOf(JsonNode model) {
-    JsonNode inputLimit = model.path(INPUT_TOKEN_LIMIT);
-    if (!inputLimit.isNumber() || inputLimit.longValue() <= 0) {
-      return Map.of(GENERATION_METHOD, GENERATE_CONTENT);
-    }
-    return Map.of(
-        GENERATION_METHOD, GENERATE_CONTENT,
-        CONTEXT_WINDOW_TOKENS, inputLimit.longValue());
   }
 
   @Override
