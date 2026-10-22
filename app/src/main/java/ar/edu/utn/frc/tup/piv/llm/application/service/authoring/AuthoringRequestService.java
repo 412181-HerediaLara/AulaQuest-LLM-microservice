@@ -8,11 +8,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundExceptio
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuthoringRequestStore;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringChangeSet;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringPaths;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringRequest;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringRequestException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.SnapshotFile;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -22,15 +19,14 @@ import org.springframework.transaction.annotation.Transactional;
  * enqueues; generation runs in the worker outside the HTTP request. */
 @Service
 public class AuthoringRequestService {
-  /** Maximum instruction length. */
-  private static final int MAX_INSTRUCTION_CHARS = 4000;
-
   /** Persistence and queue. */
   private final AuthoringRequestStore store;
   /** Canonical hashes. */
   private final AuthoringHashes hashes;
   /** Strict ChangeSet reader. */
   private final ChangeSetJsonReader reader;
+  /** Creation contract validator. */
+  private final AuthoringRequestValidator validator;
 
   /**
    * @param storeParam persistence and queue
@@ -44,6 +40,7 @@ public class AuthoringRequestService {
     this.store = storeParam;
     this.hashes = hashesParam;
     this.reader = readerParam;
+    this.validator = new AuthoringRequestValidator(hashesParam);
   }
 
   /** Creation data.
@@ -76,7 +73,7 @@ public class AuthoringRequestService {
   public Accepted request(
       UUID courseCohortId, Command command, String idempotencyKey, CallerIdentity actor) {
     UUID teacher = actor.delegatedUserId();
-    validate(courseCohortId, command, idempotencyKey, teacher);
+    validator.validate(courseCohortId, command, idempotencyKey, teacher);
     String payloadSha256 =
         hashes.payloadSha256(
             command.challengeId(),
@@ -161,73 +158,5 @@ public class AuthoringRequestService {
       throw new IdempotencyKeyReusedException();
     }
     return new Accepted(saved.request(), false);
-  }
-
-  // Validates the input contract and the canonical manifest hash match.
-  private void validate(
-      UUID courseCohortId, Command command, String idempotencyKey, UUID teacher) {
-    List<String> violations = new ArrayList<>();
-    if (courseCohortId == null) {
-      violations.add("course_cohort_id is required");
-    }
-    if (teacher == null) {
-      violations.add("The delegated identity is required");
-    }
-    if (idempotencyKey == null || idempotencyKey.isBlank()) {
-      violations.add("Idempotency-Key is required");
-    }
-    if (command.challengeId() == null) {
-      violations.add("challenge_id is required");
-    }
-    if (command.baseRevision() == null || command.baseRevision().isBlank()) {
-      violations.add("base_revision is required");
-    }
-    if (command.snapshotSha256() == null || command.snapshotSha256().isBlank()) {
-      violations.add("snapshot_sha256 is required");
-    }
-    if (command.instruction() == null || command.instruction().isBlank()) {
-      violations.add("instruction is required");
-    } else if (command.instruction().strip().length() > MAX_INSTRUCTION_CHARS) {
-      violations.add("instruction exceeds the maximum of " + MAX_INSTRUCTION_CHARS + " characters");
-    }
-    if (command.snapshot() == null) {
-      violations.add("snapshot is required");
-    } else {
-      validateSnapshot(command.snapshot(), violations);
-    }
-    if (!violations.isEmpty()) {
-      throw new InvalidAuthoringRequestException(violations);
-    }
-    String manifest = hashes.manifestSha256(command.snapshot());
-    if (!manifest.equalsIgnoreCase(command.snapshotSha256().strip())) {
-      throw new InvalidAuthoringRequestException(
-          List.of("snapshot_sha256 does not match the sent manifest"));
-    }
-  }
-
-  private void validateSnapshot(List<SnapshotFile> snapshot, List<String> violations) {
-    AuthoringHashes.duplicatePaths(snapshot)
-        .forEach(
-            path -> violations.add("duplicate path in snapshot: " + path));
-    for (SnapshotFile file : snapshot) {
-      if (file == null) {
-        violations.add("The snapshot contains a null file");
-        continue;
-      }
-      if (!AuthoringPaths.isSafe(file.path())) {
-        violations.add("invalid or out-of-repository path: " + safePath(file.path()));
-      }
-      if (file.content() == null) {
-        violations.add("File " + safePath(file.path()) + " has no content");
-      } else if (file.sha256() == null
-          || !hashes.sha256(file.content()).equalsIgnoreCase(file.sha256().strip())) {
-        violations.add("sha256 does not match the content of " + safePath(file.path()));
-      }
-    }
-  }
-
-  // Does not echo the raw path to avoid reflecting untrusted content.
-  private static String safePath(String path) {
-    return path == null || path.isBlank() ? "<empty>" : path;
   }
 }

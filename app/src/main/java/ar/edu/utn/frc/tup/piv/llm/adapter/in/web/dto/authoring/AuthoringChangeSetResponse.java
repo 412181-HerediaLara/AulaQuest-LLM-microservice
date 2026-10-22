@@ -6,15 +6,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.UUID;
 
-/** ChangeSet schema v1 en snake_case.
- * @param schemaVersion contract version
- * @param requestId UUID durable
- * @param courseCohortId cohorte
- * @param challengeId challenge
- * @param baseRevision repository revision
- * @param snapshotSha256 hash del manifiesto
- * @param summary resumen
- * @param operations cambios */
+/** ChangeSet schema v1 serialized in snake_case. */
 public record AuthoringChangeSetResponse(
     @JsonProperty("schema_version") int schemaVersion,
     @JsonProperty("request_id") UUID requestId,
@@ -41,11 +33,7 @@ public record AuthoringChangeSetResponse(
         changeSet.operations().stream().map(Operation::of).toList());
   }
 
-  /** Operation in snake_case.
-   * @param operation tipo
-   * @param path ruta
-   * @param beforeSha256 hash previo
-   * @param afterContent contenido final */
+  /** ChangeSet operation serialized in snake_case. */
   public record Operation(
       String operation,
       String path,

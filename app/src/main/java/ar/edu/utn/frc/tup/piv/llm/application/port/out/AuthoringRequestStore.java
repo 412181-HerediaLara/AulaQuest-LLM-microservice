@@ -7,20 +7,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Persistencia y cola de los pedidos de ChangeSet. */
+/** Persistence and queue for ChangeSet requests. */
 public interface AuthoringRequestStore {
-  /** Pedido nuevo a guardar.
-   * @param courseCohortId cohorte
-   * @param challengeId challenge
-   * @param requestedBy docente delegado
-   * @param idempotencyKey clave del llamador
-   * @param payloadSha256 canonical hash
-   * @param baseRevision repository revision
-   * @param snapshotSha256 hash del manifiesto
-   * @param instruction teacher instruction
-   * @param snapshot archivos del manifiesto
-   * @param requestId {@code X-Request-Id} de origen
-   * @param traceparent contexto W3C de origen */
+  /** New request to persist with its idempotency key and trace context. */
   record NewRequest(
       UUID courseCohortId,
       UUID challengeId,
@@ -34,28 +23,14 @@ public interface AuthoringRequestStore {
       String requestId,
       String traceparent) { }
 
-  /** Resultado de guardar.
-   * @param request pedido nuevo o el existente con la misma clave
-   * @param payloadSha256 huella del pedido guardado
-   * @param created whether it was created now */
+  /** Stored request, its payload hash and whether it was created now. */
   record Saved(AuthoringRequest request, String payloadSha256, boolean created) { }
 
-  /** ChangeSet persistido.
-   * @param contentJson JSON validado con claves snake_case
-   * @param contentSha256 hash del JSON
-   * @param deploymentId deployment that produced it
-   * @param provider proveedor
-   * @param modelId modelo */
+  /** Persisted validated ChangeSet with its audit metadata. */
   record StoredChangeSet(
       String contentJson, String contentSha256, UUID deploymentId, String provider, String modelId) { }
 
-  /** Validated ChangeSet ready to persist with its audit metadata.
-   * @param schemaVersion contract version
-   * @param contentJson JSON validado
-   * @param contentSha256 hash del JSON
-   * @param deploymentId deployment usado
-   * @param provider proveedor
-   * @param modelId modelo */
+  /** Validated ChangeSet ready to persist with its audit metadata. */
   record ReadyChangeSet(
       int schemaVersion,
       String contentJson,

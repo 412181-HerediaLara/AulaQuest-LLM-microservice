@@ -91,13 +91,7 @@ public class AuthoringChangeSetProducer {
     this.hashes = hashesParam;
   }
 
-  /** Validated ChangeSet and audit metadata.
-   * @param changeSet validated ChangeSet
-   * @param contentJson compact JSON with snake_case keys
-   * @param contentSha256 JSON hash
-   * @param deploymentId used deployment
-   * @param provider provider
-   * @param modelId model */
+  /** Validated ChangeSet plus the audit metadata of the deployment that produced it. */
   public record Produced(
       AuthoringChangeSet changeSet,
       String contentJson,
@@ -128,8 +122,6 @@ public class AuthoringChangeSetProducer {
                       SYSTEM_PROMPT,
                       userPrompt(request),
                       timeout));
-    } catch (AuthoringFailureException failure) {
-      throw failure;
     } catch (RuntimeException failure) {
       throw classify(failure);
     }
@@ -137,7 +129,7 @@ public class AuthoringChangeSetProducer {
     try {
       changeSet = reader.read(result.text(), request);
     } catch (InvalidAuthoringChangeSetException invalid) {
-      throw new AuthoringFailureException(INVALID_CHANGE_SET, invalid.getMessage(), false);
+      throw new AuthoringFailureException(INVALID_CHANGE_SET, invalid.getMessage(), false, invalid);
     }
     String contentJson = reader.write(changeSet);
     return new Produced(
@@ -167,32 +159,19 @@ public class AuthoringChangeSetProducer {
   }
 
   private static AuthoringFailureException classify(RuntimeException failure) {
+    if (failure instanceof AuthoringFailureException authoring) {
+      return authoring;
+    }
+    boolean first = true;
     for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
-      if (cause instanceof BudgetExceededException) {
-        return new AuthoringFailureException(
-            BUDGET_EXHAUSTED, "The course AI budget is exhausted", false);
+      AuthoringFailureException classified = classifyCause(cause);
+      if (classified != null) {
+        return classified;
       }
-      if (cause instanceof CourseAiDisabledException) {
-        return new AuthoringFailureException(AI_DISABLED, "This course does not use AI.", false);
-      }
-      if (cause instanceof ModelTimeoutException) {
-        return new AuthoringFailureException(
-            PROVIDER_TIMEOUT, "The provider did not answer in time", true);
-      }
-      if (cause instanceof ProviderUnavailableException) {
-        return new AuthoringFailureException(
-            PROVIDER_UNAVAILABLE, "The provider is unavailable", true);
-      }
-      if (cause instanceof InvalidModelResponseException) {
-        return new AuthoringFailureException(
-            INVALID_CHANGE_SET, "The model response is not a valid ChangeSet", false);
-      }
-      if (cause instanceof ProviderException provider) {
-        return providerFailure(provider);
-      }
-      if (cause instanceof IllegalStateException && cause != failure) {
+      if (cause instanceof IllegalStateException && !first) {
         break;
       }
+      first = false;
     }
     if (failure instanceof IllegalStateException) {
       return new AuthoringFailureException(
@@ -200,6 +179,32 @@ public class AuthoringChangeSetProducer {
     }
     return new AuthoringFailureException(
         PROVIDER_UNAVAILABLE, "ChangeSet generation failed", false);
+  }
+
+  private static AuthoringFailureException classifyCause(Throwable cause) {
+    if (cause instanceof BudgetExceededException) {
+      return new AuthoringFailureException(
+          BUDGET_EXHAUSTED, "The course AI budget is exhausted", false);
+    }
+    if (cause instanceof CourseAiDisabledException) {
+      return new AuthoringFailureException(AI_DISABLED, "This course does not use AI.", false);
+    }
+    if (cause instanceof ModelTimeoutException) {
+      return new AuthoringFailureException(
+          PROVIDER_TIMEOUT, "The provider did not answer in time", true);
+    }
+    if (cause instanceof ProviderUnavailableException) {
+      return new AuthoringFailureException(
+          PROVIDER_UNAVAILABLE, "The provider is unavailable", true);
+    }
+    if (cause instanceof InvalidModelResponseException) {
+      return new AuthoringFailureException(
+          INVALID_CHANGE_SET, "The model response is not a valid ChangeSet", false);
+    }
+    if (cause instanceof ProviderException provider) {
+      return providerFailure(provider);
+    }
+    return null;
   }
 
   private static AuthoringFailureException providerFailure(ProviderException provider) {

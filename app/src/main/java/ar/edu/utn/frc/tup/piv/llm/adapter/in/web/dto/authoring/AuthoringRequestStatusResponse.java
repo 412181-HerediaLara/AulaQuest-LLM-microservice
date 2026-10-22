@@ -6,18 +6,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Estado de un pedido, sin snapshot ni detalles del proveedor.
- * @param id UUID durable
- * @param courseCohortId cohorte
- * @param challengeId challenge
- * @param requestedBy docente delegado
- * @param status estado
- * @param attempts intentos
- * @param createdAt alta
- * @param updatedAt last change
- * @param finishedAt fin terminal
- * @param failureCode safe code
- * @param failureDetail detalle seguro */
+/** Request status without snapshot or provider details. */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record AuthoringRequestStatusResponse(
     UUID id,

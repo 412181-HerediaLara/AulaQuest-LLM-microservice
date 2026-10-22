@@ -39,8 +39,7 @@ public final class GatewayIdentitySupport {
     return callerIdentity(requireTrusted(trustedService, requiredScope));
   }
 
-  /** Same as the single-service variant, accepting an explicit list of trusted
-   * services for the same scope.
+  /** Accepts an explicit trusted-service list for the same scope.
    * @param trustedServices trusted service identities.
    * @param requiredScope scope required by the operation.
    * @return the resolved delegated identity.

@@ -19,6 +19,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -30,6 +31,11 @@ class AuthoringRequestStoreIT extends AbstractIntegrationIT {
   @Autowired
   private AuthoringRequestStore store;
   private final List<UUID> cohorts = new ArrayList<>();
+
+  @BeforeEach
+  void seedAuthoringDeployment() {
+    seedFakeFunctionAssignment("authoring", "fake-authoring");
+  }
 
   @AfterEach
   void cleanUp() {
@@ -155,14 +161,15 @@ class AuthoringRequestStoreIT extends AbstractIntegrationIT {
     var claimed = claim();
     UUID requestId = saved.request().id();
     AuthoringChangeSet changeSet = changeSet(saved.request());
+    AuthoringRequestStore.ReadyChangeSet ready = ready(changeSet);
 
-    assertThat(store.markReady(
-        requestId, claimed.attempts(), ready(changeSet)))
-        .isTrue();
-    assertThat(store.markReady(
-        requestId, claimed.attempts(), ready(changeSet)))
-        .isFalse();
-    assertThat(store.findChangeSet(requestId)).isPresent();
+    assertThat(store.markReady(requestId, claimed.attempts(), ready)).isTrue();
+    assertThat(store.markReady(requestId, claimed.attempts(), ready)).isFalse();
+    AuthoringRequestStore.StoredChangeSet stored =
+        store.findChangeSet(requestId).orElseThrow();
+    assertThat(stored.deploymentId()).isEqualTo(ready.deploymentId());
+    assertThat(stored.provider()).isEqualTo("fake");
+    assertThat(stored.modelId()).isEqualTo("model");
   }
 
   private AuthoringRequest claim() {
@@ -184,9 +191,13 @@ class AuthoringRequestStoreIT extends AbstractIntegrationIT {
     return active == null ? 0 : active;
   }
 
-  private static AuthoringRequestStore.ReadyChangeSet ready(AuthoringChangeSet changeSet) {
+  private AuthoringRequestStore.ReadyChangeSet ready(AuthoringChangeSet changeSet) {
+    UUID deployment =
+        jdbc.queryForObject(
+            "select model_deployment_id from llm.function_model_config where function = 'authoring'",
+            UUID.class);
     return new AuthoringRequestStore.ReadyChangeSet(
-        changeSet.schemaVersion(), "{}", SHA, UUID.randomUUID(), "fake", "model");
+        changeSet.schemaVersion(), "{}", SHA, deployment, "fake", "model");
   }
 
   private static AuthoringChangeSet changeSet(AuthoringRequest request) {

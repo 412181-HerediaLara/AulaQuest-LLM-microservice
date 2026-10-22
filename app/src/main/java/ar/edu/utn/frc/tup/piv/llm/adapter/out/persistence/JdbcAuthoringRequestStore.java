@@ -49,6 +49,8 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
   private static final double ADMISSION_DEFER_SECONDS = 1.0;
   /** Maximum candidate/cohort admission attempts per call. */
   private static final int MAX_ADMISSION_TRIES = 3;
+  /** Row count produced by a single-row update. */
+  private static final int SINGLE_ROW = 1;
   /** Failure code used by {@link #failExhausted(int)}. */
   private static final String ATTEMPTS_EXHAUSTED = "ATTEMPTS_EXHAUSTED";
   /** Safe failure detail used by {@link #failExhausted(int)}. */
@@ -166,7 +168,10 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
         deferIfPending(next);
         return Optional.empty();
       }
-      return claim(next.id(), lease, maxAttempts);
+      Optional<AuthoringRequest> claimed = claim(next.id(), lease, maxAttempts);
+      if (claimed.isPresent()) {
+        return claimed;
+      }
     }
     return Optional.empty();
   }
@@ -202,7 +207,7 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
             """,
             id,
             attempt);
-    if (updated != 1) {
+    if (updated != SINGLE_ROW) {
       return false;
     }
     jdbc.update(

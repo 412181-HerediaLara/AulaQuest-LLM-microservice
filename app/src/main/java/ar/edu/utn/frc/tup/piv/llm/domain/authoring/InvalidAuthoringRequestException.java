@@ -7,16 +7,16 @@ public final class InvalidAuthoringRequestException extends RuntimeException {
   private static final long serialVersionUID = 1L;
 
   /** Readable reasons without echoing untrusted content. */
-  private final List<String> violations;
+  private final List<String> reasons;
 
   /** @param violationsParam rejection reasons */
   public InvalidAuthoringRequestException(List<String> violationsParam) {
     super("The ChangeSet request is invalid");
-    this.violations = List.copyOf(violationsParam);
+    this.reasons = List.copyOf(violationsParam);
   }
 
   /** @return rejection reasons */
   public List<String> violations() {
-    return violations;
+    return reasons;
   }
 }

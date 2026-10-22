@@ -39,6 +39,11 @@ public class AuthoringJobProperties {
   /** Whether the backoff adds bounded random jitter. */
   private boolean retryJitter = true;
 
+  /** Binds {@code llm.authoring.*} through the setters below. */
+  public AuthoringJobProperties() {
+    // Bound by Spring Boot configuration properties.
+  }
+
   /** @return simultaneous jobs allowed per cohort */
   public int getMaxConcurrentJobsPerCohort() {
     return maxConcurrentJobsPerCohort;

@@ -121,6 +121,7 @@ public final class ApiExceptionHandler {
 
   /** Nombre de la propiedad RFC 9457 con el código corto histórico. */
   private static final String PROP_ERROR = "error";
+  private static final String PROP_VIOLATIONS = "violations";
 
   /** Código corto de error para datos inválidos/incompletos. */
   private static final String ERROR_VALIDATION = "validation_error";
@@ -197,7 +198,7 @@ public final class ApiExceptionHandler {
             LlmErrorCode.VALIDATION_ERROR,
             request);
     p.setProperty(PROP_ERROR, ERROR_VALIDATION);
-    p.setProperty("violations", exception.errors());
+    p.setProperty(PROP_VIOLATIONS, exception.errors());
     return p;
   }
 
@@ -369,7 +370,7 @@ public final class ApiExceptionHandler {
     ProblemDetail p =
         problem(HttpStatus.BAD_REQUEST, "The ChangeSet request is invalid", request);
     p.setProperty(PROP_ERROR, ERROR_VALIDATION);
-    p.setProperty("violations", exception.violations());
+    p.setProperty(PROP_VIOLATIONS, exception.violations());
     return p;
   }
 
@@ -446,7 +447,7 @@ public final class ApiExceptionHandler {
     ProblemDetail p =
         problem(HttpStatus.BAD_REQUEST, exception.getMessage(), LlmErrorCode.VALIDATION_ERROR, request);
     p.setProperty(PROP_ERROR, ERROR_VALIDATION);
-    p.setProperty("violations", exception.violations());
+    p.setProperty(PROP_VIOLATIONS, exception.violations());
     return p;
   }
 
