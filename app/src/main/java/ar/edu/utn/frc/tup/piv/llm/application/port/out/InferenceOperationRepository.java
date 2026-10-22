@@ -2,10 +2,12 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
-/** Operaciones de inferencia guardadas. Sin adaptador JDBC todavía: la tabla
- * depende de la retención y los nombres que confirme Desafíos Prácticos. */
+/** Operaciones de inferencia guardadas. */
 public interface InferenceOperationRepository {
 
   /** @param key identidad
@@ -21,4 +23,28 @@ public interface InferenceOperationRepository {
    * @param next operación nueva
    * @return si se reemplazó */
   boolean replace(InferenceOperation current, InferenceOperation next);
+
+  /** Toma operaciones ACCEPTED o WAITING cuyo turno llegó, con
+   * {@code FOR UPDATE SKIP LOCKED}, y les fija un turno nuevo.
+   * @param limit máximo a tomar
+   * @param backoff espera hasta el próximo turno de cada una
+   * @return las operaciones tomadas */
+  List<InferenceKey> claimRunnable(int limit, Duration backoff);
+
+  /** Toma operaciones OUTCOME_UNKNOWN, o DISPATCHED cuyo plazo venció, para
+   * reconciliarlas; nunca para reenviarlas.
+   * @param limit máximo a tomar
+   * @param backoff espera hasta el próximo turno de cada una
+   * @return las operaciones tomadas */
+  List<InferenceKey> claimUnresolved(int limit, Duration backoff);
+
+  /** Adelanta el turno de una operación en espera (el llamador reintentó).
+   * @param key identidad */
+  void wake(InferenceKey key);
+
+  /** Borra la salida de las operaciones cuya retención venció y las marcas de
+   * idempotencia de más de un año.
+   * @param now momento de la purga
+   * @return cuántas salidas se borraron */
+  int purge(Instant now);
 }

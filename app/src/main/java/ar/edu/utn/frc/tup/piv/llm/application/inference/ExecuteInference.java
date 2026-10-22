@@ -62,6 +62,9 @@ public class ExecuteInference {
     if (mode != CourseAiMode.AI_ENABLED) {
       return save(current, current.waiting(WaitReason.COURSE_MODE_UNAVAILABLE));
     }
+    if (!model.available(current.key().courseCohortId())) {
+      return save(current, current.waiting(WaitReason.MODEL_UNAVAILABLE));
+    }
     if (!budget.reserve(current.key(), current.payload().estimatedUsd())) {
       return save(current, current.waiting(WaitReason.BUDGET_EXHAUSTED));
     }

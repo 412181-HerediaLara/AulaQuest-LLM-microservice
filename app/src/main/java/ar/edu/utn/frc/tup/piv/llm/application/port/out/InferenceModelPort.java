@@ -2,11 +2,19 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
 import java.math.BigDecimal;
 import java.util.Optional;
+import java.util.UUID;
 
 /** Modelo de la función PRACTICAL_GRADER, por el AI Gateway. */
 public interface InferenceModelPort {
+
+  /** @param courseCohortId curso
+   * @return si el curso tiene un modelo habilitado para el evaluador de prácticos */
+  default boolean available(UUID courseCohortId) {
+    return true;
+  }
 
   /** Rechazo sin cobro: InferenceProviderRejectedException; enviado sin
    * respuesta: InferenceOutcomeUnknownException.
@@ -22,6 +30,17 @@ public interface InferenceModelPort {
   /** @param text salida original del modelo
    * @param truncated si el proveedor cortó la salida
    * @param costUsd costo de la llamada
-   * @param providerReported si el costo lo informó el proveedor */
-  record Reply(String text, boolean truncated, BigDecimal costUsd, boolean providerReported) { }
+   * @param providerReported si el costo lo informó el proveedor
+   * @param run modelo, uso y fin de la generación, o {@code null} */
+  record Reply(String text, boolean truncated, BigDecimal costUsd, boolean providerReported, ModelRun run) {
+
+    /** Respuesta sin datos de la llamada.
+     * @param text salida original
+     * @param truncated si se cortó
+     * @param costUsd costo
+     * @param providerReported si el costo lo informó el proveedor */
+    public Reply(String text, boolean truncated, BigDecimal costUsd, boolean providerReported) {
+      this(text, truncated, costUsd, providerReported, null);
+    }
+  }
 }

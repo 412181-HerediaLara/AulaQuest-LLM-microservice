@@ -5,7 +5,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceOperationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceStatus;
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -31,6 +34,8 @@ final class InferenceTestDoubles {
     final Map<InferenceKey, InferenceOperation> rows = new ConcurrentHashMap<>();
     /** Si se fija, el próximo replace pierde contra otro intento. */
     InferenceOperation interloper;
+    /** Operaciones despertadas por un reintento del llamador. */
+    final List<InferenceKey> woken = new ArrayList<>();
 
     @Override
     public Optional<InferenceOperation> find(InferenceKey key) {
@@ -55,6 +60,32 @@ final class InferenceTestDoubles {
       }
       rows.put(current.key(), next);
       return true;
+    }
+
+    @Override
+    public List<InferenceKey> claimRunnable(int limit, Duration backoff) {
+      return keysIn(limit, InferenceStatus.ACCEPTED, InferenceStatus.WAITING);
+    }
+
+    @Override
+    public List<InferenceKey> claimUnresolved(int limit, Duration backoff) {
+      return keysIn(limit, InferenceStatus.OUTCOME_UNKNOWN, InferenceStatus.DISPATCHED);
+    }
+
+    @Override
+    public void wake(InferenceKey key) {
+      woken.add(key);
+    }
+
+    @Override
+    public int purge(Instant now) {
+      return 0;
+    }
+
+    private List<InferenceKey> keysIn(int limit, InferenceStatus... statuses) {
+      var wanted = List.of(statuses);
+      return rows.values().stream().filter(op -> wanted.contains(op.status()))
+          .map(InferenceOperation::key).limit(limit).toList();
     }
   }
 
@@ -92,6 +123,7 @@ final class InferenceTestDoubles {
 
   /** Modelo con respuesta programable que cuenta los envíos. */
   static final class Model implements InferenceModelPort {
+    boolean available = true;
     Supplier<Reply> next = () -> reply("{\"score\":80}");
     Optional<Reply> recorded = Optional.empty();
     int invocations;
@@ -104,6 +136,11 @@ final class InferenceTestDoubles {
     public Reply invoke(InferenceKey key, InferenceOperation.Payload payload) {
       invocations++;
       return next.get();
+    }
+
+    @Override
+    public boolean available(UUID courseCohortId) {
+      return available;
     }
 
     @Override

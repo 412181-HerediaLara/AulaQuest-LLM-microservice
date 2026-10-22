@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceModelPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceCost;
@@ -14,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation.FailureRea
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation.WaitReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InvalidInferenceTransition;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.UnsupportedSchemaException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -28,7 +30,7 @@ class InferenceUseCasesTest {
   private final InferenceTestDoubles.Budget budget = new InferenceTestDoubles.Budget();
   private final InferenceTestDoubles.Model model = new InferenceTestDoubles.Model();
   private final AtomicReference<CourseAiMode> mode = new AtomicReference<>(CourseAiMode.AI_ENABLED);
-  private final AcceptInference accept = new AcceptInference(operations, id -> mode.get(), budget, mapper);
+  private final AcceptInference accept = new AcceptInference(operations, id -> mode.get(), budget, mapper, model);
   private final ExecuteInference execute =
       new ExecuteInference(new InferencePorts(operations, id -> mode.get(), budget, model), mapper);
   private final ReconcileInference reconcile = new ReconcileInference(operations, model, budget, mapper);
@@ -96,7 +98,7 @@ class InferenceUseCasesTest {
         rows.put(operation.key(), operation);
         return false;
       }
-    }, id -> CourseAiMode.AI_ENABLED, budget, mapper);
+    }, id -> CourseAiMode.AI_ENABLED, budget, mapper, model);
 
     assertThat(raced.accept(new AcceptInference.Command(KEY, "h", true, PAYLOAD)).created()).isFalse();
   }
@@ -240,5 +242,36 @@ class InferenceUseCasesTest {
 
     assertThat(cancel.cancel(KEY)).contains(won);
     assertThat(budget.events).containsExactly("reserve");
+  }
+
+  @Test
+  void withoutAModelTheRequestIsRejectedAndAnAcceptedOneWaits() {
+    model.available = false;
+    assertThatThrownBy(() -> accepted("h")).isInstanceOf(InferenceRejectedException.class)
+        .hasMessage("model_unavailable");
+    assertThat(operations.rows).isEmpty();
+
+    model.available = true;
+    accepted("h");
+    model.available = false;
+    var waiting = run();
+
+    assertThat(waiting.status()).isEqualTo(InferenceStatus.WAITING);
+    assertThat(waiting.detail().waitReason()).isEqualTo(WaitReason.MODEL_UNAVAILABLE);
+    assertThat(model.invocations).isZero();
+  }
+
+  @Test
+  void theModelRunIsKeptOnCompletedAndFailedOperations() {
+    var facts = new ModelRun(new ModelRun.Model("fake", "m", "cfg-1"), new ModelRun.Usage(10, 5, true),
+        ModelRun.FinishReason.LENGTH);
+    accepted("h");
+    model.next = () -> new InferenceModelPort.Reply("{\"score\":", true, BigDecimal.ONE, true, facts);
+
+    var truncated = run();
+
+    assertThat(truncated.detail().failureReason()).isEqualTo(FailureReason.OUTPUT_TRUNCATED);
+    assertThat(truncated.detail().output()).isEqualTo("{\"score\":");
+    assertThat(truncated.detail().run()).isEqualTo(facts);
   }
 }
