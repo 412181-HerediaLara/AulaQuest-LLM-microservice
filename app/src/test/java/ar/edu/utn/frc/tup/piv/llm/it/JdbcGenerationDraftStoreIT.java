@@ -193,6 +193,57 @@ class JdbcGenerationDraftStoreIT extends AbstractGenerationIT {
   }
 
   @Test
+  @DisplayName("emparejar, ordenar y completar se guardan y se leen sin perder la estructura")
+  void savesAndReadsTheStructuredQuestionTypes() {
+    UUID reqId = insertReadyRequest(UUID.randomUUID());
+    SourceFragment src = GeneratorFixtures.fragment(UUID.randomUUID(), "doc1.pdf", 1, 0, "Texto");
+    QuestionAnswer matching =
+        new QuestionAnswer.Matching(
+            List.of(new QuestionAnswer.Pair("Pila", "LIFO"), new QuestionAnswer.Pair("Cola", "FIFO")));
+    QuestionAnswer ordering = new QuestionAnswer.Ordering(List.of("Calcular", "Ubicar", "Agregar"));
+    QuestionAnswer missing =
+        new QuestionAnswer.MissingWord(
+            "Una pila apila y ___ elementos.",
+            List.of(new QuestionAnswer.Gap(List.of("desapila", "encola", "ordena"), 0)));
+    List<ReviewedQuestion> questions =
+        List.of(
+            structured(1, matching, src), structured(2, ordering, src), structured(3, missing, src));
+    draftStore.saveInitialDraftIfAbsent(
+        ReviewDraft.initial(
+            UUID.randomUUID(),
+            reqId,
+            COHORT,
+            TEACHER,
+            new ModelUsage("groq", "llama-3.3-70b", "v1", 100L, 50L, 2),
+            questions,
+            Instant.now()));
+
+    ReviewDraft found = draftStore.findLatest(COHORT, reqId).orElseThrow();
+
+    assertThat(found.questions())
+        .extracting(ReviewedQuestion::type)
+        .containsExactly(QuestionType.MATCHING, QuestionType.ORDERING, QuestionType.MISSING_WORD);
+    assertThat(found.questions())
+        .extracting(ReviewedQuestion::answer)
+        .containsExactly(matching, ordering, missing);
+  }
+
+  private static ReviewedQuestion structured(int position, QuestionAnswer answer, SourceFragment src) {
+    return new ReviewedQuestion(
+        UUID.randomUUID(),
+        position,
+        answer.type(),
+        Difficulty.MEDIUM,
+        "Consigna " + position,
+        answer,
+        ReviewStatus.PENDING,
+        false,
+        0,
+        List.of(),
+        src);
+  }
+
+  @Test
   @DisplayName("regenerationContext devuelve el tema y las indicaciones del pedido, por cohorte")
   void readsTheRegenerationContextOfTheRequest() {
     UUID reqId = insertReadyRequest(UUID.randomUUID());

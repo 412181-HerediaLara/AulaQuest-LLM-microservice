@@ -189,6 +189,48 @@ class FakeAiProviderAdapterTest {
   }
 
   @Test
+  void generatorBuildsAValidMatchingQuestionWithDistinctPairs() throws Exception {
+    JsonNode question = invokeGenerator("MATCHING", FRAGMENT);
+
+    assertThat(question.path("type").asText()).isEqualTo("MATCHING");
+    assertThat(question.path("statement").asText()).hasSizeBetween(10, 500);
+    JsonNode pairs = question.path("pairs");
+    assertThat(pairs).hasSize(3);
+    Set<String> lefts = new HashSet<>();
+    pairs.forEach(pair -> {
+      assertThat(pair.path("left").asText()).isNotBlank();
+      assertThat(pair.path("right").asText()).isNotBlank();
+      lefts.add(pair.path("left").asText().toLowerCase());
+    });
+    assertThat(lefts).hasSize(3);
+  }
+
+  @Test
+  void generatorBuildsAValidOrderingQuestion() throws Exception {
+    JsonNode question = invokeGenerator("ORDERING", FRAGMENT);
+
+    assertThat(question.path("type").asText()).isEqualTo("ORDERING");
+    JsonNode items = question.path("orderedItems");
+    assertThat(items).hasSize(3);
+    Set<String> distinct = new HashSet<>();
+    items.forEach(item -> distinct.add(item.asText().toLowerCase()));
+    assertThat(distinct).hasSize(3);
+  }
+
+  @Test
+  void generatorBuildsAValidMissingWordQuestionWithOneMarkerPerGap() throws Exception {
+    JsonNode question = invokeGenerator("MISSING_WORD", FRAGMENT);
+
+    assertThat(question.path("type").asText()).isEqualTo("MISSING_WORD");
+    String text = question.path("text").asText();
+    JsonNode gaps = question.path("gaps");
+    assertThat(gaps).hasSize(1);
+    assertThat(text.split("___", -1)).hasSize(2);
+    assertThat(gaps.get(0).path("options")).hasSize(3);
+    assertThat(gaps.get(0).path("correctIndex").asInt()).isZero();
+  }
+
+  @Test
   void generatorTakesTheLastFragmentBlockAndNotTheSystemMention() throws Exception {
     String first = "PRIMERBLOQUE contiene la palabra alfabeto y solo eso.";
     String last = "SEGUNDOBLOQUE explica que la recursion se apoya en un caso base claro.";

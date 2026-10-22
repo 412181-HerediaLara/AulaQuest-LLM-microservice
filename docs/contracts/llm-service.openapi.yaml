@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.6.0
+  version: 4.7.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.7.0 (aditivo)
+
+    El generador de preguntas teóricas suma tres tipos: `MATCHING` (emparejar), `ORDERING` (ordenar) y `MISSING_WORD` (completar huecos eligiendo entre opciones). `type_percent` acepta las claves nuevas en mayúscula y en snake_case. `DraftQuestion` y `EditDraftQuestion` suman los campos opcionales `pairs`, `ordered_items`, `text` y `gaps`, con la misma forma que el banco de Tema 04. Los cuatro tipos existentes, sus campos, las rutas y los errores no cambian: un consumidor que no conoce los tipos nuevos sigue funcionando.
 
     ## Cambios de la 4.6.0 (aditivo)
 
@@ -5087,7 +5091,7 @@ components:
       properties:
         kind: { type: string, enum: [THEORY, PRACTICAL], description: "El generador real de cada tipo llega con su historia; el simulado procesa ambos." }
         total_questions: { type: integer, minimum: 1, maximum: 30, description: "Tope configurable (llm.generator.max-questions)." }
-        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta; suma 100. La clave se acepta en mayúscula (`MULTIPLE_CHOICE`) o en snake_case (`multiple_choice`, la que manda el front compartido); la misma clave en las dos formas se rechaza.", propertyNames: { enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER, multiple_choice, true_false, short_answer, open_answer] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
+        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta; suma 100. La clave se acepta en mayúscula (`MULTIPLE_CHOICE`) o en snake_case (`multiple_choice`, la que manda el front compartido); la misma clave en las dos formas se rechaza.", propertyNames: { enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER, MATCHING, ORDERING, MISSING_WORD, multiple_choice, true_false, short_answer, open_answer, matching, ordering, missing_word] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         difficulty_percent: { type: object, description: "Porcentaje entero por dificultad; suma 100. Un nivel único es 100 % en ese nivel. La clave se acepta en mayúscula (`EASY`) o en snake_case (`easy`).", propertyNames: { enum: [EASY, MEDIUM, HARD, easy, medium, hard] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         documents:
           type: array
@@ -5178,7 +5182,7 @@ components:
         opcional ausente no se envía. Solo lo ve el docente que hizo el pedido (el resto recibe 404): las indicaciones libres
         nunca llegan a otro docente.
       properties:
-        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta pedido.", propertyNames: { enum: [multiple_choice, true_false, short_answer, open_answer] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
+        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta pedido.", propertyNames: { enum: [multiple_choice, true_false, short_answer, open_answer, matching, ordering, missing_word] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         difficulty_percent: { type: object, description: "Porcentaje entero por dificultad pedido.", propertyNames: { enum: [easy, medium, hard] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         documents:
           type: array
@@ -5235,7 +5239,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         position: { type: integer, minimum: 1 }
-        type: { type: string, enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER] }
+        type: { type: string, enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER, MATCHING, ORDERING, MISSING_WORD] }
         difficulty: { type: string, enum: [EASY, MEDIUM, HARD] }
         statement: { type: string, description: "Enunciado de la pregunta. Puede ser nulo si generation_failed es true." }
         options:
@@ -5245,6 +5249,22 @@ components:
         correct_option_index: { type: integer, minimum: 0, description: "Índice (0-based) de la opción correcta para MULTIPLE_CHOICE." }
         correct_answer: { type: boolean, description: "Respuesta esperada para TRUE_FALSE." }
         expected_answer: { type: string, description: "Respuesta esperada para SHORT_ANSWER o guía esperada para OPEN_ANSWER." }
+        pairs:
+          type: array
+          minItems: 2
+          items: { $ref: '#/components/schemas/DraftQuestionPair' }
+          description: "MATCHING: pares correctos (por ejemplo concepto y definición). Cada `left` y cada `right` aparece una sola vez."
+        ordered_items:
+          type: array
+          minItems: 3
+          items: { type: string, minLength: 1 }
+          description: "ORDERING: elementos en el orden correcto, sin repetidos. El orden en que se muestran lo decide quien presenta la pregunta."
+        text: { type: string, description: "MISSING_WORD: texto con un marcador `___` por cada hueco, en el mismo orden que `gaps`." }
+        gaps:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/DraftQuestionGap' }
+          description: "MISSING_WORD: opciones de cada hueco y la correcta."
         review_status: { type: string, enum: [PENDING, APPROVED, DISCARDED] }
         edited: { type: boolean, description: "Indica si la pregunta fue modificada manualmente por el docente." }
         regenerations_used: { type: integer, minimum: 0, maximum: 3, description: "Cantidad de regeneraciones consumidas por esta pregunta." }
@@ -5265,6 +5285,20 @@ components:
             instruction_suspect:
               type: boolean
               description: "Advertencia para la revisión: el fragmento trae posibles instrucciones embebidas o delimitadores falsos. Marca el fragmento, no bloquea la generación."
+    DraftQuestionPair:
+      type: object
+      required: [left, right]
+      description: "Par correcto de una pregunta MATCHING."
+      properties:
+        left: { type: string, minLength: 1 }
+        right: { type: string, minLength: 1 }
+    DraftQuestionGap:
+      type: object
+      required: [options, correct_index]
+      description: "Hueco de una pregunta MISSING_WORD."
+      properties:
+        options: { type: array, minItems: 2, items: { type: string, minLength: 1 } }
+        correct_index: { type: integer, minimum: 0, description: "Índice (desde 0) de la opción correcta." }
     EditDraftQuestion:
       type: object
       required: [statement]
@@ -5278,6 +5312,22 @@ components:
         correct_option_index: { type: integer, minimum: 0, description: "Índice de la opción correcta para MULTIPLE_CHOICE." }
         correct_answer: { type: boolean, description: "Respuesta esperada para TRUE_FALSE." }
         expected_answer: { type: string, description: "Respuesta esperada para SHORT_ANSWER o guía para OPEN_ANSWER." }
+        pairs:
+          type: array
+          minItems: 2
+          items: { $ref: '#/components/schemas/DraftQuestionPair' }
+          description: "MATCHING: pares correctos (por ejemplo concepto y definición). Cada `left` y cada `right` aparece una sola vez."
+        ordered_items:
+          type: array
+          minItems: 3
+          items: { type: string, minLength: 1 }
+          description: "ORDERING: elementos en el orden correcto, sin repetidos. El orden en que se muestran lo decide quien presenta la pregunta."
+        text: { type: string, description: "MISSING_WORD: texto con un marcador `___` por cada hueco, en el mismo orden que `gaps`." }
+        gaps:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/DraftQuestionGap' }
+          description: "MISSING_WORD: opciones de cada hueco y la correcta."
     ReviewDraftQuestion:
       type: object
       required: [review_status]
