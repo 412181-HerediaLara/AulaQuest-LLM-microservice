@@ -192,6 +192,10 @@ public class ModelAssignmentService {
 
   // ADR-027: la key de un curso no puede terminar usándose en toda la plataforma.
   private static void rejectCourseModels(List<ModelAssignmentCandidatePort.AdminDeployment> deployments) {
+    // 2026-10-21: la key personal de un docente nunca es de la plataforma.
+    if (deployments.stream().anyMatch(d -> d.credentialOwnerId() != null)) {
+      throw new IllegalArgumentException("Un modelo de la key personal de un docente no se puede asignar globalmente");
+    }
     if (deployments.stream().anyMatch(d -> d.credentialCourseId() != null)) {
       throw new IllegalArgumentException("Un modelo de la clave de un curso no se puede asignar globalmente");
     }

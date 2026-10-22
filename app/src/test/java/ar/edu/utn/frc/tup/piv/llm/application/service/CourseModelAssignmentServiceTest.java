@@ -51,23 +51,32 @@ class CourseModelAssignmentServiceTest {
     verify(courses).replace(COURSE, "tutor", new Assignment(groq, List.of(ownKey), "ACTIVE"), ACTOR);
   }
 
+  // Decisión del 2026-10-21: ninguna función del curso usa una key personal, ni
+  // la del propio docente ni la de otro; la suya se activa en /personal-keys.
   @Test
-  void aTeacherAssignsTheirOwnKeyButNotAnotherTeachersOne() {
+  void noCourseFunctionAcceptsAPersonalKeyNotEvenTheTeachersOwn() {
     UUID mine = UUID.randomUUID();
     UUID theirs = UUID.randomUUID();
+    UUID platform = UUID.randomUUID();
     when(courses.candidates(List.of(mine))).thenReturn(List.of(
         new Candidate(mine, true, new CourseModelAssignmentPort.CandidateKey(UUID.randomUUID(), null, ACTOR), "chat",
             "fake")));
     when(courses.candidates(List.of(theirs))).thenReturn(List.of(
         new Candidate(theirs, true, new CourseModelAssignmentPort.CandidateKey(UUID.randomUUID(), null,
             UUID.randomUUID()), "chat", "fake")));
+    when(courses.candidates(List.of(platform))).thenReturn(List.of(
+        new Candidate(platform, true, UUID.randomUUID(), null, "chat", "fake")));
 
-    var view = service.assign(COURSE, ModelFunction.MODERATOR, List.of(mine), ACTOR);
+    for (ModelFunction function : List.of(ModelFunction.TUTOR, ModelFunction.MODERATOR, ModelFunction.EVALUATOR)) {
+      assertThatThrownBy(() -> service.assign(COURSE, function, List.of(mine), ACTOR))
+          .hasMessageContaining("IA de la plataforma");
+      assertThatThrownBy(() -> service.assign(COURSE, function, List.of(theirs), ACTOR))
+          .hasMessageContaining("IA de la plataforma");
+    }
+    var view = service.assign(COURSE, ModelFunction.MODERATOR, List.of(platform), ACTOR);
 
     assertThat(view.assignedBy()).isEqualTo(ACTOR);
     assertThat(view.assignedAt()).isNotNull();
-    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.MODERATOR, List.of(theirs), ACTOR))
-        .hasMessageContaining("otro docente");
   }
 
   @Test
@@ -110,6 +119,33 @@ class CourseModelAssignmentServiceTest {
     var view = service.assign(COURSE, ModelFunction.EVALUATOR, List.of(model), ACTOR);
 
     assertThat(view.activationState()).isEqualTo("PENDING_CALIBRATION");
+  }
+
+  @Test
+  void thePracticalGraderRulesRightAwayWithoutBackups() {
+    UUID model = UUID.randomUUID();
+    when(courses.candidates(List.of(model))).thenReturn(List.of(chat(model, UUID.randomUUID(), null)));
+
+    var view = service.assign(COURSE, ModelFunction.PRACTICAL_GRADER, List.of(model), ACTOR);
+
+    assertThat(view.activationState()).isEqualTo("ACTIVE");
+    verify(courses).replace(COURSE, "practical_grader", new Assignment(model, List.of(), "ACTIVE"), ACTOR);
+    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.PRACTICAL_GRADER,
+        List.of(model, UUID.randomUUID()), ACTOR)).hasMessageContaining("Solo el tutor admite respaldos");
+  }
+
+  @Test
+  void goingBackToTheGlobalPracticalGraderDoesNotRecalibrate() {
+    var recalibration = mock(ar.edu.utn.frc.tup.piv.llm.application.worker.RecalibrationScheduler
+        .RecalibrationTrigger.class);
+    var withTrigger = new CourseModelAssignmentService(courses, global, providers, recalibration);
+    when(global.loadRuntime(any())).thenReturn(new ModelCandidateChainPort.RuntimeChain(
+        ModelFunction.PRACTICAL_GRADER, true, List.of(candidate(0, UUID.randomUUID()))));
+    when(courses.delete(COURSE, "practical_grader")).thenReturn(true);
+
+    assertThat(withTrigger.reset(COURSE, ModelFunction.PRACTICAL_GRADER).source()).isEqualTo("GLOBAL");
+
+    verifyNoInteractions(recalibration);
   }
 
   @Test
@@ -178,11 +214,13 @@ class CourseModelAssignmentServiceTest {
     when(global.loadRuntime(ModelFunction.EVALUATOR)).thenThrow(new IllegalStateException("sin modelo"));
     when(global.loadRuntime(ModelFunction.EMBEDDING))
         .thenThrow(new org.springframework.dao.InvalidDataAccessApiUsageException("sin modelo"));
+    when(global.loadRuntime(ModelFunction.PRACTICAL_GRADER)).thenThrow(new IllegalStateException("sin modelo"));
 
     var views = service.list(COURSE);
 
     assertThat(views).extracting(CourseModelAssignmentService.FunctionView::function).containsExactly(
-        ModelFunction.TUTOR, ModelFunction.MODERATOR, ModelFunction.EVALUATOR, ModelFunction.EMBEDDING);
+        ModelFunction.TUTOR, ModelFunction.MODERATOR, ModelFunction.EVALUATOR, ModelFunction.EMBEDDING,
+        ModelFunction.PRACTICAL_GRADER);
     assertThat(views.get(0).source()).isEqualTo("GLOBAL");
     assertThat(views.get(0).backups()).containsExactly(globalBackup);
     assertThat(views.get(1).source()).isEqualTo("COURSE");
