@@ -33,7 +33,7 @@ public final class GatewayIdentitySupport {
    * @param trustedService identidad de servicio confiable esperada.
    * @param requiredScope scope requerido para la operación.
    * @return la identidad delegada resuelta.
-   * @throws CodedException 401/403 según falte el permiso o la
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 según falte el permiso o la
    *     identidad delegada sea inválida */
   public static CallerIdentity requireServiceAndScope(String trustedService, String requiredScope) {
     return callerIdentity(requireTrusted(trustedService, requiredScope));
@@ -44,7 +44,7 @@ public final class GatewayIdentitySupport {
    * @param trustedService identidad de servicio confiable esperada.
    * @param requiredScope scope requerido para la operación.
    * @return el llamador, con el usuario delegado si lo informó.
-   * @throws CodedException 401 sin permiso; 403 delegado inválido */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401 sin permiso; 403 delegado inválido */
   public static CallerIdentity requireServiceOnly(String trustedService, String requiredScope) {
     Authentication auth = requireTrusted(trustedService, requiredScope);
     GatewayCallerDetails details = detailsOf(auth);
@@ -60,7 +60,7 @@ public final class GatewayIdentitySupport {
    * @param requiredScope scope requerido.
    * @param learnerId alumno del cuerpo, puede ser {@code null}.
    * @return la identidad del alumno que interactúa.
-   * @throws CodedException 401 sin permiso; 403 delegado inválido */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401 sin permiso; 403 delegado inválido */
   public static CallerIdentity requireServiceAndScopeForLearner(
       String trustedService, String requiredScope, UUID learnerId) {
     Authentication auth = requireTrusted(trustedService, requiredScope);
@@ -99,7 +99,7 @@ public final class GatewayIdentitySupport {
    * @param trustedService identidad de servicio confiable esperada.
    * @param requiredScope scope institucional requerido.
    * @return la identidad delegada resuelta.
-   * @throws CodedException 403/401 según falte el rol, el permiso o
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 403/401 según falte el rol, el permiso o
    *     la identidad delegada sea inválida */
   public static CallerIdentity requireAdminAndScope(String trustedService, String requiredScope) {
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -114,7 +114,7 @@ public final class GatewayIdentitySupport {
    * @param requiredScope scope requerido.
    * @param delegatingServices servicios que delegan el rol ADMIN.
    * @return la identidad delegada resuelta.
-   * @throws CodedException 403 sin ADMIN o delegación; 401 sin scope */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 403 sin ADMIN o delegación; 401 sin scope */
   public static CallerIdentity requireAdminAndScope(
       String trustedService, String requiredScope, Set<String> delegatingServices) {
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();

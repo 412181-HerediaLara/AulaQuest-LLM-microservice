@@ -34,7 +34,7 @@ public class CalibrationStatusAuthorization {
   }
 
   /** @return el servicio llamador, con su usuario delegado si lo informó
-   * @throws CodedException 401 sin el
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401 sin el
    *     scope; 403 si el usuario delegado viene y es inválido */
   public CallerIdentity require() {
     return GatewayIdentitySupport.requireServiceOnly(trustedService, requiredScope);

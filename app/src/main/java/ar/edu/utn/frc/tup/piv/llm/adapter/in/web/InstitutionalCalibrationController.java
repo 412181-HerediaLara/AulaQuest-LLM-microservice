@@ -52,7 +52,7 @@ public class InstitutionalCalibrationController {
   /** Obtiene el perfil de calibración institucional configurado (rúbrica y
    * golden set vigentes).
    * @return el perfil configurado.
-   * @throws CodedException si no hay perfil institucional (409) */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException si no hay perfil institucional (409) */
   @GetMapping("/profile")
   public InstitutionalProfileResponse profile() {
     authorization.requireHumanAdminOrInstitutionalManager();
@@ -84,7 +84,7 @@ public class InstitutionalCalibrationController {
    * modelo candidato configurados.
    * @param key clave de idempotencia para evitar corridas duplicadas.
    * @return 202 Accepted con la corrida encolada.
-   * @throws CodedException si no hay perfil institucional (409) */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException si no hay perfil institucional (409) */
   @PostMapping("/runs")
   public ResponseEntity<CalibrationRunResponse> create(
       @RequestHeader("Idempotency-Key") UUID key) {

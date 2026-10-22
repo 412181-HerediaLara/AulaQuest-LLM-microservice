@@ -44,7 +44,7 @@ public final class GatewayUserSupport {
    * (PROFESSOR, GESTOR, TEACHER o DOCENTE) tiene keys propias. Un servicio no
    * puede tenerlas.
    * @return el docente que llama
-   * @throws CodedException 401 sin usuario, 403 si no es docente */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401 sin usuario, 403 si no es docente */
   public static CallerIdentity requireHumanTeacherAccount() {
     CallerIdentity user = gatewayUser().orElseThrow(
         () -> LlmErrorCode.UNAUTHENTICATED.exception("Requiere un usuario"));
@@ -60,7 +60,7 @@ public final class GatewayUserSupport {
   /** Usuario: exige ADMIN. Servicio: aplica la regla que ya tenía.
    * @param serviceRule autorización vigente para servicios
    * @return el usuario ADMIN o la identidad que resuelva la regla
-   * @throws CodedException 403 si el usuario no es ADMIN */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 403 si el usuario no es ADMIN */
   public static CallerIdentity requireAdminUserOr(Supplier<CallerIdentity> serviceRule) {
     Optional<CallerIdentity> user = gatewayUser();
     if (user.isEmpty()) {

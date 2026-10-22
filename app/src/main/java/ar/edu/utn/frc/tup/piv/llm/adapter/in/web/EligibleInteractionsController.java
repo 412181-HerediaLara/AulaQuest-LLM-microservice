@@ -60,7 +60,7 @@ public class EligibleInteractionsController {
    * @param courseId curso propietario de la interacción.
    * @param interactionId interacción a previsualizar.
    * @return la vista previa anonimizada.
-   * @throws CodedException 404 si no existe o no es elegible */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 404 si no existe o no es elegible */
   @PostMapping("/{interactionId}/anonymize-preview")
   public ResponseEntity<JsonNode> preview(
       @PathVariable UUID courseId,

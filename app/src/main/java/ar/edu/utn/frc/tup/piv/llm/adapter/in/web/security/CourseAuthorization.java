@@ -87,7 +87,7 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    *
    * @param courseId curso sobre el que se exige el rol.
    * @param actor identidad del llamador.
-   * @throws CodedException 403 si el actor no es docente activo del curso.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 403 si el actor no es docente activo del curso.
    */
   @Override
   public void requireCourseTeacher(UUID courseId, CallerIdentity actor) {
@@ -111,7 +111,7 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    *
    * @param courseId curso sobre el que se exige el rol.
    * @param actor identidad del llamador.
-   * @throws CodedException 403 si el actor no puede operar el generador.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 403 si el actor no puede operar el generador.
    */
   public void requireGenerationTeacher(UUID courseId, CallerIdentity actor) {
     if (!requireMembership && actor != null && actor.user()) {
@@ -134,7 +134,7 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
    *
    * @param courseId curso sobre el que se exige el permiso.
    * @param actor identidad del llamador.
-   * @throws CodedException 403 si el actor no puede mutar el curso.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 403 si el actor no puede mutar el curso.
    */
   @Override
   public void requireCourseMutation(UUID courseId, CallerIdentity actor) {

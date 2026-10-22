@@ -24,7 +24,7 @@ public class AppealAuthorization {
   }
 
   /** @return la identidad del llamador, con el alumno como delegado
-   * @throws CodedException 401/403 */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
   public CallerIdentity require() {
     return GatewayIdentitySupport.requireServiceAndScope(trustedService, requiredScope);
   }

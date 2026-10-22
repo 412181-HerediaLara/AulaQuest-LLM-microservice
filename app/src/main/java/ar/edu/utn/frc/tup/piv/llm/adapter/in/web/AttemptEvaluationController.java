@@ -35,7 +35,7 @@ public class AttemptEvaluationController {
 
   /** @param attemptId intento consultado
    * @return la nota del intento del alumno que consulta
-   * @throws CodedException 401 sin alumno, 404 si no existe o es ajeno */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401 sin alumno, 404 si no existe o es ajeno */
   @GetMapping("/{attemptId}/evaluation")
   public AttemptEvaluationResponse evaluation(@PathVariable UUID attemptId) {
     UUID learnerId = authorization.require().delegatedUserId();
