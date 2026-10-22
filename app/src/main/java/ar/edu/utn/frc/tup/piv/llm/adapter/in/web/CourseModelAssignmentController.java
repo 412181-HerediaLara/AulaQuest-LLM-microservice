@@ -7,6 +7,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Max;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -59,6 +61,10 @@ public class CourseModelAssignmentController {
   public AssignmentView assign(
       @PathVariable UUID courseId, @PathVariable String function, @Valid @RequestBody AssignmentRequest request) {
     var actor = courses.requireCourseEditor(courseId, authorization::require);
+    if (request.backups() != null && request.backups().stream().map(Backup::priority).distinct().count()
+        != request.backups().size()) {
+      throw new IllegalArgumentException("Las prioridades de respaldo no pueden repetirse");
+    }
     List<UUID> chain = new java.util.ArrayList<>();
     chain.add(request.principal());
     if (request.backups() != null) {
@@ -112,11 +118,12 @@ public class CourseModelAssignmentController {
   /** @param principal modelo principal
    * @param backups respaldos con prioridad (solo tutor) */
   public record AssignmentRequest(
-      @NotNull @JsonProperty("principal_model_deployment_id") UUID principal, List<@Valid Backup> backups) { }
+      @NotNull @JsonProperty("principal_model_deployment_id") UUID principal, List<@NotNull @Valid Backup> backups) { }
 
   /** @param modelDeploymentId modelo de respaldo
    * @param priority 1 o 2 */
-  public record Backup(@NotNull @JsonProperty("model_deployment_id") UUID modelDeploymentId, int priority) { }
+  public record Backup(@NotNull @JsonProperty("model_deployment_id") UUID modelDeploymentId,
+      @Min(1) @Max(2) int priority) { }
 
   /** @param function función en mayúscula
    * @param source {@code COURSE} (personalizada) o {@code GLOBAL} (hereda)
