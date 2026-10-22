@@ -45,12 +45,12 @@ public interface InferenceModelPort {
   record Reply(String text, boolean truncated, BigDecimal costUsd, boolean providerReported, ModelRun run) {
 
     /** Respuesta sin datos de la llamada.
-     * @param text salida original
-     * @param truncated si se cortó
-     * @param costUsd costo
-     * @param providerReported si el costo lo informó el proveedor */
-    public Reply(String text, boolean truncated, BigDecimal costUsd, boolean providerReported) {
-      this(text, truncated, costUsd, providerReported, null);
+     * @param textParam salida original
+     * @param truncatedParam si se cortó
+     * @param costParam costo
+     * @param reportedParam si el costo lo informó el proveedor */
+    public Reply(String textParam, boolean truncatedParam, BigDecimal costParam, boolean reportedParam) {
+      this(textParam, truncatedParam, costParam, reportedParam, null);
     }
   }
 }

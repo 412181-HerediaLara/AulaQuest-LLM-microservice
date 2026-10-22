@@ -106,11 +106,11 @@ public record InferenceOperation(InferenceKey key, String requestHash, Inference
     /** Atajo con un system y un user, sin cotas ni referencia.
      * @param instructions mensaje system
      * @param input mensaje user
-     * @param outputSchema esquema de salida
-     * @param estimatedUsd costo estimado */
-    public Payload(String instructions, String input, String outputSchema, BigDecimal estimatedUsd) {
-      this(List.of(new Message("system", instructions), new Message("user", input)), outputSchema, null, null,
-          estimatedUsd, null);
+     * @param schemaParam esquema de salida
+     * @param usdParam costo estimado */
+    public Payload(String instructions, String input, String schemaParam, BigDecimal usdParam) {
+      this(List.of(new Message("system", instructions), new Message("user", input)), schemaParam, null, null,
+          usdParam, null);
     }
   }
 
@@ -127,13 +127,13 @@ public record InferenceOperation(InferenceKey key, String requestHash, Inference
       List<SchemaViolation> violations, ModelRun run) {
 
     /** Sin datos de la llamada.
-     * @param waitReason por qué espera
-     * @param failureReason por qué falló
-     * @param output salida original
-     * @param violations errores por ruta */
-    public Detail(WaitReason waitReason, FailureReason failureReason, String output,
-        List<SchemaViolation> violations) {
-      this(waitReason, failureReason, output, violations, null);
+     * @param waitParam por qué espera
+     * @param failureParam por qué falló
+     * @param outputParam salida original
+     * @param violationsParam errores por ruta */
+    public Detail(WaitReason waitParam, FailureReason failureParam, String outputParam,
+        List<SchemaViolation> violationsParam) {
+      this(waitParam, failureParam, outputParam, violationsParam, null);
     }
 
     /** Copia inmutable de los errores. */
@@ -163,6 +163,17 @@ public record InferenceOperation(InferenceKey key, String requestHash, Inference
     /** El modelo no está disponible. */
     MODEL_UNAVAILABLE,
     /** Falla interna sin salida utilizable. */
-    INTERNAL_ERROR
+    INTERNAL_ERROR;
+
+    /** @return detalle sin secretos, prompts ni contenido de alumnos */
+    public String detail() {
+      return switch (this) {
+        case SCHEMA_INVALID -> "La salida no cumple el esquema acordado.";
+        case OUTPUT_TRUNCATED -> "La salida se cortó por el límite de tokens.";
+        case PROVIDER_ERROR -> "El proveedor rechazó el pedido.";
+        case MODEL_UNAVAILABLE -> "El modelo no está disponible.";
+        case INTERNAL_ERROR -> "Falla interna sin salida utilizable.";
+      };
+    }
   }
 }

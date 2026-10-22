@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.inference.PracticalInferenceEnable
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceOperationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
-import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation.FailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceTimeline;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
@@ -35,8 +34,10 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
   private static final String KEY_COLUMNS = "caller_service, course_cohort_id, inference_id";
   /** Milisegundos por segundo, para pasar una duración a segundos. */
   private static final double MILLIS_PER_SECOND = 1000.0;
+  /** Prefijo de las actualizaciones. */
+  private static final String UPDATE = "update " + TABLE + " set ";
   /** Transición: escribe el estado completo si sigue en el leído. */
-  private static final String REPLACE = "update " + TABLE + " set status = ?, waiting_reason = ?,"
+  private static final String TRANSITION = UPDATE + "status = ?, waiting_reason = ?,"
       + " failure_reason = ?, failure_detail = ?, request_payload = ?::jsonb, output_raw_text = ?,"
       + " output_schema_valid = ?, output_schema_errors = ?::jsonb, finish_reason = ?, cost_state = ?,"
       + " cost_usd = ?, cost_measurement = ?, usage_input_tokens = ?, usage_output_tokens = ?,"
@@ -102,8 +103,8 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
     boolean terminal = next.status().terminal();
     boolean dispatched = next.status() == InferenceStatus.DISPATCHED;
     var key = current.key();
-    return jdbc.update(REPLACE, next.status().name(), name(detail.waitReason()), name(detail.failureReason()),
-        failureDetail(detail.failureReason()), rows.payloadJson(next.payload()), detail.output(),
+    return jdbc.update(TRANSITION, next.status().name(), name(detail.waitReason()), name(detail.failureReason()),
+        detail.failureReason() == null ? null : detail.failureReason().detail(), rows.payloadJson(next.payload()), detail.output(),
         detail.output() == null ? null : next.status() == InferenceStatus.COMPLETED,
         rows.violationsJson(detail.violations()), run == null ? null : name(run.finish()), next.cost().state().name(),
         next.cost().estimatedUsd(), name(next.cost().measurement()),
@@ -130,24 +131,25 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
   }
 
   private List<InferenceKey> claim(String condition, int limit, Duration backoff) {
-    return jdbc.query("update " + TABLE + " set lease_until = now() + make_interval(secs => ?)"
+    return jdbc.query(UPDATE + "lease_until = now() + make_interval(secs => ?)"
             + " where (" + KEY_COLUMNS + ") in (select " + KEY_COLUMNS + " from " + TABLE + " where " + condition
             + " order by created_at for update skip locked limit ?) returning " + KEY_COLUMNS,
-        (rs, n) -> new InferenceKey(rs.getString(1), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class)),
+        (rs, n) -> new InferenceKey(rs.getString("caller_service"), rs.getObject("course_cohort_id", UUID.class),
+            rs.getObject("inference_id", UUID.class)),
         seconds(backoff), limit);
   }
 
   /** {@inheritDoc}. */
   @Override
   public void wake(InferenceKey key) {
-    jdbc.update("update " + TABLE + " set lease_until = null" + BY_KEY + " and status = 'WAITING'", keyArgs(key));
+    jdbc.update(UPDATE + "lease_until = null" + BY_KEY + " and status = 'WAITING'", keyArgs(key));
   }
 
   /** {@inheritDoc}. */
   @Override
   public int purge(Instant now) {
     var at = Timestamp.from(now);
-    int purged = jdbc.update("update " + TABLE + " set output_raw_text = null, output_schema_errors = null,"
+    int purged = jdbc.update(UPDATE + "output_raw_text = null, output_schema_errors = null,"
         + " output_purged_at = ? where output_expires_at <= ? and output_purged_at is null"
         + " and output_raw_text is not null", at, at);
     jdbc.update("with gone as (delete from " + TABLE + " where idempotency_expires_at <= ?"
@@ -170,19 +172,6 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
       return null;
     }
     return usage.providerReported() ? "PROVIDER_REPORTED" : "ESTIMATED";
-  }
-
-  private static String failureDetail(FailureReason reason) {
-    if (reason == null) {
-      return null;
-    }
-    return switch (reason) {
-      case SCHEMA_INVALID -> "La salida no cumple el esquema acordado.";
-      case OUTPUT_TRUNCATED -> "La salida se cortó por el límite de tokens.";
-      case PROVIDER_ERROR -> "El proveedor rechazó el pedido.";
-      case MODEL_UNAVAILABLE -> "El modelo no está disponible.";
-      case INTERNAL_ERROR -> "Falla interna sin salida utilizable.";
-    };
   }
 
   private static double seconds(Duration duration) {

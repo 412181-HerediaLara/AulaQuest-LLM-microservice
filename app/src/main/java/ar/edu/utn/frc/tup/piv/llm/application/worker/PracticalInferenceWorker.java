@@ -1,0 +1,94 @@
+package ar.edu.utn.frc.tup.piv.llm.application.worker;
+
+import ar.edu.utn.frc.tup.piv.llm.application.inference.ExecuteInference;
+import ar.edu.utn.frc.tup.piv.llm.application.inference.PracticalInferenceEnabled;
+import ar.edu.utn.frc.tup.piv.llm.application.inference.ReconcileInference;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceOperationRepository;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.function.Consumer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+/** Ejecuta las inferencias aceptadas o en espera, reconcilia las que quedaron
+ * en vuelo (también tras un reinicio) y purga salidas vencidas. Nunca reenvía
+ * una operación despachada. */
+@Component
+@PracticalInferenceEnabled
+public class PracticalInferenceWorker {
+  /** Logger del worker; nunca recibe pedidos ni salidas. */
+  private static final Logger LOG = LoggerFactory.getLogger(PracticalInferenceWorker.class);
+
+  /** Operaciones guardadas, de donde se toman los turnos. */
+  private final InferenceOperationRepository operations;
+  /** Ejecución de una operación. */
+  private final ExecuteInference execute;
+  /** Reconciliación de una operación incierta. */
+  private final ReconcileInference reconciliation;
+  /** Cuántas operaciones toma por ciclo y qué espera fija entre turnos. */
+  private final Batch batch;
+  /** Reloj de la purga. */
+  private final Clock clock;
+
+  /** @param operationsParam operaciones guardadas
+   * @param executeParam ejecución
+   * @param reconcileParam reconciliación
+   * @param batchSize operaciones por ciclo
+   * @param backoff espera antes de volver a mirar una operación */
+  public PracticalInferenceWorker(InferenceOperationRepository operationsParam, ExecuteInference executeParam,
+      ReconcileInference reconcileParam, @Value("${llm.inference.practical.batch-size:10}") int batchSize,
+      @Value("${llm.inference.practical.retry-backoff:PT60S}") Duration backoff) {
+    this(operationsParam, executeParam, reconcileParam, new Batch(batchSize, backoff), Clock.systemUTC());
+  }
+
+  PracticalInferenceWorker(InferenceOperationRepository operationsParam, ExecuteInference executeParam,
+      ReconcileInference reconcileParam, Batch batchParam, Clock clockParam) {
+    this.operations = operationsParam;
+    this.execute = executeParam;
+    this.reconciliation = reconcileParam;
+    this.batch = batchParam;
+    this.clock = clockParam;
+  }
+
+  /** Ejecuta lo aceptado o en espera cuyo turno llegó. */
+  @Scheduled(initialDelayString = "${llm.inference.practical.poll-delay-ms:1000}",
+      fixedDelayString = "${llm.inference.practical.poll-delay-ms:1000}")
+  public void dispatch() {
+    each(operations.claimRunnable(batch.size(), batch.backoff()), execute::execute);
+  }
+
+  /** Reconcilia lo incierto y lo despachado cuyo plazo venció. */
+  @Scheduled(initialDelayString = "${llm.inference.practical.reconcile-delay-ms:30000}",
+      fixedDelayString = "${llm.inference.practical.reconcile-delay-ms:30000}")
+  public void reconcile() {
+    each(operations.claimUnresolved(batch.size(), batch.backoff()), reconciliation::reconcile);
+  }
+
+  /** Borra salidas vencidas y marcas de idempotencia de más de un año. */
+  @Scheduled(cron = "${llm.inference.practical.purge-cron:0 50 3 * * *}")
+  public void purge() {
+    int purged = operations.purge(clock.instant());
+    if (purged > 0) {
+      LOG.info("Salidas de inferencia purgadas por retención: {}", purged);
+    }
+  }
+
+  // Una operación que falla no corta el ciclo: queda con su turno y se reintenta.
+  private static void each(Iterable<InferenceKey> keys, Consumer<InferenceKey> step) {
+    for (InferenceKey key : keys) {
+      try {
+        step.accept(key);
+      } catch (RuntimeException e) {
+        LOG.warn("No se pudo avanzar la inferencia {}: {}", key.inferenceId(), e.getClass().getSimpleName());
+      }
+    }
+  }
+
+  /** @param size operaciones por ciclo
+   * @param backoff espera antes de volver a mirar una operación */
+  record Batch(int size, Duration backoff) { }
+}

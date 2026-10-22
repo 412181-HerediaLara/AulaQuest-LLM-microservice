@@ -22,7 +22,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
 import java.math.BigDecimal;
-import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -115,9 +114,9 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     try {
       result = AiCallScope.with(attribution, () -> executor.run(spec));
     } catch (ModelTimeoutException e) {
-      throw new InferenceOutcomeUnknownException("provider timeout");
+      throw new InferenceOutcomeUnknownException("provider timeout", e);
     } catch (RuntimeException e) {
-      throw new InferenceProviderRejectedException("provider call failed");
+      throw new InferenceProviderRejectedException("provider call failed", e);
     }
     return reply(result, deployment, estimatedIn);
   }
