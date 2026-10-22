@@ -29,7 +29,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   /** Tope del generador: con 512, gpt-oss razonaba y la pregunta llegaba vacía. */
   private final int generatorMaxOutputTokens;
 
-  /** Tope de AUTHORING: devuelve archivos completos, no una pregunta corta. */
+  /** AUTHORING cap: it returns complete files, not a short question. */
   private final int authoringMaxOutputTokens;
 
   /** Modelos desplegados y sus credenciales. */
@@ -38,12 +38,11 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   /** Invoca al proveedor seleccionado. */
   private final ProviderInvocationGateway gateway;
 
-  /** @param deploymentsParam repositorio de modelos desplegados y credenciales.
-   * @param gatewayParam gateway de invocación de proveedores.
-   * @param evaluatorTokensParam tope de tokens de salida para EVALUATOR
-   * @param generatorTokensParam tope de tokens de salida para GENERATOR
-   * @param authoringTokensParam tope de tokens de salida para AUTHORING
-   * @throws IllegalArgumentException si algún tope no es positivo */
+  /** @param deploymentsParam deployed models and credentials.
+   * @param gatewayParam provider invocation gateway.
+   * @param evaluatorTokensParam EVALUATOR output-token cap.
+   * @param generatorTokensParam GENERATOR output-token cap.
+   * @param authoringTokensParam AUTHORING output-token cap. */
   public LangChain4jModelAdapter(
       ProviderCredentialRepository deploymentsParam,
       ProviderInvocationGateway gatewayParam,
@@ -57,7 +56,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
       throw new IllegalArgumentException("llm.generator.max-output-tokens debe ser positivo");
     }
     if (authoringTokensParam < MIN_OUTPUT_TOKENS) {
-      throw new IllegalArgumentException("llm.authoring.max-output-tokens debe ser positivo");
+      throw new IllegalArgumentException("llm.authoring.max-output-tokens must be positive");
     }
     this.deployments = deploymentsParam;
     this.gateway = gatewayParam;
