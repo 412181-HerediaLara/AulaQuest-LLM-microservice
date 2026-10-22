@@ -322,6 +322,11 @@ llm:
     # y SCORE_CALCULATED sigue saliendo con las 5 claves institucionales.
     modular-rubrics:
       enabled: ${LLM_EVALUATION_MODULAR_RUBRICS_ENABLED:false}
+    # Asistente del evaluador del tutor: prompt detallado a partir del prompt del docente y la
+    # rúbrica 1..N, y golden set asistido con notas sugeridas por la IA. Apagado: sin rutas ni worker.
+    detailed-prompt:
+      enabled: ${LLM_EVALUATION_DETAILED_PROMPT_ENABLED:false}
+      poll-delay-ms: ${LLM_EVALUATION_DETAILED_PROMPT_POLL_DELAY_MS:2000}
     # La rúbrica sale de la calibración vigente (del desafío o, si no hay, del curso) y no de
     # rubric-version-id. Sin calibración no hay rúbrica por defecto: el intento se difiere
     # (RUBRIC_UNAVAILABLE) y deferred-retry lo retoma. Apagado: se usa rubric-version-id.

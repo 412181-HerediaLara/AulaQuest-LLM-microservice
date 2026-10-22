@@ -585,6 +585,21 @@ paths:
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [count], properties: {count: {type: integer, minimum: 1, maximum: 20}}}}}}
       responses: {'202': {$ref: '#/components/responses/Job'}, '403': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/evaluation-prompt-drafts:
+    post:
+      summary: Request a detailed prompt for the tutor evaluator (async; only proposes, never activates)
+      operationId: requestEvaluationPromptDraft
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluationPromptDraftInput'}}}}
+      responses: {'202': {description: Pedido encolado, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluationPromptDraft'}}}}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/AiDisabled'}, '422': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/evaluation-prompt-drafts/{draftId}:
+    get:
+      summary: Get a detailed prompt request and, once completed, its result
+      operationId: getEvaluationPromptDraft
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: draftId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Estado del pedido, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluationPromptDraft'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/calibrations:
     get:
       summary: List Calibration Runs
@@ -4453,6 +4468,10 @@ components:
       required: [id, attempt_id, assignment_id, calibration_run_id, state, reason, queued_at]
       properties: {id: {type: string, format: uuid}, attempt_id: {type: string, format: uuid}, assignment_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid, description: 'Immutable calibration version applied to the attempt'}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, reason: {type: string, enum: [CALIBRATION_UNAVAILABLE]}, queued_at: {type: string, format: date-time}}
     Job: {type: object, required: [id, state], properties: {id: {type: string, format: uuid}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}}}
+    EvaluationPromptDraftInput: {type: object, required: [teacher_prompt, dimensions], properties: {teacher_prompt: {type: string, minLength: 1, maxLength: 4000}, dimensions: {type: array, minItems: 1, maxItems: 10, description: 'Pesos > 0 que suman 100; claves únicas', items: {$ref: '#/components/schemas/RubricDimensionInput'}}}}
+    RubricDimensionInput: {type: object, required: [key, name, weight, description, anchors], properties: {key: {type: string, pattern: '^[a-z0-9_]{1,40}$'}, name: {type: string, maxLength: 120}, weight: {type: number, exclusiveMinimum: 0, maximum: 100}, description: {type: string, maxLength: 1000}, anchors: {type: object, required: [low, medium, high], properties: {low: {$ref: '#/components/schemas/RubricAnchorInput'}, medium: {$ref: '#/components/schemas/RubricAnchorInput'}, high: {$ref: '#/components/schemas/RubricAnchorInput'}}}}}
+    RubricAnchorInput: {type: object, required: [behavior, reference_score], properties: {behavior: {type: string, maxLength: 1000}, reference_score: {type: integer, minimum: 0, maximum: 100}, example: {type: string, maxLength: 1000}}}
+    EvaluationPromptDraft: {type: object, required: [id, state], description: 'Job del asistente; result solo con state COMPLETED y error solo con FAILED', properties: {id: {type: string, format: uuid}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, result: {type: object, required: [detailed_prompt, warnings, generator_version], properties: {detailed_prompt: {type: string, maxLength: 12000}, warnings: {type: array, maxItems: 20, items: {type: object, required: [type, message], properties: {type: {type: string, enum: [AMBIGUITY, ASSUMPTION, WEIGHT_INCONSISTENCY, OTHER]}, message: {type: string, maxLength: 500}}}}, generator_version: {type: string}, model_id: {type: string}}}, error: {type: string, enum: [AI_DISABLED, BUDGET_EXHAUSTED, INVALID_MODEL_OUTPUT, AUTHORING_FAILED]}}}
     RubricPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/RubricVersion'}}}}
     GoldenSetPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/GoldenSetVersion'}}}}
     CourseGoldenSetPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/CourseGoldenSetVersion'}}}}

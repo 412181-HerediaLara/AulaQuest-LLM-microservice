@@ -70,7 +70,7 @@ public class CourseModelAssignmentService {
   }
 
   /** @param course curso
-   * @return las funciones del curso con el modelo que rige y si es del curso o global */
+   * @return cada función con el modelo que rige y si es del curso o global */
   public List<FunctionView> list(UUID course) {
     List<FunctionView> views = new ArrayList<>();
     for (ModelFunction function : COURSE_FUNCTIONS) {
@@ -82,8 +82,7 @@ public class CourseModelAssignmentService {
     return views;
   }
 
-  /** Personaliza la función; el Evaluador del tutor queda pendiente de
-   * calibración y el de prácticos rige enseguida (no se calibra acá).
+  /** Personaliza la función; solo el Evaluador espera la calibración.
    * @param course curso
    * @param function función a personalizar
    * @param requested principal primero y después los respaldos (solo Tutor)
