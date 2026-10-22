@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Credential;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
@@ -125,13 +126,16 @@ public class CourseAiSetupService {
     boolean existing = request.credentialId() != null;
     boolean fresh = request.newCredential() != null;
     if (existing == fresh) {
-      throw new IllegalArgumentException("Elegí una de tus keys o cargá una nueva, no las dos");
+      throw CatalogCodes.unprocessable("Elegí una de tus keys o cargá una nueva, no las dos", List.of(
+          CatalogCodes.fieldError("credential_id", CatalogCodes.VALIDATION_INVALID_VALUE, Map.of()),
+          CatalogCodes.fieldError("new_credential", CatalogCodes.VALIDATION_INVALID_VALUE, Map.of())));
     }
     if (request.modelId() == null || request.modelId().isBlank()) {
-      throw new IllegalArgumentException("Elegí un modelo");
+      throw CatalogCodes.unprocessable("Elegí un modelo", "model_id", CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
     if (request.functions() == null || request.functions().isEmpty()) {
-      throw new IllegalArgumentException("Elegí al menos una función");
+      throw CatalogCodes.unprocessable("Elegí al menos una función", "functions", CatalogCodes.VALIDATION_REQUIRED,
+          Map.of("min", 1));
     }
     return List.copyOf(new LinkedHashSet<>(request.functions()));
   }

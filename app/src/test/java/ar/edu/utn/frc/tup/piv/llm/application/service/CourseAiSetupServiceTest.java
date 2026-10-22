@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertFieldRequired;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -20,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 /** HU 10109: "Usar en este curso" aplica la key, el modelo y las funciones todo o nada. */
 class CourseAiSetupServiceTest {
@@ -53,6 +56,19 @@ class CourseAiSetupServiceTest {
   private static CourseModelAssignmentService.FunctionView view(ModelFunction function) {
     return new CourseModelAssignmentService.FunctionView(
         function, "COURSE", MODEL, List.of(), "ACTIVE", new CourseModelAssignmentService.Assigned(TEACHER, Instant.now()));
+  }
+
+  private static void assertKeyChoiceInvalid(Throwable error) {
+    var coded = assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(coded.errors()).containsExactly(
+        Map.of("field", "credential_id", "code", "VALIDATION_INVALID_VALUE", "params", Map.of()),
+        Map.of("field", "new_credential", "code", "VALIDATION_INVALID_VALUE", "params", Map.of()));
+  }
+
+  private static void assertFunctionsRequired(Throwable error) {
+    var coded = assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(coded.errors()).containsExactly(
+        Map.of("field", "functions", "code", "VALIDATION_REQUIRED", "params", Map.of("min", 1)));
   }
 
   @Test
@@ -114,14 +130,16 @@ class CourseAiSetupServiceTest {
     var fresh = new CourseAiSetupService.NewKey("fake", "Mía", Map.of(), Map.of());
 
     assertThatThrownBy(() -> service.apply(request(KEY, fresh, List.of(ModelFunction.TUTOR))))
-        .hasMessageContaining("no las dos");
+        .hasMessageContaining("no las dos").satisfies(CourseAiSetupServiceTest::assertKeyChoiceInvalid);
     assertThatThrownBy(() -> service.apply(request(null, null, List.of(ModelFunction.TUTOR))))
-        .hasMessageContaining("no las dos");
+        .hasMessageContaining("no las dos").satisfies(CourseAiSetupServiceTest::assertKeyChoiceInvalid);
     assertThatThrownBy(() -> service.apply(new CourseAiSetupService.Request(COURSE, TEACHER,
         new CourseAiSetupService.KeyChoice(KEY, null), " ", null, List.of(ModelFunction.TUTOR))))
-        .hasMessageContaining("modelo");
-    assertThatThrownBy(() -> service.apply(request(KEY, null, List.of()))).hasMessageContaining("función");
-    assertThatThrownBy(() -> service.apply(request(KEY, null, null))).hasMessageContaining("función");
+        .hasMessageContaining("modelo").satisfies(error -> assertFieldRequired(error, "model_id"));
+    assertThatThrownBy(() -> service.apply(request(KEY, null, List.of()))).hasMessageContaining("función")
+        .satisfies(CourseAiSetupServiceTest::assertFunctionsRequired);
+    assertThatThrownBy(() -> service.apply(request(KEY, null, null))).hasMessageContaining("función")
+        .satisfies(CourseAiSetupServiceTest::assertFunctionsRequired);
     verifyNoInteractions(credentials, keys, assignments);
   }
 
