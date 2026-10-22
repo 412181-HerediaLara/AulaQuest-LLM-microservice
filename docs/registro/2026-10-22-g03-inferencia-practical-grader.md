@@ -40,14 +40,16 @@ Practical confirmó ruta, scope `llm.inference.invoke`, `X-Service-Id: practical
    - El consumo se atribuye al dominio `practical_grader` de `ai_call_log`, separado del evaluador del tutor.
 4. **Modelo.** `PRACTICAL_GRADER` pasa por `GatewayExecutor` sin reintentos, para no cobrar dos veces.
    - Un timeout queda `OUTCOME_UNKNOWN`; cualquier otra falla es un rechazo sin cobro.
-   - El proveedor no informa `finish_reason`: una salida que llega al tope de tokens que se le pide
-     (`llm.evaluation.max-output-tokens`) se marca `OUTPUT_TRUNCATED`.
+   - `execution.max_output_tokens` acota la generación: se envía al proveedor el menor entre lo pedido y
+     `llm.evaluation.max-output-tokens`. El proveedor no informa `finish_reason`: una salida que llega a ese
+     tope se marca `OUTPUT_TRUNCATED`.
    - El proveedor no permite consultar una llamada por id: lo incierto queda `OUTCOME_UNKNOWN`, con la reserva
-     tomada, hasta que Practical regenere con otro id.
+     tomada, hasta que Practical regenere con otro id o venza la marca de idempotencia.
 5. **Worker.**
    - Ejecuta lo aceptado y lo que espera.
    - Pasa a `OUTCOME_UNKNOWN` un `DISPATCHED` cuyo plazo venció (proceso caído), sin reenviarlo.
-   - Purga por retención.
+   - Propaga `request_id` y `traceparent` guardados con la operación a cada llamada al proveedor.
+   - Purga por retención; un `OUTCOME_UNKNOWN` se descarta (con su reserva) al vencer la marca de idempotencia.
 6. **Todo apagado por defecto:** `llm.inference.practical.enabled=false`; apagado responde 404 y no hay beans.
 
 ## Contratos y base de datos

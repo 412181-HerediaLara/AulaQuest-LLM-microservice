@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.inference;
 
 import ar.edu.utn.frc.tup.piv.llm.application.inference.PracticalInferenceEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceOperationRepository;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceCorrelation;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceStatus;
@@ -81,6 +82,14 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
 
   /** {@inheritDoc}. */
   @Override
+  public Optional<InferenceCorrelation> correlation(InferenceKey key) {
+    return jdbc.query("select request_id, traceparent from " + TABLE + BY_KEY,
+        (rs, n) -> new InferenceCorrelation(rs.getString("request_id"), rs.getString("traceparent")),
+        keyArgs(key)).stream().findFirst();
+  }
+
+  /** {@inheritDoc}. */
+  @Override
   public boolean insert(InferenceOperation operation) {
     var key = operation.key();
     var payload = operation.payload();
@@ -152,8 +161,11 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
     int purged = jdbc.update(UPDATE + "output_raw_text = null, output_schema_errors = null,"
         + " output_purged_at = ? where output_expires_at <= ? and output_purged_at is null"
         + " and output_raw_text is not null", at, at);
+    // OUTCOME_UNKNOWN no tiene estado terminal propio: vencida la marca de
+    // idempotencia se descarta junto con su reserva, para no acumular filas
+    // que el proveedor nunca podrá reconciliar.
     jdbc.update("with gone as (delete from " + TABLE + " where idempotency_expires_at <= ?"
-        + " and status in ('COMPLETED', 'FAILED', 'CANCELLED') returning " + KEY_COLUMNS + ")"
+        + " and status in ('COMPLETED', 'FAILED', 'CANCELLED', 'OUTCOME_UNKNOWN') returning " + KEY_COLUMNS + ")"
         + " delete from llm.inference_budget_reservations r using gone g where r.caller_service = g.caller_service"
         + " and r.course_cohort_id = g.course_cohort_id and r.inference_id = g.inference_id", at);
     return purged;

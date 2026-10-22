@@ -69,6 +69,7 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
         .header("X-Service-Id", "practical-challenge-service")
         .header("X-Service-Scopes", "MS,llm.inference.invoke")
         .header("X-Request-Id", "req-practical")
+        .header("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
         .contentType(MediaType.APPLICATION_JSON);
   }
 
@@ -124,6 +125,11 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
     assertThat(jdbc.queryForObject("select request_payload is null from llm.inference_operations"
         + " where inference_id = ?", Boolean.class, id)).isTrue();
     assertThat(reservation(course, id)).isEqualTo("SETTLED");
+    assertThat(jdbc.queryForObject("select request_id from llm.ai_call_log where domain = 'practical_grader'"
+        + " and course_cohort_id = ?", String.class, course)).isEqualTo("req-practical");
+    assertThat(jdbc.queryForObject("select traceparent from llm.ai_call_log where domain = 'practical_grader'"
+        + " and course_cohort_id = ?", String.class, course))
+        .isEqualTo("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
 
     mvc.perform(create(course, id, json)).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("COMPLETED"));
     worker.dispatch();
@@ -302,6 +308,23 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void anUnresolvedOperationIsDroppedWhenItsIdempotencyMarkExpires() throws Exception {
+    UUID course = UUID.randomUUID();
+    UUID id = UUID.randomUUID();
+    mvc.perform(create(course, id, body(id, "Compila."))).andExpect(status().isAccepted());
+    jdbc.update("update llm.inference_operations set status = 'OUTCOME_UNKNOWN',"
+        + " idempotency_expires_at = now() - interval '1 day' where inference_id = ?", id);
+
+    worker.purge();
+
+    assertThat(jdbc.queryForObject("select count(*) from llm.inference_operations where inference_id = ?",
+        Integer.class, id)).isZero();
+    assertThat(jdbc.queryForObject("select count(*) from llm.inference_budget_reservations"
+        + " where inference_id = ?", Integer.class, id)).isZero();
+    mvc.perform(asPractical(get(base(course) + "/" + id))).andExpect(status().isNotFound());
+  }
+
+  @Test
   void anInvalidRequestOrCallerIsRejectedWithItsStableCode() throws Exception {
     UUID course = UUID.randomUUID();
     UUID id = UUID.randomUUID();
@@ -314,6 +337,8 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
         .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.error").value("unsupported_response_schema"));
     mvc.perform(create(course, id, body(id, "x").replace("\"timeout_ms\":30000", "\"timeout_ms\":600000")))
         .andExpect(status().isBadRequest());
+    mvc.perform(create(course, id, "")).andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("validation_error"));
     mvc.perform(create(course, id, body(id, "x".repeat(30_000))))
         .andExpect(status().isPayloadTooLarge()).andExpect(jsonPath("$.error").value("payload_too_large"));
     mvc.perform(post(base(course)).header("X-Principal-Type", "service")

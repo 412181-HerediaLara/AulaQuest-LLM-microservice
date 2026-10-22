@@ -12,8 +12,9 @@ public record InferenceRetention(Duration output, Duration idempotency, Duration
 
   /** Exige los tres plazos, y el de despacho positivo. */
   public InferenceRetention {
-    if (output == null || idempotency == null || dispatchLease == null || output.isNegative()
-        || idempotency.isNegative() || dispatchLease.isZero() || dispatchLease.isNegative()) {
+    if (output == null || idempotency == null || dispatchLease == null || output.isZero()
+        || output.isNegative() || idempotency.isZero() || idempotency.isNegative()
+        || dispatchLease.isZero() || dispatchLease.isNegative()) {
       throw new IllegalArgumentException("retention periods must be positive");
     }
   }

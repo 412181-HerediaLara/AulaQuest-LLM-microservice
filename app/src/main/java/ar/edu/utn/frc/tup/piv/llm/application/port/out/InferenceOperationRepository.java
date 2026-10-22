@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceCorrelation;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceTimeline;
@@ -18,6 +19,10 @@ public interface InferenceOperationRepository {
   /** @param key identidad
    * @return las fechas de la operación, si existe */
   Optional<InferenceTimeline> timeline(InferenceKey key);
+
+  /** @param key identidad
+   * @return la correlación guardada, si la operación existe */
+  Optional<InferenceCorrelation> correlation(InferenceKey key);
 
   /** @param operation operación nueva
    * @return si se guardó (false si ya había una con esa identidad) */

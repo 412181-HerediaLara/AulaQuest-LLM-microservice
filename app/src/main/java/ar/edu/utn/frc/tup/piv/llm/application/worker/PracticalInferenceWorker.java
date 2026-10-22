@@ -4,12 +4,15 @@ import ar.edu.utn.frc.tup.piv.llm.application.inference.ExecuteInference;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.PracticalInferenceEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.ReconcileInference;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceOperationRepository;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceCorrelation;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -80,13 +83,37 @@ public class PracticalInferenceWorker {
   }
 
   // Una operación que falla no corta el ciclo: queda con su turno y se reintenta.
-  private static void each(Iterable<InferenceKey> keys, Consumer<InferenceKey> step) {
+  // La correlación guardada con la operación se propaga al proveedor.
+  private void each(Iterable<InferenceKey> keys, Consumer<InferenceKey> step) {
     for (InferenceKey key : keys) {
+      String previousRequestId = MDC.get(TraceContext.REQUEST_ID_MDC_KEY);
+      String previousTraceparent = MDC.get(TraceContext.TRACEPARENT_MDC_KEY);
       try {
+        operations.correlation(key).ifPresent(this::putCorrelation);
         step.accept(key);
       } catch (RuntimeException e) {
         LOG.warn("No se pudo avanzar la inferencia {}: {}", key.inferenceId(), e.getClass().getSimpleName());
+      } finally {
+        restore(TraceContext.REQUEST_ID_MDC_KEY, previousRequestId);
+        restore(TraceContext.TRACEPARENT_MDC_KEY, previousTraceparent);
       }
+    }
+  }
+
+  private void putCorrelation(InferenceCorrelation correlation) {
+    if (correlation.requestId() != null) {
+      MDC.put(TraceContext.REQUEST_ID_MDC_KEY, correlation.requestId());
+    }
+    if (correlation.traceparent() != null) {
+      MDC.put(TraceContext.TRACEPARENT_MDC_KEY, correlation.traceparent());
+    }
+  }
+
+  private static void restore(String key, String previous) {
+    if (previous == null) {
+      MDC.remove(key);
+    } else {
+      MDC.put(key, previous);
     }
   }
 

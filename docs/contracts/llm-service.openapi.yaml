@@ -6619,7 +6619,7 @@ components:
         execution:
           type: object
           properties:
-            max_output_tokens: { type: integer, minimum: 1 }
+            max_output_tokens: { type: integer, minimum: 1, description: 'Acota la generación; el tope efectivo es el menor entre este valor y el de la configuración del servicio.' }
             timeout_ms: { type: integer, minimum: 1 }
     InferenceSchemaError:
       type: object

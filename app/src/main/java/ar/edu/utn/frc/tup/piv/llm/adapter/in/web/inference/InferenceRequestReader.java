@@ -95,13 +95,18 @@ final class InferenceRequestReader {
       throw InferenceRequestException.invalid("messages must have at least one item");
     }
     List<Message> messages = new ArrayList<>();
+    boolean hasUser = false;
     for (JsonNode message : node) {
       String role = message.path("role").asText("");
       JsonNode content = message.path("content");
       if (!ROLES.contains(role) || !content.isTextual() || content.textValue().isEmpty()) {
         throw InferenceRequestException.invalid("each message needs role system|user and content");
       }
+      hasUser |= "user".equals(role);
       messages.add(new Message(role, content.textValue()));
+    }
+    if (!hasUser) {
+      throw InferenceRequestException.invalid("messages must include at least one user message");
     }
     return messages;
   }

@@ -92,10 +92,11 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     var deployment = deployment(key.courseCohortId())
         .orElseThrow(() -> new InferenceProviderRejectedException("no model assigned"));
     var timeout = limits.timeout(payload.timeoutMs());
+    int outputCap = limits.outputTokens(payload.maxOutputTokens());
     var attribution = new AiCallAttribution(AiCallDomain.PRACTICAL_GRADER, key.courseCohortId(), null);
     var request = new ModelInvocationRequest(ModelFunction.PRACTICAL_GRADER, join(payload, "system"),
         join(payload, "user"), timeout, deployment.modelId(), false);
-    var invocation = new ResolvedModelInvocation(request, deployment);
+    var invocation = new ResolvedModelInvocation(request, deployment, null, outputCap);
     int estimatedIn = inputTokens(payload.messages());
     var spec = new GatewayExecutor.Spec<>(
         new GatewayExecutor.Target(ModelFunction.PRACTICAL_GRADER, provider(deployment), deployment.modelId()),
@@ -118,7 +119,7 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     } catch (RuntimeException e) {
       throw new InferenceProviderRejectedException("provider call failed", e);
     }
-    return reply(result, deployment, estimatedIn);
+    return reply(result, deployment, estimatedIn, outputCap);
   }
 
   /** El proveedor no permite consultar una llamada por id: lo incierto queda
@@ -129,11 +130,12 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     return Optional.empty();
   }
 
-  private Reply reply(ModelInvocationResult result, ModelDeploymentSummary deployment, int estimatedIn) {
+  private Reply reply(ModelInvocationResult result, ModelDeploymentSummary deployment, int estimatedIn,
+      int outputCap) {
     boolean reported = result.inputTokens() != null && result.outputTokens() != null;
     int in = result.inputTokens() != null ? result.inputTokens() : estimatedIn;
     int out = result.outputTokens() != null ? result.outputTokens() : GatewayUsageLog.estimateTokens(result.text());
-    boolean truncated = result.outputTokens() != null && result.outputTokens() >= limits.providerCap();
+    boolean truncated = result.outputTokens() != null && result.outputTokens() >= outputCap;
     ModelRun.FinishReason finish = null;
     if (result.outputTokens() != null) {
       finish = truncated ? ModelRun.FinishReason.LENGTH : ModelRun.FinishReason.STOP;

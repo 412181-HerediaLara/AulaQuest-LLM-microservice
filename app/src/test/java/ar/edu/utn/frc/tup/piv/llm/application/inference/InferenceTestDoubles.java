@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.inference;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceOperationRepository;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceCorrelation;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceStatus;
@@ -76,6 +77,11 @@ final class InferenceTestDoubles {
     @Override
     public Optional<InferenceTimeline> timeline(InferenceKey key) {
       return find(key).map(op -> new InferenceTimeline(Instant.EPOCH, null, null, null));
+    }
+
+    @Override
+    public Optional<InferenceCorrelation> correlation(InferenceKey key) {
+      return find(key).map(op -> new InferenceCorrelation("request-1", "00-trace-span-01"));
     }
 
     @Override

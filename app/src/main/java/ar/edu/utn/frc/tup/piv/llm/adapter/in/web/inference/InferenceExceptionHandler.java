@@ -13,6 +13,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MissingRequestHeaderException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -103,13 +104,15 @@ public final class InferenceExceptionHandler {
     return problem(status, status == HttpStatus.FORBIDDEN ? "forbidden" : "unauthorized", e.getReason(), request);
   }
 
-  /** @param e header obligatorio ausente, id mal formado o tipo de contenido
+  /** @param e cuerpo ilegible, header obligatorio ausente, id mal formado o
+   *     tipo de contenido
    * @param request petición
    * @return 400 validation_error */
-  @ExceptionHandler({MissingRequestHeaderException.class, MethodArgumentTypeMismatchException.class,
-      HttpMediaTypeNotSupportedException.class})
+  @ExceptionHandler({HttpMessageNotReadableException.class, MissingRequestHeaderException.class,
+      MethodArgumentTypeMismatchException.class, HttpMediaTypeNotSupportedException.class})
   ResponseEntity<ProblemDetail> malformed(Exception e, HttpServletRequest request) {
-    return problem(HttpStatus.BAD_REQUEST, "validation_error", "Encabezados o parámetros inválidos.", request);
+    return problem(HttpStatus.BAD_REQUEST, "validation_error",
+        "El cuerpo, los encabezados o los parámetros son inválidos.", request);
   }
 
   private static ResponseEntity<ProblemDetail> problem(HttpStatus status, String code, String detail,

@@ -70,7 +70,12 @@ public class ExecuteInference {
     }
     var dispatched = current.dispatched();
     if (!operations.replace(current, dispatched)) {
-      return operations.find(current.key()).orElse(current);
+      var actual = operations.find(current.key()).orElse(current);
+      if (actual.status().terminal()) {
+        // Otro intento (p. ej. una cancelación) ganó el CAS: no dejar la reserva tomada.
+        budget.release(current.key());
+      }
+      return actual;
     }
     return save(dispatched, dispatch(dispatched));
   }

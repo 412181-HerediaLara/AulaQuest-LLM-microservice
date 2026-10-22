@@ -69,6 +69,8 @@ class InferenceRequestReaderTest {
     rejects(body("").replace("\"content\":\"u\"", "\"content\":1"));
     rejects(body("").replace("[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}]",
         "[]"));
+    rejects(body("").replace("[{\"role\":\"system\",\"content\":\"s\"},{\"role\":\"user\",\"content\":\"u\"}]",
+        "[{\"role\":\"system\",\"content\":\"s\"}]"));
     rejects(body("").replace("JSON_SCHEMA", "TEXT"));
     rejects(body("").replace("\"schema\":{\"type\":\"object\"}", "\"schema\":\"x\""));
     rejects(body(",\"execution\":{\"max_output_tokens\":0}"));

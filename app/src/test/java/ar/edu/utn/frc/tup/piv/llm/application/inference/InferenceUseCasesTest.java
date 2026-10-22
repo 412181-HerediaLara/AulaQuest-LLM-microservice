@@ -219,6 +219,19 @@ class InferenceUseCasesTest {
   }
 
   @Test
+  void losingTheRaceToDispatchAgainstACancellationReleasesTheReservation() {
+    accepted("h");
+    operations.interloper = operations.rows.get(KEY).cancelled();
+
+    var result = run();
+
+    assertThat(result.status()).isEqualTo(InferenceStatus.CANCELLED);
+    assertThat(budget.events).containsExactly("reserve", "release");
+    assertThat(budget.held).doesNotContainKey(KEY);
+    assertThat(model.invocations).isZero();
+  }
+
+  @Test
   void onlyUndispatchedOperationsCanBeCancelledAndQueriesNeverRun() {
     accepted("h");
     assertThat(cancel.find(KEY).orElseThrow().status()).isEqualTo(InferenceStatus.ACCEPTED);

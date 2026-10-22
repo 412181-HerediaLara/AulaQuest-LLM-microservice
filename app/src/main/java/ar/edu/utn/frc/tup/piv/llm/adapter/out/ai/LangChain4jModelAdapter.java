@@ -83,7 +83,8 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
     }
     String prompt = request.systemPrompt() + "\n\n" + request.userPrompt();
     var settings = new InferenceSettings(
-        "runtime-v2", null, null, null, null, false, maxOutputTokens(request.function()));
+        "runtime-v2", null, null, null, null, false,
+        outputTokens(request.function(), invocation.maxOutputTokens()));
     ProviderInvocation providerInvocation = new ProviderInvocation(deployment.modelId(), prompt, settings, timeout,
         remaining, request.providerRetriesAllowed());
     var reply = gateway.invoke(deployment.id(), credential, providerInvocation);
@@ -92,13 +93,15 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   }
 
   /** @param function función que invoca al modelo
-   * @return tope propio de EVALUATOR y GENERATOR; el resto conserva el default */
-  private int maxOutputTokens(ModelFunction function) {
-    return switch (function) {
+   * @param requested tope pedido por el llamador, o {@code null}
+   * @return el menor entre el tope pedido y el de la función */
+  private int outputTokens(ModelFunction function, Integer requested) {
+    int cap = switch (function) {
       case EVALUATOR, PRACTICAL_GRADER -> evaluatorMaxOutputTokens;
       case GENERATOR -> generatorMaxOutputTokens;
       default -> DEFAULT_MAX_OUTPUT_TOKENS;
     };
+    return requested == null ? cap : Math.min(requested, cap);
   }
 
   /** @return "deployment-selected": el proveedor real se resuelve por función */
