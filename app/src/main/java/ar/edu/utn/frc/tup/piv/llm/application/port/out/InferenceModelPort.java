@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -14,6 +15,15 @@ public interface InferenceModelPort {
    * @return si el curso tiene un modelo habilitado para el evaluador de prácticos */
   default boolean available(UUID courseCohortId) {
     return true;
+  }
+
+  /** @param courseCohortId curso
+   * @param messages mensajes del pedido
+   * @param maxOutputTokens tope de salida pedido, o {@code null}
+   * @return costo estimado con el modelo del curso, para reservar */
+  default BigDecimal estimateUsd(UUID courseCohortId, List<InferenceOperation.Message> messages,
+      Integer maxOutputTokens) {
+    return BigDecimal.ZERO;
   }
 
   /** Rechazo sin cobro: InferenceProviderRejectedException; enviado sin
