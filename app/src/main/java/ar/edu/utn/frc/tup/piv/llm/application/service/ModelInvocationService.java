@@ -118,6 +118,11 @@ public class ModelInvocationService {
     this.personalTutor = new PersonalTutorAttempt(personalKeysParam);
   }
 
+  /** @return preferencia actual; no sustituye la revalidación del despacho */
+  boolean hasPersonalTutor() {
+    return personalTutor.available();
+  }
+
   /** @param function función de IA
    * @param systemPrompt prompt del sistema
    * @param userPrompt prompt del usuario
