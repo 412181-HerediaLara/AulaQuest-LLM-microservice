@@ -10,6 +10,8 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionWorkerQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.application.service.InProcessEmbeddings;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import java.util.List;
 import java.util.UUID;
@@ -110,5 +112,20 @@ class RagDeferredIngestionResumeWorkerTest {
 
     verify(jobs).resumeDeferred(third);
     verify(jobs, org.mockito.Mockito.times(2)).findCohortsWithDeferredAfter(null, 2);
+  }
+
+  @Test
+  void resumesDeferredJobsOfNoAiCourseWithLocalEmbeddings() {
+    UUID cohortId = UUID.randomUUID();
+    InProcessEmbeddings inProcess = mock(InProcessEmbeddings.class);
+    when(inProcess.forCourse(cohortId)).thenReturn(true);
+    when(jobs.findCohortsWithDeferredAfter(null, 10)).thenReturn(List.of(cohortId));
+    when(modePort.modeOf(cohortId)).thenReturn(CourseAiMode.NO_AI);
+    when(jobs.resumeDeferred(cohortId)).thenReturn(4);
+    RagDeferredIngestionResumeWorker localWorker = new RagDeferredIngestionResumeWorker(
+        jobs, new CourseAiGuard(modePort, id -> CalibrationPermission.DENIED, inProcess), 10);
+
+    assertThat(localWorker.resumeDeferred()).isEqualTo(4);
+    verify(jobs).resumeDeferred(cohortId);
   }
 }

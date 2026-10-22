@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagBenchmarkPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
@@ -144,5 +145,29 @@ class RagBenchmarkServiceAiDisabledTest {
     assertThat(observedDomain.get()).isEqualTo(AiCallDomain.PLATFORM);
     assertThat(AiCallScope.current()).isEqualTo(AiCallAttribution.NONE);
     verify(embeddings).embed(anyString(), any());
+  }
+
+  @Test
+  void benchmarkSinIaConEmbeddingsLocalesMide() {
+    InProcessEmbeddings inProcess = mock(InProcessEmbeddings.class);
+    when(inProcess.forCourse(cohort)).thenReturn(true);
+    RagBenchmarkService service = createService(
+        new CourseAiGuard(id -> CourseAiMode.NO_AI, id -> CalibrationPermission.DENIED, inProcess));
+    when(repository.findActiveCases(cohort)).thenReturn(List.of(new RagBenchmarkCase(
+        UUID.randomUUID(), cohort, "¿Qué es Kubernetes?", documentId, "k8s.pdf", 1, false, true)));
+    when(documents.findActiveByCourse(cohort)).thenReturn(List.of(new RagDocument(
+        new RagDocument.Identity(documentId, cohort, OffsetDateTime.now()),
+        new RagDocument.Metadata("k8s.pdf", 100, 1, 1, "p"),
+        new RagDocument.Lifecycle(true))));
+    when(embeddings.embed(anyString(), any()))
+        .thenReturn(new EmbeddingResult(new float[768], InProcessEmbeddings.PROVIDER, "e5"));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
+        .thenReturn(List.of(
+            DocumentChunk.nuevo(cohort, documentId, "k8s.pdf", 1, 0, "Kubernetes es orquestador")
+                .conSimilitud(0.95)));
+
+    RagBenchmarkRun run = service.execute(cohort, null, RagModality.CON_IA);
+
+    assertThat(run.successfulCases()).isEqualTo(1);
   }
 }

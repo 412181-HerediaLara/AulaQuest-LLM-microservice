@@ -5,7 +5,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagChatDocumentQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
@@ -250,13 +249,17 @@ public class RagChatService {
    * @param actor identidad del alumno que consulta
    * @return la respuesta generada (o de abstención/error controlado) */
   public Response responder(Request request, UUID idempotencyKey, CallerIdentity actor) {
-    if (guard != null && request != null) {
-      guard.requireAi(request.courseCohortId(), AiCallDomain.RAG);
+    // Curso sin IA con embeddings locales: el RAG igual responde, sin modelo.
+    boolean withAi = guard == null || request == null || guard.allows(request.courseCohortId());
+    if (!withAi) {
+      guard.requireRag(request.courseCohortId());
     }
-    return invocation.respond(request, idempotencyKey, actor, hash -> doRespond(request, actor, idempotencyKey, hash));
+    return invocation.respond(
+        request, idempotencyKey, actor, hash -> doRespond(request, actor, idempotencyKey, hash, withAi));
   }
 
-  private Response doRespond(Request request, CallerIdentity actor, UUID key, String fingerprint) {
+  private Response doRespond(
+      Request request, CallerIdentity actor, UUID key, String fingerprint, boolean withAi) {
     List<UUID> requested = request.documentIds() == null ? List.of() : request.documentIds();
     if (requested.isEmpty()) {
       return sinFuente(request, actor);
@@ -312,6 +315,12 @@ public class RagChatService {
     SupportPolicy policy = supportPolicies.current();
     Answering answering = new Answering(request, actor, authorizedDocIds, docKey);
 
+    // Curso sin IA: búsqueda con el embedding local y síntesis extractiva (0 tokens).
+    if (!withAi) {
+      metrics.recordModality(RagModality.SIN_IA);
+      return respondWithoutModel(answering, policy);
+    }
+
     // Modo SIN IA (LLM-EP09-H10, T9): recuperación léxica y síntesis extractiva,
     // sin vectorizar la pregunta ni invocar al modelo (0 tokens).
     if (modalitySelector.selected() == RagModality.SIN_IA) {
@@ -366,17 +375,38 @@ public class RagChatService {
     };
   }
 
+  // Curso sin IA: la pregunta se vectoriza en proceso (ONNX local) y la
+  // respuesta es extractiva; si el embedding falla, queda la búsqueda léxica.
+  private Response respondWithoutModel(Answering answering, SupportPolicy policy) {
+    var request = answering.request();
+    float[] vector;
+    try {
+      vector = AiCallScope.with(
+          RagChatInvocation.attribution(request.courseCohortId()),
+          () -> embeddings.embed(request.pregunta(), embeddingTimeout)).vector();
+    } catch (EmbeddingTimeoutException | InvalidEmbeddingException exception) {
+      metrics.recordFallback("embedding");
+      return respondLexically(answering, policy);
+    }
+    return respondExtractively(answering, vector, policy);
+  }
+
   /** Recuperación léxica + síntesis extractiva (modo SIN IA y fallback, T8–T12).
    * @param answering datos de la consulta ya validada
    * @param policy política de respaldo vigente
    * @return la respuesta extractiva o la abstención controlada */
   private Response respondLexically(Answering answering, SupportPolicy policy) {
+    return respondExtractively(answering, null, policy);
+  }
+
+  // Sin vector la recuperación es léxica; con vector, por similitud.
+  private Response respondExtractively(Answering answering, float[] vector, SupportPolicy policy) {
     List<DocumentChunk> retrieved =
         retrievalService
             .retrieve(
                 answering.request().courseCohortId(),
                 answering.authorizedDocIds(),
-                new RetrievalQuery(answering.request().pregunta(), null, policy.topK()))
+                new RetrievalQuery(answering.request().pregunta(), vector, policy.topK()))
             .chunks();
     return switch (policy.evaluate(retrieved)) {
       case SupportAssessment.Supported supported ->

@@ -202,9 +202,10 @@ public class RagBenchmarkService {
 
   private RagBenchmarkRun evaluateRun(
       UUID courseCohortId, SupportPolicy policy, RagModality modality) {
-    // Sin IA no se mide ni se guarda una corrida en cero: la corrida no se falsea.
+    // Mide solo recuperación (embeddings, sin modelo): corre donde corre el RAG.
+    // Si no, no se guarda una corrida en cero: la corrida no se falsea.
     if (guard != null) {
-      guard.requireAi(courseCohortId, AiCallDomain.RAG);
+      guard.requireRag(courseCohortId);
     }
 
     List<RagBenchmarkCase> active = repository.findActiveCases(courseCohortId);

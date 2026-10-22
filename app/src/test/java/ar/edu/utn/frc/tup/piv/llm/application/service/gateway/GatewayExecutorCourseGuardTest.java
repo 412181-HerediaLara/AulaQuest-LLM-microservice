@@ -362,4 +362,22 @@ class GatewayExecutorCourseGuardTest {
     assertThat(calls.get()).isZero();
     assertThat(usage.recent(10)).isEmpty();
   }
+
+  @Test
+  void runLetsInProcessRagEmbeddingsThroughWhenCourseHasNoAi() {
+    when(modes.modeOf(COURSE_ID)).thenReturn(CourseAiMode.NO_AI);
+    var executor = executor(true);
+    var spec =
+        new GatewayExecutor.Spec<>(
+            new GatewayExecutor.Target(ModelFunction.EMBEDDING, "onnx-local", "e5"),
+            new GatewayExecutor.Execution<>(
+                1,
+                Duration.ofSeconds(1),
+                new GatewayExecutor.Callbacks<String>(() -> "ok", ignored -> new int[] {1, 0}, ignored -> {})),
+            new GatewayExecutor.FailurePolicy(
+                "timeout", "failure", ModelTimeoutException::new, false),
+            new AiCallAttribution(AiCallDomain.RAG, COURSE_ID, null));
+
+    assertThat(executor.run(spec)).isEqualTo("ok");
+  }
 }

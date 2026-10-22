@@ -72,7 +72,7 @@ public class RagDeferredIngestionResumeWorker {
     cursor.set(cohorts.size() < batchSize ? null : cohorts.get(cohorts.size() - 1));
     int totalResumed = 0;
     for (UUID cohortId : cohorts) {
-      if (guard != null && guard.allows(cohortId)) {
+      if (guard != null && guard.allowsRag(cohortId)) {
         int resumed = jobs.resumeDeferred(cohortId);
         totalResumed += resumed;
         LOG.info("Reanudada ingesta diferida [cohorte={}, trabajos={}]", cohortId, resumed);

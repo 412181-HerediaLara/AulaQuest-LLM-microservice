@@ -29,6 +29,9 @@ public class CourseAiGuard {
   /** Puerto de salida para consultar el permiso de calibración. */
   private final CourseCalibrationPermissionPort calibrationPermissions;
 
+  /** Detector de embeddings en proceso; {@code null} los trata como externos. */
+  private final InProcessEmbeddings inProcessEmbeddings;
+
   /**
    * Constructor de compatibilidad: sin fuente de permiso de calibración,
    * cualquier consulta de calibración queda denegada.
@@ -40,15 +43,30 @@ public class CourseAiGuard {
   }
 
   /**
+   * Sin detector de embeddings locales: el RAG sigue el modo de IA del curso.
+   *
    * @param modesParam puerto hacia el dato de modo de IA por cohorte
    * @param calibrationPermissionsParam puerto hacia el permiso de calibración
+   */
+  public CourseAiGuard(
+      CourseAiModePort modesParam,
+      CourseCalibrationPermissionPort calibrationPermissionsParam) {
+    this(modesParam, calibrationPermissionsParam, null);
+  }
+
+  /**
+   * @param modesParam puerto hacia el dato de modo de IA por cohorte
+   * @param calibrationPermissionsParam puerto hacia el permiso de calibración
+   * @param inProcessEmbeddingsParam detector de embeddings locales, o null
    */
   @Autowired
   public CourseAiGuard(
       CourseAiModePort modesParam,
-      CourseCalibrationPermissionPort calibrationPermissionsParam) {
+      CourseCalibrationPermissionPort calibrationPermissionsParam,
+      InProcessEmbeddings inProcessEmbeddingsParam) {
     this.modes = modesParam;
     this.calibrationPermissions = calibrationPermissionsParam;
+    this.inProcessEmbeddings = inProcessEmbeddingsParam;
   }
 
   /** {@code true} solo con {@code AI_ENABLED}; con {@code null}, {@code UNKNOWN}
@@ -98,6 +116,25 @@ public class CourseAiGuard {
     }
   }
 
+  /** El RAG (ingesta, indexado y búsqueda) corre en todo curso con IA y, si sus
+   * embeddings son ONNX local, también sin IA: no gasta y el material queda
+   * listo para cuando el curso pase a tener IA.
+   * @param courseCohortId identificador de la cohorte
+   * @return true si el RAG de la cohorte puede vectorizar */
+  public boolean allowsRag(UUID courseCohortId) {
+    return allows(courseCohortId)
+        || inProcessEmbeddings != null && inProcessEmbeddings.forCourse(courseCohortId);
+  }
+
+  /** Como {@link #allowsRag(UUID)}, pero lanza si no corresponde.
+   * @param courseCohortId identificador de la cohorte a verificar
+   * @throws CourseAiDisabledException si {@link #allowsRag(UUID)} devuelve false */
+  public void requireRag(UUID courseCohortId) {
+    if (!allowsRag(courseCohortId)) {
+      throw new CourseAiDisabledException(courseCohortId, AiCallDomain.RAG);
+    }
+  }
+
   /** Verifica que la cohorte pueda calibrar y lanza según el estado de Cursos.
    * @param courseCohortId identificador de la cohorte a verificar
    * @param domain dominio funcional de la llamada
@@ -135,13 +172,24 @@ public class CourseAiGuard {
   /** Corta si la atribución (o, sin curso, el alcance actual) es de un curso sin IA.
    * @param attribution atribución de la llamada; {@code null} usa el alcance actual */
   public void requireForCall(AiCallAttribution attribution) {
+    requireForCall(attribution, null);
+  }
+
+  /** Como {@link #requireForCall(AiCallAttribution)}, salvo los embeddings del
+   * RAG en proceso: no salen del servicio ni cuestan, y corren aunque el curso
+   * no tenga IA (ver {@link #allowsRag(UUID)}).
+   * @param attribution atribución de la llamada; {@code null} usa el alcance actual
+   * @param provider proveedor de la llamada, o {@code null} si no se conoce */
+  public void requireForCall(AiCallAttribution attribution, String provider) {
     AiCallAttribution effective =
         attribution != null && attribution.courseCohortId() != null
             ? attribution
             : AiCallScope.current();
     UUID course = effective.courseCohortId();
-    if (course != null) {
-      requireAi(course, effective.domain());
+    if (course == null
+        || effective.domain() == AiCallDomain.RAG && InProcessEmbeddings.PROVIDER.equals(provider)) {
+      return;
     }
+    requireAi(course, effective.domain());
   }
 }

@@ -13,7 +13,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagReindexStore;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.InProcessEmbeddings;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagReindexService;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import java.time.Clock;
@@ -155,5 +157,22 @@ class RagReindexServiceNoAiTest {
     public Instant instant() {
       return instant;
     }
+  }
+
+  @Test
+  void embedsChunksOfNoAiCohortWithLocalEmbeddings() {
+    UUID cohortId = UUID.randomUUID();
+    InProcessEmbeddings inProcess = mock(InProcessEmbeddings.class);
+    when(inProcess.forCourse(cohortId)).thenReturn(true);
+    guard = new CourseAiGuard(modePort, id -> CalibrationPermission.DENIED, inProcess);
+    RagReindexService service = createService(Clock.fixed(fixedInstant, ZoneOffset.UTC));
+    when(store.claimBatch(10))
+        .thenReturn(List.of(new RagReindexStore.PendingChunk(UUID.randomUUID(), "texto sin IA", cohortId)));
+    when(modePort.modeOf(cohortId)).thenReturn(CourseAiMode.NO_AI);
+    when(embeddings.embedBatch(anyList(), any()))
+        .thenReturn(List.of(new EmbeddingResult(new float[] {0.1f, 0.2f}, "onnx-local", "e5")));
+
+    assertThat(service.reindexNextBatch()).isEqualTo(1);
+    verify(store).update(anyList());
   }
 }

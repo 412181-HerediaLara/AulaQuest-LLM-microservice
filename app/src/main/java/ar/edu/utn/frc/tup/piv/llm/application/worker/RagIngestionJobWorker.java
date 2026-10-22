@@ -348,7 +348,7 @@ public class RagIngestionJobWorker {
     runningJobs.add(job.id());
     boolean requeued = false;
     try {
-      if (guard != null && !guard.allows(job.courseCohortId())) {
+      if (guard != null && !guard.allowsRag(job.courseCohortId())) {
         LOG.info(
             "Ingesta RAG: cohorte sin IA, se difiere el trabajo [jobId={}, cohorte={}]",
             job.id(),
