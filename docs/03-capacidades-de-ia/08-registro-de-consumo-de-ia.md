@@ -14,6 +14,24 @@ distingue autorización humana vigente, restricciones M2M y comprobaciones pendi
 
 ## Qué se guarda
 
+### Separación económica vigente en el cierre 4.11.0
+
+- Tutor con key USER personal: el pagador externo es el docente; se registra el intento,
+  pero no se liquida contra el saldo individual. Si cae al sistema, solo sus intentos
+  autorizados y los auxiliares del sistema generan liquidaciones del alumno.
+- ONNX efectivamente en proceso: sin factura externa; conserva el registro físico, sin
+  inventar precio, credencial o liquidación. Si no existe tarifa de catálogo, la fila
+  informativa puede conservar cost_usd NULL: no se reescribe como un cero tarifado.
+- Proveedor externo: fallback genérico o precio ausente nunca habilitan ENFORCE. Un costo
+  desconocido continúa siendo desconocido; no se transforma en cero.
+- El dominio practical_grader incorporado en V177 corresponde a corrección institucional,
+  no a gasto del alumno. Los clientes con catálogo estático de diez dominios deben admitirlo.
+- Los totales informativos, personal_keys y el saldo financiero son conceptos distintos;
+  no deben sumarse como si representaran dinero disponible de una misma cuenta.
+
+Los flujos y límites están en la arquitectura y el runbook EP-02. Estas correcciones son
+código de la rama: no acreditan precios cargados, un SHA desplegado ni aceptación frontend.
+
 Base V82, extendida por V138/V139 de #182, V146–V148 económicas de #190 y V149–V152 de Picco.
 V157 amplía exclusivamente la correlación request_id a 200 caracteres, sin truncar identidad.
 Solo metadatos de la llamada; **nunca** el texto del

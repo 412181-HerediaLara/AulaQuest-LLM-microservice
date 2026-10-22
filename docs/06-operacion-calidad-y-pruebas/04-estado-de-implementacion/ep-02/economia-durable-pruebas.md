@@ -1,5 +1,31 @@
 # Economía durable — matriz y evidencia de validación
 
+## Cierre de integración 4.11.0 — validación en curso (2026-10-22)
+
+Base: `81dedd07625546aec247220a3a5b33a34b3bf9c1`; rama
+`feature/s03/llm-s03-h7903-cierre-integracion-gateway`. Sin migraciones nuevas,
+enforcement activado, servidores, push ni escrituras Taiga. Los resultados siguientes
+son pruebas locales con PostgreSQL efímero, Courses simulado y proveedor HTTP simulado;
+no acreditan una E2E de plataforma ni un modelo ONNX real cargado.
+
+| Selección focal | Resultado comprobado | Log fuera del árbol Git |
+|---|---|---|
+| Frontera RAG y autorización | 49 unitarias, cero fallos/errores/omisiones | g03-focused-rag.log |
+| Cotización, ONNX y keys personales | 35 unitarias, cero fallos/errores/omisiones | g03-focused-composition.log |
+| Selección final de componentes y contratos | 96 unitarias (86 app + 10 ONNX), cero fallos/errores/omisiones | g03-focused-final.log |
+| TutorEconomicBudgetIT ampliado | 13 IT, cero fallos/errores/omisiones | g03-focused-final.log |
+
+Las selecciones se superponen: no se suman como casos distintos. Las IT verifican RAG
+por HTTP, docente institucional/Courses indisponible, replay, agotamiento, personal USER
+sin precio del sistema, fallback con carrera de capacidad y embedding local sin retención.
+Un primer intento detectó dos fixtures incorrectos (secret_mask obligatorio y capacidad
+aún suficiente tras liberar reservas auxiliares); se corrigieron y repitieron las IT.
+El goal integration-test aislado no determina éxito: se comprobó el reporte y en las
+repeticiones se incluyó failsafe:verify. No se confunde BUILD SUCCESS con ausencia de fallos.
+
+Los gates históricos debajo no acreditan esta rama. El gate integral del HEAD definitivo
+y el refinamiento de fencing local se registrarán aquí al comprobar sus resultados.
+
 ## Gate definitivo multidominio — PASS (2026-10-21)
 
 Rama: `feature/s03/llm-s03-h9844-cierre-economico-multidominio`.
