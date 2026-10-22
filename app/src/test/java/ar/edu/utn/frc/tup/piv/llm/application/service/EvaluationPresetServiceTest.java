@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -36,10 +37,12 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.http.HttpStatus;
 
 class EvaluationPresetServiceTest {
   private final ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
@@ -57,14 +60,23 @@ class EvaluationPresetServiceTest {
   private final UUID goldenSetId = UUID.randomUUID();
   private final UUID key = UUID.randomUUID();
 
+  private static void assertPagingError(Throwable error, Map<String, Object> expected) {
+    assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(((CodedException) error).errors()).containsExactly(expected);
+  }
+
   @Test
   void listRejectsInvalidPaging() {
     assertThatThrownBy(() -> service.findAvailable(actor, null, -1, 20))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertPagingError(error, Map.of("field", "page", "code",
+            "VALIDATION_OUT_OF_RANGE", "params", Map.of("min", 0))))
+        .hasMessage("page debe ser >= 0 y size entre 1 y 100");
     assertThatThrownBy(() -> service.findAvailable(actor, null, 0, 0))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertPagingError(error, Map.of("field", "size", "code",
+            "VALIDATION_OUT_OF_RANGE", "params", Map.of("min", 1, "max", 100))));
     assertThatThrownBy(() -> service.findAvailable(actor, null, 0, 101))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertPagingError(error, Map.of("field", "size", "code",
+            "VALIDATION_OUT_OF_RANGE", "params", Map.of("min", 1, "max", 100))));
     verifyNoInteractions(presets);
   }
 
@@ -161,7 +173,10 @@ class EvaluationPresetServiceTest {
     when(presets.findPublishedModularRubric(rubricId)).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> service.publish(command(null), actor, key))
-        .isInstanceOf(IllegalArgumentException.class)
+        .satisfies(
+            error ->
+                assertCoded(
+                    error, "LLM_PRESET_SOURCE_RUBRIC_INVALID", HttpStatus.UNPROCESSABLE_ENTITY))
         .hasMessageContaining("modular publicada");
     verify(presets, never()).save(any());
   }
@@ -189,7 +204,13 @@ class EvaluationPresetServiceTest {
     when(presets.findPublishedGoldenSet(goldenSetId)).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> service.publish(command(goldenSetId), actor, key))
-        .isInstanceOf(IllegalArgumentException.class)
+        .satisfies(
+            error ->
+                assertCoded(
+                    error,
+                    "LLM_GOLDEN_SET_NOT_PUBLISHED",
+                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    Map.of("goldenSetId", goldenSetId.toString())))
         .hasMessageContaining("Golden Set origen");
     verify(presets, never()).save(any());
   }
@@ -201,7 +222,10 @@ class EvaluationPresetServiceTest {
         .thenReturn(Optional.of(new GoldenSetSource(UUID.randomUUID(), mapper.createArrayNode())));
 
     assertThatThrownBy(() -> service.publish(command(goldenSetId), actor, key))
-        .isInstanceOf(IllegalArgumentException.class)
+        .satisfies(
+            error ->
+                assertCoded(
+                    error, "LLM_RESOURCES_COURSE_MISMATCH", HttpStatus.UNPROCESSABLE_ENTITY))
         .hasMessageContaining("mismo curso");
     verify(presets, never()).save(any());
   }

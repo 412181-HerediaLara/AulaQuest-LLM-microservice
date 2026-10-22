@@ -27,6 +27,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -103,7 +104,7 @@ public class EvaluationPresetService {
   public PresetPage findAvailable(
       CallerIdentity actor, UUID courseId, String query, int page, int size) {
     if (page < 0 || size < 1 || size > MAX_PAGE_SIZE) {
-      throw new IllegalArgumentException("page debe ser >= 0 y size entre 1 y 100");
+      throw pagingError(page, size);
     }
     List<UUID> courseIds = CoursePresetAccess.authorizedCourseIds(courseId, actor, memberships);
     int total = catalog.countAvailable(actor.delegatedUserId(), courseIds, query);
@@ -165,7 +166,8 @@ public class EvaluationPresetService {
         presets
             .findPublishedModularRubric(command.sources().rubricVersionId())
             .orElseThrow(
-                () -> new IllegalArgumentException(
+                () -> new CodedException(
+                    CatalogCodes.LLM_PRESET_SOURCE_RUBRIC_INVALID,
                     "La rúbrica origen debe ser una rúbrica modular publicada de un curso"));
     var sourceCourse = rubric.courseId();
     if (!memberships.membership(sourceCourse, actor.delegatedUserId(), actor).isActiveTeacher()) {
@@ -186,9 +188,15 @@ public class EvaluationPresetService {
       GoldenSetSource goldenSet =
           presets
               .findPublishedGoldenSet(command.sources().goldenSetVersionId())
-              .orElseThrow(() -> new IllegalArgumentException("El Golden Set origen debe estar publicado"));
+              .orElseThrow(
+                  () -> new CodedException(
+                      CatalogCodes.LLM_GOLDEN_SET_NOT_PUBLISHED,
+                      "El Golden Set origen debe estar publicado",
+                      Map.of("goldenSetId", command.sources().goldenSetVersionId().toString())));
       if (!rubric.courseId().equals(goldenSet.courseId())) {
-        throw new IllegalArgumentException("La rúbrica y el Golden Set deben pertenecer al mismo curso");
+        throw new CodedException(
+            CatalogCodes.LLM_RESOURCES_COURSE_MISMATCH,
+            "La rúbrica y el Golden Set deben pertenecer al mismo curso");
       }
       goldenSetSnapshot = mapper.createObjectNode();
       goldenSetSnapshot.set("cases", goldenSet.cases());
@@ -273,6 +281,20 @@ public class EvaluationPresetService {
         dimension.criterion(),
         convert(dimension.anchors(), RubricDraftService.Anchors.class),
         dimension.weight());
+  }
+
+  private static CodedException pagingError(int page, int size) {
+    var errors = new ArrayList<Map<String, Object>>();
+    if (page < 0) {
+      errors.add(
+          CatalogCodes.fieldError("page", CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of("min", 0)));
+    }
+    if (size < 1 || size > MAX_PAGE_SIZE) {
+      errors.add(
+          CatalogCodes.fieldError(
+              "size", CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of("min", 1, "max", MAX_PAGE_SIZE)));
+    }
+    return CatalogCodes.unprocessable("page debe ser >= 0 y size entre 1 y 100", errors);
   }
 
   private void requireWithinLimit(JsonNode snapshot) {
