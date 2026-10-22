@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.Sp
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.Timeout;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.Transient;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog.Outcome;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
@@ -161,7 +162,7 @@ final class LegacyGatewayExecution {
     if (timedOut) {
       return spec.timeoutFactory().apply(spec.timeoutMessage());
     }
-    return new IllegalStateException(spec.failureMessage(), ending.last());
+    return new ModelUnavailableException(spec.failureMessage(), ending.last());
   }
 
   private void releasePermission(CallContext ctx) {

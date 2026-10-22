@@ -25,6 +25,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelResponseSchema;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import java.time.Duration;
 import java.util.List;
@@ -535,13 +536,13 @@ public class ModelInvocationService {
     return executor.runTutor(spec, operation, observation::set);
   }
 
-  private IllegalStateException configurationFailure(ModelFunction function, String message) {
+  private ModelUnavailableException configurationFailure(ModelFunction function, String message) {
     if (function == ModelFunction.TUTOR) {
       var facts = GatewayFailureSignal.gateway(Signal.FUNCTION_UNAVAILABLE);
       var decision = new InvocationFailurePolicy().decide(function, facts.signal(), facts.failure());
       recordTutorFailure(null, new GatewayExecutor.FailureObservation(facts, decision, 0));
     }
-    return new IllegalStateException(message);
+    return new ModelUnavailableException(message);
   }
 
   private void recordTutorFailure(

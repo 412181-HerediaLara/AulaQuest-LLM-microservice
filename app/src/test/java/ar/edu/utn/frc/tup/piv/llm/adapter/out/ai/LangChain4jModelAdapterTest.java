@@ -25,6 +25,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InvocationDeadlineExceededException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
@@ -93,7 +94,7 @@ class LangChain4jModelAdapterTest {
     var adapter = new LangChain4jModelAdapter(deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS);
 
     assertThatThrownBy(() -> adapter.invoke(invocation(deploymentId)))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOf(ModelUnavailableException.class)
         .hasMessageContaining("deployment resuelto");
   }
 
@@ -115,7 +116,7 @@ class LangChain4jModelAdapterTest {
     var adapter = new LangChain4jModelAdapter(deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS);
 
     assertThatThrownBy(() -> adapter.invoke(invocation(deploymentId)))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOf(ModelUnavailableException.class)
         .hasMessageContaining("no está activa");
   }
 

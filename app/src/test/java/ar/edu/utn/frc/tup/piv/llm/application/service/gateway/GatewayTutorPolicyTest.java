@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailureP
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
@@ -199,7 +200,7 @@ class GatewayTutorPolicyTest {
     Thread.currentThread().interrupt();
     try {
       assertThatThrownBy(() -> executor.runTutor(spec(ModelFunction.TUTOR, blocking(), ignored -> { }), observations::add))
-          .isInstanceOf(IllegalStateException.class).hasMessageContaining("interrumpida");
+          .isInstanceOf(ModelUnavailableException.class).hasMessageContaining("interrumpida");
       assertThat(Thread.currentThread().isInterrupted()).isTrue();
       assertThat(observations.getFirst().facts().signal()).isEqualTo(Signal.CANCELLED);
       assertThat(observations.getFirst().decision().action()).isEqualTo(Action.STOP);

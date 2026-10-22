@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
@@ -166,7 +167,7 @@ public class ProviderCredentialController {
             new GatewayExecutor.FailurePolicy(
                 "El proveedor no respondió a tiempo",
                 "El proveedor no pudo responder la prueba",
-                IllegalStateException::new,
+                ModelUnavailableException::new,
                 false),
             // La prueba del ADMIN es consumo de plataforma, sin curso.
             new AiCallAttribution(AiCallDomain.PLATFORM, null, null)));

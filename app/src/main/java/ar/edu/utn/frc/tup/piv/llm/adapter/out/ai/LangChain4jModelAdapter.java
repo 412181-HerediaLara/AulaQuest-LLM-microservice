@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InvocationDeadlineExceededException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
@@ -59,7 +60,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   /** Invoca el deployment que ya resolvió la capa de aplicación.
    * @param invocation solicitud neutral con el deployment resuelto.
    * @return el resultado de la invocación.
-   * @throws IllegalStateException si faltan el deployment o su credencial */
+   * @throws ModelUnavailableException si faltan el deployment o su credencial */
   @Override
   public ModelInvocationResult invoke(ResolvedModelInvocation invocation) {
     var request = invocation.request();
@@ -68,13 +69,13 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
             ? deployments.runtimeDeployment(invocation.deployment().id())
             : deployments.forId(invocation.deployment().id()))
             .orElseThrow(
-                () -> new IllegalStateException("El deployment resuelto no está disponible"));
+                () -> new ModelUnavailableException("El deployment resuelto no está disponible"));
     var credential =
         deployments
             .get(deployment.credentialId())
             .filter(value -> "ACTIVE".equals(value.state()))
             .orElseThrow(
-                () -> new IllegalStateException("La credencial del deployment no está activa"));
+                () -> new ModelUnavailableException("La credencial del deployment no está activa"));
     Supplier<Duration> remaining = invocation.operation() == null
         ? null : invocation.operation()::remaining;
     Duration timeout = remaining == null ? request.timeout() : remaining.get();
