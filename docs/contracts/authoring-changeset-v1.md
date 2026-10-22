@@ -84,6 +84,11 @@ Reglas adicionales:
 - `after_content` es el contenido completo final del archivo. No es un diff ni un parche. Puede contener bloques markdown o fences como texto normal: la prohibición de markdown aplica al JSON exterior, no al contenido del archivo.
 - LLM valida el schema y la coherencia del contexto. Prácticos vuelve a validar todos los límites
   propios, incluido `app.authoring.max-file-bytes` (65536 bytes por defecto) sobre `after_content`.
+- `max-file-bytes` es una **cota de validación** de Prácticos, no el tamaño que la generación puede
+  garantizar. El presupuesto de salida de `AUTHORING` se configura en
+  `llm.authoring.max-output-tokens` (8192 por defecto; debe ser positivo) y se envía al proveedor;
+  si no alcanza para un archivo completo, el modelo debe proponer archivos más pequeños o menos
+  operaciones. No hay un tope artificial de 512 tokens para este flujo.
 
 ## 4. Rechazos que no publican ChangeSet
 

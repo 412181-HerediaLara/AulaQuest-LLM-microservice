@@ -30,6 +30,7 @@ operación local.
 ```yaml
 llm:
   authoring:
+    max-output-tokens: 8192
     max-concurrent-jobs-per-cohort: 3
     operation-timeout: PT2M
     max-retries: 3
@@ -40,6 +41,7 @@ llm:
 
 | Propiedad | Env | Default | Efecto |
 |---|---|---|---|
+| `max-output-tokens` | `LLM_AUTHORING_MAX_OUTPUT_TOKENS` | `8192` | Tope de tokens de salida de la función `AUTHORING`. Debe ser positivo. |
 | `max-concurrent-jobs-per-cohort` | `LLM_AUTHORING_MAX_CONCURRENT_JOBS_PER_COHORT` | `3` | Máximo de trabajos `GENERATING` con lease válido en una cohorte. |
 | `operation-timeout` | `LLM_AUTHORING_OPERATION_TIMEOUT` | `PT2M` | Tope de **cada** invocación al AI Gateway. No es el lease del trabajo. |
 | `max-retries` | `LLM_AUTHORING_MAX_RETRIES` | `3` | **Intentos totales** del trabajo, incluido el inicial. No se multiplica con reintentos del Gateway. |
@@ -52,6 +54,13 @@ La función de modelo es `AUTHORING`; se resuelve por cohorte en
 semánticamente `GENERATOR`: preguntas teóricas y ChangeSets son flujos distintos. Para acotar el
 total de llamadas, AUTHORING no recorre la cadena de fallbacks runtime: un fallo del deployment
 primario vuelve al worker durable, que decide el reintento.
+
+`max-output-tokens` es propio de `AUTHORING` y no hereda el default de 512 de TUTOR: el ChangeSet
+devuelve contenido final completo de archivos. El valor configurado se pasa como `max_tokens` del
+proveedor a través de `InferenceSettings`/`ProviderInvocation`. Aun así, el límite de bytes de
+Prácticos (`app.authoring.max-file-bytes`) es una **cota de validación**, no el tamaño garantizado de
+generación: si el presupuesto de salida no alcanza para un archivo, el modelo debe proponer archivos
+más pequeños o menos operaciones. No existe un tope artificial de 512 tokens para este flujo.
 
 ## 3. Cola durable, claim y concurrencia
 
@@ -103,6 +112,9 @@ stacktraces, prompts ni respuestas crudas del proveedor.
   cambia el `202` de aceptación.
 - En Prácticos, el gate de Cursos (`ai_enabled && authoring_enabled`) es fail-closed. Mientras Cursos
   no entregue el flag, no hay operación durable ni llamada a LLM. No se usa `llm_allowed` de Engine.
+- El interruptor preexistente `llm.consumption.course-budget.enabled` viene **apagado** por default.
+  Para que la bolsa de la cohorte se aplique de verdad en producción, la operación debe encenderlo;
+  con el default, el Gateway no ejecuta la verificación de agotamiento de `course_ai_budget`.
 
 ## 6. TTL y polling
 
@@ -112,7 +124,7 @@ stacktraces, prompts ni respuestas crudas del proveedor.
 | Prácticos | `app.authoring.proposal-ttl` | `P7D` | Una propuesta `PENDING_REVIEW` vence y no se acepta. |
 | Prácticos | `app.authoring.max-active-operations-per-teacher-challenge` | `1` | Tope de operaciones activas por docente y desafío. |
 | Prácticos | `app.authoring.max-pending-proposals-per-teacher-challenge` | `1` | Tope de propuestas pendientes por docente y desafío. |
-| LLM | — | — | El estado durable admite `EXPIRED`, pero este corte no programa una expiración propia: la TTL efectiva la gobierna Prácticos. Un pedido remoto no vence por sí solo. |
+| LLM | — | — | El estado durable admite `EXPIRED`, pero en LLM está **dormido**: `authoring_requests` no tiene TTL ni columna de expiración y ninguna transición lo alcanza. La TTL efectiva la gobierna Prácticos. No se inventa una TTL ni una migración en este corte. |
 
 El front hace polling cada 2 s sólo mientras el estado local sea `PENDING_DISPATCH`, `ACCEPTED` o
 `GENERATING`; se detiene en un estado terminal, pausa cuando la pestaña no está visible y respeta
@@ -122,7 +134,7 @@ El front hace polling cada 2 s sólo mientras el estado local sea `PENDING_DISPA
 
 | Límite | Dueño | Default |
 |---|---|---|
-| `app.authoring.max-file-bytes` | Prácticos | `65536` bytes por `after_content`. |
+| `app.authoring.max-file-bytes` | Prácticos | `65536` bytes por `after_content`; es cota de validación, no tamaño garantizado de generación. |
 | `app.authoring.repository-path-policy` | Prácticos | `ALL_REPOSITORY_EXCEPT_GIT`: todo el repo salvo `.git` y sus hijos. |
 | `authoring.require-base-revision` | Prácticos | `true`: sin `versionCommitSha` no se crea la operación. |
 | `instruction` | LLM | Máximo 4000 caracteres; no vacía. |

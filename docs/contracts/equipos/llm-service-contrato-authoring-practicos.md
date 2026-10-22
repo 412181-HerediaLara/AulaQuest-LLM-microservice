@@ -33,8 +33,8 @@ Todo pasa por el API Gateway. LLM no expone puertos directos.
 | `X-Service-Id` | sí (Gateway) | Debe ser `practical-challenge-service`. El Gateway lo inyecta; el cliente no lo falsifica. |
 | `X-Service-Scopes` | sí (Gateway) | Debe incluir el scope literal `llm.generator.manage`. |
 | `X-Delegated-User` | sí | UUID del profesor que originó la operación. Ausente o malformado: `401`/`403`. |
-| `X-Request-Id` | sí | Correlación no vacía; se conserva en logs y en el pedido durable. Ausente o vacío: `400`. |
-| `traceparent` | sí | W3C Trace Context con formato válido; ausente o malformado: `400`. |
+| `X-Request-Id` | sí, en los tres endpoints | Correlación no vacía; se conserva en logs y en el pedido durable. Ausente o vacío: `400`. |
+| `traceparent` | sí, en los tres endpoints | W3C Trace Context con formato válido; ausente o malformado: `400`. |
 | `Idempotency-Key` | sí en `POST` | String no vacío; Prácticos usa UUID. Único por `(course_cohort_id, requested_by, idempotency_key)`. |
 | `Content-Type` | sí en `POST` | `application/json`. |
 
@@ -144,7 +144,7 @@ Sólo `READY` devuelve `200` con el ChangeSet schema v1. El resto son errores RF
 | Estado del pedido | Respuesta |
 |---|---|
 | `PENDING` o `GENERATING` | `409 authoring_not_ready`. |
-| `EXPIRED` | `410 authoring_expired`. Estado reservado: este corte no programa una expiración propia en LLM; la TTL efectiva la aplica Prácticos. |
+| `EXPIRED` | `410 authoring_expired`. Estado reservado y dormido: LLM no define TTL ni columna de expiración en este corte, así que ninguna transición lo alcanza; la TTL efectiva la aplica Prácticos. |
 | `FAILED` | `409 authoring_failed` con `failure_code` seguro. |
 | Inexistente, otra cohorte u otro delegado | `404 not_found`. |
 
@@ -200,4 +200,6 @@ Los códigos `failure_code` son estables y no contienen stacktraces, prompts ni 
 - No documenta un endpoint de aceptación en LLM: la decisión es de Prácticos y devuelve los buffers
   para Monaco; **aceptar no guarda en Git**.
 - No documenta presupuesto por request: el costo corre por la bolsa existente de la cohorte
-  (`llm.course_ai_budget`) y el AI Gateway.
+  (`llm.course_ai_budget`) y el AI Gateway. El interruptor preexistente
+  `llm.consumption.course-budget.enabled` viene apagado por default: producción debe encenderlo para
+  que el agotamiento de la bolsa se verifique.

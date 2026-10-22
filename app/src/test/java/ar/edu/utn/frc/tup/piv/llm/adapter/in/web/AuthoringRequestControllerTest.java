@@ -173,6 +173,25 @@ class AuthoringRequestControllerTest {
   }
 
   @Test
+  void getEndpointsAlsoRequireCorrelationHeaders() throws Exception {
+    UUID id = UUID.randomUUID();
+
+    mvc.perform(asService(get(base + "/" + id), "", TRACE))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("validation_error"));
+    mvc.perform(asService(get(base + "/" + id), "req-1", "bad"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("validation_error"));
+    mvc.perform(asService(get(base + "/" + id + "/change-set"), "", TRACE))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("validation_error"));
+    mvc.perform(asService(get(base + "/" + id + "/change-set"), "req-1", "bad"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("validation_error"));
+    verifyNoInteractions(service);
+  }
+
+  @Test
   void rejectsUntrustedServicesAndMissingScopeOrDelegate() throws Exception {
     mvc.perform(
             post(base)

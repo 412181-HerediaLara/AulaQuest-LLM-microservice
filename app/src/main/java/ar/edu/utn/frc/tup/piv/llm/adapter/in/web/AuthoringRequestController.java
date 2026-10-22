@@ -111,6 +111,7 @@ public class AuthoringRequestController {
   public AuthoringRequestStatusResponse status(
       @PathVariable UUID courseCohortId, @PathVariable UUID requestId) {
     CallerIdentity actor = authorization.require();
+    requireCorrelation(actor);
     return AuthoringRequestStatusResponse.of(service.status(courseCohortId, requestId, actor));
   }
 
@@ -123,6 +124,7 @@ public class AuthoringRequestController {
   public AuthoringChangeSetResponse changeSet(
       @PathVariable UUID courseCohortId, @PathVariable UUID requestId) {
     CallerIdentity actor = authorization.require();
+    requireCorrelation(actor);
     return AuthoringChangeSetResponse.of(service.changeSet(courseCohortId, requestId, actor));
   }
 }

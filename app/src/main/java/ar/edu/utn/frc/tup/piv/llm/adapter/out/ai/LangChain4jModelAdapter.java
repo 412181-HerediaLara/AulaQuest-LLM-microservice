@@ -29,6 +29,9 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   /** Tope del generador: con 512, gpt-oss razonaba y la pregunta llegaba vacía. */
   private final int generatorMaxOutputTokens;
 
+  /** Tope de AUTHORING: devuelve archivos completos, no una pregunta corta. */
+  private final int authoringMaxOutputTokens;
+
   /** Modelos desplegados y sus credenciales. */
   private final ProviderCredentialRepository deployments;
 
@@ -39,22 +42,28 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
    * @param gatewayParam gateway de invocación de proveedores.
    * @param evaluatorTokensParam tope de tokens de salida para EVALUATOR
    * @param generatorTokensParam tope de tokens de salida para GENERATOR
+   * @param authoringTokensParam tope de tokens de salida para AUTHORING
    * @throws IllegalArgumentException si algún tope no es positivo */
   public LangChain4jModelAdapter(
       ProviderCredentialRepository deploymentsParam,
       ProviderInvocationGateway gatewayParam,
       @Value("${llm.evaluation.max-output-tokens:2048}") int evaluatorTokensParam,
-      @Value("${llm.generator.max-output-tokens:2048}") int generatorTokensParam) {
+      @Value("${llm.generator.max-output-tokens:2048}") int generatorTokensParam,
+      @Value("${llm.authoring.max-output-tokens:8192}") int authoringTokensParam) {
     if (evaluatorTokensParam < MIN_OUTPUT_TOKENS) {
       throw new IllegalArgumentException("llm.evaluation.max-output-tokens debe ser positivo");
     }
     if (generatorTokensParam < MIN_OUTPUT_TOKENS) {
       throw new IllegalArgumentException("llm.generator.max-output-tokens debe ser positivo");
     }
+    if (authoringTokensParam < MIN_OUTPUT_TOKENS) {
+      throw new IllegalArgumentException("llm.authoring.max-output-tokens debe ser positivo");
+    }
     this.deployments = deploymentsParam;
     this.gateway = gatewayParam;
     this.evaluatorMaxOutputTokens = evaluatorTokensParam;
     this.generatorMaxOutputTokens = generatorTokensParam;
+    this.authoringMaxOutputTokens = authoringTokensParam;
   }
 
   /** Invoca el deployment que ya resolvió la capa de aplicación.
@@ -100,6 +109,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
     int cap = switch (function) {
       case EVALUATOR, PRACTICAL_GRADER -> evaluatorMaxOutputTokens;
       case GENERATOR -> generatorMaxOutputTokens;
+      case AUTHORING -> authoringMaxOutputTokens;
       default -> DEFAULT_MAX_OUTPUT_TOKENS;
     };
     return requested == null ? cap : Math.min(requested, cap);
