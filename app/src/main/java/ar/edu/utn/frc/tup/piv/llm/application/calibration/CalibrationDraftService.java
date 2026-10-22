@@ -23,7 +23,6 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Calibration draft use cases and authorization-aware selection checks. */
 @Service
@@ -247,8 +246,8 @@ public class CalibrationDraftService {
     }
     CalibrationDraftRunPort.DeploymentTarget deployment = runDispatcher.courseEvaluator(courseId)
         .or(runDispatcher::calibrationTarget)
-        .orElseThrow(CalibrationDraftService::providerLimitsUnavailable);
-    budget.requireProviderCapabilities(draftId, deployment.id());
+        .orElseThrow(CalibrationRunAdmission::calibratedProviderUnavailable);
+    CalibrationRunAdmission.requireCertifiedCapabilities(budget, draftId, deployment.id());
     int caseCount = runDispatcher.countCases(selection.goldenSetVersionId());
     if (caseCount < MIN_GOLDEN_SET_CASES) {
       throw new CalibrationRunService.IncompleteGoldenSetException("DRAFT_INCOMPLETE");
@@ -277,11 +276,6 @@ public class CalibrationDraftService {
     runDispatcher.snapshot(run.id());
     runDispatcher.recordQueued(run.id(), courseId, draftId, actor);
     return run;
-  }
-
-  private static ResponseStatusException providerLimitsUnavailable() {
-    return new ResponseStatusException(
-        org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "PROVIDER_LIMITS_UNAVAILABLE");
   }
 
   /** Abandons an editable private draft.

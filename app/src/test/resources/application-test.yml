@@ -46,6 +46,10 @@ llm:
     # ConnectionTestRateLimitIT lo prende para probarlo.
     connection-test:
       max-per-minute: 0
+    # fixedDelay no evita la primera pasada al arrancar: el worker de certificación de capabilities
+    # llamaría al proveedor de fondo y competiría con el E2E que lo invoca a mano.
+    capability-refresh:
+      initial-delay-ms: 3600000
   # El worker de reindexado (#3948) cambiaría vectores en segundo plano mientras otros ITs los leen;
   # sus tests lo invocan directo.
   rag:

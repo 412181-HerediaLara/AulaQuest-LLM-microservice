@@ -70,6 +70,13 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
   /** Demora deliberada del modelo lento. */
   private static final Duration SLOW_DELAY = Duration.ofMillis(250);
 
+  /** Ventana de contexto que anuncia este catálogo de demostración. */
+  private static final long DEMO_CONTEXT_WINDOW_TOKENS = 8192L;
+
+  /** Metadata de los modelos de chat fake: ventana de contexto certificable. */
+  private static final Map<String, Object> CHAT_METADATA =
+      Map.of("context_window_tokens", DEMO_CONTEXT_WINDOW_TOKENS);
+
   /** Cantidad de palabras del prompt citadas en la pregunta socrática de
    * plantilla. */
   private static final int SNIPPET_WORD_COUNT = 12;
@@ -131,27 +138,27 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
     validate(credential);
     return List.of(
         new ModelDescriptor(
-            TUTOR_VALID_MODEL_ID, "Fake - tutor valido", "1", CAPABILITIES, Map.of()),
+            TUTOR_VALID_MODEL_ID, "Fake - tutor valido", "1", CAPABILITIES, CHAT_METADATA),
         new ModelDescriptor(
-            TUTOR_INVALID_MODEL_ID, "Fake - tutor invalido", "1", CAPABILITIES, Map.of()),
+            TUTOR_INVALID_MODEL_ID, "Fake - tutor invalido", "1", CAPABILITIES, CHAT_METADATA),
         new ModelDescriptor(
-            TUTOR_SLOW_MODEL_ID, "Fake - tutor lento", "1", CAPABILITIES, Map.of()),
+            TUTOR_SLOW_MODEL_ID, "Fake - tutor lento", "1", CAPABILITIES, CHAT_METADATA),
         new ModelDescriptor(
-            EVALUATOR_VALID_MODEL_ID, "Fake - evaluador valido", "1", CAPABILITIES, Map.of()),
+            EVALUATOR_VALID_MODEL_ID, "Fake - evaluador valido", "1", CAPABILITIES, CHAT_METADATA),
         new ModelDescriptor(
-            EVALUATOR_INVALID_MODEL_ID, "Fake - evaluador invalido", "1", CAPABILITIES, Map.of()),
+            EVALUATOR_INVALID_MODEL_ID, "Fake - evaluador invalido", "1", CAPABILITIES, CHAT_METADATA),
         new ModelDescriptor(
-            TUTOR_FIXTURE_MODEL_ID, "Fake - tutor fixture", "1", CAPABILITIES, Map.of()),
+            TUTOR_FIXTURE_MODEL_ID, "Fake - tutor fixture", "1", CAPABILITIES, CHAT_METADATA),
         new ModelDescriptor(
-            EVALUATOR_FIXTURE_MODEL_ID, "Fake - evaluador fixture", "1", CAPABILITIES, Map.of()),
-        new ModelDescriptor(TUTOR_MODEL_ID, "Fake — tutor socrático", "1", CAPABILITIES, Map.of()),
-        new ModelDescriptor(EVALUATOR_MODEL_ID, "Fake — evaluador", "1", CAPABILITIES, Map.of()),
+            EVALUATOR_FIXTURE_MODEL_ID, "Fake - evaluador fixture", "1", CAPABILITIES, CHAT_METADATA),
+        new ModelDescriptor(TUTOR_MODEL_ID, "Fake — tutor socrático", "1", CAPABILITIES, CHAT_METADATA),
+        new ModelDescriptor(EVALUATOR_MODEL_ID, "Fake — evaluador", "1", CAPABILITIES, CHAT_METADATA),
         new ModelDescriptor(
-            GENERATOR_MODEL_ID, "Fake — generador de preguntas", "1", CAPABILITIES, Map.of()),
+            GENERATOR_MODEL_ID, "Fake — generador de preguntas", "1", CAPABILITIES, CHAT_METADATA),
         new ModelDescriptor(EVALUATOR_AUTHORING_MODEL_ID, "Fake — asistente del evaluador", "1", CAPABILITIES,
-            Map.of()),
+            CHAT_METADATA),
         new ModelDescriptor(PRACTICAL_GRADER_MODEL_ID, "Fake — evaluador de prácticos", "1", CAPABILITIES,
-            Map.of()));
+            CHAT_METADATA));
   }
 
   @Override

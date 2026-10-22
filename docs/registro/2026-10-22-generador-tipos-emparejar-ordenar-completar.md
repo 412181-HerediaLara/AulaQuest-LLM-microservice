@@ -1,7 +1,7 @@
 # Generador — tres tipos nuevos: emparejar, ordenar y completar huecos
 
 Fecha: 2026-10-22. Épica «EP-11 · Generador de preguntas teóricas».
-Contrato `llm-service.openapi.yaml` 4.7.0 → 4.8.0, solo agregado. Sin migración ni configuración nueva.
+Contrato `llm-service.openapi.yaml` 4.8.0 → 4.9.0, solo agregado. Sin migración ni configuración nueva.
 
 ## Decisión anterior
 
@@ -57,7 +57,7 @@ Formas, iguales a las del banco de Tema 04 para que el front convierta directo:
 - Persistencia: `JdbcGenerationDraftStore`.
 - API: `GenerationDraftController` y `DraftReviewService` (edición).
 - Proveedor simulado: `GeneratorQuestionFactory`, para la demo.
-- Contrato: `llm-service.openapi.yaml` 4.8.0.
+- Contrato: `llm-service.openapi.yaml` 4.9.0.
 - Docs: `04-esquema-preguntas-teoricas.md`, `05-pedido-de-generacion.md`, `tema-04-desafios-teoricos.md`,
   `ejemplo-contrato-preguntas-teoricas-tema-04.md` y su JSON de prueba.
 

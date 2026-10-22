@@ -30,6 +30,14 @@ class FakeAiProviderAdapterTest {
   private final InferenceSettings settings = new InferenceSettings("test", null, null, null, null, false, 512);
 
   @Test
+  void chatModelsPublishTheDemoContextWindow() {
+    assertThat(adapter.discoverModels(credential))
+        .isNotEmpty()
+        .allSatisfy(model -> assertThat(model.metadata())
+            .containsEntry("context_window_tokens", 8192L));
+  }
+
+  @Test
   void validTutorModelIsDeterministic() {
     var invocation = invocation(FakeProviderAdapter.TUTOR_VALID_MODEL_ID, "system\n\n¿Cómo empiezo?");
 
