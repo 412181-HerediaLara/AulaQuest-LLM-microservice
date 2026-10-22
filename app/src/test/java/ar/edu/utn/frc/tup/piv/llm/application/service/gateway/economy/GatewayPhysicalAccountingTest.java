@@ -68,7 +68,7 @@ class GatewayPhysicalAccountingTest {
   void certifiedLocalEmbeddingKeepsOnePhysicalFactWithoutInventingAPriceOrFinancialRetention() {
     var quotes = mock(ProviderCostQuotes.class);
     var ledger = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort.class);
-    Instant deadline = Instant.now().plusSeconds(2);
+    Instant deadline = Instant.now().plusSeconds(2).truncatedTo(java.time.temporal.ChronoUnit.MICROS);
     var claim = new ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort.Claim(UUID.randomUUID(), UUID.randomUUID());
     var financial = new ProviderCostSession(ledger, claim, deadline);
     var local = new GatewayPhysicalAccounting(physical, prices, new EconomicTelemetry(meters), true, null, quotes);

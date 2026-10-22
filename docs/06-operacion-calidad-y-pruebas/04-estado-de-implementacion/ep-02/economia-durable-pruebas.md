@@ -14,6 +14,7 @@ no acreditan una E2E de plataforma ni un modelo ONNX real cargado.
 | Cotización, ONNX y keys personales | 35 unitarias, cero fallos/errores/omisiones | g03-focused-composition.log |
 | Selección final de componentes y contratos | 96 unitarias (86 app + 10 ONNX), cero fallos/errores/omisiones | g03-focused-final.log |
 | TutorEconomicBudgetIT ampliado | 13 IT, cero fallos/errores/omisiones | g03-focused-final.log |
+| Refinamiento final de fencing local | 21 unitarias, cero fallos/errores/omisiones | g03-focused-lease2.log |
 
 Las selecciones se superponen: no se suman como casos distintos. Las IT verifican RAG
 por HTTP, docente institucional/Courses indisponible, replay, agotamiento, personal USER
@@ -23,8 +24,12 @@ aún suficiente tras liberar reservas auxiliares); se corrigieron y repitieron l
 El goal integration-test aislado no determina éxito: se comprobó el reporte y en las
 repeticiones se incluyó failsafe:verify. No se confunde BUILD SUCCESS con ausencia de fallos.
 
+El refinamiento final conserva el deadline canónico en microsegundos y verifica claim
+vencido antes de preparar el hecho local, sin retención. Su primer fixture comparaba
+nanosegundos con el contrato truncado a microsegundos; se corrigió la expectativa y
+se repitió la selección, sin cambiar el contrato ni debilitar aserciones.
 Los gates históricos debajo no acreditan esta rama. El gate integral del HEAD definitivo
-y el refinamiento de fencing local se registrarán aquí al comprobar sus resultados.
+se registrará aquí al comprobar su resultado.
 
 ## Gate definitivo multidominio — PASS (2026-10-21)
 
