@@ -204,6 +204,7 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
                 lease_until = null, claim_token = null, failure_code = null,
                 failure_detail_safe = null
             where id = ? and status = 'GENERATING' and attempt_count = ?
+              and lease_until > clock_timestamp()
             """,
             id,
             attempt);
@@ -236,6 +237,7 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
                 claim_token = null, failure_code = ?, failure_detail_safe = ?,
                 next_attempt_at = now() + make_interval(secs => ?)
             where id = ? and status = 'GENERATING' and attempt_count = ?
+              and lease_until > clock_timestamp()
             """,
             code,
             detail,
@@ -255,6 +257,7 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
                 lease_until = null, claim_token = null, failure_code = ?,
                 failure_detail_safe = ?
             where id = ? and status = 'GENERATING' and attempt_count = ?
+              and lease_until > clock_timestamp()
             """,
             code,
             detail,
