@@ -67,7 +67,9 @@ public class CourseModelAssignmentController {
     var actor = courses.requireCourseEditor(courseId, authorization::require);
     if (request.backups() != null && request.backups().stream().map(Backup::priority).distinct().count()
         != request.backups().size()) {
-      throw new IllegalArgumentException("Las prioridades de respaldo no pueden repetirse");
+      throw CatalogCodes.unprocessable(
+          "Las prioridades de respaldo no pueden repetirse",
+          "backups", CatalogCodes.VALIDATION_DUPLICATE, Map.of());
     }
     List<UUID> chain = new java.util.ArrayList<>();
     chain.add(request.principal());

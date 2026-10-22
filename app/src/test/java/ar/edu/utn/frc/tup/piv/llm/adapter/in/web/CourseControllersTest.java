@@ -122,6 +122,18 @@ class CourseControllersTest {
   }
 
   @Test
+  void repeatedBackupPrioritiesAreAFieldValidationError() {
+    var request = new CourseModelAssignmentController.AssignmentRequest(UUID.randomUUID(), List.of(
+        new CourseModelAssignmentController.Backup(UUID.randomUUID(), 1),
+        new CourseModelAssignmentController.Backup(UUID.randomUUID(), 1)));
+
+    assertThatThrownBy(() -> models.assign(COURSE, "tutor", request))
+        .hasMessage("Las prioridades de respaldo no pueden repetirse")
+        .satisfies(error -> assertThat(assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY).errors())
+            .containsExactly(Map.of("field", "backups", "code", "VALIDATION_DUPLICATE", "params", Map.of())));
+  }
+
+  @Test
   void theSetupBodyNamesItsFunctionsFieldWhenAFunctionIsUnknown() {
     assertThatThrownBy(() -> CourseModelAssignmentController.parse("imagenes", "functions"))
         .satisfies(error -> assertUnknownFunction(error, "functions"));
