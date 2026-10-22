@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.generator;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore;
@@ -20,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.ExamPlan;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GeneratedQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidGenerationRequestException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.NoApprovedQuestionsException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.PlanSlot;
@@ -307,11 +310,7 @@ public class DraftReviewService {
           draft.ensureEditable();
           Instant now = clock.instant();
           ReviewDraft approved =
-              draft.approve(
-                  actor.delegatedUserId(),
-                  now,
-                  activeDocuments(courseCohortId, draft).orElse(null),
-                  acknowledgeRetiredSources);
+              approveDraft(draft, actor, now, courseCohortId, acknowledgeRetiredSources);
           var approval =
               new GenerationDraftStore.DraftApproval(
                   actor.delegatedUserId(), now, approved.approvedCount(), approved.discardedCount());
@@ -356,6 +355,22 @@ public class DraftReviewService {
               actor);
           return created;
         });
+  }
+
+  // El dominio no conoce el catálogo de errores: acá se traduce su rechazo.
+  private ReviewDraft approveDraft(
+      ReviewDraft draft, CallerIdentity actor, Instant now, UUID courseCohortId,
+      boolean acknowledgeRetiredSources) {
+    try {
+      return draft.approve(
+          actor.delegatedUserId(),
+          now,
+          activeDocuments(courseCohortId, draft).orElse(null),
+          acknowledgeRetiredSources);
+    } catch (NoApprovedQuestionsException none) {
+      throw new CodedException(
+          CatalogCodes.LLM_DRAFT_NO_APPROVED_QUESTIONS, none.getMessage(), none);
+    }
   }
 
   // Sin GeneratorMaterialPort (productor simulado) se aprueba sin chequear
