@@ -67,6 +67,7 @@ final class ChangeSetJsonValidator {
       case CREATE -> validateCreate(item, current);
       case MODIFY -> validateModify(item, current);
       case DELETE -> validateDelete(item, current);
+      default -> throw invalid("unsupported operation");
     }
   }
 

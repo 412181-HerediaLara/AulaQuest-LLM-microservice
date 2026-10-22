@@ -121,6 +121,7 @@ public final class ApiExceptionHandler {
 
   /** Nombre de la propiedad RFC 9457 con el código corto histórico. */
   private static final String PROP_ERROR = "error";
+  /** Nombre de la propiedad RFC 7807 con la lista de violaciones. */
   private static final String PROP_VIOLATIONS = "violations";
 
   /** Código corto de error para datos inválidos/incompletos. */

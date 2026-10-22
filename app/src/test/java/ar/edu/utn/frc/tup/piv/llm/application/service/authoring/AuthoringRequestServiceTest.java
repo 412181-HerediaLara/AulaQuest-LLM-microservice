@@ -131,9 +131,9 @@ class AuthoringRequestServiceTest {
             Optional.of(
                 request("p", AuthoringStatus.FAILED, new AuthoringFailure("INVALID_CHANGE_SET", "x"))));
     assertThatThrownBy(() -> service.changeSet(cohort, id, actor))
-        .isInstanceOf(AuthoringFailedException.class)
-        .extracting("code")
-        .isEqualTo("INVALID_CHANGE_SET");
+        .isInstanceOfSatisfying(
+            AuthoringFailedException.class,
+            failure -> assertThat(failure.code()).isEqualTo("INVALID_CHANGE_SET"));
   }
 
   @Test

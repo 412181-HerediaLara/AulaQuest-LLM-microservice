@@ -23,25 +23,30 @@ public class AuthoringJobProperties {
   private static final Duration DEFAULT_RETRY_BACKOFF_MAX = Duration.ofSeconds(30);
 
   /** Authoring jobs that may be GENERATING at the same time in one cohort. */
-  private int maxConcurrentJobsPerCohort = DEFAULT_MAX_CONCURRENT_JOBS_PER_COHORT;
+  private int maxConcurrentJobsPerCohort;
   /** Maximum Gateway invocation time; it is not the job lease. */
-  private Duration operationTimeout = DEFAULT_OPERATION_TIMEOUT;
+  private Duration operationTimeout;
   /**
    * Total attempt budget for the job (initial attempt included), fixed at three
    * by the plan. Although the key is named {@code max-retries}, its value is
    * the total number of attempts so it does not multiply with Gateway retries.
    */
-  private int maxRetries = DEFAULT_MAX_RETRIES;
+  private int maxRetries;
   /** Exponential backoff base wait. */
-  private Duration retryBackoffBase = DEFAULT_RETRY_BACKOFF_BASE;
+  private Duration retryBackoffBase;
   /** Exponential backoff cap. */
-  private Duration retryBackoffMax = DEFAULT_RETRY_BACKOFF_MAX;
+  private Duration retryBackoffMax;
   /** Whether the backoff adds bounded random jitter. */
-  private boolean retryJitter = true;
+  private boolean retryJitter;
 
-  /** Binds {@code llm.authoring.*} through the setters below. */
+  /** Binds {@code llm.authoring.*} with the plan defaults, overridable by setters. */
   public AuthoringJobProperties() {
-    // Bound by Spring Boot configuration properties.
+    this.maxConcurrentJobsPerCohort = DEFAULT_MAX_CONCURRENT_JOBS_PER_COHORT;
+    this.operationTimeout = DEFAULT_OPERATION_TIMEOUT;
+    this.maxRetries = DEFAULT_MAX_RETRIES;
+    this.retryBackoffBase = DEFAULT_RETRY_BACKOFF_BASE;
+    this.retryBackoffMax = DEFAULT_RETRY_BACKOFF_MAX;
+    this.retryJitter = true;
   }
 
   /** @return simultaneous jobs allowed per cohort */
