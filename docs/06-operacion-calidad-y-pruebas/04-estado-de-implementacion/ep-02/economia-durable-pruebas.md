@@ -1,12 +1,80 @@
 # Economía durable — matriz y evidencia de validación
 
-## Cierre de integración 4.11.0 — validación en curso (2026-10-22)
+## Cierre de integración 4.11.0 — PASS (2026-10-22)
 
 Base: `81dedd07625546aec247220a3a5b33a34b3bf9c1`; rama
 `feature/s03/llm-s03-h7903-cierre-integracion-gateway`. Sin migraciones nuevas,
 enforcement activado, servidores, push ni escrituras Taiga. Los resultados siguientes
 son pruebas locales con PostgreSQL efímero, Courses simulado y proveedor HTTP simulado;
 no acreditan una E2E de plataforma ni un modelo ONNX real cargado.
+
+### Gate definitivo y alcance de la evidencia
+
+HEAD de código, tests, contratos y configuración validado:
+**`074afbd532b97c97155c0aba90aa0c6b94b0432b`**. `origin/develop` se volvió a consultar
+después del gate y sigue en la base indicada. El commit posterior de evidencia modifica
+únicamente este documento; no se atribuye una nueva ejecución Maven a ese commit documental.
+
+| Control desde la raíz del worktree | Resultado | Log fuera del árbol Git |
+|---|---|---|
+| `git diff --check` y revisión contra develop | PASS; árbol de implementación limpio | Comprobación antes y después del gate |
+| `.\mvnw.cmd -B clean compile` | BUILD SUCCESS, 43,815 s | g03-final4-compile.log |
+| `.\mvnw.cmd -B clean verify '-Dintegration=true'` | BUILD SUCCESS, 25 min 09 s; diez módulos del reactor aprobados | g03-final4-verify.log |
+| Checkstyle / PMD ejecutados por verify | PASS, sin violaciones | g03-final4-verify.log |
+| `.\mvnw.cmd -B jacoco:report` | BUILD SUCCESS, 8,517 s | g03-final4-jacoco.log |
+| `.\mvnw.cmd -B -pl app jacoco:check@check` | All coverage checks have been met, 3,062 s | g03-final4-coverage-check.log |
+
+No se modificaron AGENTS.md, CLAUDE.md, POM, dependencias, reglas, exclusiones,
+supresiones ni umbrales. Tampoco se añadieron migraciones o activaron flags.
+
+Totales obtenidos de los XML Surefire/Failsafe, sin sumar dos veces los resúmenes del log:
+
+| Alcance | Pruebas | Fallos | Errores | Omitidas |
+|---|---:|---:|---:|---:|
+| app — unitarias | 7600 | 0 | 0 | 9 |
+| app — IT | 1543 | 0 | 0 | 3 |
+| Proveedores fake, compatible y ONNX — unitarias | 56 | 0 | 0 | 2 |
+| Lab fake-gateway — unitarias | 40 | 0 | 0 | 0 |
+| Lab platform-fixtures — unitarias / IT | 23 / 26 | 0 | 0 | 0 |
+| **Reactor — unitarias / IT** | **7719 / 1569** | **0** | **0** | **11 / 3** |
+
+Total: **9288 pruebas reportadas, 9274 ejecutadas satisfactoriamente y 14 omitidas**.
+PostgreSQL/Testcontainers y Flyway limpio/upgrade se ejecutaron realmente. Entre los
+casos críticos sin omisiones: EconomicLedgerIT 49, GatewayBudgetConcurrencyIT 11,
+GatewayEconomicUpgradeIT 10, GatewayPhysicalAccountingIT 33 y TutorEconomicBudgetIT 14.
+Esta última suite prueba el HTTP RAG estudiantil/docente, replay, rechazo previo al
+despacho, composición personal/sistema y la etapa local sintética en ENFORCE.
+
+Cobertura de app, extraída de los counters del XML JaCoCo definitivo:
+
+| Métrica | Cubiertas | Sin cubrir | Cobertura |
+|---|---:|---:|---:|
+| Instrucciones | 211515 | 8677 | **96,0593 %** |
+| Líneas | 40260 | 1718 | **95,9074 %** |
+| Ramas | 13864 | 2349 | **85,5116 %** |
+| Instrucciones domain/rag | 5439 | 29 | **99,4696 %** |
+
+Se aprobaron el piso global de instrucciones del 90 % y los controles específicos
+vigentes, incluido el 97 % de domain/rag. No se declara un piso de ramas del 90 %.
+
+Omisiones y advertencias conservadas, sin ocultarlas como aprobaciones:
+
+- app unitarias: Promtool no visible desde el bash usado por Maven; cinco casos sin
+  corpus grabado; dos recorders sin claves reales; un generador replay sin opt-in.
+- app IT: dos casos RagQualityCalibrationIT sin LLM_ONNX_LOCAL_MODEL_PATH y el caso
+  ya deshabilitado de favoritos en VersionedSkillRepositoryIT por la FK RESTRICT
+  histórica de V104, ajena a este incremento.
+- provider-onnx-local: dos casos con modelo real, sin LLM_ONNX_LOCAL_MODEL_PATH.
+- Ninguna prueba económica crítica ni de upgrade se omitió. No se solicitaron
+  secretos ni se descargaron modelos para sustituir esas precondiciones.
+- Promtool se ejecutó adicionalmente con
+  `& 'C:\Program Files\Git\bin\bash.exe' scripts/validate-rag-alerts.sh --skip-exit-code=77`:
+  SUCCESS, exit 0 (g03-final4-promtool.log). No cambia la omisión del caso JUnit.
+- Surefire advierte salida nativa en su canal (bash/Promtool), y PMD informa que
+  inputEncoding es de solo lectura. El reactor y los reportes de tests aprobaron;
+  no se alteró configuración para silenciar esas advertencias.
+
+### Selecciones focalizadas durante el desarrollo
 
 | Selección focal | Resultado comprobado | Log fuera del árbol Git |
 |---|---|---|
@@ -15,6 +83,9 @@ no acreditan una E2E de plataforma ni un modelo ONNX real cargado.
 | Selección final de componentes y contratos | 96 unitarias (86 app + 10 ONNX), cero fallos/errores/omisiones | g03-focused-final.log |
 | TutorEconomicBudgetIT ampliado | 13 IT, cero fallos/errores/omisiones | g03-focused-final.log |
 | Refinamiento final de fencing local | 21 unitarias, cero fallos/errores/omisiones | g03-focused-lease2.log |
+| Composición final y liquidación | 14 IT, cero fallos/errores/omisiones | g03-focused-settlement-final.log |
+| Wiring de política y cotización | 45 unitarias y una IT PostgreSQL, cero fallos/errores/omisiones | g03-final-wiring-focused.log |
+| Compatibilidad del rechazo RAG legado | 24 unitarias, cero fallos/errores/omisiones | g03-legacy-rag-code-focused.log |
 
 Las selecciones se superponen: no se suman como casos distintos. Las IT verifican RAG
 por HTTP, docente institucional/Courses indisponible, replay, agotamiento, personal USER
@@ -28,8 +99,8 @@ El refinamiento final conserva el deadline canónico en microsegundos y verifica
 vencido antes de preparar el hecho local, sin retención. Su primer fixture comparaba
 nanosegundos con el contrato truncado a microsegundos; se corrigió la expectativa y
 se repitió la selección, sin cambiar el contrato ni debilitar aserciones.
-Los gates históricos debajo no acreditan esta rama. El gate integral del HEAD definitivo
-se registrará aquí al comprobar su resultado.
+Los gates históricos debajo no acreditan esta rama. El gate definitivo de este
+incremento es exclusivamente el registrado arriba sobre 074afbd53.
 
 ### Correcciones detectadas por el gate, antes del cierre definitivo
 
@@ -50,18 +121,26 @@ se registrará aquí al comprobar su resultado.
   empaquetado; el verify oficial debe construirlo y validarlo, sin instalar atajos.
 - Tras el ajuste: 45 unitarias y una IT PostgreSQL de wiring/local ENFORCE, cero
   fallos/errores/omisiones (g03-final-wiring-focused.log). El verify definitivo se
-  ejecuta nuevamente sobre un árbol limpio; los resultados parciales no lo sustituyen.
+  completó nuevamente sobre el árbol limpio indicado arriba; los resultados parciales
+  no sustituyen esa validación.
 - La revisión final preservó también el 403 legado LLM_COURSE_NOT_TEACHER del guard
   docente. Se detuvo el intento intermedio antes de completar las IT para incorporar
   esa compatibilidad; no se lo declara aprobado. 24 unitarias focales y Checkstyle/PMD
   de aplicación/proveedores aprobaron después (g03-legacy-rag-code-focused.log y
   g03-last-quality.log), sin cambios de reglas ni permisos.
 
-Coordinación incremental: #276 de Picco está abierta sobre agente/chat/foros, con
-application.yml y OpenAPI compartidos y versión propuesta 4.11.0. La rama aún sin PR
-fix/openai-moderation-only-discovery añade otros métodos en SPI/wrapper, compatibles
-por firma con esta corrección. No se incorporó su código; coordinar versión contractual
-y regresiones al integrarse. #274, #272 y #222 permanecen fuera de esta rama.
+Coordinación incremental al cerrar: #276 de Picco sigue abierta sobre agente/chat/foros,
+HEAD 5483509f, con application.yml y OpenAPI compartidos y versión propuesta 4.11.0.
+La nueva #277, HEAD 4f84b075, añade otros métodos en SPI/wrapper, compatibles por firma
+con esta corrección, y modifica OpenAPI. No se incorporó código de esas ramas; coordinar
+versión contractual y regresiones al integrarse. #274, #272 y #222 también siguen
+abiertas y fuera de esta rama. El destino develop no avanzó durante el gate.
+
+Taiga: diez tareas propias releídas, **cero escrituras**. #7916 y #7918 pueden proponerse
+Ready for test con esta evidencia, sujetas a aprobación de sus filas y confirmación MCP.
+#7914/#7915/#7917/#7919 conservan los criterios o aceptaciones pendientes identificados;
+#9873 ya Closed no se reabre; #9888/#9890/#9891 mantienen dependencias F7/F5. Ninguna tarea
+ni US se declara Closed/Done por código que todavía no fue mergeado.
 
 ## Gate definitivo multidominio — PASS (2026-10-21)
 
