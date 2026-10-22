@@ -65,6 +65,39 @@ class GatewayPhysicalAccountingTest {
   }
 
   @Test
+  void certifiedLocalEmbeddingKeepsOnePhysicalFactWithoutInventingAPriceOrFinancialRetention() {
+    var quotes = mock(ProviderCostQuotes.class);
+    var ledger = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort.class);
+    Instant deadline = Instant.now().plusSeconds(2);
+    var claim = new ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort.Claim(UUID.randomUUID(), UUID.randomUUID());
+    var financial = new ProviderCostSession(ledger, claim, deadline);
+    var local = new GatewayPhysicalAccounting(physical, prices, new EconomicTelemetry(meters), true, null, quotes);
+    when(quotes.nonBillableLocal(target)).thenReturn(true);
+    ProviderCostScope.with(financial, () -> GatewayPhysicalScope.operation(() ->
+        local.execute(ModelFunction.EMBEDDING, AiCallAttribution.NONE, Duration.ofSeconds(5), session -> {
+          session.prepare(target);
+          session.embeddings(12, 12);
+          session.finish(PhysicalEvidence.Outcome.VALID);
+          return "local";
+        })));
+    var request = ArgumentCaptor.forClass(PhysicalAttemptPort.Request.class);
+    verify(physical).prepare(request.capture());
+    assertThat(request.getValue().attempt().price()).isNull();
+    assertThat(request.getValue().deadline()).isEqualTo(deadline);
+    verify(ledger).capacity(claim);
+    verify(ledger, never()).authorize(any(), any(), any());
+    verify(quotes, never()).quote(any(), any(), any());
+    when(ledger.capacity(claim)).thenThrow(new EconomicFailure(EconomicFailure.Reason.STALE_CLAIM));
+    assertThatThrownBy(() -> ProviderCostScope.with(financial, () -> GatewayPhysicalScope.operation(() ->
+        local.execute(ModelFunction.EMBEDDING, AiCallAttribution.NONE, Duration.ofSeconds(5), session -> {
+          session.prepare(target);
+          return "must not dispatch";
+        })))).isInstanceOf(EconomicFailure.class);
+    verify(physical, times(1)).prepare(any());
+    assertThat(ProviderCostScope.current()).isNull();
+  }
+
+  @Test
   void missingTraceIsTypedConfigurationFailureBeforeDispatch() {
     MDC.clear();
     assertThatThrownBy(() -> GatewayPhysicalScope.operation(() ->

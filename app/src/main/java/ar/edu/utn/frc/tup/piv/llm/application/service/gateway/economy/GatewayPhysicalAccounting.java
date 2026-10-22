@@ -231,6 +231,10 @@ public final class GatewayPhysicalAccounting {
         if (costQuotes == null || logical != null) {
           throw new EconomicFailure(EconomicFailure.Reason.MISSING_CONFIGURATION);
         }
+        if (costQuotes.nonBillableLocal(attempt.target())) {
+          // Hecho físico canónico, pero no una retención financiera con tarifa ficticia.
+          return durable(() -> providerCost.observeNonBillable(physical, new PhysicalAttemptPort.Request(operation, attempt, deadline)));
+        }
         var maximum = costQuotes.quote(attempt.target(), attempt.price(), bounds);
         return durable(() -> providerCost.authorize(new PhysicalAttemptPort.Request(operation, attempt, deadline), maximum));
       } catch (EconomicFailure failure) {

@@ -108,6 +108,30 @@ class ProviderCostQuotesTest {
   }
 
   @Test
+  void onlyTheInstalledLocalEngineCanExcludeAnEmbeddingFromTheEnvelope() {
+    var providers = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort.class);
+    quotes = new ProviderCostQuotes(settings, prices, assignments, deployments, credentials,
+        new EconomicCandidates(null, null), providers);
+    when(assignments.findConfiguration(ModelFunction.EMBEDDING, course))
+        .thenReturn(Optional.of(new FunctionModelConfiguration(deployment, true)));
+    when(deployments.byId(deployment)).thenReturn(Optional.of(
+        new ModelDeploymentSummary(deployment, "onnx-local", "loaded-model", "1", "ENABLED")));
+    when(credential.providerKey()).thenReturn("onnx-local");
+    when(prices.findSnapshot(any(), any(), any())).thenReturn(Optional.empty());
+    assertThrows(EconomicFailure.class, () -> quotes.envelope(course, List.of(ModelFunction.EMBEDDING)));
+    when(providers.isNonBillableLocalModel("onnx-local", "loaded-model")).thenReturn(true);
+    assertEquals(new BigDecimal("0.00000000"), quotes.envelope(course, List.of(ModelFunction.EMBEDDING)));
+    var local = new Target("onnx-local", "loaded-model", deployment, new CredentialAttribution(credentialId, "GLOBAL"));
+    assertTrue(quotes.nonBillableLocal(local));
+    assertFalse(quotes.nonBillableLocal(new Target("onnx-local", "another-model", deployment, local.credential())));
+    assertFalse(quotes.nonBillableLocal(new Target("onnx-local", "loaded-model", deployment,
+        new CredentialAttribution(UUID.randomUUID(), "GLOBAL"))));
+    when(credential.providerKey()).thenReturn("openai-compatible");
+    assertFalse(quotes.nonBillableLocal(local));
+    assertThrows(EconomicFailure.class, () -> quotes.envelope(course, List.of(ModelFunction.EMBEDDING)));
+  }
+
+  @Test
   void absentFallbackWrongDestinationAndChangedConfigurationNeverAuthorize() {
     assertThrows(EconomicFailure.class, () -> quotes.quote(target, null, new ProviderCostQuotes.DispatchBounds(1, 1, hash)));
     var fallback = new PriceSnapshot(BigDecimal.ONE, BigDecimal.ONE, "provider-fallback", Instant.EPOCH);

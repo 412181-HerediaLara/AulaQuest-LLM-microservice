@@ -43,6 +43,15 @@ class OnnxLocalProviderAdapterTest {
   }
 
   @Test
+  void onlyTheActualInProcessEngineCertifiesTheLoadedModelAsNonBillable() {
+    assertThat(adapter("", "").isNonBillableLocalModel(MODEL)).isFalse();
+    var engine = org.mockito.Mockito.mock(OnnxTextEmbedder.class);
+    var local = new OnnxLocalProviderAdapter(new OnnxLocalSettings(MODEL, "", ""), engine);
+    assertThat(local.isNonBillableLocalModel(MODEL)).isTrue();
+    assertThat(local.isNonBillableLocalModel("different-model")).isFalse();
+  }
+
+  @Test
   void acceptsOnlyItsOwnProviderKey() {
     var adapter = adapter("query:", "passage:");
 

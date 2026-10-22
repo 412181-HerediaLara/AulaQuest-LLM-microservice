@@ -38,6 +38,11 @@ final class EndpointGuardedProviderAdapter implements AiProviderAdapter {
   }
 
   @Override
+  public boolean isNonBillableLocalModel(String modelId) {
+    return delegate.isNonBillableLocalModel(modelId);
+  }
+
+  @Override
   public void validate(ProviderCredentialMaterial credential) {
     delegate.validate(credential);
     guard.check(credential);
