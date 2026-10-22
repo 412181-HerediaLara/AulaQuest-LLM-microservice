@@ -99,7 +99,8 @@ public final class ProviderCostSession {
    * @return primera preparación, sin retención ni tarifa ficticia */
   public boolean observeNonBillable(PhysicalAttemptPort physical, PhysicalAttemptPort.Request request) {
     throwIfRejected();
-    ledger.capacity(claim); // Verifica claim, cierre y reloj DB; el saldo no determina si el cálculo local es gratis.
+    // Verifica claim/cierre con reloj DB, sin exigir dinero al cómputo local.
+    ledger.capacity(claim);
     return physical.prepare(new PhysicalAttemptPort.Request(request.operation(), request.attempt(),
         request.deadline().isAfter(deadline) ? deadline : request.deadline()));
   }

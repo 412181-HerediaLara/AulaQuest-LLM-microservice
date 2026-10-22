@@ -60,7 +60,7 @@ public final class ProviderCostQuotes {
    * @param credentialsParam configuración pública */
   public ProviderCostQuotes(IndividualBudgetSettings settingsParam, AiModelPricePort pricesParam,
       FunctionModelAssignmentPort assignmentsParam, ModelDeploymentPort deploymentsParam, ProviderCredentialPort credentialsParam) {
-    this(settingsParam, pricesParam, assignmentsParam, deploymentsParam, credentialsParam, new EconomicCandidates(null, null));
+    this(settingsParam, pricesParam, assignmentsParam, deploymentsParam, credentialsParam, new EconomicCandidates(null, null, null));
   }
 
   /** @param settingsParam bindings
@@ -69,23 +69,10 @@ public final class ProviderCostQuotes {
    * @param deploymentsParam destinos
    * @param credentialsParam credenciales
    * @param candidates candidatos y disponibilidad */
-  public ProviderCostQuotes(IndividualBudgetSettings settingsParam, AiModelPricePort pricesParam,
-      FunctionModelAssignmentPort assignmentsParam, ModelDeploymentPort deploymentsParam, ProviderCredentialPort credentialsParam,
-      EconomicCandidates candidates) {
-    this(settingsParam, pricesParam, assignmentsParam, deploymentsParam, credentialsParam, candidates, null);
-  }
-
-  /** @param settingsParam activación
-   * @param pricesParam catálogo
-   * @param assignmentsParam selección
-   * @param deploymentsParam destinos
-   * @param credentialsParam credenciales
-   * @param candidates cadena administrativa
-   * @param providersParam motor efectivo */
   @Autowired
   public ProviderCostQuotes(IndividualBudgetSettings settingsParam, AiModelPricePort pricesParam,
       FunctionModelAssignmentPort assignmentsParam, ModelDeploymentPort deploymentsParam, ProviderCredentialPort credentialsParam,
-      EconomicCandidates candidates, ProviderAvailabilityPort providersParam) {
+      EconomicCandidates candidates) {
     settings = settingsParam;
     prices = pricesParam;
     assignments = assignmentsParam;
@@ -93,7 +80,7 @@ public final class ProviderCostQuotes {
     credentials = credentialsParam;
     chains = candidates.chains();
     availability = candidates.availability();
-    providers = providersParam;
+    providers = candidates.providers();
   }
 
   /** @param course cohorte

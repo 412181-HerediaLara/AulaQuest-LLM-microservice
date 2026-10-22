@@ -88,7 +88,7 @@ class ProviderCostQuotesTest {
         .thenReturn(new ModelCandidateChainPort.RuntimeChain(ModelFunction.TUTOR, true, List.of(candidate)));
     when(chains.readLive(deployment)).thenReturn(new ModelCandidateChainPort.LiveCandidateState(
         true, "ENABLED", credentialId, "openai-compatible", "synthetic-model", true, "ACTIVE", "openai-compatible"));
-    quotes = new ProviderCostQuotes(settings, prices, assignments, deployments, credentials, new EconomicCandidates(chains, availability));
+    quotes = new ProviderCostQuotes(settings, prices, assignments, deployments, credentials, new EconomicCandidates(chains, availability, null));
     assertThrows(EconomicFailure.class, () -> quotes.multidomainEnvelope(course, List.of(ModelFunction.TUTOR)));
     when(availability.permits(credentialId)).thenReturn(true);
     assertTrue(quotes.eligible(deployment));
@@ -111,7 +111,7 @@ class ProviderCostQuotesTest {
   void onlyTheInstalledLocalEngineCanExcludeAnEmbeddingFromTheEnvelope() {
     var providers = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort.class);
     quotes = new ProviderCostQuotes(settings, prices, assignments, deployments, credentials,
-        new EconomicCandidates(null, null), providers);
+        new EconomicCandidates(null, null, providers));
     when(assignments.findConfiguration(ModelFunction.EMBEDDING, course))
         .thenReturn(Optional.of(new FunctionModelConfiguration(deployment, true)));
     when(deployments.byId(deployment)).thenReturn(Optional.of(

@@ -31,6 +31,27 @@ se repitió la selección, sin cambiar el contrato ni debilitar aserciones.
 Los gates históricos debajo no acreditan esta rama. El gate integral del HEAD definitivo
 se registrará aquí al comprobar su resultado.
 
+### Correcciones detectadas por el gate, antes del cierre definitivo
+
+- El primer verify detectó una deuda estructural RAG ya migrada y un fixture de historial
+  con alumno distinto del propietario. Se detuvo esa ejecución fallida; se retiró la
+  entrada obsoleta de deuda (sin ampliar excepciones ni umbrales) y se añadió una aserción
+  que limita requireRagParticipant al chat. El fixture ahora usa al propietario real,
+  conservando todas las comprobaciones del historial. 25 unitarias focales PASS.
+- El verify sobre `937ac7c02` aprobó 7600 unitarias app (9 omitidas) y 1543 IT app
+  (3 omitidas), cero fallos/errores. Falló después por Javadoc de extensión en
+  ProviderRegistry. No fue un gate verde ni llegó a los laboratorios.
+- La comprobación focal posterior de Checkstyle/PMD exigió separar la política RAG
+  de la administración de curso y ajustar comentarios. RagParticipantAuthorization
+  conserva exactamente la política; EconomicCandidates reúne los metadatos del motor.
+  No se cambiaron XML, umbrales, exclusiones, permisos ni reglas económicas.
+- Checkstyle/PMD aprobaron aplicación y proveedores en g03-quality-repair3.log. Ese
+  comando directo no completó el laboratorio final por un JAR del reactor aún no
+  empaquetado; el verify oficial debe construirlo y validarlo, sin instalar atajos.
+- Tras el ajuste: 45 unitarias y una IT PostgreSQL de wiring/local ENFORCE, cero
+  fallos/errores/omisiones (g03-final-wiring-focused.log). El verify definitivo se
+  ejecuta nuevamente sobre un árbol limpio; los resultados parciales no lo sustituyen.
+
 ## Gate definitivo multidominio — PASS (2026-10-21)
 
 Rama: `feature/s03/llm-s03-h9844-cierre-economico-multidominio`.
