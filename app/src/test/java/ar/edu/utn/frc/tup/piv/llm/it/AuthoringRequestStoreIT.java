@@ -135,6 +135,34 @@ class AuthoringRequestStoreIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void anExpiredLeaseCannotSettleWithoutBeingReclaimed() {
+    UUID cohort = UUID.randomUUID();
+    UUID teacher = UUID.randomUUID();
+    UUID challenge = UUID.randomUUID();
+    var saved = store.saveIfAbsent(newRequest(cohort, teacher, challenge, "fenced", "payload"));
+    var claimed = claim();
+    expireLease(saved.request().id());
+    AuthoringChangeSet changeSet = changeSet(saved.request());
+
+    assertThat(store.markReady(saved.request().id(), claimed.attempts(), ready(changeSet)))
+        .isFalse();
+    assertThat(store.retryLater(
+        saved.request().id(), claimed.attempts(),
+        Duration.ofSeconds(1), "PROVIDER_TIMEOUT", "timeout"))
+        .isFalse();
+    assertThat(store.fail(
+        saved.request().id(), claimed.attempts(), "INVALID_CHANGE_SET", "invalid"))
+        .isFalse();
+
+    assertThat(jdbc.queryForObject(
+        "select count(*) from llm.authoring_changesets where request_id = ?",
+        Integer.class, saved.request().id())).isZero();
+    assertThat(jdbc.queryForObject(
+        "select status from llm.authoring_requests where id = ?",
+        String.class, saved.request().id())).isEqualTo("GENERATING");
+  }
+
+  @Test
   void anExhaustedThirdAttemptCannotBeClaimedAgain() {
     UUID cohort = UUID.randomUUID();
     UUID teacher = UUID.randomUUID();
