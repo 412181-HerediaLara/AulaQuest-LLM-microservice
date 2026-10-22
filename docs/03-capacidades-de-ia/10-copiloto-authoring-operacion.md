@@ -1,0 +1,149 @@
+# 10 — Copiloto de autoría: operación, límites y presupuesto
+
+> **Qué cubre:** el trabajo durable que `llm-service` ejecuta cuando Prácticos pide un ChangeSet de
+> archivos para un desafío. Contrato HTTP:
+> [`equipos/llm-service-contrato-authoring-practicos.md`](../contracts/equipos/llm-service-contrato-authoring-practicos.md).
+> Schema del resultado: [`authoring-changeset-v1.md`](../contracts/authoring-changeset-v1.md).
+>
+> **Estado:** implementado en `llm-service` (cola, validación, AI Gateway y límites por cohorte). La
+> integración real con Prácticos queda pendiente de Cursos (`authoring_enabled`) y del alta M2M; no
+> hay SSE, WebSocket ni Kafka en este flujo.
+
+## 1. Recorrido
+
+```text
+Profesor (front) → Prácticos (dueño del desafío y de la operación)
+                 → POST durable a LLM (M2M por API Gateway)
+                 → cola PostgreSQL de LLM (SKIP LOCKED + lease)
+                 → AI Gateway (AUTHORING) → proveedor
+                 → validación del ChangeSet → GET de Prácticos
+                 → propuesta PENDING_REVIEW en Prácticos
+                 → decisión del profesor: ACCEPT devuelve buffers a Monaco, nunca Git
+```
+
+Prácticos persiste primero y despacha después. El front hace polling **sólo a Prácticos**. Si LLM o
+el Gateway están caídos, Prácticos conserva la intención y reintenta el despacho; no crea otra
+operación local.
+
+## 2. Configuración de LLM
+
+```yaml
+llm:
+  authoring:
+    max-concurrent-jobs-per-cohort: 3
+    operation-timeout: PT2M
+    max-retries: 3
+    retry-backoff-base: PT1S
+    retry-backoff-max: PT30S
+    retry-jitter: true
+```
+
+| Propiedad | Env | Default | Efecto |
+|---|---|---|---|
+| `max-concurrent-jobs-per-cohort` | `LLM_AUTHORING_MAX_CONCURRENT_JOBS_PER_COHORT` | `3` | Máximo de trabajos `GENERATING` con lease válido en una cohorte. |
+| `operation-timeout` | `LLM_AUTHORING_OPERATION_TIMEOUT` | `PT2M` | Tope de **cada** invocación al AI Gateway. No es el lease del trabajo. |
+| `max-retries` | `LLM_AUTHORING_MAX_RETRIES` | `3` | **Intentos totales** del trabajo, incluido el inicial. No se multiplica con reintentos del Gateway. |
+| `retry-backoff-base` | `LLM_AUTHORING_RETRY_BACKOFF_BASE` | `PT1S` | Base del backoff exponencial. |
+| `retry-backoff-max` | `LLM_AUTHORING_RETRY_BACKOFF_MAX` | `PT30S` | Tope del backoff. |
+| `retry-jitter` | `LLM_AUTHORING_RETRY_JITTER` | `true` | Suma jitter aleatorio acotado al backoff. |
+
+La función de modelo es `AUTHORING`; se resuelve por cohorte en
+`llm.course_function_model_config` y, si no hay override, por el deployment global. No reutiliza
+semánticamente `GENERATOR`: preguntas teóricas y ChangeSets son flujos distintos.
+
+## 3. Cola durable, claim y concurrencia
+
+- Una request nueva queda `PENDING` y responde **antes** de invocar al modelo.
+- El claim usa `FOR UPDATE SKIP LOCKED` con `lease_until` y `claim_token`. Un lease vencido se puede
+  recuperar; dos workers no ejecutan el mismo pedido a la vez.
+- Antes de pasar a `GENERATING`, el store cuenta los trabajos vigentes de la misma cohorte. Si hay
+  `>= max-concurrent-jobs-per-cohort`, el pedido sigue `PENDING` con nuevo `next_attempt_at`: no
+  consume intento, no falla y no bloquea a otras cohortes.
+- La llamada al modelo ocurre **fuera** de la transacción que toma el claim.
+- `operation-timeout` acota cada invocación; `lease_until` acota la exclusión entre workers. Son
+  conceptos distintos y no se sustituyen entre sí.
+
+Estados durables: `PENDING`, `GENERATING`, `READY`, `FAILED`, `EXPIRED`.
+
+## 4. Reintentos
+
+Hay **tres intentos totales** (inicial + dos reintentos). El backoff es:
+
+```text
+min(retry-backoff-base * 2^(attempt - 1), retry-backoff-max) + jitter acotado
+```
+
+Se reintenta sólo ante `timeout`, error de transporte, HTTP `429` o `5xx`.
+
+**No** se reintenta ante:
+
+- ChangeSet inválido o fuera de schema;
+- guardarraíl o rechazo de contenido;
+- presupuesto agotado;
+- falta de deployment o de credencial;
+- `4xx` del pedido;
+- gate deshabilitado.
+
+Al tercer intento fallido el pedido queda `FAILED` con `failure_code` seguro. El detalle no incluye
+stacktraces, prompts ni respuestas crudas del proveedor.
+
+## 5. Presupuesto y fail-closed
+
+- El costo corre por la bolsa existente `llm.course_ai_budget` de la cohorte, a través del AI
+  Gateway. **No** se crea una tabla ni una propiedad de presupuesto paralela.
+- Antes de llamar al proveedor, el Gateway aplica presupuesto y disponibilidad. Sin deployment
+  `AUTHORING`, sin credencial, con el curso sin IA (`AI_DISABLED`) o con bolsa agotada
+  (`BUDGET_EXHAUSTED`), el trabajo falla de forma segura **sin** invocar al proveedor.
+- El pedido HTTP sólo encola: un fallo de presupuesto o deployment se ve en el estado `FAILED`, no
+  cambia el `202` de aceptación.
+- En Prácticos, el gate de Cursos (`ai_enabled && authoring_enabled`) es fail-closed. Mientras Cursos
+  no entregue el flag, no hay operación durable ni llamada a LLM. No se usa `llm_allowed` de Engine.
+
+## 6. TTL y polling
+
+| Lado | Parámetro | Default | Efecto |
+|---|---|---|---|
+| Prácticos | `app.authoring.operation-ttl` | `PT10M` | Una operación local que no progresa vence y no se acepta. |
+| Prácticos | `app.authoring.proposal-ttl` | `P7D` | Una propuesta `PENDING_REVIEW` vence y no se acepta. |
+| Prácticos | `app.authoring.max-active-operations-per-teacher-challenge` | `1` | Tope de operaciones activas por docente y desafío. |
+| Prácticos | `app.authoring.max-pending-proposals-per-teacher-challenge` | `1` | Tope de propuestas pendientes por docente y desafío. |
+| LLM | — | — | El estado durable admite `EXPIRED`, pero este corte no programa una expiración propia: la TTL efectiva la gobierna Prácticos. Un pedido remoto no vence por sí solo. |
+
+El front hace polling cada 2 s sólo mientras el estado local sea `PENDING_DISPATCH`, `ACCEPTED` o
+`GENERATING`; se detiene en un estado terminal, pausa cuando la pestaña no está visible y respeta
+`Retry-After` ante `429`. No hay SSE ni streaming.
+
+## 7. Límites de contenido
+
+| Límite | Dueño | Default |
+|---|---|---|
+| `app.authoring.max-file-bytes` | Prácticos | `65536` bytes por `after_content`. |
+| `app.authoring.repository-path-policy` | Prácticos | `ALL_REPOSITORY_EXCEPT_GIT`: todo el repo salvo `.git` y sus hijos. |
+| `authoring.require-base-revision` | Prácticos | `true`: sin `versionCommitSha` no se crea la operación. |
+| `instruction` | LLM | Máximo 4000 caracteres; no vacía. |
+| `path` de operación | LLM | Máximo 1000 caracteres; relativo, normalizado y sin `.git`. |
+| `snapshot` | LLM | Puede estar vacío; si trae archivos, no repite paths y el `sha256` debe coincidir con `content`. |
+
+LLM valida schema, contexto, rutas, operaciones y hashes. Prácticos vuelve a validar todos sus
+límites antes de crear la propuesta y antes de aceptar.
+
+## 8. Aceptación y Git
+
+- `ACCEPT` en Prácticos **no** llama Git, **no** llama `WorkspaceService.syncTemplate` y **no**
+  modifica archivos del repositorio. Sólo devuelve al front los contenidos aceptados para actualizar
+  los buffers de Monaco, que quedan como cambios sin guardar.
+- Antes de aceptar, Prácticos compara `base_revision` con el `versionCommitSha` persistido bajo lock.
+  Si cambió, la propuesta queda `STALE` y no se acepta (`409 stale_authoring_proposal`).
+- El front compara `before_sha256` con el buffer local; si el profesor editó ese archivo, no se
+  incorpora automáticamente y se muestra un diff de sólo lectura.
+- El único camino que ejecuta Git sigue siendo el botón preexistente de guardar cambios del editor
+  (`POST /template/sync`).
+
+## 9. Trazabilidad y datos
+
+- `X-Request-Id` y `traceparent` se conservan en el pedido durable, los logs y la respuesta de error.
+- El estado HTTP no expone snapshot, instrucción, prompts, credenciales ni la respuesta cruda del
+  modelo.
+- La auditoría conserva deployment/modelo/uso permitido, sin claves de API.
+- La cohorte (`course_cohort_id`) es la clave de partición de presupuesto, concurrencia y
+  trazabilidad.
