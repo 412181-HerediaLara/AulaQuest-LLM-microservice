@@ -12,10 +12,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
-import org.springframework.test.annotation.DirtiesContext;
 
 /** Compatibilidad del contrato M2M previo con las consultas humanas nuevas. */
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CourseConsumptionHttpServiceCompatibilityIT extends AbstractCourseReportingHttpIT {
   @Autowired
   CourseConsumptionHttpServiceCompatibilityIT(TestRestTemplate client) {

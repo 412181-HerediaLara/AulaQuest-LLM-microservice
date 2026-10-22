@@ -18,10 +18,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.dao.DataAccessResourceFailureException;
-import org.springframework.test.annotation.DirtiesContext;
 
 /** Auditoría persistida y fallos cerrados, sin desactivar el repositorio de consultas. */
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CourseConsumptionHttpAuditIT extends AbstractCourseReportingHttpIT {
   @Autowired
   CourseConsumptionHttpAuditIT(TestRestTemplate client) {

@@ -10,10 +10,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.client.TestRestTemplate;
-import org.springframework.test.annotation.DirtiesContext;
 
 /** Bordes UTC, calendarios ISO y períodos vacíos con consultas JDBC reales. */
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CourseConsumptionHttpCalendarIT extends AbstractCourseReportingHttpIT {
   @Autowired
   CourseConsumptionHttpCalendarIT(TestRestTemplate client) {

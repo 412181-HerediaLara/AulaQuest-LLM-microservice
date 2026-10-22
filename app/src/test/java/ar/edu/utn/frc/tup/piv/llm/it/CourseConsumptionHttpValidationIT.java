@@ -13,10 +13,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.client.TestRestTemplate;
-import org.springframework.test.annotation.DirtiesContext;
 
 /** Parámetros públicos y ProblemDetail, atravesando binding MVC por HTTP. */
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CourseConsumptionHttpValidationIT extends AbstractCourseReportingHttpIT {
   @Autowired
   CourseConsumptionHttpValidationIT(TestRestTemplate client) {

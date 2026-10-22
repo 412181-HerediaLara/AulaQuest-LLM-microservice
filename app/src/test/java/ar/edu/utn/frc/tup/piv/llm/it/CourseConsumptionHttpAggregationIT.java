@@ -10,10 +10,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.client.TestRestTemplate;
-import org.springframework.test.annotation.DirtiesContext;
 
 /** Oráculos aritméticos independientes para las tres proyecciones del mismo registro. */
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CourseConsumptionHttpAggregationIT extends AbstractCourseReportingHttpIT {
   @Autowired
   CourseConsumptionHttpAggregationIT(TestRestTemplate client) {

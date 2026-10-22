@@ -9,10 +9,8 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.client.TestRestTemplate;
-import org.springframework.test.annotation.DirtiesContext;
 
 /** Contratos que consume una pantalla: tipos, ausencia de secretos y compatibilidad de vacíos. */
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CourseConsumptionHttpWireContractIT extends AbstractCourseReportingHttpIT {
   @Autowired
   CourseConsumptionHttpWireContractIT(TestRestTemplate client) {

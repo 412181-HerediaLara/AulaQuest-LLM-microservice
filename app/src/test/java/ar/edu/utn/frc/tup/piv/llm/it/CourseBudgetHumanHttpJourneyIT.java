@@ -20,10 +20,8 @@ import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
-import org.springframework.test.annotation.DirtiesContext;
 
 /** Recorridos humanos completos de administración, reparto y lectura por red. */
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CourseBudgetHumanHttpJourneyIT extends AbstractCourseReportingHttpIT {
   @Autowired
   CourseBudgetHumanHttpJourneyIT(TestRestTemplate client) {

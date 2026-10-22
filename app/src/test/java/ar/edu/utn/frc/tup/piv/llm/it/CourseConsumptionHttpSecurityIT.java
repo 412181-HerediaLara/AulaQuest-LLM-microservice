@@ -17,11 +17,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.web.server.ResponseStatusException;
 
 /** Matriz de identidad sobre HTTP real; no simula que el Gateway externo fue probado. */
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CourseConsumptionHttpSecurityIT extends AbstractCourseReportingHttpIT {
   @Autowired
   CourseConsumptionHttpSecurityIT(TestRestTemplate client) {
@@ -91,7 +89,11 @@ class CourseConsumptionHttpSecurityIT extends AbstractCourseReportingHttpIT {
     grant(course, teacher, new Membership(role, state, active, true));
     for (String suffix : new String[]{"", "/domains", "/timeseries"}) {
       body(get(base() + suffix, teacherHeaders(), parameters()), 403);
+      assertThat(audits(action(suffix))).isZero();
     }
+    verify(queries, never()).byProvider(any());
+    verify(queries, never()).byDomain(any());
+    verify(queries, never()).timeseries(any(), any());
   }
 
   @ParameterizedTest

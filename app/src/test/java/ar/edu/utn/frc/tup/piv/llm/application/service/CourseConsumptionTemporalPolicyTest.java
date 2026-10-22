@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -112,7 +113,7 @@ class CourseConsumptionTemporalPolicyTest {
     when(queries.timeseries(any(), any())).thenReturn(List.of());
     var points = service("2024-10-10T00:00:00Z", "UTC")
         .timeseries(query("2024-10-01", "2024-10-03"), Granularity.DAY, actor);
-    org.assertj.core.api.Assertions.assertThatThrownBy(() -> points.removeFirst())
+    assertThatThrownBy(() -> points.removeFirst())
         .isInstanceOf(UnsupportedOperationException.class);
     assertThat(points).hasSize(3);
   }

@@ -10,16 +10,13 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
-import org.springframework.test.annotation.DirtiesContext;
 
 /** Cadenas válidas como precondición de rechazos, sin confundir prioridad con ownership. */
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class TeacherModelChainHttpRegressionIT extends AbstractCourseReportingHttpIT {
   private String first;
   private String second;
@@ -119,9 +116,9 @@ class TeacherModelChainHttpRegressionIT extends AbstractCourseReportingHttpIT {
   }
 
   @ParameterizedTest
-  @CsvSource({"PROFESSOR,false", "PROFESSOR_READ_ONLY,false"})
-  void readPermissionDoesNotAllowReplacingTheCourseModel(String role, boolean canWrite) throws Exception {
-    grant(course, teacher, new Membership(role, "ACTIVE", true, canWrite));
+  @ValueSource(strings = {"PROFESSOR", "PROFESSOR_READ_ONLY"})
+  void readPermissionDoesNotAllowReplacingTheCourseModel(String role) throws Exception {
+    grant(course, teacher, new Membership(role, "ACTIVE", true, false));
     body(get("/api/llm/courses/" + course + "/model-assignments", teacherHeaders(), Map.of()), 200);
     body(write(path(), HttpMethod.PUT, teacherHeaders(), chain(global, first, 1)), 403);
     assertChain(first, global);

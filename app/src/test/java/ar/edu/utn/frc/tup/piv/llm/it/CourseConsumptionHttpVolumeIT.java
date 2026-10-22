@@ -7,10 +7,8 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.client.TestRestTemplate;
-import org.springframework.test.annotation.DirtiesContext;
 
 /** Volumen y conservación numérica; no fija tiempos sensibles al equipo de CI. */
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CourseConsumptionHttpVolumeIT extends AbstractCourseReportingHttpIT {
   @Autowired
   CourseConsumptionHttpVolumeIT(TestRestTemplate client) {
