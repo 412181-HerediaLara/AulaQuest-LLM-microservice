@@ -149,23 +149,23 @@ class CalibrationVerificationControllerTest {
     assertProblem("CALIBRATED_PROVIDER_UNAVAILABLE", 409, manualRequest("motivo"));
     when(policies.getPolicy(course))
         .thenThrow(new IllegalStateException("CALIBRATION_VERIFICATION_PENDING"));
-    assertProblem("CALIBRATION_VERIFICATION_PENDING", 409,
+    assertInternalError(
         get(BASE + "/admin/calibration-verification-policy").param("course_id", course.toString()));
     doThrow(CatalogCodes.calibrationConflict(CatalogCodes.REACTIVATION_PRECONDITION_FAILED, Map.of()))
         .when(historical).reactivateHistoricalCalibration(eq(course), eq(runId), any(), eq(caller),
             any(VerificationPolicyService.RequestContext.class));
     assertProblem("REACTIVATION_PRECONDITION_FAILED", 422, reactivate());
     doThrow(new IllegalStateException("EVALUATOR_UNAVAILABLE")).when(policies).getPolicy(course);
-    assertProblem("EVALUATOR_UNAVAILABLE", 503,
+    assertInternalError(
         get(BASE + "/admin/calibration-verification-policy").param("course_id", course.toString()));
     doThrow(new IllegalStateException("VERIFICATION_OPERATIONAL_FAILURE"))
         .when(policies).getPolicy(course);
-    assertProblem("VERIFICATION_OPERATIONAL_FAILURE", 503,
+    assertInternalError(
         get(BASE + "/admin/calibration-verification-policy").param("course_id", course.toString()));
     doThrow(new IllegalStateException("EVALUATOR_FALLBACK_FORBIDDEN"))
         .when(historical).reactivateHistoricalCalibration(eq(course), eq(runId), any(), eq(caller),
             any(VerificationPolicyService.RequestContext.class));
-    assertProblem("EVALUATOR_FALLBACK_FORBIDDEN", 409, reactivate());
+    assertInternalError(reactivate());
   }
 
   @Test
@@ -185,6 +185,14 @@ class CalibrationVerificationControllerTest {
         .andExpect(jsonPath("$.verification_id").value(verificationId.toString()));
 
     verify(manualRequests, never()).request(any(ManualVerificationRequestService.ManualRequest.class));
+  }
+
+  // Una IllegalStateException con un token como mensaje ya no tiene manejador propio: escapa del
+  // advice y la responde el UnexpectedErrorResolver como 500 INTERNAL_ERROR (UnmappedExceptionContractTest).
+  private void assertInternalError(
+      org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request) {
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> mvc.perform(request))
+        .hasRootCauseInstanceOf(IllegalStateException.class);
   }
 
   private void assertProblem(String code, int statusCode,

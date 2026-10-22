@@ -6,8 +6,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdExcep
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -15,18 +17,26 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.server.ResponseStatusException;
 
 class ApiExceptionHandlerTest {
   private final ApiExceptionHandler handler = new ApiExceptionHandler();
   private final MockHttpServletRequest request = new MockHttpServletRequest();
 
+  private static List<Class<?>> handledTypes() {
+    return Arrays.stream(ApiExceptionHandler.class.getDeclaredMethods())
+        .map(method -> method.getAnnotation(ExceptionHandler.class))
+        .filter(Objects::nonNull)
+        .flatMap(annotation -> Arrays.stream(annotation.value()))
+        .<Class<?>>map(type -> type)
+        .toList();
+  }
+
   @Test
-  void mapsValidationAndIdempotencyConflictsToExpectedProblemStatuses() {
-    assertThat(handler.invalid(new IllegalArgumentException("inválido"), request).getStatus())
-        .isEqualTo(422);
-    assertThat(handler.conflict(new IllegalStateException("en curso"), request).getStatus())
-        .isEqualTo(409);
+  void illegalArgumentAndStateHaveNoDedicatedHandlerAndKeepTheSkillKeyProblem() {
+    assertThat(handledTypes())
+        .doesNotContain(IllegalArgumentException.class, IllegalStateException.class);
     var skillProblem =
         handler.unknownSkillKey(
             new EvaluatorSkillsController.UnknownSkillKeyException("unknown"), request);
@@ -79,11 +89,7 @@ class ApiExceptionHandlerTest {
     assertThat(problem.getProperties())
         .containsEntry("error", "not_found")
         .containsEntry("request_id", "req-test-404");
-    assertThat(
-            handler
-                .conflict(new IllegalStateException("La versión ya está publicada"), request)
-                .getStatus())
-        .isEqualTo(409);
+    assertThat(handledTypes()).doesNotContain(IllegalStateException.class);
   }
 
   @Test

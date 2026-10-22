@@ -1184,15 +1184,6 @@ public final class ApiExceptionHandler {
     return p;
   }
 
-  @ExceptionHandler(IllegalArgumentException.class)
-  ProblemDetail invalid(IllegalArgumentException exception, HttpServletRequest request) {
-    String calibrationCode = CalibrationProblemDetails.code(exception);
-    if (!GENERIC_ERROR.equals(calibrationCode)) {
-      return calibrationProblem(calibrationCode, HttpStatus.UNPROCESSABLE_ENTITY, request);
-    }
-    return problem(HttpStatus.UNPROCESSABLE_ENTITY, exception.getMessage(), request);
-  }
-
   @ExceptionHandler(OptimisticLockException.class)
   ProblemDetail staleDraft(OptimisticLockException exception, HttpServletRequest request) {
     return problem(
@@ -1211,17 +1202,6 @@ public final class ApiExceptionHandler {
         problem(HttpStatus.NOT_FOUND, exception.getMessage(), LlmErrorCode.NOT_FOUND, request);
     p.setProperty(PROP_ERROR, "not_found");
     return p;
-  }
-
-  @ExceptionHandler(IllegalStateException.class)
-  ProblemDetail conflict(IllegalStateException exception, HttpServletRequest request) {
-    String calibrationCode = CalibrationProblemDetails.code(exception);
-    if (!GENERIC_ERROR.equals(calibrationCode)) {
-      HttpStatus fallback = "CALIBRATION_DEPENDENCY_FAILURE".equals(calibrationCode)
-          ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.CONFLICT;
-      return calibrationProblem(calibrationCode, fallback, request);
-    }
-    return problem(HttpStatus.CONFLICT, exception.getMessage(), request);
   }
 
   /** La cohorte no tiene casos de prueba activos para el benchmark: 400.

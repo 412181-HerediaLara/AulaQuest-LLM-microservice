@@ -151,7 +151,7 @@ class CalibrationActivationConcurrencyIT extends AbstractIntegrationIT {
     UUID runId = UUID.randomUUID();
     CallerIdentity actor = new CallerIdentity("admin-service", TEACHER, "request", "trace");
     when(identity.requireHumanTeacher()).thenReturn(actor);
-    doThrow(new IllegalStateException("CALIBRATION_ACTIVATION_CONFLICT"))
+    doThrow(new CalibrationActivationConflictException())
         .when(activationService)
         .activateAndMigrate(
             org.mockito.ArgumentMatchers.eq(courseId),
