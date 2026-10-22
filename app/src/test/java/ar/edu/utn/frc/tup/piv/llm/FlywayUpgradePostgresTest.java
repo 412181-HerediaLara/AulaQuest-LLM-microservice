@@ -8,12 +8,10 @@ import java.sql.ResultSet;
 import java.sql.Statement;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 /** Upgrades a real PostgreSQL database from V169 to V170. */
-@EnabledIfSystemProperty(named = "integration", matches = "true")
 class FlywayUpgradePostgresTest {
 
   @Test
