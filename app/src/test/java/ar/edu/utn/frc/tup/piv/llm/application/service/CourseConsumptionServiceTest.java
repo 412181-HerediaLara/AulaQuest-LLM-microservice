@@ -71,5 +71,20 @@ class CourseConsumptionServiceTest {
     assertThat(summary.totals()).isEqualTo(new ConsumptionTotals(3, 24, 8, new BigDecimal("0.00000003")));
     assertThat(summary.providers()).hasSize(2);
     assertThatThrownBy(() -> summary.providers().clear()).isInstanceOf(UnsupportedOperationException.class);
+    assertThat(summary.personalKeys().calls()).isZero();
+  }
+
+  // Decisión del 2026-10-21: lo gastado con keys personales no es de la plataforma; va aparte.
+  @Test
+  void personalKeySpendingIsReportedApartFromThePlatformTotals() {
+    when(queries.byProvider(query)).thenReturn(List.of(
+        new ProviderConsumption("fake", new ConsumptionTotals(2, 20, 3, new BigDecimal("0.10")))));
+    var personal = new ConsumptionTotals(4, 40, 6, new BigDecimal("0.30"));
+    when(queries.personalKeys(query)).thenReturn(personal);
+
+    var summary = service.summary(query, actor);
+
+    assertThat(summary.totals().costUsd()).isEqualByComparingTo("0.10");
+    assertThat(summary.personalKeys()).isEqualTo(personal);
   }
 }

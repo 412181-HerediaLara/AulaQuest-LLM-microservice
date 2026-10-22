@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.GenerationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.InsufficientMaterialException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidGenerationRequestException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.PersonalKeyFailureException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.RetryPolicy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,6 +35,8 @@ public class GenerationJobRunner {
   public static final String GENERATION_FAILED = "GENERATION_FAILED";
   /** Código del pedido que agotó sus intentos sin terminar. */
   public static final String ATTEMPTS_EXHAUSTED = "ATTEMPTS_EXHAUSTED";
+  /** Falló la key personal del docente: reintentar no la arregla. */
+  public static final String PERSONAL_KEY_FAILED = "PERSONAL_KEY_FAILED";
 
   /** Detalle cuando el curso no tiene IA habilitada. */
   private static final String AI_DISABLED_DETAIL = "Este curso no usa IA.";
@@ -127,6 +130,10 @@ public class GenerationJobRunner {
     try {
       producer.produce(request);
       settled(request, store.markReady(request.id(), request.state().attempts()));
+    } catch (PersonalKeyFailureException e) {
+      LOG.warn("Pedido {}: falló la key personal del docente", request.id());
+      settled(request, store.fail(request.id(), request.state().attempts(), PERSONAL_KEY_FAILED,
+          PersonalKeyFailureException.DETAIL));
     } catch (InsufficientMaterialException | InvalidGenerationRequestException e) {
       LOG.warn("Pedido {} sin solución por reintento: {}", request.id(), e.getMessage());
       settled(request, store.fail(request.id(), request.state().attempts(), codeOf(e), detailOf(e)));

@@ -81,6 +81,25 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
     return actor;
   }
 
+  /** Cambiar la IA del sistema de un curso: solo un usuario ADMIN (decisión
+   * del 2026-10-21); un servicio conserva la regla que tenía.
+   * @param courseId curso sobre el que se exige el permiso.
+   * @param serviceRule autorización vigente para servicios.
+   * @return la identidad del llamador autorizado. */
+  public CallerIdentity requireCourseAiAdmin(UUID courseId, Supplier<CallerIdentity> serviceRule) {
+    Optional<CallerIdentity> user = GatewayUserSupport.gatewayUser();
+    if (user.isEmpty()) {
+      CallerIdentity actor = serviceRule.get();
+      requireCourseMutation(courseId, actor);
+      return actor;
+    }
+    if (!GatewayUserSupport.callerIsAdmin()) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+          "Solo un ADMIN cambia la IA de la plataforma en un curso");
+    }
+    return user.get();
+  }
+
   /**
    * Exige docente activo con los roles reales (PROFESSOR, GESTOR, lectura).
    * El ADMIN del Gateway con su sesión opera cualquier curso.

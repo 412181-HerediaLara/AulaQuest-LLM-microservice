@@ -489,6 +489,24 @@ class QuestionGenerationServiceTest {
   }
 
   @Test
+  void aFailingTeacherKeyExplainsItOnTheQuestionAndCutsTheRequestIfAllFail() {
+    var failure = new ar.edu.utn.frc.tup.piv.llm.domain.generator.PersonalKeyFailureException(null);
+
+    var draft =
+        service(failingOn(java.util.Set.of(1), failure))
+            .generate(request(plan(2, 100, 0, 0, 0), null, docA));
+
+    assertThat(draft.questions().get(0).failureReasons())
+        .containsExactly(ar.edu.utn.frc.tup.piv.llm.domain.generator.PersonalKeyFailureException.DETAIL);
+    assertThat(draft.questions().get(1).failed()).isFalse();
+    assertThatThrownBy(
+            () ->
+                service(failingOn(java.util.Set.of(1, 2), failure))
+                    .generate(request(plan(2, 100, 0, 0, 0), null, docA)))
+        .isSameAs(failure);
+  }
+
+  @Test
   void theUsageOfTheAnsweredQuestionsIsKeptWhenAnotherOneFails() {
     var failure = new QuestionModelFailureException("Fallo al invocar el modelo del generador", null);
 

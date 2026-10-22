@@ -24,7 +24,7 @@ class CourseConsumptionHttpWireContractIT extends AbstractCourseReportingHttpIT 
     var value = body(response, 200);
     assertThat(response.getHeaders().getContentType().toString()).startsWith("application/json");
     assertThat(fields(value)).containsExactlyInAnyOrder("course_cohort_id", "period", "include_non_ai",
-        "estimated", "calls", "tokens_in", "tokens_out", "cost_usd", "providers");
+        "estimated", "calls", "tokens_in", "tokens_out", "cost_usd", "providers", "personal_keys");
     assertThat(value.path("course_cohort_id").asText()).isEqualTo(course.toString());
     assertThat(value.path("calls").isIntegralNumber()).isTrue();
     assertThat(value.path("tokens_in").isIntegralNumber()).isTrue();

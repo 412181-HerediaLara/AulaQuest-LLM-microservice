@@ -3,11 +3,11 @@ package ar.edu.utn.frc.tup.piv.llm.provider.openai;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import com.fasterxml.jackson.databind.JsonNode;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.stream.Stream;
+import java.util.stream.StreamSupport;
 
 /** Translates the {@code /models} payload of an OpenAI-compatible provider into
  * SPI descriptors, keeping the context window only when the provider publishes
@@ -21,23 +21,36 @@ final class OpenAiCompatibleModelCatalog {
 
   private OpenAiCompatibleModelCatalog() { }
 
-  /** @param values {@code data} array of the catalog response
-   * @param groq whether the credential points to Groq, whose catalog is restricted
+  /** Resolves the offered chat and moderation models of one catalog page.
+   * @param data {@code data} array of the catalog response
+   * @param baseUrl base URL of the credential, which may fix the offered list
    * @param capabilitiesFor resolves the inference capabilities of one model id
-   * @return chat descriptors sorted by model id */
-  static List<ModelDescriptor> chatModels(
-      JsonNode values, boolean groq, Function<String, ProviderCapabilities> capabilitiesFor) {
-    List<ModelDescriptor> models = new ArrayList<>();
-    for (JsonNode value : values) {
-      String id = idOf(value);
-      if (id.isEmpty() || !OpenAiModelCatalog.isChatModel(id)
-          || (groq && !OpenAiModelCatalog.isAllowed(id))) {
-        continue;
-      }
-      models.add(new ModelDescriptor(id, id, null, capabilitiesFor.apply(id), metadataOf(value)));
-    }
-    models.sort(Comparator.comparing(ModelDescriptor::modelId));
-    return List.copyOf(models);
+   * @return offered descriptors plus the raw chat and moderation counts */
+  static CatalogPage offeredModels(
+      JsonNode data, String baseUrl, Function<String, ProviderCapabilities> capabilitiesFor) {
+    List<JsonNode> chat = children(data)
+        .filter(node -> OpenAiModelCatalog.isChatModel(idOf(node)))
+        .toList();
+    List<JsonNode> moderation = children(data)
+        .filter(node -> OpenAiModelCatalog.isOfferedModeration(baseUrl, idOf(node)))
+        .toList();
+    List<ModelDescriptor> offered = Stream.concat(
+            chat.stream().filter(node -> OpenAiModelCatalog.isOffered(baseUrl, idOf(node))),
+            moderation.stream())
+        .map(node -> descriptor(node, capabilitiesFor))
+        .sorted(java.util.Comparator.comparing(ModelDescriptor::modelId))
+        .toList();
+    return new CatalogPage(offered, chat.size(), moderation.size());
+  }
+
+  private static ModelDescriptor descriptor(
+      JsonNode model, Function<String, ProviderCapabilities> capabilitiesFor) {
+    String id = idOf(model);
+    return new ModelDescriptor(id, id, null, capabilitiesFor.apply(id), metadataOf(model));
+  }
+
+  private static Stream<JsonNode> children(JsonNode data) {
+    return StreamSupport.stream(data.spliterator(), false);
   }
 
   private static String idOf(JsonNode model) {
@@ -57,5 +70,13 @@ final class OpenAiCompatibleModelCatalog {
       }
     }
     return 0;
+  }
+
+  /** Offered models and the raw counts needed to warn about a stale fixed list.
+   * @param offered models the discovery exposes
+   * @param chatCount chat models published by the provider
+   * @param moderationCount moderation classifiers published by the provider
+   */
+  record CatalogPage(List<ModelDescriptor> offered, int chatCount, int moderationCount) {
   }
 }

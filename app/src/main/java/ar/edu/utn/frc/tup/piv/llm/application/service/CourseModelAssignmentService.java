@@ -19,13 +19,13 @@ import java.util.stream.Collectors;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
-/** Modelos por función de un curso (ADR-027 §4): Tutor, Moderador, Evaluador y
- * Embeddings. Sin personalizar, el curso usa la configuración global. */
+/** Modelos por función de un curso (ADR-027 §4): Tutor, Moderador, Evaluador,
+ * Embeddings y Evaluador de prácticos. Sin personalizar, rige la global. */
 @Service
 public class CourseModelAssignmentService {
   /** Funciones que un curso puede personalizar; el Generador sigue global. */
-  static final List<ModelFunction> COURSE_FUNCTIONS =
-      List.of(ModelFunction.TUTOR, ModelFunction.MODERATOR, ModelFunction.EVALUATOR, ModelFunction.EMBEDDING);
+  static final List<ModelFunction> COURSE_FUNCTIONS = List.of(ModelFunction.TUTOR, ModelFunction.MODERATOR,
+      ModelFunction.EVALUATOR, ModelFunction.EMBEDDING, ModelFunction.PRACTICAL_GRADER);
 
   /** Respaldos que admite el Tutor. */
   private static final int MAX_BACKUPS = 2;
@@ -70,7 +70,7 @@ public class CourseModelAssignmentService {
   }
 
   /** @param course curso
-   * @return las cuatro funciones con el modelo que rige y si es del curso o global */
+   * @return cada función con el modelo que rige y si es del curso o global */
   public List<FunctionView> list(UUID course) {
     List<FunctionView> views = new ArrayList<>();
     for (ModelFunction function : COURSE_FUNCTIONS) {
@@ -82,7 +82,7 @@ public class CourseModelAssignmentService {
     return views;
   }
 
-  /** Personaliza la función; el Evaluador queda pendiente de calibración.
+  /** Personaliza la función; solo el Evaluador espera la calibración.
    * @param course curso
    * @param function función a personalizar
    * @param requested principal primero y después los respaldos (solo Tutor)
@@ -103,7 +103,7 @@ public class CourseModelAssignmentService {
         throw new IllegalArgumentException("El modelo no existe");
       }
       validateCandidate(course, function, candidate);
-      requireOwnKey(candidate, actor);
+      requireSystemKey(candidate);
       if (!credentials.add(candidate.credentialId())) {
         throw new IllegalArgumentException("Los candidatos TUTOR deben usar providers distintos");
       }
@@ -172,17 +172,19 @@ public class CourseModelAssignmentService {
     if (function == ModelFunction.EMBEDDING && !embedding) {
       throw new IllegalArgumentException("Embeddings solo admite modelos de embeddings");
     }
-    if (function != ModelFunction.EMBEDDING && embedding) {
+    // Un clasificador de moderación no responde como chat.
+    if (function != ModelFunction.EMBEDDING && (embedding || "moderation".equals(candidate.kind()))) {
       throw new IllegalArgumentException("Esta función necesita un modelo de chat");
     }
   }
 
-  // HU 10110: cada docente maneja solo sus keys; la de otro docente no se puede
-  // asignar, aunque sea del mismo curso. El dueño ya pasó como docente activo
-  // del curso para poder asignar.
-  private static void requireOwnKey(Candidate candidate, UUID actor) {
-    if (candidate.ownerUserId() != null && !candidate.ownerUserId().equals(actor)) {
-      throw new IllegalArgumentException("El modelo usa la key de otro docente");
+  // Decisión del 2026-10-21: las funciones del curso (tutor, moderador,
+  // evaluador, embeddings) usan la key del sistema. La key personal del docente
+  // se activa aparte, en /personal-keys, y solo para el generador y el tutor.
+  private static void requireSystemKey(Candidate candidate) {
+    if (candidate.ownerUserId() != null) {
+      throw new IllegalArgumentException("Las funciones del curso usan la IA de la plataforma: la key personal"
+          + " se activa en \"Tu key en este curso\"");
     }
   }
 

@@ -10,24 +10,28 @@ import org.junit.jupiter.api.Test;
 class GeminiProviderAdapterDiscoveryTest {
   private static final ProviderCredentialMaterial CREDENTIAL =
       new ProviderCredentialMaterial("gemini", Map.of(), Map.of("apiKey", "synthetic-key"));
+  /** Único modelo que el descubrimiento de este adapter ofrece hoy. */
+  private static final String OFFERED_MODEL = "gemini-3.5-flash-lite";
 
   private static GeminiProviderAdapter adapterWith(String models) {
     var json = new ObjectMapper();
     return new GeminiProviderAdapter(json, request -> models);
   }
 
+  private static String catalogWith(String inputTokenLimit) {
+    return "{\"models\":[{\"name\":\"models/" + OFFERED_MODEL + "\",\"displayName\":\"Gemini\","
+        + "\"version\":\"v1\"," + inputTokenLimit
+        + "\"supportedGenerationMethods\":[\"generateContent\"]}]}";
+  }
+
   @Test
   void publishesTheInputTokenLimitAsContextWindow() {
-    var adapter = adapterWith("""
-        {"models":[{"name":"models/gemini-2.5-flash","displayName":"Gemini 2.5 Flash",
-        "version":"v1","inputTokenLimit":1048576,
-        "supportedGenerationMethods":["generateContent"]}]}
-        """);
+    var adapter = adapterWith(catalogWith("\"inputTokenLimit\":1048576,"));
 
     assertThat(adapter.discoverModels(CREDENTIAL))
         .singleElement()
         .satisfies(model -> {
-          assertThat(model.modelId()).isEqualTo("gemini-2.5-flash");
+          assertThat(model.modelId()).isEqualTo(OFFERED_MODEL);
           assertThat(model.metadata())
               .containsEntry("context_window_tokens", 1_048_576L)
               .containsEntry("generation_method", "generateContent");
@@ -36,10 +40,7 @@ class GeminiProviderAdapterDiscoveryTest {
 
   @Test
   void keepsTheGenerationMethodWithoutInventingAWindow() {
-    var adapter = adapterWith("""
-        {"models":[{"name":"models/gemini-legacy","version":"v1",
-        "supportedGenerationMethods":["generateContent"]}]}
-        """);
+    var adapter = adapterWith(catalogWith(""));
 
     assertThat(adapter.discoverModels(CREDENTIAL))
         .singleElement()
@@ -50,17 +51,12 @@ class GeminiProviderAdapterDiscoveryTest {
 
   @Test
   void ignoresNonPositiveOrTextualLimits() {
-    var adapter = adapterWith("""
-        {"models":[
-        {"name":"models/zero-limit","inputTokenLimit":0,
-        "supportedGenerationMethods":["generateContent"]},
-        {"name":"models/text-limit","inputTokenLimit":"many",
-        "supportedGenerationMethods":["generateContent"]}]}
-        """);
+    var zero = adapterWith(catalogWith("\"inputTokenLimit\":0,"));
+    var textual = adapterWith(catalogWith("\"inputTokenLimit\":\"many\","));
 
-    assertThat(adapter.discoverModels(CREDENTIAL))
-        .hasSize(2)
-        .allSatisfy(model -> assertThat(model.metadata())
-            .doesNotContainKey("context_window_tokens"));
+    assertThat(zero.discoverModels(CREDENTIAL)).singleElement()
+        .satisfies(model -> assertThat(model.metadata()).doesNotContainKey("context_window_tokens"));
+    assertThat(textual.discoverModels(CREDENTIAL)).singleElement()
+        .satisfies(model -> assertThat(model.metadata()).doesNotContainKey("context_window_tokens"));
   }
 }

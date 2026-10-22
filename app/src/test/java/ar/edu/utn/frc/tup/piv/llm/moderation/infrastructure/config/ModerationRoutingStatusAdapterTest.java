@@ -70,6 +70,22 @@ class ModerationRoutingStatusAdapterTest {
   }
 
   @Test
+  void withAnAssignmentTheCardShowsItsProvidersInItsOrder() {
+    var routing = new ModerationRoutingProperties();
+    routing.setMode(ModerationRoutingMode.PRIORITY);
+    routing.setCallTimeoutMs(new java.util.HashMap<>(Map.of("llama-guard", 1800L)));
+    var source = ModerationClassifierSource.of(
+        List.of(classifier("omni-moderation", "omni-moderation-latest")), routing,
+        () -> Optional.of(List.of(classifier("llama-guard", "openai/gpt-oss-safeguard-20b"))));
+
+    var status = new ModerationRoutingStatusAdapter(source, routing, provider -> "CLOSED").status();
+
+    assertThat(status.providers()).containsExactly(
+        new ModerationRoutingStatus.Provider("llama-guard", "openai/gpt-oss-safeguard-20b", 1,
+            new ModerationRoutingStatus.State(true, true, "CLOSED", 1800L)));
+  }
+
+  @Test
   void theSnapshotDoesNotChangeWhenTheSourceListDoes() {
     var providers = new java.util.ArrayList<ModerationRoutingStatus.Provider>();
     var status = new ModerationRoutingStatus(ModerationRoutingMode.PRIORITY, providers);

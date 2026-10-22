@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -54,6 +55,20 @@ class ModelAssignmentServiceTest {
     assertThatThrownBy(() -> fixture.service().replaceSingle(ModelFunction.MODERATOR, missing, actor()))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("El modelo no existe");
+  }
+
+  // Decisión del 2026-10-21: la key personal de un docente nunca es de la plataforma.
+  @Test
+  void aTeachersPersonalKeyCannotBeAssignedGlobally() {
+    var fixture = fixture();
+    UUID personal = UUID.randomUUID();
+    when(fixture.candidates().lockDeployments(List.of(personal))).thenReturn(List.of(
+        new ModelAssignmentCandidatePort.AdminDeployment(personal, "ENABLED", UUID.randomUUID(), "fake", "ACTIVE",
+            "fake", null, UUID.randomUUID())));
+
+    assertThatThrownBy(() -> fixture.service().replaceSingle(ModelFunction.MODERATOR, personal, actor()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("key personal");
   }
 
   @Test
@@ -184,6 +199,122 @@ class ModelAssignmentServiceTest {
         new ModelAssignmentService.Backup(secondBackup, 2));
   }
 
+  @Test
+  void socialModerationStoresTheSafeguardAsPrincipalAndOmniAsBackup() {
+    var fixture = fixture();
+    UUID safeguard = UUID.randomUUID();
+    UUID omni = UUID.randomUUID();
+    lockedClassifiers(fixture, Map.of(safeguard, "openai/gpt-oss-safeguard-20b", omni, "omni-moderation-latest"));
+
+    var result = fixture.service().replaceCandidates(ModelFunction.SOCIAL_MODERATION, safeguard,
+        List.of(new ModelAssignmentService.Backup(omni, 1)), actor());
+
+    assertThat(result.function()).isEqualTo(ModelFunction.SOCIAL_MODERATION);
+    verify(fixture.configs()).upsertPreservingEnabled(
+        org.mockito.ArgumentMatchers.eq(ModelFunction.SOCIAL_MODERATION), org.mockito.ArgumentMatchers.eq(safeguard),
+        org.mockito.ArgumentMatchers.any(CallerIdentity.class));
+    verify(fixture.candidates()).insertBackup(ModelFunction.SOCIAL_MODERATION, 1, omni);
+  }
+
+  @Test
+  void socialModerationTakesOnlyOneBackupBeforeLocking() {
+    var fixture = fixture();
+
+    assertThatThrownBy(() -> fixture.service().replaceCandidates(ModelFunction.SOCIAL_MODERATION,
+            UUID.randomUUID(), List.of(new ModelAssignmentService.Backup(UUID.randomUUID(), 1),
+                new ModelAssignmentService.Backup(UUID.randomUUID(), 2)), actor()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("La moderación social admite un principal y un respaldo");
+    verifyNoInteractions(fixture.candidates());
+  }
+
+  @Test
+  void socialModerationRejectsAModelThatIsNotAClassifier() {
+    var fixture = fixture();
+    UUID chat = UUID.randomUUID();
+    lockedClassifiers(fixture, Map.of(chat, "openai/gpt-oss-20b"));
+
+    assertThatThrownBy(() -> fixture.service().replaceCandidates(
+            ModelFunction.SOCIAL_MODERATION, chat, List.of(), actor()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("La moderación social solo admite clasificadores de moderación");
+    verify(fixture.configs(), times(0)).upsertPreservingEnabled(
+        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+  }
+
+  @Test
+  void socialModerationRejectsTwoClassifiersOfTheSameKind() {
+    var fixture = fixture();
+    UUID first = UUID.randomUUID();
+    UUID second = UUID.randomUUID();
+    lockedClassifiers(fixture, Map.of(first, "omni-moderation-latest", second, "OMNI-MODERATION-LATEST"));
+
+    assertThatThrownBy(() -> fixture.service().replaceCandidates(ModelFunction.SOCIAL_MODERATION, first,
+            List.of(new ModelAssignmentService.Backup(second, 1)), actor()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("El principal y el respaldo tienen que ser clasificadores distintos");
+  }
+
+  @Test
+  void theSingleAssignmentOfSocialModerationAlsoRequiresAClassifier() {
+    var fixture = fixture();
+    UUID chat = UUID.randomUUID();
+    UUID safeguard = UUID.randomUUID();
+    lockedClassifiers(fixture, Map.of(chat, "openai/gpt-oss-120b", safeguard, "openai/gpt-oss-safeguard-20b"));
+
+    assertThatThrownBy(() -> fixture.service().replaceSingle(ModelFunction.SOCIAL_MODERATION, chat, actor()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("La moderación social solo admite clasificadores de moderación");
+    fixture.service().replaceSingle(ModelFunction.SOCIAL_MODERATION, safeguard, actor());
+
+    verify(fixture.configs()).upsert(
+        org.mockito.ArgumentMatchers.eq(ModelFunction.SOCIAL_MODERATION), org.mockito.ArgumentMatchers.eq(safeguard),
+        org.mockito.ArgumentMatchers.any(CallerIdentity.class));
+  }
+
+  @Test
+  void aClassifierCannotBeAssignedToAChatFunction() {
+    var fixture = fixture();
+    UUID chat = UUID.randomUUID();
+    UUID omni = UUID.randomUUID();
+    lockedClassifiers(fixture, Map.of(chat, "openai/gpt-oss-120b", omni, "omni-moderation-latest"));
+
+    assertThatThrownBy(() -> fixture.service().replaceSingle(ModelFunction.EVALUATOR, omni, actor()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Un clasificador de moderación solo sirve para la moderación social");
+    assertThatThrownBy(() -> fixture.service().replaceCandidates(ModelFunction.TUTOR, chat,
+            List.of(new ModelAssignmentService.Backup(omni, 1)), actor()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Un clasificador de moderación solo sirve para la moderación social");
+    verify(fixture.configs(), times(0)).upsert(
+        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    verify(fixture.configs(), times(0)).upsertPreservingEnabled(
+        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+  }
+
+  @Test
+  void otherFunctionsStillHaveNoCandidateChain() {
+    var fixture = fixture();
+
+    assertThatThrownBy(() -> fixture.service().replaceCandidates(
+            ModelFunction.EVALUATOR, UUID.randomUUID(), List.of(), actor()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("solo está disponible para TUTOR y SOCIAL_MODERATION");
+  }
+
+  private static void lockedClassifiers(Fixture fixture, Map<UUID, String> models) {
+    List<ModelAssignmentCandidatePort.AdminDeployment> locked = new java.util.ArrayList<>();
+    models.forEach((id, model) -> {
+      locked.add(deployment(id, "openai-compatible", "ENABLED", "ACTIVE"));
+      when(fixture.chains().readLive(id)).thenReturn(new ModelCandidateChainPort.LiveCandidateState(
+          true, "ENABLED", UUID.randomUUID(), "openai-compatible", model, true, "ACTIVE", "openai-compatible"));
+    });
+    when(fixture.candidates().lockDeployments(anyList())).thenAnswer(call -> {
+      List<UUID> ids = call.getArgument(0);
+      return locked.stream().filter(d -> ids.contains(d.id())).toList();
+    });
+  }
+
   private static Fixture fixture() {
     var configs = mock(FunctionModelAssignmentPort.class);
     var candidates = mock(ModelAssignmentCandidatePort.class);
@@ -202,7 +333,7 @@ class ModelAssignmentServiceTest {
   private static ModelAssignmentCandidatePort.AdminDeployment deployment(
       UUID id, UUID credential, String provider, String deploymentState, String credentialState) {
     return new ModelAssignmentCandidatePort.AdminDeployment(id, deploymentState, credential, provider,
-        credentialState, provider, null);
+        credentialState, provider, null, null);
   }
 
   private static CallerIdentity actor() {
