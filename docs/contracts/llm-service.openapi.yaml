@@ -1,10 +1,18 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.4.0
+  version: 4.5.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.5.0 (aditivo)
+
+    Con embeddings en proceso (`onnx-local`, sin costo por llamada), una cohorte **confirmada** sin IA conserva el RAG:
+    `/rag/chat` responde 200 con síntesis extractiva (sin invocar modelos), la ingesta y `/rag/documents` indexan
+    el material, y `/admin/rag/benchmark/runs` mide recuperación con el modelo del curso. El 409 `AI_DISABLED` se
+    conserva cuando la cohorte sin IA usa embeddings de un proveedor externo y cuando el modo no se pudo confirmar
+    (`UNKNOWN`: Courses no disponible o cohorte inexistente). Sin cambios de esquema ni de eventos.
 
     ## Cambios de la 4.4.0 (aditivo)
 
@@ -2015,6 +2023,8 @@ paths:
           de sistema; se reemplaza por una redirección segura.
         - `BLOCKED_*` restantes: guardarraíles de la consulta.
         `UNAVAILABLE` no es una abstención: falló el embedding (sin fuentes) o el modelo (con las fuentes recuperadas).
+        En una cohorte confirmada sin IA con embeddings en proceso (`onnx-local`) la respuesta es extractiva, sin
+        invocar modelos; si el embedding local falla, se recupera por búsqueda léxica.
         Un mismo `Idempotency-Key` con el mismo payload devuelve la respuesta original.
       operationId: askRagChat
       security: [{gatewayService: []}]
@@ -2034,7 +2044,7 @@ paths:
         '400': {description: Falta el header Idempotency-Key o el cuerpo no es JSON válido, content: {application/problem+json: {schema: {type: object}}}}
         '401': {description: Servicio o scope incorrecto, content: {application/problem+json: {schema: {type: object}}}}
         '403': {description: 'Identidad delegada sin autorización sobre la cohorte, o conversacion_id de otra cohorte', content: {application/problem+json: {schema: {type: object}}}}
-        '409': {description: 'IA deshabilitada, o operation_unavailable en el recorrido económico opt-in; no autoriza reenviar gasto', content: {application/problem+json: {schema: {type: object}}}}
+        '409': {description: 'IA deshabilitada (embeddings de un proveedor externo o modo no confirmado), o operation_unavailable en el recorrido económico opt-in; no autoriza reenviar gasto', content: {application/problem+json: {schema: {type: object}}}}
         '422': {description: Idempotency-Key reusada con otro payload, content: {application/problem+json: {schema: {type: object}}}}
         '429': {description: 'ai_balance_exhausted: no se autorizó un nuevo despacho por capacidad insuficiente', content: {application/problem+json: {schema: {type: object}}}}
         '503': {description: 'ai_pricing_unavailable o dependency_unavailable en admisión económica; no es abstención pedagógica', content: {application/problem+json: {schema: {type: object}}}}
@@ -2059,7 +2069,9 @@ paths:
         Requiere scope de RAG e identidad delegada con rol docente sobre `course_cohort_id`. El archivo
         se procesa de forma síncrona: extracción, chunking, clasificación de páginas, OCR/tablas/diagramas
         y embeddings. Si el material no supera el umbral de calidad (`llm.rag.quality.enforce=true`),
-        responde 409 con `quality_report`. Idempotencia por `Idempotency-Key`.
+        responde 409 con `quality_report`. Con embeddings en proceso (`onnx-local`) indexa también en una
+        cohorte confirmada sin IA; con embeddings externos responde 409 `AI_DISABLED`.
+        Idempotencia por `Idempotency-Key`.
       operationId: uploadRagDocument
       security: [{gatewayService: []}]
       parameters:
@@ -2080,7 +2092,7 @@ paths:
         '401': {description: Servicio o scope incorrecto, content: {application/problem+json: {schema: {type: object}}}}
         '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
         '409':
-          description: "El material no supera el umbral de calidad de la ingesta o el curso no usa IA (AI_DISABLED)."
+          description: "El material no supera el umbral de calidad de la ingesta o el curso no usa IA con embeddings de un proveedor externo (AI_DISABLED)."
           content:
             application/problem+json:
               schema:
@@ -2254,7 +2266,7 @@ paths:
   /admin/rag/benchmark/runs:
     post:
       summary: Run the offline RAG benchmark over a course cohort
-      description: Ejecuta el set de consultas de prueba de la cohorte y mide recall@3, abstención y aislamiento entre cohortes. Requiere rol ADMIN.
+      description: Ejecuta el set de consultas de prueba de la cohorte y mide recall@3, abstención y aislamiento entre cohortes. Requiere rol ADMIN. Mide recuperación con el modelo de embeddings del curso; en una cohorte confirmada sin IA con `onnx-local` la corrida se ejecuta, y con embeddings externos responde 409 `AI_DISABLED`.
       operationId: executeRagBenchmark
       security: [{gatewayService: []}]
       parameters:
