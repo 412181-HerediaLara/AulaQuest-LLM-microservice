@@ -55,7 +55,7 @@ class GatewayEconomicUpgradeIT {
       assertEquals(expected, Arrays.stream(combined.info().pending()).map(info -> info.getVersion().toString()).toList());
       assertEquals(expected.size(), combined.migrate().migrationsExecuted);
       combined.validate();
-      assertEquals("175", combined.info().current().getVersion().toString());
+      assertEquals("177", combined.info().current().getVersion().toString());
       assertEquals(expected, jdbc.queryForList("select version from llm.flyway_schema_history"
           + " where installed_rank > ? order by installed_rank", String.class, lastRank));
       assertEquals(0, jdbc.queryForObject("select count(*) from llm.gateway_economic_entries", Integer.class));
