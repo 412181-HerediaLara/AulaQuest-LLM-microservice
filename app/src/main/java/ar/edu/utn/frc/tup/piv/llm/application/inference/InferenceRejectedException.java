@@ -26,7 +26,9 @@ public class InferenceRejectedException extends RuntimeException {
     /** Cursos no respondió el modo del curso (503). */
     COURSE_MODE_UNAVAILABLE("course_mode_unavailable"),
     /** Presupuesto agotado al aceptar. */
-    BUDGET_EXHAUSTED("budget_exhausted");
+    BUDGET_EXHAUSTED("budget_exhausted"),
+    /** El curso no tiene modelo habilitado para el evaluador (503). */
+    MODEL_UNAVAILABLE("model_unavailable");
 
     /** Código estable del contrato. */
     private final String wire;

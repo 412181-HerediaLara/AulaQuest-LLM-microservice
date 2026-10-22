@@ -351,6 +351,29 @@ llm:
       enabled: ${LLM_EVALUATION_SKILLS_ENABLED:false}
       max-chars-per-skill: ${LLM_EVALUATION_SKILLS_MAX_CHARS_PER_SKILL:500}
       max-total-chars: ${LLM_EVALUATION_SKILLS_MAX_TOTAL_CHARS:2000}
+  # Inferencia para Desafíos Prácticos (contrato 0.2.0, purpose PRACTICAL_GRADER). Apagado: sin
+  # rutas, beans ni worker (404). Plazos, topes y cotas son configuración, no contrato.
+  inference:
+    practical:
+      enabled: ${LLM_INFERENCE_PRACTICAL_ENABLED:false}
+      trusted-service: ${LLM_INFERENCE_PRACTICAL_TRUSTED_SERVICE:practical-challenge-service}
+      required-scope: ${LLM_INFERENCE_PRACTICAL_REQUIRED_SCOPE:llm.inference.invoke}
+      # Practical: 4 MiB de archivos y 512 KiB de fuente por pedido; se suma margen por el JSON.
+      max-request-bytes: ${LLM_INFERENCE_PRACTICAL_MAX_REQUEST_BYTES:4718592}
+      max-timeout: ${LLM_INFERENCE_PRACTICAL_MAX_TIMEOUT:PT60S}
+      dispatch-lease: ${LLM_INFERENCE_PRACTICAL_DISPATCH_LEASE:PT5M}
+      poll-delay-ms: ${LLM_INFERENCE_PRACTICAL_POLL_DELAY_MS:1000}
+      reconcile-delay-ms: ${LLM_INFERENCE_PRACTICAL_RECONCILE_DELAY_MS:30000}
+      retry-backoff: ${LLM_INFERENCE_PRACTICAL_RETRY_BACKOFF:PT60S}
+      batch-size: ${LLM_INFERENCE_PRACTICAL_BATCH_SIZE:10}
+      retention:
+        output: ${LLM_INFERENCE_PRACTICAL_RETENTION_OUTPUT:P30D}
+        # Plazo máximo entre el estado terminal y la corrección definitiva: lo informa Practical.
+        correction-window: ${LLM_INFERENCE_PRACTICAL_RETENTION_CORRECTION_WINDOW:P0D}
+        idempotency: ${LLM_INFERENCE_PRACTICAL_RETENTION_IDEMPOTENCY:P365D}
+      budget:
+        course-cap-usd: ${LLM_INFERENCE_PRACTICAL_BUDGET_COURSE_CAP_USD:5}
+        window: ${LLM_INFERENCE_PRACTICAL_BUDGET_WINDOW:P30D}
   agent:
     # LLM-S18-H02 #4060: el sender_role se contrasta con X-Delegated-User/X-User-Roles. En false
     # solo se loguea la discrepancia, hasta que la adenda con chat-service (#4048) confirme
