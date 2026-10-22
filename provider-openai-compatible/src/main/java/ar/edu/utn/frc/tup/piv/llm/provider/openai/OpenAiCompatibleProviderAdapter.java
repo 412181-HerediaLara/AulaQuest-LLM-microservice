@@ -199,7 +199,7 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
         throw new ProviderException(
             "PROVIDER_HTTP_" + response.statusCode(),
             "El proveedor respondió HTTP " + response.statusCode(), null,
-            ProviderFailure.http(response.statusCode()));
+            OpenAiEconomicFailure.from(response.statusCode(), response.body(), json));
       }
       return response.body();
     } catch (java.io.IOException exception) {

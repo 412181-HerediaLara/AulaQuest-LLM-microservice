@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicMoney;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Capacidad de solicitud; jamás comparte ordinales entre ramas concurrentes. */
 public final class ProviderCostSession {
@@ -16,6 +17,12 @@ public final class ProviderCostSession {
   private final ProviderCostLedgerPort.Claim claim;
   /** Plazo persistido y máximo de todos los intentos. */
   private final Instant deadline;
+  /** El filtro nuevo no cambia el recorrido Tutor histórico. */
+  private final boolean candidatePreview;
+  /** Motivos de descarte; solo se convierten en error si se agota la cadena. */
+  private final AtomicBoolean unaffordable = new AtomicBoolean();
+  /** Hubo una alternativa sin binding financiero. */
+  private final AtomicBoolean unpriced = new AtomicBoolean();
   /** Primer rechazo: no se oculta si un consumidor degrada una excepción. */
   private final AtomicReference<EconomicFailure> rejection = new AtomicReference<>();
 
@@ -23,9 +30,52 @@ public final class ProviderCostSession {
    * @param claimParam capacidad
    * @param deadlineParam plazo */
   public ProviderCostSession(ProviderCostLedgerPort ledgerParam, ProviderCostLedgerPort.Claim claimParam, Instant deadlineParam) {
+    this(ledgerParam, claimParam, deadlineParam, false);
+  }
+
+  /** @param ledgerParam ledger
+   * @param claimParam permiso
+   * @param deadlineParam plazo
+   * @param previewParam filtro multidominio */
+  public ProviderCostSession(ProviderCostLedgerPort ledgerParam, ProviderCostLedgerPort.Claim claimParam,
+      Instant deadlineParam, boolean previewParam) {
     ledger = ledgerParam;
     claim = claimParam;
     deadline = deadlineParam;
+    candidatePreview = previewParam;
+  }
+
+  /** @param maximum cota verificada
+   * @return snapshot orientativo; no sustituye authorize */
+  public boolean canAfford(BigDecimal maximum) {
+    throwIfRejected();
+    boolean allowed = !candidatePreview || ledger.capacity(claim).compareTo(maximum) >= 0;
+    if (!allowed) {
+      unaffordable.set(true);
+    }
+    return allowed;
+  }
+
+  /** @return si este recorrido adoptó el filtro previo nuevo */
+  public boolean filtersCandidates() {
+    return candidatePreview;
+  }
+
+  /** Registra descarte por precio sin impedir probar otra alternativa segura. */
+  public void unpricedCandidate() {
+    if (candidatePreview) {
+      unpriced.set(true);
+    }
+  }
+
+  /** Al agotar candidatos, no convierte un rechazo monetario en fallback pedagógico. */
+  public void requireEconomicCandidate() {
+    EconomicFailure failure = unaffordable.get() ? new EconomicFailure(EconomicFailure.Reason.INSUFFICIENT_BALANCE)
+        : unpriced.get() ? new EconomicFailure(EconomicFailure.Reason.MISSING_CONFIGURATION) : null;
+    if (failure != null) {
+      reject(failure);
+      throw failure;
+    }
   }
 
   /** @param request intento físico

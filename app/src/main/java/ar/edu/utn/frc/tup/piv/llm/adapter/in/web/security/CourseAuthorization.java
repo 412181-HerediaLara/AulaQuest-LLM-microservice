@@ -51,23 +51,6 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
     }
   }
 
-  /**
-   * Exige que el actor sea docente activo del curso.
-   *
-   * @param courseId curso sobre el que se exige el rol.
-   * @param actor identidad del llamador.
-   * @throws CodedException 403 si el actor no es docente activo del curso.
-   */
-  public void requireTeacher(UUID courseId, CallerIdentity actor) {
-    if (courseId == null
-        || actor == null
-        || actor.delegatedUserId() == null
-        || !memberships.membership(courseId, actor.delegatedUserId(), actor).isActiveTeacher()) {
-      throw LlmErrorCode.LLM_COURSE_NOT_TEACHER.exception(
-          "El actor no puede administrar este curso", courseParams(courseId));
-    }
-  }
-
   /** Leer la IA del curso: ADMIN, o docente activo con los roles de Cursos
    * (PROFESSOR, GESTOR, solo lectura); antes solo TEACHER/DOCENTE (HU 10108).
    * @param courseId curso sobre el que se exige el rol.

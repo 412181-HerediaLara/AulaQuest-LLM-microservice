@@ -7,6 +7,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.StudentBudgetRejected;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
@@ -158,6 +160,9 @@ public class RagQueryService {
           : new AiCallAttribution(AiCallDomain.AGENT, cohortId, null);
       EmbeddingResult embeddingResult = AiCallScope.with(attribution, () -> embeddings.embed(queryText, timeout));
       queryVector = embeddingResult.vector();
+    } catch (StudentBudgetRejected | EconomicFailure financial) {
+      LOG.debug("Admisión económica rechazada en retrieval de cohorte '{}': sin fallback", cohortId);
+      throw financial;
     } catch (Exception e) {
       LOG.warn(
           "Falla al generar embedding para consulta de cohorte '{}': {}", cohortId, e.getMessage());

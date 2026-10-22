@@ -143,6 +143,18 @@ public class CourseBudgetService {
         includeNonAi);
   }
 
+  /** Auditoría obligatoria previa a lecturas administrativas de bolsa o asignaciones.
+   * @param course cohorte autorizada
+   * @param actor identidad confiable
+   * @param includeNonAi filtro de consumo
+   * @param students si se consulta el reparto individual */
+  public void auditRead(UUID course, CallerIdentity actor, boolean includeNonAi, boolean students) {
+    var details = bookkeeping.newNode().put("course_cohort_id", course.toString())
+        .put("include_non_ai", includeNonAi);
+    bookkeeping.audit(students ? "consumption.allocations.queried" : "consumption.course-budget.queried",
+        "course-ai-budget", course, actor, details);
+  }
+
   /** @param courseCohortId curso-cohorte
    * @param includeNonAi si cuenta el consumo cuando el curso no usa IA
    * @return los alumnos con dinero asignado; el resto del padron lo completa

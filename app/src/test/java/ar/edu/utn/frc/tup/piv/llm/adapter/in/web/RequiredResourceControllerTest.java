@@ -49,7 +49,7 @@ class RequiredResourceControllerTest {
   void setUp() {
     when(identity.requireHumanTeacher()).thenReturn(mock(CallerIdentity.class));
     mvc = MockMvcBuilders.standaloneSetup(
-            new RequiredResourceController(list, status, sync, identity, courses, "courses-service"))
+            new RequiredResourceController(list, status, sync, identity, courses, "course-service"))
         .setControllerAdvice(new ApiExceptionHandler(), new RequiredResourceProblemHandler())
         .addPlaceholderValue("app.api.private-path", "/api/llm")
         .build();

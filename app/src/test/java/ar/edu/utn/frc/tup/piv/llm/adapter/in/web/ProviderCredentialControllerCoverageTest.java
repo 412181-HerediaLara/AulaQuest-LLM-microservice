@@ -339,7 +339,7 @@ class ProviderCredentialControllerCoverageTest {
     UUID id = UUID.randomUUID();
     Credential credential = activeCredential();
     when(h.repository().get(id)).thenReturn(Optional.of(credential));
-    when(h.gateway().invoke(any(), any(), any(), any(), any()))
+    when(h.gateway().administrativeProbe(any(), any(), any()))
         .thenReturn(new ProviderReply("resp", 7, 3, "fp"));
 
     var response = h.controller().testModel(id, new CreateDeployment("model-1", 1));
@@ -355,7 +355,7 @@ class ProviderCredentialControllerCoverageTest {
     UUID id = UUID.randomUUID();
     Credential credential = activeCredential();
     when(h.repository().get(id)).thenReturn(Optional.of(credential));
-    when(h.gateway().invoke(any(), any(), any(), any(), any()))
+    when(h.gateway().administrativeProbe(any(), any(), any()))
         .thenThrow(new IllegalStateException("Authorization: secret"));
 
     assertThatThrownBy(() -> h.controller().testModel(id, new CreateDeployment("model-1", 1)))

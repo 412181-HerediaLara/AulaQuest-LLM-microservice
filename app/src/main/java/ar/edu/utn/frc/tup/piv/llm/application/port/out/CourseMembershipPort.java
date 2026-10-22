@@ -15,7 +15,8 @@ public interface CourseMembershipPort {
   Membership membership(UUID courseCohortId, UUID userId, CallerIdentity caller);
 
   /** Rol, estado y permisos de un usuario dentro de un curso/cohorte.
-   * @param role rol del usuario en el curso (p. ej. TEACHER/DOCENTE
+   * @param role rol del usuario en el curso (p. ej. TEACHER, DOCENTE, PROFESSOR,
+   *     GESTOR o PROFESSOR_READ_ONLY)
    * @param status estado de la membresía (p. ej. ACTIVE/ACTIVO)
    * @param canRead permiso de lectura que otorga Cursos, o null si no lo informa
    * @param canWrite permiso de escritura que otorga Cursos, o null si no lo informa */
@@ -34,14 +35,6 @@ public interface CourseMembershipPort {
           && ("ACTIVE".equalsIgnoreCase(status) || "ACTIVO".equalsIgnoreCase(status))
           && role != null
           && ("STUDENT".equalsIgnoreCase(role) || "ALUMNO".equalsIgnoreCase(role));
-    }
-
-    /** @return true si el usuario es docente con membresía activa en el curso */
-    public boolean isActiveTeacher() {
-      return status != null
-          && ("ACTIVE".equalsIgnoreCase(status) || "ACTIVO".equalsIgnoreCase(status))
-          && role != null
-          && ("TEACHER".equalsIgnoreCase(role) || "DOCENTE".equalsIgnoreCase(role));
     }
 
     /** Docente con los roles reales: TEACHER, DOCENTE, PROFESSOR, GESTOR o

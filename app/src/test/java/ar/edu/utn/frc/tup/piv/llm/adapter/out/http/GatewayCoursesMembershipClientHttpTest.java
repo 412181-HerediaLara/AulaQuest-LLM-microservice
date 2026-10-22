@@ -130,7 +130,7 @@ class GatewayCoursesMembershipClientHttpTest {
 
     assertThat(result.role()).isNull();
     assertThat(result.isActiveGenerationTeacher()).isFalse();
-    assertThat(result.isActiveTeacher()).isFalse();
+    assertThat(result.isActiveCourseTeacher()).isFalse();
   }
 
   @Test

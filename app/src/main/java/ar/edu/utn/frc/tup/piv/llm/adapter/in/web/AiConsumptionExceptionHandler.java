@@ -31,7 +31,7 @@ import org.springframework.web.server.ResponseStatusException;
  * {@code errors}, {@code timestamp}). */
 @RestControllerAdvice(
     assignableTypes = {AiConsumptionController.class, CourseBudgetController.class,
-        AiCredentialFundsController.class, IndividualBudgetController.class})
+        AiCredentialFundsController.class, IndividualBudgetController.class, CourseConsumptionController.class})
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public final class AiConsumptionExceptionHandler {
   /** Prefijo de los tipos de problema del servicio. */
@@ -250,7 +250,9 @@ public final class AiConsumptionExceptionHandler {
               status,
               "forbidden",
               "Acceso denegado",
-              "Se requiere el rol ADMIN para consultar el consumo de IA.",
+              request.getRequestURI().startsWith("/api/llm/courses/")
+                  ? "Se requiere autorización sobre la cohorte para consultar su consumo de IA."
+                  : "Se requiere el rol ADMIN para consultar el consumo de IA.",
               request,
               LlmErrorCode.FORBIDDEN,
               Map.of());

@@ -1,12 +1,21 @@
 # Contrato de integración — `llm-service` (Tema 07) ↔ Backoffice (Tema 12): pantallas de consumo y costo de IA
 
-> **Estado: PUBLICADO; contrato vigente versión 3.20.0** (consumo, proveedores, dominios y evolución
-> incorporados en 3.6.0; usuarios, bolsa y reparto en 3.7.0). Los endpoints están en el
+> **Estado: contrato informativo acordado con Back Office** (consumo, proveedores, dominios y evolución
+> incorporados en 3.6.0; usuarios, bolsa y reparto en 3.7.0; autorización humana en 3.20.0).
+> La ampliación docente 4.4.0 de esta rama sigue pendiente de integración/aceptación frontend.
+> Los endpoints están en el
 > [OpenAPI vigente](../llm-service.openapi.yaml), que prevalece sobre este texto. Los ejemplos de
 > [`../examples/consumo-ia/`](../examples/consumo-ia/README.md) siguen sirviendo para armar y probar las
 > pantallas sin backend. Los puntos 🔴/🟡 que siguen abiertos los confirma Tema 12 (sección 8).
 
 ## 0. Quién es dueño de qué
+
+### Ampliación docente aditiva — 2026-10-21
+
+[Contrato docente y guía de pricing](docentes-ia-consumo.md): tres lecturas nuevas de consumo por
+cohorte, autorización humana corregida de bolsa/reparto y validación de prioridades. OpenAPI 4.4.0.
+Las pantallas administrativas aceptadas no cambian; los reportes docentes requieren integración y
+aceptación frontend nueva. No se acredita E2E ni carga de tarifas en un servidor.
 
 ### Ampliación financiera aditiva — 2026-10-20 (pendiente de integración FE)
 
@@ -767,7 +776,13 @@ Comando focal de los dos archivos ampliados, desde la raíz del worktree, con Do
 La ejecución focal no es el gate de cobertura global. El gate oficial se registra al final
 en la evidencia de EP-02; no se cambian SQL históricos, contratos, permisos ni flags productivos.
 
-## 12. Estado de Taiga y límites de cierre
+## 12. Estado de Taiga y límites de cierre — fotografía histórica 2026-10-18
+
+La tabla siguiente conserva la fotografía anterior: no es el estado actual del backlog ni de
+las decisiones económicas. El plan auditado del 2026-10-21 encontró 13 US abiertas y 34 tareas
+no cerradas; #252 ya incorporó presupuesto individual/Tutor. Ver el apartado 14 y la matriz
+vigente de EP-02. Los acuerdos funcionales de Facu posteriores sustituyen los pendientes
+comerciales históricos que figuran abajo; F5/F7 y despliegue se mantienen separados.
 
 Lectura MCP 2026-10-18, proyecto 1804026, épica #170. Francisco: usuario 855555.
 No se modifica el tablero; los estados administrativos pueden estar desactualizados respecto de merges.
@@ -801,10 +816,93 @@ los estados vigentes son HELD/EXPOSED/CONFIRMED/RELEASED y la correlación ampli
   acordada; reabrirla en el futuro requeriría otra aprobación explícita.
 - **Picco:** identificar keys GLOBAL de prueba sin compartir secretos y evidencia de cadena Flyway
   del entorno. Sus fondos declarados no son créditos verificados en vivo.
-- **Producto/Facu/F5:** pagador, tarifa, unidad, agotamiento, aperturas y autoridad siguen pendientes;
-  no son requisitos para probar reportes físicos.
+- **Producto/Facu/F5:** pagador individual, costo proveedor sin margen, deuda tardía y agotamiento
+  ya tienen decisiones registradas. Restan valores y activación operativa concretos, evidencia de
+  aperturas históricas y autoridad F5; no impiden probar los reportes físicos.
 - **Franco/Lucho:** C1 fue descartada de esta integración; se conservan las advertencias y DTO
   existentes. Una propuesta futura de calidad/NULL o resumen lógico requeriría otro acuerdo.
 - **Otros módulos:** LLM_BUDGET_ALERT no tiene consumidor confirmado; score events y calibración
   institucional/por curso, cliente #194 y consumer Kafka OFF deben coordinarse en sus incrementos.
   No desarrollar pantallas, alertas ni contratos académicos desde este bloque.
+
+## 14. Contratos financieros existentes y ampliación multidominio — 2026-10-21
+
+La conformidad de Back Office cubre seis pantallas y ocho operaciones informativas, FE → Gateway
+→ LLM mediante /api/llm. S1, C1, reporte GLOBAL por key y Kafka no son requisitos de ese panel.
+Esa conformidad no acredita aceptación de las APIs financieras ni E2E/despliegue de esta rama.
+
+Las cuatro APIs financieras ya existen desde #252; esta ampliación no agrega otras:
+
+| Método y ruta bajo /api/llm | Uso y autorización |
+|---|---|
+| GET /me/ai-economic-balance?course_cohort_id={cohort} | Saldo propio, identidad y membresía comprobadas |
+| GET /courses/{cohort}/ai-budget/students/{student}/balance | ADMIN o docente de la cohorte, según el contrato vigente |
+| POST /courses/{cohort}/ai-budget/students/{student}/top-ups | Incremento autorizado, auditoría y UUID Idempotency-Key obligatorios |
+| GET /courses/{cohort}/ai-budget/students/{student}/credits | Historial paginado de créditos, con el control vigente |
+
+No confundir POST top-ups (incremento) con PUT de asignación (total absoluto), ni available_usd
+financiero con remaining_usd informativo. Los importes financieros se representan con ocho
+decimales; la entrada administrativa mantiene su precisión/rango existentes. Un costo desconocido
+retiene capacidad y no se transforma en cero ni en tarifa fallback confiable.
+
+Ejemplo de recarga, con UUID reales del entorno sintético y una clave nueva por comando:
+
+```http
+POST /api/llm/courses/{course_cohort_id}/ai-budget/students/{student_id}/top-ups
+Authorization: Bearer <token-administrativo-no-publicar>
+Idempotency-Key: <uuid-del-comando>
+X-Request-Id: <correlacion>
+traceparent: <contexto-w3c>
+Content-Type: application/json
+
+{"amount_usd":"0.2500","reason":"Ampliación de práctica sintética"}
+```
+
+El cliente no debe fabricar headers de identidad X-User-*/X-Service-*; los resuelve/sanitiza
+el Gateway. Repetir el mismo comando/clave devuelve el resultado original sin otra recarga;
+reutilizarla con otro destino o contenido es conflicto. Consultar luego balance y credits.
+Probar también docente ajeno, alumno que intenta recargarse y fallo de auditoría sin escritura.
+
+### Errores de admisión financiera (#7919)
+
+Ejemplo de forma real del ProblemDetail del servicio; no significa que el guard RAG estudiantil
+ya esté integrado o desplegado:
+
+```http
+HTTP/1.1 429 Too Many Requests
+Content-Type: application/problem+json
+
+{
+  "type":"urn:tpi:llm:problem:ai-balance-exhausted",
+  "title":"Operación económica de IA no disponible",
+  "status":429,
+  "detail":"No se autorizó una nueva operación de IA",
+  "instance":"/api/llm/rag/chat",
+  "error":"ai_balance_exhausted"
+}
+```
+
+| error | HTTP | Interpretación y acción |
+|---|---|---|
+| ai_balance_exhausted | 429 | Sin capacidad para otra operación; no es rate limit ni se garantiza renovación por tiempo. Consultar saldo y gestionar recarga autorizada |
+| operation_unavailable | 409 | Identidad/claim cerrado, en curso o replay no seguro. Conservar la identidad original y diagnosticar; no reenviar con otra clave para evadir el fencing |
+| ai_pricing_unavailable | 503 | Sin precio/destino/cotas verificables. Corregir configuración, sin asumir precio cero |
+| dependency_unavailable | 503 | No pudo completarse una dependencia durable. No interpretar timeout como rollback o ausencia de consumo |
+
+No se inventa Retry-After para agotamiento monetario. No ocultar estos errores como abstención o
+respuesta pedagógica exitosa. El agente conserva ruta construida sin contrato Tema 11 acordado;
+su [adenda](tema-11-adenda-agente-borrador.md) documenta la extensión opt-in y la coordinación pendiente.
+
+### Checklist integrado pendiente
+
+- Confirmar SHA candidato realmente desplegado y contratos presentes, no exigir un SHA histórico.
+- Validar cadena Flyway, incluida la divergencia histórica del servidor de Picco; no hacer repair.
+- Actualizar todos los escritores antes de habilitar nuevos flujos financieros.
+- Verificar ruta /api/llm, autenticación, sanitización, scopes y membresías de Courses reales.
+- Usar cohortes, usuarios, importes y proveedores sintéticos; precios/destinos verificados para una prueba pagada autorizada.
+- Conservar privacidad de usuarios OFF salvo demo específicamente autorizada y auditada.
+- Probar los cuatro contratos financieros y los rechazos con Franco/Lucho; su frontend no se modifica desde este repositorio.
+- Coordinar #230 antes de RAG_CHAT HTTP y contrato del agente antes de activarlo con chat-service.
+- Registrar evidencias por request-id, respuesta y consulta SQL de solo lectura, sin tokens ni claves.
+
+Las IT locales no acreditan estos pasos de plataforma.

@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationDependencyUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,6 +44,17 @@ final class CalibrationFailureReport {
    * @param modelId modelo evaluado, si se conoce
    * @return código estable y detalle seguro para mostrar */
   static Diagnostic diagnose(Exception failure, String modelId) {
+    if (failure instanceof CalibrationDependencyUnavailableException) {
+      return new Diagnostic("CALIBRATION_DEPENDENCY_UNAVAILABLE",
+          "No se pudo confirmar el permiso de calibración con Cursos. Reintentá más tarde.");
+    }
+    if (failure instanceof CourseCohortNotFoundException) {
+      return new Diagnostic("COURSE_COHORT_NOT_FOUND",
+          "La cohorte no existe o está dada de baja.");
+    }
+    if (failure instanceof CourseAiDisabledException) {
+      return new Diagnostic("AI_DISABLED", "Este curso no usa IA.");
+    }
     String message = failure.getMessage() == null ? "" : failure.getMessage();
     if (failure instanceof MalformedCaseResponseException malformed) {
       return new Diagnostic("MALFORMED_MODEL_RESPONSE", malformed.userDetail(modelId));

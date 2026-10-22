@@ -58,6 +58,8 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
       WireMockConfiguration.wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
   @MockitoBean private CourseMembershipPort memberships;
   @Autowired private RagDocumentRepository documents;
+  @Autowired private ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService ragChat;
+  @Autowired private ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort vectors;
 
   static {
     DATABASE.start();
@@ -67,6 +69,7 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
   @DynamicPropertySource
   static void economicProperties(DynamicPropertyRegistry registry) {
     String prefix = "llm.gateway.economy.";
+    registry.add(prefix + "multidomain.flows", () -> "RAG_CHAT,AGENT_MENTION");
     registry.add(prefix + "observation-enabled", () -> true);
     registry.add(prefix + "charging-enabled", () -> true);
     registry.add(prefix + "balance-protection-enabled", () -> true);
@@ -152,6 +155,126 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
     PROVIDER.stubFor(WireMock.post(WireMock.urlEqualTo("/v1/embeddings")).willReturn(WireMock.okJson(
         json.writeValueAsString(Map.of("data", List.of(Map.of("index", 0, "embedding", Collections.nCopies(768, 0.01))),
             "usage", Map.of("prompt_tokens", 100, "total_tokens", 100))))));
+  }
+
+  @Test
+  void ragAndAgentBothSettleRetrievalAndGenerationWithoutSharingAStudentOrReplayIdentity() throws Exception {
+    UUID document = documents.findActiveByCourse(COURSE).getFirst().id();
+    var chunks = java.util.stream.IntStream.range(0, 4).mapToObj(index ->
+        ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk.nuevo(COURSE, document, "synthetic.pdf", 1, index,
+            "Una variable representa un valor que puede cambiar durante la ejecución de un programa.")).toList();
+    float[] vector = new float[768];
+    java.util.Arrays.fill(vector, 0.01f);
+    var embedded = new ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult(vector, "openai-compatible", "synthetic-embedding");
+    vectors.indexChunks(document, chunks, Collections.nCopies(chunks.size(), embedded));
+    try {
+      UUID ragStudent = UUID.randomUUID();
+      var actor = new ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity("practice-service", ragStudent,
+          UUID.randomUUID().toString(), "00-12345678901234567890123456789012-1234567890123456-01");
+      var request = new ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService.Request(
+          COURSE, ragStudent, List.of(document), "¿Qué significa una variable?", null);
+      UUID key = UUID.randomUUID();
+      var response = ragChat.responder(request, key, actor);
+      assertThat(response.estado()).isEqualTo("OK");
+      assertThat(attemptCount(ragStudent)).isEqualTo(2);
+      assertThat(settled(ragStudent)).isEqualByComparingTo("0.00030000");
+      assertThat(ragChat.responder(request, key, actor)).isEqualTo(response);
+      assertThat(attemptCount(ragStudent)).isEqualTo(2);
+
+      UUID agentStudent = UUID.randomUUID();
+      String message = UUID.randomUUID().toString();
+      String body = json.writeValueAsString(Map.of("message_id", message, "cohort_id", COURSE,
+          "thread_id", "synthetic-" + message, "sender_role", "student", "student_id", agentStudent,
+          "text", "¿Qué significa una variable?"));
+      var first = mvc.perform(agentAs(agentStudent, post("/api/llm/v1/agent/mentions")).content(body)).andReturn().getResponse();
+      assertThat(first.getStatus()).as(first.getContentAsString()).isEqualTo(200);
+      assertThat(attemptCount(agentStudent)).isEqualTo(2);
+      assertThat(settled(agentStudent)).isEqualByComparingTo("0.00030000");
+      var replay = mvc.perform(agentAs(agentStudent, post("/api/llm/v1/agent/mentions")).content(body)).andReturn().getResponse();
+      assertThat(replay.getContentAsString()).isEqualTo(first.getContentAsString());
+      assertThat(attemptCount(agentStudent)).isEqualTo(2);
+      assertThat(settled(ragStudent)).isEqualByComparingTo("0.00030000");
+      PROVIDER.verify(2, WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/embeddings")));
+      PROVIDER.verify(2, WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/chat/completions")));
+    } finally {
+      vectors.deleteChunks(document);
+    }
+  }
+
+  @Test
+  void ragCoreChargesEmbeddingToTheStudentAndReplaysWithoutAnotherPhysicalAttempt() {
+    UUID student = UUID.randomUUID();
+    UUID document = documents.findActiveByCourse(COURSE).getFirst().id();
+    var actor = new ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity("practice-service", student,
+        UUID.randomUUID().toString(), "00-12345678901234567890123456789012-1234567890123456-01");
+    var request = new ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService.Request(
+        COURSE, student, List.of(document), "¿Qué significa una variable?", null);
+    UUID key = UUID.randomUUID();
+    var first = ragChat.responder(request, key, actor);
+    assertThat(attemptCount(student)).isEqualTo(1);
+    assertThat(settled(student)).isEqualByComparingTo("0.00010000");
+    assertThat(ragChat.responder(request, key, actor)).isEqualTo(first);
+    assertThat(attemptCount(student)).isEqualTo(1);
+    PROVIDER.verify(1, WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/embeddings")));
+    PROVIDER.verify(0, WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/chat/completions")));
+  }
+
+  @Test
+  void agentAuthenticatesBeforeReplayAndInsufficientBalanceStopsBeforeEmbedding() throws Exception {
+    UUID student = UUID.randomUUID();
+    String message = UUID.randomUUID().toString();
+    String body = json.writeValueAsString(Map.of("message_id", message, "cohort_id", COURSE,
+        "thread_id", "synthetic-" + message, "sender_role", "student", "student_id", student, "text", "¿Qué significa una variable?"));
+    String spoofedRole = body.replace("\"sender_role\":\"student\"", "\"sender_role\":\"teacher\"");
+    var spoofed = mvc.perform(agentAs(student, post("/api/llm/v1/agent/mentions")).content(spoofedRole))
+        .andReturn().getResponse();
+    assertThat(spoofed.getStatus()).as(spoofed.getContentAsString()).isEqualTo(403);
+    assertThat(attemptCount(student)).isZero();
+    var first = mvc.perform(agentAs(student, post("/api/llm/v1/agent/mentions")).content(body)).andReturn().getResponse();
+    assertThat(first.getStatus()).as(first.getContentAsString()).isEqualTo(200);
+    assertThat(attemptCount(student)).isEqualTo(1);
+    assertThat(settled(student)).isEqualByComparingTo("0.00010000");
+    var replay = mvc.perform(agentAs(student, post("/api/llm/v1/agent/mentions")).content(body)).andReturn().getResponse();
+    assertThat(replay.getStatus()).as(replay.getContentAsString()).isEqualTo(200);
+    assertThat(replay.getContentAsString()).isEqualTo(first.getContentAsString());
+    assertThat(attemptCount(student)).isEqualTo(1);
+    var mismatch = mvc.perform(agentAs(UUID.randomUUID(), post("/api/llm/v1/agent/mentions")).content(body)).andReturn().getResponse();
+    assertThat(mismatch.getStatus()).isEqualTo(403);
+    var reduced = mvc.perform(asTeacher(put("/api/llm/courses/" + COURSE + "/ai-budget/students/" + student), COURSE)
+        .header("Idempotency-Key", UUID.randomUUID())
+        .content("{\"allocated_usd\":\"0.0001\",\"reason\":\"synthetic exhaustion\"}")).andReturn().getResponse();
+    assertThat(reduced.getStatus()).as(reduced.getContentAsString()).isEqualTo(200);
+    String next = body.replace(message, UUID.randomUUID().toString());
+    var denied = mvc.perform(agentAs(student, post("/api/llm/v1/agent/mentions")).content(next)).andReturn().getResponse();
+    assertThat(denied.getStatus()).as(denied.getContentAsString()).isEqualTo(429);
+    assertThat(json.readTree(denied.getContentAsString()).path("error").asText()).isEqualTo("ai_balance_exhausted");
+    assertThat(attemptCount(student)).isEqualTo(1);
+    PROVIDER.verify(1, WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/embeddings")));
+  }
+
+  private static MockHttpServletRequestBuilder agentAs(UUID student, MockHttpServletRequestBuilder request) {
+    return request.header("X-Principal-Type", "service").header("X-Service-Id", "chat-service")
+        .header("X-Service-Scopes", "llm.agent.mention").header("X-Delegated-User", student)
+        .header("X-User-Roles", "STUDENT").header("X-Request-Id", UUID.randomUUID())
+        .header("traceparent", "00-12345678901234567890123456789012-1234567890123456-01")
+        .contentType(org.springframework.http.MediaType.APPLICATION_JSON);
+  }
+
+  @Test
+  void aRealCourseTeacherRemainsOutsideIndividualChargingWithoutTheGlobalLegacyIdentityFlag() throws Exception {
+    String message = UUID.randomUUID().toString();
+    String body = json.writeValueAsString(Map.of("message_id", message, "cohort_id", COURSE,
+        "thread_id", "synthetic-" + message, "sender_role", "teacher", "student_id", TEACHER, "text", "¿Qué significa una variable?"));
+    long attemptsBefore = jdbc.queryForObject("select count(*) from llm.ai_call_log where course_cohort_id = ?", Long.class, COURSE);
+    var reply = mvc.perform(agentAs(TEACHER, post("/api/llm/v1/agent/mentions"))
+        .header("X-User-Roles", "TEACHER").content(body)).andReturn().getResponse();
+    assertThat(reply.getStatus()).as(reply.getContentAsString()).isEqualTo(200);
+    // El recorrido docente legacy conserva atribución de curso, no inventa pagador alumno.
+    assertThat(jdbc.queryForObject("select count(*) from llm.ai_call_log where course_cohort_id = ?", Long.class, COURSE))
+        .isEqualTo(attemptsBefore + 1);
+    assertThat(jdbc.queryForObject("select count(*) from llm.gateway_economic_accounts"
+        + " where course_cohort_id = ? and student_id = ?", Long.class, COURSE, TEACHER)).isZero();
+    PROVIDER.verify(1, WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/embeddings")));
   }
 
   @Test

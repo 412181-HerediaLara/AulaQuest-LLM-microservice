@@ -199,6 +199,30 @@ class EvaluationPresetServiceTest {
   }
 
   @Test
+  void publishRejectsAReadOnlyTeacherOfTheSourceCourse() {
+    when(presets.findPublishedModularRubric(rubricId)).thenReturn(Optional.of(rubricSource("Guía")));
+    when(memberships.membership(sourceCourse, actor.delegatedUserId(), actor))
+        .thenReturn(new Membership("PROFESSOR_READ_ONLY", "ACTIVE", true, true));
+
+    assertThatThrownBy(() -> service.publish(command(null), actor, key))
+        .satisfies(e -> assertCoded(e, "LLM_COURSE_NOT_TEACHER", HttpStatus.FORBIDDEN,
+            Map.of("courseId", sourceCourse.toString())));
+    verify(presets, never()).save(any());
+  }
+
+  @Test
+  void publishRejectsATeacherWithoutWriteAccessToTheSourceCourse() {
+    when(presets.findPublishedModularRubric(rubricId)).thenReturn(Optional.of(rubricSource("Guía")));
+    when(memberships.membership(sourceCourse, actor.delegatedUserId(), actor))
+        .thenReturn(new Membership("PROFESSOR", "ACTIVE", true, false));
+
+    assertThatThrownBy(() -> service.publish(command(null), actor, key))
+        .satisfies(e -> assertCoded(e, "LLM_COURSE_NOT_TEACHER", HttpStatus.FORBIDDEN,
+            Map.of("courseId", sourceCourse.toString())));
+    verify(presets, never()).save(any());
+  }
+
+  @Test
   void publishRejectsAGoldenSetThatIsNotPublished() {
     givenTeacherWithRubric();
     when(presets.findPublishedGoldenSet(goldenSetId)).thenReturn(Optional.empty());

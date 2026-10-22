@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -236,7 +238,97 @@ class HumanFacadesAuthorizationMatrixTest {
     when(memberships.membership(any(), any(), any()))
         .thenReturn(new CourseMembershipPort.Membership("STUDENT", "ACTIVE"));
 
-    assertStatus(() -> courses.requireTeacher(course, actor), HttpStatus.FORBIDDEN);
+    assertStatus(() -> courses.requireCourseTeacher(course, actor), HttpStatus.FORBIDDEN);
+  }
+
+  /** Roles reales de Cursos con escritura: lectura y mutación permitidas. */
+  static Stream<Arguments> writableCourseRoles() {
+    return Stream.of(
+        Arguments.of("PROFESSOR", "ACTIVE"),
+        Arguments.of("GESTOR", "ACTIVE"),
+        Arguments.of("TEACHER", "ACTIVE"),
+        Arguments.of("DOCENTE", "ACTIVO"));
+  }
+
+  /** Membresías que no habilitan ni lectura ni escritura del curso. */
+  static Stream<Arguments> forbiddenCourseMemberships() {
+    return Stream.of(
+        Arguments.of("STUDENT", "ACTIVE"),
+        Arguments.of("PROFESSOR", "INACTIVE"),
+        Arguments.of("PROFESSOR_READ_ONLY", "INACTIVE"),
+        Arguments.of("GESTOR", "INACTIVE"));
+  }
+
+  @ParameterizedTest(name = "{0}/{1}: lectura y mutación -> 2xx")
+  @MethodSource("writableCourseRoles")
+  void writableCourseRolesCanReadAndMutate(String role, String status) {
+    CallerIdentity actor = new CallerIdentity("svc", UUID.randomUUID(), null, null);
+    UUID course = UUID.randomUUID();
+    when(memberships.membership(any(), any(), any()))
+        .thenReturn(new CourseMembershipPort.Membership(role, status, true, true));
+
+    courses.requireCourseTeacher(course, actor);
+    courses.requireCourseMutation(course, actor);
+  }
+
+  @ParameterizedTest(name = "{0}/{1}: lectura y mutación -> 403")
+  @MethodSource("forbiddenCourseMemberships")
+  void nonTeachingOrInactiveMembershipsAreForbidden(String role, String status) {
+    CallerIdentity actor = new CallerIdentity("svc", UUID.randomUUID(), null, null);
+    UUID course = UUID.randomUUID();
+    when(memberships.membership(any(), any(), any()))
+        .thenReturn(new CourseMembershipPort.Membership(role, status, true, true));
+
+    assertStatus(() -> courses.requireCourseTeacher(course, actor), HttpStatus.FORBIDDEN);
+    assertStatus(() -> courses.requireCourseMutation(course, actor), HttpStatus.FORBIDDEN);
+  }
+
+  @org.junit.jupiter.api.Test
+  void readOnlyRoleCanReadButNotMutateEvenWithWritePermission() {
+    CallerIdentity actor = new CallerIdentity("svc", UUID.randomUUID(), null, null);
+    UUID course = UUID.randomUUID();
+    when(memberships.membership(any(), any(), any()))
+        .thenReturn(new CourseMembershipPort.Membership(
+            "PROFESSOR_READ_ONLY", "ACTIVE", true, true));
+
+    courses.requireCourseTeacher(course, actor);
+    assertStatus(() -> courses.requireCourseMutation(course, actor), HttpStatus.FORBIDDEN);
+  }
+
+  /** Cursos puede no informar can_write: la lectura (presupuesto, evaluaciones, chat RAG)
+   * sigue habilitada y solo la mutación lo exige explícito. */
+  @org.junit.jupiter.api.Test
+  void missingWritePermissionAllowsReadingButNotMutating() {
+    CallerIdentity actor = new CallerIdentity("svc", UUID.randomUUID(), null, null);
+    UUID course = UUID.randomUUID();
+    when(memberships.membership(any(), any(), any()))
+        .thenReturn(new CourseMembershipPort.Membership("PROFESSOR", "ACTIVE"));
+
+    courses.requireCourseTeacher(course, actor);
+    assertStatus(() -> courses.requireCourseMutation(course, actor), HttpStatus.FORBIDDEN);
+  }
+
+  @org.junit.jupiter.api.Test
+  void deniedReadPermissionForbidsReadingEvenForAWritableRole() {
+    CallerIdentity actor = new CallerIdentity("svc", UUID.randomUUID(), null, null);
+    UUID course = UUID.randomUUID();
+    when(memberships.membership(any(), any(), any()))
+        .thenReturn(new CourseMembershipPort.Membership("PROFESSOR", "ACTIVE", false, true));
+
+    assertStatus(() -> courses.requireCourseTeacher(course, actor), HttpStatus.FORBIDDEN);
+    assertStatus(() -> courses.requireCourseMutation(course, actor), HttpStatus.FORBIDDEN);
+  }
+
+  /** El ADMIN del Gateway lee cualquier curso (presupuesto, evaluaciones docentes) sin
+   * membresía: es el bypass del guard compartido y no consulta a Cursos. */
+  @org.junit.jupiter.api.Test
+  void gatewayAdminReadsAnyCourseWithoutAskingCourses() {
+    authenticateUser("ADMIN");
+    var actor = new GoldenSetAuthorization().requireHumanTeacher();
+
+    courses.requireCourseTeacher(UUID.randomUUID(), actor);
+
+    verify(memberships, never()).membership(any(), any(), any());
   }
 
   private static void assertStatus(Runnable call, HttpStatus expected) {

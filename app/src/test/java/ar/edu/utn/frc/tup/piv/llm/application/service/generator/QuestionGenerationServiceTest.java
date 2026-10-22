@@ -6,7 +6,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.generator.InMemoryGeneratorMaterialAdapter;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.QuestionModelPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DocumentRange;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftRequest;
@@ -21,6 +24,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.PlanRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.PlanSlot;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAssignment;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionModelFailureException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.SourceFragment;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -425,5 +429,73 @@ class QuestionGenerationServiceTest {
     assertThatThrownBy(() -> service(down).generate(request(plan(3, 100, 0, 0, 0), null, docA)))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("presupuesto");
+  }
+
+  /** Modelo que falla con la excepción dada en las llamadas indicadas (1, 2, ...). */
+  private static QuestionModelPort failingOn(java.util.Set<Integer> calls, RuntimeException failure) {
+    int[] call = {0};
+    return (system, user) -> {
+      call[0]++;
+      if (calls.contains(call[0])) {
+        throw failure;
+      }
+      return new ModelInvocationResult(validFor(user), "fake", "fake-gen-v1", 100, 20);
+    };
+  }
+
+  @Test
+  void aProviderFailureOnOneQuestionMarksItFailedAndTheRestContinue() {
+    var failure = new QuestionModelFailureException("Fallo al invocar el modelo del generador", null);
+
+    var draft =
+        service(failingOn(java.util.Set.of(2), failure))
+            .generate(request(plan(4, 100, 0, 0, 0), null, docA));
+
+    assertThat(draft.questions()).hasSize(4);
+    assertThat(draft.questions().get(1).failed()).isTrue();
+    assertThat(draft.questions().get(1).failureReasons())
+        .containsExactly(QuestionGenerationService.PROVIDER_FAILURE_REASON);
+    assertThat(draft.questions().get(1).slot()).isNotNull();
+    assertThat(draft.questions().get(1).fragment()).isNotNull();
+    assertThat(draft.questions()).filteredOn(q -> !q.failed()).hasSize(3);
+  }
+
+  @Test
+  void aTimeoutAnOpenBreakerOrAnEmptyAnswerAlsoFailOnlyThatQuestion() {
+    for (RuntimeException failure :
+        List.of(
+            new ModelTimeoutException("timeout"),
+            new ProviderUnavailableException("breaker abierto"),
+            new InvalidModelResponseException("vacía"))) {
+      var draft =
+          service(failingOn(java.util.Set.of(1), failure))
+              .generate(request(plan(2, 100, 0, 0, 0), null, docA));
+
+      assertThat(draft.questions().get(0).failureReasons())
+          .containsExactly(QuestionGenerationService.PROVIDER_FAILURE_REASON);
+      assertThat(draft.questions().get(1).failed()).isFalse();
+    }
+  }
+
+  @Test
+  void whenTheProviderFailsEveryQuestionTheRequestIsCutSoTheJobRetries() {
+    var failure = new QuestionModelFailureException("Fallo al invocar el modelo del generador", null);
+
+    assertThatThrownBy(
+            () ->
+                service(failingOn(java.util.Set.of(1, 2, 3), failure))
+                    .generate(request(plan(3, 100, 0, 0, 0), null, docA)))
+        .isSameAs(failure);
+  }
+
+  @Test
+  void theUsageOfTheAnsweredQuestionsIsKeptWhenAnotherOneFails() {
+    var failure = new QuestionModelFailureException("Fallo al invocar el modelo del generador", null);
+
+    var draft =
+        service(failingOn(java.util.Set.of(1), failure))
+            .generate(request(plan(3, 100, 0, 0, 0), null, docA));
+
+    assertThat(draft.usage().inputTokens()).isEqualTo(200);
   }
 }

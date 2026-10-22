@@ -36,18 +36,18 @@ class CalibrationStatusAuthorizationTest {
 
   @Test
   void theConfiguredServiceIsRecognizedAndPassesWithTheScope() {
-    caller("courses-service", SCOPE);
-    var authorization = new CalibrationStatusAuthorization("courses-service", SCOPE);
+    caller("course-service", SCOPE);
+    var authorization = new CalibrationStatusAuthorization("course-service", SCOPE);
 
     assertThat(authorization.isCaller()).isTrue();
-    assertThat(authorization.require().serviceId()).isEqualTo("courses-service");
+    assertThat(authorization.require().serviceId()).isEqualTo("course-service");
     assertThat(authorization.require().delegatedUserId()).isNull();
   }
 
   @Test
   void theConfiguredServiceWithoutTheScopeIsA401() {
-    caller("courses-service", "llm.evaluation.read");
-    var authorization = new CalibrationStatusAuthorization("courses-service", SCOPE);
+    caller("course-service", "llm.evaluation.read");
+    var authorization = new CalibrationStatusAuthorization("course-service", SCOPE);
 
     assertThat(authorization.isCaller()).isTrue();
     assertThatThrownBy(authorization::require)
@@ -57,7 +57,7 @@ class CalibrationStatusAuthorizationTest {
 
   @Test
   void anotherServiceOrNoCallerIsNotRecognized() {
-    var authorization = new CalibrationStatusAuthorization("courses-service", SCOPE);
+    var authorization = new CalibrationStatusAuthorization("course-service", SCOPE);
 
     assertThat(authorization.isCaller()).isFalse();
     caller("backoffice-service", SCOPE);
@@ -69,7 +69,7 @@ class CalibrationStatusAuthorizationTest {
   @NullAndEmptySource
   @ValueSource(strings = {"  "})
   void withoutAConfiguredServiceNobodyIsRecognized(String trustedService) {
-    caller("courses-service", SCOPE);
+    caller("course-service", SCOPE);
 
     assertThat(new CalibrationStatusAuthorization(trustedService, SCOPE).isCaller()).isFalse();
   }

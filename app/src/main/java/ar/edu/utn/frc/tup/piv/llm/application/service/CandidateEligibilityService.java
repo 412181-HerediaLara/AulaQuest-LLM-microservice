@@ -2,6 +2,10 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomicAvailability;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostQuotes;
+import org.springframework.beans.factory.annotation.Autowired;
 import java.util.Locale;
 import org.springframework.stereotype.Service;
 
@@ -12,12 +16,28 @@ public class CandidateEligibilityService {
   private final ModelCandidateChainPort chains;
   /** Providers instalados. */
   private final ProviderAvailabilityPort providers;
+  /** Filtro económico opt-in. */
+  private final CredentialEconomicAvailability availability;
+  /** Elegibilidad financiera solo dentro de una solicitud protegida. */
+  private final ProviderCostQuotes quotes;
 
   /** @param chainsParam puerto de estado de candidatos
    * @param providersParam providers instalados */
   public CandidateEligibilityService(ModelCandidateChainPort chainsParam, ProviderAvailabilityPort providersParam) {
+    this(chainsParam, providersParam, null, null);
+  }
+
+  /** @param chainsParam candidatos
+   * @param providersParam adapters
+   * @param availabilityParam suspensiones
+   * @param quotesParam bindings */
+  @Autowired
+  public CandidateEligibilityService(ModelCandidateChainPort chainsParam, ProviderAvailabilityPort providersParam,
+      CredentialEconomicAvailability availabilityParam, ProviderCostQuotes quotesParam) {
     this.chains = chainsParam;
     this.providers = providersParam;
+    availability = availabilityParam;
+    quotes = quotesParam;
   }
 
   /** @param candidate candidato del snapshot
@@ -34,7 +54,18 @@ public class CandidateEligibilityService {
         || !same(live.providerKey(), live.credentialProviderKey())) {
       return false;
     }
-    return providers.isInstalled(live.providerKey());
+    if (!providers.isInstalled(live.providerKey()) || availability != null && !availability.permits(candidate.credentialId())) {
+      return false;
+    }
+    var session = ProviderCostScope.current();
+    if (session == null || !session.filtersCandidates() || quotes == null) {
+      return true;
+    }
+    if (!quotes.eligible(candidate.deployment().id())) {
+      session.unpricedCandidate();
+      return false;
+    }
+    return session.canAfford(quotes.candidateMaximum(candidate.deployment().id()));
   }
 
   private static boolean same(String left, String right) {

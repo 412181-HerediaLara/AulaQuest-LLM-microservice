@@ -194,7 +194,7 @@ public class RagController {
             .orElseThrow(
                 () ->
                     documentNotFound("No existe reporte de calidad para el documento: " + id, id));
-    requireTeacherOrNotFound(doc.courseCohortId(), actor, id);
+    requireCourseTeacherOrNotFound(doc.courseCohortId(), actor, id);
     return ingestion
         .getQualityReport(id)
         .map(QualityReportResponse::from)
@@ -352,7 +352,7 @@ public class RagController {
             .orElseThrow(
                 () ->
                     documentNotFound(MISSING_SOURCE_MESSAGE + id, id));
-    requireTeacherOrNotFound(document.courseCohortId(), actor, id);
+    requireCourseTeacherOrNotFound(document.courseCohortId(), actor, id);
   }
 
   private void authorizeDocumentMutation(UUID id, CallerIdentity actor) {
@@ -380,7 +380,7 @@ public class RagController {
     }
   }
 
-  private void requireTeacherOrNotFound(UUID courseCohortId, CallerIdentity actor, UUID id) {
+  private void requireCourseTeacherOrNotFound(UUID courseCohortId, CallerIdentity actor, UUID id) {
     try {
       courseAuthorization.requireCourseTeacher(courseCohortId, actor);
     } catch (CodedException forbidden) {

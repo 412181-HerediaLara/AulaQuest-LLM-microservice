@@ -75,12 +75,12 @@ class GatewayCoursesMembershipClientTest {
   void membershipReturnsTheActiveTeacherStatus() throws Exception {
     Chain chain = chain();
     when(chain.responseSpec().body(any(Class.class)))
-        .thenAnswer(inv -> membershipResponse("TEACHER"));
+        .thenAnswer(inv -> membershipResponse("PROFESSOR"));
 
     Membership membership = chain.client().membership(COURSE, USER, CALLER);
 
-    assertThat(membership.isActiveTeacher()).isTrue();
-    assertThat(membership.role()).isEqualTo("TEACHER");
+    assertThat(membership.isActiveCourseTeacher()).isTrue();
+    assertThat(membership.role()).isEqualTo("PROFESSOR");
     assertCorrelation(chain, "service-token", "req-1", "tp-1");
   }
 
@@ -150,7 +150,7 @@ class GatewayCoursesMembershipClientTest {
     Membership membership = chain.client().membership(COURSE, USER, CALLER);
 
     assertThat(membership.role()).isNull();
-    assertThat(membership.isActiveTeacher()).isFalse();
+    assertThat(membership.isActiveCourseTeacher()).isFalse();
   }
 
   @Test

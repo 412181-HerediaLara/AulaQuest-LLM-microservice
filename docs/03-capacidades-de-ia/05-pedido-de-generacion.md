@@ -52,7 +52,7 @@ el mismo `403`. La llamada de servicio valida siempre a su docente delegado cont
 el usuario con rol `PROFESSOR` no se consulta contra cursos y puede operar sobre cualquier cohorte. Es solo
 para el server mientras el token de servicio contra cursos no sea válido (historia 8091); se vuelve a `true`
 cuando Identity dé el alta del cliente. La regla es solo del generador
-(`CourseAuthorization.requireGenerationTeacher`): el resto de `llm-service` sigue con `requireTeacher`.
+(`CourseAuthorization.requireGenerationTeacher`): el resto de `llm-service` sigue con `requireCourseTeacher` (lectura) y `requireCourseMutation` (escritura).
 
 **Límite de la excepción:** el productor real (`LLM_GENERATOR_JOBS_PRODUCER=real`, el que gasta modelo) **no
 arranca** con `LLM_GENERATOR_REQUIRE_MEMBERSHIP=false`: el contexto falla al iniciar con un mensaje que lo
@@ -93,15 +93,15 @@ Probado en local con `openai/gpt-oss-120b` en Groq y el material de la demo
   512 la pregunta llegaba vacía; el generador tiene su propio tope, `llm.generator.max-output-tokens`
   (`LLM_GENERATOR_MAX_OUTPUT_TOKENS`, 2048), y con él no hubo respuestas vacías
   ([registro del tope](../registro/2026-10-20-generador-tope-tokens.md)).
-- **Una falla aislada del proveedor tumba el pedido entero:** se reintenta todo y se pierden las preguntas
-  ya generadas.
+- **Una falla aislada del proveedor tumbaba el pedido entero:** se reintentaba todo y se perdían las
+  preguntas ya generadas. Corregido el 2026-10-21: esa pregunta queda marcada como `generation_failed` y el
+  resto sigue ([registro](../registro/2026-10-21-generador-pregunta-fallida.md)).
 - **Calidad.** Las preguntas salen del material. Verdadero/falso, palabra única y desarrollo resultaron
   correctas; en opción múltiple aparecieron preguntas con más de una opción correcta, distractores flojos y
   enunciados que nombran «el fragmento», que el alumno no ve. La revisión docente es necesaria.
 
-Mejoras pendientes, sin implementar: instrucciones de opción múltiple (distractores falsos y plausibles, sin
-nombrar el fragmento) y que una pregunta fallida quede marcada como `generation_failed` en vez de fallar el
-pedido.
+Mejora pendiente, sin implementar: instrucciones de opción múltiple (distractores falsos y plausibles, sin
+nombrar el fragmento).
 
 ## Qué resuelve
 

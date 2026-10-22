@@ -837,10 +837,15 @@ class EconomicLedgerIT {
         command.attribution(), command.terms(), command.trace());
     assertReason(EconomicFailure.Reason.IDEMPOTENCY_CONFLICT, () -> first.begin(changed));
     var fresh = results.stream().filter(value -> value.claim() != null).findFirst().orElseThrow();
+    assertEquals(0, first.capacity(fresh.claim()).compareTo(BigDecimal.ONE));
+    assertEquals(first.capacity(fresh.claim()), second.capacity(fresh.claim()));
+    assertReason(EconomicFailure.Reason.STALE_CLAIM,
+        () -> second.capacity(new ProviderCostLedgerPort.Claim(fresh.requestId(), UUID.randomUUID())));
     first.finish(fresh.claim());
     second.finish(fresh.claim());
     assertEquals(0, first.balance(account).reservedUsd().signum());
     assertNull(first.begin(command).claim());
+    assertReason(EconomicFailure.Reason.OPERATION_CLOSED, () -> first.capacity(fresh.claim()));
   }
 
   @Test
@@ -849,9 +854,11 @@ class EconomicLedgerIT {
     UUID child = UUID.randomUUID();
     var failed = costAttempt(child, 1);
     assertTrue(first.authorize(admission.claim(), failed, new BigDecimal("0.4")));
+    assertEquals(0, second.capacity(admission.claim()).compareTo(new BigDecimal("0.6")));
     assertFalse(second.authorize(admission.claim(), failed, new BigDecimal("0.4")));
     first.record(failed.attempt().id(), evidence(PhysicalEvidence.Outcome.FAILED,
         new TokenUsage(100, 50, TokenUsage.Quality.REPORTED)));
+    assertEquals(0, first.capacity(admission.claim()).compareTo(new BigDecimal("0.8")));
     var winner = costAttempt(child, 2);
     assertTrue(first.authorize(admission.claim(), winner, new BigDecimal("0.4")));
     var reply = evidence(PhysicalEvidence.Outcome.VALID, new TokenUsage(100, 50, TokenUsage.Quality.REPORTED));

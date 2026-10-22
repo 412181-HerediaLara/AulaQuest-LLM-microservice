@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
@@ -21,7 +22,6 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationDecision
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum;
 import java.nio.charset.StandardCharsets;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -55,8 +55,6 @@ public class AgentMentionService {
   /** Espera por defecto del mismo mensaje en proceso (#6686): menor al corte
    * de 3 s del API Gateway. */
   private static final Duration DEFAULT_IN_FLIGHT_WAIT = Duration.ofMillis(2500);
-  /** Intervalo entre lecturas mientras otro pedido procesa el mensaje. */
-  private static final Duration IN_FLIGHT_POLL_INTERVAL = Duration.ofMillis(100);
   /** Cantidad de fragmentos RAG a recuperar por consulta. */
   private static final int RAG_TOP_K = 4;
   /** Capacidad inicial del prompt con contexto: etiquetas fijas más margen
@@ -110,7 +108,7 @@ public class AgentMentionService {
   private final AgentMentionLogPort mentionLog;
   /** Una sola ejecución por {@code message_id} (#6686); {@code null} si no
    * hay registro. */
-  private final MentionIdempotency idempotency;
+  private final MentionExecution execution;
 
   /** Recuperación del material: RAG por cohorte y contexto con la SupportPolicy.
    * @param ragQueryService recuperación aislada por cohorte
@@ -124,18 +122,29 @@ public class AgentMentionService {
   public record Guardrails(
       AgentSelfMentionSanitizer selfMentionSanitizer, RagQueryGuardrail ragQueryGuardrail) { }
 
-  /** Cuotas, auditoría opcional, métricas y registro al cerrar una mención.
-   * @param quotaRegistry control de cuotas diarias por alumno y función
+  /** @param quotaRegistry control de cuotas diarias por alumno y función
    * @param auditRepository repositorio de auditoría, o {@code null}
    * @param metrics métricas de resultado por curso (#4051)
    * @param mentionLog registro persistente de menciones (#4049), o {@code null}
-   * @param inFlightWait tope de espera por el mismo mensaje en proceso (#6686) */
+   * @param inFlightWait tope de espera por el mismo mensaje en proceso (#6686)
+   * @param finance recorrido monetario opt-in, o null en fixtures */
   public record UsageTracking(
       QuotaRegistry quotaRegistry,
       AuditLoggingPort auditRepository,
       AgentMentionMetrics metrics,
       AgentMentionLogPort mentionLog,
-      Duration inFlightWait) {
+      Duration inFlightWait,
+      ProtectedMentionExecutor finance) {
+    /** Compatibilidad sin activación financiera.
+     * @param quota cuotas
+     * @param audit auditoría
+     * @param meters métricas
+     * @param log registro
+     * @param wait espera */
+    public UsageTracking(QuotaRegistry quota, AuditLoggingPort audit, AgentMentionMetrics meters,
+        AgentMentionLogPort log, Duration wait) {
+      this(quota, audit, meters, log, wait, null);
+    }
     /** Sin registro de métricas cuenta en uno nulo; sin espera, la default. */
     public UsageTracking {
       metrics = java.util.Objects.requireNonNullElseGet(metrics, AgentMentionMetrics::new);
@@ -186,7 +195,7 @@ public class AgentMentionService {
     this.auditRepository = usageTracking.auditRepository();
     this.metrics = usageTracking.metrics();
     this.mentionLog = usageTracking.mentionLog();
-    this.idempotency = idempotencyFor(usageTracking);
+    this.execution = new MentionExecution(usageTracking);
     this.modelTimeout = Duration.ofMillis(modelTimeoutMs);
   }
 
@@ -242,24 +251,9 @@ public class AgentMentionService {
    * @param actor identidad del actor, para auditoría (puede ser {@code null})
    * @return respuesta generada, repetida, de abstención o de bloqueo */
   public Optional<Response> processMention(Request request, CallerIdentity actor) {
-    if (idempotency == null) {
-      return process(request, actor);
-    }
-    return idempotency.run(
-        request,
+    return execution.run(request, actor, modelTimeout.multipliedBy(2),
         entry(AgentMentionLogPort.PROCESSING, request, actor, null, List.of()),
         () -> process(request, actor));
-  }
-
-  private static MentionIdempotency idempotencyFor(UsageTracking usageTracking) {
-    if (usageTracking.mentionLog() == null) {
-      return null;
-    }
-    return new MentionIdempotency(
-        usageTracking.mentionLog(),
-        new MentionReplay(usageTracking.quotaRegistry(), Clock.systemUTC()),
-        usageTracking.inFlightWait(),
-        IN_FLIGHT_POLL_INTERVAL);
   }
 
   /** Resultado ya guardado de la mención, sin esperar ni procesar: deja que
@@ -267,7 +261,20 @@ public class AgentMentionService {
    * @param request mención recibida
    * @return la respuesta de la primera vez, o vacía si no hay una repetible */
   public Optional<Response> storedResult(Request request) {
-    return idempotency == null ? Optional.empty() : idempotency.stored(request);
+    return execution.stored(request, null);
+  }
+
+  /** @param request mención
+   * @return si la cohorte exige validar también una exención docente */
+  public boolean requiresBudgetIdentity(Request request) {
+    return execution.controls(request);
+  }
+
+  /** @param request mención
+   * @param actor identidad autenticada antes del replay
+   * @return resultado original */
+  public Optional<Response> storedResult(Request request, CallerIdentity actor) {
+    return execution.stored(request, actor);
   }
 
   /** Procesa la mención al agente una vez validado el remitente y el hilo:
@@ -352,7 +359,7 @@ public class AgentMentionService {
             "system",
             sanitizedReply,
             Map.of("source", "agent-mention"));
-    ModerationDecision decision = moderationDecisionUseCase.decide(modCommand);
+    ModerationDecision decision = ProviderCostScope.with(null, () -> moderationDecisionUseCase.decide(modCommand));
 
     if (decision.getDecision() == ModerationDecisionEnum.BLOCK) {
       LOG.warn(
@@ -434,8 +441,12 @@ public class AgentMentionService {
     if (mentionLog == null) {
       return;
     }
+    var result = entry(outcome.tag(), request, actor, replyText, citations);
+    if (execution.record(result)) {
+      return;
+    }
     try {
-      mentionLog.record(entry(outcome.tag(), request, actor, replyText, citations));
+      mentionLog.record(result);
     } catch (RuntimeException e) {
       // El registro no debe tumbar la mención: se avisa y se sigue.
       LOG.warn("No se pudo registrar la mención al agente: {}", e.getMessage());

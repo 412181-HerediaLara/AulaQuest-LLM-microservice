@@ -69,12 +69,27 @@ public final class IndividualBudgetInvocation {
    * @param body flujo completo
    * @return respuesta, sin absorber rechazos económicos */
   public <T> T invoke(LogicalInvocationRequest request, Duration timeout, List<ModelFunction> stages, Supplier<T> body) {
+    return invokeUsing(request, timeout, stages, body, false);
+  }
+
+  /** @param <T> respuesta
+   * @param request identidad RAG/agente
+   * @param timeout plazo
+   * @param stages etapas
+   * @param body flujo completo
+   * @return respuesta; selección cotizable sin alterar Tutor */
+  public <T> T invokeMultidomain(LogicalInvocationRequest request, Duration timeout, List<ModelFunction> stages, Supplier<T> body) {
+    return invokeUsing(request, timeout, stages, body, true);
+  }
+
+  private <T> T invokeUsing(LogicalInvocationRequest request, Duration timeout, List<ModelFunction> stages,
+      Supplier<T> body, boolean multidomain) {
     var course = request.attribution().courseCohortId();
     if (!budgets.settings().enforces(course)) {
       return body.get();
     }
     try {
-      return protectedInvoke(request, timeout, stages, body);
+      return protectedInvoke(request, timeout, stages, body, multidomain);
     } catch (EconomicFailure failure) {
       meters.counter("llm.gateway.economy.admission.rejected", "reason", failure.reason().name()).increment();
       throw rejected(failure);
@@ -84,7 +99,7 @@ public final class IndividualBudgetInvocation {
   }
 
   private <T> T protectedInvoke(LogicalInvocationRequest request, Duration timeout,
-      List<ModelFunction> stages, Supplier<T> body) {
+      List<ModelFunction> stages, Supplier<T> body, boolean multidomain) {
     if (timeout.isNegative() || timeout.isZero() || timeout.compareTo(MAX_TIMEOUT) > 0
         || !modes.modeOf(request.attribution().courseCohortId()).allowsAiSpend()) {
       throw new EconomicFailure(EconomicFailure.Reason.MISSING_CONFIGURATION);
@@ -97,13 +112,16 @@ public final class IndividualBudgetInvocation {
     }
     var account = new EconomicAccount(EconomicAccount.Kind.STUDENT, attribution.courseCohortId(), attribution.userId());
     Instant deadline = Instant.now().plus(timeout).plus(LEASE_MARGIN).truncatedTo(ChronoUnit.MICROS);
-    var terms = new ProviderCostLedgerPort.RequestTerms(quotes.envelope(account.courseCohortId(), stages),
+    var envelope = multidomain ? quotes.multidomainEnvelope(account.courseCohortId(), stages,
+        ledger.balance(account).availableUsd().subtract(budgets.settings().minimumAvailableUsd()))
+        : quotes.envelope(account.courseCohortId(), stages);
+    var terms = new ProviderCostLedgerPort.RequestTerms(envelope,
         budgets.settings().minimumAvailableUsd(), deadline);
     var admitted = ledger.begin(new ProviderCostLedgerPort.Request(account, request.key(), attribution, terms, trace));
     if (admitted.claim() == null) {
       throw new EconomicFailure(EconomicFailure.Reason.OPERATION_CLOSED);
     }
-    var session = new ProviderCostSession(ledger, admitted.claim(), deadline);
+    var session = new ProviderCostSession(ledger, admitted.claim(), deadline, multidomain);
     try {
       return ProviderCostScope.with(session, () -> {
         T result = body.get();

@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import java.util.UUID;
 import java.util.Locale;
 import java.util.Set;
 import org.slf4j.Logger;
@@ -94,6 +96,18 @@ public class AgentGatewayAuthorization {
       return null;
     }
     return auth.getName();
+  }
+
+  /** El cobro nunca utiliza el bypass de workbench ni la identidad tolerante.
+   * @param student alumno funcional
+   * @return servicio confiable y alumno coincidente */
+  public CallerIdentity requireBudgetActor(UUID student) {
+    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+    if (auth == null || GatewayIdentitySupport.isWorkbenchTrusted(auth)
+        || !trustedService.equals(auth.getName()) || !GatewayIdentitySupport.hasAuthority(auth, requiredScope)) {
+      throw LlmErrorCode.UNAUTHENTICATED.exception("Falta la identidad financiera de servicio");
+    }
+    return GatewayIdentitySupport.requireServiceAndScopeForLearner(trustedService, requiredScope, student);
   }
 
   /** @return el usuario real propagado en {@code X-Delegated-User}, o

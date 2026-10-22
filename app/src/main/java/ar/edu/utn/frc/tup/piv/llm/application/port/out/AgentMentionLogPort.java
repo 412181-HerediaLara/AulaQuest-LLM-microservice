@@ -22,6 +22,32 @@ public interface AgentMentionLogPort {
    * @return {@code true} si este pedido quedó dueño del mensaje */
   boolean claim(Entry pending);
 
+  /** Reserva una identidad financiera completa; adaptadores antiguos fallan cerrados.
+   * @param pending mención
+   * @param protection identidad y propietario
+   * @return si se adquirió la reserva */
+  default boolean claimProtected(Entry pending, Protection protection) {
+    throw new UnsupportedOperationException("El registro no soporta identidad económica");
+  }
+
+  /** @param entry resultado
+   * @param protection propietario y error financiero opcional
+   * @return si se completó la reserva propia */
+  default boolean recordProtected(Entry entry, Protection protection) {
+    throw new UnsupportedOperationException("El registro no soporta fencing económico");
+  }
+
+  /** @param messageId mensaje
+   * @param protection propietario de la reserva */
+  default void releaseProtected(String messageId, Protection protection) {
+    throw new UnsupportedOperationException("El registro no soporta fencing económico");
+  }
+
+  /** @param fingerprint huella completa
+   * @param token propietario de esta ejecución
+   * @param economicError código seguro, nunca texto de proveedor */
+  record Protection(String fingerprint, UUID token, String economicError) { }
+
   /** Libera una reserva que no llegó a un resultado (error inesperado).
    * @param messageId id del mensaje del chat */
   void release(String messageId);
@@ -41,13 +67,24 @@ public interface AgentMentionLogPort {
    * @param outcome resultado registrado ({@code answered}, ...)
    * @param replyText respuesta publicada; solo si fue respondida
    * @param citations fuentes de la respuesta publicada
-   * @param recordedAt instante del registro o de la reserva */
+   * @param recordedAt instante del registro o de la reserva
+   * @param identity identidad financiera, ausente en historia */
   record Recorded(
       UUID courseCohortId,
       String outcome,
       String replyText,
       List<Citation> citations,
-      OffsetDateTime recordedAt) {
+      OffsetDateTime recordedAt,
+      FinancialIdentity identity) {
+    /** Compatibilidad con fixtures y registros anteriores.
+     * @param course cohorte
+     * @param outcomeParam resultado
+     * @param reply respuesta
+     * @param sources citas
+     * @param at fecha */
+    public Recorded(UUID course, String outcomeParam, String reply, List<Citation> sources, OffsetDateTime at) {
+      this(course, outcomeParam, reply, sources, at, null);
+    }
     /** Copia defensivamente las citas. */
     public Recorded {
       citations = List.copyOf(java.util.Objects.requireNonNullElse(citations, List.of()));
@@ -57,7 +94,27 @@ public interface AgentMentionLogPort {
     public boolean inProgress() {
       return PROCESSING.equals(outcome);
     }
+
+    /** @return alumno autenticado, ausente en filas históricas */
+    public UUID actorUserId() {
+      return identity == null ? null : identity.actorUserId();
+    }
+
+    /** @return huella completa, ausente en filas históricas */
+    public String fingerprint() {
+      return identity == null ? null : identity.fingerprint();
+    }
+
+    /** @return rechazo financiero persistido */
+    public String economicError() {
+      return identity == null ? null : identity.economicError();
+    }
   }
+
+  /** @param actorUserId alumno
+   * @param fingerprint identidad íntegra
+   * @param economicError rechazo seguro, si existe */
+  record FinancialIdentity(UUID actorUserId, String fingerprint, String economicError) { }
 
   /** @param messageId id del mensaje del chat (idempotencia)
    * @param courseCohortId curso-cohorte
