@@ -4,6 +4,7 @@ import static ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringFixtures.dime
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.RubricRejectedException;
 import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.List;
@@ -21,7 +22,7 @@ class PromptDraftInputTest {
   @Test
   void weightsMustBePositiveAndTotalOneHundred() {
     assertThatThrownBy(() -> new PromptDraftInput(PROMPT, List.of(dimension("a", 0), dimension("b", 100))))
-        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("between 0 and 100");
+        .isInstanceOf(RubricRejectedException.class).hasMessageContaining("between 0 and 100");
     assertThatThrownBy(() -> new PromptDraftInput(PROMPT, List.of(dimension("a", 50), dimension("b", 40))))
         .hasMessageContaining("total 100");
     assertThatThrownBy(() -> new PromptDraftInput(PROMPT, List.of(dimension("a", 50), dimension("a", 50))))

@@ -55,8 +55,9 @@ public class AgentGatewayAuthorization {
   /** @param senderRole rol que declara chat-service, ya autorizado por rol
    * @return {@link Decision#DROP} si el rol no coincide con el usuario real
    *     y la validación está activa; {@link Decision#ALLOW} si no
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401 si la validación está activa y el
-   *     llamador no es el servicio confiable con su scope */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     401 si la validación está activa y el llamador no es el servicio
+   *     confiable con su scope */
   public Decision check(String senderRole) {
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
     if (GatewayIdentitySupport.isWorkbenchTrusted(auth)) {

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuthoringJobStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricDetailedPromptPort;
@@ -23,6 +24,8 @@ import org.springframework.stereotype.Service;
 @Service
 @DetailedPromptEnabled
 public class DetailedPromptApprovalService {
+  /** Tipo de recurso de los conflictos de borrador. */
+  private static final String RUBRIC = "rubric";
   /** Prompts aprobados por versión. */
   private final RubricDetailedPromptPort prompts;
   /** Borradores del asistente, para saber el origen. */
@@ -56,23 +59,31 @@ public class DetailedPromptApprovalService {
   /** @param request versión, texto y borrador de origen
    * @param actor quien aprueba
    * @return lo aprobado, o vacío si la versión no es del curso
-   * @throws IllegalStateException si la versión ya no está en borrador */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException si la
+   *     versión ya no está en borrador (409) o el prompt es inválido (422) */
   public Optional<ApprovedDetailedPrompt> approve(Approval request, CallerIdentity actor) {
     var state = prompts.stateOf(request.courseId(), request.versionId());
     if (state.isEmpty()) {
       return Optional.empty();
     }
     if (!"DRAFT".equals(state.get())) {
-      throw new IllegalStateException("Solo se aprueba el prompt de una rúbrica en borrador");
+      throw CatalogCodes.resourceConflict(CatalogCodes.LLM_RESOURCE_NOT_DRAFT,
+          "Solo se aprueba el prompt de una rúbrica en borrador", RUBRIC);
     }
     var source = draft(request.courseId(), request.sourceDraftId());
     String origin = source.filter(d -> d.detailedPrompt().equals(request.detailedPrompt())).isPresent()
         ? ApprovedDetailedPrompt.GENERATED : ApprovedDetailedPrompt.EDITED;
-    var approved = new ApprovedDetailedPrompt(request.versionId(), request.detailedPrompt(), origin,
-        source.map(PromptDraftResult::generatorVersion).orElse(null),
-        new ApprovedDetailedPrompt.Approval(actor.delegatedUserId(), Instant.now(clock)));
+    ApprovedDetailedPrompt approved;
+    try {
+      approved = new ApprovedDetailedPrompt(request.versionId(), request.detailedPrompt(), origin,
+          source.map(PromptDraftResult::generatorVersion).orElse(null),
+          new ApprovedDetailedPrompt.Approval(actor.delegatedUserId(), Instant.now(clock)));
+    } catch (IllegalArgumentException invalid) {
+      throw CatalogCodes.unprocessable(invalid);
+    }
     if (!prompts.approve(request.courseId(), approved)) {
-      throw new IllegalStateException("La rúbrica dejó de estar en borrador");
+      throw CatalogCodes.resourceConflict(CatalogCodes.LLM_RESOURCE_NOT_DRAFT,
+          "La rúbrica dejó de estar en borrador", RUBRIC);
     }
     return Optional.of(approved);
   }

@@ -384,7 +384,8 @@ public final class ApiExceptionHandler {
   ProblemDetail invalidCorrectionRequest(
       ar.edu.utn.frc.tup.piv.llm.domain.openanswer.InvalidCorrectionRequestException exception,
       HttpServletRequest request) {
-    ProblemDetail p = problem(HttpStatus.BAD_REQUEST, exception.getMessage(), request);
+    ProblemDetail p =
+        problem(HttpStatus.BAD_REQUEST, exception.getMessage(), LlmErrorCode.VALIDATION_ERROR, request);
     p.setProperty(PROP_ERROR, ERROR_VALIDATION);
     p.setProperty("violations", exception.violations());
     return p;
@@ -1572,8 +1573,7 @@ public final class ApiExceptionHandler {
       HttpStatus status, String code, String detail, HttpServletRequest request) {
     ProblemDetail result = problem(status, detail, request);
     result.setType(CalibrationProblemDetails.type(code));
-    result.setProperty(PROP_CODE, code);
-    return result;
+    return ProblemDetailsFactory.decorate(result, code);
   }
 
   /** Expone como 409 al perdedor de una activación concurrente.

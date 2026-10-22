@@ -26,17 +26,18 @@ public class EvaluationReadAuthorization {
   }
 
   /** @return la identidad del llamador, con el alumno como delegado
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     401/403 */
   public CallerIdentity require() {
     return GatewayIdentitySupport.requireServiceAndScope(trustedService, requiredScope);
   }
 
-  /** Alumno consultado en {@code learner_id}: el servicio actúa y el alumno es el
-   * sujeto, como en tutor y chat RAG.
+  /** Alumno en {@code learner_id}: el servicio actúa y el alumno es el sujeto.
    * @param learnerId alumno consultado, puede ser {@code null}
    * @return identidad con el servicio como actor y el alumno como sujeto
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401 sin permiso
-   *     de servicio; 403 sin el scope; 400 si falta learner_id */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     401 sin permiso de servicio; 403 sin el scope; 400 si falta
+   *     learner_id */
   public CallerIdentity requireLearner(java.util.UUID learnerId) {
     var auth = org.springframework.security.core.context.SecurityContextHolder.getContext()
         .getAuthentication();

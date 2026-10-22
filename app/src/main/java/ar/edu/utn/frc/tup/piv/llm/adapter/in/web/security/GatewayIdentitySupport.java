@@ -33,18 +33,18 @@ public final class GatewayIdentitySupport {
    * @param trustedService identidad de servicio confiable esperada.
    * @param requiredScope scope requerido para la operación.
    * @return la identidad delegada resuelta.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 según falte el permiso o la
-   *     identidad delegada sea inválida */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     401/403 según falte el permiso o la identidad delegada sea inválida */
   public static CallerIdentity requireServiceAndScope(String trustedService, String requiredScope) {
     return callerIdentity(requireTrusted(trustedService, requiredScope));
   }
 
-  /** Consulta de servicio a servicio: exige servicio y scope, y el usuario
-   * delegado es opcional (queda {@code null} si no viene).
+  /** Servicio a servicio: exige servicio y scope; el delegado es opcional.
    * @param trustedService identidad de servicio confiable esperada.
    * @param requiredScope scope requerido para la operación.
    * @return el llamador, con el usuario delegado si lo informó.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401 sin permiso; 403 delegado inválido */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     401 sin permiso; 403 delegado inválido */
   public static CallerIdentity requireServiceOnly(String trustedService, String requiredScope) {
     Authentication auth = requireTrusted(trustedService, requiredScope);
     GatewayCallerDetails details = detailsOf(auth);
@@ -56,11 +56,11 @@ public final class GatewayIdentitySupport {
   }
 
   /** Tutor: sin delegado (o en workbench) el alumno es {@code learnerId}.
+   * Falla con 401 sin permiso y 403 con un delegado inválido.
    * @param trustedService servicio confiable esperado.
    * @param requiredScope scope requerido.
    * @param learnerId alumno del cuerpo, puede ser {@code null}.
-   * @return la identidad del alumno que interactúa.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401 sin permiso; 403 delegado inválido */
+   * @return la identidad del alumno que interactúa. */
   public static CallerIdentity requireServiceAndScopeForLearner(
       String trustedService, String requiredScope, UUID learnerId) {
     Authentication auth = requireTrusted(trustedService, requiredScope);
@@ -96,11 +96,10 @@ public final class GatewayIdentitySupport {
   }
 
   /** Exige rol ADMIN además del servicio confiable y scope institucional.
+   * Falla con 403/401 si falta el rol, el permiso o el delegado es inválido.
    * @param trustedService identidad de servicio confiable esperada.
    * @param requiredScope scope institucional requerido.
-   * @return la identidad delegada resuelta.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 403/401 según falte el rol, el permiso o
-   *     la identidad delegada sea inválida */
+   * @return la identidad delegada resuelta. */
   public static CallerIdentity requireAdminAndScope(String trustedService, String requiredScope) {
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
     if (!isWorkbenchTrusted(auth) && !detailsOf(auth).userRoles().contains(ADMIN_ROLE)) {
@@ -110,11 +109,11 @@ public final class GatewayIdentitySupport {
   }
 
   /** Igual que la variante sin lista, aceptando servicios delegantes.
+   * Falla con 403 sin ADMIN o delegación y 401 sin scope.
    * @param trustedService servicio confiable esperado.
    * @param requiredScope scope requerido.
    * @param delegatingServices servicios que delegan el rol ADMIN.
-   * @return la identidad delegada resuelta.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 403 sin ADMIN o delegación; 401 sin scope */
+   * @return la identidad delegada resuelta. */
   public static CallerIdentity requireAdminAndScope(
       String trustedService, String requiredScope, Set<String> delegatingServices) {
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();

@@ -10,7 +10,7 @@ import java.util.Collection;
  * Valida las rúbricas con {@link RubricValidator} y traduce sus rechazos de
  * dominio a fallas con código del catálogo, que el dominio no puede lanzar.
  */
-final class RubricRules {
+public final class RubricRules {
 
   private RubricRules() {
   }
@@ -22,7 +22,7 @@ final class RubricRules {
     try {
       RubricValidator.validateForPublication(dimensions);
     } catch (RubricRejectedException rejected) {
-      throw translate(rejected);
+      throw coded(rejected);
     }
   }
 
@@ -33,11 +33,13 @@ final class RubricRules {
     try {
       RubricValidator.validateModularRubric(dimensions);
     } catch (RubricRejectedException rejected) {
-      throw translate(rejected);
+      throw coded(rejected);
     }
   }
 
-  private static CodedException translate(RubricRejectedException rejected) {
+  /** @param rejected rechazo de dominio de una rúbrica
+   * @return la falla con el código del catálogo de la regla incumplida */
+  public static CodedException coded(RubricRejectedException rejected) {
     String code = switch (rejected.rule()) {
       case DIMENSIONS_INVALID -> CatalogCodes.LLM_RUBRIC_DIMENSIONS_INVALID;
       case WEIGHTS_INVALID -> CatalogCodes.LLM_RUBRIC_WEIGHTS_INVALID;

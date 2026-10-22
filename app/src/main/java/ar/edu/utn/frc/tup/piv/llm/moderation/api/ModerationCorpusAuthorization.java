@@ -31,8 +31,8 @@ public class ModerationCorpusAuthorization {
 
   /** Exige ADMIN y el scope del corpus.
    * @return la identidad delegada resuelta
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401 o 403
-   *     según falte la identidad, el rol ADMIN o el scope */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     401 o 403 según falte la identidad, el rol ADMIN o el scope */
   public CallerIdentity requireManager() {
     return GatewayIdentitySupport.requireAdminAndScope(trustedService, requiredScope);
   }

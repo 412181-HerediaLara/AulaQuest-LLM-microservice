@@ -9,8 +9,8 @@ import static org.mockito.Mockito.doThrow;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import java.util.Map;
 
 class CalibrationRunAdmissionTest {
   private final CalibrationBudgetService budget = mock(CalibrationBudgetService.class);
@@ -19,8 +19,8 @@ class CalibrationRunAdmissionTest {
 
   @Test
   void translatesTheUncertifiedProviderErrorIntoAnActionableConflict() {
-    doThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-        "PROVIDER_LIMITS_UNAVAILABLE"))
+    doThrow(new CodedException("CALIBRATION_DEPENDENCY_FAILURE", "PROVIDER_LIMITS_UNAVAILABLE",
+        Map.of("dependency", "gateway")))
         .when(budget).requireProviderCapabilities(draftId, deploymentId);
 
     assertThatThrownBy(() -> CalibrationRunAdmission
@@ -30,18 +30,18 @@ class CalibrationRunAdmissionTest {
           var conflict = (CalibrationConflictException) exception;
           assertThat(conflict.code()).isEqualTo("PROVIDER_LIMITS_UNAVAILABLE");
           assertThat(conflict.getMessage()).contains("límites certificados");
-          assertThat(conflict.getCause()).isInstanceOf(ResponseStatusException.class);
+          assertThat(conflict.getCause()).isInstanceOf(CodedException.class);
         });
   }
 
   @Test
   void keepsOtherProviderErrorsUntouched() {
-    doThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "OTHER_REASON"))
+    doThrow(new CodedException("CALIBRATION_DEPENDENCY_FAILURE", "OTHER_REASON"))
         .when(budget).requireProviderCapabilities(draftId, deploymentId);
 
     assertThatThrownBy(() -> CalibrationRunAdmission
         .requireCertifiedCapabilities(budget, draftId, deploymentId))
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .hasMessageContaining("OTHER_REASON");
   }
 

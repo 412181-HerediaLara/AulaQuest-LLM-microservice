@@ -348,6 +348,15 @@ public final class CatalogCodes {
         .withHttpStatus(HTTP_UNPROCESSABLE);
   }
 
+  /** Validación de un objeto de dominio armado con el pedido, que responde 422,
+   * el estado histórico de esos rechazos.
+   * @param invalid rechazo del objeto de dominio
+   * @return falla {@code VALIDATION_ERROR} con su detalle y estado 422 */
+  public static CodedException unprocessable(IllegalArgumentException invalid) {
+    return new CodedException(VALIDATION_ERROR, invalid.getMessage(), invalid)
+        .withHttpStatus(HTTP_UNPROCESSABLE);
+  }
+
   /** Falla de validación con varios errores por campo que responde 422.
    * @param detail texto para humanos
    * @param errors errores por campo, ver {@link #fieldError}

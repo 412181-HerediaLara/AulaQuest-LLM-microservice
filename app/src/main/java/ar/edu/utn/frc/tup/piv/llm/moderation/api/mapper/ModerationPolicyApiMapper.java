@@ -27,8 +27,8 @@ public final class ModerationPolicyApiMapper {
   /** @param request cuerpo del alta
    * @param change motivo y ADMIN
    * @return el pedido de aplicación
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 400 si una severidad no es del cable o un
-   *     umbral media supera a alta */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     400 si una severidad no es del cable o un umbral media supera a alta */
   public static CreatePolicyCommand toCommand(
       ModerationPolicyVersionRequest request, ChangeContext change) {
     Map<String, SeverityThresholds> thresholds = new TreeMap<>();

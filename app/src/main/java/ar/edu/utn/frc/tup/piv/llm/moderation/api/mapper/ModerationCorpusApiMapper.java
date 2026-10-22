@@ -31,7 +31,8 @@ public final class ModerationCorpusApiMapper {
 
   /** @param wire LOW, MEDIUM o HIGH; {@code null} si no se filtra
    * @return la severidad, o {@code null}
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 400 si no es una severidad del cable */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     400 si no es una severidad del cable */
   public static ModerationSeverity severity(String wire) {
     if (wire == null) {
       return null;
@@ -50,7 +51,8 @@ public final class ModerationCorpusApiMapper {
 
   /** @param name CALIBRATION o GOLDEN; {@code null} si no se filtra
    * @return el set, o {@code null}
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 400 si no es un set del corpus */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     400 si no es un set del corpus */
   public static CorpusDataset dataset(String name) {
     if (name == null) {
       return null;

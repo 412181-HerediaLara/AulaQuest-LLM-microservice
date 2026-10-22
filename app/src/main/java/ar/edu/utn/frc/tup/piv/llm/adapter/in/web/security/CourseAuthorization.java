@@ -100,14 +100,12 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
     return user.get();
   }
 
-  /**
-   * Exige docente activo con los roles reales (PROFESSOR, GESTOR, lectura).
+  /** Exige docente activo con los roles reales (PROFESSOR, GESTOR, lectura).
    * El ADMIN del Gateway con su sesión opera cualquier curso.
-   *
    * @param courseId curso sobre el que se exige el rol.
    * @param actor identidad del llamador.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 403 si el actor no es docente activo del curso.
-   */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     403 si el actor no es docente activo del curso. */
   @Override
   public void requireCourseTeacher(UUID courseId, CallerIdentity actor) {
     if (courseId != null && isGatewayAdmin(actor)) {
@@ -124,14 +122,12 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
     }
   }
 
-  /**
-   * Exige que el actor opere el generador: docente activo, no de solo lectura.
+  /** Exige que el actor opere el generador: docente activo, no de solo lectura.
    * Al usuario del Gateway solo se lo exime con require-membership=false.
-   *
    * @param courseId curso sobre el que se exige el rol.
    * @param actor identidad del llamador.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 403 si el actor no puede operar el generador.
-   */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     403 si el actor no puede operar el generador. */
   public void requireGenerationTeacher(UUID courseId, CallerIdentity actor) {
     if (!requireMembership && actor != null && actor.user()) {
       return;
@@ -147,14 +143,12 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
     }
   }
 
-  /**
-   * Exige que el actor sea docente activo y tenga permiso de escritura.
+  /** Exige que el actor sea docente activo y tenga permiso de escritura.
    * El ADMIN del Gateway con su sesión también escribe en cualquier curso.
-   *
    * @param courseId curso sobre el que se exige el permiso.
    * @param actor identidad del llamador.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 403 si el actor no puede mutar el curso.
-   */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     403 si el actor no puede mutar el curso. */
   @Override
   public void requireCourseMutation(UUID courseId, CallerIdentity actor) {
     if (courseId != null && isGatewayAdmin(actor)) {

@@ -27,6 +27,8 @@ import org.springframework.dao.DataAccessException;
 public class ModelAssignmentService {
   /** Param con el modelo que originó la falla. */
   private static final String DEPLOYMENT_ID = "deploymentId";
+  /** Param con la función de la asignación. */
+  private static final String FUNCTION = "function";
   /** Largo máximo de la cadena: el principal y dos respaldos. */
   private static final int MAX_CHAIN = 3;
   /** La moderación social tiene un principal que decide y un respaldo. */
@@ -128,7 +130,7 @@ public class ModelAssignmentService {
     if (function != ModelFunction.TUTOR && function != ModelFunction.SOCIAL_MODERATION) {
       throw new CodedException(CatalogCodes.LLM_CHAIN_FUNCTION_NOT_SUPPORTED,
           "La cadena de candidatos solo está disponible para TUTOR y SOCIAL_MODERATION",
-          Map.of("function", function.name()));
+          Map.of(FUNCTION, function.name()));
     }
   }
 
@@ -142,7 +144,7 @@ public class ModelAssignmentService {
       if (ids.stream().anyMatch(id -> classifierKind(id).isPresent())) {
         throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
             "Un clasificador de moderación solo sirve para la moderación social",
-            Map.of("function", function.name(), "expectedKind", "chat"));
+            Map.of(FUNCTION, function.name(), "expectedKind", "chat"));
       }
       return;
     }
@@ -152,12 +154,12 @@ public class ModelAssignmentService {
       if (kind.isEmpty()) {
         throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
             "La moderación social solo admite clasificadores de moderación",
-            Map.of("function", function.name(), "expectedKind", "moderation"));
+            Map.of(FUNCTION, function.name(), "expectedKind", "moderation"));
       }
       if (!kinds.add(kind.get())) {
         throw new CodedException(CatalogCodes.LLM_CHAIN_CLASSIFIERS_NOT_DISTINCT,
             "El principal y el respaldo tienen que ser clasificadores distintos",
-            Map.of("function", function.name()));
+            Map.of(FUNCTION, function.name()));
       }
     }
   }
