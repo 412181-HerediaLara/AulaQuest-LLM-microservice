@@ -96,6 +96,8 @@ public enum LlmErrorCode {
   LLM_AI_BUDGET_EXHAUSTED(HttpStatus.TOO_MANY_REQUESTS),
   /** El curso no usa IA. */
   LLM_AI_DISABLED(HttpStatus.CONFLICT),
+  /** Cursos no conoce la cohorte o está dada de baja. */
+  LLM_COURSE_COHORT_NOT_FOUND(HttpStatus.NOT_FOUND),
   /** Sin saldo de IA para el alumno. */
   LLM_AI_BALANCE_EXHAUSTED(HttpStatus.TOO_MANY_REQUESTS),
   /** Sin precio seguro para el flujo. */

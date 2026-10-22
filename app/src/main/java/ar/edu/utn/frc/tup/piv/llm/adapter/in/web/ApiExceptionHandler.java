@@ -60,6 +60,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -554,15 +555,12 @@ public final class ApiExceptionHandler {
       CourseCohortNotFoundException exception, HttpServletRequest request) {
     ProblemDetail p = problem(HttpStatus.NOT_FOUND,
         "La cohorte no existe o está dada de baja.", request);
-    p.setType(java.net.URI.create(
+    p.setType(URI.create(
         CalibrationProblemDetails.TYPE_URN_PREFIX + "course-cohort-not-found"));
     p.setTitle("Course cohort not found");
-    p.setProperty(PROP_CODE, "COURSE_COHORT_NOT_FOUND");
     p.setProperty(PROP_ERROR, "course_cohort_not_found");
-    if (exception.courseCohortId() != null) {
-      p.setProperty("course_cohort_id", exception.courseCohortId().toString());
-    }
-    return p;
+    return ProblemDetailsFactory.decorate(
+        p, LlmErrorCode.LLM_COURSE_COHORT_NOT_FOUND.code(), cohortParams(p, exception.courseCohortId(), null));
   }
 
   /** No se pudo confirmar el permiso de calibración con Cursos: 503.
@@ -574,15 +572,25 @@ public final class ApiExceptionHandler {
       CalibrationDependencyUnavailableException exception, HttpServletRequest request) {
     ProblemDetail p = problem(HttpStatus.SERVICE_UNAVAILABLE,
         "No se pudo confirmar el permiso de calibración con Cursos.", request);
-    p.setType(java.net.URI.create(
+    p.setType(URI.create(
         CalibrationProblemDetails.TYPE_URN_PREFIX + "calibration-dependency-unavailable"));
     p.setTitle("Calibration dependency unavailable");
-    p.setProperty(PROP_CODE, "CALIBRATION_DEPENDENCY_UNAVAILABLE");
     p.setProperty(PROP_ERROR, "calibration_dependency_unavailable");
-    if (exception.courseCohortId() != null) {
-      p.setProperty("course_cohort_id", exception.courseCohortId().toString());
+    return ProblemDetailsFactory.decorate(
+        p, LlmErrorCode.SERVICE_UNAVAILABLE.code(), cohortParams(p, exception.courseCohortId(), "courses"));
+  }
+
+  private static Map<String, Object> cohortParams(
+      ProblemDetail problem, UUID cohortId, String dependency) {
+    Map<String, Object> params = new LinkedHashMap<>();
+    if (cohortId != null) {
+      problem.setProperty("course_cohort_id", cohortId.toString());
+      params.put("courseCohortId", cohortId.toString());
     }
-    return p;
+    if (dependency != null) {
+      params.put("dependency", dependency);
+    }
+    return params;
   }
 
   /** Nombre o URL repetidos en el mismo alcance: 409 con el campo a marcar.

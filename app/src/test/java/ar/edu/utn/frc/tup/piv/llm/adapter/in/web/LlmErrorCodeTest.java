@@ -20,6 +20,7 @@ class LlmErrorCodeTest {
   void statusIsTheCanonicalOne() {
     assertThat(LlmErrorCode.LLM_QUOTA_EXCEEDED.status()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
     assertThat(LlmErrorCode.INTERNAL_ERROR.status()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+    assertThat(LlmErrorCode.LLM_COURSE_COHORT_NOT_FOUND.status()).isEqualTo(HttpStatus.NOT_FOUND);
   }
 
   @Test

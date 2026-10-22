@@ -22,7 +22,7 @@ info:
 
     ## Cambios de la 4.2.0 (aditivo)
 
-    Calibración de cohortes con pedido de IA: `POST /courses/{courseId}/calibrations` documenta `404 COURSE_COHORT_NOT_FOUND` (Cursos no conoce la cohorte) y `503 CALIBRATION_DEPENDENCY_UNAVAILABLE` (no se pudo verificar el permiso con Cursos). El `409 AI_DISABLED` sigue aplicando a una cohorte existente sin `ai_requested_at`. `CalibrationRun.failure_code` suma `COURSE_COHORT_NOT_FOUND` y `CALIBRATION_DEPENDENCY_UNAVAILABLE`. La lectura de servicio de Cursos usa la identidad `course-service` (singular). Aditivo.
+    Calibración de cohortes con pedido de IA: `POST /courses/{courseId}/calibrations` documenta `404 LLM_COURSE_COHORT_NOT_FOUND` (Cursos no conoce la cohorte) y `503 SERVICE_UNAVAILABLE` con `params.dependency: courses` (no se pudo verificar el permiso con Cursos). El `409 AI_DISABLED` sigue aplicando a una cohorte existente sin `ai_requested_at`. `CalibrationRun.failure_code` suma `COURSE_COHORT_NOT_FOUND` y `CALIBRATION_DEPENDENCY_UNAVAILABLE`. La lectura de servicio de Cursos usa la identidad `course-service` (singular). Aditivo.
 
     ## Cambios de la 4.1.0 (aditivo)
 
@@ -4078,7 +4078,10 @@ components:
             title: Course cohort not found
             status: 404
             detail: La cohorte no existe o está dada de baja.
-            code: COURSE_COHORT_NOT_FOUND
+            code: LLM_COURSE_COHORT_NOT_FOUND
+            params: {courseCohortId: 0776184b-0000-4000-8000-000000000000}
+            errors: []
+            timestamp: '2026-10-12T15:04:05Z'
             error: course_cohort_not_found
             course_cohort_id: 0776184b-0000-4000-8000-000000000000
     CalibrationDependencyUnavailable:
@@ -4091,8 +4094,12 @@ components:
             title: Calibration dependency unavailable
             status: 503
             detail: No se pudo confirmar el permiso de calibración con Cursos.
-            code: CALIBRATION_DEPENDENCY_UNAVAILABLE
+            code: SERVICE_UNAVAILABLE
+            params: {dependency: courses, courseCohortId: 0776184b-0000-4000-8000-000000000000}
+            errors: []
+            timestamp: '2026-10-12T15:04:05Z'
             error: calibration_dependency_unavailable
+            course_cohort_id: 0776184b-0000-4000-8000-000000000000
     RateLimited:
       description: 'Too many connection tests in the last minute for this user (HU 10087). Retry-After says how many seconds to wait; the problem carries error=rate_limited and retry_after.'
       headers: {Retry-After: {schema: {type: integer, minimum: 1}}}
@@ -4210,6 +4217,7 @@ components:
         - LLM_QUOTA_EXCEEDED
         - LLM_AI_BUDGET_EXHAUSTED
         - LLM_AI_DISABLED
+        - LLM_COURSE_COHORT_NOT_FOUND
         - LLM_AI_BALANCE_EXHAUSTED
         - LLM_AI_PRICING_UNAVAILABLE
         - LLM_OPERATION_UNAVAILABLE
