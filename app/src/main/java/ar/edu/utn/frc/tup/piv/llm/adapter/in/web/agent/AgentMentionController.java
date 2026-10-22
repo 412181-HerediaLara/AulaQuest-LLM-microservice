@@ -231,7 +231,8 @@ public class AgentMentionController {
   private static AgentMentionResponse toResponse(AgentMentionService.Response res) {
     List<MentionCitationDto> citations =
         res.citations().stream()
-            .map(c -> new MentionCitationDto(c.documentName(), c.pageNumber(), c.excerpt()))
+            .map(c -> new MentionCitationDto(
+                c.documentId(), c.documentName(), c.pageNumber(), c.chunkIndex(), c.excerpt()))
             .toList();
     return new AgentMentionResponse(res.replyText(), citations, res.status());
   }

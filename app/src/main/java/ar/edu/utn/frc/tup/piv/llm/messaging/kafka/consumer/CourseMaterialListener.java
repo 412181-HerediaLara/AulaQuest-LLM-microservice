@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.MaterialSectionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
@@ -23,6 +24,7 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.messaging.handler.annotation.Header;
@@ -107,6 +109,9 @@ public class CourseMaterialListener {
   /** Orígenes aceptados además de FILE (contrato v1.4.0, propuestos). */
   private final RagSourceProperties sources;
 
+  /** Sección de Cursos de cada material (V180). */
+  private final MaterialSectionRecorder sections;
+
   /** @param materialIngestionParam servicio de encolado de ingesta
    * @param retirementParam retiro del material dado de baja
    * @param consumedEventsParam repositorio de deduplicación
@@ -120,12 +125,28 @@ public class CourseMaterialListener {
       DeadLetterPublisher deadLetterPublisherParam,
       ObjectMapper mapperParam,
       RagSourceProperties sourcesParam) {
+    this(materialIngestionParam, retirementParam, consumedEventsParam, deadLetterPublisherParam,
+        mapperParam, sourcesParam, null);
+  }
+
+  // Constructor de Spring: el de seis parámetros más dónde se guarda la
+  // sección de cada material (V180).
+  @Autowired
+  CourseMaterialListener(
+      RagMaterialIngestionService materialIngestionParam,
+      RagMaterialRetirementService retirementParam,
+      KafkaConsumedEventsRepository consumedEventsParam,
+      DeadLetterPublisher deadLetterPublisherParam,
+      ObjectMapper mapperParam,
+      RagSourceProperties sourcesParam,
+      MaterialSectionPort sectionsParam) {
     this.materialIngestion = materialIngestionParam;
     this.retirement = retirementParam;
     this.consumedEvents = consumedEventsParam;
     this.deadLetterPublisher = deadLetterPublisherParam;
     this.mapper = mapperParam;
     this.sources = sourcesParam;
+    this.sections = new MaterialSectionRecorder(sectionsParam);
   }
 
   /** @param rawValue cuerpo crudo del mensaje Kafka (el envelope serializado)
@@ -255,6 +276,7 @@ public class CourseMaterialListener {
       deadLetter(key, rawValue, rejection, "invalid_published");
       return;
     }
+    sections.record(payload, courseCohortId, materialId);
 
     RagIngestionJob.Source source =
         new RagIngestionJob.Source(
@@ -321,6 +343,7 @@ public class CourseMaterialListener {
       deadLetter(key, rawValue, rejection, "invalid_published");
       return;
     }
+    sections.record(payload, courseCohortId, materialId);
     RagIngestionJob.Source source =
         new RagIngestionJob.Source(
             materialId,

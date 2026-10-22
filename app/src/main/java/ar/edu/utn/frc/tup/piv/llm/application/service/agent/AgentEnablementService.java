@@ -34,4 +34,23 @@ public class AgentEnablementService {
   public boolean isEnabled(UUID courseCohortId) {
     return !perCourse || (courseCohortId != null && enablement.isEnabled(courseCohortId));
   }
+
+  /** @param courseCohortId curso-cohorte
+   * @return si el agente atiende el curso y el último cambio guardado; sin
+   *     fila, el valor por defecto del modo */
+  public AgentEnablementPort.Setting setting(UUID courseCohortId) {
+    return enablement.setting(courseCohortId)
+        .map(saved -> new AgentEnablementPort.Setting(!perCourse || saved.enabled(), saved.updatedAt(),
+            saved.updatedBy()))
+        .orElseGet(() -> new AgentEnablementPort.Setting(!perCourse, null, null));
+  }
+
+  /** @param courseCohortId curso-cohorte
+   * @param enabled si el agente queda habilitado
+   * @param actorUserId docente que lo cambió
+   * @return la configuración como queda */
+  public AgentEnablementPort.Setting change(UUID courseCohortId, boolean enabled, UUID actorUserId) {
+    enablement.save(courseCohortId, enabled, String.valueOf(actorUserId));
+    return setting(courseCohortId);
+  }
 }

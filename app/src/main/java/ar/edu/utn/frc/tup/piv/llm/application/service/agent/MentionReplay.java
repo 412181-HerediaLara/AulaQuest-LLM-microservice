@@ -78,7 +78,7 @@ final class MentionReplay {
       case GUARDRAIL_BLOCKED ->
           throw new CodedException(CatalogCodes.LLM_AGENT_GUARDRAIL_BLOCKED, GUARDRAIL_MESSAGE);
       case QUOTA_EXCEEDED -> quotaCut(recorded);
-      case DROPPED_ROLE, COURSE_DISABLED, LOOP_SUSPECTED, AI_DISABLED -> Optional.empty();
+      case DROPPED_ROLE, COURSE_DISABLED, LOOP_SUSPECTED, AI_DISABLED, FAILED -> Optional.empty();
     };
   }
 
@@ -110,7 +110,8 @@ final class MentionReplay {
   private static List<AgentMentionService.Citation> citations(
       AgentMentionLogPort.Recorded recorded) {
     return recorded.citations().stream()
-        .map(c -> new AgentMentionService.Citation(c.documentName(), c.pageNumber(), c.excerpt()))
+        .map(c -> new AgentMentionService.Citation(
+            c.documentId(), c.documentName(), c.pageNumber(), c.chunkIndex(), c.excerpt()))
         .toList();
   }
 }

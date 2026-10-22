@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import java.time.Duration;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -132,6 +133,18 @@ public class RagQueryService {
    * @return por similitud; vacía si no hay material o falló el embedding */
   public List<DocumentChunk> retrieveCohortContext(
       UUID cohortId, String queryText, int topK, boolean excludeInstructionSuspect) {
+    return retrieveCohortContext(cohortId, queryText, topK, excludeInstructionSuspect, null);
+  }
+
+  /** @param cohortId id de la cohorte a la que se restringe la búsqueda
+   * @param queryText texto de la consulta, a vectorizar
+   * @param topK cantidad máxima a recuperar (debe ser positiva)
+   * @param excludeInstructionSuspect si se excluyen los fragmentos marcados
+   * @param allowedDocuments documentos permitidos, o {@code null} para todos
+   * @return como la de cuatro parámetros, solo de los documentos permitidos */
+  public List<DocumentChunk> retrieveCohortContext(
+      UUID cohortId, String queryText, int topK, boolean excludeInstructionSuspect,
+      Set<UUID> allowedDocuments) {
     // Mismo aislamiento por cohorte y documentos activos que queryCohortContext.
     if (cohortId == null || queryText == null || queryText.isBlank() || topK <= 0) {
       return List.of();
@@ -149,7 +162,14 @@ public class RagQueryService {
       return List.of();
     }
 
-    List<UUID> authorizedDocIds = activeDocs.stream().map(RagDocument::id).toList();
+    List<UUID> authorizedDocIds = activeDocs.stream()
+        .map(RagDocument::id)
+        .filter(id -> allowedDocuments == null || allowedDocuments.contains(id))
+        .toList();
+    if (authorizedDocIds.isEmpty()) {
+      LOG.debug("Ningún documento permitido para la consulta de la cohorte '{}'", cohortId);
+      return List.of();
+    }
 
     // 2. Vectorizar la consulta
     float[] queryVector;

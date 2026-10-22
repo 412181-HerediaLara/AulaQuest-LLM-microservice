@@ -139,11 +139,12 @@ class AgentMentionIdempotencyIT extends AbstractIntegrationIT {
     assertThat(checks)
         .extracting(check -> check.get("conname"))
         .containsExactly(
-            "agent_mentions_economic_error_check", "agent_mentions_fingerprint_format",
-            "agent_mentions_outcome_check", "agent_mentions_reply_only_when_answered");
+            "agent_mentions_context_type_check", "agent_mentions_economic_error_check",
+            "agent_mentions_fingerprint_format", "agent_mentions_outcome_check",
+            "agent_mentions_reply_only_when_answered", "agent_mentions_source_check");
     assertThat(checks.stream().filter(check -> "agent_mentions_outcome_check".equals(check.get("conname"))))
         .singleElement().satisfies(check -> assertThat((String) check.get("def"))
-            .contains("'processing'", "'loop_suspected'", "'economic_rejected'"));
+            .contains("'processing'", "'loop_suspected'", "'economic_rejected'", "'failed'"));
     String messageId = "msg-v68-" + UUID.randomUUID();
     jdbc.update(
         "insert into llm.agent_mentions (message_id, course_cohort_id, thread_id, outcome,"
@@ -202,7 +203,7 @@ class AgentMentionIdempotencyIT extends AbstractIntegrationIT {
     assertThat(json.readTree(second.getContentAsString()))
         .isEqualTo(json.readTree(first.getContentAsString()));
     assertThat(json.readTree(first.getContentAsString()).path("status").asText()).isEqualTo("OK");
-    verify(ragContext, times(1)).contextFor(eq(cohort), anyString());
+    verify(ragContext, times(1)).contextFor(eq(cohort), anyString(), any());
     verify(models, times(1)).invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any());
     assertThat(quotaBefore - quotas.getRemaining(QuotaRegistry.FUNCTION_AGENT, student))
         .isEqualTo(1);

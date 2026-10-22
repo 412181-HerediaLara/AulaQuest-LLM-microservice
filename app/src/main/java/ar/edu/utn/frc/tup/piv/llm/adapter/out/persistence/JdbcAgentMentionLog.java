@@ -12,7 +12,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** {@link AgentMentionLogPort} sobre {@code llm.agent_mentions} (V65, V68). */
+/** {@link AgentMentionLogPort} sobre {@code llm.agent_mentions} (V65, V68, V179). */
 @Repository
 public class JdbcAgentMentionLog implements AgentMentionLogPort {
   /** Fingerprint, token y TTL agregados a los valores de la reserva protegida. */
@@ -21,7 +21,8 @@ public class JdbcAgentMentionLog implements AgentMentionLogPort {
   private static final String INSERT_COLUMNS =
       "insert into llm.agent_mentions (message_id, course_cohort_id, thread_id, sender_role,"
           + " actor_user_id, outcome, mention_text, reply_text, citations, request_id,"
-          + " traceparent) values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?)";
+          + " traceparent, source, context_type, context_id, trigger_message_id)"
+          + " values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)";
   /** Reemplazo de la fila en conflicto por los valores del pedido nuevo. */
   private static final String SET_FROM_EXCLUDED =
       " on conflict (message_id) do update set course_cohort_id = excluded.course_cohort_id,"
@@ -29,7 +30,9 @@ public class JdbcAgentMentionLog implements AgentMentionLogPort {
           + " actor_user_id = excluded.actor_user_id, outcome = excluded.outcome,"
           + " mention_text = excluded.mention_text, reply_text = excluded.reply_text,"
           + " citations = excluded.citations, request_id = excluded.request_id,"
-          + " traceparent = excluded.traceparent";
+          + " traceparent = excluded.traceparent, source = excluded.source,"
+          + " context_type = excluded.context_type, context_id = excluded.context_id,"
+          + " trigger_message_id = excluded.trigger_message_id";
   /** Tipo de la lista de citas guardada en JSONB. */
   private static final TypeReference<List<Citation>> CITATION_LIST =
       new TypeReference<>() { };
@@ -76,8 +79,9 @@ public class JdbcAgentMentionLog implements AgentMentionLogPort {
         values(entry, entry.outcome()));
   }
 
-  /** Inserta la reserva, o retoma una vencida o un {@code quota_exceeded} de
-   * un día UTC anterior de la misma cohorte. Una sola sentencia: sin locks.
+  /** Inserta la reserva, o retoma una vencida, una fallida (V179) o un {@code
+   * quota_exceeded} de un día UTC anterior de la misma cohorte. Una sola
+   * sentencia: sin locks.
    * @param pending mención a reservar
    * @return {@code true} si se insertó o se retomó la fila */
   @Override
@@ -91,7 +95,8 @@ public class JdbcAgentMentionLog implements AgentMentionLogPort {
                 + SET_FROM_EXCLUDED
                 + ", created_at = now() where llm.agent_mentions.course_cohort_id ="
                 + " excluded.course_cohort_id and llm.agent_mentions.request_fingerprint is null"
-                + " and ((llm.agent_mentions.outcome = 'processing'"
+                + " and (llm.agent_mentions.outcome = 'failed'"
+                + " or (llm.agent_mentions.outcome = 'processing'"
                 + " and llm.agent_mentions.created_at < now() - make_interval(secs => ?))"
                 + " or (llm.agent_mentions.outcome = 'quota_exceeded'"
                 + " and llm.agent_mentions.created_at"
@@ -156,7 +161,8 @@ public class JdbcAgentMentionLog implements AgentMentionLogPort {
     params[base.length + 2] = claimTtlSeconds;
     return jdbc.update("insert into llm.agent_mentions (message_id, course_cohort_id, thread_id, sender_role,"
         + " actor_user_id, outcome, mention_text, reply_text, citations, request_id, traceparent,"
-        + " request_fingerprint, processing_token) values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?)"
+        + " source, context_type, context_id, trigger_message_id, request_fingerprint, processing_token)"
+        + " values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?)"
         + " on conflict (message_id) do update set processing_token = excluded.processing_token,"
         + " created_at = now(), request_id = excluded.request_id, traceparent = excluded.traceparent"
         + " where llm.agent_mentions.outcome = 'processing'"
@@ -209,7 +215,11 @@ public class JdbcAgentMentionLog implements AgentMentionLogPort {
       entry.replyText(),
       citationsJson(entry),
       entry.requestId(),
-      entry.traceparent()
+      entry.traceparent(),
+      entry.mention().place().source(),
+      entry.mention().place().contextType(),
+      entry.mention().place().contextId(),
+      entry.mention().place().triggerMessageId()
     };
   }
 

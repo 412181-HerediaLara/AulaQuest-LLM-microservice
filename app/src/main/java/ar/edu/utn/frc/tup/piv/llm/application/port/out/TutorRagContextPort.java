@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportAssessment;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /** Contexto del material del curso para el tutor (EP-05), con la misma regla
@@ -15,6 +16,14 @@ public interface TutorRagContextPort {
    * @return el contexto; sin material o sin respaldo, fragmentos y citas vacíos
    *     y un {@link SupportAssessment.InsufficientSupport} */
   RagContext contextFor(UUID courseCohortId, String question);
+
+  /** Igual que {@link #contextFor(UUID, String)}, buscando solo en algunos
+   * documentos de la cohorte (el agente en lugares públicos).
+   * @param courseCohortId cohorte del alumno (partición obligatoria)
+   * @param question pregunta o mensaje del alumno
+   * @param allowedDocuments documentos permitidos; vacía no deja ninguno
+   * @return el contexto sobre esos documentos */
+  RagContext contextFor(UUID courseCohortId, String question, Set<UUID> allowedDocuments);
 
   /** @param fragments fragmentos que respaldan la respuesta (vacía sin respaldo)
    * @param citations fuente y página de cada fragmento, en el mismo orden
