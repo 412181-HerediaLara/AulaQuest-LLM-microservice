@@ -89,7 +89,9 @@ Formas, iguales a las del banco de Tema 04 para que el front convierta directo:
   llegan vacíos y la validación los rechaza con 400.
 - **Lectura estricta de los tipos nuevos:** si el JSON guardado de emparejar, ordenar o completar está
   incompleto, la lectura falla en lugar de asumir valores (por ejemplo, la opción 0 como correcta). La
-  conversión de respuestas a JSON pasó a su propia clase (`DraftAnswerJson`).
+  conversión de respuestas a JSON pasó a su propia clase (`DraftAnswerJson`). La lectura detecta campos
+  ausentes o de otro tipo; no rechaza una lista o un texto vacíos, porque eso ya lo garantiza la validación
+  al escribir: ninguna respuesta se guarda sin pasar por `QuestionJsonReader`.
 - **Largo de `text` en completar:** usa los mismos límites que el enunciado (10 a 500), a propósito.
 - Tests nuevos: elementos nulos (incluido un hueco vacío), edición inválida de ordenar, más huecos que el
   máximo y un dato roto en la base. `DraftAnswerJsonTest` cubre además la serialización de los siete tipos,

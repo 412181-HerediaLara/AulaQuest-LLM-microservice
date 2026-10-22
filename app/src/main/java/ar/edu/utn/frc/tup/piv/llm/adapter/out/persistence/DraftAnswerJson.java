@@ -155,6 +155,7 @@ final class DraftAnswerJson {
   }
 
   // Los tipos nuevos no tienen formas viejas: un campo que falta es un dato roto.
+  // Detecta ausencia o tipo incorrecto; lo vacío lo frena la escritura.
   private static JsonNode requiredArray(JsonNode node, String field) {
     JsonNode value = node.path(field);
     if (!value.isArray()) {
