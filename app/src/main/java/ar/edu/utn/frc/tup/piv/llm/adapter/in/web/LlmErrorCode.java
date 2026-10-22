@@ -376,6 +376,26 @@ public enum LlmErrorCode {
   LLM_GOLDEN_SET_NOT_PUBLISHED(HttpStatus.UNPROCESSABLE_ENTITY),
   /** El golden set no tiene referencias humanas completas. */
   LLM_GOLDEN_SET_REFERENCES_INCOMPLETE(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** La rúbrica base del curso no existe. */
+  LLM_BASELINE_RUBRIC_NOT_FOUND(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** La rúbrica base del curso no está publicada. */
+  LLM_BASELINE_RUBRIC_NOT_PUBLISHED(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** El overlay no tiene dimensiones propias para publicarse. */
+  LLM_OVERLAY_NO_CUSTOM_DIMENSIONS(HttpStatus.CONFLICT),
+  /** La versión base del golden set no existe o no está publicada. */
+  LLM_GOLDEN_SET_BASE_NOT_PUBLISHED(HttpStatus.CONFLICT),
+  /** El curso ya posee un golden set. */
+  LLM_GOLDEN_SET_ALREADY_EXISTS(HttpStatus.CONFLICT),
+  /** La rúbrica origen del preset no es una rúbrica modular publicada del curso. */
+  LLM_PRESET_SOURCE_RUBRIC_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** La rúbrica y el golden set no pertenecen al mismo curso. */
+  LLM_RESOURCES_COURSE_MISMATCH(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** La fila del lote de importación no puede modificarse. */
+  LLM_IMPORT_ROW_NOT_EDITABLE(HttpStatus.CONFLICT),
+  /** El lote de importación no puede validarse en su estado. */
+  LLM_IMPORT_BATCH_NOT_VALIDATABLE(HttpStatus.CONFLICT),
+  /** El lote de importación no está listo para confirmarse. */
+  LLM_IMPORT_BATCH_NOT_READY(HttpStatus.CONFLICT),
   /** Una dependencia de calibración no responde. */
   CALIBRATION_DEPENDENCY_FAILURE(HttpStatus.SERVICE_UNAVAILABLE),
   /** Falta el motivo para deshabilitar una verificación. */

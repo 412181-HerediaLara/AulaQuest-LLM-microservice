@@ -122,4 +122,22 @@ class LlmErrorCodeTest {
             LlmErrorCode.LLM_GOLDEN_SET_REFERENCES_INCOMPLETE)
         .forEach(code -> assertThat(code.status()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY));
   }
+
+  @Test
+  void goldenSetOverlayPresetAndImportFailuresKeepTheirLegacyStatus() {
+    List.of(
+            LlmErrorCode.LLM_OVERLAY_NO_CUSTOM_DIMENSIONS,
+            LlmErrorCode.LLM_GOLDEN_SET_BASE_NOT_PUBLISHED,
+            LlmErrorCode.LLM_GOLDEN_SET_ALREADY_EXISTS,
+            LlmErrorCode.LLM_IMPORT_ROW_NOT_EDITABLE,
+            LlmErrorCode.LLM_IMPORT_BATCH_NOT_VALIDATABLE,
+            LlmErrorCode.LLM_IMPORT_BATCH_NOT_READY)
+        .forEach(code -> assertThat(code.status()).isEqualTo(HttpStatus.CONFLICT));
+    List.of(
+            LlmErrorCode.LLM_BASELINE_RUBRIC_NOT_FOUND,
+            LlmErrorCode.LLM_BASELINE_RUBRIC_NOT_PUBLISHED,
+            LlmErrorCode.LLM_PRESET_SOURCE_RUBRIC_INVALID,
+            LlmErrorCode.LLM_RESOURCES_COURSE_MISMATCH)
+        .forEach(code -> assertThat(code.status()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY));
+  }
 }

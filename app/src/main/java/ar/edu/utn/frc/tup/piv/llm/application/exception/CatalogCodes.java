@@ -193,6 +193,28 @@ public final class CatalogCodes {
   /** El golden set no tiene referencias humanas completas. */
   public static final String LLM_GOLDEN_SET_REFERENCES_INCOMPLETE =
       "LLM_GOLDEN_SET_REFERENCES_INCOMPLETE";
+  /** La rúbrica base del curso no existe. */
+  public static final String LLM_BASELINE_RUBRIC_NOT_FOUND = "LLM_BASELINE_RUBRIC_NOT_FOUND";
+  /** La rúbrica base del curso no está publicada. */
+  public static final String LLM_BASELINE_RUBRIC_NOT_PUBLISHED =
+      "LLM_BASELINE_RUBRIC_NOT_PUBLISHED";
+  /** El overlay no tiene dimensiones propias para publicarse. */
+  public static final String LLM_OVERLAY_NO_CUSTOM_DIMENSIONS = "LLM_OVERLAY_NO_CUSTOM_DIMENSIONS";
+  /** La versión base del golden set no existe o no está publicada. */
+  public static final String LLM_GOLDEN_SET_BASE_NOT_PUBLISHED =
+      "LLM_GOLDEN_SET_BASE_NOT_PUBLISHED";
+  /** El curso ya posee un golden set. */
+  public static final String LLM_GOLDEN_SET_ALREADY_EXISTS = "LLM_GOLDEN_SET_ALREADY_EXISTS";
+  /** La rúbrica origen del preset no es una rúbrica modular publicada del curso. */
+  public static final String LLM_PRESET_SOURCE_RUBRIC_INVALID = "LLM_PRESET_SOURCE_RUBRIC_INVALID";
+  /** La rúbrica y el golden set no pertenecen al mismo curso. */
+  public static final String LLM_RESOURCES_COURSE_MISMATCH = "LLM_RESOURCES_COURSE_MISMATCH";
+  /** La fila del lote de importación no puede modificarse. */
+  public static final String LLM_IMPORT_ROW_NOT_EDITABLE = "LLM_IMPORT_ROW_NOT_EDITABLE";
+  /** El lote de importación no puede validarse en su estado. */
+  public static final String LLM_IMPORT_BATCH_NOT_VALIDATABLE = "LLM_IMPORT_BATCH_NOT_VALIDATABLE";
+  /** El lote de importación no está listo para confirmarse. */
+  public static final String LLM_IMPORT_BATCH_NOT_READY = "LLM_IMPORT_BATCH_NOT_READY";
   /** Estado HTTP que los endpoints de calibración devolvían ante un dato inválido. */
   private static final int HTTP_UNPROCESSABLE = 422;
   /** Parámetro que nombra el tipo de recurso de autoría afectado. */
