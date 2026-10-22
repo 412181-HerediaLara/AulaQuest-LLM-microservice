@@ -92,6 +92,20 @@ class GenerationJobRunnerAiDisabledTest {
   }
 
   @Test
+  void aFailingTeacherKeyFailsTheRequestRightAwayWithAnExplainedReason() {
+    var request = claimed(1);
+    when(modes.modeOf(request.courseCohortId())).thenReturn(CourseAiMode.AI_ENABLED);
+    org.mockito.Mockito.doThrow(new ar.edu.utn.frc.tup.piv.llm.domain.generator.PersonalKeyFailureException(null))
+        .when(producer).produce(request);
+
+    assertThat(runner.runNext()).isTrue();
+
+    verify(store).fail(request.id(), 1, GenerationJobRunner.PERSONAL_KEY_FAILED,
+        ar.edu.utn.frc.tup.piv.llm.domain.generator.PersonalKeyFailureException.DETAIL);
+    verify(store, never()).retryLater(any(), anyInt(), any(), anyString());
+  }
+
+  @Test
   void requestOfAiEnabledCourseCallsProducerAndMarksReady() {
     var request = claimed(1);
     when(modes.modeOf(request.courseCohortId())).thenReturn(CourseAiMode.AI_ENABLED);

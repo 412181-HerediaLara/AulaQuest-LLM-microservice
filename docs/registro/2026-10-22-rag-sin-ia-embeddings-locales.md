@@ -1,7 +1,7 @@
 # RAG sin IA con embeddings en proceso (2026-10-22)
 
 **Fecha:** 2026-10-22 · **Problema:** `prob-rag-sin-ia-embeddings-locales` · **Feature:** `fix/rag-always-on`
-· **Contratos:** aditivo (OpenAPI 4.4.0 → 4.7.0) · **Migración:** ninguna
+· **Contratos:** aditivo (OpenAPI 4.4.0 → 4.8.0) · **Migración:** ninguna
 
 ---
 
@@ -86,8 +86,8 @@ regla “cero modelos” para todo lo demás y para cualquier embedding de un pr
 
 ## 5. Contratos
 
-- **OpenAPI (`llm-service.openapi.yaml` 4.4.0 → 4.7.0, aditivo):** la nota se renumera al
-  integrar con `develop`, que ya había usado 4.5.0 y 4.6.0. Documenta el 200 de `/rag/chat`,
+- **OpenAPI (`llm-service.openapi.yaml` 4.4.0 → 4.8.0, aditivo):** la nota se renumera al
+  integrar con `develop`, que ya había usado 4.5.0, 4.6.0 y 4.7.0. Documenta el 200 de `/rag/chat`,
   `/rag/documents`, la ingesta y `/admin/rag/benchmark/runs` en cohortes confirmadas sin IA con
   `onnx-local`, y que el 409 se conserva para embeddings externos y `UNKNOWN`. Sin cambios de esquema.
 - **AsyncAPI:** sin cambios. El evento `MATERIAL_INDEXED` conserva su forma y la regla de no emitir un

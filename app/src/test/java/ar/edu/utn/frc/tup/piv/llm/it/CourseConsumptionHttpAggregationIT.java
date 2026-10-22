@@ -18,23 +18,30 @@ class CourseConsumptionHttpAggregationIT extends AbstractCourseReportingHttpIT {
     super(client);
   }
 
+  // Decisión del 2026-10-21 (OpenAPI 4.7.0): lo gastado con keys personales (USER) queda fuera
+  // de los totales, del desglose, de dominios y de la evolución, y se informa aparte en personal_keys.
   @Test
   void summariesDomainsAndDaysConserveTheSamePhysicalCallsTokensAndCost() throws Exception {
     add(attempt("2024-10-01T12:00:00Z").tokens(11, 3).cost("0.11"));
     add(attempt("2024-10-02T12:00:00Z").domain("rag").provider("other").tokens(17, 5).cost("0.23"));
     add(attempt("2024-10-03T12:00:00Z").scope("USER").tokens(29, 7).cost("0.37"));
     var summary = report("");
-    assertThat(summary.path("calls").asLong()).isEqualTo(3);
-    assertThat(summary.path("tokens_in").asLong()).isEqualTo(57);
-    assertThat(summary.path("tokens_out").asLong()).isEqualTo(15);
-    assertCost(summary, "0.71");
-    assertMeasuresSum(summary.path("providers"), 3, 57, 15, "0.71");
-    assertMeasuresSum(report("/domains").path("items"), 3, 57, 15, "0.71");
-    assertMeasuresSum(report("/timeseries").path("points"), 3, 57, 15, "0.71");
+    assertThat(summary.path("calls").asLong()).isEqualTo(2);
+    assertThat(summary.path("tokens_in").asLong()).isEqualTo(28);
+    assertThat(summary.path("tokens_out").asLong()).isEqualTo(8);
+    assertCost(summary, "0.34");
+    assertMeasuresSum(summary.path("providers"), 2, 28, 8, "0.34");
+    assertMeasuresSum(report("/domains").path("items"), 2, 28, 8, "0.34");
+    assertMeasuresSum(report("/timeseries").path("points"), 2, 28, 8, "0.34");
+    var personal = summary.path("personal_keys");
+    assertThat(personal.path("calls").asLong()).isEqualTo(1);
+    assertThat(personal.path("tokens_in").asLong()).isEqualTo(29);
+    assertThat(personal.path("tokens_out").asLong()).isEqualTo(7);
+    assertCost(personal, "0.37");
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"GLOBAL", "COURSE", "USER"})
+  @ValueSource(strings = {"GLOBAL", "COURSE"})
   void credentialOwnershipNeverRemovesConsumptionAttributedToTheCohort(String scope) throws Exception {
     add(attempt("2024-10-02T12:00:00Z").scope(scope).cost("0.29"));
     add(attempt("2024-10-02T12:00:00Z").scope(scope).inCourse(otherCourse).cost("900.00"));
@@ -44,6 +51,21 @@ class CourseConsumptionHttpAggregationIT extends AbstractCourseReportingHttpIT {
     assertThat(summary.toString()).doesNotContain("900.0000", otherCourse.toString(), "credential_id");
     assertCost(report("/domains").path("items").get(0), "0.29");
     assertCost(report("/timeseries").path("points").get(1), "0.29");
+    assertThat(summary.path("personal_keys").path("calls").asInt()).isZero();
+  }
+
+  @Test
+  void aPersonalKeyOfTheCohortIsReportedApartAndOtherCohortsNeverLeakIntoIt() throws Exception {
+    add(attempt("2024-10-02T12:00:00Z").scope("USER").cost("0.29"));
+    add(attempt("2024-10-02T12:00:00Z").scope("USER").inCourse(otherCourse).cost("900.00"));
+    var summary = report("");
+    assertThat(summary.path("calls").asInt()).isZero();
+    assertCost(summary, "0");
+    assertThat(summary.path("personal_keys").path("calls").asInt()).isEqualTo(1);
+    assertCost(summary.path("personal_keys"), "0.29");
+    assertThat(summary.toString()).doesNotContain("900.0000", otherCourse.toString(), "credential_id");
+    assertThat(report("/domains").path("items")).isEmpty();
+    assertMeasuresSum(report("/timeseries").path("points"), 0, 0, 0, "0");
   }
 
   @Test
@@ -109,7 +131,7 @@ class CourseConsumptionHttpAggregationIT extends AbstractCourseReportingHttpIT {
   @Test
   void aFailedPrincipalAndItsSuccessfulBackupCountAsTwoPhysicalAttempts() throws Exception {
     add(attempt("2024-10-02T12:00:00Z").outcome("ERROR").cost("0.03"));
-    add(attempt("2024-10-02T12:00:01Z").scope("USER").cost("0.07"));
+    add(attempt("2024-10-02T12:00:01Z").scope("COURSE").cost("0.07"));
     var summary = report("");
     assertThat(summary.path("calls").asInt()).isEqualTo(2);
     assertCost(summary, "0.10");
