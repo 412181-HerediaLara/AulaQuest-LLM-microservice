@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static org.hamcrest.Matchers.empty;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -23,6 +25,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringOperation;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringOperationKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringRequestException;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -33,6 +36,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.result.ResultMatcher;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 class AuthoringRequestControllerTest {
@@ -41,6 +45,8 @@ class AuthoringRequestControllerTest {
   private static final String KEY = "6f9619ff-8b86-d011-b42d-00c04fc964ff";
   private static final String TRACE =
       "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
+  private static final String TIMESTAMP_PATTERN =
+      "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z";
   private static final String BODY =
       """
       {"challenge_id":"22222222-2222-2222-2222-222222222222","base_revision":"abc",
@@ -140,14 +146,16 @@ class AuthoringRequestControllerTest {
     mvc.perform(asService(get(base + "/" + id + "/change-set")))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("LLM_AUTHORING_NOT_READY"))
-        .andExpect(jsonPath("$.error").value("authoring_not_ready"));
+        .andExpect(jsonPath("$.error").value("authoring_not_ready"))
+        .andExpect(commonProblemContract());
 
     when(service.changeSet(eq(cohort), eq(id), any()))
         .thenThrow(new AuthoringExpiredException());
     mvc.perform(asService(get(base + "/" + id + "/change-set")))
         .andExpect(status().isGone())
         .andExpect(jsonPath("$.code").value("LLM_AUTHORING_EXPIRED"))
-        .andExpect(jsonPath("$.error").value("authoring_expired"));
+        .andExpect(jsonPath("$.error").value("authoring_expired"))
+        .andExpect(commonProblemContract());
 
     when(service.changeSet(eq(cohort), eq(id), any()))
         .thenThrow(new AuthoringFailedException("INVALID_CHANGE_SET"));
@@ -155,7 +163,21 @@ class AuthoringRequestControllerTest {
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("LLM_AUTHORING_FAILED"))
         .andExpect(jsonPath("$.error").value("authoring_failed"))
-        .andExpect(jsonPath("$.failure_code").value("INVALID_CHANGE_SET"));
+        .andExpect(jsonPath("$.failure_code").value("INVALID_CHANGE_SET"))
+        .andExpect(commonProblemContract());
+  }
+
+  @Test
+  void invalidAuthoringRequestKeepsTheCommonProblemContract() throws Exception {
+    when(service.request(eq(cohort), any(), eq(KEY), any()))
+        .thenThrow(new InvalidAuthoringRequestException(
+            List.of("instruction is required")));
+
+    mvc.perform(asService(post(base)).header("Idempotency-Key", KEY).content(body()))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+        .andExpect(jsonPath("$.error").value("validation_error"))
+        .andExpect(commonProblemContract());
   }
 
   @Test
@@ -233,6 +255,17 @@ class AuthoringRequestControllerTest {
 
   private MockHttpServletRequestBuilder asService(MockHttpServletRequestBuilder request) {
     return asService(request, "req-1", TRACE);
+  }
+
+  private static ResultMatcher commonProblemContract() {
+    return result -> {
+      jsonPath("$.params").isMap().match(result);
+      jsonPath("$.params").isEmpty().match(result);
+      jsonPath("$.errors").value(empty()).match(result);
+      jsonPath("$.timestamp").value(matchesPattern(TIMESTAMP_PATTERN)).match(result);
+      jsonPath("$.request_id").value("req-1").match(result);
+      jsonPath("$.traceparent").value(TRACE).match(result);
+    };
   }
 
   private MockHttpServletRequestBuilder asService(
