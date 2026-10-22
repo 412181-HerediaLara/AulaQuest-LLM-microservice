@@ -51,6 +51,8 @@ public final class CatalogCodes {
   public static final String LLM_CONSUMPTION_VIEW_DISABLED = "LLM_CONSUMPTION_VIEW_DISABLED";
   /** La conversación no pertenece al curso. */
   public static final String LLM_CONVERSATION_COURSE_MISMATCH = "LLM_CONVERSATION_COURSE_MISMATCH";
+  /** Conversación inexistente. */
+  public static final String LLM_CONVERSATION_NOT_FOUND = "LLM_CONVERSATION_NOT_FOUND";
   /** Archivo de fuente inválido. */
   public static final String LLM_RAG_INVALID_SOURCE_FILE = "LLM_RAG_INVALID_SOURCE_FILE";
   /** El golden set pide versiones que no están publicadas. */

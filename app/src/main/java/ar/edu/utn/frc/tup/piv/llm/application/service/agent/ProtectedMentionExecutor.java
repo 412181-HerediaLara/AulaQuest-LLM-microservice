@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort.Protection;
@@ -19,17 +21,18 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Claim funcional con fencing; la autorización monetaria sigue en el ledger. */
 @Component
 public final class ProtectedMentionExecutor {
+  /** Detalle cuando el rol declarado no coincide con la membresía. */
+  private static final String ROLE_MISMATCH = "El rol no coincide con la membresía de la cohorte";
   /** Registro funcional existente. */
   private final AgentMentionLogPort log;
   /** Admisión monetaria existente. */
@@ -139,22 +142,36 @@ public final class ProtectedMentionExecutor {
    * @param request mención
    * @param actor servicio ya autenticado */
   public void validateActor(AgentMentionService.Request request, CallerIdentity actor) {
-    UUID student;
-    UUID course;
-    try {
-      student = UUID.fromString(request.studentId());
-      course = UUID.fromString(request.cohortId());
-    } catch (IllegalArgumentException | NullPointerException invalid) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La admisión económica requiere UUID reales", invalid);
-    }
+    UUID student = uuid(request.studentId(), "student_id");
+    UUID course = uuid(request.cohortId(), "cohort_id");
     if (actor == null || actor.user() || !student.equals(actor.delegatedUserId())) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Identidad económica no verificable");
+      throw new CodedException(
+          CatalogCodes.LLM_DELEGATED_IDENTITY_INVALID, "Identidad económica no verificable");
     }
     var member = memberships.membership(course, student, actor);
-    boolean matches = "student".equalsIgnoreCase(request.senderRole()) ? member.isActiveStudent()
-        : "teacher".equalsIgnoreCase(request.senderRole()) && member.isActiveCourseTeacher();
-    if (!matches) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "El rol no coincide con la membresía de la cohorte");
+    boolean declaredStudent = "student".equalsIgnoreCase(request.senderRole());
+    if (declaredStudent && !member.isActiveStudent()) {
+      throw new CodedException(
+          CatalogCodes.LLM_STUDENT_NOT_ACTIVE,
+          ROLE_MISMATCH,
+          Map.of("courseId", course.toString(), "studentId", student.toString()));
+    }
+    if (!declaredStudent && !("teacher".equalsIgnoreCase(request.senderRole()) && member.isActiveCourseTeacher())) {
+      throw new CodedException(
+          CatalogCodes.LLM_COURSE_NOT_TEACHER, ROLE_MISMATCH, Map.of("courseId", course.toString()));
+    }
+  }
+
+  private static UUID uuid(String value, String field) {
+    try {
+      return UUID.fromString(value);
+    } catch (IllegalArgumentException | NullPointerException invalid) {
+      throw new CodedException(
+          CatalogCodes.VALIDATION_ERROR,
+          "La admisión económica requiere UUID reales",
+          Map.of(),
+          List.of(CatalogCodes.fieldError(field, CatalogCodes.VALIDATION_INVALID_FORMAT, Map.of())),
+          invalid);
     }
   }
 
