@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 class TutorInteractionServiceCoverageTest {
   private final ObjectMapper mapper = new ObjectMapper();
@@ -386,7 +387,8 @@ class TutorInteractionServiceCoverageTest {
 
     assertThatThrownBy(
             () -> service.respond(requestIn(cerrada, cerrada.id()), UUID.randomUUID(), actor))
-        .isInstanceOf(IllegalStateException.class)
+        .satisfies(error -> CodedAssertions.assertCoded(
+            error, "LLM_CONVERSATION_CLOSED", HttpStatus.CONFLICT))
         .hasMessageContaining("cerrada");
     verify(idempotency, never()).replay(anyString(), any(), any(), anyString());
     verify(messages, never()).save(any());
