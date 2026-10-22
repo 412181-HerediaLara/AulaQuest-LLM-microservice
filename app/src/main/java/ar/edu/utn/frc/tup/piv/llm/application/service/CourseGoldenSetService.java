@@ -29,9 +29,9 @@ import org.springframework.transaction.annotation.Transactional;
 /** Gestiona los golden sets de curso: casos, versiones y publicación. */
 @Service
 public class CourseGoldenSetService {
-  /** Cantidad mínima de casos para publicar un golden set. */
   /** Tipo de recurso que se informa en los conflictos del golden set. */
   private static final String RESOURCE_TYPE = "goldenSet";
+  /** Cantidad mínima de casos para publicar un golden set. */
   private static final int MIN_CASES_TO_PUBLISH = 3;
   /** Cantidad máxima de casos permitida en un golden set. */
   private static final int MAX_CASES = 5;
