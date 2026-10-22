@@ -24,7 +24,6 @@ info:
     `GenerationRequest.failure_code` suma `PERSONAL_KEY_FAILED`: falló la key personal del docente, sin reintentos ni caída a la key del sistema.
     `GET /courses/{course_cohort_id}/ai-consumption` excluye de los totales y del desglose lo gastado con keys personales y lo informa aparte en `personal_keys`. `/domains` y `/timeseries` también lo excluyen.
 
-
     ## Cambios de la 4.6.0 (aditivo)
 
     La moderación social del chat (`social_moderation`) deja de tener sus modelos fijos por configuración: se asigna en `PUT /model-assignments/social_moderation/candidates` con un principal, que decide, y como mucho un respaldo, que responde si el principal falla. Solo admite clasificadores de moderación (el safeguard de Groq y omni-moderation de OpenAI), principal y respaldo de tipos distintos; otro modelo responde 422. Es global: `/courses/{courseId}/model-assignments/social_moderation` sigue respondiendo 422 "Función desconocida". Sin asignación rige la configuración del servidor, como hasta ahora. Cada instancia relee la asignación cada 30 s. `GET /admin/moderation/providers` muestra los proveedores de la asignación si existe. Migración V169: `social_moderation` se suma al CHECK de `function_model_config`.
@@ -36,7 +35,6 @@ info:
     Cada modelo de `ProviderConnectionTest` ("Probar conexión" de un proveedor nuevo o guardado, global, del curso o de "Mis keys") suma el campo opcional `recommended_for`: las funciones (`tutor`, `evaluator`, `generator`, `moderator`) para las que ese modelo es el recomendado. Se omite si el modelo no es recomendado para ninguna. Es una sugerencia para destacar en los selectores: no cambia qué se puede registrar ni asignar. Sin migración.
 
     El descubrimiento de Groq, OpenRouter y Gemini se filtra a una lista fija de modelos: "Probar conexión" devuelve solo los que el proveedor publica y están en esa lista. Los modelos ya registrados siguen funcionando. Si ninguno coincide, la lista llega vacía. Registrar un modelo de chat que no está en esa lista responde 400 `validation_error` con `field: model_id`; el filtro global de modelos (`llm.providers.discovery.allowed-models`) también responde así ahora (antes era 422 sin `error`), en las tres rutas de registro y en `POST /courses/{courseId}/ai-setup`; los embeddings y el safeguard de Groq se siguen registrando a mano.
-
 
     ## Cambios de la 4.4.0 (aditivo)
 

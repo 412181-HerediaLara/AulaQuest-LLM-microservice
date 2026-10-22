@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService
 import ar.edu.utn.frc.tup.piv.llm.application.service.InProcessEmbeddings;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagEconomicGate;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorInteractionService;
@@ -102,6 +103,11 @@ class RagChatServiceAiDisabledTest {
   }
 
   private RagChatService createService(CourseAiGuard guard, RagModalitySelector selector) {
+    return createService(guard, selector, null);
+  }
+
+  private RagChatService createService(
+      CourseAiGuard guard, RagModalitySelector selector, RagEconomicGate finance) {
     RagChatService created = new RagChatService(
         models,
         new RagChatService.RagRetrieval(
@@ -113,7 +119,8 @@ class RagChatServiceAiDisabledTest {
             selector),
         new TutorInteractionService.ConversationStore(conversations, messages),
         new RagQueryGuardrail(),
-        new RagChatService.Bookkeeping(audit, idempotency, new ObjectMapper(), new RagMetrics()),
+        new RagChatService.Bookkeeping(
+            audit, idempotency, new ObjectMapper(), new RagMetrics(), finance),
         new RagChatService.Timeouts(1000, 1000));
     created.setCourseAiGuard(guard);
     return created;
@@ -300,6 +307,23 @@ class RagChatServiceAiDisabledTest {
     assertThat(response.respuesta()).contains("Docker es un contenedor");
     verify(vectorStore, never()).searchTopK(any(), any(), any(), anyInt());
     verify(models, never()).invokeWithActor(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void sinIaNoPasaPorLaAdmisionEconomica() {
+    RagEconomicGate finance = mock(RagEconomicGate.class);
+    when(finance.enabled(cohort)).thenReturn(true);
+    RagChatService service =
+        createService(noAiWithLocalEmbeddings(), () -> RagModality.CON_IA, finance);
+    when(embeddings.embed(anyString(), any()))
+        .thenReturn(new EmbeddingResult(new float[768], InProcessEmbeddings.PROVIDER, "e5"));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(List.of(dockerChunk()));
+
+    RagChatService.Response response = service.responder(docker(), UUID.randomUUID(), actor);
+
+    assertThat(response.respuesta()).contains("Docker es un contenedor");
+    verify(finance, never()).validate(any(), any());
+    verify(finance, never()).invoke(any(), any());
   }
 
   @Test

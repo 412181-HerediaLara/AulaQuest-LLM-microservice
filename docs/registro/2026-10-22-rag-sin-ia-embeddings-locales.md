@@ -53,19 +53,27 @@ regla “cero modelos” para todo lo demás y para cualquier embedding de un pr
 
 ## 3. Implementación por componente
 
-- **`CourseAiGuard`:** `allowsRag/requireRag` aplican la excepción solo con `NO_AI` confirmado; el
-  modo se lee una vez y una falla del puerto se trata como `UNKNOWN`.
+- **`CourseAiGuard`:** `ragAccess` resuelve el acceso (`AI_ENABLED`, `IN_PROCESS`, `BLOCKED`) con una
+  sola lectura del modo; `allowsRag/requireRag` aplican la excepción solo con `NO_AI` confirmado y una
+  falla del puerto se trata como `UNKNOWN`.
 - **`InProcessEmbeddings`:** resuelve la función `embedding` del curso o la global (ADR-027) y dice si
   el deployment es `onnx-local`. Fail-closed y con log si no se puede verificar.
 - **`RagChatService`:** el chat sin IA usa el mismo scope `RAG + cohorte` para vectorizar y responde
   de forma extractiva; ante una falla esperable cae a léxico con `metrics.recordFallback("embedding")`.
+  El camino `IN_PROCESS` no pasa por la admisión económica (`validate`/`invoke`) porque no cuesta, y
+  suma la métrica propia `llm.rag.retrieval.local` además de la modalidad `SIN_IA`.
 - **`RagIngestionService`, `RagIngestionJobWorker`, `RagReindexService`,
   `RagDeferredIngestionResumeWorker`:** usan `allowsRag/requireRag` en lugar de la guarda general.
 - **`RagBenchmarkService`:** mide con el modelo del curso
   (`EmbeddingInvocationService.embedWithCourseModel`) pero registra la llamada como `PLATFORM`/sin
   cohorte, para no descontar de la bolsa del curso medido ni usar el modelo global por error.
 - **`GatewayCourseAccess`: `requireForCall(attribution, provider)`:** aplica la excepción de
-  `RAG + onnx-local`. La clave del proveedor se comparte desde `provider-spi` (`ProviderKeys`).
+  `RAG + onnx-local` validando la cohorte (`UNKNOWN` fail-closed). La clave del proveedor se comparte
+  desde `provider-spi` (`ProviderKeys`).
+- **`GatewayExecutor`:** los proveedores en proceso no consumen el tope diario de `EMBEDDING` (no
+  tienen costo); su uso se sigue registrando en el `GatewayUsageLog`. Los externos cuentan igual.
+- **`RagIngestionJobRepository.expireDeferred`:** transaccional; si falla la traza del dead letter no
+  queda un trabajo cerrado sin registro.
 
 ---
 
@@ -77,10 +85,16 @@ regla “cero modelos” para todo lo demás y para cualquier embedding de un pr
   un segundo evento** con el conteo real. Informarlo requiere una **versión nueva del material**
   (flujo de Tema 02); queda como acuerdo bilateral, sin cambio de contrato en este PR.
 - **Ventana de reanudación:** la reanudación de diferidos usa la copia de staging
-  (`llm.rag.staging.max-age-hours`, 24 h). Después de esa ventana la URL prefirmada venció y hace
-  falta una versión nueva del material.
-- **Costo:** una llamada `onnx-local` sigue contando en el presupuesto diario del gateway
-  (`EMBEDDING`), que es un tope de plataforma, no de la cohorte.
+  (`llm.rag.staging.max-age-hours`, 24 h, medida desde `created_at`). Después de esa ventana la URL
+  prefirmada venció y hace falta una versión nueva del material. Los trabajos vencidos pasan a
+  `DEAD_LETTER` (`STAGING_EXPIRED`) **también en cohortes con embeddings externos**, que antes
+  esperaban a que se habilitara la IA: no se les emite un evento nuevo, así que el docente debe volver
+  a publicar el material. Es una consecuencia conocida y se comunica en el aviso a Temas 02 y 12.
+- **Gate económico:** una respuesta `IN_PROCESS` no pasa por la admisión económica del chat; antes
+  podía recibir 403 o `StudentBudgetRejected` por una operación sin costo.
+- **Costo:** una llamada `onnx-local` ya **no** consume el tope diario de `EMBEDDING` (no tiene
+  costo); queda registrada en el `GatewayUsageLog` para observabilidad. Los proveedores externos
+  siguen contando como antes.
 
 ---
 
@@ -113,8 +127,10 @@ regla “cero modelos” para todo lo demás y para cualquier embedding de un pr
 
 ## 7. Pendientes y acuerdos
 
-1. **Temas 02 y 12:** avisar que, con embeddings en proceso, `/rag/chat`, `/rag/documents` y
-   `/admin/rag/benchmark/runs` responden 200 en cohortes confirmadas sin IA.
+1. **Temas 02 y 12:** aviso escrito en
+   [`docs/contracts/equipos/aviso-rag-sin-ia-embeddings-locales.md`](../contracts/equipos/aviso-rag-sin-ia-embeddings-locales.md):
+   con embeddings en proceso, `/rag/chat`, `/rag/documents` y `/admin/rag/benchmark/runs` responden
+   200 en cohortes confirmadas sin IA. Falta el OK de ambos equipos en el PR antes del merge.
 2. **Tema 02:** definir si necesita conocer el `chunk_count` real del material indexado sin IA
    (implicaría una versión nueva de material).
 3. **Seguimiento local:** evaluar una caché corta para `InProcessEmbeddings.forCourse` si la métrica

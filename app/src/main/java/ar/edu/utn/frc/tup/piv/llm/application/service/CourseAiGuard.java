@@ -166,7 +166,16 @@ public class CourseAiGuard {
    * @param courseCohortId identificador de la cohorte a verificar
    * @throws CourseAiDisabledException si {@link #allowsRag(UUID)} devuelve false */
   public void requireRag(UUID courseCohortId) {
-    if (!allowsRag(courseCohortId)) {
+    requireRag(ragAccess(courseCohortId), courseCohortId);
+  }
+
+  /** Lanza si un acceso ya resuelto no permite vectorizar, sin volver a
+   * consultar el modo (evita mezclar dos lecturas en la misma request).
+   * @param access acceso resuelto por {@link #ragAccess(UUID)}
+   * @param courseCohortId identificador de la cohorte
+   * @throws CourseAiDisabledException si {@code access} es {@link RagAccess#BLOCKED} */
+  public void requireRag(RagAccess access, UUID courseCohortId) {
+    if (access == RagAccess.BLOCKED) {
       throw new CourseAiDisabledException(courseCohortId, AiCallDomain.RAG);
     }
   }

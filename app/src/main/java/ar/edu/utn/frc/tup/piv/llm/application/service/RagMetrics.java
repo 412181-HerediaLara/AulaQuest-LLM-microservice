@@ -78,6 +78,9 @@ public final class RagMetrics {
   /** Cantidad de fragmentos recuperados por consulta. */
   static final String RETRIEVAL_CHUNKS = "llm.rag.retrieval.chunks";
 
+  /** Consultas del chat sin IA recuperadas con el vector en proceso (no léxico). */
+  static final String LOCAL_RETRIEVAL = "llm.rag.retrieval.local";
+
   /** Alertas de índices de material sin activar tras cierto tiempo. */
   static final String UNACTIVATED_INDICES = "llm.rag.unactivated.indices";
 
@@ -461,6 +464,15 @@ public final class RagMetrics {
   public void recordFallback(String cause) {
     if (meters != null) {
       meters.counter(FALLBACK, TAG_CAUSE, normalizeTag(cause)).increment();
+    }
+  }
+
+  /** Registra una consulta del chat sin IA recuperada con el vector en proceso.
+   * Complementa la modalidad {@code SIN_IA} (respuesta sin modelo), que también
+   * cubre el camino léxico. */
+  public void recordLocalRetrieval() {
+    if (meters != null) {
+      meters.counter(LOCAL_RETRIEVAL).increment();
     }
   }
 

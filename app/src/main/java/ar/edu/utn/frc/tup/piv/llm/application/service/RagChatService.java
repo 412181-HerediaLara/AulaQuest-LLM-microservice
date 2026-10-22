@@ -256,11 +256,14 @@ public class RagChatService {
         ? CourseAiGuard.RagAccess.AI_ENABLED
         : guard.ragAccess(request.courseCohortId());
     if (access == CourseAiGuard.RagAccess.BLOCKED) {
-      guard.requireRag(request.courseCohortId());
+      guard.requireRag(access, request.courseCohortId());
     }
     boolean courseHasAi = access == CourseAiGuard.RagAccess.AI_ENABLED;
+    // La admisión económica solo aplica al camino con IA: una respuesta en
+    // proceso no cuesta y no debe descontar ni rechazar por saldo.
+    boolean economicGate = access == CourseAiGuard.RagAccess.AI_ENABLED;
     return invocation.respond(
-        request, idempotencyKey, actor,
+        request, idempotencyKey, actor, economicGate,
         hash -> doRespond(request, actor, idempotencyKey, hash, courseHasAi));
   }
 
@@ -412,6 +415,7 @@ public class RagChatService {
       metrics.recordFallback("embedding");
       return respondLexically(answering, policy);
     }
+    metrics.recordLocalRetrieval();
     return respondExtractively(answering, vector, policy);
   }
 

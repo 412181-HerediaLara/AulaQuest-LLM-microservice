@@ -576,6 +576,44 @@ class EmbeddingInvocationServiceTest {
             argThat(deployment -> "global-embedding".equals(deployment.modelId())), eq("hola"));
   }
 
+  // Un proveedor en proceso no consume el tope diario de la función.
+  @Test
+  void inProcessEmbeddingsDoNotConsumeTheDailyBudget() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "onnx-local", "multilingual-e5-base", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    when(adapter.embed(any()))
+        .thenReturn(new EmbeddingResult(new float[768], "onnx-local", "multilingual-e5-base"));
+    var budget = new GatewayBudget();
+    var service = new EmbeddingInvocationService(configs, deployments, adapter,
+        new GatewayExecutor(GatewayPolicy.disabled(), budget, new GatewayUsageLog()));
+
+    service.embed("hola", Duration.ofSeconds(1));
+
+    assertThat(budget.snapshot(ModelFunction.EMBEDDING).calls()).isZero();
+  }
+
+  // Los proveedores externos siguen contando igual que antes.
+  @Test
+  void externalEmbeddingsKeepConsumingTheDailyBudget() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    when(adapter.embed(any()))
+        .thenReturn(new EmbeddingResult(new float[768], "fake", "fake-embedding-768"));
+    var budget = new GatewayBudget();
+    var service = new EmbeddingInvocationService(configs, deployments, adapter,
+        new GatewayExecutor(GatewayPolicy.disabled(), budget, new GatewayUsageLog()));
+
+    service.embed("hola", Duration.ofSeconds(1));
+
+    assertThat(budget.snapshot(ModelFunction.EMBEDDING).calls()).isEqualTo(1);
+  }
+
   /** Mock que conserva los métodos {@code default} del puerto: el servicio llama
    * a {@code embedQuery}/{@code embedDocuments}, que por defecto delegan en
    * {@code embed}/{@code embedBatch}, que son los que stubbean estos tests. */

@@ -33,9 +33,9 @@ final class RagChatInvocation {
   }
 
   RagChatService.Response respond(RagChatService.Request request, UUID key, CallerIdentity actor,
-      Function<String, RagChatService.Response> body) {
+      boolean economicGate, Function<String, RagChatService.Response> body) {
     long start = System.nanoTime();
-    if (enabled(request)) {
+    if (economicGate && enabled(request)) {
       bookkeeping.finance().validate(request, actor);
       validateOwner(request);
     }

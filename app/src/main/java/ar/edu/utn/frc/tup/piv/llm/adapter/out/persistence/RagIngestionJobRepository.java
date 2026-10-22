@@ -370,13 +370,14 @@ public class RagIngestionJobRepository
         maxAgeHours);
   }
 
-  /** Marca {@code DEAD_LETTER} los diferidos fuera de la ventana de staging.
-   * Deja la traza en {@code event_dead_letter} sin publicar evento: el
-   * {@code MATERIAL_INDEXED {chunk_count: 0}} ya se emitió al diferirlos.
+  /** Marca {@code DEAD_LETTER} los diferidos fuera de la ventana de staging y
+   * deja la traza en {@code event_dead_letter}, sin evento nuevo. Es atómica: si
+   * falla la traza, no queda un trabajo cerrado sin registro.
    * @param cohortId cohorte cuyos trabajos se expiran
    * @param maxAgeHours ventana de staging en horas, desde la creación
    * @return cantidad de trabajos expirados */
   @Override
+  @Transactional
   public int expireDeferred(UUID cohortId, int maxAgeHours) {
     List<UUID> candidates = jdbc.queryForList(
         "select id from llm.rag_ingestion_jobs"
