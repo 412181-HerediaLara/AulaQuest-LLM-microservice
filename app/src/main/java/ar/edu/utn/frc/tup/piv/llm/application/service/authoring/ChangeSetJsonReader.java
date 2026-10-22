@@ -117,7 +117,7 @@ public class ChangeSetJsonReader {
     return new InvalidAuthoringChangeSetException(detail);
   }
 
-  /** ChangeSet wire shape with its request context and operations. */
+  // ChangeSet wire shape with its request context and operations.
   record Payload(
       Integer schemaVersion,
       UUID requestId,

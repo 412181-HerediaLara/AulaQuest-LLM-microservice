@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-/** Durable ChangeSet request: context, manifest, queue state and safe failure. */
+// Durable ChangeSet request: context, manifest, queue state and safe failure.
 public record AuthoringRequest(
     UUID id,
     UUID courseCohortId,

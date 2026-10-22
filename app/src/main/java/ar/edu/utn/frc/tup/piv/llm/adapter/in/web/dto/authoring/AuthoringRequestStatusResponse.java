@@ -6,7 +6,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Request status without snapshot or provider details. */
+// Request status without snapshot or provider details.
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record AuthoringRequestStatusResponse(
     UUID id,

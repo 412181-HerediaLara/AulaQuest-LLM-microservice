@@ -91,7 +91,7 @@ public class AuthoringChangeSetProducer {
     this.hashes = hashesParam;
   }
 
-  /** Validated ChangeSet plus the audit metadata of the deployment that produced it. */
+  // Validated ChangeSet and the deployment audit metadata.
   public record Produced(
       AuthoringChangeSet changeSet,
       String contentJson,

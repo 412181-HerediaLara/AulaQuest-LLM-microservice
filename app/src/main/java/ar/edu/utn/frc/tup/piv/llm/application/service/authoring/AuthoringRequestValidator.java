@@ -7,7 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/** Validates the authoring creation contract and its canonical manifest hash. */
+/** Validates the authoring creation contract and manifest hash. */
 final class AuthoringRequestValidator {
   /** Maximum instruction length. */
   private static final int MAX_INSTRUCTION_CHARS = 4000;

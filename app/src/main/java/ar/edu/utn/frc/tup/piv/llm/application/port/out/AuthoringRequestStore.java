@@ -9,7 +9,7 @@ import java.util.UUID;
 
 /** Persistence and queue for ChangeSet requests. */
 public interface AuthoringRequestStore {
-  /** New request to persist with its idempotency key and trace context. */
+  // New request to persist with its idempotency key and trace context.
   record NewRequest(
       UUID courseCohortId,
       UUID challengeId,
@@ -23,14 +23,22 @@ public interface AuthoringRequestStore {
       String requestId,
       String traceparent) { }
 
-  /** Stored request, its payload hash and whether it was created now. */
+  /** Stored request, its payload hash and whether it was created now.
+   * @param request stored request
+   * @param payloadSha256 canonical payload hash
+   * @param created whether it was created now */
   record Saved(AuthoringRequest request, String payloadSha256, boolean created) { }
 
-  /** Persisted validated ChangeSet with its audit metadata. */
+  /** Persisted validated ChangeSet with its audit metadata.
+   * @param contentJson validated JSON with snake_case keys
+   * @param contentSha256 JSON hash
+   * @param deploymentId deployment that produced it
+   * @param provider provider key
+   * @param modelId model id */
   record StoredChangeSet(
       String contentJson, String contentSha256, UUID deploymentId, String provider, String modelId) { }
 
-  /** Validated ChangeSet ready to persist with its audit metadata. */
+  // Validated ChangeSet ready to persist with its audit metadata.
   record ReadyChangeSet(
       int schemaVersion,
       String contentJson,
