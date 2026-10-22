@@ -140,6 +140,21 @@ class AdminCalibrationAuditControllerTest {
   }
 
   @Test
+  void list_invertedTimeRange_isAnUnprocessableValidationErrorWithoutQueryingTheAudit() {
+    var inverted = new AdminCalibrationAuditController.AuditQueryParams(
+        Instant.parse("2026-10-09T00:00:00Z"), Instant.parse("2026-10-08T00:00:00Z"), null, 0, 20);
+
+    assertThatThrownBy(() -> controller.list("Compliance audit", inverted, "req-1", "trace-1"))
+        .isInstanceOfSatisfying(CodedException.class, failure -> {
+          assertThat(failure.code()).isEqualTo("VALIDATION_ERROR");
+          assertThat(failure.httpStatus()).isEqualTo(422);
+          assertThat(failure.errors()).singleElement()
+              .satisfies(error -> assertThat(error).containsEntry("field", "to"));
+        });
+    verifyNoInteractions(audit);
+  }
+
+  @Test
   void list_invalidPagingOrMissingRequestId_throws400() {
     AdminCalibrationAuditController.AuditQueryParams queryNegPage =
         new AdminCalibrationAuditController.AuditQueryParams(null, null, null, -1, 20);

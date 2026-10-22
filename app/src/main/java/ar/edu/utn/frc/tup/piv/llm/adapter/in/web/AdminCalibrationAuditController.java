@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationBudgetService;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationDraftService;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationResourceAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
@@ -89,6 +90,10 @@ public class AdminCalibrationAuditController {
     int size = criteria.size();
     if (requestId == null || requestId.isBlank() || page < 0 || size < 1 || size > MAX_PAGE_SIZE) {
       throw invalidAuditRequest(requestId, page, size);
+    }
+    if (criteria.from() != null && criteria.to() != null && criteria.to().isBefore(criteria.from())) {
+      throw CatalogCodes.unprocessable(
+          "El rango de fechas de auditoría es inválido", "to", CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of());
     }
     CallerIdentity actor = resolveActor(requestId, traceparent);
     authorization.requireAdmin(actor);
