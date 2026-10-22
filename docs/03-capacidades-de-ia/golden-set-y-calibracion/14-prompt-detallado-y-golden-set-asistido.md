@@ -33,7 +33,7 @@ Fecha: 2026-10-22. Todo queda detrás de `llm.evaluation.detailed-prompt.enabled
 - **El modelo solo propone.** Nada entra al golden set oficial ni se activa sin que el docente lo haga con el
   flujo existente. Ese flujo vuelve a validar y anonimizar.
 - **Asíncrono por el límite del Gateway.** El API Gateway corta las llamadas a los 3 s, así que los dos
-  pedidos se guardan en `evaluator_authoring_jobs` (V169) y los corre un worker con `SKIP LOCKED`. La
+  pedidos se guardan en `evaluator_authoring_jobs` (V171) y los corre un worker con `SKIP LOCKED`. La
   entrada se borra al cerrar el trabajo y la fila se purga a los 7 días.
 - **Modelo y gasto.** El modelo es el de la función `GENERATOR` (el del curso si tiene uno, si no el global)
   y pasa por el AI Gateway con la atribución del curso. Un curso sin IA se rechaza al pedir (`409`). Si el

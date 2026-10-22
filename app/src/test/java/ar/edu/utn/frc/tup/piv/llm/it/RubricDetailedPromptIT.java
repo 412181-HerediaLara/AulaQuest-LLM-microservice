@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessException;
 import org.springframework.test.context.TestPropertySource;
 
-/** Prompt detallado aprobado contra Postgres real (V170): se guarda en
+/** Prompt detallado aprobado contra Postgres real (V172): se guarda en
  * borrador, la calibración lo prefiere al crudo y publicado no se toca. */
 @TestPropertySource(properties = {
     "llm.evaluation.detailed-prompt.enabled=true",

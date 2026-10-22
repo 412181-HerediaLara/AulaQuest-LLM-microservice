@@ -16,7 +16,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.annotation.Transactional;
 
 /** El evaluador de desafíos prácticos tiene modelo propio, global y por curso,
- * y asignarlo no toca al evaluador del tutor (V168). */
+ * y asignarlo no toca al evaluador del tutor (V170). */
 @Transactional
 class PracticalGraderAssignmentIT extends AbstractIntegrationIT {
   private static final UUID ADMIN = UUID.randomUUID();
