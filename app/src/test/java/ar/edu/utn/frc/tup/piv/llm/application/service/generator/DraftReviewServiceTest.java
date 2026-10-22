@@ -375,6 +375,41 @@ class DraftReviewServiceTest {
   }
 
   @Test
+  void aGapWithNullElementsIsRejectedAndNothingIsSaved() {
+    var question =
+        structuredQuestion(
+            new QuestionAnswer.MissingWord(
+                "Texto con un ___ hueco.",
+                List.of(new QuestionAnswer.Gap(List.of("a", "b"), 0))));
+    lockReturns(draft(question));
+
+    assertThatThrownBy(
+            () ->
+                service.editQuestion(
+                    cohort,
+                    requestId,
+                    question.id(),
+                    new DraftReviewService.EditCommand(
+                        LONG_STATEMENT,
+                        null,
+                        null,
+                        null,
+                        null,
+                        new DraftReviewService.StructuredEdit(
+                            null,
+                            null,
+                            "Una pila apila y ___ y ___ elementos.",
+                            List.of(
+                                new QuestionAnswer.Gap(List.of(), -1),
+                                new QuestionAnswer.Gap(List.of("", "b"), 0)))),
+                    actor))
+        .isInstanceOf(InvalidQuestionException.class)
+        .hasMessageContaining("cada hueco debe tener entre")
+        .hasMessageContaining("cada opción de un hueco");
+    verify(store, never()).updateQuestion(any(), any(), any());
+  }
+
+  @Test
   void anInvalidEditIsRejectedAndNothingIsSaved() {
     var question = reviewedQuestion(1, ReviewStatus.PENDING, source());
     var draft = draft(question);

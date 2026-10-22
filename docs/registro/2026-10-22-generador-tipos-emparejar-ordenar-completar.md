@@ -91,8 +91,9 @@ Formas, iguales a las del banco de Tema 04 para que el front convierta directo:
   incompleto, la lectura falla en lugar de asumir valores (por ejemplo, la opción 0 como correcta). La
   conversión de respuestas a JSON pasó a su propia clase (`DraftAnswerJson`).
 - **Largo de `text` en completar:** usa los mismos límites que el enunciado (10 a 500), a propósito.
-- Tests nuevos: elementos nulos, edición inválida de ordenar, más huecos que el máximo y un dato roto en la
-  base.
+- Tests nuevos: elementos nulos (incluido un hueco vacío), edición inválida de ordenar, más huecos que el
+  máximo y un dato roto en la base. `DraftAnswerJsonTest` cubre además la serialización de los siete tipos,
+  las formas viejas de los cuatro originales y el rechazo de campos faltantes o con tipo incorrecto.
 
 ## Qué no cubre
 

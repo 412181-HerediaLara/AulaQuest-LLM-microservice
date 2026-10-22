@@ -324,7 +324,7 @@ class GenerationDraftControllerTest {
   }
 
   @Test
-  void nullElementsArriveEmptySoTheValidationRejectsThemInsteadOfFailing() throws Exception {
+  void nullElementsAreMappedToEmptyValuesSoTheValidationCanRejectThem() throws Exception {
     when(service.editQuestion(eq(course), eq(requestId), any(), any(), any())).thenReturn(question());
     String body =
         """

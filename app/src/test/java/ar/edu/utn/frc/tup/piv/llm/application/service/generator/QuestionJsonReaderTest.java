@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAnswer;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.SourceFragment;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -323,7 +324,7 @@ class QuestionJsonReaderTest {
     int tooMany = StructuredAnswerReader.MAX_GAPS + 1;
     String manyMarkers = "Texto con huecos: " + "___ ".repeat(tooMany).trim();
     String manyGaps =
-        String.join(",", java.util.Collections.nCopies(tooMany, "{\"options\":[\"a\",\"b\"],\"correctIndex\":0}"));
+        String.join(",", Collections.nCopies(tooMany, "{\"options\":[\"a\",\"b\"],\"correctIndex\":0}"));
     assertThat(errorsOf(missingWord(manyMarkers, manyGaps), QuestionType.MISSING_WORD))
         .containsExactly("gaps debe tener entre 1 y " + StructuredAnswerReader.MAX_GAPS + " huecos");
   }

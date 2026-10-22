@@ -19,6 +19,18 @@ final class DraftAnswerJson {
 
   /** Clave JSON para la respuesta correcta. */
   private static final String CORRECT_ANSWER = "correct_answer";
+  /** Clave de la forma vieja de verdadero o falso. */
+  private static final String CORRECT_LEGACY = "correct";
+  /** Clave de la forma vieja de una sola palabra. */
+  private static final String KEY_LEGACY = "key";
+  /** Respuesta esperada en el JSON de desarrollo. */
+  private static final String EXPECTED_ANSWER = "expected_answer";
+  /** Clave de la forma vieja de la respuesta guía. */
+  private static final String EXPECTED_ANSWER_LEGACY = "expectedAnswer";
+  /** Índice de la opción correcta en el JSON de opción múltiple. */
+  private static final String CORRECT_OPTION_INDEX = "correct_option_index";
+  /** Clave de la forma vieja del índice correcto. */
+  private static final String CORRECT_OPTION_INDEX_LEGACY = "correctIndex";
   /** Pares de emparejar en el JSON de la respuesta. */
   private static final String PAIRS = "pairs";
   /** Elemento izquierdo de un par. */
@@ -53,7 +65,7 @@ final class DraftAnswerJson {
     try {
       if (answer instanceof QuestionAnswer.Choice c) {
         return mapper.writeValueAsString(
-            Map.of(OPTIONS, c.options(), "correct_option_index", c.correctIndex()));
+            Map.of(OPTIONS, c.options(), CORRECT_OPTION_INDEX, c.correctIndex()));
       }
       if (answer instanceof QuestionAnswer.TrueFalse tf) {
         return mapper.writeValueAsString(Map.of(CORRECT_ANSWER, tf.correct()));
@@ -62,7 +74,7 @@ final class DraftAnswerJson {
         return mapper.writeValueAsString(Map.of(CORRECT_ANSWER, sw.key()));
       }
       if (answer instanceof QuestionAnswer.Essay essay) {
-        return mapper.writeValueAsString(Map.of("expected_answer", essay.expectedAnswer()));
+        return mapper.writeValueAsString(Map.of(EXPECTED_ANSWER, essay.expectedAnswer()));
       }
       if (answer instanceof QuestionAnswer.Matching matching) {
         return mapper.writeValueAsString(Map.of(PAIRS, matching.pairs().stream()
@@ -97,30 +109,30 @@ final class DraftAnswerJson {
             node.get(OPTIONS).forEach(opt -> options.add(opt.asText()));
           }
           int correctIndex =
-              node.has("correct_option_index")
-                  ? node.get("correct_option_index").asInt()
-                  : node.path("correctIndex").asInt(0);
+              node.has(CORRECT_OPTION_INDEX)
+                  ? node.get(CORRECT_OPTION_INDEX).asInt()
+                  : node.path(CORRECT_OPTION_INDEX_LEGACY).asInt(0);
           yield new QuestionAnswer.Choice(options, correctIndex);
         }
         case TRUE_FALSE -> {
           boolean val =
               node.has(CORRECT_ANSWER)
                   ? node.get(CORRECT_ANSWER).asBoolean()
-                  : node.path("correct").asBoolean();
+                  : node.path(CORRECT_LEGACY).asBoolean();
           yield new QuestionAnswer.TrueFalse(val);
         }
         case SHORT_ANSWER -> {
           String val =
               node.has(CORRECT_ANSWER)
                   ? node.get(CORRECT_ANSWER).asText()
-                  : node.path("key").asText("");
+                  : node.path(KEY_LEGACY).asText("");
           yield new QuestionAnswer.SingleWord(val);
         }
         case OPEN_ANSWER -> {
           String val =
-              node.has("expected_answer")
-                  ? node.get("expected_answer").asText()
-                  : node.path("expectedAnswer").asText("");
+              node.has(EXPECTED_ANSWER)
+                  ? node.get(EXPECTED_ANSWER).asText()
+                  : node.path(EXPECTED_ANSWER_LEGACY).asText("");
           yield new QuestionAnswer.Essay(val);
         }
         case MATCHING -> {
