@@ -71,9 +71,18 @@ public final class ModelResponseSchema {
     switch (function) {
       case TUTOR, MODERATOR -> validateProse(text);
       case EVALUATOR -> evaluatorValidation.accept(text);
+      case AUTHORING -> validateAuthoring(text);
       default ->
           throw new UnsupportedOperationException(
               "La función " + function + " todavía no tiene adaptador ni schema definido");
+    }
+  }
+
+  // El ChangeSet se valida completo en ChangeSetJsonReader; acá solo se
+  // descarta una respuesta vacía para que el Gateway no la registre como válida.
+  private static void validateAuthoring(String text) {
+    if (text == null || text.isBlank()) {
+      throw new InvalidModelResponseException("La respuesta del modelo llegó vacía");
     }
   }
 

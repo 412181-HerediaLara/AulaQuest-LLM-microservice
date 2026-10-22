@@ -1,0 +1,140 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseBudgetGate;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringChangeSet;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringFailureException;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringOperation;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringOperationKind;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringRequest;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.SnapshotFile;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class AuthoringChangeSetProducerTest {
+  private final ObjectMapper mapper = new ObjectMapper();
+  private final AuthoringHashes hashes = new AuthoringHashes(mapper);
+  private final ChangeSetJsonReader reader = new ChangeSetJsonReader(mapper);
+  private final ModelInvocationService models = mock(ModelInvocationService.class);
+  private final CourseBudgetGate budget = mock(CourseBudgetGate.class);
+  private final UUID id = UUID.randomUUID();
+  private final UUID cohort = UUID.randomUUID();
+  private final UUID challenge = UUID.randomUUID();
+  private final SnapshotFile file = new SnapshotFile("README.md", "# Hola\n",
+      hashes.sha256("# Hola\n"));
+  private AuthoringRequest request;
+  private AuthoringChangeSetProducer producer;
+
+  @BeforeEach
+  void setUp() {
+    request = new AuthoringRequest(
+        id, cohort, challenge, UUID.randomUUID(), "key", "payload", "base",
+        hashes.manifestSha256(List.of(file)), "Agregá validaciones", List.of(file),
+        AuthoringStatus.GENERATING, 1, Instant.now(), Instant.now(), Instant.now(),
+        UUID.randomUUID(), "req-1", "trace", null, Instant.now(), Instant.now(), null);
+    producer = new AuthoringChangeSetProducer(models, budget, reader, mapper, hashes);
+  }
+
+  @Test
+  void budgetExhaustedFailsBeforeCallingTheProvider() {
+    when(budget.exhausted(cohort)).thenReturn(true);
+
+    assertThatThrownBy(() -> producer.produce(request, Duration.ofSeconds(5)))
+        .isInstanceOfSatisfying(AuthoringFailureException.class, failure -> {
+          assertThat(failure.code()).isEqualTo("BUDGET_EXHAUSTED");
+          assertThat(failure.retryable()).isFalse();
+        });
+    verifyNoInteractions(models);
+  }
+
+  @Test
+  void aValidJsonResponseIsValidatedAndReturned() {
+    when(budget.exhausted(cohort)).thenReturn(false);
+    when(models.invoke(any(), anyString(), anyString(), any()))
+        .thenReturn(new ModelInvocationResult(
+            validJson(), "fake", "fake-authoring", 10, 20, UUID.randomUUID()));
+
+    var produced = producer.produce(request, Duration.ofSeconds(5));
+
+    assertThat(produced.changeSet().requestId()).isEqualTo(id);
+    assertThat(produced.contentJson()).contains("\"schema_version\":1");
+    assertThat(produced.contentSha256()).hasSize(64);
+  }
+
+  @Test
+  void missingDeploymentFailsSafelyWithoutRetry() {
+    when(budget.exhausted(cohort)).thenReturn(false);
+    when(models.invoke(any(), anyString(), anyString(), any()))
+        .thenThrow(new IllegalStateException("La función authoring no tiene modelo asignado"));
+
+    assertThatThrownBy(() -> producer.produce(request, Duration.ofSeconds(5)))
+        .isInstanceOfSatisfying(AuthoringFailureException.class, failure -> {
+          assertThat(failure.code()).isEqualTo("DEPLOYMENT_UNAVAILABLE");
+          assertThat(failure.retryable()).isFalse();
+        });
+  }
+
+  @Test
+  void invalidJsonIsRejectedWithoutPublishing() {
+    when(budget.exhausted(cohort)).thenReturn(false);
+    when(models.invoke(any(), anyString(), anyString(), any()))
+        .thenReturn(new ModelInvocationResult("```json\n" + validJson() + "\n```", "fake", "m"));
+
+    assertThatThrownBy(() -> producer.produce(request, Duration.ofSeconds(5)))
+        .isInstanceOfSatisfying(AuthoringFailureException.class, failure -> {
+          assertThat(failure.code()).isEqualTo("INVALID_CHANGE_SET");
+          assertThat(failure.retryable()).isFalse();
+        });
+  }
+
+  @Test
+  void provider4xxIsADefinitiveRejection() {
+    when(budget.exhausted(cohort)).thenReturn(false);
+    when(models.invoke(any(), anyString(), anyString(), any()))
+        .thenThrow(new ProviderException("PROVIDER_HTTP_400", "rechazado"));
+
+    assertThatThrownBy(() -> producer.produce(request, Duration.ofSeconds(5)))
+        .isInstanceOfSatisfying(AuthoringFailureException.class, failure -> {
+          assertThat(failure.code()).isEqualTo("PROVIDER_REJECTED");
+          assertThat(failure.retryable()).isFalse();
+        });
+  }
+
+  @Test
+  void timeoutsAreRetryable() {
+    when(budget.exhausted(cohort)).thenReturn(false);
+    when(models.invoke(any(), anyString(), anyString(), any()))
+        .thenThrow(new ModelTimeoutException("timeout"));
+
+    assertThatThrownBy(() -> producer.produce(request, Duration.ofSeconds(5)))
+        .isInstanceOfSatisfying(AuthoringFailureException.class, failure -> {
+          assertThat(failure.code()).isEqualTo("PROVIDER_TIMEOUT");
+          assertThat(failure.retryable()).isTrue();
+        });
+  }
+
+  private String validJson() {
+    return reader.write(
+        new AuthoringChangeSet(
+            1, id, cohort, challenge, "base", request.snapshotSha256(), "Resumen",
+            List.of(new AuthoringOperation(
+                AuthoringOperationKind.MODIFY, "README.md", file.sha256(), "# Hola 2\n"))));
+  }
+}

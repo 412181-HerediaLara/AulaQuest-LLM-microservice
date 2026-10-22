@@ -39,6 +39,18 @@ public final class GatewayIdentitySupport {
     return callerIdentity(requireTrusted(trustedService, requiredScope));
   }
 
+  /** Igual que la variante de un servicio, aceptando una lista explícita de
+   * servicios confiables para el mismo scope.
+   * @param trustedServices identidades de servicio confiables.
+   * @param requiredScope scope requerido para la operación.
+   * @return la identidad delegada resuelta.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     401/403 según falte el permiso o la identidad delegada sea inválida */
+  public static CallerIdentity requireServiceAndScope(
+      Set<String> trustedServices, String requiredScope) {
+    return callerIdentity(requireTrusted(trustedServices, requiredScope));
+  }
+
   /** Servicio a servicio: exige servicio y scope; el delegado es opcional.
    * @param trustedService identidad de servicio confiable esperada.
    * @param requiredScope scope requerido para la operación.
@@ -85,10 +97,17 @@ public final class GatewayIdentitySupport {
   }
 
   private static Authentication requireTrusted(String trustedService, String requiredScope) {
+    return requireTrusted(Set.of(trustedService), requiredScope);
+  }
+
+  private static Authentication requireTrusted(
+      Set<String> trustedServices, String requiredScope) {
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
     boolean trusted =
         isWorkbenchTrusted(auth)
-            || (auth != null && trustedService.equals(auth.getName()) && hasAuthority(auth, requiredScope));
+            || (auth != null
+                && trustedServices.contains(auth.getName())
+                && hasAuthority(auth, requiredScope));
     if (!trusted) {
       throw LlmErrorCode.UNAUTHENTICATED.exception("Falta el permiso requerido");
     }
