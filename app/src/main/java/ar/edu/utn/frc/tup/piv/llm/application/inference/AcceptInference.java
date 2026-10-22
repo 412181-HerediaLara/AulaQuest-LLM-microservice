@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.inference;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceBudgetPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceOperationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
@@ -28,13 +29,17 @@ public class AcceptInference {
   private final InferenceBudgetPort budget;
   /** Lector del esquema pedido. */
   private final ObjectMapper mapper;
+  /** Modelo, para saber si el curso tiene uno habilitado. */
+  private final InferenceModelPort model;
 
   /** @param operationsParam operaciones guardadas
    * @param modesParam modo de IA del curso
    * @param budgetParam bolsa de presupuesto
-   * @param mapperParam lector JSON */
+   * @param mapperParam lector JSON
+   * @param modelParam modelo del evaluador de prácticos */
   public AcceptInference(InferenceOperationRepository operationsParam, CourseAiModePort modesParam,
-      InferenceBudgetPort budgetParam, ObjectMapper mapperParam) {
+      InferenceBudgetPort budgetParam, ObjectMapper mapperParam, InferenceModelPort modelParam) {
+    this.model = modelParam;
     this.operations = operationsParam;
     this.modes = modesParam;
     this.budget = budgetParam;
@@ -58,6 +63,9 @@ public class AcceptInference {
     }
     if (mode != CourseAiMode.AI_ENABLED) {
       throw new InferenceRejectedException(InferenceRejectedException.Reason.COURSE_MODE_UNAVAILABLE);
+    }
+    if (!model.available(command.key().courseCohortId())) {
+      throw new InferenceRejectedException(InferenceRejectedException.Reason.MODEL_UNAVAILABLE);
     }
     if (!budget.reserve(command.key(), command.payload().estimatedUsd())) {
       throw new InferenceRejectedException(InferenceRejectedException.Reason.BUDGET_EXHAUSTED);

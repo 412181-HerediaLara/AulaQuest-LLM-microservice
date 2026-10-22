@@ -9,4 +9,10 @@ public class InferenceOutcomeUnknownException extends RuntimeException {
   public InferenceOutcomeUnknownException(String message) {
     super(message);
   }
+
+  /** @param message qué se sabe, sin el pedido
+   * @param cause falla original */
+  public InferenceOutcomeUnknownException(String message, Throwable cause) {
+    super(message, cause);
+  }
 }

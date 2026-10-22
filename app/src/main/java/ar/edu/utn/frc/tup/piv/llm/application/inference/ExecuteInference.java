@@ -62,12 +62,20 @@ public class ExecuteInference {
     if (mode != CourseAiMode.AI_ENABLED) {
       return save(current, current.waiting(WaitReason.COURSE_MODE_UNAVAILABLE));
     }
+    if (!model.available(current.key().courseCohortId())) {
+      return save(current, current.waiting(WaitReason.MODEL_UNAVAILABLE));
+    }
     if (!budget.reserve(current.key(), current.payload().estimatedUsd())) {
       return save(current, current.waiting(WaitReason.BUDGET_EXHAUSTED));
     }
     var dispatched = current.dispatched();
     if (!operations.replace(current, dispatched)) {
-      return operations.find(current.key()).orElse(current);
+      var actual = operations.find(current.key()).orElse(current);
+      if (actual.status().terminal()) {
+        // Otro intento (p. ej. una cancelación) ganó el CAS: no dejar la reserva tomada.
+        budget.release(current.key());
+      }
+      return actual;
     }
     return save(dispatched, dispatch(dispatched));
   }

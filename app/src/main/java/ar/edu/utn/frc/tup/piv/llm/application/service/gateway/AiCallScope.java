@@ -42,7 +42,7 @@ public final class AiCallScope {
       return false;
     }
     return switch (attribution.domain()) {
-      case PLATFORM, MODERATION, EVALUATOR, GENERATOR, OPEN_ANSWER_GRADER -> true;
+      case PLATFORM, MODERATION, EVALUATOR, GENERATOR, OPEN_ANSWER_GRADER, PRACTICAL_GRADER -> true;
       default -> false;
     };
   }

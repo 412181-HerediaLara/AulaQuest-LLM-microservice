@@ -13,7 +13,7 @@ import java.util.Objects;
 public record InferenceOperation(InferenceKey key, String requestHash, InferenceStatus status,
     Payload payload, Detail detail, InferenceCost cost) {
   /** Sin espera ni fallo ni salida. */
-  private static final Detail EMPTY = new Detail(null, null, null, List.of());
+  private static final Detail EMPTY = new Detail(null, null, null, List.of(), null);
 
   /** Exige identidad, hash, estado y gasto; el pedido solo si no terminó. */
   public InferenceOperation {
@@ -49,7 +49,15 @@ public record InferenceOperation(InferenceKey key, String requestHash, Inference
    * @param charged gasto confirmado
    * @return la operación completada */
   public InferenceOperation completed(String output, InferenceCost charged) {
-    return next(InferenceStatus.COMPLETED, new Detail(null, null, output, List.of()), charged);
+    return completed(output, charged, null);
+  }
+
+  /** @param output salida original del modelo
+   * @param charged gasto confirmado
+   * @param run modelo, uso y fin de la generación
+   * @return la operación completada */
+  public InferenceOperation completed(String output, InferenceCost charged, ModelRun run) {
+    return next(InferenceStatus.COMPLETED, new Detail(null, null, output, List.of(), run), charged);
   }
 
   /** @param failure motivo, salida original y errores por ruta
@@ -77,26 +85,56 @@ public record InferenceOperation(InferenceKey key, String requestHash, Inference
     return new InferenceOperation(key, requestHash, target, target.terminal() ? null : payload, nextDetail, nextCost);
   }
 
-  /** @param instructions instrucciones del llamador
-   * @param input datos a evaluar
+  /** @param messages mensajes ya armados por el llamador (system y user)
    * @param outputSchema esquema JSON de la salida (subconjunto propio)
-   * @param estimatedUsd costo estimado, para reservar presupuesto */
-  public record Payload(String instructions, String input, String outputSchema, BigDecimal estimatedUsd) {
+   * @param maxOutputTokens tope de salida pedido, o {@code null}
+   * @param timeoutMs tope de la ejecución contra el proveedor, o {@code null}
+   * @param estimatedUsd costo estimado, para reservar presupuesto
+   * @param externalReference referencia opaca del llamador, o {@code null} */
+  public record Payload(List<Message> messages, String outputSchema, Integer maxOutputTokens,
+      Long timeoutMs, BigDecimal estimatedUsd, String externalReference) {
 
-    /** Exige esquema y un costo estimado no negativo. */
+    /** Exige mensajes, esquema y un costo estimado no negativo. */
     public Payload {
-      if (outputSchema == null || outputSchema.isBlank() || estimatedUsd == null || estimatedUsd.signum() < 0) {
-        throw new IllegalArgumentException("output schema and a non-negative estimate are required");
+      if (messages == null || messages.isEmpty() || outputSchema == null || outputSchema.isBlank()
+          || estimatedUsd == null || estimatedUsd.signum() < 0) {
+        throw new IllegalArgumentException("messages, output schema and a non-negative estimate are required");
       }
+      messages = List.copyOf(messages);
+    }
+
+    /** Atajo con un system y un user, sin cotas ni referencia.
+     * @param instructions mensaje system
+     * @param input mensaje user
+     * @param schemaParam esquema de salida
+     * @param usdParam costo estimado */
+    public Payload(String instructions, String input, String schemaParam, BigDecimal usdParam) {
+      this(List.of(new Message("system", instructions), new Message("user", input)), schemaParam, null, null,
+          usdParam, null);
     }
   }
+
+  /** @param role system o user
+   * @param content texto ya armado; nunca se registra en logs */
+  public record Message(String role, String content) { }
 
   /** @param waitReason por qué espera, o {@code null}
    * @param failureReason por qué falló, o {@code null}
    * @param output salida original del modelo, sin reparar, o {@code null}
-   * @param violations errores de validación por ruta */
+   * @param violations errores de validación por ruta
+   * @param run modelo, uso y fin de la generación, o {@code null} */
   public record Detail(WaitReason waitReason, FailureReason failureReason, String output,
-      List<SchemaViolation> violations) {
+      List<SchemaViolation> violations, ModelRun run) {
+
+    /** Sin datos de la llamada.
+     * @param waitParam por qué espera
+     * @param failureParam por qué falló
+     * @param outputParam salida original
+     * @param violationsParam errores por ruta */
+    public Detail(WaitReason waitParam, FailureReason failureParam, String outputParam,
+        List<SchemaViolation> violationsParam) {
+      this(waitParam, failureParam, outputParam, violationsParam, null);
+    }
 
     /** Copia inmutable de los errores. */
     public Detail {
@@ -109,7 +147,9 @@ public record InferenceOperation(InferenceKey key, String requestHash, Inference
     /** Sin presupuesto; se reanuda al reintentar con el mismo id. */
     BUDGET_EXHAUSTED,
     /** Cursos no respondió el modo del curso; no se trata como apagado. */
-    COURSE_MODE_UNAVAILABLE
+    COURSE_MODE_UNAVAILABLE,
+    /** El curso no tiene un modelo usable para el evaluador. */
+    MODEL_UNAVAILABLE
   }
 
   /** Por qué falló una operación. */
@@ -119,6 +159,21 @@ public record InferenceOperation(InferenceKey key, String requestHash, Inference
     /** El proveedor cortó la salida. */
     OUTPUT_TRUNCATED,
     /** El proveedor rechazó el pedido. */
-    PROVIDER_ERROR
+    PROVIDER_ERROR,
+    /** El modelo no está disponible. */
+    MODEL_UNAVAILABLE,
+    /** Falla interna sin salida utilizable. */
+    INTERNAL_ERROR;
+
+    /** @return detalle sin secretos, prompts ni contenido de alumnos */
+    public String detail() {
+      return switch (this) {
+        case SCHEMA_INVALID -> "La salida no cumple el esquema acordado.";
+        case OUTPUT_TRUNCATED -> "La salida se cortó por el límite de tokens.";
+        case PROVIDER_ERROR -> "El proveedor rechazó el pedido.";
+        case MODEL_UNAVAILABLE -> "El modelo no está disponible.";
+        case INTERNAL_ERROR -> "Falla interna sin salida utilizable.";
+      };
+    }
   }
 }

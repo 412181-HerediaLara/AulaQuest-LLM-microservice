@@ -11,9 +11,11 @@ info:
     La calibración por draft deja de responder `503 PROVIDER_LIMITS_UNAVAILABLE` y pasa a `409` con dos códigos estables: `PROVIDER_LIMITS_UNAVAILABLE` (el deployment elegido no tiene ventana de contexto certificada) y `CALIBRATED_PROVIDER_UNAVAILABLE` (el curso no tiene evaluador asignado). El front debe leer `code`, no el detalle. El `POST /courses/{courseId}/calibration-drafts/{draftId}/runs` no cambia su cuerpo de éxito ni sus demás errores.
     La ventana de contexto certificada se escribe desde el catálogo `/models` del proveedor en un worker de reconciliación: la ven Groq, OpenRouter, Gemini y el proveedor fake. Los proveedores que no publican el dato (OpenAI oficial, Anthropic y los compatibles que no lo exponen) quedan sin certificar a propósito y responden `409 PROVIDER_LIMITS_UNAVAILABLE` con mensaje accionable; cubrirlos requiere un alta manual auditada o un override por configuración, fuera de este contrato.
 
-    ## Cambios de la 4.7.0 (key personal del docente, decisión del 2026-10-21)
+    ## Cambios de la 4.7.0 (aditivo)
 
-    La key personal del docente ("Mis keys", alcance USER) se usa solo para lo que genera él y para el tutor de los alumnos, y se activa por curso.
+    Inferencia para Desafíos Prácticos (Tema 05), acordada en el borrador 0.2.0: `POST /v1/courses/{course_cohort_id}/inferences`, `GET .../inferences/{inference_id}` y `POST .../inferences/{inference_id}/cancellation`. Solo el servicio `practical-challenge-service` con el scope `llm.inference.invoke` y `purpose: PRACTICAL_GRADER`. La operación se guarda antes de despachar (202, o 200 si el cuerpo es idéntico; otro cuerpo con el mismo `inference_id` da 422 `idempotency_key_reused`). `llm-service` no interpreta la salida: devuelve el texto exacto en `output.raw_text`, también con `schema_valid: false` y con `OUTPUT_TRUNCATED`. Todo está apagado salvo `llm.inference.practical.enabled=true` (apagado responde 404). Migraciones V173 (operaciones) y V174 (reservas de la bolsa propia y dominio `practical_grader` en `ai_call_log`).
+
+    Key personal del docente ("Mis keys", alcance USER): se usa solo para lo que genera él y para el tutor de los alumnos, y se activa por curso.
     Nuevo `GET /courses/{courseId}/personal-keys` y `PUT`/`DELETE /courses/{courseId}/personal-keys/{function}` (`generator` o `tutor`). El tutor es uno solo por curso: la última activación reemplaza a la anterior.
     Las funciones del curso (tutor, moderador, evaluador, embeddings) y las asignaciones globales responden 422 con un modelo de key personal. `GET /courses/{courseId}/model-deployments` deja de listar modelos de keys personales; `mine` queda deprecado y siempre en false.
     No es compatible hacia atrás en permisos: `PUT`/`DELETE /courses/{courseId}/model-assignments/{function}` y las escrituras de `/courses/{courseId}/provider-credentials/**` y `DELETE /courses/{courseId}/model-deployments/{id}` pasan a ser solo de un usuario ADMIN (el docente recibe 403; un servicio conserva su regla). Las lecturas no cambian.
@@ -1594,6 +1596,77 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/GenerationForbidden' }
         '503': { description: El servicio de cursos no respondió y no se pudo verificar al docente (solo con el control de membresía activo). Reintentar. }
+  /v1/courses/{course_cohort_id}/inferences:
+    post:
+      tags: [Inferencias]
+      summary: Acepta una inferencia de Desafíos Prácticos (202) o devuelve la existente si el cuerpo es idéntico (200)
+      description: |
+        Persiste la operación antes de despacharla y no espera al modelo. Verifica, sin llamar al modelo, la flag
+        `evaluator_enabled` (ausente o false: 409 `evaluator_disabled`), el modo de IA del curso (409 `ai_disabled`;
+        Cursos caído: 503 `course_mode_unavailable`), el modelo asignado a `PRACTICAL_GRADER` (503 `model_unavailable`)
+        y la bolsa propia del práctico (503 `budget_exhausted`). Un rechazo no deja estado: se puede reenviar el mismo
+        `inference_id`. `request_sha256` es el SHA-256 de los bytes exactos del cuerpo. Contrato completo:
+        `llm-service-v1-inferencias.openapi.yaml` 0.2.0.
+      operationId: crearInferencia
+      security: [{ serviceJwt: [llm.inference.invoke] }]
+      parameters:
+        - { name: course_cohort_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid }, description: 'Igual a inference_id del cuerpo.' }
+        - { name: X-Request-Id, in: header, required: true, schema: { type: string } }
+        - { name: traceparent, in: header, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InferenceRequest' }
+      responses:
+        '202':
+          description: Operación aceptada y persistida; trae `Location`.
+          headers:
+            Location: { schema: { type: string } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/InferenceOperation' } } }
+        '200':
+          description: Mismo cuerpo que una operación existente; no hay una nueva invocación.
+          content: { application/json: { schema: { $ref: '#/components/schemas/InferenceOperation' } } }
+        '400': { description: 'validation_error: campos, Idempotency-Key distinto de inference_id, purpose desconocido o cotas fuera de política.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '401': { description: 'unauthorized: sin identidad de servicio o sin el scope.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '409': { description: 'evaluator_disabled o ai_disabled.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '413': { description: 'payload_too_large.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '422': { description: 'idempotency_key_reused o unsupported_response_schema.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '503': { description: 'budget_exhausted, course_mode_unavailable o model_unavailable, con Retry-After.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+  /v1/courses/{course_cohort_id}/inferences/{inference_id}:
+    get:
+      tags: [Inferencias]
+      summary: Estado y resultado de una inferencia; nunca dispara una ejecución
+      description: Funciona aunque el evaluador esté deshabilitado. Si la salida se purgó por retención, `output` no viene y `output_purged_at` sí.
+      operationId: consultarInferencia
+      security: [{ serviceJwt: [llm.inference.invoke] }]
+      parameters:
+        - { name: course_cohort_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: inference_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Request-Id, in: header, required: true, schema: { type: string } }
+        - { name: traceparent, in: header, required: false, schema: { type: string } }
+      responses:
+        '200': { description: Operación en su estado actual., content: { application/json: { schema: { $ref: '#/components/schemas/InferenceOperation' } } } }
+        '401': { description: 'unauthorized.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '404': { description: 'not_found: no existe para este llamador y esta cohorte.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+  /v1/courses/{course_cohort_id}/inferences/{inference_id}/cancellation:
+    post:
+      tags: [Inferencias]
+      summary: Cancela una inferencia todavía no despachada (sin gasto)
+      description: Idempotente. Solo se cancelan `ACCEPTED` y `WAITING`; libera la reserva. Lo despachado o terminado responde 409 `already_dispatched`.
+      operationId: cancelarInferencia
+      security: [{ serviceJwt: [llm.inference.invoke] }]
+      parameters:
+        - { name: course_cohort_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: inference_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Request-Id, in: header, required: true, schema: { type: string } }
+        - { name: traceparent, in: header, required: false, schema: { type: string } }
+      responses:
+        '200': { description: Operación cancelada (o ya lo estaba)., content: { application/json: { schema: { $ref: '#/components/schemas/InferenceOperation' } } } }
+        '401': { description: 'unauthorized.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '404': { description: 'not_found.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '409': { description: 'already_dispatched.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
   /v1/courses/{courseCohortId}/open-answer-corrections:
     post:
       tags: [OpenAnswerCorrection]
@@ -6618,3 +6691,95 @@ components:
         effective_to: {type: string, format: date-time, nullable: true}
         changed_by_user_id: {type: string, format: uuid, nullable: true}
         reason: {type: string}
+    InferenceMessage:
+      type: object
+      required: [role, content]
+      properties:
+        role: { type: string, enum: [system, user] }
+        content: { type: string, minLength: 1, description: 'Ya armado por el llamador; nunca se registra en logs.' }
+    InferenceRequest:
+      type: object
+      required: [contract_version, inference_id, purpose, messages, response_format]
+      properties:
+        contract_version: { type: integer, enum: [1] }
+        inference_id: { type: string, format: uuid }
+        purpose: { type: string, enum: [PRACTICAL_GRADER] }
+        evaluator_enabled: { type: boolean, description: 'Ausente o false: 409 evaluator_disabled.' }
+        external_reference: { type: string, maxLength: 255 }
+        messages: { type: array, minItems: 1, items: { $ref: '#/components/schemas/InferenceMessage' } }
+        response_format:
+          type: object
+          required: [type, schema]
+          properties:
+            type: { type: string, enum: [JSON_SCHEMA] }
+            schema: { type: object, additionalProperties: true, description: 'Subconjunto de JSON Schema acordado en el contrato 0.2.0.' }
+        execution:
+          type: object
+          properties:
+            max_output_tokens: { type: integer, minimum: 1, description: 'Acota la generación; el tope efectivo es el menor entre este valor y el de la configuración del servicio.' }
+            timeout_ms: { type: integer, minimum: 1 }
+    InferenceSchemaError:
+      type: object
+      required: [path, message]
+      properties:
+        path: { type: string, description: JSON Pointer }
+        message: { type: string }
+    InferenceOutput:
+      type: object
+      required: [raw_text, schema_valid]
+      properties:
+        raw_text: { type: string, description: 'Texto exacto del modelo, sin reparar.' }
+        parsed: { type: object, nullable: true, additionalProperties: true }
+        schema_valid: { type: boolean }
+        schema_errors: { type: array, items: { $ref: '#/components/schemas/InferenceSchemaError' } }
+    InferenceOperation:
+      type: object
+      required: [contract_version, inference_id, request_sha256, status, cost, created_at]
+      properties:
+        contract_version: { type: integer, enum: [1] }
+        inference_id: { type: string, format: uuid }
+        request_sha256: { type: string }
+        status: { type: string, enum: [ACCEPTED, WAITING, DISPATCHED, COMPLETED, FAILED, CANCELLED, OUTCOME_UNKNOWN] }
+        waiting_reason: { type: string, enum: [BUDGET_EXHAUSTED, COURSE_MODE_UNAVAILABLE, MODEL_UNAVAILABLE] }
+        failure:
+          type: object
+          required: [reason]
+          properties:
+            reason: { type: string, enum: [SCHEMA_INVALID, OUTPUT_TRUNCATED, MODEL_UNAVAILABLE, PROVIDER_ERROR, INTERNAL_ERROR] }
+            detail: { type: string }
+        output: { $ref: '#/components/schemas/InferenceOutput' }
+        output_purged_at: { type: string, format: date-time }
+        model:
+          type: object
+          properties:
+            provider: { type: string }
+            model_id: { type: string }
+            configuration_version: { type: string }
+        usage:
+          type: object
+          properties:
+            input_tokens: { type: integer }
+            output_tokens: { type: integer }
+            measurement: { type: string, enum: [PROVIDER_REPORTED, ESTIMATED] }
+        cost:
+          type: object
+          required: [state, measurement]
+          properties:
+            state: { type: string, enum: [NOT_CHARGED, CHARGED, UNCERTAIN] }
+            estimated_usd: { type: number, nullable: true }
+            measurement: { type: string, enum: [PROVIDER_REPORTED, ESTIMATED] }
+        finish_reason: { type: string, enum: [STOP, LENGTH, CONTENT_FILTER, ERROR] }
+        created_at: { type: string, format: date-time }
+        dispatched_at: { type: string, format: date-time }
+        completed_at: { type: string, format: date-time }
+    InferenceProblem:
+      type: object
+      description: 'application/problem+json; error es un código estable del contrato 0.2.0.'
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        error: { type: string, enum: [validation_error, unauthorized, forbidden, not_found, evaluator_disabled, ai_disabled, already_dispatched, payload_too_large, idempotency_key_reused, unsupported_response_schema, context_limit_exceeded, rate_limited, budget_exhausted, course_mode_unavailable, model_unavailable] }
+        request_id: { type: string }
+        retry_after: { type: integer }
