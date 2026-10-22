@@ -319,7 +319,7 @@ class RagBenchmarkServiceTest {
   @Test
   void anEmbeddingModelThatCannotAnswerAbortsTheRunLikeAnyOtherEmbeddingFailure() {
     when(repository.findActiveCases(COHORT)).thenReturn(List.of(answerCase()));
-    when(embeddings.embed(any(), any()))
+    when(embeddings.embedWithCourseModel(any(), any(), any()))
         .thenThrow(new ModelUnavailableException("La credencial del deployment no está activa"));
 
     assertThatThrownBy(() -> service.execute(COHORT, null))
