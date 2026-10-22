@@ -20,7 +20,7 @@ public enum AiCallDomain {
   MODERATION("moderation"),
   /** Generacion de material. */
   GENERATOR("generator"),
-  /** Copiloto de autoria de desafios practicos (ChangeSets de archivos). */
+  /** Practical challenge authoring copilot (file ChangeSets). */
   AUTHORING("authoring"),
   /** Correccion de respuestas abiertas. */
   OPEN_ANSWER_GRADER("open_answer_grader"),

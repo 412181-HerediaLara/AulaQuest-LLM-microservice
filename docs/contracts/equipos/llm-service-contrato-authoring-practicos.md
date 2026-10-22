@@ -33,9 +33,9 @@ Todo pasa por el API Gateway. LLM no expone puertos directos.
 | `X-Service-Id` | sí (Gateway) | Debe ser `practical-challenge-service`. El Gateway lo inyecta; el cliente no lo falsifica. |
 | `X-Service-Scopes` | sí (Gateway) | Debe incluir el scope literal `llm.generator.manage`. |
 | `X-Delegated-User` | sí | UUID del profesor que originó la operación. Ausente o malformado: `401`/`403`. |
-| `X-Request-Id` | sí | Correlación de la llamada; se conserva en logs y en el pedido durable. |
-| `traceparent` | sí | W3C Trace Context. |
-| `Idempotency-Key` | sí en `POST` | UUID. Único por `(course_cohort_id, requested_by, idempotency_key)`. |
+| `X-Request-Id` | sí (Gateway) | Correlación de la llamada; se conserva en logs y en el pedido durable cuando viene. |
+| `traceparent` | sí (Gateway) | W3C Trace Context; se conserva para trazas cuando viene. |
+| `Idempotency-Key` | sí en `POST` | String no vacío; Prácticos usa UUID. Único por `(course_cohort_id, requested_by, idempotency_key)`. |
 | `Content-Type` | sí en `POST` | `application/json`. |
 
 `practical-challenge-service` está siempre en la lista de servicios confiables de este flujo;
@@ -96,7 +96,7 @@ No se aceptan paths repetidos en el snapshot. `pom.xml` está permitido. `.git` 
 | Replay idéntico (misma clave y mismo cuerpo) | `200 OK` con el mismo `id` y el estado actual; no se crea otro trabajo. |
 | Misma clave con cuerpo distinto | `422` `idempotency_key_reused`. |
 | Cuerpo inválido, campo desconocido, snapshot o hash inconsistente | `400` `validation_error` con `violations`. |
-| `Idempotency-Key` ausente o no UUID | `400` `validation_error`. |
+| `Idempotency-Key` ausente o vacío | `400` `validation_error`. |
 | Identidad, servicio, scope o delegado inválidos | `401`/`403` `forbidden`. |
 
 La respuesta del `POST` **no espera al modelo**. El trabajo se ejecuta después, en la cola durable.

@@ -21,20 +21,20 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
-/** Lector estricto del ChangeSet schema v1: no acepta markdown, texto extra,
- * campos desconocidos ni contexto distinto del pedido persistido. */
+/** Strict schema v1 ChangeSet reader: rejects markdown, extra text, unknown
+ * fields and context that differs from the persisted request. */
 @Component
 public class ChangeSetJsonReader {
-  /** Versión única del contrato. */
+  /** Single contract version. */
   private static final int SCHEMA_VERSION = 1;
-  /** Largo máximo de una ruta. */
+  /** Maximum path length. */
   private static final int MAX_PATH_LENGTH = 1000;
-  /** Serializador JSON. */
+  /** JSON serializer. */
   private final ObjectMapper mapper;
-  /** Lector que falla ante claves desconocidas o tokens de más. */
+  /** Reader that fails on unknown keys or trailing tokens. */
   private final ObjectReader reader;
 
-  /** @param mapperParam serializador JSON */
+  /** @param mapperParam JSON serializer */
   public ChangeSetJsonReader(ObjectMapper mapperParam) {
     this.mapper = mapperParam;
     this.reader =
@@ -45,14 +45,14 @@ public class ChangeSetJsonReader {
   }
 
   /**
-   * @param raw texto devuelto por el modelo
-   * @param expected pedido persistido que el ChangeSet debe referenciar
-   * @return el ChangeSet validado
-   * @throws InvalidAuthoringChangeSetException si no cumple el schema
+   * @param raw model response text
+   * @param expected persisted request the ChangeSet must reference
+   * @return the validated ChangeSet
+   * @throws InvalidAuthoringChangeSetException when it does not satisfy the schema
    */
   public AuthoringChangeSet read(String raw, AuthoringRequest expected) {
     if (raw == null || raw.isBlank()) {
-      throw new InvalidAuthoringChangeSetException("El ChangeSet llegó vacío");
+      throw new InvalidAuthoringChangeSetException("The ChangeSet is empty");
     }
     Payload payload;
     try {
@@ -62,7 +62,7 @@ public class ChangeSetJsonReader {
           "El ChangeSet no es un JSON puro del schema v1", exception);
     }
     if (payload == null) {
-      throw invalid("El ChangeSet llegó vacío");
+      throw invalid("The ChangeSet is empty");
     }
     validate(payload, expected);
     return new AuthoringChangeSet(
@@ -77,8 +77,8 @@ public class ChangeSetJsonReader {
   }
 
   /**
-   * @param changeSet ChangeSet validado
-   * @return su JSON compacto con claves snake_case
+   * @param changeSet validated ChangeSet
+   * @return its compact JSON with snake_case keys
    */
   public String write(AuthoringChangeSet changeSet) {
     Payload payload = new Payload(
@@ -99,20 +99,20 @@ public class ChangeSetJsonReader {
 
   private static void validate(Payload payload, AuthoringRequest expected) {
     if (payload.schemaVersion() == null || payload.schemaVersion() != SCHEMA_VERSION) {
-      throw invalid("schema_version debe ser 1");
+      throw invalid("schema_version must be 1");
     }
     if (!expected.id().equals(payload.requestId())
         || !expected.courseCohortId().equals(payload.courseCohortId())
         || !expected.challengeId().equals(payload.challengeId())
         || !expected.baseRevision().equals(payload.baseRevision())
         || !expected.snapshotSha256().equals(payload.snapshotSha256())) {
-      throw invalid("El ChangeSet no corresponde al pedido persistido");
+      throw invalid("The ChangeSet does not match the persisted request");
     }
     if (payload.summary() == null || payload.summary().isBlank()) {
-      throw invalid("summary es obligatorio");
+      throw invalid("summary is required");
     }
     if (payload.operations() == null || payload.operations().isEmpty()) {
-      throw invalid("operations no puede quedar vacío");
+      throw invalid("operations cannot be empty");
     }
     Map<String, SnapshotFile> snapshot =
         expected.snapshot().stream()
@@ -126,59 +126,59 @@ public class ChangeSetJsonReader {
   private static void validateOperation(
       OperationItem item, Map<String, SnapshotFile> snapshot, Set<String> seen) {
     if (item == null || item.operation() == null || item.operation().isBlank()) {
-      throw invalid("Cada operación necesita operation");
+      throw invalid("Each operation requires operation");
     }
     AuthoringOperationKind kind;
     try {
       kind = AuthoringOperationKind.valueOf(item.operation());
     } catch (IllegalArgumentException exception) {
-      throw invalid("operation sólo admite CREATE, MODIFY o DELETE");
+      throw invalid("operation only accepts CREATE, MODIFY or DELETE");
     }
     String path = item.path();
     if (path == null || path.length() > MAX_PATH_LENGTH || !AuthoringPaths.isSafe(path)) {
-      throw invalid("path inválido o fuera del repositorio");
+      throw invalid("invalid or out-of-repository path");
     }
     if (!seen.add(path)) {
-      throw invalid("path repetido en el ChangeSet");
+      throw invalid("duplicate path in the ChangeSet");
     }
     SnapshotFile current = snapshot.get(path);
     switch (kind) {
       case CREATE -> {
         if (current != null) {
-          throw invalid("CREATE no puede apuntar a un archivo del snapshot");
+          throw invalid("CREATE cannot target a snapshot file");
         }
         if (item.beforeSha256() != null) {
-          throw invalid("CREATE exige before_sha256 nulo");
+          throw invalid("CREATE requires a null before_sha256");
         }
-        if (item.afterContent() == null || item.afterContent().isBlank()) {
-          throw invalid("CREATE exige after_content no vacío");
+        if (item.afterContent() == null || item.afterContent().isEmpty()) {
+          throw invalid("CREATE requires a non-empty after_content");
         }
       }
       case MODIFY -> {
         if (current == null) {
-          throw invalid("MODIFY exige un archivo del snapshot");
+          throw invalid("MODIFY requires a snapshot file");
         }
         requireBefore(item, current);
-        if (item.afterContent() == null || item.afterContent().isBlank()) {
-          throw invalid("MODIFY exige after_content no vacío");
+        if (item.afterContent() == null) {
+          throw invalid("MODIFY requires after_content");
         }
       }
       case DELETE -> {
         if (current == null) {
-          throw invalid("DELETE exige un archivo del snapshot");
+          throw invalid("DELETE requires a snapshot file");
         }
         requireBefore(item, current);
         if (item.afterContent() != null) {
-          throw invalid("DELETE exige after_content nulo");
+          throw invalid("DELETE requires a null after_content");
         }
       }
-      default -> throw invalid("operation desconocida");
+      default -> throw invalid("unknown operation");
     }
   }
 
   private static void requireBefore(OperationItem item, SnapshotFile current) {
     if (item.beforeSha256() == null || !item.beforeSha256().equals(current.sha256())) {
-      throw invalid("before_sha256 no coincide con el snapshot");
+      throw invalid("before_sha256 does not match the snapshot");
     }
   }
 
@@ -202,7 +202,7 @@ public class ChangeSetJsonReader {
     return new InvalidAuthoringChangeSetException(detail);
   }
 
-  /** Forma de cable del ChangeSet. */
+  /** ChangeSet wire shape. */
   record Payload(
       @JsonProperty("schema_version") Integer schemaVersion,
       @JsonProperty("request_id") UUID requestId,
@@ -213,7 +213,7 @@ public class ChangeSetJsonReader {
       String summary,
       List<OperationItem> operations) { }
 
-  /** Forma de cable de una operación. */
+  /** Operation wire shape. */
   record OperationItem(
       String operation,
       String path,

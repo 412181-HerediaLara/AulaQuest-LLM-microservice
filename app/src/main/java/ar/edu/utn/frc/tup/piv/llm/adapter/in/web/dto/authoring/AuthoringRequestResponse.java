@@ -5,7 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Respuesta mínima del alta: identidad durable y estado.
+/** Minimal creation response: durable identity and status.
  * @param id UUID durable
  * @param status estado
  * @param createdAt alta */

@@ -1,9 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.authoring;
 
-/** Cambio propuesto para un archivo.
- * @param operation tipo de cambio
- * @param path ruta relativa normalizada
- * @param beforeSha256 hash del contenido en el snapshot; {@code null} en CREATE
- * @param afterContent contenido final; {@code null} en DELETE */
+/** Proposed change for one file.
+ * @param operation change kind
+ * @param path normalized relative path
+ * @param beforeSha256 snapshot content hash; {@code null} in CREATE
+ * @param afterContent final content; {@code null} in DELETE */
 public record AuthoringOperation(
     AuthoringOperationKind operation, String path, String beforeSha256, String afterContent) { }

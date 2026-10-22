@@ -20,22 +20,22 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** API durable del copiloto de autoría para Prácticos. */
+/** Durable authoring copilot API for Practical. */
 @RestController
 @RequestMapping(
     "${app.api.private-path}/v1/courses/{courseCohortId}/practical-change-set-requests")
 public class AuthoringRequestController {
-  /** Casos de uso del pedido. */
+  /** Request use cases. */
   private final AuthoringRequestService service;
-  /** Autorización M2M. */
+  /** M2M authorization. */
   private final AuthoringGatewayAuthorization authorization;
-  /** Prefijo de las rutas privadas. */
+  /** Private path prefix. */
   private final String privatePath;
 
   /**
-   * @param serviceParam casos de uso
-   * @param authorizationParam autorización M2M
-   * @param privatePathParam prefijo de las rutas privadas
+   * @param serviceParam use cases
+   * @param authorizationParam M2M authorization
+   * @param privatePathParam private path prefix
    */
   public AuthoringRequestController(
       AuthoringRequestService serviceParam,
@@ -47,11 +47,11 @@ public class AuthoringRequestController {
   }
 
   /**
-   * Acepta un pedido de ChangeSet.
-   * @param courseCohortId cohorte
-   * @param body datos
-   * @param idempotencyKey clave de idempotencia
-   * @return 202 si es nuevo, 200 si repite clave y payload
+   * Accepts a ChangeSet request.
+   * @param courseCohortId cohort
+   * @param body request data
+   * @param idempotencyKey idempotency key
+   * @return 202 when new, 200 when key and payload repeat
    */
   @PostMapping
   public ResponseEntity<AuthoringRequestResponse> create(
@@ -85,9 +85,9 @@ public class AuthoringRequestController {
   }
 
   /**
-   * @param courseCohortId cohorte
-   * @param requestId pedido
-   * @return estado seguro del pedido
+   * @param courseCohortId cohort
+   * @param requestId request
+   * @return safe request status
    */
   @GetMapping("/{requestId}")
   public AuthoringRequestStatusResponse status(
@@ -97,9 +97,9 @@ public class AuthoringRequestController {
   }
 
   /**
-   * @param courseCohortId cohorte
-   * @param requestId pedido
-   * @return ChangeSet sólo si está READY
+   * @param courseCohortId cohort
+   * @param requestId request
+   * @return ChangeSet only when READY
    */
   @GetMapping("/{requestId}/change-set")
   public AuthoringChangeSetResponse changeSet(

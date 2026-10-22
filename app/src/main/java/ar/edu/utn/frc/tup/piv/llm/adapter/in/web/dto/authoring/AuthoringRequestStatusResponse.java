@@ -9,14 +9,14 @@ import java.util.UUID;
 /** Estado de un pedido, sin snapshot ni detalles del proveedor.
  * @param id UUID durable
  * @param courseCohortId cohorte
- * @param challengeId desafío
+ * @param challengeId challenge
  * @param requestedBy docente delegado
  * @param status estado
  * @param attempts intentos
  * @param createdAt alta
- * @param updatedAt último cambio
+ * @param updatedAt last change
  * @param finishedAt fin terminal
- * @param failureCode código seguro
+ * @param failureCode safe code
  * @param failureDetail detalle seguro */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record AuthoringRequestStatusResponse(

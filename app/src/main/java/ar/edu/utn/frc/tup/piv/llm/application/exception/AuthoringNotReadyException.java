@@ -1,11 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.application.exception;
 
-/** El ChangeSet todavía se está generando. */
+/** The ChangeSet is still being generated. */
 public final class AuthoringNotReadyException extends RuntimeException {
   private static final long serialVersionUID = 1L;
 
-  /** Crea la excepción con su detalle seguro. */
+  /** Creates the exception with its safe detail. */
   public AuthoringNotReadyException() {
-    super("El ChangeSet todavía no está listo");
+    super("The ChangeSet is not ready yet");
   }
 }

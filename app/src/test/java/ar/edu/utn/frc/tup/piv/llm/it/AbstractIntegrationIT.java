@@ -59,7 +59,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
       "llm.provider.fake.enabled=true",
       // El registro de llamadas de IA se escribe en el mismo hilo para que los ITs lo lean ya.
       "llm.consumption.async-persist=false",
-      // El worker de autoría lo maneja a mano cada IT; sin esto le robaría los pedidos.
+      // Each IT drives the authoring worker manually; otherwise it would steal requests.
       "llm.authoring.poll-delay-ms=3600000"
     })
 @AutoConfigureMockMvc

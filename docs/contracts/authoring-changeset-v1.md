@@ -68,8 +68,8 @@ publica ni parcialmente.
 
 | Operación | `before_sha256` | `after_content` | Path en el snapshot |
 |---|---|---|---|
-| `CREATE` | `null` | Obligatorio y no en blanco. | **No** debe existir. |
-| `MODIFY` | Obligatorio; SHA-256 del contenido en el snapshot. | Obligatorio y no en blanco. | Debe existir. |
+| `CREATE` | `null` | Obligatorio y no vacío (`""` inválido; sólo espacios es un contenido válido). | **No** debe existir. |
+| `MODIFY` | Obligatorio; SHA-256 del contenido en el snapshot. | Obligatorio; puede ser un archivo vacío (`""`). | Debe existir. |
 | `DELETE` | Obligatorio; SHA-256 del contenido en el snapshot. | `null`. | Debe existir. |
 
 Reglas adicionales:
@@ -81,7 +81,7 @@ Reglas adicionales:
 - `before_sha256` y `sha256` son hexadecimales en minúsculas de 64 caracteres.
 - En `MODIFY` y `DELETE`, `before_sha256` debe coincidir con el `sha256` del snapshot para ese
   `path`. Si no coincide, el ChangeSet es inválido.
-- `after_content` es el contenido completo final del archivo. No es un diff ni un parche.
+- `after_content` es el contenido completo final del archivo. No es un diff ni un parche. Puede contener bloques markdown o fences como texto normal: la prohibición de markdown aplica al JSON exterior, no al contenido del archivo.
 - LLM valida el schema y la coherencia del contexto. Prácticos vuelve a validar todos los límites
   propios, incluido `app.authoring.max-file-bytes` (65536 bytes por defecto) sobre `after_content`.
 

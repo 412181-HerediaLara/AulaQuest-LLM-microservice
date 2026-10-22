@@ -61,6 +61,54 @@ class ChangeSetJsonReaderTest {
   }
 
   @Test
+  void createRequiresNonEmptyButAllowsWhitespaceOnlyContent() {
+    String whitespace = payload(
+        """
+        [{"operation":"CREATE","path":"src/Blank.txt","before_sha256":null,
+          "after_content":"   "}]
+        """);
+    assertThat(reader.read(whitespace, stored).operations()).hasSize(1);
+
+    String empty = payload(
+        """
+        [{"operation":"CREATE","path":"src/Empty.txt","before_sha256":null,
+          "after_content":""}]
+        """);
+    assertThatThrownBy(() -> reader.read(empty, stored))
+        .isInstanceOf(InvalidAuthoringChangeSetException.class);
+  }
+
+  @Test
+  void modifyAllowsAnEmptyFileButRequiresTheField() {
+    String empty = payload(
+        """
+        [{"operation":"MODIFY","path":"README.md","before_sha256":"%s","after_content":""}]
+        """.formatted(before));
+    assertThat(reader.read(empty, stored).operations().get(0).afterContent()).isEmpty();
+
+    String missing = payload(
+        """
+        [{"operation":"MODIFY","path":"README.md","before_sha256":"%s","after_content":null}]
+        """.formatted(before));
+    assertThatThrownBy(() -> reader.read(missing, stored))
+        .isInstanceOf(InvalidAuthoringChangeSetException.class);
+  }
+
+  @Test
+  void markdownFencesAreAllowedInsideAfterContentButNotOutsideTheJson() {
+    String fencedContent = payload(
+        """
+        [{"operation":"MODIFY","path":"README.md","before_sha256":"%s",
+          "after_content":"```java\\nclass Main {}\\n```"}]
+        """.formatted(before));
+    assertThat(reader.read(fencedContent, stored).operations().get(0).afterContent())
+        .contains("```java");
+
+    assertThatThrownBy(() -> reader.read("```json\n" + payload("[]") + "\n```", stored))
+        .isInstanceOf(InvalidAuthoringChangeSetException.class);
+  }
+
+  @Test
   void rejectsUnknownFields() {
     String json = payload(
         """

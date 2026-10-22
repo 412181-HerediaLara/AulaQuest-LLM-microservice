@@ -4201,7 +4201,7 @@ paths:
       security: [{serviceJwt: [llm.generator.manage]}]
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
-        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/AuthoringIdempotencyKey'
       requestBody:
         required: true
         content:
@@ -4235,7 +4235,7 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/AuthoringProblem' }
-              example: { title: Bad Request, status: 400, detail: El pedido de ChangeSet no es válido, error: validation_error, violations: [snapshot_sha256 no coincide con el manifiesto enviado], request_id: req-1 }
+              example: { title: Bad Request, status: 400, detail: The ChangeSet request is invalid, error: validation_error, violations: [snapshot_sha256 does not match the sent manifest], request_id: req-1 }
         '401':
           description: Falta la identidad de servicio, el servicio no es confiable o falta el scope.
           content:
@@ -4350,14 +4350,14 @@ paths:
                   value:
                     title: Conflict
                     status: 409
-                    detail: El ChangeSet todavía no está listo
+                    detail: The ChangeSet is not ready yet
                     error: authoring_not_ready
                     request_id: req-1
                 failed:
                   value:
                     title: Conflict
                     status: 409
-                    detail: La generación del ChangeSet falló
+                    detail: The ChangeSet request failed
                     error: authoring_failed
                     failure_code: AUTHORING_FAILED
                     request_id: req-1
@@ -4404,6 +4404,12 @@ components:
     CourseCohortId: { name: courseCohortId, in: path, required: true, schema: { type: string, format: uuid } }
     GenerationRequestId: { name: generationRequestId, in: path, required: true, schema: { type: string, format: uuid } }
     AuthoringRequestId: { name: requestId, in: path, required: true, schema: { type: string, format: uuid } }
+    AuthoringIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Non-empty idempotency key; Practical uses a UUID.
+      schema: { type: string, minLength: 1, maxLength: 200 }
     PresetId: {name: presetId, in: path, required: true, schema: {type: string, format: uuid}}
     Page: {name: page, in: query, schema: {type: integer, minimum: 0, default: 0}}
     Size: {name: size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
@@ -5768,7 +5774,7 @@ components:
           pattern: '^[0-9a-f]{64}$'
         after_content:
           type: [string, 'null']
-          description: "Contenido final completo; null en DELETE."
+          description: "Contenido final completo; null en DELETE. En CREATE no puede ser vacío; en MODIFY un archivo vacío es válido. Los fences markdown son contenido permitido."
     AuthoringChangeSet:
       type: object
       description: ChangeSet schema v1 validado. LLM devuelve contenido final, no parches.

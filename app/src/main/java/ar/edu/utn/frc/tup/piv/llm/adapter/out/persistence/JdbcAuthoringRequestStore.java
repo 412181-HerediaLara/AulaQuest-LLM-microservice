@@ -23,12 +23,14 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-/** JDBC de {@code authoring_requests} y {@code authoring_changesets}. El claim
- * es una sola sentencia con {@code FOR UPDATE SKIP LOCKED}; el límite por
- * cohorte se evalúa dentro del mismo statement, antes de mover a GENERATING. */
+/** JDBC store and queue for {@code authoring_requests} and
+ * {@code authoring_changesets}. Candidate selection uses
+ * {@code FOR UPDATE SKIP LOCKED}, and admission is serialized per cohort with a
+ * transaction-scoped PostgreSQL advisory lock and a fresh active-count read.
+ * No model call ever runs inside a claim transaction. */
 @Repository
 public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
-  /** Columnas leídas por {@link #mapRequest}. */
+  /** Columns read by {@link #mapRequest}. */
   private static final String COLUMNS =
       """
       id, course_cohort_id, challenge_id, requested_by, idempotency_key, payload_sha256,
@@ -36,31 +38,46 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
       attempt_count, next_attempt_at, claimed_at, lease_until, claim_token,
       request_id as trace_request_id, traceparent, failure_code, failure_detail_safe,
       created_at, updated_at, finished_at""";
-  /** Tabla de pedidos. */
+  /** Requests table. */
   private static final String TABLE = " from llm.authoring_requests ";
-  /** Prefijo de los select. */
+  /** Select prefix. */
   private static final String SELECT = "select ";
-  /** Filtro de propiedad del pedido. */
+  /** Ownership filter: cohort plus delegated teacher. */
   private static final String OWNED =
       "where course_cohort_id = ? and requested_by = ? ";
-  /** Milisegundos por segundo para pasar una duración a segundos. */
+  /** Milliseconds per second for duration-to-seconds conversion. */
   private static final double MILLIS_PER_SECOND = 1000.0;
-  /** Tipo de la lista de archivos guardada. */
+  /** Delay applied to a pending request that cannot be admitted yet. */
+  private static final double ADMISSION_DEFER_SECONDS = 1.0;
+  /** Maximum candidate/cohort admission attempts per call. */
+  private static final int MAX_ADMISSION_TRIES = 3;
+  /** Failure code used by {@link #failExhausted(int)}. */
+  private static final String ATTEMPTS_EXHAUSTED = "ATTEMPTS_EXHAUSTED";
+  /** Safe failure detail used by {@link #failExhausted(int)}. */
+  private static final String EXHAUSTED_DETAIL =
+      "The request did not finish within the allowed attempts";
+  /** Stored snapshot file list type. */
   private static final TypeReference<List<StoredFile>> FILES = new TypeReference<>() { };
 
-  /** Acceso JDBC. */
+  /** JDBC access. */
   private final JdbcTemplate jdbc;
-  /** Serializa y lee las columnas JSON. */
+  /** JSON serializer and reader. */
   private final ObjectMapper mapper;
-  /** Mapea una fila a un pedido. */
+  /** Request row mapper. */
   private final RowMapper<AuthoringRequest> requests = (rs, n) -> mapRequest(rs);
-  /** Mapea una fila a un pedido con su huella. */
+  /** Stored request row mapper with its payload hash. */
   private final RowMapper<Saved> saved =
       (rs, n) -> new Saved(mapRequest(rs), rs.getString("payload_sha256"), false);
+  /** Claim candidate row mapper. */
+  private final RowMapper<Candidate> candidates =
+      (rs, n) -> new Candidate(
+          rs.getObject("id", UUID.class),
+          rs.getObject("course_cohort_id", UUID.class),
+          rs.getString("status"));
 
   /**
-   * @param jdbcParam acceso JDBC
-   * @param mapperParam serializador JSON
+   * @param jdbcParam JDBC access
+   * @param mapperParam JSON serializer
    */
   public JdbcAuthoringRequestStore(JdbcTemplate jdbcParam, ObjectMapper mapperParam) {
     this.jdbc = jdbcParam;
@@ -94,7 +111,7 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
             request.traceparent());
     Saved stored =
         findByKey(request.courseCohortId(), request.requestedBy(), request.idempotencyKey())
-            .orElseThrow(() -> new IllegalStateException("El pedido de autoría no se encontró"));
+            .orElseThrow(() -> new IllegalStateException("Stored authoring request not found"));
     return new Saved(stored.request(), stored.payloadSha256(), !inserted.isEmpty());
   }
 
@@ -126,35 +143,50 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
         .findFirst();
   }
 
+  /**
+   * Claims one request after a per-cohort admission check. The advisory lock
+   * serializes admission across workers and instances; the active count is read
+   * again while holding it, so two concurrent claimers cannot both pass a
+   * two-of-three snapshot.
+   */
+  @Override
+  @Transactional
+  public Optional<AuthoringRequest> claimNext(
+      Duration lease, int maxConcurrentPerCohort, int maxAttempts) {
+    deferOverCapacity(maxConcurrentPerCohort);
+    for (int tryNumber = 0; tryNumber < MAX_ADMISSION_TRIES; tryNumber++) {
+      Optional<Candidate> candidate = findCandidate(maxAttempts, maxConcurrentPerCohort);
+      if (candidate.isEmpty()) {
+        return Optional.empty();
+      }
+      Candidate next = candidate.get();
+      if (!tryAdvisoryLock(next.courseCohortId())) {
+        deferIfPending(next);
+        continue;
+      }
+      if (countActive(next.courseCohortId()) >= maxConcurrentPerCohort) {
+        deferIfPending(next);
+        return Optional.empty();
+      }
+      return claim(next.id(), lease, maxAttempts);
+    }
+    return Optional.empty();
+  }
+
   /** {@inheritDoc}. */
   @Override
-  public Optional<AuthoringRequest> claimNext(Duration lease, int maxConcurrentPerCohort) {
-    return jdbc
-        .query(
-            """
-            update llm.authoring_requests r
-            set status = 'GENERATING', attempt_count = attempt_count + 1,
-                claimed_at = now(), lease_until = now() + make_interval(secs => ?),
-                claim_token = gen_random_uuid(), updated_at = now(),
-                failure_code = null, failure_detail_safe = null
-            where r.id = (
-              select c.id from llm.authoring_requests c
-              where ((c.status = 'PENDING' and c.next_attempt_at <= now())
-                  or (c.status = 'GENERATING' and c.lease_until <= now()))
-                and (select count(*) from llm.authoring_requests g
-                     where g.course_cohort_id = c.course_cohort_id
-                       and g.status = 'GENERATING' and g.lease_until > now())
-                    < ?
-              order by c.created_at
-              for update skip locked
-              limit 1)
-            returning\s"""
-                + COLUMNS,
-            requests,
-            lease.toMillis() / MILLIS_PER_SECOND,
-            maxConcurrentPerCohort)
-        .stream()
-        .findFirst();
+  public int failExhausted(int maxAttempts) {
+    return jdbc.update(
+        """
+        update llm.authoring_requests
+        set status = 'FAILED', failure_code = ?, failure_detail_safe = ?, updated_at = now(),
+            finished_at = now(), claimed_at = null, lease_until = null, claim_token = null
+        where attempt_count >= ?
+          and (status = 'PENDING' or (status = 'GENERATING' and lease_until <= now()))
+        """,
+        ATTEMPTS_EXHAUSTED,
+        EXHAUSTED_DETAIL,
+        maxAttempts);
   }
 
   /** {@inheritDoc}. */
@@ -258,6 +290,98 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
         .findFirst();
   }
 
+  // Pending rows in an already saturated cohort wait without consuming attempts.
+  private void deferOverCapacity(int maxConcurrentPerCohort) {
+    jdbc.update(
+        """
+        update llm.authoring_requests c
+        set next_attempt_at = now() + make_interval(secs => ?), updated_at = now()
+        where c.status = 'PENDING' and c.next_attempt_at <= now()
+          and (select count(*) from llm.authoring_requests g
+               where g.course_cohort_id = c.course_cohort_id
+                 and g.status = 'GENERATING' and g.lease_until > now()) >= ?
+        """,
+        ADMISSION_DEFER_SECONDS,
+        maxConcurrentPerCohort);
+  }
+
+  private Optional<Candidate> findCandidate(int maxAttempts, int maxConcurrentPerCohort) {
+    return jdbc
+        .query(
+            """
+            select c.id, c.course_cohort_id, c.status
+            from llm.authoring_requests c
+            where c.attempt_count < ?
+              and ((c.status = 'PENDING' and c.next_attempt_at <= now())
+                or (c.status = 'GENERATING' and c.lease_until <= now()))
+              and (select count(*) from llm.authoring_requests g
+                   where g.course_cohort_id = c.course_cohort_id
+                     and g.status = 'GENERATING' and g.lease_until > now()) < ?
+            order by c.created_at
+            for update skip locked
+            limit 1
+            """,
+            candidates,
+            maxAttempts,
+            maxConcurrentPerCohort)
+        .stream()
+        .findFirst();
+  }
+
+  private boolean tryAdvisoryLock(UUID courseCohortId) {
+    Boolean locked =
+        jdbc.queryForObject(
+            "select pg_try_advisory_xact_lock(hashtextextended(?, 0))",
+            Boolean.class,
+            courseCohortId.toString());
+    return Boolean.TRUE.equals(locked);
+  }
+
+  private int countActive(UUID courseCohortId) {
+    Integer count =
+        jdbc.queryForObject(
+            """
+            select count(*) from llm.authoring_requests
+            where course_cohort_id = ? and status = 'GENERATING' and lease_until > now()
+            """,
+            Integer.class,
+            courseCohortId);
+    return count == null ? 0 : count;
+  }
+
+  private Optional<AuthoringRequest> claim(UUID id, Duration lease, int maxAttempts) {
+    return jdbc
+        .query(
+            """
+            update llm.authoring_requests
+            set status = 'GENERATING', attempt_count = attempt_count + 1, claimed_at = now(),
+                lease_until = now() + make_interval(secs => ?), claim_token = gen_random_uuid(),
+                updated_at = now(), failure_code = null, failure_detail_safe = null
+            where id = ? and attempt_count < ?
+            returning\s"""
+                + COLUMNS,
+            requests,
+            lease.toMillis() / MILLIS_PER_SECOND,
+            id,
+            maxAttempts)
+        .stream()
+        .findFirst();
+  }
+
+  private void deferIfPending(Candidate candidate) {
+    if (!"PENDING".equals(candidate.status())) {
+      return;
+    }
+    jdbc.update(
+        """
+        update llm.authoring_requests
+        set next_attempt_at = now() + make_interval(secs => ?), updated_at = now()
+        where id = ? and status = 'PENDING'
+        """,
+        ADMISSION_DEFER_SECONDS,
+        candidate.id());
+  }
+
   private AuthoringRequest mapRequest(ResultSet rs) throws SQLException {
     String failureCode = rs.getString("failure_code");
     AuthoringFailure failure =
@@ -298,7 +422,7 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
     try {
       return mapper.writeValueAsString(files.stream().map(StoredFile::of).toList());
     } catch (JsonProcessingException exception) {
-      throw new IllegalStateException("No se pudo serializar el snapshot de autoría", exception);
+      throw new IllegalStateException("Could not serialize the authoring snapshot", exception);
     }
   }
 
@@ -306,11 +430,11 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
     try {
       return mapper.readValue(json, FILES).stream().map(StoredFile::toFile).toList();
     } catch (JsonProcessingException exception) {
-      throw new IllegalStateException("Snapshot de autoría ilegible", exception);
+      throw new IllegalStateException("Authoring snapshot is unreadable", exception);
     }
   }
 
-  /** Archivo del snapshot en la columna JSONB, con claves snake_case. */
+  /** Snapshot file stored in the JSONB column, with snake_case keys. */
   private record StoredFile(
       String path,
       String content,
@@ -324,4 +448,7 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
       return new SnapshotFile(path, content, sha256);
     }
   }
+
+  /** Claim candidate selected under a row lock. */
+  private record Candidate(UUID id, UUID courseCohortId, String status) { }
 }

@@ -9,17 +9,34 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringOperationKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.SnapshotFile;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-/** Persistencia real de la cola de autoría y del ChangeSet. */
+/** Real persistence for the authoring queue and its ChangeSet. */
 class AuthoringRequestStoreIT extends AbstractIntegrationIT {
   private static final String SHA = "0".repeat(64);
+  private static final int MAX_ATTEMPTS = 3;
 
   @Autowired
   private AuthoringRequestStore store;
+  private final List<UUID> cohorts = new ArrayList<>();
+
+  @AfterEach
+  void cleanUp() {
+    for (UUID cohort : cohorts) {
+      jdbc.update("delete from llm.authoring_requests where course_cohort_id = ?", cohort);
+    }
+  }
 
   @Test
   void idempotencyKeyReturnsTheAlreadyStoredRequest() {
@@ -36,20 +53,43 @@ class AuthoringRequestStoreIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void claimsAtMostThreeConcurrentJobsPerCohortAndDoesNotBlockAnotherCohort() {
+  void concurrentClaimersCannotExceedTheCohortLimitAndAnotherCohortProgresses()
+      throws Exception {
     UUID cohort = UUID.randomUUID();
     UUID teacher = UUID.randomUUID();
     UUID challenge = UUID.randomUUID();
     for (int i = 0; i < 4; i++) {
       store.saveIfAbsent(newRequest(cohort, teacher, challenge, "key-" + i, "payload-" + i));
     }
+    claim();
+    claim();
+
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    CountDownLatch start = new CountDownLatch(1);
+    List<Future<Optional<AuthoringRequest>>> results = new ArrayList<>();
+    try {
+      for (int i = 0; i < 2; i++) {
+        results.add(pool.submit(() -> {
+          start.await();
+          return store.claimNext(Duration.ofMinutes(1), 3, MAX_ATTEMPTS);
+        }));
+      }
+      start.countDown();
+      long claimed = 0;
+      for (Future<Optional<AuthoringRequest>> result : results) {
+        if (result.get(10, TimeUnit.SECONDS).isPresent()) {
+          claimed++;
+        }
+      }
+      assertThat(claimed).isEqualTo(1);
+    } finally {
+      pool.shutdownNow();
+    }
+    assertThat(activeGenerating(cohort)).isEqualTo(3);
+
     UUID otherCohort = UUID.randomUUID();
     store.saveIfAbsent(newRequest(otherCohort, teacher, challenge, "other", "payload"));
-
-    assertThat(store.claimNext(Duration.ofMinutes(1), 3)).isPresent();
-    assertThat(store.claimNext(Duration.ofMinutes(1), 3)).isPresent();
-    assertThat(store.claimNext(Duration.ofMinutes(1), 3)).isPresent();
-    var other = store.claimNext(Duration.ofMinutes(1), 3);
+    var other = store.claimNext(Duration.ofMinutes(1), 3, MAX_ATTEMPTS);
     assertThat(other).isPresent();
     assertThat(other.orElseThrow().courseCohortId()).isEqualTo(otherCohort);
   }
@@ -60,14 +100,50 @@ class AuthoringRequestStoreIT extends AbstractIntegrationIT {
     UUID teacher = UUID.randomUUID();
     UUID challenge = UUID.randomUUID();
     var saved = store.saveIfAbsent(newRequest(cohort, teacher, challenge, "lease", "payload"));
-    var first = store.claimNext(Duration.ofSeconds(30), 3).orElseThrow();
-    jdbc.update("update llm.authoring_requests set lease_until = now() - interval '1 second'"
-        + " where id = ?", first.id());
+    var first = claim();
+    expireLease(first.id());
 
-    var second = store.claimNext(Duration.ofSeconds(30), 3).orElseThrow();
+    var second = claim();
 
     assertThat(second.id()).isEqualTo(saved.request().id());
     assertThat(second.attempts()).isEqualTo(2);
+  }
+
+  @Test
+  void aStaleCompletionCannotOverwriteTheReclaimedAttempt() {
+    UUID cohort = UUID.randomUUID();
+    UUID teacher = UUID.randomUUID();
+    UUID challenge = UUID.randomUUID();
+    var saved = store.saveIfAbsent(newRequest(cohort, teacher, challenge, "stale", "payload"));
+    var first = claim();
+    expireLease(first.id());
+    var second = claim();
+    AuthoringChangeSet changeSet = changeSet(saved.request());
+
+    assertThat(store.markReady(
+        first.id(), first.attempts(), changeSet, "{}", SHA, UUID.randomUUID(), "fake", "model"))
+        .isFalse();
+    assertThat(store.markReady(
+        second.id(), second.attempts(), changeSet, "{}", SHA, UUID.randomUUID(), "fake", "model"))
+        .isTrue();
+  }
+
+  @Test
+  void anExhaustedThirdAttemptCannotBeClaimedAgain() {
+    UUID cohort = UUID.randomUUID();
+    UUID teacher = UUID.randomUUID();
+    UUID challenge = UUID.randomUUID();
+    var saved = store.saveIfAbsent(newRequest(cohort, teacher, challenge, "exhausted", "payload"));
+    jdbc.update(
+        "update llm.authoring_requests set status = 'GENERATING', attempt_count = 3,"
+            + " lease_until = now() - interval '1 second' where id = ?",
+        saved.request().id());
+
+    assertThat(store.failExhausted(MAX_ATTEMPTS)).isEqualTo(1);
+    assertThat(jdbc.queryForObject(
+        "select failure_code from llm.authoring_requests where id = ?",
+        String.class, saved.request().id())).isEqualTo("ATTEMPTS_EXHAUSTED");
+    assertThat(store.claimNext(Duration.ofMinutes(1), 3, MAX_ATTEMPTS)).isEmpty();
   }
 
   @Test
@@ -76,13 +152,9 @@ class AuthoringRequestStoreIT extends AbstractIntegrationIT {
     UUID teacher = UUID.randomUUID();
     UUID challenge = UUID.randomUUID();
     var saved = store.saveIfAbsent(newRequest(cohort, teacher, challenge, "ready", "payload"));
-    var claimed = store.claimNext(Duration.ofMinutes(1), 3).orElseThrow();
+    var claimed = claim();
     UUID requestId = saved.request().id();
-    AuthoringChangeSet changeSet =
-        new AuthoringChangeSet(
-            1, requestId, cohort, challenge, "base", requestId.toString(), "Resumen",
-            List.of(new AuthoringOperation(
-                AuthoringOperationKind.MODIFY, "README.md", SHA, "# Hola 2")));
+    AuthoringChangeSet changeSet = changeSet(saved.request());
 
     assertThat(store.markReady(
         requestId, claimed.attempts(), changeSet, "{}", SHA, UUID.randomUUID(), "fake", "model"))
@@ -93,11 +165,41 @@ class AuthoringRequestStoreIT extends AbstractIntegrationIT {
     assertThat(store.findChangeSet(requestId)).isPresent();
   }
 
+  private AuthoringRequest claim() {
+    return store.claimNext(Duration.ofMinutes(1), 3, MAX_ATTEMPTS).orElseThrow();
+  }
+
+  private void expireLease(UUID id) {
+    jdbc.update(
+        "update llm.authoring_requests set lease_until = now() - interval '1 second'"
+            + " where id = ?",
+        id);
+  }
+
+  private int activeGenerating(UUID cohort) {
+    Integer active = jdbc.queryForObject(
+        "select count(*) from llm.authoring_requests where course_cohort_id = ?"
+            + " and status = 'GENERATING' and lease_until > now()",
+        Integer.class, cohort);
+    return active == null ? 0 : active;
+  }
+
+  private static AuthoringChangeSet changeSet(AuthoringRequest request) {
+    return new AuthoringChangeSet(
+        1, request.id(), request.courseCohortId(), request.challengeId(), "base",
+        request.snapshotSha256(), "Summary",
+        List.of(new AuthoringOperation(
+            AuthoringOperationKind.MODIFY, "README.md", SHA, "# Hello 2")));
+  }
+
   private AuthoringRequestStore.NewRequest newRequest(
       UUID cohort, UUID teacher, UUID challenge, String key, String payload) {
-    SnapshotFile file = new SnapshotFile("README.md", "# Hola\n", SHA);
+    if (!cohorts.contains(cohort)) {
+      cohorts.add(cohort);
+    }
+    SnapshotFile file = new SnapshotFile("README.md", "# Hello\n", SHA);
     return new AuthoringRequestStore.NewRequest(
-        cohort, challenge, teacher, key, payload, "base", SHA, "Agregá validaciones",
+        cohort, challenge, teacher, key, payload, "base", SHA, "Add validations",
         List.of(file), "req-1", "trace-1");
   }
 }

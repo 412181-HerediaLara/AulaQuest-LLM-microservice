@@ -1,11 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.application.exception;
 
-/** El pedido venció sin entregar un ChangeSet. */
+/** The request expired without delivering a ChangeSet. */
 public final class AuthoringExpiredException extends RuntimeException {
   private static final long serialVersionUID = 1L;
 
-  /** Crea la excepción con su detalle seguro. */
+  /** Creates the exception with its safe detail. */
   public AuthoringExpiredException() {
-    super("El pedido de ChangeSet venció");
+    super("The ChangeSet request expired");
   }
 }

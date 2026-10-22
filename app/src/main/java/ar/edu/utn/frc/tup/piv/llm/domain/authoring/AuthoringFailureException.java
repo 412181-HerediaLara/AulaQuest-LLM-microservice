@@ -1,23 +1,23 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.authoring;
 
-/** Fallo clasificado de la generación de un ChangeSet.
- * @param code código estable
- * @param detailSafe detalle sin secretos
- * @param retryable si el worker puede reintentar el trabajo */
+/** Classified failure while generating a ChangeSet.
+ * @param code stable code
+ * @param detailSafe detail without secrets
+ * @param retryable whether the worker may retry the job */
 public final class AuthoringFailureException extends RuntimeException {
   private static final long serialVersionUID = 1L;
 
-  /** Código estable del fallo. */
+  /** Stable failure code. */
   private final String code;
-  /** Detalle seguro para el cliente. */
+  /** Client-safe detail. */
   private final String detailSafe;
-  /** Si el fallo es transitorio. */
+  /** Whether the failure is transient. */
   private final boolean retryable;
 
   /**
-   * @param codeParam código estable
-   * @param detailSafeParam detalle seguro
-   * @param retryableParam si se puede reintentar
+   * @param codeParam stable code
+   * @param detailSafeParam safe detail
+   * @param retryableParam whether retry is allowed
    */
   public AuthoringFailureException(String codeParam, String detailSafeParam, boolean retryableParam) {
     super(detailSafeParam);
@@ -26,17 +26,17 @@ public final class AuthoringFailureException extends RuntimeException {
     this.retryable = retryableParam;
   }
 
-  /** @return código estable del fallo */
+  /** @return stable failure code */
   public String code() {
     return code;
   }
 
-  /** @return detalle seguro para el cliente */
+  /** @return client-safe detail */
   public String detailSafe() {
     return detailSafe;
   }
 
-  /** @return si el worker puede reintentar el trabajo */
+  /** @return whether the worker may retry the job */
   public boolean retryable() {
     return retryable;
   }

@@ -25,59 +25,59 @@ import java.util.Locale;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
-/** Genera un ChangeSet con la función AUTHORING, por el AI Gateway y el
- * presupuesto de la cohorte. Sólo devuelve ChangeSets validados. */
+/** Generates a ChangeSet with the AUTHORING function through the AI Gateway
+ * and the cohort budget. Returns validated ChangeSets only. */
 @Component
 public class AuthoringChangeSetProducer {
-  /** Código de presupuesto agotado. */
+  /** Budget exhausted code. */
   static final String BUDGET_EXHAUSTED = "BUDGET_EXHAUSTED";
-  /** Código de curso sin IA. */
+  /** Course without AI code. */
   static final String AI_DISABLED = "AI_DISABLED";
-  /** Código de deployment ausente o deshabilitado. */
+  /** Missing or disabled deployment code. */
   static final String DEPLOYMENT_UNAVAILABLE = "DEPLOYMENT_UNAVAILABLE";
-  /** Código de respuesta inválida del modelo. */
+  /** Invalid model response code. */
   static final String INVALID_CHANGE_SET = "INVALID_CHANGE_SET";
-  /** Código de timeout del proveedor. */
+  /** Provider timeout code. */
   static final String PROVIDER_TIMEOUT = "PROVIDER_TIMEOUT";
-  /** Código de proveedor transitoriamente no disponible. */
+  /** Transient provider unavailable code. */
   static final String PROVIDER_UNAVAILABLE = "PROVIDER_UNAVAILABLE";
-  /** Código de rechazo definitivo del proveedor. */
+  /** Definitive provider rejection code. */
   static final String PROVIDER_REJECTED = "PROVIDER_REJECTED";
 
-  /** Instrucción de sistema: contrato cerrado, sin markdown. */
+  /** System instruction: closed contract, no markdown. */
   private static final String SYSTEM_PROMPT =
       """
-      Sos un copiloto de autoría de desafíos prácticos.
-      Devolvés EXCLUSIVAMENTE un objeto JSON válido con este schema, sin markdown,
-      sin explicación y sin texto fuera del JSON:
+      You are a practical challenge authoring copilot.
+      Return EXCLUSIVELY a valid JSON object with this schema, without markdown,
+      without explanation and without text outside the JSON:
       {"schema_version":1,"request_id":"uuid","course_cohort_id":"uuid",
        "challenge_id":"uuid","base_revision":"string","snapshot_sha256":"string",
        "summary":"string","operations":[{"operation":"CREATE|MODIFY|DELETE",
        "path":"relative/path","before_sha256":"hex o null","after_content":"string o null"}]}
-      Reglas: no inventes request_id, course_cohort_id, challenge_id, base_revision ni
-      snapshot_sha256; copiá los valores del pedido. CREATE lleva before_sha256 null y
-      after_content completo. MODIFY y DELETE llevan before_sha256 del snapshot.
-      DELETE lleva after_content null. Las rutas son relativas, normalizadas, sin ..,
-      sin ruta absoluta y nunca .git. No superes los límites de tamaño del pedido.
+      Rules: do not invent request_id, course_cohort_id, challenge_id, base_revision or
+      snapshot_sha256; copy the values from the request. CREATE has before_sha256 null and
+      complete after_content. MODIFY and DELETE carry the snapshot before_sha256.
+      DELETE has after_content null. Paths are relative, normalized, without ..,
+      without absolute paths and never .git. Do not exceed the request size limits.
       """;
 
-  /** Invocación por el AI Gateway. */
+  /** AI Gateway invocation. */
   private final ModelInvocationService models;
-  /** Bolsa existente del curso. */
+  /** Existing course budget. */
   private final CourseBudgetGate budget;
-  /** Validador estricto del ChangeSet. */
+  /** Strict ChangeSet validator. */
   private final ChangeSetJsonReader reader;
-  /** Serializador del prompt. */
+  /** Prompt serializer. */
   private final ObjectMapper mapper;
-  /** Huellas del contenido validado. */
+  /** Validated content hashes. */
   private final AuthoringHashes hashes;
 
   /**
-   * @param modelsParam invocación por el AI Gateway
-   * @param budgetParam bolsa existente del curso
-   * @param readerParam validador estricto
-   * @param mapperParam serializador JSON
-   * @param hashesParam huellas
+   * @param modelsParam AI Gateway invocation
+   * @param budgetParam existing course budget
+   * @param readerParam strict validator
+   * @param mapperParam JSON serializer
+   * @param hashesParam hashes
    */
   public AuthoringChangeSetProducer(
       ModelInvocationService modelsParam,
@@ -92,13 +92,13 @@ public class AuthoringChangeSetProducer {
     this.hashes = hashesParam;
   }
 
-  /** ChangeSet validado y su metadata de auditoría.
-   * @param changeSet ChangeSet validado
-   * @param contentJson JSON compacto con claves snake_case
-   * @param contentSha256 hash del JSON
-   * @param deploymentId deployment usado
-   * @param provider proveedor
-   * @param modelId modelo */
+  /** Validated ChangeSet and audit metadata.
+   * @param changeSet validated ChangeSet
+   * @param contentJson compact JSON with snake_case keys
+   * @param contentSha256 JSON hash
+   * @param deploymentId used deployment
+   * @param provider provider
+   * @param modelId model */
   public record Produced(
       AuthoringChangeSet changeSet,
       String contentJson,
@@ -108,14 +108,14 @@ public class AuthoringChangeSetProducer {
       String modelId) { }
 
   /**
-   * @param request pedido reclamado
-   * @param timeout límite de la invocación
-   * @return el ChangeSet validado
+   * @param request claimed request
+   * @param timeout invocation limit
+   * @return the validated ChangeSet
    */
   public Produced produce(AuthoringRequest request, java.time.Duration timeout) {
     if (budget.exhausted(request.courseCohortId())) {
       throw new AuthoringFailureException(
-          BUDGET_EXHAUSTED, "La bolsa de IA del curso está agotada", false);
+          BUDGET_EXHAUSTED, "The course AI budget is exhausted", false);
     }
     ModelInvocationResult result;
     try {
@@ -163,7 +163,7 @@ public class AuthoringChangeSetProducer {
           + "\ninstruction:\n" + request.instruction()
           + "\nsnapshot:\n" + files;
     } catch (JsonProcessingException exception) {
-      throw new IllegalStateException("No se pudo armar el prompt de autoría", exception);
+      throw new IllegalStateException("Could not build the authoring prompt", exception);
     }
   }
 
@@ -171,22 +171,22 @@ public class AuthoringChangeSetProducer {
     for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
       if (cause instanceof BudgetExceededException) {
         return new AuthoringFailureException(
-            BUDGET_EXHAUSTED, "La bolsa de IA del curso está agotada", false);
+            BUDGET_EXHAUSTED, "The course AI budget is exhausted", false);
       }
       if (cause instanceof CourseAiDisabledException) {
-        return new AuthoringFailureException(AI_DISABLED, "Este curso no usa IA.", false);
+        return new AuthoringFailureException(AI_DISABLED, "This course does not use AI.", false);
       }
       if (cause instanceof ModelTimeoutException) {
         return new AuthoringFailureException(
-            PROVIDER_TIMEOUT, "El proveedor no respondió a tiempo", true);
+            PROVIDER_TIMEOUT, "The provider did not answer in time", true);
       }
       if (cause instanceof ProviderUnavailableException) {
         return new AuthoringFailureException(
-            PROVIDER_UNAVAILABLE, "El proveedor no está disponible", true);
+            PROVIDER_UNAVAILABLE, "The provider is unavailable", true);
       }
       if (cause instanceof InvalidModelResponseException) {
         return new AuthoringFailureException(
-            INVALID_CHANGE_SET, "La respuesta del modelo no es un ChangeSet válido", false);
+            INVALID_CHANGE_SET, "The model response is not a valid ChangeSet", false);
       }
       if (cause instanceof ProviderException provider) {
         return providerFailure(provider);
@@ -197,10 +197,10 @@ public class AuthoringChangeSetProducer {
     }
     if (failure instanceof IllegalStateException) {
       return new AuthoringFailureException(
-          DEPLOYMENT_UNAVAILABLE, "No hay un modelo AUTHORING disponible para la cohorte", false);
+          DEPLOYMENT_UNAVAILABLE, "No AUTHORING model is available for the cohort", false);
     }
     return new AuthoringFailureException(
-        PROVIDER_UNAVAILABLE, "La generación del ChangeSet falló", false);
+        PROVIDER_UNAVAILABLE, "ChangeSet generation failed", false);
   }
 
   private static AuthoringFailureException providerFailure(ProviderException provider) {
@@ -211,11 +211,11 @@ public class AuthoringChangeSetProducer {
             || code.startsWith("PROVIDER_HTTP_5");
     return new AuthoringFailureException(
         retryable ? PROVIDER_UNAVAILABLE : PROVIDER_REJECTED,
-        retryable ? "El proveedor no está disponible" : "El proveedor rechazó la solicitud",
+        retryable ? "The provider is unavailable" : "The provider rejected the request",
         retryable);
   }
 
-  /** Archivo del snapshot en el prompt, con claves estables. */
+  /** Snapshot file in the prompt, with stable keys. */
   private record PromptFile(
       String path,
       String content,

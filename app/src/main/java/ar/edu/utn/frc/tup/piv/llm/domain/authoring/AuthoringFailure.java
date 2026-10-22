@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.authoring;
 
-/** Fallo seguro de un pedido: código estable y detalle sin secretos ni prompts.
- * @param code código estable para el cliente
- * @param detailSafe detalle apto para el docente */
+/** Safe request failure: stable code and detail without secrets or prompts.
+ * @param code stable client-facing code
+ * @param detailSafe teacher-safe detail */
 public record AuthoringFailure(String code, String detailSafe) { }

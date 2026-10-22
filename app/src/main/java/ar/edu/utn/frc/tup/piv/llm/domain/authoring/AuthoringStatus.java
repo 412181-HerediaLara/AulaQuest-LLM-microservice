@@ -1,15 +1,15 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.authoring;
 
-/** Estado durable de un pedido de ChangeSet. */
+/** Durable state of a ChangeSet request. */
 public enum AuthoringStatus {
-  /** Aceptado y esperando turno en la cola. */
+  /** Accepted and waiting for a queue turn. */
   PENDING,
-  /** Reclamado por un worker; el lease evita dos ejecuciones a la vez. */
+  /** Claimed by a worker; the lease prevents two concurrent executions. */
   GENERATING,
-  /** ChangeSet validado y disponible para Prácticos. */
+  /** ChangeSet validated and available to Practical. */
   READY,
-  /** Falló de forma segura; el motivo queda en {@code failureCode}. */
+  /** Failed safely; the reason is stored in {@code failureCode}. */
   FAILED,
-  /** Venció sin consumirse. */
+  /** Expired without being consumed. */
   EXPIRED
 }

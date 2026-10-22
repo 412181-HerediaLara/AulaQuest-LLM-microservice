@@ -7,11 +7,11 @@ import java.util.List;
 import java.util.UUID;
 
 /** ChangeSet schema v1 en snake_case.
- * @param schemaVersion versión
+ * @param schemaVersion contract version
  * @param requestId UUID durable
  * @param courseCohortId cohorte
- * @param challengeId desafío
- * @param baseRevision revisión del repositorio
+ * @param challengeId challenge
+ * @param baseRevision repository revision
  * @param snapshotSha256 hash del manifiesto
  * @param summary resumen
  * @param operations cambios */
@@ -41,7 +41,7 @@ public record AuthoringChangeSetResponse(
         changeSet.operations().stream().map(Operation::of).toList());
   }
 
-  /** Operación en snake_case.
+  /** Operation in snake_case.
    * @param operation tipo
    * @param path ruta
    * @param beforeSha256 hash previo

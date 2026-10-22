@@ -12,13 +12,13 @@ import java.util.UUID;
 public interface AuthoringRequestStore {
   /** Pedido nuevo a guardar.
    * @param courseCohortId cohorte
-   * @param challengeId desafío
+   * @param challengeId challenge
    * @param requestedBy docente delegado
    * @param idempotencyKey clave del llamador
-   * @param payloadSha256 huella canónica
-   * @param baseRevision revisión del repositorio
+   * @param payloadSha256 canonical hash
+   * @param baseRevision repository revision
    * @param snapshotSha256 hash del manifiesto
-   * @param instruction instrucción del docente
+   * @param instruction teacher instruction
    * @param snapshot archivos del manifiesto
    * @param requestId {@code X-Request-Id} de origen
    * @param traceparent contexto W3C de origen */
@@ -38,13 +38,13 @@ public interface AuthoringRequestStore {
   /** Resultado de guardar.
    * @param request pedido nuevo o el existente con la misma clave
    * @param payloadSha256 huella del pedido guardado
-   * @param created si se creó ahora */
+   * @param created whether it was created now */
   record Saved(AuthoringRequest request, String payloadSha256, boolean created) { }
 
   /** ChangeSet persistido.
    * @param contentJson JSON validado con claves snake_case
    * @param contentSha256 hash del JSON
-   * @param deploymentId deployment que lo generó
+   * @param deploymentId deployment that produced it
    * @param provider proveedor
    * @param modelId modelo */
   record StoredChangeSet(
@@ -52,7 +52,7 @@ public interface AuthoringRequestStore {
 
   /**
    * @param request pedido a guardar
-   * @return el pedido y si se creó
+   * @return the request and whether it was created
    */
   Saved saveIfAbsent(NewRequest request);
 
@@ -73,17 +73,27 @@ public interface AuthoringRequestStore {
   Optional<AuthoringRequest> find(UUID courseCohortId, UUID requestedBy, UUID id);
 
   /**
-   * Toma un pedido pendiente o uno cuyo lease venció, sólo si su cohorte no
-   * superó el máximo de jobs vigentes.
-   * @param lease duración del lease
-   * @param maxConcurrentPerCohort máximo de jobs simultáneos por cohorte
-   * @return el pedido reclamado, si hay
+   * Claims a pending request or one whose lease expired, only when its cohort
+   * has not exceeded the maximum active jobs.
+   * @param lease lease duration
+   * @param maxConcurrentPerCohort maximum simultaneous jobs per cohort
+   * @param maxAttempts maximum total attempts per request
+   * @return the claimed request, if any
    */
-  Optional<AuthoringRequest> claimNext(Duration lease, int maxConcurrentPerCohort);
+  Optional<AuthoringRequest> claimNext(
+      Duration lease, int maxConcurrentPerCohort, int maxAttempts);
+
+  /**
+   * Marks requests that already consumed every attempt as FAILED instead of
+   * claiming them again.
+   * @param maxAttempts maximum total attempts per request
+   * @return how many requests were failed
+   */
+  int failExhausted(int maxAttempts);
 
   /**
    * @param id pedido
-   * @param attempt intento que lo terminó
+   * @param attempt attempt that finished it
    * @param changeSet ChangeSet validado
    * @param contentJson JSON validado
    * @param contentSha256 hash del JSON
@@ -104,9 +114,9 @@ public interface AuthoringRequestStore {
 
   /**
    * @param id pedido
-   * @param attempt intento que falló
-   * @param delay espera antes del próximo intento
-   * @param code código seguro
+   * @param attempt attempt that failed
+   * @param delay wait before the next attempt
+   * @param code safe code
    * @param detail detalle seguro
    * @return falso si el pedido ya no es de ese intento
    */
@@ -114,8 +124,8 @@ public interface AuthoringRequestStore {
 
   /**
    * @param id pedido
-   * @param attempt intento que falló
-   * @param code código seguro
+   * @param attempt attempt that failed
+   * @param code safe code
    * @param detail detalle seguro
    * @return falso si el pedido ya no es de ese intento
    */

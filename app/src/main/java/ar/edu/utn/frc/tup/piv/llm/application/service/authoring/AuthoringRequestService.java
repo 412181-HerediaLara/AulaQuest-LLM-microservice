@@ -19,24 +19,24 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Alta y consulta de pedidos durables de ChangeSet. El alta solo valida y
- * encola: la generación la hace el worker fuera de la petición HTTP. */
+/** Creates and reads durable ChangeSet requests. Creation only validates and
+ * enqueues; generation runs in the worker outside the HTTP request. */
 @Service
 public class AuthoringRequestService {
-  /** Largo máximo de la instrucción. */
+  /** Maximum instruction length. */
   private static final int MAX_INSTRUCTION_CHARS = 4000;
 
-  /** Persistencia y cola. */
+  /** Persistence and queue. */
   private final AuthoringRequestStore store;
-  /** Huellas canónicas. */
+  /** Canonical hashes. */
   private final AuthoringHashes hashes;
-  /** Lector estricto del ChangeSet. */
+  /** Strict ChangeSet reader. */
   private final ChangeSetJsonReader reader;
 
   /**
-   * @param storeParam persistencia y cola
-   * @param hashesParam huellas canónicas
-   * @param readerParam lector del ChangeSet
+   * @param storeParam persistence and queue
+   * @param hashesParam canonical hashes
+   * @param readerParam ChangeSet reader
    */
   public AuthoringRequestService(
       AuthoringRequestStore storeParam,
@@ -47,12 +47,12 @@ public class AuthoringRequestService {
     this.reader = readerParam;
   }
 
-  /** Datos del alta.
-   * @param challengeId desafío
-   * @param baseRevision revisión vista por Prácticos
-   * @param snapshotSha256 hash del manifiesto enviado
-   * @param instruction instrucción del docente
-   * @param snapshot archivos del manifiesto */
+  /** Creation data.
+   * @param challengeId challenge
+   * @param baseRevision revision seen by Practical
+   * @param snapshotSha256 sent manifest hash
+   * @param instruction teacher instruction
+   * @param snapshot manifest files */
   public record Command(
       UUID challengeId,
       String baseRevision,
@@ -60,18 +60,18 @@ public class AuthoringRequestService {
       String instruction,
       List<SnapshotFile> snapshot) { }
 
-  /** Resultado del alta.
-   * @param request pedido nuevo o existente
-   * @param created si se creó ahora */
+  /** Creation result.
+   * @param request new or existing request
+   * @param created whether it was created now */
   public record Accepted(AuthoringRequest request, boolean created) { }
 
   /**
-   * Acepta el pedido o devuelve el existente si repite clave y payload.
-   * @param courseCohortId cohorte del path
-   * @param command datos del alta
-   * @param idempotencyKey clave del header
-   * @param actor identidad delegada
-   * @return el pedido y si se creó
+   * Accepts the request or returns the existing one when key and payload repeat.
+   * @param courseCohortId cohort from the path
+   * @param command creation data
+   * @param idempotencyKey header key
+   * @param actor delegated identity
+   * @return the request and whether it was created
    */
   @Transactional
   public Accepted request(
@@ -109,10 +109,10 @@ public class AuthoringRequestService {
   }
 
   /**
-   * @param courseCohortId cohorte
-   * @param id pedido
-   * @param actor docente delegado
-   * @return el estado del pedido
+   * @param courseCohortId cohort
+   * @param id request
+   * @param actor delegated teacher
+   * @return request status
    */
   @Transactional(readOnly = true)
   public AuthoringRequest status(UUID courseCohortId, UUID id, CallerIdentity actor) {
@@ -120,10 +120,10 @@ public class AuthoringRequestService {
   }
 
   /**
-   * @param courseCohortId cohorte
-   * @param id pedido
-   * @param actor docente delegado
-   * @return el ChangeSet sólo si está READY
+   * @param courseCohortId cohort
+   * @param id request
+   * @param actor delegated teacher
+   * @return the ChangeSet only when READY
    */
   @Transactional(readOnly = true)
   public AuthoringChangeSet changeSet(UUID courseCohortId, UUID id, CallerIdentity actor) {
@@ -143,14 +143,14 @@ public class AuthoringRequestService {
             .orElseThrow(
                 () ->
                     new IllegalStateException(
-                        "El pedido READY no tiene ChangeSet: " + request.id()));
+                        "READY request has no ChangeSet: " + request.id()));
     return reader.read(stored.contentJson(), request);
   }
 
   private AuthoringRequest owned(UUID courseCohortId, UUID id, CallerIdentity actor) {
     return store
         .find(courseCohortId, actor.delegatedUserId(), id)
-        .orElseThrow(() -> new ResourceNotFoundException("El pedido de ChangeSet no existe"));
+        .orElseThrow(() -> new ResourceNotFoundException("The ChangeSet request does not exist"));
   }
 
   private static String codeOf(AuthoringRequest request) {
@@ -164,35 +164,35 @@ public class AuthoringRequestService {
     return new Accepted(saved.request(), false);
   }
 
-  // Valida el contrato de entrada y devuelve el hash canónico del manifiesto.
+  // Validates the input contract and the canonical manifest hash match.
   private void validate(
       UUID courseCohortId, Command command, String idempotencyKey, UUID teacher) {
     List<String> violations = new ArrayList<>();
     if (courseCohortId == null) {
-      violations.add("course_cohort_id es obligatorio");
+      violations.add("course_cohort_id is required");
     }
     if (teacher == null) {
-      violations.add("La identidad delegada es obligatoria");
+      violations.add("The delegated identity is required");
     }
     if (idempotencyKey == null || idempotencyKey.isBlank()) {
-      violations.add("Idempotency-Key es obligatoria");
+      violations.add("Idempotency-Key is required");
     }
     if (command.challengeId() == null) {
-      violations.add("challenge_id es obligatorio");
+      violations.add("challenge_id is required");
     }
     if (command.baseRevision() == null || command.baseRevision().isBlank()) {
-      violations.add("base_revision es obligatoria");
+      violations.add("base_revision is required");
     }
     if (command.snapshotSha256() == null || command.snapshotSha256().isBlank()) {
-      violations.add("snapshot_sha256 es obligatorio");
+      violations.add("snapshot_sha256 is required");
     }
     if (command.instruction() == null || command.instruction().isBlank()) {
-      violations.add("instruction es obligatoria");
+      violations.add("instruction is required");
     } else if (command.instruction().strip().length() > MAX_INSTRUCTION_CHARS) {
-      violations.add("instruction supera el máximo de " + MAX_INSTRUCTION_CHARS + " caracteres");
+      violations.add("instruction exceeds the maximum of " + MAX_INSTRUCTION_CHARS + " characters");
     }
     if (command.snapshot() == null) {
-      violations.add("snapshot es obligatorio");
+      violations.add("snapshot is required");
     } else {
       validateSnapshot(command.snapshot(), violations);
     }
@@ -202,33 +202,33 @@ public class AuthoringRequestService {
     String manifest = hashes.manifestSha256(command.snapshot());
     if (!manifest.equalsIgnoreCase(command.snapshotSha256().strip())) {
       throw new InvalidAuthoringRequestException(
-          List.of("snapshot_sha256 no coincide con el manifiesto enviado"));
+          List.of("snapshot_sha256 does not match the sent manifest"));
     }
   }
 
   private void validateSnapshot(List<SnapshotFile> snapshot, List<String> violations) {
     AuthoringHashes.duplicatePaths(snapshot)
         .forEach(
-            path -> violations.add("path repetido en el snapshot: " + path));
+            path -> violations.add("duplicate path in snapshot: " + path));
     for (SnapshotFile file : snapshot) {
       if (file == null) {
-        violations.add("El snapshot contiene un archivo nulo");
+        violations.add("The snapshot contains a null file");
         continue;
       }
       if (!AuthoringPaths.isSafe(file.path())) {
-        violations.add("path inválido o fuera del repositorio: " + safePath(file.path()));
+        violations.add("invalid or out-of-repository path: " + safePath(file.path()));
       }
       if (file.content() == null) {
-        violations.add("El archivo " + safePath(file.path()) + " no tiene content");
+        violations.add("File " + safePath(file.path()) + " has no content");
       } else if (file.sha256() == null
           || !hashes.sha256(file.content()).equalsIgnoreCase(file.sha256().strip())) {
-        violations.add("sha256 no coincide con el contenido de " + safePath(file.path()));
+        violations.add("sha256 does not match the content of " + safePath(file.path()));
       }
     }
   }
 
-  // No repite el path crudo recibido para no reflejar contenido no confiable.
+  // Does not echo the raw path to avoid reflecting untrusted content.
   private static String safePath(String path) {
-    return path == null || path.isBlank() ? "<vacío>" : path;
+    return path == null || path.isBlank() ? "<empty>" : path;
   }
 }

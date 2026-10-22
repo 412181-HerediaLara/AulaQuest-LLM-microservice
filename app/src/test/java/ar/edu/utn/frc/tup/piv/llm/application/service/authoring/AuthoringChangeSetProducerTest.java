@@ -82,7 +82,7 @@ class AuthoringChangeSetProducerTest {
   void missingDeploymentFailsSafelyWithoutRetry() {
     when(budget.exhausted(cohort)).thenReturn(false);
     when(models.invoke(any(), anyString(), anyString(), any()))
-        .thenThrow(new IllegalStateException("La función authoring no tiene modelo asignado"));
+        .thenThrow(new IllegalStateException("The authoring function has no assigned model"));
 
     assertThatThrownBy(() -> producer.produce(request, Duration.ofSeconds(5)))
         .isInstanceOfSatisfying(AuthoringFailureException.class, failure -> {

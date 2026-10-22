@@ -41,9 +41,9 @@ public class GatewayBudget {
   private static final int GENERATOR_MAX_CALLS = 500;
   /** Tope diario de costo (USD) para la función GENERATOR. */
   private static final BigDecimal GENERATOR_MAX_COST_USD = BigDecimal.valueOf(5);
-  /** Tope diario de llamadas para el copiloto de autoría. */
+  /** Daily call cap for the authoring copilot. */
   private static final int AUTHORING_MAX_CALLS = 500;
-  /** Tope diario de costo (USD) para el copiloto de autoría. */
+  /** Daily cost cap (USD) for the authoring copilot. */
   private static final BigDecimal AUTHORING_MAX_COST_USD = BigDecimal.valueOf(5);
   /** Tope diario de llamadas para la función EMBEDDING. */
   private static final int EMBEDDING_MAX_CALLS = 10000;

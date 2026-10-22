@@ -1,19 +1,19 @@
 package ar.edu.utn.frc.tup.piv.llm.application.exception;
 
-/** El pedido terminó fallido con un código seguro. */
+/** The request failed with a stable, safe code. */
 public final class AuthoringFailedException extends RuntimeException {
   private static final long serialVersionUID = 1L;
 
-  /** Código estable del fallo. */
+  /** Stable failure code. */
   private final String code;
 
-  /** @param codeParam código estable del fallo */
+  /** @param codeParam stable failure code */
   public AuthoringFailedException(String codeParam) {
-    super("El pedido de ChangeSet falló");
+    super("The ChangeSet request failed");
     this.code = codeParam;
   }
 
-  /** @return código estable del fallo */
+  /** @return stable failure code */
   public String code() {
     return code;
   }

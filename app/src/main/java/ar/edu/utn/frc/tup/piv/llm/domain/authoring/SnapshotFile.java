@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.authoring;
 
-/** Archivo del manifiesto que Prácticos envía a LLM.
- * @param path ruta relativa normalizada
- * @param content contenido UTF-8 completo
- * @param sha256 SHA-256 hexadecimal del contenido */
+/** File in the manifest that Practical sends to LLM.
+ * @param path normalized relative path
+ * @param content complete UTF-8 content
+ * @param sha256 lowercase hexadecimal SHA-256 of the content */
 public record SnapshotFile(String path, String content, String sha256) { }

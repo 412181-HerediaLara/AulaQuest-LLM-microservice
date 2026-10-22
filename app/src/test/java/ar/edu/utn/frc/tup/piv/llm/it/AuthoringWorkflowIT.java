@@ -17,8 +17,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringOperation;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringOperationKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.SnapshotFile;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -36,10 +38,19 @@ class AuthoringWorkflowIT extends AbstractIntegrationIT {
   private ChangeSetJsonReader reader;
   @MockitoBean
   private AuthoringChangeSetProducer producer;
+  private final List<UUID> cohorts = new ArrayList<>();
+
+  @AfterEach
+  void cleanUp() {
+    for (UUID cohort : cohorts) {
+      jdbc.update("delete from llm.authoring_requests where course_cohort_id = ?", cohort);
+    }
+  }
 
   @Test
   void createsProcessesAndServesTheChangeSet() throws Exception {
     UUID cohort = UUID.randomUUID();
+    cohorts.add(cohort);
     UUID challenge = UUID.randomUUID();
     String key = UUID.randomUUID().toString();
     SnapshotFile file = new SnapshotFile("README.md", "# Hola\n", hashes.sha256("# Hola\n"));
@@ -87,6 +98,7 @@ class AuthoringWorkflowIT extends AbstractIntegrationIT {
   @Test
   void rejectsTheSameKeyWithAnotherPayload() throws Exception {
     UUID cohort = UUID.randomUUID();
+    cohorts.add(cohort);
     UUID challenge = UUID.randomUUID();
     String key = UUID.randomUUID().toString();
     SnapshotFile file = new SnapshotFile("README.md", "# Hola\n", hashes.sha256("# Hola\n"));
@@ -104,6 +116,7 @@ class AuthoringWorkflowIT extends AbstractIntegrationIT {
   @Test
   void rejectsAManifestHashThatDoesNotMatch() throws Exception {
     UUID cohort = UUID.randomUUID();
+    cohorts.add(cohort);
     UUID challenge = UUID.randomUUID();
     SnapshotFile file = new SnapshotFile("README.md", "# Hola\n", hashes.sha256("# Hola\n"));
     String body = body(challenge, "0".repeat(64), file);

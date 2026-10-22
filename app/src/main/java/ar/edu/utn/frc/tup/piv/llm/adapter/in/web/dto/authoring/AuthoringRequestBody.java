@@ -6,10 +6,10 @@ import java.util.List;
 import java.util.UUID;
 
 /** Alta de un pedido de ChangeSet en snake_case.
- * @param challengeId desafío
- * @param baseRevision revisión vista por Prácticos
+ * @param challengeId challenge
+ * @param baseRevision revision seen by Practical
  * @param snapshotSha256 hash del manifiesto
- * @param instruction instrucción del docente
+ * @param instruction teacher instruction
  * @param snapshot archivos del manifiesto */
 public record AuthoringRequestBody(
     @JsonProperty("challenge_id") UUID challengeId,

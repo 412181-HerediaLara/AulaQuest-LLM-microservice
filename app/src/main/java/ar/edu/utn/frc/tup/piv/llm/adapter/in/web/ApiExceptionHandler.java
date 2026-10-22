@@ -357,26 +357,26 @@ public final class ApiExceptionHandler {
     return p;
   }
 
-  /** Pedido de ChangeSet inválido: 400 con todas las violaciones.
-   * @param exception motivos del rechazo.
-   * @param request petición HTTP en curso.
-   * @return problema RFC 7807 con estado 400. */
+  /** Invalid ChangeSet request: 400 with every violation.
+   * @param exception rejection reasons.
+   * @param request current HTTP request.
+   * @return RFC 7807 problem with status 400. */
   @ExceptionHandler(
       ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringRequestException.class)
   ProblemDetail invalidAuthoringRequest(
       ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringRequestException exception,
       HttpServletRequest request) {
     ProblemDetail p =
-        problem(HttpStatus.BAD_REQUEST, "El pedido de ChangeSet no es válido", request);
+        problem(HttpStatus.BAD_REQUEST, "The ChangeSet request is invalid", request);
     p.setProperty(PROP_ERROR, ERROR_VALIDATION);
     p.setProperty("violations", exception.violations());
     return p;
   }
 
-  /** El ChangeSet todavía se está generando: 409.
-   * @param exception pedido no listo.
-   * @param request petición HTTP en curso.
-   * @return problema RFC 7807 con estado 409. */
+  /** The ChangeSet is still being generated: 409.
+   * @param exception request not ready.
+   * @param request current HTTP request.
+   * @return RFC 7807 problem with status 409. */
   @ExceptionHandler(
       ar.edu.utn.frc.tup.piv.llm.application.exception.AuthoringNotReadyException.class)
   ProblemDetail authoringNotReady(
@@ -387,10 +387,10 @@ public final class ApiExceptionHandler {
     return p;
   }
 
-  /** El pedido venció: 410.
-   * @param exception pedido vencido.
-   * @param request petición HTTP en curso.
-   * @return problema RFC 7807 con estado 410. */
+  /** The request expired: 410.
+   * @param exception expired request.
+   * @param request current HTTP request.
+   * @return RFC 7807 problem with status 410. */
   @ExceptionHandler(
       ar.edu.utn.frc.tup.piv.llm.application.exception.AuthoringExpiredException.class)
   ProblemDetail authoringExpired(
@@ -401,10 +401,10 @@ public final class ApiExceptionHandler {
     return p;
   }
 
-  /** El pedido falló: 409 con el código seguro.
-   * @param exception fallo del pedido.
-   * @param request petición HTTP en curso.
-   * @return problema RFC 7807 con estado 409. */
+  /** The request failed: 409 with the safe code.
+   * @param exception request failure.
+   * @param request current HTTP request.
+   * @return RFC 7807 problem with status 409. */
   @ExceptionHandler(
       ar.edu.utn.frc.tup.piv.llm.application.exception.AuthoringFailedException.class)
   ProblemDetail authoringFailed(

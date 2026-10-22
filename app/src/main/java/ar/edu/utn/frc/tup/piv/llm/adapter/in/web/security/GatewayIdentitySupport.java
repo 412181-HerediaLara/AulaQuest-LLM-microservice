@@ -39,13 +39,13 @@ public final class GatewayIdentitySupport {
     return callerIdentity(requireTrusted(trustedService, requiredScope));
   }
 
-  /** Igual que la variante de un servicio, aceptando una lista explícita de
-   * servicios confiables para el mismo scope.
-   * @param trustedServices identidades de servicio confiables.
-   * @param requiredScope scope requerido para la operación.
-   * @return la identidad delegada resuelta.
+  /** Same as the single-service variant, accepting an explicit list of trusted
+   * services for the same scope.
+   * @param trustedServices trusted service identities.
+   * @param requiredScope scope required by the operation.
+   * @return the resolved delegated identity.
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
-   *     401/403 según falte el permiso o la identidad delegada sea inválida */
+   *     401/403 when the permission or delegated identity is missing or invalid */
   public static CallerIdentity requireServiceAndScope(
       Set<String> trustedServices, String requiredScope) {
     return callerIdentity(requireTrusted(trustedServices, requiredScope));

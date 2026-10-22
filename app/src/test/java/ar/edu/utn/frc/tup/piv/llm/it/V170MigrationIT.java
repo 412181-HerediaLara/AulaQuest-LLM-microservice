@@ -12,11 +12,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 
 /**
- * V170: pedidos durables de autoría y ChangeSets, con idempotencia por
- * (cohorte, docente, key) y un único ChangeSet por pedido. También comprueba que
- * las constraints de función/dominio ya admiten {@code authoring}.
+ * V170: durable authoring requests and ChangeSets, idempotent per
+ * (cohort, teacher, key) and with a single ChangeSet per request. It also
+ * checks that function/domain constraints already accept {@code authoring}.
  */
-@DisplayName("V170 — Autoría durable y ChangeSets")
+@DisplayName("V170 - durable authoring and ChangeSets")
 class V170MigrationIT extends AbstractIntegrationIT {
 
   private final UUID cohort = UUID.randomUUID();

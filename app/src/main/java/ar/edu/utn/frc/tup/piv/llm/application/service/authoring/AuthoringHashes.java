@@ -15,39 +15,39 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
-/** Huellas canónicas del snapshot y del payload. El manifiesto es el arreglo
- * JSON compacto de {@code {path,content,sha256}} ordenado por path ascendente;
- * así el hash no depende del orden en que Prácticos arma el arreglo. */
+/** Canonical snapshot and payload hashes. The manifest is the compact JSON
+ * array of {@code {path,content,sha256}} ordered by ascending path bytes, so
+ * the hash does not depend on the order in which Practical builds the array. */
 @Component
 public class AuthoringHashes {
-  /** Algoritmo de las huellas. */
+  /** Hash algorithm. */
   private static final String SHA_256 = "SHA-256";
-  /** Orden ascendente por bytes UTF-8, no por unidades UTF-16 de Java. */
+  /** Ascending UTF-8 byte order, not Java UTF-16 code units. */
   private static final Comparator<String> UTF8_ORDER = AuthoringHashes::compareUtf8;
-  /** Serializador JSON. */
+  /** JSON serializer. */
   private final ObjectMapper mapper;
 
-  /** @param mapperParam serializador JSON */
+  /** @param mapperParam JSON serializer */
   public AuthoringHashes(ObjectMapper mapperParam) {
     this.mapper = mapperParam;
   }
 
   /**
-   * @param content contenido de un archivo
-   * @return SHA-256 hexadecimal en minúsculas
+   * @param content file content
+   * @return lowercase hexadecimal SHA-256
    */
   public String sha256(String content) {
     try {
       MessageDigest digest = MessageDigest.getInstance(SHA_256);
       return HexFormat.of().formatHex(digest.digest(content.getBytes(StandardCharsets.UTF_8)));
     } catch (NoSuchAlgorithmException exception) {
-      throw new IllegalStateException("SHA-256 no está disponible", exception);
+      throw new IllegalStateException("SHA-256 is not available", exception);
     }
   }
 
   /**
-   * @param snapshot archivos del manifiesto
-   * @return SHA-256 del arreglo canónico
+   * @param snapshot manifest files
+   * @return SHA-256 of the canonical array
    */
   public String manifestSha256(List<SnapshotFile> snapshot) {
     ArrayNode array = mapper.createArrayNode();
@@ -58,12 +58,12 @@ public class AuthoringHashes {
   }
 
   /**
-   * @param challengeId desafío del pedido
-   * @param baseRevision revisión del repositorio
-   * @param snapshotSha256 hash del manifiesto
-   * @param instruction instrucción del docente
-   * @param snapshot archivos del manifiesto
-   * @return SHA-256 de la representación canónica del pedido
+   * @param challengeId request challenge
+   * @param baseRevision repository revision
+   * @param snapshotSha256 manifest hash
+   * @param instruction teacher instruction
+   * @param snapshot manifest files
+   * @return SHA-256 of the canonical request representation
    */
   public String payloadSha256(
       UUID challengeId,
@@ -108,13 +108,13 @@ public class AuthoringHashes {
     try {
       return mapper.writeValueAsString(value);
     } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
-      throw new IllegalStateException("No se pudo serializar la huella de autoría", exception);
+      throw new IllegalStateException("Could not serialize the authoring hash", exception);
     }
   }
 
   /**
-   * @param snapshot archivos recibidos
-   * @return rutas duplicadas encontradas
+   * @param snapshot received files
+   * @return duplicate paths found
    */
   public static List<String> duplicatePaths(List<SnapshotFile> snapshot) {
     return snapshot.stream()

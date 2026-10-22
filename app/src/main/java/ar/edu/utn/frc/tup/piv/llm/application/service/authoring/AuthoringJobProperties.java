@@ -5,106 +5,104 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
 /**
- * Configuración del copiloto de autoría ({@code llm.authoring.*}): cuántos
- * trabajos corren por cohorte, cuánto dura una llamada al Gateway y cómo se
- * reintenta el trabajo durable.
+ * Authoring copilot configuration ({@code llm.authoring.*}): how many jobs run
+ * per cohort, how long a Gateway call lasts and how the durable job is retried.
  */
 @Component
 @ConfigurationProperties(prefix = "llm.authoring")
 public class AuthoringJobProperties {
-  /** Trabajos simultáneos por cohorte, por defecto. */
+  /** Concurrent jobs per cohort, by default. */
   private static final int DEFAULT_MAX_CONCURRENT_JOBS_PER_COHORT = 3;
-  /** Duración máxima de una invocación al Gateway, por defecto. */
+  /** Maximum duration of one Gateway invocation, by default. */
   private static final Duration DEFAULT_OPERATION_TIMEOUT = Duration.ofMinutes(2);
-  /** Intentos totales por pedido, por defecto (inicial incluido). */
+  /** Total attempts per request, by default (initial attempt included). */
   private static final int DEFAULT_MAX_RETRIES = 3;
-  /** Espera tras el primer fallo, por defecto. */
+  /** Wait after the first failure, by default. */
   private static final Duration DEFAULT_RETRY_BACKOFF_BASE = Duration.ofSeconds(1);
-  /** Espera máxima entre reintentos, por defecto. */
+  /** Maximum wait between retries, by default. */
   private static final Duration DEFAULT_RETRY_BACKOFF_MAX = Duration.ofSeconds(30);
 
-  /** Trabajos de autoría que pueden estar GENERATING a la vez en una cohorte. */
+  /** Authoring jobs that may be GENERATING at the same time in one cohort. */
   private int maxConcurrentJobsPerCohort = DEFAULT_MAX_CONCURRENT_JOBS_PER_COHORT;
-  /** Tiempo máximo de una invocación al Gateway; no es el lease del trabajo. */
+  /** Maximum Gateway invocation time; it is not the job lease. */
   private Duration operationTimeout = DEFAULT_OPERATION_TIMEOUT;
   /**
-   * Presupuesto de intentos totales del trabajo (inicial incluido), fijado en
-   * tres por la decisión del plan. Aunque la clave se llame {@code max-retries},
-   * su valor es el total de intentos para no multiplicar reintentos con el
-   * Gateway.
+   * Total attempt budget for the job (initial attempt included), fixed at three
+   * by the plan. Although the key is named {@code max-retries}, its value is
+   * the total number of attempts so it does not multiply with Gateway retries.
    */
   private int maxRetries = DEFAULT_MAX_RETRIES;
-  /** Espera base del backoff exponencial. */
+  /** Exponential backoff base wait. */
   private Duration retryBackoffBase = DEFAULT_RETRY_BACKOFF_BASE;
-  /** Tope del backoff exponencial. */
+  /** Exponential backoff cap. */
   private Duration retryBackoffMax = DEFAULT_RETRY_BACKOFF_MAX;
-  /** Si el backoff suma un jitter aleatorio acotado. */
+  /** Whether the backoff adds bounded random jitter. */
   private boolean retryJitter = true;
 
-  /** @return trabajos simultáneos permitidos por cohorte */
+  /** @return simultaneous jobs allowed per cohort */
   public int getMaxConcurrentJobsPerCohort() {
     return maxConcurrentJobsPerCohort;
   }
 
-  /** @param v trabajos simultáneos permitidos por cohorte */
+  /** @param v simultaneous jobs allowed per cohort */
   public void setMaxConcurrentJobsPerCohort(int v) {
     this.maxConcurrentJobsPerCohort = v;
   }
 
-  /** @return duración máxima de una invocación al Gateway */
+  /** @return maximum Gateway invocation duration */
   public Duration getOperationTimeout() {
     return operationTimeout;
   }
 
-  /** @param v duración máxima de una invocación al Gateway */
+  /** @param v maximum Gateway invocation duration */
   public void setOperationTimeout(Duration v) {
     this.operationTimeout = v;
   }
 
-  /** @return intentos totales configurados (inicial incluido) */
+  /** @return configured total attempts (initial attempt included) */
   public int getMaxRetries() {
     return maxRetries;
   }
 
-  /** @param v intentos totales configurados (inicial incluido) */
+  /** @param v configured total attempts (initial attempt included) */
   public void setMaxRetries(int v) {
     this.maxRetries = v;
   }
 
   /**
-   * Alias explícito de {@link #getMaxRetries()}.
-   * @return intentos totales por pedido, inicial incluido
+   * Explicit alias of {@link #getMaxRetries()}.
+   * @return total attempts per request, initial attempt included
    */
   public int maxAttempts() {
     return maxRetries;
   }
 
-  /** @return espera base del backoff exponencial */
+  /** @return exponential backoff base wait */
   public Duration getRetryBackoffBase() {
     return retryBackoffBase;
   }
 
-  /** @param v espera base del backoff exponencial */
+  /** @param v exponential backoff base wait */
   public void setRetryBackoffBase(Duration v) {
     this.retryBackoffBase = v;
   }
 
-  /** @return tope del backoff exponencial */
+  /** @return exponential backoff cap */
   public Duration getRetryBackoffMax() {
     return retryBackoffMax;
   }
 
-  /** @param v tope del backoff exponencial */
+  /** @param v exponential backoff cap */
   public void setRetryBackoffMax(Duration v) {
     this.retryBackoffMax = v;
   }
 
-  /** @return true si el backoff suma jitter aleatorio acotado */
+  /** @return true when the backoff adds bounded random jitter */
   public boolean isRetryJitter() {
     return retryJitter;
   }
 
-  /** @param v true si el backoff suma jitter aleatorio acotado */
+  /** @param v true when the backoff adds bounded random jitter */
   public void setRetryJitter(boolean v) {
     this.retryJitter = v;
   }

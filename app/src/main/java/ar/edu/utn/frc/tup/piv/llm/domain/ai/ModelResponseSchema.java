@@ -78,11 +78,11 @@ public final class ModelResponseSchema {
     }
   }
 
-  // El ChangeSet se valida completo en ChangeSetJsonReader; acá solo se
-  // descarta una respuesta vacía para que el Gateway no la registre como válida.
+  // The ChangeSet is fully validated in ChangeSetJsonReader; here only an
+  // empty response is discarded so the Gateway does not record it as valid.
   private static void validateAuthoring(String text) {
     if (text == null || text.isBlank()) {
-      throw new InvalidModelResponseException("La respuesta del modelo llegó vacía");
+      throw new InvalidModelResponseException("The model response was empty");
     }
   }
 

@@ -1,23 +1,23 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.authoring;
 
-/** Reglas de rutas del repositorio para autoría: relativas, normalizadas y sin
- * {@code .git}. No reutiliza el layout del editor porque este flujo acepta
- * cualquier archivo del repo salvo metadatos de Git. */
+/** Repository path rules for authoring: relative, normalized and outside
+ * {@code .git}. The editor layout is not reused because this flow accepts any
+ * repository file except Git metadata. */
 public final class AuthoringPaths {
-  /** Segmento prohibido en cualquier posición. */
+  /** Forbidden segment in any position. */
   private static final String GIT_SEGMENT = ".git";
-  /** Separador de segmentos del contrato. */
+  /** Contract path separator. */
   private static final String SEPARATOR = "/";
-  /** Prefijo de una ruta absoluta de Windows. */
+  /** Windows absolute path prefix. */
   private static final String WINDOWS_ABSOLUTE = "^[A-Za-z]:.*";
 
   private AuthoringPaths() {
-    // Clase utilitaria.
+    // Utility class.
   }
 
   /**
-   * @param path ruta recibida
-   * @return si la ruta es relativa, normalizada y no toca {@code .git}
+   * @param path received path
+   * @return whether the path is relative, normalized and outside {@code .git}
    */
   public static boolean isSafe(String path) {
     if (path == null || path.isBlank() || path.indexOf('\\') >= 0

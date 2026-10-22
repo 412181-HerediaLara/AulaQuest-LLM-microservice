@@ -1,11 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.authoring;
 
-/** Operación permitida sobre un archivo del repositorio del desafío. */
+/** Operation allowed on a file of the challenge repository. */
 public enum AuthoringOperationKind {
-  /** Crea un archivo que no estaba en el snapshot. */
+  /** Creates a file that was not in the snapshot. */
   CREATE,
-  /** Reemplaza el contenido de un archivo del snapshot. */
+  /** Replaces the content of a snapshot file. */
   MODIFY,
-  /** Borra un archivo del snapshot. */
+  /** Deletes a snapshot file. */
   DELETE
 }

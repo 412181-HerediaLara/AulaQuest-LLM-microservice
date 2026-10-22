@@ -3,15 +3,15 @@ package ar.edu.utn.frc.tup.piv.llm.domain.authoring;
 import java.util.List;
 import java.util.UUID;
 
-/** ChangeSet validado que LLM devuelve a Prácticos.
- * @param schemaVersion versión del contrato, exactamente 1
- * @param requestId UUID durable del pedido en LLM
- * @param courseCohortId cohorte del pedido
- * @param challengeId desafío del pedido
- * @param baseRevision revisión del repositorio vista al pedir
- * @param snapshotSha256 hash del manifiesto enviado
- * @param summary resumen legible de la propuesta
- * @param operations cambios de archivos */
+/** Validated ChangeSet returned by LLM to Practical.
+ * @param schemaVersion contract version, exactly 1
+ * @param requestId durable LLM request UUID
+ * @param courseCohortId request cohort
+ * @param challengeId request challenge
+ * @param baseRevision repository revision seen when requesting
+ * @param snapshotSha256 hash of the sent manifest
+ * @param summary readable proposal summary
+ * @param operations file changes */
 public record AuthoringChangeSet(
     int schemaVersion,
     UUID requestId,

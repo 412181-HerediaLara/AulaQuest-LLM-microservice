@@ -56,14 +56,17 @@ semánticamente `GENERATOR`: preguntas teóricas y ChangeSets son flujos distint
 - Una request nueva queda `PENDING` y responde **antes** de invocar al modelo.
 - El claim usa `FOR UPDATE SKIP LOCKED` con `lease_until` y `claim_token`. Un lease vencido se puede
   recuperar; dos workers no ejecutan el mismo pedido a la vez.
-- Antes de pasar a `GENERATING`, el store cuenta los trabajos vigentes de la misma cohorte. Si hay
-  `>= max-concurrent-jobs-per-cohort`, el pedido sigue `PENDING` con nuevo `next_attempt_at`: no
-  consume intento, no falla y no bloquea a otras cohortes.
+- La admisión por cohorte se serializa con un advisory lock transaccional de PostgreSQL y se vuelve
+  a contar dentro de esa transacción; dos claimers concurrentes no pueden ambos leer “dos de tres”.
+  Si hay `>= max-concurrent-jobs-per-cohort`, el pedido sigue `PENDING` con nuevo `next_attempt_at`:
+  no consume intento, no falla y no bloquea a otras cohortes.
 - La llamada al modelo ocurre **fuera** de la transacción que toma el claim.
 - `operation-timeout` acota cada invocación; `lease_until` acota la exclusión entre workers. Son
   conceptos distintos y no se sustituyen entre sí.
 
-Estados durables: `PENDING`, `GENERATING`, `READY`, `FAILED`, `EXPIRED`.
+Estados durables: `PENDING`, `GENERATING`, `READY`, `FAILED`, `EXPIRED`. Un pedido que ya consumió
+sus tres intentos se marca `FAILED` antes de un nuevo claim; un lease vencido no habilita un cuarto
+intento ni otra llamada al proveedor.
 
 ## 4. Reintentos
 

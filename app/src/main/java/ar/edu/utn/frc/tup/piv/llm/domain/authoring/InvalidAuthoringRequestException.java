@@ -2,20 +2,20 @@ package ar.edu.utn.frc.tup.piv.llm.domain.authoring;
 
 import java.util.List;
 
-/** El pedido HTTP de ChangeSet no cumple el contrato. */
+/** The HTTP ChangeSet request does not satisfy the contract. */
 public final class InvalidAuthoringRequestException extends RuntimeException {
   private static final long serialVersionUID = 1L;
 
-  /** Motivos legibles, sin repetir contenido no confiable. */
+  /** Readable reasons without echoing untrusted content. */
   private final List<String> violations;
 
-  /** @param violationsParam motivos del rechazo */
+  /** @param violationsParam rejection reasons */
   public InvalidAuthoringRequestException(List<String> violationsParam) {
-    super("El pedido de ChangeSet no es válido");
+    super("The ChangeSet request is invalid");
     this.violations = List.copyOf(violationsParam);
   }
 
-  /** @return motivos del rechazo */
+  /** @return rejection reasons */
   public List<String> violations() {
     return violations;
   }

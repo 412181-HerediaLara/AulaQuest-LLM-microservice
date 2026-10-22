@@ -1,7 +1,7 @@
--- Copiloto LLM de autoría: pedidos durables de ChangeSet y el ChangeSet validado.
--- No reutiliza generation_requests (preguntas y archivos son flujos distintos).
--- Las constraints de función/dominio son cerradas: se amplían en una migración nueva,
--- sin editar V82, V139 ni V169 ya aplicadas.
+-- LLM authoring copilot: durable ChangeSet requests and the validated ChangeSet.
+-- It does not reuse generation_requests (questions and files are different flows).
+-- Function/domain constraints are closed: they are widened in a new migration
+-- without editing already applied V82, V139 or V169.
 
 ALTER TABLE llm.function_model_config DROP CONSTRAINT function_model_config_function_check;
 ALTER TABLE llm.function_model_config ADD CONSTRAINT function_model_config_function_check

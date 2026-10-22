@@ -8,26 +8,26 @@ import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/** Autorización M2M del copiloto de autoría: servicio confiable, scope literal
- * y docente delegado. No reutiliza el rol docente porque el llamador es
- * Prácticos, que ya verificó la titularidad del desafío. */
+/** M2M authorization for the authoring copilot: trusted service, literal scope
+ * and delegated teacher. It does not reuse the teacher role because the caller
+ * is Practical, which already verified challenge ownership. */
 @Component
 public class AuthoringGatewayAuthorization {
-  /** Llamador M2M obligatorio de este flujo. */
+  /** Mandatory M2M caller for this flow. */
   private static final String PRACTICAL_SERVICE = "practical-challenge-service";
-  /** Servicios confiables (separados por coma). */
+  /** Trusted services (comma-separated). */
   private final Set<String> trustedServices;
-  /** Scope requerido. */
+  /** Required scope. */
   private final String requiredScope;
 
   /**
-   * @param trustedServicesParam servicios confiables, separados por coma
-   * @param requiredScopeParam scope requerido
+   * @param trustedServicesParam trusted services, comma-separated
+   * @param requiredScopeParam required scope
    */
   public AuthoringGatewayAuthorization(
-      @Value("${llm.authoring.trusted-service:${llm.generator.trusted-service:practical-challenge-service}}")
+      @Value("${llm.authoring.trusted-service:practical-challenge-service}")
           String trustedServicesParam,
-      @Value("${llm.authoring.required-scope:${llm.generator.required-scope:llm.generator.manage}}")
+      @Value("${llm.authoring.required-scope:llm.generator.manage}")
           String requiredScopeParam) {
     this.trustedServices =
         new HashSet<>(
@@ -39,7 +39,7 @@ public class AuthoringGatewayAuthorization {
     this.requiredScope = requiredScopeParam;
   }
 
-  /** @return la identidad delegada del docente
+  /** @return the delegated teacher identity
    * @throws org.springframework.web.server.ResponseStatusException 401/403 */
   public CallerIdentity require() {
     return GatewayIdentitySupport.requireServiceAndScope(trustedServices, requiredScope);

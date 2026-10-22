@@ -4,18 +4,18 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.PracticalChangeS
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Toma los pedidos de ChangeSet de a uno en el scheduler. */
+/** Takes ChangeSet requests one at a time from the scheduler. */
 @Component
 public class AuthoringRequestWorker {
-  /** Procesa un pedido. */
+  /** Processes one request. */
   private final PracticalChangeSetJobRunner runner;
 
-  /** @param runnerParam procesa un pedido de la cola */
+  /** @param runnerParam processes a queue request */
   public AuthoringRequestWorker(PracticalChangeSetJobRunner runnerParam) {
     this.runner = runnerParam;
   }
 
-  /** Procesa el pedido más viejo que toque; si no hay, espera al próximo ciclo. */
+  /** Processes the oldest due request; when none is due, waits for the next cycle. */
   @Scheduled(
       initialDelayString = "${llm.authoring.poll-delay-ms:2000}",
       fixedDelayString = "${llm.authoring.poll-delay-ms:2000}")
