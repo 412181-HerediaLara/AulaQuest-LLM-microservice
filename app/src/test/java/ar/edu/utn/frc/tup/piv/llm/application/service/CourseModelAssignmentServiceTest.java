@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertFieldRequired;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -17,10 +19,13 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 /** ADR-027 §4: cada curso elige el modelo de Tutor, Moderador, Evaluador y Embeddings. */
 class CourseModelAssignmentServiceTest {
@@ -67,7 +72,8 @@ class CourseModelAssignmentServiceTest {
     assertThat(view.assignedBy()).isEqualTo(ACTOR);
     assertThat(view.assignedAt()).isNotNull();
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.MODERATOR, List.of(theirs), ACTOR))
-        .hasMessageContaining("otro docente");
+.hasMessageContaining("otro docente")
+        .satisfies(error -> assertCoded(error, "LLM_DEPLOYMENT_FOREIGN_SCOPE", HttpStatus.UNPROCESSABLE_ENTITY, Map.of("deploymentId", theirs)));
   }
 
   @Test
@@ -119,45 +125,62 @@ class CourseModelAssignmentServiceTest {
     UUID credential = UUID.randomUUID();
 
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.MODERATOR, List.of(a, b), ACTOR))
-        .hasMessageContaining("Solo el tutor admite respaldos");
+.hasMessageContaining("Solo el tutor admite respaldos")
+        .satisfies(error -> assertCoded(error, "LLM_CHAIN_BACKUPS_TUTOR_ONLY", HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "MODERATOR")));
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.GENERATOR, List.of(a), ACTOR))
-        .hasMessageContaining("no se puede personalizar");
+.hasMessageContaining("no se puede personalizar")
+        .satisfies(error -> assertCoded(error, "LLM_FUNCTION_NOT_CUSTOMIZABLE", HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "GENERATOR")));
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.TUTOR, List.of(a, b, UUID.randomUUID(), a), ACTOR))
-        .hasMessageContaining("hasta 2 respaldos");
+.hasMessageContaining("hasta 2 respaldos")
+        .satisfies(error -> assertCoded(error, "LLM_CHAIN_SIZE_INVALID", HttpStatus.UNPROCESSABLE_ENTITY, Map.of("max", 2)));
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.TUTOR, List.of(a, a), ACTOR))
-        .hasMessageContaining("modelos distintos");
+.hasMessageContaining("modelos distintos")
+        .satisfies(error -> assertCoded(error, "LLM_CHAIN_DUPLICATE", HttpStatus.UNPROCESSABLE_ENTITY));
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.TUTOR, List.of(), ACTOR))
-        .hasMessageContaining("principal");
+        .hasMessageContaining("principal")
+        .satisfies(error -> assertFieldRequired(error, "principal_model_deployment_id"));
+    var nullPrincipal = new ArrayList<UUID>();
+    nullPrincipal.add(null);
+    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.TUTOR, nullPrincipal, ACTOR))
+        .hasMessageContaining("principal")
+        .satisfies(error -> assertFieldRequired(error, "principal_model_deployment_id"));
 
     when(courses.candidates(List.of(a, b))).thenReturn(List.of(chat(a, credential, null), chat(b, credential, null)));
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.TUTOR, List.of(a, b), ACTOR))
-        .hasMessageContaining("providers distintos");
+.hasMessageContaining("providers distintos")
+        .satisfies(error -> assertCoded(error, "LLM_CHAIN_PROVIDERS_NOT_DISTINCT", HttpStatus.UNPROCESSABLE_ENTITY));
 
     when(courses.candidates(List.of(a))).thenReturn(List.of(chat(a, credential, UUID.randomUUID())));
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.MODERATOR, List.of(a), ACTOR))
-        .hasMessageContaining("de otro curso");
+.hasMessageContaining("de otro curso")
+        .satisfies(error -> assertCoded(error, "LLM_DEPLOYMENT_FOREIGN_SCOPE", HttpStatus.UNPROCESSABLE_ENTITY, Map.of("deploymentId", a)));
 
     when(courses.candidates(List.of(a))).thenReturn(List.of(new Candidate(a, false, credential, null, "chat", "fake")));
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.MODERATOR, List.of(a), ACTOR))
-        .hasMessageContaining("no está habilitado");
+.hasMessageContaining("no está habilitado")
+        .satisfies(error -> assertCoded(error, "LLM_DEPLOYMENT_DISABLED", HttpStatus.UNPROCESSABLE_ENTITY, Map.of("deploymentId", a)));
 
     when(courses.candidates(List.of(a))).thenReturn(List.of(chat(a, credential, null)));
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.EMBEDDING, List.of(a), ACTOR))
-        .hasMessageContaining("solo admite modelos de embeddings");
+.hasMessageContaining("solo admite modelos de embeddings")
+        .satisfies(error -> assertCoded(error, "LLM_DEPLOYMENT_KIND_MISMATCH", HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "EMBEDDING", "expectedKind", "embedding")));
 
     when(courses.candidates(List.of(a))).thenReturn(List.of(new Candidate(a, true, credential, null, "embedding", "fake")));
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.TUTOR, List.of(a), ACTOR))
-        .hasMessageContaining("modelo de chat");
+.hasMessageContaining("modelo de chat")
+        .satisfies(error -> assertCoded(error, "LLM_DEPLOYMENT_KIND_MISMATCH", HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "TUTOR", "expectedKind", "chat")));
 
     when(courses.candidates(List.of(a))).thenReturn(List.of());
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.TUTOR, List.of(a), ACTOR))
-        .hasMessageContaining("no existe");
+.hasMessageContaining("no existe")
+        .satisfies(error -> assertCoded(error, "LLM_DEPLOYMENT_NOT_FOUND", HttpStatus.UNPROCESSABLE_ENTITY, Map.of("deploymentId", a)));
 
     // HU 10113: las mismas reglas que la asignación global; un proveedor desinstalado no se elige.
     when(courses.candidates(List.of(a)))
         .thenReturn(List.of(new Candidate(a, true, credential, null, "chat", "desinstalado")));
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.MODERATOR, List.of(a), ACTOR))
-        .hasMessageContaining("no está instalado");
+.hasMessageContaining("no está instalado")
+        .satisfies(error -> assertCoded(error, "LLM_PROVIDER_NOT_INSTALLED", HttpStatus.UNPROCESSABLE_ENTITY, Map.of("providerKey", "desinstalado")));
 
     verify(courses, never()).replace(any(), any(), any(), any());
   }
