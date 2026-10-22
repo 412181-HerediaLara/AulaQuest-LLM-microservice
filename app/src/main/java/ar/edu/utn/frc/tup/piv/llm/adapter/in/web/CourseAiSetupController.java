@@ -111,7 +111,8 @@ public class CourseAiSetupController {
         request.newCredential().secrets() == null ? Map.of() : request.newCredential().secrets());
     var result = setup.apply(new CourseAiSetupService.Request(courseId, teacher,
         new CourseAiSetupService.KeyChoice(request.credentialId(), fresh), request.modelId(), request.kind(),
-        request.functions().stream().map(CourseModelAssignmentController::parse).toList()));
+        request.functions().stream()
+            .map(name -> CourseModelAssignmentController.parse(name, "functions")).toList()));
     return new SetupResponse(result.credentialId(),
         new CredentialSummaryResponse.Model(result.model().id(), result.model().modelId(), result.model().kind()),
         result.functions().stream().map(CourseModelAssignmentController::view).toList());

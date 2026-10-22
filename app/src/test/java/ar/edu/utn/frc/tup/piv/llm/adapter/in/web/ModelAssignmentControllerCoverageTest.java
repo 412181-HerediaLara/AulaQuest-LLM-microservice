@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertFieldRequired;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
@@ -15,10 +17,12 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -50,7 +54,21 @@ class ModelAssignmentControllerCoverageTest {
   void candidatesRejectsKnownNonTutorBeforeReadingDatabase() {
     authenticate();
     assertThatThrownBy(() -> controller(mock(ModelAssignmentService.class)).candidates("evaluator"))
-        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("solo está disponible para TUTOR");
+        .isInstanceOf(CodedException.class).hasMessageContaining("solo está disponible para TUTOR")
+        .satisfies(error -> assertCoded(error, "LLM_CHAIN_BACKUPS_TUTOR_ONLY",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "EVALUATOR")));
+  }
+
+  @Test
+  void putWithoutADeploymentIdIsAnUnprocessableValidationErrorOnTheWireField() {
+    var assignments = mock(ModelAssignmentService.class);
+    authenticate();
+
+    assertThatThrownBy(() -> controller(assignments).put(
+            "TUTOR", new ModelAssignmentController.Assignment(null), UUID.randomUUID()))
+        .hasMessage("modelDeploymentId es obligatorio")
+        .satisfies(error -> assertFieldRequired(error, "model_deployment_id"));
+    org.mockito.Mockito.verifyNoInteractions(assignments);
   }
 
   @Test
@@ -60,7 +78,8 @@ class ModelAssignmentControllerCoverageTest {
 
     for (String function : List.of("social_moderation", "SOCIAL_MODERATION_QUEUE", "social_moderation_batch")) {
       assertThatThrownBy(() -> controller(assignments).get(function))
-          .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Función desconocida");
+          .isInstanceOf(CodedException.class).hasMessageContaining("Función desconocida")
+          .satisfies(error -> assertUnknownFunction(error, "function"));
     }
     org.mockito.Mockito.verifyNoInteractions(assignments);
   }
@@ -201,6 +220,15 @@ class ModelAssignmentControllerCoverageTest {
         () -> controller(mock(ModelAssignmentService.class)).get("tutor"), CodedException.class);
 
     assertThat(LlmErrorCode.statusOf(error).value()).isEqualTo(403);
+  }
+
+  private static void assertUnknownFunction(Throwable error, String field) {
+    var coded = assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(coded.errors()).hasSize(1);
+    assertThat(coded.errors().getFirst()).containsEntry("field", field)
+        .containsEntry("code", "VALIDATION_INVALID_VALUE");
+    assertThat(coded.errors().getFirst().get("params")).isEqualTo(Map.of("allowed",
+        List.of("TUTOR", "EVALUATOR", "MODERATOR", "GENERATOR", "EMBEDDING")));
   }
 
   private static UUID authenticateUser(Set<String> roles) {
