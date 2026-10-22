@@ -250,16 +250,17 @@ public class RagChatService {
    * @return la respuesta generada (o de abstención/error controlado) */
   public Response responder(Request request, UUID idempotencyKey, CallerIdentity actor) {
     // Curso sin IA con embeddings locales: el RAG igual responde, sin modelo.
-    boolean withAi = guard == null || request == null || guard.allows(request.courseCohortId());
-    if (!withAi) {
+    boolean courseHasAi = guard == null || request == null || guard.allows(request.courseCohortId());
+    if (!courseHasAi) {
       guard.requireRag(request.courseCohortId());
     }
     return invocation.respond(
-        request, idempotencyKey, actor, hash -> doRespond(request, actor, idempotencyKey, hash, withAi));
+        request, idempotencyKey, actor,
+        hash -> doRespond(request, actor, idempotencyKey, hash, courseHasAi));
   }
 
   private Response doRespond(
-      Request request, CallerIdentity actor, UUID key, String fingerprint, boolean withAi) {
+      Request request, CallerIdentity actor, UUID key, String fingerprint, boolean courseHasAi) {
     List<UUID> requested = request.documentIds() == null ? List.of() : request.documentIds();
     if (requested.isEmpty()) {
       return sinFuente(request, actor);
@@ -316,8 +317,12 @@ public class RagChatService {
     Answering answering = new Answering(request, actor, authorizedDocIds, docKey);
 
     // Curso sin IA: búsqueda con el embedding local y síntesis extractiva (0 tokens).
-    if (!withAi) {
+    if (!courseHasAi) {
       metrics.recordModality(RagModality.SIN_IA);
+      // Una modalidad forzada a léxico no se ignora: no se vectoriza de más.
+      if (modalitySelector.selected() == RagModality.SIN_IA) {
+        return respondLexically(answering, policy);
+      }
       return respondWithoutModel(answering, policy);
     }
 
@@ -376,7 +381,9 @@ public class RagChatService {
   }
 
   // Curso sin IA: la pregunta se vectoriza en proceso (ONNX local) y la
-  // respuesta es extractiva; si el embedding falla, queda la búsqueda léxica.
+  // respuesta es extractiva. Es una operación gratuita: ante cualquier falla
+  // esperable del embedding (timeout, vector inválido, configuración, proveedor
+  // o presupuesto del gateway) se degrada a búsqueda léxica.
   private Response respondWithoutModel(Answering answering, SupportPolicy policy) {
     var request = answering.request();
     float[] vector;
@@ -384,7 +391,15 @@ public class RagChatService {
       vector = AiCallScope.with(
           RagChatInvocation.attribution(request.courseCohortId()),
           () -> embeddings.embed(request.pregunta(), embeddingTimeout)).vector();
-    } catch (EmbeddingTimeoutException | InvalidEmbeddingException exception) {
+    } catch (EmbeddingTimeoutException
+        | InvalidEmbeddingException
+        | ProviderUnavailableException
+        | BudgetExceededException
+        | IllegalStateException exception) {
+      LOG.warn(
+          "Chat RAG sin IA degradado a recuperación léxica [courseCohortId={}, motivo={}]",
+          request.courseCohortId(),
+          exception.getClass().getSimpleName());
       metrics.recordFallback("embedding");
       return respondLexically(answering, policy);
     }

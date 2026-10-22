@@ -4,7 +4,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderKeys;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /** Dice si los embeddings de un curso corren en proceso (ONNX local, ADR-023):
@@ -13,8 +16,11 @@ import org.springframework.stereotype.Service;
 @Service
 public class InProcessEmbeddings {
 
-  /** Clave del proveedor de embeddings en proceso ({@code provider-onnx-local}). */
-  public static final String PROVIDER = "onnx-local";
+  /** Registro del motivo por el que no se pudo verificar el modelo. */
+  private static final Logger LOG = LoggerFactory.getLogger(InProcessEmbeddings.class);
+
+  /** Clave del proveedor de embeddings en proceso compartida con el adaptador. */
+  public static final String PROVIDER = ProviderKeys.ONNX_LOCAL;
 
   /** Configuración de la función embedding, global o por curso (ADR-027). */
   private final FunctionModelAssignmentPort configs;
@@ -45,6 +51,12 @@ public class InProcessEmbeddings {
           .map(deployment -> PROVIDER.equals(deployment.provider()))
           .orElse(false);
     } catch (RuntimeException e) {
+      // Fail-closed: sin dato se trata como externo y el RAG sigue el modo del
+      // curso. Se registra para no ocultar una configuración rota.
+      LOG.warn(
+          "No se pudo verificar el modelo de embeddings en proceso [cohorte={}]: {}",
+          courseCohortId,
+          e.getMessage());
       return false;
     }
   }

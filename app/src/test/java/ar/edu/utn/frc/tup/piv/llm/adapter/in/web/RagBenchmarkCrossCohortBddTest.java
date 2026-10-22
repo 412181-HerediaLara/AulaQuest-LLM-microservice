@@ -69,7 +69,7 @@ class RagBenchmarkCrossCohortBddTest {
                     new RagDocument.Metadata("apunte.pdf", 10, 1, 1, "preview"),
                     new RagDocument.Lifecycle(true))));
     EmbeddingInvocationService embeddings = mock(EmbeddingInvocationService.class);
-    when(embeddings.embed(anyString(), any()))
+    when(embeddings.embedWithCourseModel(any(), anyString(), any()))
         .thenReturn(new EmbeddingResult(new float[] {1f, 0f}, "fake", "fake-embedding"));
     VectorStorePort vectorStore = mock(VectorStorePort.class);
     DocumentChunk propio =

@@ -19,6 +19,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 
 /** Paralelo a {@link ModelInvocationService} pero para el puerto de
@@ -100,12 +101,34 @@ public class EmbeddingInvocationService {
   public EmbeddingResult embed(String text, Duration timeout, AiCallAttribution attribution,
       OperationDeadline deadline, ModelFunction budget) {
     Objects.requireNonNull(budget, "budget: falta la función de presupuesto de la llamada");
-    var config = requireEnabled();
+    var config = requireEnabled(null);
     return run(
         config,
         GatewayUsageLog.estimateTokens(text),
         new Window(timeout, deadline, budget),
         resolveAttribution(attribution),
+        () -> adapter.embedQuery(config, text),
+        result -> reportedUsage(result == null ? 0 : result.inputTokens()),
+        this::validate);
+  }
+
+  /** Vectoriza con el modelo del curso indicado, sin imputar la llamada a la
+   * cohorte: el registro conserva la atribución del llamador (benchmark de
+   * plataforma). Evita medir con el modelo global cuando el curso personalizó
+   * la función embedding (ADR-027) y, con ello, que una medición de un curso
+   * sin IA termine en un proveedor externo.
+   * @param courseCohortId cohorte cuyo modelo de embedding se usa
+   * @param text texto a vectorizar
+   * @param timeout timeout de la invocación al adaptador
+   * @return resultado con el vector ya validado */
+  public EmbeddingResult embedWithCourseModel(UUID courseCohortId, String text, Duration timeout) {
+    Objects.requireNonNull(courseCohortId, "courseCohortId: falta la cohorte del modelo");
+    var config = requireEnabled(courseCohortId);
+    return run(
+        config,
+        GatewayUsageLog.estimateTokens(text),
+        new Window(timeout, null, ModelFunction.EMBEDDING),
+        resolveAttribution(AiCallScope.current()),
         () -> adapter.embedQuery(config, text),
         result -> reportedUsage(result == null ? 0 : result.inputTokens()),
         this::validate);
@@ -146,7 +169,7 @@ public class EmbeddingInvocationService {
     if (texts == null || texts.isEmpty()) {
       return List.of();
     }
-    var config = requireEnabled();
+    var config = requireEnabled(null);
     int tokens = texts.stream().mapToInt(GatewayUsageLog::estimateTokens).sum();
     return run(
         config,
@@ -168,8 +191,8 @@ public class EmbeddingInvocationService {
   /** Desde la V26 la asignación guarda el despliegue; proveedor y modelo salen
    * de ahí.
    * @return el deployment asignado y habilitado para la función embedding */
-  private ModelDeploymentSummary requireEnabled() {
-    var config = configurationFor().orElseThrow(
+  private ModelDeploymentSummary requireEnabled(UUID courseOverride) {
+    var config = configurationFor(courseOverride).orElseThrow(
         () -> new EmbeddingConfigurationException(
             "La función embedding no tiene modelo asignado"));
     if (!config.enabled()) {
@@ -183,8 +206,10 @@ public class EmbeddingInvocationService {
   }
 
   // ADR-027: el modelo del curso de la llamada; si no lo personalizó, el global.
-  private Optional<FunctionModelConfiguration> configurationFor() {
-    var course = AiCallScope.current().courseCohortId();
+  // El override permite resolver el modelo de un curso sin cambiar la atribución
+  // del registro (benchmark de plataforma).
+  private Optional<FunctionModelConfiguration> configurationFor(UUID courseOverride) {
+    var course = courseOverride != null ? courseOverride : AiCallScope.current().courseCohortId();
     return course == null ? configs.findConfiguration(ModelFunction.EMBEDDING)
         : configs.findConfiguration(ModelFunction.EMBEDDING, course)
             .or(() -> configs.findConfiguration(ModelFunction.EMBEDDING));

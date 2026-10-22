@@ -302,11 +302,11 @@ public class RagBenchmarkService {
     }
     float[] vector;
     try {
-      // Medición de plataforma: sin curso, para no descontar de la
-      // bolsa del curso medido.
+      // Medición de plataforma: con el modelo del curso (ADR-027), pero sin
+      // curso en la atribución para no descontar de la bolsa del curso medido.
       vector = AiCallScope.with(
           new AiCallAttribution(AiCallDomain.PLATFORM, null, null),
-          () -> embeddings.embed(queryText, embeddingTimeout)).vector();
+          () -> embeddings.embedWithCourseModel(courseCohortId, queryText, embeddingTimeout)).vector();
     } catch (EmbeddingTimeoutException | InvalidEmbeddingException | IllegalStateException exception) {
       LOG.error(
           "Benchmark RAG abortado: fallo de vectorización [courseCohortId={}]: {}",

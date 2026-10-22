@@ -55,6 +55,32 @@ class CourseAiGuardRagTest {
   }
 
   @Test
+  void unknownConEmbeddingsLocalesSigueBloqueado() {
+    CourseAiGuard guard = guard(CourseAiMode.UNKNOWN, true);
+
+    assertThat(guard.allowsRag(COHORT)).isFalse();
+    assertThatThrownBy(() -> guard.requireRag(COHORT))
+        .isInstanceOf(CourseAiDisabledException.class)
+        .satisfies(ex -> assertThat(((CourseAiDisabledException) ex).domain())
+            .isEqualTo(AiCallDomain.RAG));
+  }
+
+  @Test
+  void fallaDelPuertoDeModoNoHabilitaElRag() {
+    InProcessEmbeddings inProcess = mock(InProcessEmbeddings.class);
+    when(inProcess.forCourse(COHORT)).thenReturn(true);
+    CourseAiGuard guard = new CourseAiGuard(
+        id -> {
+          throw new IllegalStateException("courses caído");
+        },
+        id -> CalibrationPermission.DENIED,
+        inProcess);
+
+    assertThat(guard.allowsRag(COHORT)).isFalse();
+    assertThat(guard.allows(COHORT)).isFalse();
+  }
+
+  @Test
   void elGatewayDejaPasarSoloEmbeddingsRagEnProceso() {
     CourseAiGuard guard = guard(CourseAiMode.NO_AI, false);
     AiCallAttribution rag = new AiCallAttribution(AiCallDomain.RAG, COHORT, null);

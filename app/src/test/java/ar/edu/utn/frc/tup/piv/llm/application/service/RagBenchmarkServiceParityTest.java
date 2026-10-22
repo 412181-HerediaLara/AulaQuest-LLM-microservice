@@ -78,7 +78,7 @@ class RagBenchmarkServiceParityTest {
   void conIaModeEmbedsAndSearchesTheVectorStore() {
     UUID documentId = UUID.randomUUID();
     when(repository.findActiveCases(COHORT)).thenReturn(List.of(expecting(documentId)));
-    when(embeddings.embed(any(), any()))
+    when(embeddings.embedWithCourseModel(any(), any(), any()))
         .thenReturn(new EmbeddingResult(new float[] {1f, 0f}, "fake", "m"));
     when(vectorStore.searchTopK(eq(COHORT), anyList(), any(), anyInt()))
         .thenReturn(List.of(chunkAt(documentId, 1)));
@@ -87,7 +87,7 @@ class RagBenchmarkServiceParityTest {
 
     assertThat(run.successfulCases()).isEqualTo(1);
     assertThat(run.crossCohortViolations()).isZero();
-    verify(embeddings).embed(any(), any());
+    verify(embeddings).embedWithCourseModel(any(), any(), any());
     verify(vectorStore).searchTopK(eq(COHORT), anyList(), any(), anyInt());
     verify(lexicalSearch, never()).searchTopK(any(), anyList(), any(), anyInt());
   }
@@ -112,7 +112,7 @@ class RagBenchmarkServiceParityTest {
   void bothModesProduceTheSameRecallOverTheSameCaseSet() {
     UUID documentId = UUID.randomUUID();
     when(repository.findActiveCases(COHORT)).thenReturn(List.of(expecting(documentId)));
-    when(embeddings.embed(any(), any()))
+    when(embeddings.embedWithCourseModel(any(), any(), any()))
         .thenReturn(new EmbeddingResult(new float[] {1f, 0f}, "fake", "m"));
     when(vectorStore.searchTopK(eq(COHORT), anyList(), any(), anyInt()))
         .thenReturn(List.of(chunkAt(documentId, 1)));

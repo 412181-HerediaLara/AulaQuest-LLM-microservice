@@ -23,16 +23,20 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorInteractionService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalSearchPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagModality;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagModalitySelector;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
@@ -94,6 +98,10 @@ class RagChatServiceAiDisabledTest {
   }
 
   private RagChatService createService(CourseAiGuard guard) {
+    return createService(guard, () -> RagModality.CON_IA);
+  }
+
+  private RagChatService createService(CourseAiGuard guard, RagModalitySelector selector) {
     RagChatService created = new RagChatService(
         models,
         new RagChatService.RagRetrieval(
@@ -102,7 +110,7 @@ class RagChatServiceAiDisabledTest {
             documents,
             supportPolicies,
             lexicalSearch,
-            () -> RagModality.CON_IA),
+            selector),
         new TutorInteractionService.ConversationStore(conversations, messages),
         new RagQueryGuardrail(),
         new RagChatService.Bookkeeping(audit, idempotency, new ObjectMapper(), new RagMetrics()),
@@ -236,6 +244,61 @@ class RagChatServiceAiDisabledTest {
 
     assertThat(response.respuesta()).contains("Docker es un contenedor");
     verify(vectorStore, never()).searchTopK(any(), any(), any(), anyInt());
+    verify(models, never()).invokeWithActor(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void sinIaConPresupuestoDelGatewayAgotadoBuscaPorPalabras() {
+    RagChatService service = createService(noAiWithLocalEmbeddings());
+    when(embeddings.embed(anyString(), any()))
+        .thenThrow(new BudgetExceededException(ModelFunction.EMBEDDING, "sin cupo"));
+    when(lexicalSearch.searchTopK(any(), any(), anyString(), anyInt())).thenReturn(List.of(dockerChunk()));
+
+    RagChatService.Response response = service.responder(docker(), UUID.randomUUID(), actor);
+
+    assertThat(response.respuesta()).contains("Docker es un contenedor");
+    verify(vectorStore, never()).searchTopK(any(), any(), any(), anyInt());
+    verify(models, never()).invokeWithActor(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void sinIaConConfiguracionDeEmbeddingInvalidaBuscaPorPalabras() {
+    RagChatService service = createService(noAiWithLocalEmbeddings());
+    when(embeddings.embed(anyString(), any()))
+        .thenThrow(new EmbeddingConfigurationException("La función embedding no tiene modelo"));
+    when(lexicalSearch.searchTopK(any(), any(), anyString(), anyInt())).thenReturn(List.of(dockerChunk()));
+
+    RagChatService.Response response = service.responder(docker(), UUID.randomUUID(), actor);
+
+    assertThat(response.respuesta()).contains("Docker es un contenedor");
+    verify(vectorStore, never()).searchTopK(any(), any(), any(), anyInt());
+  }
+
+  @Test
+  void sinIaConModalidadForzadaSinIaNoVectoriza() {
+    RagChatService service =
+        createService(noAiWithLocalEmbeddings(), () -> RagModality.SIN_IA);
+    when(lexicalSearch.searchTopK(any(), any(), anyString(), anyInt())).thenReturn(List.of(dockerChunk()));
+
+    RagChatService.Response response = service.responder(docker(), UUID.randomUUID(), actor);
+
+    assertThat(response.respuesta()).contains("Docker es un contenedor");
+    verify(embeddings, never()).embed(anyString(), any());
+    verify(vectorStore, never()).searchTopK(any(), any(), any(), anyInt());
+    verify(models, never()).invokeWithActor(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void unknownConEmbeddingsLocalesSigueBloqueado() {
+    InProcessEmbeddings inProcess = mock(InProcessEmbeddings.class);
+    when(inProcess.forCourse(cohort)).thenReturn(true);
+    RagChatService service = createService(new CourseAiGuard(
+        id -> CourseAiMode.UNKNOWN, id -> CalibrationPermission.DENIED, inProcess));
+
+    assertThatThrownBy(() -> service.responder(docker(), UUID.randomUUID(), actor))
+        .isInstanceOf(CourseAiDisabledException.class);
+
+    verify(embeddings, never()).embed(anyString(), any());
     verify(models, never()).invokeWithActor(any(), any(), any(), any(), any());
   }
 }

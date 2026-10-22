@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationDependencyUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -74,13 +75,20 @@ public class CourseAiGuard {
    * @param courseCohortId identificador de la cohorte
    * @return true solo con {@code AI_ENABLED} */
   public boolean allows(UUID courseCohortId) {
+    return mode(courseCohortId).allowsAiSpend();
+  }
+
+  /** Modo de IA de la cohorte, sin propagar fallas del puerto.
+   * @param courseCohortId identificador de la cohorte
+   * @return {@code UNKNOWN} sin cohorte o si Courses no responde */
+  private CourseAiMode mode(UUID courseCohortId) {
     if (courseCohortId == null) {
-      return false;
+      return CourseAiMode.UNKNOWN;
     }
     try {
-      return modes.modeOf(courseCohortId).allowsAiSpend();
+      return modes.modeOf(courseCohortId);
     } catch (RuntimeException e) {
-      return false;
+      return CourseAiMode.UNKNOWN;
     }
   }
 
@@ -117,13 +125,18 @@ public class CourseAiGuard {
   }
 
   /** El RAG (ingesta, indexado y búsqueda) corre en todo curso con IA y, si sus
-   * embeddings son ONNX local, también sin IA: no gasta y el material queda
-   * listo para cuando el curso pase a tener IA.
+   * embeddings son ONNX local, también en una cohorte <b>confirmada</b> sin IA:
+   * no gasta y el material queda listo para cuando el curso pase a tener IA.
+   * {@code UNKNOWN} (Courses no respondió o la cohorte no existe) sigue fallando
+   * cerrado: ante la duda no se vectoriza.
    * @param courseCohortId identificador de la cohorte
    * @return true si el RAG de la cohorte puede vectorizar */
   public boolean allowsRag(UUID courseCohortId) {
-    return allows(courseCohortId)
-        || inProcessEmbeddings != null && inProcessEmbeddings.forCourse(courseCohortId);
+    CourseAiMode current = mode(courseCohortId);
+    return current.allowsAiSpend()
+        || (current == CourseAiMode.NO_AI
+            && inProcessEmbeddings != null
+            && inProcessEmbeddings.forCourse(courseCohortId));
   }
 
   /** Como {@link #allowsRag(UUID)}, pero lanza si no corresponde.
@@ -187,7 +200,8 @@ public class CourseAiGuard {
             : AiCallScope.current();
     UUID course = effective.courseCohortId();
     if (course == null
-        || effective.domain() == AiCallDomain.RAG && InProcessEmbeddings.PROVIDER.equals(provider)) {
+        || (effective.domain() == AiCallDomain.RAG
+            && InProcessEmbeddings.PROVIDER.equals(provider))) {
       return;
     }
     requireAi(course, effective.domain());
