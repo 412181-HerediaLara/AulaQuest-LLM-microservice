@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -40,27 +41,27 @@ class RagDeferredIngestionResumeWorkerTest {
   @Test
   void resumesDeferredJobsWhenCourseHasAiEnabled() {
     UUID cohortId = UUID.randomUUID();
-    when(jobs.findCohortsWithDeferredAfter(null, 10)).thenReturn(List.of(cohortId));
+    when(jobs.findCohortsWithDeferredAfter(null, 10, 24)).thenReturn(List.of(cohortId));
     when(modePort.modeOf(cohortId)).thenReturn(CourseAiMode.AI_ENABLED);
-    when(jobs.resumeDeferred(cohortId)).thenReturn(3);
+    when(jobs.resumeDeferred(cohortId, 24)).thenReturn(3);
 
     int resumed = worker.resumeDeferred();
 
     assertThat(resumed).isEqualTo(3);
-    verify(jobs).resumeDeferred(cohortId);
+    verify(jobs).resumeDeferred(cohortId, 24);
   }
 
   @ParameterizedTest
   @EnumSource(value = CourseAiMode.class, names = {"NO_AI", "UNKNOWN"})
   void doesNotResumeDeferredJobsWhenCourseLacksAi(CourseAiMode mode) {
     UUID cohortId = UUID.randomUUID();
-    when(jobs.findCohortsWithDeferredAfter(null, 10)).thenReturn(List.of(cohortId));
+    when(jobs.findCohortsWithDeferredAfter(null, 10, 24)).thenReturn(List.of(cohortId));
     when(modePort.modeOf(cohortId)).thenReturn(mode);
 
     int resumed = worker.resumeDeferred();
 
     assertThat(resumed).isZero();
-    verify(jobs, never()).resumeDeferred(any());
+    verify(jobs, never()).resumeDeferred(any(), anyInt());
   }
 
   @Test
@@ -69,28 +70,28 @@ class RagDeferredIngestionResumeWorkerTest {
     UUID noAiCohort = UUID.randomUUID();
     UUID unknownCohort = UUID.randomUUID();
 
-    when(jobs.findCohortsWithDeferredAfter(null, 10)).thenReturn(List.of(aiCohort, noAiCohort, unknownCohort));
+    when(jobs.findCohortsWithDeferredAfter(null, 10, 24)).thenReturn(List.of(aiCohort, noAiCohort, unknownCohort));
     when(modePort.modeOf(aiCohort)).thenReturn(CourseAiMode.AI_ENABLED);
     when(modePort.modeOf(noAiCohort)).thenReturn(CourseAiMode.NO_AI);
     when(modePort.modeOf(unknownCohort)).thenReturn(CourseAiMode.UNKNOWN);
-    when(jobs.resumeDeferred(aiCohort)).thenReturn(2);
+    when(jobs.resumeDeferred(aiCohort, 24)).thenReturn(2);
 
     int resumed = worker.resumeDeferred();
 
     assertThat(resumed).isEqualTo(2);
-    verify(jobs).resumeDeferred(aiCohort);
-    verify(jobs, never()).resumeDeferred(noAiCohort);
-    verify(jobs, never()).resumeDeferred(unknownCohort);
+    verify(jobs).resumeDeferred(aiCohort, 24);
+    verify(jobs, never()).resumeDeferred(noAiCohort, 24);
+    verify(jobs, never()).resumeDeferred(unknownCohort, 24);
   }
 
   @Test
   void returnsZeroWhenNoCohortsHaveDeferredJobs() {
-    when(jobs.findCohortsWithDeferredAfter(null, 10)).thenReturn(List.of());
+    when(jobs.findCohortsWithDeferredAfter(null, 10, 24)).thenReturn(List.of());
 
     int resumed = worker.resumeDeferred();
 
     assertThat(resumed).isZero();
-    verify(jobs, never()).resumeDeferred(any());
+    verify(jobs, never()).resumeDeferred(any(), anyInt());
   }
 
   @Test
@@ -99,19 +100,19 @@ class RagDeferredIngestionResumeWorkerTest {
     UUID first = UUID.randomUUID();
     UUID second = UUID.randomUUID();
     UUID third = UUID.randomUUID();
-    when(jobs.findCohortsWithDeferredAfter(null, 2)).thenReturn(List.of(first, second));
-    when(jobs.findCohortsWithDeferredAfter(second, 2)).thenReturn(List.of(third));
+    when(jobs.findCohortsWithDeferredAfter(null, 2, 24)).thenReturn(List.of(first, second));
+    when(jobs.findCohortsWithDeferredAfter(second, 2, 24)).thenReturn(List.of(third));
     when(modePort.modeOf(first)).thenReturn(CourseAiMode.NO_AI);
     when(modePort.modeOf(second)).thenReturn(CourseAiMode.NO_AI);
     when(modePort.modeOf(third)).thenReturn(CourseAiMode.AI_ENABLED);
-    when(jobs.resumeDeferred(third)).thenReturn(1);
+    when(jobs.resumeDeferred(third, 24)).thenReturn(1);
 
     assertThat(worker.resumeDeferred()).isZero();
     assertThat(worker.resumeDeferred()).isEqualTo(1);
     worker.resumeDeferred();
 
-    verify(jobs).resumeDeferred(third);
-    verify(jobs, org.mockito.Mockito.times(2)).findCohortsWithDeferredAfter(null, 2);
+    verify(jobs).resumeDeferred(third, 24);
+    verify(jobs, org.mockito.Mockito.times(2)).findCohortsWithDeferredAfter(null, 2, 24);
   }
 
   @Test
@@ -119,13 +120,28 @@ class RagDeferredIngestionResumeWorkerTest {
     UUID cohortId = UUID.randomUUID();
     InProcessEmbeddings inProcess = mock(InProcessEmbeddings.class);
     when(inProcess.forCourse(cohortId)).thenReturn(true);
-    when(jobs.findCohortsWithDeferredAfter(null, 10)).thenReturn(List.of(cohortId));
+    when(jobs.findCohortsWithDeferredAfter(null, 10, 24)).thenReturn(List.of(cohortId));
     when(modePort.modeOf(cohortId)).thenReturn(CourseAiMode.NO_AI);
-    when(jobs.resumeDeferred(cohortId)).thenReturn(4);
+    when(jobs.resumeDeferred(cohortId, 24)).thenReturn(4);
     RagDeferredIngestionResumeWorker localWorker = new RagDeferredIngestionResumeWorker(
         jobs, new CourseAiGuard(modePort, id -> CalibrationPermission.DENIED, inProcess), 10);
 
     assertThat(localWorker.resumeDeferred()).isEqualTo(4);
-    verify(jobs).resumeDeferred(cohortId);
+    verify(jobs).resumeDeferred(cohortId, 24);
+  }
+
+  @Test
+  void passesTheConfiguredStagingWindowToTheQueue() {
+    UUID cohortId = UUID.randomUUID();
+    RagDeferredIngestionResumeWorker custom =
+        new RagDeferredIngestionResumeWorker(jobs, guard, 10, 48);
+    when(jobs.findCohortsWithDeferredAfter(null, 10, 48)).thenReturn(List.of(cohortId));
+    when(modePort.modeOf(cohortId)).thenReturn(CourseAiMode.AI_ENABLED);
+    when(jobs.resumeDeferred(cohortId, 48)).thenReturn(2);
+
+    assertThat(custom.resumeDeferred()).isEqualTo(2);
+
+    verify(jobs).findCohortsWithDeferredAfter(null, 10, 48);
+    verify(jobs).resumeDeferred(cohortId, 48);
   }
 }

@@ -331,37 +331,42 @@ public class RagIngestionJobRepository
         > 0;
   }
 
-  /** Lista los identificadores de cohortes que tienen al menos un trabajo en
-   * estado {@code DEFERRED_NO_AI}, sin bloquear filas: la consulta del modo de
-   * IA de cada cohorte va por HTTP y no debe hacerse con filas tomadas.
+  /** Cohortes con al menos un trabajo {@code DEFERRED_NO_AI}, sin bloquear
+   * filas: la consulta del modo de IA de cada cohorte va por HTTP.
    * @param afterParam última cohorte revisada; {@code null} empieza
    * @param limitParam tamaño de la página
+   * @param maxAgeHours ventana de staging en horas
    * @return cohortes posteriores a {@code afterParam}, en orden */
   @Override
-  public List<UUID> findCohortsWithDeferredAfter(UUID afterParam, int limitParam) {
+  public List<UUID> findCohortsWithDeferredAfter(
+      UUID afterParam, int limitParam, int maxAgeHours) {
     return jdbc.queryForList(
         "select distinct course_cohort_id from llm.rag_ingestion_jobs"
             + " where state = 'DEFERRED_NO_AI'"
+            + " and updated_at >= now() - make_interval(hours => ?)"
             + " and (cast(? as uuid) is null or course_cohort_id > cast(? as uuid))"
             + " order by course_cohort_id limit ?",
         UUID.class,
+        maxAgeHours,
         afterParam,
         afterParam,
         limitParam);
   }
 
-  /** Reanuda todos los trabajos {@code DEFERRED_NO_AI} de una cohorte,
-   * pasándolos a {@code QUEUED} con {@code attempts=0} y
-   * {@code next_attempt_at=now()}.
+  /** Reanuda los trabajos {@code DEFERRED_NO_AI} recientes de una cohorte.
+   * Los más viejos que la ventana de staging quedan diferidos: su copia venció.
    * @param cohortId cohorte cuyos trabajos se reanudan
+   * @param maxAgeHours ventana de staging en horas
    * @return cantidad de trabajos reanudados */
   @Override
-  public int resumeDeferred(UUID cohortId) {
+  public int resumeDeferred(UUID cohortId, int maxAgeHours) {
     return jdbc.update(
         "update llm.rag_ingestion_jobs set state = 'QUEUED', attempts = 0,"
             + " next_attempt_at = now(), updated_at = now()"
-            + " where course_cohort_id = ? and state = 'DEFERRED_NO_AI'",
-        cohortId);
+            + " where course_cohort_id = ? and state = 'DEFERRED_NO_AI'"
+            + " and updated_at >= now() - make_interval(hours => ?)",
+        cohortId,
+        maxAgeHours);
   }
 
   /** Indica si el trabajo tiene la marca {@code no_ai_result_reported=true}.

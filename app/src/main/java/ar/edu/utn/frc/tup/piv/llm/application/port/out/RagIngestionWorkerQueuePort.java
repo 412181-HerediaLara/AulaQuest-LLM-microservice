@@ -9,6 +9,10 @@ import java.util.UUID;
 
 /** Queue operations used by the ingestion worker. */
 public interface RagIngestionWorkerQueuePort {
+  /** Ventana por defecto de la copia de staging, en horas
+   * ({@code llm.rag.staging.max-age-hours}). Después de esa ventana la URL
+   * prefirmada y la copia vencieron: reanudar solo gasta reintentos. */
+  int DEFAULT_MAX_AGE_HOURS = 24;
   /** @return the next queued job, when available */
   Optional<RagIngestionJob> claimNextQueued();
 
@@ -30,19 +34,38 @@ public interface RagIngestionWorkerQueuePort {
    * @return {@code true} si el trabajo estaba RUNNING y se marcó DEFERRED_NO_AI */
   boolean deferNoAi(UUID id);
 
-  /** Cohortes con trabajos {@code DEFERRED_NO_AI}, por páginas en orden de id.
-   * No bloquea filas: reanudar es un {@code UPDATE} condicionado al estado.
+  /** Cohortes con trabajos {@code DEFERRED_NO_AI}, por páginas en orden de id,
+   * dentro de la ventana por defecto.
    * @param afterParam última cohorte revisada; {@code null} empieza
    * @param limitParam tamaño de la página
    * @return cohortes posteriores a {@code afterParam} */
-  List<UUID> findCohortsWithDeferredAfter(UUID afterParam, int limitParam);
+  default List<UUID> findCohortsWithDeferredAfter(UUID afterParam, int limitParam) {
+    return findCohortsWithDeferredAfter(afterParam, limitParam, DEFAULT_MAX_AGE_HOURS);
+  }
 
-  /** Reanuda todos los trabajos {@code DEFERRED_NO_AI} de una cohorte,
+  /** Cohortes con trabajos {@code DEFERRED_NO_AI} recientes, por id.
+   * @param afterParam última cohorte revisada; {@code null} empieza
+   * @param limitParam tamaño de la página
+   * @param maxAgeHours ventana de staging: solo trabajos actualizados dentro
+   *     de esas horas
+   * @return cohortes posteriores con al menos un trabajo en la ventana */
+  List<UUID> findCohortsWithDeferredAfter(UUID afterParam, int limitParam, int maxAgeHours);
+
+  /** Reanuda los trabajos {@code DEFERRED_NO_AI} recientes de una cohorte,
    * pasándolos a {@code QUEUED} con {@code attempts=0} y
    * {@code next_attempt_at=now()}.
    * @param cohortId cohorte cuyos trabajos se reanudan
    * @return cantidad de trabajos reanudados */
-  int resumeDeferred(UUID cohortId);
+  default int resumeDeferred(UUID cohortId) {
+    return resumeDeferred(cohortId, DEFAULT_MAX_AGE_HOURS);
+  }
+
+  /** Reanuda solo los trabajos {@code DEFERRED_NO_AI} que todavía podrían tener
+   * copia en staging; los más viejos quedan diferidos.
+   * @param cohortId cohorte cuyos trabajos se reanudan
+   * @param maxAgeHours ventana de staging en horas
+   * @return cantidad de trabajos reanudados */
+  int resumeDeferred(UUID cohortId, int maxAgeHours);
 
   /** Indica si el trabajo tiene la marca {@code no_ai_result_reported=true},
    * es decir, que ya se publicó {@code MATERIAL_INDEXED} con

@@ -112,11 +112,8 @@ public class EmbeddingInvocationService {
         this::validate);
   }
 
-  /** Vectoriza con el modelo del curso indicado, sin imputar la llamada a la
-   * cohorte: el registro conserva la atribución del llamador (benchmark de
-   * plataforma). Evita medir con el modelo global cuando el curso personalizó
-   * la función embedding (ADR-027) y, con ello, que una medición de un curso
-   * sin IA termine en un proveedor externo.
+  /** Mide con el modelo del curso y conserva la atribución del llamador
+   * (benchmark de plataforma), sin imputarle la bolsa (ADR-027).
    * @param courseCohortId cohorte cuyo modelo de embedding se usa
    * @param text texto a vectorizar
    * @param timeout timeout de la invocación al adaptador
@@ -190,6 +187,8 @@ public class EmbeddingInvocationService {
 
   /** Desde la V26 la asignación guarda el despliegue; proveedor y modelo salen
    * de ahí.
+   * @param courseOverride cohorte cuyo modelo se resuelve, o {@code null} para
+   *     usar el alcance de la llamada
    * @return el deployment asignado y habilitado para la función embedding */
   private ModelDeploymentSummary requireEnabled(UUID courseOverride) {
     var config = configurationFor(courseOverride).orElseThrow(

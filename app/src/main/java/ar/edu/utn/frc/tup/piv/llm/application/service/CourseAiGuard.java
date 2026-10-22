@@ -124,11 +124,10 @@ public class CourseAiGuard {
     }
   }
 
-  /** El RAG (ingesta, indexado y búsqueda) corre en todo curso con IA y, si sus
-   * embeddings son ONNX local, también en una cohorte <b>confirmada</b> sin IA:
-   * no gasta y el material queda listo para cuando el curso pase a tener IA.
-   * {@code UNKNOWN} (Courses no respondió o la cohorte no existe) sigue fallando
-   * cerrado: ante la duda no se vectoriza.
+  /** El RAG corre en todo curso con IA y, si sus embeddings son ONNX local,
+   * también en una cohorte confirmada sin IA: no gasta y el material queda
+   * listo para cuando se la habiliten. {@code UNKNOWN} (Courses caído o
+   * cohorte inexistente) sigue fail-closed.
    * @param courseCohortId identificador de la cohorte
    * @return true si el RAG de la cohorte puede vectorizar */
   public boolean allowsRag(UUID courseCohortId) {

@@ -154,6 +154,26 @@ class RagIngestionJobDeferredRepositoryIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void resumeDeferredSkipsJobsOlderThanTheStagingWindow() {
+    RagIngestionJob job = enqueueJob(cohort, contentId, 1, "https://example.com/old");
+    jdbc.update("update llm.rag_ingestion_jobs set state = 'RUNNING' where id = ?", job.id());
+    repository.deferNoAi(job.id());
+    jdbc.update(
+        "update llm.rag_ingestion_jobs set updated_at = now() - interval '48 hours' where id = ?",
+        job.id());
+
+    assertThat(repository.findCohortsWithDeferredAfter(null, 10, 24)).isEmpty();
+    assertThat(repository.resumeDeferred(cohort, 24)).isZero();
+
+    assertThat(repository.resumeDeferred(cohort, 72)).isEqualTo(1);
+    RagJobState state = jdbc.queryForObject(
+        "select state from llm.rag_ingestion_jobs where id = ?",
+        RagJobState.class,
+        job.id());
+    assertThat(state).isEqualTo(RagJobState.QUEUED);
+  }
+
+  @Test
   void cancelOpenForCancelsDeferredJob() {
     RagIngestionJob job = enqueueJob(cohort, contentId, 1, "https://example.com/cancel-doc");
     jdbc.update("update llm.rag_ingestion_jobs set state = 'RUNNING' where id = ?", job.id());
