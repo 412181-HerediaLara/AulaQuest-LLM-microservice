@@ -63,7 +63,8 @@ class EvaluationPromptDraftIT extends AbstractIntegrationIT {
     assertThat(done.path("result").path("generator_version").asText()).isEqualTo("prompt-draft-v1");
     assertThat(jdbc.queryForObject("select input is null from llm.evaluator_authoring_jobs where id = ?::uuid",
         Boolean.class, id)).isTrue();
-    mvc.perform(asHumanTeacher(get(base(UUID.randomUUID()) + "/" + id), UUID.randomUUID()))
+    UUID otherCourse = UUID.randomUUID();
+    mvc.perform(asHumanTeacher(get(base(otherCourse) + "/" + id), otherCourse))
         .andExpect(status().isNotFound());
   }
 
