@@ -153,7 +153,7 @@ public class ChallengeRubricOverlayService {
           "El overlay debe tener al menos una dimensión custom para publicarse");
     }
     // El overlay es el conjunto efectivo completo: sus dimensiones deben sumar 100.
-    RubricValidator.validateModularRubric(
+    RubricRules.validateModularRubric(
         version.customDimensions().stream()
             .map(d -> new RubricValidator.DimensionCustomDefinition(d.key(), d.weight()))
             .toList());
@@ -214,7 +214,7 @@ public class ChallengeRubricOverlayService {
       }
     }
     // El overlay es el conjunto efectivo completo: sus dimensiones suman 100.
-    RubricValidator.validateModularRubric(
+    RubricRules.validateModularRubric(
         input.customDimensions().stream()
             .map(d -> new RubricValidator.DimensionCustomDefinition(d.key().trim(), d.weight()))
             .toList());

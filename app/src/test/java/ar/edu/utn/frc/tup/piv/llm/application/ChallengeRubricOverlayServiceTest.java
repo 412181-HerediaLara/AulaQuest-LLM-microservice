@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -24,9 +25,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Dimensi
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.RubricVersion;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 class ChallengeRubricOverlayServiceTest {
   private final CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
@@ -67,8 +70,12 @@ class ChallengeRubricOverlayServiceTest {
                 service.autosave(
                     new ChallengeRubricOverlayService.AutosaveRequest(
                         course, challenge, overlay, 1, input)))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("Rubric weights must total 100");
+        .hasMessage("Rubric weights must total 100")
+        .satisfies(error -> assertCoded(
+            error,
+            "LLM_RUBRIC_WEIGHTS_INVALID",
+            HttpStatus.UNPROCESSABLE_ENTITY,
+            Map.of("expectedSum", 100)));
     verify(rubrics, never()).advanceChallengeRevision(any(), any(), any(), anyLong());
   }
 
@@ -121,8 +128,12 @@ class ChallengeRubricOverlayServiceTest {
     when(rubrics.userPromptOf(overlay)).thenReturn("");
     when(rubrics.baselineVersionIdOf(overlay)).thenReturn(UUID.randomUUID());
     assertThatThrownBy(() -> service.publish(course, challenge, overlay, actor))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("Rubric weights must total 100");
+        .hasMessage("Rubric weights must total 100")
+        .satisfies(error -> assertCoded(
+            error,
+            "LLM_RUBRIC_WEIGHTS_INVALID",
+            HttpStatus.UNPROCESSABLE_ENTITY,
+            Map.of("expectedSum", 100)));
   }
 
   @Test

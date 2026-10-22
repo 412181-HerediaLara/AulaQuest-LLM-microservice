@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRubricPackPort;
@@ -10,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -26,6 +29,16 @@ public class CourseRubricPackService {
   private static final int MAX_DIMENSION_KEY_LENGTH = 64;
   /** Longitud máxima del nombre visible de una dimensión. */
   private static final int MAX_DIMENSION_LABEL_LENGTH = 160;
+  /** Tipo de recurso que se informa en los conflictos del pack. */
+  private static final String RESOURCE_TYPE = "rubricPack";
+  /** Detalle de un Golden Set que no es publicado ni del curso. */
+  private static final String GOLDEN_SET_NOT_PUBLISHED =
+      "Seleccioná un Golden Set publicado del mismo curso";
+  /** Detalle de unas anclas baja, media y alta incompletas. */
+  private static final String ANCHORS_INCOMPLETE =
+      "Cada dimensión debe definir anclas baja, media y alta completas";
+  /** Nombre del parámetro que identifica la dimensión inválida. */
+  private static final String DIMENSION_KEY = "dimensionKey";
   /** Acceso a familias, versiones y dimensiones de rúbrica. */
   private final CourseRubricPackPort rubrics;
   /** Registro de operaciones auditables del ciclo de vida. */
@@ -123,15 +136,18 @@ public class CourseRubricPackService {
     validateForPublication(pack.dimensions());
     var goldenSet = goldenSets.find(courseId, goldenSetVersionId)
         .filter(set -> "PUBLISHED".equals(set.state()))
-        .orElseThrow(() -> new IllegalArgumentException(
-            "Seleccioná un Golden Set publicado del mismo curso"));
+        .orElseThrow(() -> goldenSetNotPublished(goldenSetVersionId));
     var keys = pack.dimensions().stream().map(RubricDraftService.DimensionCustomInput::key).toList();
     if (!goldenSets.hasCompleteReferenceScores(goldenSet.id(), keys)) {
-      throw new IllegalArgumentException(
+      throw new CodedException(
+          CatalogCodes.LLM_GOLDEN_SET_REFERENCES_INCOMPLETE,
           "El Golden Set no tiene referencias humanas completas para cada dimensión del pack");
     }
     if (!rubrics.publish(courseId, versionId)) {
-      throw new IllegalStateException("El pack ya no es un borrador publicable");
+      throw CatalogCodes.resourceConflict(
+          CatalogCodes.LLM_RESOURCE_NOT_DRAFT,
+          "El pack ya no es un borrador publicable",
+          RESOURCE_TYPE);
     }
     recordAudit("rubric_pack.published", versionId, courseId, actor);
     return get(courseId, versionId);
@@ -152,13 +168,14 @@ public class CourseRubricPackService {
         .orElseThrow(() -> new ResourceNotFoundException("El pack de rúbrica no existe en el curso"));
     var goldenSet = goldenSets.find(courseId, goldenSetVersionId)
         .filter(set -> "PUBLISHED".equals(set.state()))
-        .orElseThrow(() -> new IllegalArgumentException(
-            "Seleccioná un Golden Set publicado del mismo curso"));
+        .orElseThrow(() -> goldenSetNotPublished(goldenSetVersionId));
     var keys = pack.dimensions().stream().map(RubricDraftService.DimensionCustomInput::key).toList();
     var derived = goldenSets.createNextDraft(
             courseId, goldenSet.id(), actor.delegatedUserId(), versionId, keys)
-        .orElseThrow(() -> new IllegalStateException(
-            "Sólo una versión publicada del curso puede originar un nuevo borrador"));
+        .orElseThrow(() -> CatalogCodes.resourceConflict(
+            CatalogCodes.LLM_VERSION_SOURCE_NOT_PUBLISHED,
+            "Sólo una versión publicada del curso puede originar un nuevo borrador",
+            "goldenSet"));
     recordAudit("golden_set.derived_for_pack", derived.id(), courseId, actor);
     return derived;
   }
@@ -173,8 +190,10 @@ public class CourseRubricPackService {
   @Transactional
   public PackVersion nextVersion(UUID courseId, UUID versionId, CallerIdentity actor) {
     var created = rubrics.createNext(courseId, versionId, actor.delegatedUserId())
-        .orElseThrow(() -> new IllegalStateException(
-            "Sólo una versión publicada puede originar un nuevo borrador"));
+        .orElseThrow(() -> CatalogCodes.resourceConflict(
+            CatalogCodes.LLM_VERSION_SOURCE_NOT_PUBLISHED,
+            "Sólo una versión publicada puede originar un nuevo borrador",
+            RESOURCE_TYPE));
     recordAudit("rubric_pack.next_version_created", created.id(), courseId, actor);
     return toPackVersion(created);
   }
@@ -188,19 +207,26 @@ public class CourseRubricPackService {
   @Transactional
   public void retire(UUID courseId, UUID versionId, CallerIdentity actor) {
     if (!rubrics.retireUnused(courseId, versionId, actor.delegatedUserId())) {
-      throw new IllegalStateException(
-          "Sólo se puede retirar un pack en borrador que no tenga usos vinculados");
+      throw CatalogCodes.resourceConflict(
+          CatalogCodes.LLM_RESOURCE_IN_USE,
+          "Sólo se puede retirar un pack en borrador que no tenga usos vinculados",
+          RESOURCE_TYPE);
     }
     recordAudit("rubric_pack.retired", versionId, courseId, actor);
   }
 
   private static void validateDraft(PackInput input) {
-    if (input == null || input.name() == null || input.name().isBlank()
-        || input.name().trim().length() > MAX_PACK_NAME_LENGTH) {
-      throw new IllegalArgumentException("El nombre del pack es obligatorio");
+    if (input == null || blank(input.name())) {
+      throw CatalogCodes.unprocessable("El nombre del pack es obligatorio", "name",
+          CatalogCodes.VALIDATION_REQUIRED, Map.of());
+    }
+    if (input.name().trim().length() > MAX_PACK_NAME_LENGTH) {
+      throw CatalogCodes.unprocessable("El nombre del pack es obligatorio", "name",
+          CatalogCodes.VALIDATION_TOO_LONG, Map.of("max", MAX_PACK_NAME_LENGTH));
     }
     if (input.dimensions() == null) {
-      throw new IllegalArgumentException("Las dimensiones del pack son obligatorias");
+      throw CatalogCodes.unprocessable("Las dimensiones del pack son obligatorias", "dimensions",
+          CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
     Set<String> keys = new HashSet<>();
     for (var dimension : input.dimensions()) {
@@ -209,18 +235,33 @@ public class CourseRubricPackService {
   }
 
   private static void validateForPublication(List<RubricDraftService.DimensionCustomInput> dimensions) {
-    RubricValidator.validateModularRubric(dimensions.stream()
+    RubricRules.validateModularRubric(dimensions.stream()
         .map(dimension -> new RubricValidator.DimensionCustomDefinition(dimension.key(), dimension.weight()))
         .toList());
     for (var dimension : dimensions) {
       var anchors = dimension.anchors();
-      if (!complete(anchors == null ? null : anchors.low())
-          || !complete(anchors == null ? null : anchors.medium())
-          || !complete(anchors == null ? null : anchors.high())) {
-        throw new IllegalArgumentException(
-            "Cada dimensión debe definir anclas baja, media y alta completas");
+      if (incomplete(anchors)) {
+        throw anchorsInvalid(dimension.key());
       }
     }
+  }
+
+  private static boolean incomplete(RubricDraftService.Anchors anchors) {
+    return !complete(anchors == null ? null : anchors.low())
+        || !complete(anchors == null ? null : anchors.medium())
+        || !complete(anchors == null ? null : anchors.high());
+  }
+
+  private static CodedException anchorsInvalid(String dimensionKey) {
+    return new CodedException(
+        CatalogCodes.LLM_RUBRIC_ANCHORS_INVALID, ANCHORS_INCOMPLETE,
+        Map.of(DIMENSION_KEY, dimensionKey));
+  }
+
+  private static CodedException goldenSetNotPublished(UUID goldenSetVersionId) {
+    return new CodedException(
+        CatalogCodes.LLM_GOLDEN_SET_NOT_PUBLISHED, GOLDEN_SET_NOT_PUBLISHED,
+        Map.of("goldenSetId", String.valueOf(goldenSetVersionId)));
   }
 
   private static boolean complete(RubricDraftService.Anchor anchor) {
@@ -240,17 +281,21 @@ public class CourseRubricPackService {
         || !dimension.key().equals(dimension.key().trim())
         || dimension.label().length() > MAX_DIMENSION_LABEL_LENGTH
         || !keys.add(dimension.key().trim())) {
-      throw new IllegalArgumentException("Cada dimensión requiere clave, nombre y criterio");
+      throw new CodedException(
+          CatalogCodes.LLM_RUBRIC_DIMENSIONS_INVALID,
+          "Cada dimensión requiere clave, nombre y criterio",
+          dimension == null || blank(dimension.key())
+              ? Map.of() : Map.of(DIMENSION_KEY, dimension.key()));
     }
     if (dimension.weight() == null || dimension.weight().signum() <= 0
         || dimension.weight().compareTo(BigDecimal.valueOf(MAX_REFERENCE_SCORE)) > 0) {
-      throw new IllegalArgumentException("Cada peso debe ser mayor que cero y no superar 100");
+      throw new CodedException(
+          CatalogCodes.LLM_RUBRIC_WEIGHTS_INVALID,
+          "Cada peso debe ser mayor que cero y no superar 100",
+          Map.of("min", 0, "max", MAX_REFERENCE_SCORE));
     }
-    var anchors = dimension.anchors();
-    if (!complete(anchors == null ? null : anchors.low())
-        || !complete(anchors == null ? null : anchors.medium())
-        || !complete(anchors == null ? null : anchors.high())) {
-      throw new IllegalArgumentException("Cada dimensión debe definir anclas baja, media y alta completas");
+    if (incomplete(dimension.anchors())) {
+      throw anchorsInvalid(dimension.key());
     }
   }
 

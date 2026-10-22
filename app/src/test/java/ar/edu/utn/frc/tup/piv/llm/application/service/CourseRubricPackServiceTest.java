@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertFieldRequired;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -8,6 +11,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRubricPackPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRubricPackPort.PackVersion;
@@ -16,9 +20,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricPackAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 class CourseRubricPackServiceTest {
   private final UUID courseId = UUID.randomUUID();
@@ -49,14 +55,128 @@ class CourseRubricPackServiceTest {
     var incomplete = new RubricDraftService.DimensionCustomInput("evidencia", "Evidencia",
         "Criterio", null, BigDecimal.valueOf(50));
 
-    assertThrows(IllegalArgumentException.class, () -> service.create(courseId,
+    var duplicateKey = assertThrows(CodedException.class, () -> service.create(courseId,
         new CourseRubricPackService.PackInput("Pack", List.of(duplicate, duplicate)), actor));
-    assertThrows(IllegalArgumentException.class, () -> service.create(courseId,
+    assertCoded(duplicateKey, "LLM_RUBRIC_DIMENSIONS_INVALID", HttpStatus.UNPROCESSABLE_ENTITY,
+        Map.of("dimensionKey", "argumentacion"));
+    assertEquals("Cada dimensión requiere clave, nombre y criterio", duplicateKey.getMessage());
+    var anchors = assertThrows(CodedException.class, () -> service.create(courseId,
         new CourseRubricPackService.PackInput("Pack", List.of(incomplete)), actor));
-    assertThrows(IllegalArgumentException.class, () -> service.create(courseId,
+    assertCoded(anchors, "LLM_RUBRIC_ANCHORS_INVALID", HttpStatus.UNPROCESSABLE_ENTITY,
+        Map.of("dimensionKey", "evidencia"));
+    var weight = assertThrows(CodedException.class, () -> service.create(courseId,
         new CourseRubricPackService.PackInput("Pack", List.of(dimension("peso", BigDecimal.ZERO))), actor));
-    assertThrows(IllegalArgumentException.class, () -> service.create(courseId,
+    assertCoded(weight, "LLM_RUBRIC_WEIGHTS_INVALID", HttpStatus.UNPROCESSABLE_ENTITY,
+        Map.of("min", 0, "max", 100));
+    assertEquals("Cada peso debe ser mayor que cero y no superar 100", weight.getMessage());
+  }
+
+  @Test
+  void rejectsMissingOrTooLongNamesAndMissingDimensionsInDrafts() {
+    var service = service(mock(CourseRubricPackPort.class), mock(GoldenSetRubricPackPort.class));
+
+    var blank = assertThrows(CodedException.class, () -> service.create(courseId,
+        new CourseRubricPackService.PackInput(" ", List.of()), actor));
+    assertFieldRequired(blank, "name");
+    assertEquals("El nombre del pack es obligatorio", blank.getMessage());
+    var tooLong = assertThrows(CodedException.class, () -> service.create(courseId,
         new CourseRubricPackService.PackInput("x".repeat(161), List.of()), actor));
+    assertCoded(tooLong, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY);
+    assertEquals(List.of(Map.of("field", "name", "code", "VALIDATION_TOO_LONG",
+        "params", Map.of("max", 160))), tooLong.errors());
+    assertEquals("El nombre del pack es obligatorio", tooLong.getMessage());
+    var noDimensions = assertThrows(CodedException.class, () -> service.create(courseId,
+        new CourseRubricPackService.PackInput("Pack", null), actor));
+    assertFieldRequired(noDimensions, "dimensions");
+    assertEquals("Las dimensiones del pack son obligatorias", noDimensions.getMessage());
+  }
+
+  @Test
+  void rejectsPublishingWhenTheDraftWeightsOrAnchorsAreInvalid() {
+    var repository = mock(CourseRubricPackPort.class);
+    var service = service(repository, mock(GoldenSetRubricPackPort.class));
+    when(repository.find(courseId, versionId)).thenReturn(Optional.of(pack("DRAFT",
+        List.of(dimension("argumentacion", BigDecimal.valueOf(60))))));
+
+    var weights = assertThrows(CodedException.class,
+        () -> service.publish(courseId, versionId, goldenSetId, actor));
+    assertCoded(weights, "LLM_RUBRIC_WEIGHTS_INVALID", HttpStatus.UNPROCESSABLE_ENTITY,
+        Map.of("expectedSum", 100));
+
+    var withoutAnchors = new RubricDraftService.DimensionCustomInput("evidencia", "Evidencia",
+        "Criterio", null, BigDecimal.valueOf(100));
+    when(repository.find(courseId, versionId)).thenReturn(Optional.of(pack("DRAFT",
+        List.of(withoutAnchors))));
+    var anchors = assertThrows(CodedException.class,
+        () -> service.publish(courseId, versionId, goldenSetId, actor));
+    assertCoded(anchors, "LLM_RUBRIC_ANCHORS_INVALID", HttpStatus.UNPROCESSABLE_ENTITY,
+        Map.of("dimensionKey", "evidencia"));
+  }
+
+  @Test
+  void rejectsPublishingWithAGoldenSetThatIsNotPublishedInTheCourse() {
+    var repository = mock(CourseRubricPackPort.class);
+    var goldenSets = mock(GoldenSetRubricPackPort.class);
+    when(repository.find(courseId, versionId)).thenReturn(Optional.of(pack("DRAFT",
+        List.of(dimension("argumentacion", BigDecimal.valueOf(100))))));
+    when(goldenSets.find(courseId, goldenSetId)).thenReturn(Optional.empty());
+    var service = service(repository, goldenSets);
+
+    var error = assertThrows(CodedException.class,
+        () -> service.publish(courseId, versionId, goldenSetId, actor));
+    assertCoded(error, "LLM_GOLDEN_SET_NOT_PUBLISHED", HttpStatus.UNPROCESSABLE_ENTITY,
+        Map.of("goldenSetId", goldenSetId.toString()));
+    assertEquals("Seleccioná un Golden Set publicado del mismo curso", error.getMessage());
+  }
+
+  @Test
+  void rejectsPublishingWhenThePackIsNoLongerAPublishableDraft() {
+    var repository = mock(CourseRubricPackPort.class);
+    var goldenSets = mock(GoldenSetRubricPackPort.class);
+    when(repository.find(courseId, versionId)).thenReturn(Optional.of(pack("DRAFT",
+        List.of(dimension("argumentacion", BigDecimal.valueOf(100))))));
+    when(goldenSets.find(courseId, goldenSetId)).thenReturn(Optional.of(
+        new GoldenSetRubricPackPort.GoldenSet(goldenSetId, "PUBLISHED")));
+    when(goldenSets.hasCompleteReferenceScores(goldenSetId, List.of("argumentacion")))
+        .thenReturn(true);
+    when(repository.publish(courseId, versionId)).thenReturn(false);
+    var service = service(repository, goldenSets);
+
+    var error = assertThrows(CodedException.class,
+        () -> service.publish(courseId, versionId, goldenSetId, actor));
+    assertCoded(error, "LLM_RESOURCE_NOT_DRAFT", HttpStatus.CONFLICT,
+        Map.of("resourceType", "rubricPack"));
+    assertEquals("El pack ya no es un borrador publicable", error.getMessage());
+  }
+
+  @Test
+  void rejectsDerivingWhenTheGoldenSetCannotOriginateANewDraft() {
+    var repository = mock(CourseRubricPackPort.class);
+    var goldenSets = mock(GoldenSetRubricPackPort.class);
+    when(repository.find(courseId, versionId)).thenReturn(Optional.of(pack("DRAFT",
+        List.of(dimension("argumentacion", BigDecimal.valueOf(100))))));
+    when(goldenSets.find(courseId, goldenSetId)).thenReturn(Optional.of(
+        new GoldenSetRubricPackPort.GoldenSet(goldenSetId, "PUBLISHED")));
+    when(goldenSets.createNextDraft(any(), any(), any(), any(), any())).thenReturn(Optional.empty());
+    var service = service(repository, goldenSets);
+
+    var error = assertThrows(CodedException.class,
+        () -> service.deriveGoldenSet(courseId, versionId, goldenSetId, actor));
+    assertCoded(error, "LLM_VERSION_SOURCE_NOT_PUBLISHED", HttpStatus.CONFLICT,
+        Map.of("resourceType", "goldenSet"));
+  }
+
+  @Test
+  void rejectsCloningAPackThatIsNotPublished() {
+    var repository = mock(CourseRubricPackPort.class);
+    when(repository.createNext(courseId, versionId, actor.delegatedUserId()))
+        .thenReturn(Optional.empty());
+    var service = service(repository, mock(GoldenSetRubricPackPort.class));
+
+    var error = assertThrows(CodedException.class,
+        () -> service.nextVersion(courseId, versionId, actor));
+    assertCoded(error, "LLM_VERSION_SOURCE_NOT_PUBLISHED", HttpStatus.CONFLICT,
+        Map.of("resourceType", "rubricPack"));
   }
 
   @Test
@@ -91,8 +211,9 @@ class CourseRubricPackServiceTest {
     when(goldenSets.hasCompleteReferenceScores(goldenSetId, List.of("argumentacion"))).thenReturn(false);
     var service = service(repository, goldenSets);
 
-    assertThrows(IllegalArgumentException.class,
+    var error = assertThrows(CodedException.class,
         () -> service.publish(courseId, versionId, goldenSetId, actor));
+    assertCoded(error, "LLM_GOLDEN_SET_REFERENCES_INCOMPLETE", HttpStatus.UNPROCESSABLE_ENTITY);
     org.mockito.Mockito.verify(repository, org.mockito.Mockito.never()).publish(courseId, versionId);
   }
 
@@ -131,8 +252,10 @@ class CourseRubricPackServiceTest {
         new GoldenSetRubricPackPort.GoldenSet(goldenSetId, "DRAFT")));
     var service = service(repository, goldenSets);
 
-    assertThrows(IllegalArgumentException.class,
+    var error = assertThrows(CodedException.class,
         () -> service.deriveGoldenSet(courseId, versionId, goldenSetId, actor));
+    assertCoded(error, "LLM_GOLDEN_SET_NOT_PUBLISHED", HttpStatus.UNPROCESSABLE_ENTITY,
+        Map.of("goldenSetId", goldenSetId.toString()));
     org.mockito.Mockito.verify(goldenSets, org.mockito.Mockito.never())
         .createNextDraft(any(), any(), any(), any(), any());
   }
@@ -143,7 +266,10 @@ class CourseRubricPackServiceTest {
     when(repository.retireUnused(courseId, versionId, actor.delegatedUserId())).thenReturn(false);
     var service = service(repository, mock(GoldenSetRubricPackPort.class));
 
-    assertThrows(IllegalStateException.class, () -> service.retire(courseId, versionId, actor));
+    var error = assertThrows(CodedException.class,
+        () -> service.retire(courseId, versionId, actor));
+    assertCoded(error, "LLM_RESOURCE_IN_USE", HttpStatus.CONFLICT,
+        Map.of("resourceType", "rubricPack"));
   }
 
   @Test

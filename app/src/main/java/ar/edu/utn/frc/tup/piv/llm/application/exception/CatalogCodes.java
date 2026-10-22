@@ -195,6 +195,8 @@ public final class CatalogCodes {
       "LLM_GOLDEN_SET_REFERENCES_INCOMPLETE";
   /** Estado HTTP que los endpoints de calibración devolvían ante un dato inválido. */
   private static final int HTTP_UNPROCESSABLE = 422;
+  /** Parámetro que nombra el tipo de recurso de autoría afectado. */
+  private static final String RESOURCE_TYPE = "resourceType";
   /** Parámetro que nombra la dependencia que falló. */
   private static final String DEPENDENCY = "dependency";
   /** Detalle público fijo de los conflictos de calibración que viajan como token. */
@@ -244,6 +246,15 @@ public final class CatalogCodes {
   /** @return detalle público fijo de los conflictos de calibración */
   public static String calibrationConflictDetail() {
     return CALIBRATION_CONFLICT_DETAIL;
+  }
+
+  /** Conflicto de estado de un recurso de autoría, con el tipo de recurso como param.
+   * @param code código del catálogo del conflicto
+   * @param detail texto para humanos
+   * @param resourceType tipo de recurso, por ejemplo {@code rubric}
+   * @return falla con ese código y {@code params.resourceType} */
+  public static CodedException resourceConflict(String code, String detail, String resourceType) {
+    return new CodedException(code, detail, Map.of(RESOURCE_TYPE, resourceType));
   }
 
   /** Falla de validación sin detalle por campo.
