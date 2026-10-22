@@ -11,11 +11,11 @@ import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** Upgrades a real PostgreSQL database from V169 to V176. */
+/** Upgrades a real PostgreSQL database from V169 to V178. */
 class FlywayUpgradePostgresTest {
 
   @Test
-  void v176UpgradesAV169DatabaseWithAuthoringTablesAndConstraints() throws Exception {
+  void v178UpgradesAV169DatabaseWithAuthoringTablesAndConstraints() throws Exception {
     try (PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>(
         DockerImageName.parse("pgvector/pgvector:pg16")
             .asCompatibleSubstituteFor("postgres"))) {
@@ -32,7 +32,7 @@ class FlywayUpgradePostgresTest {
 
       Flyway head = flyway(postgres, null);
       head.migrate();
-      assertThat(head.info().current().getVersion().toString()).isEqualTo("176");
+      assertThat(head.info().current().getVersion().toString()).isEqualTo("178");
 
       try (Connection connection = connection(postgres);
           Statement statement = connection.createStatement()) {

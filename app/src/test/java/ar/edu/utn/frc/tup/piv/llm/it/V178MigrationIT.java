@@ -12,12 +12,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 
 /**
- * V176: durable authoring requests and ChangeSets, idempotent per
+ * V178: durable authoring requests and ChangeSets, idempotent per
  * (cohort, teacher, key) and with a single ChangeSet per request. It also
  * checks that function/domain constraints already accept {@code authoring}.
  */
-@DisplayName("V176 - durable authoring and ChangeSets")
-class V176MigrationIT extends AbstractIntegrationIT {
+@DisplayName("V178 - durable authoring and ChangeSets")
+class V178MigrationIT extends AbstractIntegrationIT {
 
   private final UUID cohort = UUID.randomUUID();
   private final UUID teacher = UUID.randomUUID();
@@ -32,10 +32,10 @@ class V176MigrationIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void migrationV176IsAppliedSuccessfully() {
+  void migrationV178IsAppliedSuccessfully() {
     Integer applied =
         jdbc.queryForObject(
-            "select count(*) from llm.flyway_schema_history where version = '176' and success",
+            "select count(*) from llm.flyway_schema_history where version = '178' and success",
             Integer.class);
     assertThat(applied).isEqualTo(1);
   }
