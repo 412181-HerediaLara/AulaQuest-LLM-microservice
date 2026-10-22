@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelAssignmentPersistenceException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
@@ -11,7 +13,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Service;
 import org.springframework.dao.DataAccessException;
@@ -19,6 +23,10 @@ import org.springframework.dao.DataAccessException;
 /** Reemplazo administrativo atómico de la cadena de candidatos de una función. */
 @Service
 public class ModelAssignmentService {
+  /** Param con el modelo que originó la falla. */
+  private static final String DEPLOYMENT_ID = "deploymentId";
+  /** Largo máximo de la cadena: el principal y dos respaldos. */
+  private static final int MAX_CHAIN = 3;
   /** Repositorio de asignaciones principales. */
   private final FunctionModelAssignmentPort configs;
   /** Repositorio de candidatos y dueño del lock. */
@@ -52,7 +60,7 @@ public class ModelAssignmentService {
       var deployments = candidates.lockDeployments(List.of(principalId));
       if (deployments.isEmpty()) {
         // Sin esto fallaba la clave foránea y respondía 503, como una caída.
-        throw new IllegalArgumentException("El modelo no existe");
+        throw deploymentNotFound("El modelo no existe", principalId);
       }
       rejectCourseModels(deployments);
       configs.upsert(function, principalId, actor);
@@ -84,7 +92,7 @@ public class ModelAssignmentService {
       ModelFunction function, UUID principalId, List<Backup> backups, CallerIdentity actor) {
     validateTutor(function);
     if (backups == null || backups.stream().anyMatch(java.util.Objects::isNull)) {
-      throw new IllegalArgumentException("La cadena debe tener entre uno y tres candidatos");
+      throw chainSizeInvalid();
     }
     var orderedBackups = backups.stream().sorted(Comparator.comparingInt(Backup::priority)).toList();
     validateIds(principalId, orderedBackups);
@@ -106,23 +114,25 @@ public class ModelAssignmentService {
 
   private void validateTutor(ModelFunction function) {
     if (function != ModelFunction.TUTOR) {
-      throw new IllegalArgumentException("La cadena de candidatos solo está disponible para TUTOR");
+      throw new CodedException(CatalogCodes.LLM_CHAIN_BACKUPS_TUTOR_ONLY,
+          "La cadena de candidatos solo está disponible para TUTOR", Map.of("function", function.name()));
     }
   }
 
   private static void validateIds(UUID principalId, List<Backup> backups) {
     if (principalId == null || backups == null || backups.size() > 2) {
-      throw new IllegalArgumentException("La cadena debe tener entre uno y tres candidatos");
+      throw chainSizeInvalid();
     }
     var ids = new HashSet<UUID>();
     if (!ids.add(principalId)) {
-      throw new IllegalArgumentException("El deployment no puede repetirse");
+      throw new CodedException(CatalogCodes.LLM_CHAIN_DUPLICATE, "El deployment no puede repetirse");
     }
     for (int index = 0; index < backups.size(); index++) {
       Backup backup = backups.get(index);
       if (backup == null || backup.modelDeploymentId() == null || backup.priority() != index + 1
           || !ids.add(backup.modelDeploymentId())) {
-        throw new IllegalArgumentException("Los backups deben usar prioridades contiguas y deployments únicos");
+        throw new CodedException(CatalogCodes.LLM_CHAIN_PRIORITIES_INVALID,
+            "Los backups deben usar prioridades contiguas y deployments únicos");
       }
     }
   }
@@ -131,30 +141,49 @@ public class ModelAssignmentService {
     var sorted = ids.stream().sorted().toList();
     var deployments = candidates.lockDeployments(sorted);
     if (deployments.size() != sorted.size()) {
-      throw new IllegalArgumentException("El deployment no existe");
+      var found = deployments.stream()
+          .map(ModelAssignmentCandidatePort.AdminDeployment::id).collect(Collectors.toSet());
+      UUID missing = sorted.stream().filter(id -> !found.contains(id)).findFirst().orElse(sorted.getFirst());
+      throw deploymentNotFound("El deployment no existe", missing);
     }
     var credentials = new HashSet<UUID>();
     for (var deployment : deployments) {
       if (!"ENABLED".equals(deployment.deploymentState()) || !"ACTIVE".equals(deployment.credentialState())
           || !same(deployment.providerKey(), deployment.credentialProviderKey())) {
-        throw new IllegalArgumentException("El deployment no es elegible");
+        throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_DISABLED, "El deployment no es elegible",
+            Map.of(DEPLOYMENT_ID, deployment.id()));
       }
       if (!providers.isInstalled(deployment.providerKey())) {
-        throw new IllegalArgumentException("El provider del deployment no está instalado");
+        throw new CodedException(CatalogCodes.LLM_PROVIDER_NOT_INSTALLED,
+            "El provider del deployment no está instalado", Map.of("providerKey", deployment.providerKey()));
       }
       rejectCourseModels(List.of(deployment));
       // ADR-027: proveedor = credencial; Groq y OpenRouter son distintos.
       if (!credentials.add(deployment.credentialId())) {
-        throw new IllegalArgumentException("Los candidatos TUTOR deben usar providers distintos");
+        throw new CodedException(CatalogCodes.LLM_CHAIN_PROVIDERS_NOT_DISTINCT,
+            "Los candidatos TUTOR deben usar providers distintos");
       }
     }
   }
 
   // ADR-027: la key de un curso no puede terminar usándose en toda la plataforma.
   private static void rejectCourseModels(List<ModelAssignmentCandidatePort.AdminDeployment> deployments) {
-    if (deployments.stream().anyMatch(d -> d.credentialCourseId() != null)) {
-      throw new IllegalArgumentException("Un modelo de la clave de un curso no se puede asignar globalmente");
+    for (var deployment : deployments) {
+      if (deployment.credentialCourseId() != null) {
+        throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_FOREIGN_SCOPE,
+            "Un modelo de la clave de un curso no se puede asignar globalmente",
+            Map.of(DEPLOYMENT_ID, deployment.id()));
+      }
     }
+  }
+
+  private static CodedException deploymentNotFound(String detail, UUID id) {
+    return new CodedException(CatalogCodes.LLM_DEPLOYMENT_NOT_FOUND, detail, Map.of(DEPLOYMENT_ID, id));
+  }
+
+  private static CodedException chainSizeInvalid() {
+    return new CodedException(CatalogCodes.LLM_CHAIN_SIZE_INVALID,
+        "La cadena debe tener entre uno y tres candidatos", Map.of("min", 1, "max", MAX_CHAIN));
   }
 
   private static boolean same(String left, String right) {
