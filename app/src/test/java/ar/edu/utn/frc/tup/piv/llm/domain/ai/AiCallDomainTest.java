@@ -18,6 +18,12 @@ class AiCallDomainTest {
   }
 
   @Test
+  void authoringIsAWireResolvableDomain() {
+    assertThat(AiCallDomain.AUTHORING.wire()).isEqualTo("authoring");
+    assertThat(AiCallDomain.parse("authoring")).isEqualTo(AiCallDomain.AUTHORING);
+  }
+
+  @Test
   void missingDomainIsUnattributed() {
     assertThat(AiCallDomain.parse(null)).isEqualTo(AiCallDomain.UNATTRIBUTED);
     assertThat(AiCallDomain.parse("  ")).isEqualTo(AiCallDomain.UNATTRIBUTED);
