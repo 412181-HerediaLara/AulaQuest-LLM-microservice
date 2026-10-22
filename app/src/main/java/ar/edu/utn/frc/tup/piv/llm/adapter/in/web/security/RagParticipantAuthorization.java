@@ -25,7 +25,7 @@ final class RagParticipantAuthorization {
         return true;
       }
     }
-    throw LlmErrorCode.FORBIDDEN.exception("El actor no puede consultar este chat",
+    throw LlmErrorCode.LLM_COURSE_NOT_TEACHER.exception("El actor no puede administrar este curso",
         course == null ? Map.of() : Map.of("courseId", course.toString()));
   }
 }

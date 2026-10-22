@@ -51,6 +51,17 @@ se registrará aquí al comprobar su resultado.
 - Tras el ajuste: 45 unitarias y una IT PostgreSQL de wiring/local ENFORCE, cero
   fallos/errores/omisiones (g03-final-wiring-focused.log). El verify definitivo se
   ejecuta nuevamente sobre un árbol limpio; los resultados parciales no lo sustituyen.
+- La revisión final preservó también el 403 legado LLM_COURSE_NOT_TEACHER del guard
+  docente. Se detuvo el intento intermedio antes de completar las IT para incorporar
+  esa compatibilidad; no se lo declara aprobado. 24 unitarias focales y Checkstyle/PMD
+  de aplicación/proveedores aprobaron después (g03-legacy-rag-code-focused.log y
+  g03-last-quality.log), sin cambios de reglas ni permisos.
+
+Coordinación incremental: #276 de Picco está abierta sobre agente/chat/foros, con
+application.yml y OpenAPI compartidos y versión propuesta 4.11.0. La rama aún sin PR
+fix/openai-moderation-only-discovery añade otros métodos en SPI/wrapper, compatibles
+por firma con esta corrección. No se incorporó su código; coordinar versión contractual
+y regresiones al integrarse. #274, #272 y #222 permanecen fuera de esta rama.
 
 ## Gate definitivo multidominio — PASS (2026-10-21)
 

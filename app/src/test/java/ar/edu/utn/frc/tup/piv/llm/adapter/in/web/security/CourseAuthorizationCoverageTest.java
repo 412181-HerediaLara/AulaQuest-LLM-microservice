@@ -159,7 +159,14 @@ class CourseAuthorizationCoverageTest {
     assertForbidden(() -> authorization.requireCourseTeacher(course, actor));
     when(memberships.membership(course, student, actor))
         .thenReturn(new CourseMembershipPort.Membership("STUDENT", "INACTIVE", false, false));
-    assertForbidden(() -> authorization.requireRagParticipant(course, student, actor));
+    assertThatThrownBy(() -> authorization.requireRagParticipant(course, student, actor))
+        .isInstanceOfSatisfying(CodedException.class,
+            failure -> assertThat(failure.code()).isEqualTo("LLM_COURSE_NOT_TEACHER"));
+    when(memberships.membership(course, student, actor))
+        .thenReturn(new CourseMembershipPort.Membership("PROFESSOR", "INACTIVE", false, false));
+    assertThatThrownBy(() -> authorization.requireRagParticipant(course, student, actor))
+        .isInstanceOfSatisfying(CodedException.class,
+            failure -> assertThat(failure.code()).isEqualTo("LLM_COURSE_NOT_TEACHER"));
     when(memberships.membership(course, student, actor))
         .thenReturn(new CourseMembershipPort.Membership("PROFESSOR_READ_ONLY", "ACTIVE", true, false));
     assertThat(authorization.requireRagParticipant(course, UUID.randomUUID(), actor)).isFalse();
