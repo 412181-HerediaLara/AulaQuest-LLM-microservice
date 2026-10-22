@@ -65,4 +65,82 @@ public sealed interface QuestionAnswer {
       return QuestionType.OPEN_ANSWER;
     }
   }
+
+  /**
+   * Emparejar: los pares correctos, en el orden en que los propuso el modelo.
+   *
+   * @param pairs pares correctos; cada elemento izquierdo aparece una sola vez
+   */
+  record Matching(List<Pair> pairs) implements QuestionAnswer {
+
+    /** Copia defensiva de los pares. */
+    public Matching {
+      pairs = List.copyOf(pairs);
+    }
+
+    @Override
+    public QuestionType type() {
+      return QuestionType.MATCHING;
+    }
+  }
+
+  /**
+   * Un par correcto de emparejar.
+   *
+   * @param left elemento del lado izquierdo, por ejemplo un concepto
+   * @param right elemento del lado derecho, por ejemplo su definición
+   */
+  record Pair(String left, String right) { }
+
+  /**
+   * Ordenar: los elementos en el orden correcto. El orden en que se muestran
+   * lo decide quien presenta la pregunta.
+   *
+   * @param orderedItems elementos en el orden correcto, sin repetidos
+   */
+  record Ordering(List<String> orderedItems) implements QuestionAnswer {
+
+    /** Copia defensiva de los elementos. */
+    public Ordering {
+      orderedItems = List.copyOf(orderedItems);
+    }
+
+    @Override
+    public QuestionType type() {
+      return QuestionType.ORDERING;
+    }
+  }
+
+  /**
+   * Completar huecos: un texto con un marcador por hueco y las opciones de cada uno.
+   *
+   * @param text texto con un {@code ___} por hueco, en el orden de {@code gaps}
+   * @param gaps opciones y opción correcta de cada hueco
+   */
+  record MissingWord(String text, List<Gap> gaps) implements QuestionAnswer {
+
+    /** Copia defensiva de los huecos. */
+    public MissingWord {
+      gaps = List.copyOf(gaps);
+    }
+
+    @Override
+    public QuestionType type() {
+      return QuestionType.MISSING_WORD;
+    }
+  }
+
+  /**
+   * Un hueco de completar.
+   *
+   * @param options opciones del hueco, todas distintas
+   * @param correctIndex posición (desde 0) de la opción correcta
+   */
+  record Gap(List<String> options, int correctIndex) {
+
+    /** Copia defensiva de las opciones. */
+    public Gap {
+      options = List.copyOf(options);
+    }
+  }
 }

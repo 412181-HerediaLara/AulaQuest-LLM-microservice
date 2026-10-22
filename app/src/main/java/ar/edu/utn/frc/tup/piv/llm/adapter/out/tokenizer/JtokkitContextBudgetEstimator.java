@@ -8,6 +8,7 @@ import com.knuddels.jtokkit.api.EncodingRegistry;
 import com.knuddels.jtokkit.api.EncodingType;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Component;
 
 /** Java-only tokenizer; unknown provider models use a deterministic UTF-8 fallback. */
@@ -19,6 +20,12 @@ public final class JtokkitContextBudgetEstimator implements ContextBudgetEstimat
   private static final int FALLBACK_ROUNDING = 3;
   /** Registry containing the Java BPE encodings. */
   private final EncodingRegistry registry;
+  /** Identifier of the exact BPE encoding used for the supported models. */
+  static final String EXACT_TOKENIZER_ID = "jtokkit:cl100k_base";
+  /** Identifier of the deterministic fallback used for the remaining models. */
+  static final String FALLBACK_TOKENIZER_ID = "utf8-codepoint/4";
+  /** Model name fragments the exact BPE encoding actually covers. */
+  private static final Set<String> EXACT_MODEL_FRAGMENTS = Set.of("gpt-4", "gpt-3.5", "gpt-oss");
 
   /** Creates the tokenizer adapter with bundled encodings. */
   public JtokkitContextBudgetEstimator() {
@@ -30,8 +37,7 @@ public final class JtokkitContextBudgetEstimator implements ContextBudgetEstimat
   public SkillContextBudget estimate(String model, Map<String, String> components,
       long limitTokens) {
     Encoding encoding = registry.getEncoding(EncodingType.CL100K_BASE);
-    boolean exact = model != null && (model.contains("gpt-4") || model.contains("gpt-3.5")
-        || model.contains("gpt-oss"));
+    boolean exact = countsExactly(model);
     Map<String, Long> counts = new LinkedHashMap<>();
     long total = 0;
     for (Map.Entry<String, String> component : components.entrySet()) {
@@ -41,6 +47,16 @@ public final class JtokkitContextBudgetEstimator implements ContextBudgetEstimat
       total += count;
     }
     return new SkillContextBudget(model, total, limitTokens, counts, exact);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public String tokenizerIdFor(String model) {
+    return countsExactly(model) ? EXACT_TOKENIZER_ID : FALLBACK_TOKENIZER_ID;
+  }
+
+  private static boolean countsExactly(String model) {
+    return model != null && EXACT_MODEL_FRAGMENTS.stream().anyMatch(model::contains);
   }
 
   private long fallback(String value) {

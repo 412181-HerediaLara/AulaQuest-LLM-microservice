@@ -1,8 +1,8 @@
-# Aviso a consumidores — RAG en cursos sin IA con embeddings en proceso (OpenAPI 4.8.0)
+# Aviso a consumidores — RAG en cursos sin IA con embeddings en proceso (OpenAPI 4.10.0)
 
 > **Para:** Tema 02 (Cursos / `courses-service`) y Tema 12 (Backoffice / ADMIN).
 > **Fecha:** 2026-10-22. **PR:** [#266](https://github.com/2026-P4-BE/tpi-llm/pull/266).
-> **Contrato:** OpenAPI `llm-service.openapi.yaml` 4.8.0 (aditivo). **Sin** migraciones ni cambios de
+> **Contrato:** OpenAPI `llm-service.openapi.yaml` 4.10.0 (aditivo). **Sin** migraciones ni cambios de
 > AsyncAPI.
 
 **Qué cambia**

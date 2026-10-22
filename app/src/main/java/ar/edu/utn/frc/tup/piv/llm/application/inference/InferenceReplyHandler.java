@@ -38,13 +38,13 @@ class InferenceReplyHandler {
     var cost = InferenceCost.charged(reply.costUsd(), reply.providerReported());
     budget.settle(operation.key(), reply.costUsd());
     if (reply.truncated()) {
-      return operation.failed(failure(FailureReason.OUTPUT_TRUNCATED, reply.text(), List.of()), cost);
+      return operation.failed(failure(FailureReason.OUTPUT_TRUNCATED, reply, List.of()), cost);
     }
     List<SchemaViolation> violations = violations(schema, reply.text());
     if (!violations.isEmpty()) {
-      return operation.failed(failure(FailureReason.SCHEMA_INVALID, reply.text(), violations), cost);
+      return operation.failed(failure(FailureReason.SCHEMA_INVALID, reply, violations), cost);
     }
-    return operation.completed(reply.text(), cost);
+    return operation.completed(reply.text(), cost, reply.run());
   }
 
   private List<SchemaViolation> violations(String schema, String text) {
@@ -70,7 +70,8 @@ class InferenceReplyHandler {
     }
   }
 
-  private static Detail failure(FailureReason reason, String output, List<SchemaViolation> violations) {
-    return new Detail(null, reason, output, violations);
+  private static Detail failure(FailureReason reason, InferenceModelPort.Reply reply,
+      List<SchemaViolation> violations) {
+    return new Detail(null, reason, reply.text(), violations, reply.run());
   }
 }

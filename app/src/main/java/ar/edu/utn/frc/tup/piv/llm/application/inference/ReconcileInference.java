@@ -9,9 +9,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceStatus;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Optional;
 
-/** Resuelve una operación OUTCOME_UNKNOWN preguntándole al proveedor qué
- * pasó. Nunca la vuelve a enviar: si el proveedor no sabe, queda incierta y
- * la reserva sigue tomada. */
+/** Resuelve una operación OUTCOME_UNKNOWN (o un DISPATCHED vencido por
+ * proceso caído) preguntándole al proveedor qué pasó. Nunca la vuelve a
+ * enviar: si el proveedor no sabe, queda incierta y la reserva sigue tomada. */
 public class ReconcileInference {
   /** Operaciones guardadas. */
   private final InferenceOperationRepository operations;
@@ -37,7 +37,15 @@ public class ReconcileInference {
     return operations.find(key).map(this::resolve);
   }
 
-  private InferenceOperation resolve(InferenceOperation current) {
+  private InferenceOperation resolve(InferenceOperation read) {
+    var current = read;
+    if (current.status() == InferenceStatus.DISPATCHED) {
+      var unknown = current.outcomeUnknown();
+      if (!operations.replace(current, unknown)) {
+        return operations.find(current.key()).orElse(current);
+      }
+      current = unknown;
+    }
     if (current.status() != InferenceStatus.OUTCOME_UNKNOWN) {
       return current;
     }

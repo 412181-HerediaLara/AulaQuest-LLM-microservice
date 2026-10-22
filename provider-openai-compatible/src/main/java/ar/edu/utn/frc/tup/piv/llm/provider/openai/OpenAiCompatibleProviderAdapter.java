@@ -23,7 +23,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
-import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -144,24 +143,15 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
               .build();
       JsonNode values = json.readTree(responseTransport.apply(request)).path("data");
       String baseUrl = baseUrl(credential);
-      List<String> chat = values.findValuesAsText("id").stream()
-          .filter(OpenAiModelCatalog::isChatModel)
-          .toList();
-      List<String> moderation = values.findValuesAsText("id").stream()
-          .filter(id -> OpenAiModelCatalog.isOfferedModeration(baseUrl, id))
-          .toList();
-      List<ModelDescriptor> offered = Stream.concat(
-              chat.stream().filter(id -> OpenAiModelCatalog.isOffered(baseUrl, id)), moderation.stream())
-          .sorted()
-          .map(value -> new ModelDescriptor(value, value, null, capabilitiesFor(value), Map.of()))
-          .toList();
+      var page = OpenAiCompatibleModelCatalog.offeredModels(values, baseUrl, this::capabilitiesFor);
       // Una lista fija que no coincide con nada de lo publicado suele ser un
       // modelo renombrado o dado de baja: el selector queda sin chat y sin error.
-      if (offered.size() == moderation.size() && !chat.isEmpty() && OpenAiModelCatalog.hasFixedList(baseUrl)) {
+      if (page.offered().size() == page.moderationCount() && page.chatCount() > 0
+          && OpenAiModelCatalog.hasFixedList(baseUrl)) {
         LOG.warn("Descubrimiento sin modelos en {}: publica {} de chat y ninguno está en su lista fija",
-            OpenAiModelCatalog.host(baseUrl), chat.size());
+            OpenAiModelCatalog.host(baseUrl), page.chatCount());
       }
-      return offered;
+      return page.offered();
     } catch (java.io.IOException exception) {
       throw new ProviderException(
           "MODEL_DISCOVERY_FAILED", "No se pudieron descubrir modelos", exception);

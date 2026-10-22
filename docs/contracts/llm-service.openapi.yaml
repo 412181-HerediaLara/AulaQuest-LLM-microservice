@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.8.0
+  version: 4.10.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.8.0 (aditivo)
+    ## Cambios de la 4.10.0 (aditivo)
 
     Con embeddings en proceso (`onnx-local`, sin costo por llamada), una cohorte **confirmada** sin IA conserva el RAG:
     `/rag/chat` responde 200 con síntesis extractiva (sin invocar modelos), la ingesta y `/rag/documents` indexan
@@ -14,9 +14,20 @@ info:
     conserva cuando la cohorte sin IA usa embeddings de un proveedor externo y cuando el modo no se pudo confirmar
     (`UNKNOWN`: Courses no disponible o cohorte inexistente). Sin cambios de esquema ni de eventos.
 
-    ## Cambios de la 4.7.0 (key personal del docente, decisión del 2026-10-21)
+    ## Cambios de la 4.9.0 (aditivo)
 
-    La key personal del docente ("Mis keys", alcance USER) se usa solo para lo que genera él y para el tutor de los alumnos, y se activa por curso.
+    El generador de preguntas teóricas suma tres tipos: `MATCHING` (emparejar), `ORDERING` (ordenar) y `MISSING_WORD` (completar huecos eligiendo entre opciones). `type_percent` acepta las claves nuevas en mayúscula y en snake_case. `DraftQuestion` y `EditDraftQuestion` suman los campos opcionales `pairs`, `ordered_items`, `text` y `gaps`, con la misma forma que el banco de Tema 04. Los cuatro tipos existentes, sus campos, las rutas y los errores no cambian: un consumidor que no conoce los tipos nuevos sigue funcionando.
+
+    ## Cambios de la 4.8.0 (aditivo)
+
+    La calibración por draft deja de responder `503 PROVIDER_LIMITS_UNAVAILABLE` y pasa a `409` con dos códigos estables: `PROVIDER_LIMITS_UNAVAILABLE` (el deployment elegido no tiene ventana de contexto certificada) y `CALIBRATED_PROVIDER_UNAVAILABLE` (el curso no tiene evaluador asignado). El front debe leer `code`, no el detalle. El `POST /courses/{courseId}/calibration-drafts/{draftId}/runs` no cambia su cuerpo de éxito ni sus demás errores.
+    La ventana de contexto certificada se escribe desde el catálogo `/models` del proveedor en un worker de reconciliación: la ven Groq, OpenRouter, Gemini y el proveedor fake. Los proveedores que no publican el dato (OpenAI oficial, Anthropic y los compatibles que no lo exponen) quedan sin certificar a propósito y responden `409 PROVIDER_LIMITS_UNAVAILABLE` con mensaje accionable; cubrirlos requiere un alta manual auditada o un override por configuración, fuera de este contrato.
+
+    ## Cambios de la 4.7.0 (aditivo)
+
+    Inferencia para Desafíos Prácticos (Tema 05), acordada en el borrador 0.2.0: `POST /v1/courses/{course_cohort_id}/inferences`, `GET .../inferences/{inference_id}` y `POST .../inferences/{inference_id}/cancellation`. Solo el servicio `practical-challenge-service` con el scope `llm.inference.invoke` y `purpose: PRACTICAL_GRADER`. La operación se guarda antes de despachar (202, o 200 si el cuerpo es idéntico; otro cuerpo con el mismo `inference_id` da 422 `idempotency_key_reused`). `llm-service` no interpreta la salida: devuelve el texto exacto en `output.raw_text`, también con `schema_valid: false` y con `OUTPUT_TRUNCATED`. Todo está apagado salvo `llm.inference.practical.enabled=true` (apagado responde 404). Migraciones V176 (operaciones) y V177 (reservas de la bolsa propia y dominio `practical_grader` en `ai_call_log`).
+
+    Key personal del docente ("Mis keys", alcance USER): se usa solo para lo que genera él y para el tutor de los alumnos, y se activa por curso.
     Nuevo `GET /courses/{courseId}/personal-keys` y `PUT`/`DELETE /courses/{courseId}/personal-keys/{function}` (`generator` o `tutor`). El tutor es uno solo por curso: la última activación reemplaza a la anterior.
     Las funciones del curso (tutor, moderador, evaluador, embeddings) y las asignaciones globales responden 422 con un modelo de key personal. `GET /courses/{courseId}/model-deployments` deja de listar modelos de keys personales; `mine` queda deprecado y siempre en false.
     No es compatible hacia atrás en permisos: `PUT`/`DELETE /courses/{courseId}/model-assignments/{function}` y las escrituras de `/courses/{courseId}/provider-credentials/**` y `DELETE /courses/{courseId}/model-deployments/{id}` pasan a ser solo de un usuario ADMIN (el docente recibe 403; un servicio conserva su regla). Las lecturas no cambian.
@@ -1597,6 +1608,77 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/GenerationForbidden' }
         '503': { description: El servicio de cursos no respondió y no se pudo verificar al docente (solo con el control de membresía activo). Reintentar. }
+  /v1/courses/{course_cohort_id}/inferences:
+    post:
+      tags: [Inferencias]
+      summary: Acepta una inferencia de Desafíos Prácticos (202) o devuelve la existente si el cuerpo es idéntico (200)
+      description: |
+        Persiste la operación antes de despacharla y no espera al modelo. Verifica, sin llamar al modelo, la flag
+        `evaluator_enabled` (ausente o false: 409 `evaluator_disabled`), el modo de IA del curso (409 `ai_disabled`;
+        Cursos caído: 503 `course_mode_unavailable`), el modelo asignado a `PRACTICAL_GRADER` (503 `model_unavailable`)
+        y la bolsa propia del práctico (503 `budget_exhausted`). Un rechazo no deja estado: se puede reenviar el mismo
+        `inference_id`. `request_sha256` es el SHA-256 de los bytes exactos del cuerpo. Contrato completo:
+        `llm-service-v1-inferencias.openapi.yaml` 0.2.0.
+      operationId: crearInferencia
+      security: [{ serviceJwt: [llm.inference.invoke] }]
+      parameters:
+        - { name: course_cohort_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid }, description: 'Igual a inference_id del cuerpo.' }
+        - { name: X-Request-Id, in: header, required: true, schema: { type: string } }
+        - { name: traceparent, in: header, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InferenceRequest' }
+      responses:
+        '202':
+          description: Operación aceptada y persistida; trae `Location`.
+          headers:
+            Location: { schema: { type: string } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/InferenceOperation' } } }
+        '200':
+          description: Mismo cuerpo que una operación existente; no hay una nueva invocación.
+          content: { application/json: { schema: { $ref: '#/components/schemas/InferenceOperation' } } }
+        '400': { description: 'validation_error: campos, Idempotency-Key distinto de inference_id, purpose desconocido o cotas fuera de política.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '401': { description: 'unauthorized: sin identidad de servicio o sin el scope.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '409': { description: 'evaluator_disabled o ai_disabled.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '413': { description: 'payload_too_large.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '422': { description: 'idempotency_key_reused o unsupported_response_schema.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '503': { description: 'budget_exhausted, course_mode_unavailable o model_unavailable, con Retry-After.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+  /v1/courses/{course_cohort_id}/inferences/{inference_id}:
+    get:
+      tags: [Inferencias]
+      summary: Estado y resultado de una inferencia; nunca dispara una ejecución
+      description: Funciona aunque el evaluador esté deshabilitado. Si la salida se purgó por retención, `output` no viene y `output_purged_at` sí.
+      operationId: consultarInferencia
+      security: [{ serviceJwt: [llm.inference.invoke] }]
+      parameters:
+        - { name: course_cohort_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: inference_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Request-Id, in: header, required: true, schema: { type: string } }
+        - { name: traceparent, in: header, required: false, schema: { type: string } }
+      responses:
+        '200': { description: Operación en su estado actual., content: { application/json: { schema: { $ref: '#/components/schemas/InferenceOperation' } } } }
+        '401': { description: 'unauthorized.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '404': { description: 'not_found: no existe para este llamador y esta cohorte.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+  /v1/courses/{course_cohort_id}/inferences/{inference_id}/cancellation:
+    post:
+      tags: [Inferencias]
+      summary: Cancela una inferencia todavía no despachada (sin gasto)
+      description: Idempotente. Solo se cancelan `ACCEPTED` y `WAITING`; libera la reserva. Lo despachado o terminado responde 409 `already_dispatched`.
+      operationId: cancelarInferencia
+      security: [{ serviceJwt: [llm.inference.invoke] }]
+      parameters:
+        - { name: course_cohort_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: inference_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Request-Id, in: header, required: true, schema: { type: string } }
+        - { name: traceparent, in: header, required: false, schema: { type: string } }
+      responses:
+        '200': { description: Operación cancelada (o ya lo estaba)., content: { application/json: { schema: { $ref: '#/components/schemas/InferenceOperation' } } } }
+        '401': { description: 'unauthorized.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '404': { description: 'not_found.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '409': { description: 'already_dispatched.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
   /v1/courses/{courseCohortId}/open-answer-corrections:
     post:
       tags: [OpenAnswerCorrection]
@@ -3904,7 +3986,7 @@ paths:
         '400': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
-        '409': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/DraftRunProviderNotCertified'}
         '422': {$ref: '#/components/responses/Problem'}
   /courses/{courseId}/calibrations/{runId}/cancellation:
     post:
@@ -4189,6 +4271,28 @@ components:
             detail: No se pudo confirmar el permiso de calibración con Cursos.
             code: CALIBRATION_DEPENDENCY_UNAVAILABLE
             error: calibration_dependency_unavailable
+    DraftRunProviderNotCertified:
+      description: 'El deployment elegido no tiene la ventana de contexto certificada (code=PROVIDER_LIMITS_UNAVAILABLE) o el curso no tiene un evaluador asignado (code=CALIBRATED_PROVIDER_UNAVAILABLE). Antes estos dos casos respondían 503; el front debe leer `code` y mostrar el detalle accionable. Cobertura por proveedor y camino para los que no publican la ventana: docs/03-capacidades-de-ia/golden-set-y-calibracion/15-certificacion-de-capacidades-de-deployment.md.'
+      content:
+        application/problem+json:
+          schema: {type: object}
+          examples:
+            providerLimitsUnavailable:
+              value:
+                type: 'urn:tpi:llm:problem:provider-limits-unavailable'
+                title: Conflict
+                status: 409
+                detail: El modelo elegido no tiene límites certificados. Probá con otro modelo o pedí al administrador que recertifique el proveedor.
+                code: PROVIDER_LIMITS_UNAVAILABLE
+                request_id: req-1
+            calibratedProviderUnavailable:
+              value:
+                type: 'urn:tpi:llm:problem:calibrated-provider-unavailable'
+                title: Conflict
+                status: 409
+                detail: El curso no tiene un modelo de evaluación asignado. Asigná un modelo antes de calibrar.
+                code: CALIBRATED_PROVIDER_UNAVAILABLE
+                request_id: req-1
     RateLimited:
       description: 'Too many connection tests in the last minute for this user (HU 10087). Retry-After says how many seconds to wait; the problem carries error=rate_limited and retry_after.'
       headers: {Retry-After: {schema: {type: integer, minimum: 1}}}
@@ -5176,7 +5280,7 @@ components:
       properties:
         kind: { type: string, enum: [THEORY, PRACTICAL], description: "El generador real de cada tipo llega con su historia; el simulado procesa ambos." }
         total_questions: { type: integer, minimum: 1, maximum: 30, description: "Tope configurable (llm.generator.max-questions)." }
-        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta; suma 100. La clave se acepta en mayúscula (`MULTIPLE_CHOICE`) o en snake_case (`multiple_choice`, la que manda el front compartido); la misma clave en las dos formas se rechaza.", propertyNames: { enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER, multiple_choice, true_false, short_answer, open_answer] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
+        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta; suma 100. La clave se acepta en mayúscula (`MULTIPLE_CHOICE`) o en snake_case (`multiple_choice`, la que manda el front compartido); la misma clave en las dos formas se rechaza.", propertyNames: { enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER, MATCHING, ORDERING, MISSING_WORD, multiple_choice, true_false, short_answer, open_answer, matching, ordering, missing_word] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         difficulty_percent: { type: object, description: "Porcentaje entero por dificultad; suma 100. Un nivel único es 100 % en ese nivel. La clave se acepta en mayúscula (`EASY`) o en snake_case (`easy`).", propertyNames: { enum: [EASY, MEDIUM, HARD, easy, medium, hard] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         documents:
           type: array
@@ -5267,7 +5371,7 @@ components:
         opcional ausente no se envía. Solo lo ve el docente que hizo el pedido (el resto recibe 404): las indicaciones libres
         nunca llegan a otro docente.
       properties:
-        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta pedido.", propertyNames: { enum: [multiple_choice, true_false, short_answer, open_answer] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
+        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta pedido.", propertyNames: { enum: [multiple_choice, true_false, short_answer, open_answer, matching, ordering, missing_word] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         difficulty_percent: { type: object, description: "Porcentaje entero por dificultad pedido.", propertyNames: { enum: [easy, medium, hard] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         documents:
           type: array
@@ -5324,7 +5428,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         position: { type: integer, minimum: 1 }
-        type: { type: string, enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER] }
+        type: { type: string, enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER, MATCHING, ORDERING, MISSING_WORD] }
         difficulty: { type: string, enum: [EASY, MEDIUM, HARD] }
         statement: { type: string, description: "Enunciado de la pregunta. Puede ser nulo si generation_failed es true." }
         options:
@@ -5334,6 +5438,22 @@ components:
         correct_option_index: { type: integer, minimum: 0, description: "Índice (0-based) de la opción correcta para MULTIPLE_CHOICE." }
         correct_answer: { type: boolean, description: "Respuesta esperada para TRUE_FALSE." }
         expected_answer: { type: string, description: "Respuesta esperada para SHORT_ANSWER o guía esperada para OPEN_ANSWER." }
+        pairs:
+          type: array
+          minItems: 2
+          items: { $ref: '#/components/schemas/DraftQuestionPair' }
+          description: "MATCHING: pares correctos (por ejemplo concepto y definición). Cada `left` y cada `right` aparece una sola vez."
+        ordered_items:
+          type: array
+          minItems: 3
+          items: { type: string, minLength: 1 }
+          description: "ORDERING: elementos en el orden correcto, sin repetidos. El orden en que se muestran lo decide quien presenta la pregunta."
+        text: { type: string, description: "MISSING_WORD: texto con un marcador `___` por cada hueco, en el mismo orden que `gaps`." }
+        gaps:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/DraftQuestionGap' }
+          description: "MISSING_WORD: opciones de cada hueco y la correcta."
         review_status: { type: string, enum: [PENDING, APPROVED, DISCARDED] }
         edited: { type: boolean, description: "Indica si la pregunta fue modificada manualmente por el docente." }
         regenerations_used: { type: integer, minimum: 0, maximum: 3, description: "Cantidad de regeneraciones consumidas por esta pregunta." }
@@ -5354,6 +5474,20 @@ components:
             instruction_suspect:
               type: boolean
               description: "Advertencia para la revisión: el fragmento trae posibles instrucciones embebidas o delimitadores falsos. Marca el fragmento, no bloquea la generación."
+    DraftQuestionPair:
+      type: object
+      required: [left, right]
+      description: "Par correcto de una pregunta MATCHING."
+      properties:
+        left: { type: string, minLength: 1 }
+        right: { type: string, minLength: 1 }
+    DraftQuestionGap:
+      type: object
+      required: [options, correct_index]
+      description: "Hueco de una pregunta MISSING_WORD."
+      properties:
+        options: { type: array, minItems: 2, items: { type: string, minLength: 1 } }
+        correct_index: { type: integer, minimum: 0, description: "Índice (desde 0) de la opción correcta." }
     EditDraftQuestion:
       type: object
       required: [statement]
@@ -5367,6 +5501,22 @@ components:
         correct_option_index: { type: integer, minimum: 0, description: "Índice de la opción correcta para MULTIPLE_CHOICE." }
         correct_answer: { type: boolean, description: "Respuesta esperada para TRUE_FALSE." }
         expected_answer: { type: string, description: "Respuesta esperada para SHORT_ANSWER o guía para OPEN_ANSWER." }
+        pairs:
+          type: array
+          minItems: 2
+          items: { $ref: '#/components/schemas/DraftQuestionPair' }
+          description: "MATCHING: pares correctos (por ejemplo concepto y definición). Cada `left` y cada `right` aparece una sola vez."
+        ordered_items:
+          type: array
+          minItems: 3
+          items: { type: string, minLength: 1 }
+          description: "ORDERING: elementos en el orden correcto, sin repetidos. El orden en que se muestran lo decide quien presenta la pregunta."
+        text: { type: string, description: "MISSING_WORD: texto con un marcador `___` por cada hueco, en el mismo orden que `gaps`." }
+        gaps:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/DraftQuestionGap' }
+          description: "MISSING_WORD: opciones de cada hueco y la correcta."
     ReviewDraftQuestion:
       type: object
       required: [review_status]
@@ -6603,3 +6753,95 @@ components:
         effective_to: {type: string, format: date-time, nullable: true}
         changed_by_user_id: {type: string, format: uuid, nullable: true}
         reason: {type: string}
+    InferenceMessage:
+      type: object
+      required: [role, content]
+      properties:
+        role: { type: string, enum: [system, user] }
+        content: { type: string, minLength: 1, description: 'Ya armado por el llamador; nunca se registra en logs.' }
+    InferenceRequest:
+      type: object
+      required: [contract_version, inference_id, purpose, messages, response_format]
+      properties:
+        contract_version: { type: integer, enum: [1] }
+        inference_id: { type: string, format: uuid }
+        purpose: { type: string, enum: [PRACTICAL_GRADER] }
+        evaluator_enabled: { type: boolean, description: 'Ausente o false: 409 evaluator_disabled.' }
+        external_reference: { type: string, maxLength: 255 }
+        messages: { type: array, minItems: 1, items: { $ref: '#/components/schemas/InferenceMessage' } }
+        response_format:
+          type: object
+          required: [type, schema]
+          properties:
+            type: { type: string, enum: [JSON_SCHEMA] }
+            schema: { type: object, additionalProperties: true, description: 'Subconjunto de JSON Schema acordado en el contrato 0.2.0.' }
+        execution:
+          type: object
+          properties:
+            max_output_tokens: { type: integer, minimum: 1, description: 'Acota la generación; el tope efectivo es el menor entre este valor y el de la configuración del servicio.' }
+            timeout_ms: { type: integer, minimum: 1 }
+    InferenceSchemaError:
+      type: object
+      required: [path, message]
+      properties:
+        path: { type: string, description: JSON Pointer }
+        message: { type: string }
+    InferenceOutput:
+      type: object
+      required: [raw_text, schema_valid]
+      properties:
+        raw_text: { type: string, description: 'Texto exacto del modelo, sin reparar.' }
+        parsed: { type: object, nullable: true, additionalProperties: true }
+        schema_valid: { type: boolean }
+        schema_errors: { type: array, items: { $ref: '#/components/schemas/InferenceSchemaError' } }
+    InferenceOperation:
+      type: object
+      required: [contract_version, inference_id, request_sha256, status, cost, created_at]
+      properties:
+        contract_version: { type: integer, enum: [1] }
+        inference_id: { type: string, format: uuid }
+        request_sha256: { type: string }
+        status: { type: string, enum: [ACCEPTED, WAITING, DISPATCHED, COMPLETED, FAILED, CANCELLED, OUTCOME_UNKNOWN] }
+        waiting_reason: { type: string, enum: [BUDGET_EXHAUSTED, COURSE_MODE_UNAVAILABLE, MODEL_UNAVAILABLE] }
+        failure:
+          type: object
+          required: [reason]
+          properties:
+            reason: { type: string, enum: [SCHEMA_INVALID, OUTPUT_TRUNCATED, MODEL_UNAVAILABLE, PROVIDER_ERROR, INTERNAL_ERROR] }
+            detail: { type: string }
+        output: { $ref: '#/components/schemas/InferenceOutput' }
+        output_purged_at: { type: string, format: date-time }
+        model:
+          type: object
+          properties:
+            provider: { type: string }
+            model_id: { type: string }
+            configuration_version: { type: string }
+        usage:
+          type: object
+          properties:
+            input_tokens: { type: integer }
+            output_tokens: { type: integer }
+            measurement: { type: string, enum: [PROVIDER_REPORTED, ESTIMATED] }
+        cost:
+          type: object
+          required: [state, measurement]
+          properties:
+            state: { type: string, enum: [NOT_CHARGED, CHARGED, UNCERTAIN] }
+            estimated_usd: { type: number, nullable: true }
+            measurement: { type: string, enum: [PROVIDER_REPORTED, ESTIMATED] }
+        finish_reason: { type: string, enum: [STOP, LENGTH, CONTENT_FILTER, ERROR] }
+        created_at: { type: string, format: date-time }
+        dispatched_at: { type: string, format: date-time }
+        completed_at: { type: string, format: date-time }
+    InferenceProblem:
+      type: object
+      description: 'application/problem+json; error es un código estable del contrato 0.2.0.'
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        error: { type: string, enum: [validation_error, unauthorized, forbidden, not_found, evaluator_disabled, ai_disabled, already_dispatched, payload_too_large, idempotency_key_reused, unsupported_response_schema, context_limit_exceeded, rate_limited, budget_exhausted, course_mode_unavailable, model_unavailable] }
+        request_id: { type: string }
+        retry_after: { type: integer }

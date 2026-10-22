@@ -15,6 +15,15 @@ public class CalibrationConflictException extends IllegalStateException {
     this.errorCode = codeParam;
   }
 
+  /** Conserva la causa original al traducir un error transitorio.
+   * @param codeParam código estable del conflicto
+   * @param detail detalle seguro para mostrar
+   * @param cause falla original */
+  public CalibrationConflictException(String codeParam, String detail, Throwable cause) {
+    super(detail, cause);
+    this.errorCode = codeParam;
+  }
+
   /** @return código estable del conflicto */
   public String code() {
     return errorCode;

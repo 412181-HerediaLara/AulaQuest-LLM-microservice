@@ -14,6 +14,9 @@ pregunta. La dificultad no la pide el modelo: la fija el plan del parcial.
 | `TRUE_FALSE` | `correctAnswer` (booleano) | sin opciones |
 | `SHORT_ANSWER` | `correctAnswer` (texto) | una sola palabra, sin espacios |
 | `OPEN_ANSWER` | `expectedAnswer` | respuesta guía; la corrige el docente |
+| `MATCHING` | `pairs` (lista de `{left, right}`) | entre 2 y 8 pares; los elementos de cada lado, distintos entre sí |
+| `ORDERING` | `orderedItems` | entre 3 y 8 elementos distintos, en el orden correcto |
+| `MISSING_WORD` | `text`, `gaps` (lista de `{options, correctIndex}`) | entre 1 y 5 huecos; un `___` en `text` por hueco; entre 2 y N opciones distintas por hueco y un índice existente |
 
 Todos llevan `type` (debe coincidir con el lugar del plan) y `statement` (enunciado).
 
@@ -22,7 +25,12 @@ Todos llevan `type` (debe coincidir con el lugar del plan) y `statement` (enunci
 {"type":"TRUE_FALSE","statement":"Un índice hash ordena las claves.","correctAnswer":false}
 {"type":"SHORT_ANSWER","statement":"¿Cómo se llama el proceso de ...?","correctAnswer":"normalización"}
 {"type":"OPEN_ANSWER","statement":"Explique ...","expectedAnswer":"Debe mencionar ..."}
+{"type":"MATCHING","statement":"Uní cada estructura con su política.","pairs":[{"left":"Pila","right":"LIFO"},{"left":"Cola","right":"FIFO"}]}
+{"type":"ORDERING","statement":"Ordená los pasos.","orderedItems":["Calcular el hash","Ubicar la posición","Agregar la clave"]}
+{"type":"MISSING_WORD","statement":"Completá.","text":"Una pila apila y ___.","gaps":[{"options":["desapila","encola"],"correctIndex":0}]}
 ```
+
+Los tres últimos tipos se sumaron el 2026-10-22 ([registro](../registro/2026-10-22-generador-tipos-emparejar-ordenar-completar.md)). En el borrador viajan en snake_case (`pairs`, `ordered_items`, `text`, `gaps` con `correct_index`), con la misma forma que el banco de Tema 04. El prompt para el modelo pide entre 3 y 6 pares o elementos y entre 1 y 3 huecos; la validación acepta un margen mayor.
 
 Un cerco de código (```` ```json ````) alrededor del objeto se tolera y se descarta.
 
@@ -138,10 +146,10 @@ de sistema (`domain/rag/PromptLeakCheck.leaks`), no cumple el esquema (`Question
 respaldada (`AnswerGrounding`). Pasado el tope, la pregunta queda fallida con sus motivos y el resto del
 borrador sigue.
 
-## Tipos posibles a futuro (no implementados)
+## Tipos de pregunta: implementados y posibles
 
-Lista de tipos de pregunta que pidió el equipo (la misma que ofrece Moodle). **No se implementa ninguno
-por ahora**: la primera versión queda en los cuatro tipos de arriba, decididos el 01/10/2026.
+Lista de tipos de pregunta que pidió el equipo (la misma que ofrece Moodle). La primera versión quedó en
+cuatro tipos, decididos el 01/10/2026; el 2026-10-22 se sumaron emparejar, ordenar y completar huecos.
 
 | Tipo | Estado | Nota |
 |---|---|---|
@@ -149,13 +157,14 @@ por ahora**: la primera versión queda en los cuatro tipos de arriba, decididos 
 | Verdadero/Falso | implementado | `TRUE_FALSE` |
 | Respuesta corta | parcial | `SHORT_ANSWER` solo acepta una palabra, sin espacios |
 | Respuesta abierta | implementado | `OPEN_ANSWER`, la corrige el docente |
-| Emparejamiento | pendiente | se puede generar desde un fragmento |
-| Poner en orden | pendiente | se puede generar desde un fragmento |
-| Elige la palabra perdida | pendiente | se puede generar desde un fragmento |
-| Numérica | pendiente | se puede generar desde un fragmento |
-| Respuestas anidadas (Cloze) | pendiente | se puede generar desde un fragmento |
+| Emparejamiento | implementado | `MATCHING` |
+| Poner en orden | implementado | `ORDERING` |
+| Elige la palabra perdida | implementado | `MISSING_WORD` |
+| Numérica | pendiente, segunda etapa | solo sirve si el material tiene datos numéricos; hay que definir el margen de error |
+| Respuestas anidadas (Cloze) | pendiente, segunda etapa | cada hueco tiene su propio subtipo, criterio y peso: más difícil de generar, validar y revisar |
 | Calculada, calculada opción múltiple, calculada simple | descartado por ahora | usan variables con comodines y fórmulas: no salen de un fragmento y obligan a cambiar la regla de la fuente |
-| Emparejamiento aleatorio | descartado por ahora | arma el ejercicio sacando preguntas cortas de un banco: no es un tipo que se genere |
+| Emparejamiento aleatorio | descartado | el banco de Tema 04 no permite crearlo con `POST /items`: se arma con preguntas `SHORT_ANSWER` del banco |
+| Arrastrar y soltar (marcadores o imagen) | descartado | necesita una imagen y coordenadas; el generador trabaja con texto |
 
 Sumar uno de los pendientes sigue el procedimiento de "Pregunta ya armada": un valor en `QuestionType`,
 una variante en `QuestionAnswer`, su lectura y validación, y una versión nueva del prompt. Además

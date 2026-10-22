@@ -32,6 +32,8 @@ public final class QuestionJsonReader {
   private final ObjectMapper mapper;
   /** Límites de cada pregunta. */
   private final GeneratorLimits.QuestionLimits limits;
+  /** Lector de emparejar, ordenar y completar. */
+  private final StructuredAnswerReader structured;
 
   /**
    * Crea el lector.
@@ -42,6 +44,7 @@ public final class QuestionJsonReader {
   public QuestionJsonReader(ObjectMapper mapperParam, GeneratorLimits limitsParam) {
     this.mapper = mapperParam;
     this.limits = limitsParam.question();
+    this.structured = new StructuredAnswerReader(this.limits);
   }
 
   /** @return cantidad exacta de opciones que exige una pregunta de opción múltiple */
@@ -69,6 +72,9 @@ public final class QuestionJsonReader {
           case TRUE_FALSE -> readTrueFalse(root, errors);
           case SHORT_ANSWER -> readSingleWord(root, errors);
           case OPEN_ANSWER -> readEssay(root, errors);
+          case MATCHING -> structured.readMatching(root, errors);
+          case ORDERING -> structured.readOrdering(root, errors);
+          case MISSING_WORD -> structured.readMissingWord(root, errors);
         };
     if (!errors.isEmpty()) {
       throw new InvalidQuestionException(errors);

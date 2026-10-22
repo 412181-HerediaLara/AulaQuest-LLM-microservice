@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 public final class QuestionPrompt {
 
   /** Versión del prompt; se registra con cada generación. */
-  public static final String VERSION = "generator-theory-v1";
+  public static final String VERSION = "generator-theory-v2";
 
   /** Etiquetas del prompt y tokens de rol de chat, que no pueden aparecer en el dato. */
   private static final Pattern RESERVED_TAGS =
@@ -105,7 +105,7 @@ public final class QuestionPrompt {
     return current.trim();
   }
 
-  // Con 4 opciones el texto es el de generator-theory-v1.
+  // Los cuatro tipos de generator-theory-v1 conservan su texto.
   private static String shape(QuestionType type, int choiceOptions) {
     return switch (type) {
       case MULTIPLE_CHOICE ->
@@ -121,6 +121,18 @@ public final class QuestionPrompt {
       case OPEN_ANSWER ->
           "{\"type\":\"OPEN_ANSWER\",\"statement\":\"...\",\"expectedAnswer\":\"respuesta guía para el "
               + "docente\"}";
+      case MATCHING ->
+          "{\"type\":\"MATCHING\",\"statement\":\"consigna\",\"pairs\":[{\"left\":\"concepto\","
+              + "\"right\":\"definición\"}]} con entre 3 y 6 pares correctos; cada elemento aparece una sola"
+              + " vez en cada lado";
+      case ORDERING ->
+          "{\"type\":\"ORDERING\",\"statement\":\"consigna\",\"orderedItems\":[\"primero\",\"segundo\","
+              + "\"tercero\"]} con entre 3 y 6 elementos distintos, en el orden correcto";
+      case MISSING_WORD ->
+          "{\"type\":\"MISSING_WORD\",\"statement\":\"consigna\",\"text\":\"texto con ___ en cada "
+              + "hueco\",\"gaps\":[{\"options\":[\"...\",\"...\",\"...\"],\"correctIndex\":0}]} con entre 1 y 3"
+              + " huecos; un ___ por hueco, en el mismo orden que gaps, y entre 2 y " + choiceOptions
+              + " opciones distintas por hueco, una sola correcta (índice desde 0)";
     };
   }
 }

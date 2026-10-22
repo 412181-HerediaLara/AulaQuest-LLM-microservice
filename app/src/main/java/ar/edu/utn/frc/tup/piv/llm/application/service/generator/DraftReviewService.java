@@ -23,6 +23,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidGenerationRequestExcep
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.PlanSlot;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAnswer;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAssignment;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionEdit;
@@ -107,13 +108,52 @@ public class DraftReviewService {
    * @param options opciones de una pregunta de opción múltiple
    * @param correctOptionIndex índice de la opción correcta
    * @param correctAnswer respuesta de verdadero o falso
-   * @param expectedAnswer respuesta de una palabra o guía de desarrollo */
+   * @param expectedAnswer respuesta de una palabra o guía de desarrollo
+   * @param structured campos de emparejar, ordenar y completar */
   public record EditCommand(
       String statement,
       List<String> options,
       Integer correctOptionIndex,
       Boolean correctAnswer,
-      String expectedAnswer) { }
+      String expectedAnswer,
+      StructuredEdit structured) {
+
+    /** Edición de los cuatro tipos originales, sin campos estructurados.
+     * @param statementParam nuevo enunciado
+     * @param optionsParam opciones de una pregunta de opción múltiple
+     * @param correctOptionIndexParam índice de la opción correcta
+     * @param correctAnswerParam respuesta de verdadero o falso
+     * @param expectedAnswerParam respuesta de una palabra o guía de desarrollo */
+    public EditCommand(
+        String statementParam,
+        List<String> optionsParam,
+        Integer correctOptionIndexParam,
+        Boolean correctAnswerParam,
+        String expectedAnswerParam) {
+      this(
+          statementParam,
+          optionsParam,
+          correctOptionIndexParam,
+          correctAnswerParam,
+          expectedAnswerParam,
+          StructuredEdit.NONE);
+    }
+  }
+
+  /** Campos editables de emparejar, ordenar y completar.
+   * @param pairs pares de emparejar
+   * @param orderedItems elementos de ordenar, en el orden correcto
+   * @param text texto de completar, con un marcador por hueco
+   * @param gaps huecos de completar */
+  public record StructuredEdit(
+      List<QuestionAnswer.Pair> pairs,
+      List<String> orderedItems,
+      String text,
+      List<QuestionAnswer.Gap> gaps) {
+
+    /** Sin campos estructurados. */
+    public static final StructuredEdit NONE = new StructuredEdit(null, null, null, null);
+  }
 
   /**
    * Devuelve la última versión del borrador o la pedida.
@@ -427,6 +467,12 @@ public class DraftReviewService {
       case TRUE_FALSE -> model.put("correctAnswer", command.correctAnswer());
       case SHORT_ANSWER -> model.put("correctAnswer", command.expectedAnswer());
       case OPEN_ANSWER -> model.put("expectedAnswer", command.expectedAnswer());
+      case MATCHING -> model.put("pairs", pairsModel(structured(command).pairs()));
+      case ORDERING -> model.put("orderedItems", structured(command).orderedItems());
+      case MISSING_WORD -> {
+        model.put("text", structured(command).text());
+        model.put("gaps", gapsModel(structured(command).gaps()));
+      }
       default -> throw new IllegalStateException("Tipo de pregunta desconocido: " + type);
     }
     try {
@@ -434,6 +480,33 @@ public class DraftReviewService {
     } catch (JsonProcessingException e) {
       throw new IllegalStateException("No se pudo armar el JSON de la edición", e);
     }
+  }
+
+  // Sin pares la lista queda vacía y el lector la rechaza.
+  private static List<Map<String, String>> pairsModel(List<QuestionAnswer.Pair> pairs) {
+    if (pairs == null) {
+      return List.of();
+    }
+    return pairs.stream()
+        .map(pair -> Map.of("left", nullToEmpty(pair.left()), "right", nullToEmpty(pair.right())))
+        .toList();
+  }
+
+  private static List<Map<String, Object>> gapsModel(List<QuestionAnswer.Gap> gaps) {
+    if (gaps == null) {
+      return List.of();
+    }
+    return gaps.stream()
+        .map(gap -> Map.<String, Object>of("options", gap.options(), "correctIndex", gap.correctIndex()))
+        .toList();
+  }
+
+  private static StructuredEdit structured(EditCommand command) {
+    return command.structured() == null ? StructuredEdit.NONE : command.structured();
+  }
+
+  private static String nullToEmpty(String value) {
+    return value == null ? "" : value;
   }
 
   private static QuestionAssignment assignmentOf(ReviewedQuestion question) {

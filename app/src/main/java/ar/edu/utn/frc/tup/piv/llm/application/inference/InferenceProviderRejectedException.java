@@ -8,4 +8,10 @@ public class InferenceProviderRejectedException extends RuntimeException {
   public InferenceProviderRejectedException(String message) {
     super(message);
   }
+
+  /** @param message motivo del proveedor, sin el pedido
+   * @param cause falla original */
+  public InferenceProviderRejectedException(String message, Throwable cause) {
+    super(message, cause);
+  }
 }

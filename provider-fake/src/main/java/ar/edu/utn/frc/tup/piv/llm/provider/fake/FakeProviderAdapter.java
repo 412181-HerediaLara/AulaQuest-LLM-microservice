@@ -62,8 +62,20 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
    * prompt detallado de plantilla y casos de golden set con notas fijas. */
   public static final String EVALUATOR_AUTHORING_MODEL_ID = "fake-evaluator-authoring";
 
+  /** Modelo fake del evaluador de prácticos (función PRACTICAL_GRADER): responde
+   * {@code {"score":80}}, o un JSON que no cumple o un texto largo según la marca
+   * {@code MODO:INVALIDO} o {@code MODO:LARGO} del prompt. */
+  public static final String PRACTICAL_GRADER_MODEL_ID = "fake-practical-grader";
+
   /** Demora deliberada del modelo lento. */
   private static final Duration SLOW_DELAY = Duration.ofMillis(250);
+
+  /** Ventana de contexto que anuncia este catálogo de demostración. */
+  private static final long DEMO_CONTEXT_WINDOW_TOKENS = 8192L;
+
+  /** Metadata de los modelos de chat fake: ventana de contexto certificable. */
+  private static final Map<String, Object> CHAT_METADATA =
+      Map.of("context_window_tokens", DEMO_CONTEXT_WINDOW_TOKENS);
 
   /** Cantidad de palabras del prompt citadas en la pregunta socrática de
    * plantilla. */
@@ -126,25 +138,27 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
     validate(credential);
     return List.of(
         new ModelDescriptor(
-            TUTOR_VALID_MODEL_ID, "Fake - tutor valido", "1", CAPABILITIES, Map.of()),
+            TUTOR_VALID_MODEL_ID, "Fake - tutor valido", "1", CAPABILITIES, CHAT_METADATA),
         new ModelDescriptor(
-            TUTOR_INVALID_MODEL_ID, "Fake - tutor invalido", "1", CAPABILITIES, Map.of()),
+            TUTOR_INVALID_MODEL_ID, "Fake - tutor invalido", "1", CAPABILITIES, CHAT_METADATA),
         new ModelDescriptor(
-            TUTOR_SLOW_MODEL_ID, "Fake - tutor lento", "1", CAPABILITIES, Map.of()),
+            TUTOR_SLOW_MODEL_ID, "Fake - tutor lento", "1", CAPABILITIES, CHAT_METADATA),
         new ModelDescriptor(
-            EVALUATOR_VALID_MODEL_ID, "Fake - evaluador valido", "1", CAPABILITIES, Map.of()),
+            EVALUATOR_VALID_MODEL_ID, "Fake - evaluador valido", "1", CAPABILITIES, CHAT_METADATA),
         new ModelDescriptor(
-            EVALUATOR_INVALID_MODEL_ID, "Fake - evaluador invalido", "1", CAPABILITIES, Map.of()),
+            EVALUATOR_INVALID_MODEL_ID, "Fake - evaluador invalido", "1", CAPABILITIES, CHAT_METADATA),
         new ModelDescriptor(
-            TUTOR_FIXTURE_MODEL_ID, "Fake - tutor fixture", "1", CAPABILITIES, Map.of()),
+            TUTOR_FIXTURE_MODEL_ID, "Fake - tutor fixture", "1", CAPABILITIES, CHAT_METADATA),
         new ModelDescriptor(
-            EVALUATOR_FIXTURE_MODEL_ID, "Fake - evaluador fixture", "1", CAPABILITIES, Map.of()),
-        new ModelDescriptor(TUTOR_MODEL_ID, "Fake — tutor socrático", "1", CAPABILITIES, Map.of()),
-        new ModelDescriptor(EVALUATOR_MODEL_ID, "Fake — evaluador", "1", CAPABILITIES, Map.of()),
+            EVALUATOR_FIXTURE_MODEL_ID, "Fake - evaluador fixture", "1", CAPABILITIES, CHAT_METADATA),
+        new ModelDescriptor(TUTOR_MODEL_ID, "Fake — tutor socrático", "1", CAPABILITIES, CHAT_METADATA),
+        new ModelDescriptor(EVALUATOR_MODEL_ID, "Fake — evaluador", "1", CAPABILITIES, CHAT_METADATA),
         new ModelDescriptor(
-            GENERATOR_MODEL_ID, "Fake — generador de preguntas", "1", CAPABILITIES, Map.of()),
+            GENERATOR_MODEL_ID, "Fake — generador de preguntas", "1", CAPABILITIES, CHAT_METADATA),
         new ModelDescriptor(EVALUATOR_AUTHORING_MODEL_ID, "Fake — asistente del evaluador", "1", CAPABILITIES,
-            Map.of()));
+            CHAT_METADATA),
+        new ModelDescriptor(PRACTICAL_GRADER_MODEL_ID, "Fake — evaluador de prácticos", "1", CAPABILITIES,
+            CHAT_METADATA));
   }
 
   @Override
@@ -164,6 +178,7 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
           case EVALUATOR_INVALID_MODEL_ID -> "no soy json";
           case GENERATOR_MODEL_ID -> generatorReply(invocation.prompt());
           case EVALUATOR_AUTHORING_MODEL_ID -> authoringReplies.create(invocation.prompt());
+          case PRACTICAL_GRADER_MODEL_ID -> practicalReply(invocation.prompt());
           default ->
               throw new ProviderException(
                   "UNKNOWN_FAKE_MODEL", "Modelo fake no soportado: " + invocation.modelId());
@@ -238,6 +253,18 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
     String[] words = text.trim().split("\\s+");
     int limit = Math.min(count, words.length);
     return String.join(" ", Arrays.asList(words).subList(0, limit));
+  }
+
+  /** @param prompt prompt recibido, con la marca de modo si la trae
+   * @return la respuesta fija del evaluador de prácticos */
+  private static String practicalReply(String prompt) {
+    if (prompt.contains("MODO:INVALIDO")) {
+      return "{\"score\":\"alto\"}";
+    }
+    if (prompt.contains("MODO:LARGO")) {
+      return "{\"score\": 80, \"feedback\": \"una salida larga que llega al tope de tokens";
+    }
+    return "{\"score\":80}";
   }
 
   /** @param text texto a contar.

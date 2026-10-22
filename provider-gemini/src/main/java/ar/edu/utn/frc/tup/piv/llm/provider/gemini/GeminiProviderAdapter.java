@@ -69,6 +69,8 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   private static final int CONNECT_TIMEOUT_SECONDS = 10;
   /** Timeout del descubrimiento de modelos, más lento que una invocación normal. */
   private static final int MODEL_DISCOVERY_TIMEOUT_SECONDS = 20;
+  /** Método de generación que anuncia el catálogo de Gemini. */
+  private static final String GENERATE_CONTENT = "generateContent";
   /** Límite inferior (inclusive) del rango de códigos HTTP considerados éxito. */
   private static final int HTTP_SUCCESS_LOWER_BOUND = 200;
   /** Límite superior (exclusivo) del rango de códigos HTTP considerados éxito. */
@@ -127,12 +129,12 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
               .build();
       JsonNode values = json.readTree(responseTransport.apply(request)).path("models");
       List<JsonNode> text = StreamSupport.stream(values.spliterator(), false)
-          .filter(GeminiProviderAdapter::supportsGenerateContent)
+          .filter(GeminiModelCatalog::supportsGenerateContent)
           .filter(model -> GeminiModelCatalog.isTextModel(model.path("name").asText()))
           .toList();
       List<ModelDescriptor> offered = text.stream()
           .filter(model -> GeminiModelCatalog.isOffered(model.path("name").asText()))
-          .map(GeminiProviderAdapter::toModelDescriptor)
+          .map(model -> GeminiModelCatalog.toDescriptor(model, CAPABILITIES))
           .filter(model -> !model.modelId().isBlank())
           .sorted(Comparator.comparing(ModelDescriptor::modelId))
           .toList();
@@ -147,35 +149,6 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
       throw new ProviderException(
           "MODEL_DISCOVERY_FAILED", "No se pudieron descubrir modelos", exception);
     }
-  }
-
-  /** Google lista recursos de imagen, audio y agentes junto a los modelos de
-   * chat. Solo se ofrecen candidatos de texto que el proveedor declara
-   * invocables con {@code generateContent}.
-   *
-   * @param model recurso del catálogo devuelto por el proveedor
-   * @return {@code true} si el modelo admite {@code generateContent} */
-  private static boolean supportsGenerateContent(JsonNode model) {
-    return StreamSupport.stream(model.path("supportedGenerationMethods").spliterator(), false)
-        .map(JsonNode::asText)
-        .anyMatch("generateContent"::equals);
-  }
-
-  /** Conserva la etiqueta y revisión del catálogo para que el selector pueda
-   * diferenciar los modelos compatibles sin inventar capacidades.
-   *
-   * @param model recurso del catálogo devuelto por el proveedor
-   * @return descriptor normalizado del modelo con sus capacidades */
-  private static ModelDescriptor toModelDescriptor(JsonNode model) {
-    String id = model.path("name").asText().replaceFirst("^models/", "").trim();
-    String displayName = model.path("displayName").asText().trim();
-    String revision = model.path("version").asText().trim();
-    return new ModelDescriptor(
-        id,
-        displayName.isBlank() ? id : displayName,
-        revision.isBlank() ? null : revision,
-        CAPABILITIES,
-        Map.of("generation_method", "generateContent"));
   }
 
   @Override
@@ -203,7 +176,7 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
       }
       String model = URLEncoder.encode(invocation.modelId(), StandardCharsets.UTF_8);
       HttpRequest request = HttpRequest.newBuilder(
-          URI.create(API_BASE_URL + "/models/" + model + ":generateContent"))
+          URI.create(API_BASE_URL + "/models/" + model + ":" + GENERATE_CONTENT))
           .timeout(invocation.effectiveTimeout())
           .header(API_KEY_HEADER, credential.secret(API_KEY_FIELD))
           .header("Content-Type", "application/json")

@@ -63,6 +63,22 @@ public class JdbcGenerationDraftStore implements GenerationDraftStore {
   private static final String FROM_DRAFTS = " from llm.generation_drafts ";
   /** Clave JSON para la respuesta correcta. */
   private static final String CORRECT_ANSWER = "correct_answer";
+  /** Pares de emparejar en el JSON de la respuesta. */
+  private static final String PAIRS = "pairs";
+  /** Elemento izquierdo de un par. */
+  private static final String LEFT = "left";
+  /** Elemento derecho de un par. */
+  private static final String RIGHT = "right";
+  /** Elementos de ordenar, en el orden correcto. */
+  private static final String ORDERED_ITEMS = "ordered_items";
+  /** Texto de completar, con un marcador por hueco. */
+  private static final String TEXT = "text";
+  /** Huecos de completar. */
+  private static final String GAPS = "gaps";
+  /** Opciones de un hueco. */
+  private static final String OPTIONS = "options";
+  /** Opción correcta de un hueco. */
+  private static final String CORRECT_INDEX = "correct_index";
   /** Referencia de tipo para deserializar listas de strings. */
   private static final TypeReference<List<String>> STRING_LIST =
       new TypeReference<>() { };
@@ -462,7 +478,7 @@ public class JdbcGenerationDraftStore implements GenerationDraftStore {
     try {
       if (answer instanceof QuestionAnswer.Choice c) {
         return mapper.writeValueAsString(
-            Map.of("options", c.options(), "correct_option_index", c.correctIndex()));
+            Map.of(OPTIONS, c.options(), "correct_option_index", c.correctIndex()));
       }
       if (answer instanceof QuestionAnswer.TrueFalse tf) {
         return mapper.writeValueAsString(Map.of(CORRECT_ANSWER, tf.correct()));
@@ -472,6 +488,17 @@ public class JdbcGenerationDraftStore implements GenerationDraftStore {
       }
       if (answer instanceof QuestionAnswer.Essay essay) {
         return mapper.writeValueAsString(Map.of("expected_answer", essay.expectedAnswer()));
+      }
+      if (answer instanceof QuestionAnswer.Matching matching) {
+        return mapper.writeValueAsString(Map.of(PAIRS, matching.pairs().stream()
+            .map(pair -> Map.of(LEFT, pair.left(), RIGHT, pair.right())).toList()));
+      }
+      if (answer instanceof QuestionAnswer.Ordering ordering) {
+        return mapper.writeValueAsString(Map.of(ORDERED_ITEMS, ordering.orderedItems()));
+      }
+      if (answer instanceof QuestionAnswer.MissingWord missing) {
+        return mapper.writeValueAsString(Map.of(TEXT, missing.text(), GAPS, missing.gaps().stream()
+            .map(gap -> Map.of(OPTIONS, gap.options(), CORRECT_INDEX, gap.correctIndex())).toList()));
       }
       throw new IllegalArgumentException("Respuesta desconocida: " + answer.getClass());
     } catch (JsonProcessingException e) {
@@ -488,8 +515,8 @@ public class JdbcGenerationDraftStore implements GenerationDraftStore {
       return switch (type) {
         case MULTIPLE_CHOICE -> {
           List<String> options = new ArrayList<>();
-          if (node.has("options")) {
-            node.get("options").forEach(opt -> options.add(opt.asText()));
+          if (node.has(OPTIONS)) {
+            node.get(OPTIONS).forEach(opt -> options.add(opt.asText()));
           }
           int correctIndex =
               node.has("correct_option_index")
@@ -518,10 +545,29 @@ public class JdbcGenerationDraftStore implements GenerationDraftStore {
                   : node.path("expectedAnswer").asText("");
           yield new QuestionAnswer.Essay(val);
         }
+        case MATCHING -> {
+          List<QuestionAnswer.Pair> pairs = new ArrayList<>();
+          node.path(PAIRS).forEach(
+              pair -> pairs.add(new QuestionAnswer.Pair(pair.path(LEFT).asText(""), pair.path(RIGHT).asText(""))));
+          yield new QuestionAnswer.Matching(pairs);
+        }
+        case ORDERING -> new QuestionAnswer.Ordering(texts(node.path(ORDERED_ITEMS)));
+        case MISSING_WORD -> {
+          List<QuestionAnswer.Gap> gaps = new ArrayList<>();
+          node.path(GAPS).forEach(
+              gap -> gaps.add(new QuestionAnswer.Gap(texts(gap.path(OPTIONS)), gap.path(CORRECT_INDEX).asInt(0))));
+          yield new QuestionAnswer.MissingWord(node.path(TEXT).asText(""), gaps);
+        }
       };
     } catch (JsonProcessingException e) {
       throw new IllegalStateException("Error al leer respuesta JSON", e);
     }
+  }
+
+  private static List<String> texts(JsonNode node) {
+    List<String> values = new ArrayList<>();
+    node.forEach(value -> values.add(value.asText()));
+    return values;
   }
 
   private String writeFailureReasons(List<String> reasons) {
