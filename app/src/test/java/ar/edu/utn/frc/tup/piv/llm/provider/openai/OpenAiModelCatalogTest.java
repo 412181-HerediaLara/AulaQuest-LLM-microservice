@@ -141,6 +141,14 @@ class OpenAiModelCatalogTest {
   }
 
   @Test
+  void aClassifierIsRegistrableOnlyWhereItIsOffered() {
+    assertThat(OpenAiModelCatalog.isRegistrable("https://api.openai.com/v1", "openai/gpt-oss-safeguard-20b"))
+        .isFalse();
+    assertThat(OpenAiModelCatalog.isRegistrable("http://localhost:11434/v1", "omni-moderation-latest")).isFalse();
+    assertThat(OpenAiModelCatalog.isRegistrable("http://localhost:11434/v1", "llama3.2")).isTrue();
+  }
+
+  @Test
   void eachHostOffersItsModerationClassifier() {
     assertThat(OpenAiModelCatalog.isOfferedModeration(GROQ, " OpenAI/GPT-OSS-Safeguard-20B ")).isTrue();
     assertThat(OpenAiModelCatalog.isOfferedModeration(GROQ, "omni-moderation-latest")).isFalse();

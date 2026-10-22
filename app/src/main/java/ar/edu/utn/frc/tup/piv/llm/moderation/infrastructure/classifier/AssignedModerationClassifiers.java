@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.SecretStoreUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.ModelCandidate;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
@@ -84,22 +85,24 @@ public class AssignedModerationClassifiers {
     refresh();
   }
 
-  /** Relee la asignación; si la base no responde conserva la anterior. No
-   * pensado para extensión. */
+  /** Relee la asignación; si la base o el almacén de keys no responden
+   * conserva la anterior. No pensado para extensión. */
   @Scheduled(
       initialDelayString = "${llm.moderation.assignment.refresh-delay-ms:30000}",
       fixedDelayString = "${llm.moderation.assignment.refresh-delay-ms:30000}")
   public void refresh() {
     List<ModelCandidate> assigned;
+    List<ModerationClassifierPort> built = new ArrayList<>();
     try {
       assigned = assignedCandidates();
-    } catch (DataAccessException unavailable) {
+      for (ModelCandidate candidate : assigned) {
+        build(candidate).ifPresent(built::add);
+      }
+    } catch (DataAccessException | SecretStoreUnavailableException unavailable) {
+      // Una caída pasajera no es "sin asignación": volver a la configuración
+      // cambiaría de modelos (y quizás de keys) hasta que vuelva.
       LOG.warn("No se pudo leer la asignación de la moderación social; sigue la anterior");
       return;
-    }
-    List<ModerationClassifierPort> built = new ArrayList<>();
-    for (ModelCandidate candidate : assigned) {
-      build(candidate).ifPresent(built::add);
     }
     if (!assigned.isEmpty() && built.isEmpty()) {
       LOG.warn("Ningún modelo asignado a la moderación social se pudo usar; rige llm.moderation.classifiers");
@@ -126,14 +129,19 @@ public class AssignedModerationClassifiers {
           deployment.id(), deployment.modelId());
       return Optional.empty();
     }
+    // La base o el almacén de keys caídos no hacen inusable al deployment: esas
+    // fallas suben y refresh() conserva la asignación anterior.
+    var credential = credentials.get(candidate.credentialId()).filter(c -> ACTIVE.equals(c.state()));
+    if (credential.isEmpty()) {
+      LOG.warn("Moderación social: se ignora el deployment {} ({}): su credencial no está activa",
+          deployment.id(), deployment.modelId());
+      return Optional.empty();
+    }
+    String apiKey = secrets.resolve(credential.get().secretHandle()).get(API_KEY);
     try {
-      var credential = credentials.get(candidate.credentialId())
-          .filter(c -> ACTIVE.equals(c.state()))
-          .orElseThrow(() -> new IllegalStateException("credencial inactiva"));
-      String baseUrl = classifierBaseUrl(credential.configuration().get(BASE_URL));
-      String apiKey = secrets.resolve(credential.secretHandle()).get(API_KEY);
+      String baseUrl = classifierBaseUrl(credential.get().configuration().get(BASE_URL));
       return Optional.of(classifier(kind.get(), baseUrl, apiKey, deployment.modelId()));
-    } catch (RuntimeException unusable) {
+    } catch (IllegalStateException | IllegalArgumentException unusable) {
       LOG.warn("Moderación social: no se pudo preparar el deployment {} ({}): {}",
           deployment.id(), deployment.modelId(), unusable.getClass().getSimpleName());
       return Optional.empty();

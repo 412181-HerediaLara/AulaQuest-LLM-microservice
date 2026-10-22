@@ -259,6 +259,26 @@ class ModelAssignmentServiceTest {
   }
 
   @Test
+  void aClassifierCannotBeAssignedToAChatFunction() {
+    var fixture = fixture();
+    UUID chat = UUID.randomUUID();
+    UUID omni = UUID.randomUUID();
+    lockedClassifiers(fixture, Map.of(chat, "openai/gpt-oss-120b", omni, "omni-moderation-latest"));
+
+    assertThatThrownBy(() -> fixture.service().replaceSingle(ModelFunction.EVALUATOR, omni, actor()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Un clasificador de moderación solo sirve para la moderación social");
+    assertThatThrownBy(() -> fixture.service().replaceCandidates(ModelFunction.TUTOR, chat,
+            List.of(new ModelAssignmentService.Backup(omni, 1)), actor()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Un clasificador de moderación solo sirve para la moderación social");
+    verify(fixture.configs(), times(0)).upsert(
+        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    verify(fixture.configs(), times(0)).upsertPreservingEnabled(
+        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+  }
+
+  @Test
   void otherFunctionsStillHaveNoCandidateChain() {
     var fixture = fixture();
 

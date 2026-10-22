@@ -216,9 +216,11 @@ public class ProviderCredentialAdminService {
       throw new ModelNotRegistrableException("El modelo " + model + " no está habilitado en este servidor.");
     }
     // La misma lista que "Probar conexión": por API no se registra un modelo de
-    // chat que el selector no ofrece. Los embeddings no pasan por esa lista.
-    if (!"embedding".equals(kindOf(model, kind))
-        && !registry.required(current.providerKey()).isRegistrable(current.configuration(), model)) {
+    // chat que el selector no ofrece. Los embeddings no pasan por esa lista,
+    // pero pedir kind embedding no alcanza: el nombre tiene que decirlo.
+    String resolvedKind = kindOf(model, kind);
+    boolean embedding = "embedding".equals(resolvedKind) && ModelKinds.namedEmbedding(model);
+    if (!embedding && !registry.required(current.providerKey()).isRegistrable(current.configuration(), model)) {
       throw new ModelNotRegistrableException(
           "El modelo " + model + " no está disponible en «" + current.displayName() + "».");
     }
@@ -226,7 +228,7 @@ public class ProviderCredentialAdminService {
       throw new ModelLimitException("Este proveedor ya tiene 3 modelos activos (los archivados que una función usa no cuentan)."
           + " Quitá uno para agregar otro.");
     }
-    var saved = admin.register(id, current.providerKey(), model, kindOf(model, kind));
+    var saved = admin.register(id, current.providerKey(), model, resolvedKind);
     return new RegisteredModel(saved.id(), saved.modelId(), saved.kind());
   }
 

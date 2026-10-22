@@ -414,6 +414,18 @@ class ProviderCredentialAdminServiceTest {
   }
 
   @Test
+  void askingForEmbeddingDoesNotSkipTheListForAChatModel() {
+    stored("openai-compatible", Map.of("baseUrl", "https://openrouter.ai/api/v1"), "ACTIVE", null);
+    when(admin.liveModels(ID)).thenReturn(List.of());
+    when(adapter.isRegistrable(any(), eq("meta-llama/llama-3.3-70b-instruct"))).thenReturn(false);
+
+    assertThatThrownBy(() -> service.registerModel(null, ID, "meta-llama/llama-3.3-70b-instruct", "embedding"))
+        .isInstanceOf(ModelNotRegistrableException.class)
+        .hasMessageContaining("no está disponible");
+    verify(admin, never()).register(any(), any(), any(), any());
+  }
+
+  @Test
   void eachCourseOnlyManagesItsOwnKeysAndTheGlobalScopeIsSeparate() {
     UUID course = UUID.randomUUID();
     stored("anthropic", Map.of(), "ACTIVE", course);
@@ -470,6 +482,9 @@ class ProviderCredentialAdminServiceTest {
     assertThatThrownBy(() -> ProviderCredentialAdminService.kindOf("openai/gpt-oss-20b", "moderation"))
         .isInstanceOf(ModelNotRegistrableException.class)
         .hasMessageContaining("no es un clasificador de moderación");
+    assertThatThrownBy(() -> ProviderCredentialAdminService.kindOf("openai/gpt-oss-safeguard-20b", "chat"))
+        .isInstanceOf(ModelNotRegistrableException.class)
+        .hasMessageContaining("es un clasificador de moderación");
   }
 
   @Test

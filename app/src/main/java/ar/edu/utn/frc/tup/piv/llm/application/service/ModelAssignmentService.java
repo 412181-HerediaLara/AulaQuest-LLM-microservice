@@ -59,9 +59,7 @@ public class ModelAssignmentService {
         throw new IllegalArgumentException("El modelo no existe");
       }
       rejectCourseModels(deployments);
-      if (function == ModelFunction.SOCIAL_MODERATION) {
-        requireClassifiers(List.of(principalId));
-      }
+      checkClassifiers(function, List.of(principalId));
       configs.upsert(function, principalId, actor);
       candidates.deleteBackups(function);
     } catch (DataAccessException exception) {
@@ -105,9 +103,7 @@ public class ModelAssignmentService {
       ids.add(principalId);
       orderedBackups.stream().map(Backup::modelDeploymentId).forEach(ids::add);
       validateDeployments(ids);
-      if (socialModeration) {
-        requireClassifiers(ids);
-      }
+      checkClassifiers(function, ids);
       configs.upsertPreservingEnabled(function, principalId, actor);
       candidates.deleteBackups(function);
       orderedBackups.forEach(
@@ -126,12 +122,20 @@ public class ModelAssignmentService {
   }
 
   /** El Round Robin de moderación solo sabe llamar a sus clasificadores, y
-   * dos del mismo tipo compartirían breaker y umbrales.
+   * dos del mismo tipo compartirían breaker y umbrales. Al revés, un
+   * clasificador no responde como chat ni como embeddings.
+   * @param function función objetivo
    * @param ids principal y respaldos, en orden */
-  private void requireClassifiers(List<UUID> ids) {
+  private void checkClassifiers(ModelFunction function, List<UUID> ids) {
+    if (function != ModelFunction.SOCIAL_MODERATION) {
+      if (ids.stream().anyMatch(id -> classifierKind(id).isPresent())) {
+        throw new IllegalArgumentException("Un clasificador de moderación solo sirve para la moderación social");
+      }
+      return;
+    }
     var kinds = new HashSet<ModerationClassifierKind>();
     for (UUID id : ids) {
-      Optional<ModerationClassifierKind> kind = ModerationClassifierKind.of(chains.readLive(id).modelId());
+      Optional<ModerationClassifierKind> kind = classifierKind(id);
       if (kind.isEmpty()) {
         throw new IllegalArgumentException("La moderación social solo admite clasificadores de moderación");
       }
@@ -139,6 +143,11 @@ public class ModelAssignmentService {
         throw new IllegalArgumentException("El principal y el respaldo tienen que ser clasificadores distintos");
       }
     }
+  }
+
+  private Optional<ModerationClassifierKind> classifierKind(UUID id) {
+    var live = chains.readLive(id);
+    return live == null ? Optional.empty() : ModerationClassifierKind.of(live.modelId());
   }
 
   private static void validateIds(UUID principalId, List<Backup> backups) {

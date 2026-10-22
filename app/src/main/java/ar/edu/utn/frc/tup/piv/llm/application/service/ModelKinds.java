@@ -15,9 +15,9 @@ final class ModelKinds {
 
   private ModelKinds() { }
 
-  /** El pedido manda; sin pedido se infiere del nombre. Un modelo que no es
-   * clasificador no se registra como moderation: el Round Robin no lo sabría
-   * llamar.
+  /** El pedido manda; sin pedido se infiere del nombre. Un clasificador solo
+   * se registra como moderation, y un modelo que no lo es tampoco: el Round
+   * Robin no lo sabría llamar y un clasificador no responde como chat.
    * @param modelId modelo del proveedor
    * @param kind tipo pedido, o {@code null}
    * @return el tipo del modelo */
@@ -28,15 +28,22 @@ final class ModelKinds {
       if (!KINDS.contains(normalized)) {
         throw new IllegalArgumentException("kind debe ser chat, embedding o moderation");
       }
-      if (MODERATION.equals(normalized) && !classifier) {
-        throw new ModelNotRegistrableException(
-            "El modelo " + modelId + " no es un clasificador de moderación.");
+      if (MODERATION.equals(normalized) != classifier) {
+        throw new ModelNotRegistrableException(classifier
+            ? "El modelo " + modelId + " es un clasificador de moderación."
+            : "El modelo " + modelId + " no es un clasificador de moderación.");
       }
       return normalized;
     }
     if (classifier) {
       return MODERATION;
     }
-    return modelId.toLowerCase(Locale.ROOT).contains("embed") ? "embedding" : "chat";
+    return namedEmbedding(modelId) ? "embedding" : "chat";
+  }
+
+  /** @param modelId modelo del proveedor
+   * @return {@code true} si el nombre dice que es de embeddings */
+  static boolean namedEmbedding(String modelId) {
+    return modelId.toLowerCase(Locale.ROOT).contains("embed");
   }
 }

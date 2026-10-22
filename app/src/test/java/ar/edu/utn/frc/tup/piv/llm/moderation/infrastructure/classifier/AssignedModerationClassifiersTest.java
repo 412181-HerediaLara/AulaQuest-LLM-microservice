@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.SecretStoreUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.ModelCandidate;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.RuntimeChain;
@@ -121,6 +122,19 @@ class AssignedModerationClassifiersTest {
     assigned.refresh();
 
     assertThat(assigned.current()).hasValueSatisfying(list -> assertThat(list).hasSize(1));
+  }
+
+  @Test
+  void ifTheSecretStoreDoesNotAnswerThePreviousAssignmentStays() {
+    credential(GROQ, "https://api.groq.com/openai/v1", "ACTIVE");
+    chain(true, candidate(0, "openai/gpt-oss-safeguard-20b", "ENABLED", GROQ));
+    assigned.refresh();
+    when(secrets.resolve(any())).thenThrow(new SecretStoreUnavailableException(new RuntimeException("vault")));
+
+    assigned.refresh();
+
+    assertThat(assigned.current()).hasValueSatisfying(list ->
+        assertThat(list).extracting(ModerationClassifierPort::providerId).containsExactly("llama-guard"));
   }
 
   @Test

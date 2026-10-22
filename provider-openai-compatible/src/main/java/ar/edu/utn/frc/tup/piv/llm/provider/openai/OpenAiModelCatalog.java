@@ -77,9 +77,11 @@ public final class OpenAiModelCatalog {
 
   /** @param baseUrl URL base de la credencial
    * @param modelId modelo de chat o de moderación a registrar
-   * @return {@code true} si se ofrece como chat o como clasificador de moderación */
+   * @return {@code true} si se ofrece como chat o como clasificador de moderación;
+   *     un clasificador, solo en el host que lo ofrece aunque el resto no tenga
+   *     lista fija */
   public static boolean isRegistrable(String baseUrl, String modelId) {
-    return isOffered(baseUrl, modelId) || isOfferedModeration(baseUrl, modelId);
+    return isOfferedModeration(baseUrl, modelId) || isChatModel(modelId) && isOffered(baseUrl, modelId);
   }
 
   /** @param baseUrl URL base de la credencial
