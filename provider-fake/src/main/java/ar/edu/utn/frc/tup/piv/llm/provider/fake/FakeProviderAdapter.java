@@ -58,6 +58,10 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
    * teórica a partir del tipo y del fragmento que trae el prompt. */
   public static final String GENERATOR_MODEL_ID = "fake-generator";
 
+  /** Modelo fake del asistente del evaluador del tutor (función GENERATOR):
+   * prompt detallado de plantilla y casos de golden set con notas fijas. */
+  public static final String EVALUATOR_AUTHORING_MODEL_ID = "fake-evaluator-authoring";
+
   /** Demora deliberada del modelo lento. */
   private static final Duration SLOW_DELAY = Duration.ofMillis(250);
 
@@ -94,10 +98,14 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
   /** Generador de respuestas de evaluación legacy y WP10-B. */
   private final FakeEvaluatorReplyFactory evaluatorReplies;
 
+  /** Respuestas del asistente del evaluador del tutor. */
+  private final FakeEvaluatorAuthoringReplyFactory authoringReplies;
+
   /** @param jsonParam serializador para el JSON de puntajes del evaluador. */
   public FakeProviderAdapter(ObjectMapper jsonParam) {
     this.json = jsonParam;
     this.evaluatorReplies = new FakeEvaluatorReplyFactory(jsonParam);
+    this.authoringReplies = new FakeEvaluatorAuthoringReplyFactory(jsonParam);
   }
 
   @Override
@@ -134,7 +142,9 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
         new ModelDescriptor(TUTOR_MODEL_ID, "Fake — tutor socrático", "1", CAPABILITIES, Map.of()),
         new ModelDescriptor(EVALUATOR_MODEL_ID, "Fake — evaluador", "1", CAPABILITIES, Map.of()),
         new ModelDescriptor(
-            GENERATOR_MODEL_ID, "Fake — generador de preguntas", "1", CAPABILITIES, Map.of()));
+            GENERATOR_MODEL_ID, "Fake — generador de preguntas", "1", CAPABILITIES, Map.of()),
+        new ModelDescriptor(EVALUATOR_AUTHORING_MODEL_ID, "Fake — asistente del evaluador", "1", CAPABILITIES,
+            Map.of()));
   }
 
   @Override
@@ -153,6 +163,7 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
               evaluatorReplies.create(invocation.prompt());
           case EVALUATOR_INVALID_MODEL_ID -> "no soy json";
           case GENERATOR_MODEL_ID -> generatorReply(invocation.prompt());
+          case EVALUATOR_AUTHORING_MODEL_ID -> authoringReplies.create(invocation.prompt());
           default ->
               throw new ProviderException(
                   "UNKNOWN_FAKE_MODEL", "Modelo fake no soportado: " + invocation.modelId());

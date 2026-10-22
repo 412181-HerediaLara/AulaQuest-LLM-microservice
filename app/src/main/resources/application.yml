@@ -322,6 +322,11 @@ llm:
     # y SCORE_CALCULATED sigue saliendo con las 5 claves institucionales.
     modular-rubrics:
       enabled: ${LLM_EVALUATION_MODULAR_RUBRICS_ENABLED:false}
+    # Asistente del evaluador del tutor: prompt detallado a partir del prompt del docente y la
+    # rúbrica 1..N, y golden set asistido con notas sugeridas por la IA. Apagado: sin rutas ni worker.
+    detailed-prompt:
+      enabled: ${LLM_EVALUATION_DETAILED_PROMPT_ENABLED:false}
+      poll-delay-ms: ${LLM_EVALUATION_DETAILED_PROMPT_POLL_DELAY_MS:2000}
     # La rúbrica sale de la calibración vigente (del desafío o, si no hay, del curso) y no de
     # rubric-version-id. Sin calibración no hay rúbrica por defecto: el intento se difiere
     # (RUBRIC_UNAVAILABLE) y deferred-retry lo retoma. Apagado: se usa rubric-version-id.
@@ -588,6 +593,11 @@ llm:
       api-key: ${LLM_MODERATION_CONTEXTUAL_API_KEY:}
       model: ${LLM_MODERATION_CONTEXTUAL_MODEL:omni-moderation-latest}
       timeout-ms: 300
+    # Asignación de la moderación social (función social_moderation, Modelos LLM): con el AI Gateway, si hay
+    # una, sus modelos reemplazan a los de classifiers (abajo); el principal decide y el respaldo responde si
+    # falla. Cada instancia la relee cada refresh-delay-ms. Sin asignación rigen classifiers.
+    assignment:
+      refresh-delay-ms: ${LLM_MODERATION_ASSIGNMENT_REFRESH_DELAY_MS:30000}
     # EP-08 / H04-02: moderation classifiers. Keys only from the environment, never in code or logs.
     classifiers:
       omni:

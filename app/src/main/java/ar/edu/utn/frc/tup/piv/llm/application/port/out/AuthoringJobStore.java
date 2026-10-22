@@ -1,0 +1,74 @@
+package ar.edu.utn.frc.tup.piv.llm.application.port.out;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
+import java.time.Duration;
+import java.util.Optional;
+import java.util.UUID;
+
+/** Trabajos del asistente del evaluador: los guarda y es la cola del worker.
+ * Las transiciones solo se aplican si el trabajo sigue en el mismo intento. */
+public interface AuthoringJobStore {
+
+  /** Encola el trabajo, o devuelve el que ya existe con la misma clave.
+   * @param job trabajo a encolar
+   * @return id del trabajo y si el pedido guardado es el mismo */
+  Enqueued enqueue(NewJob job);
+
+  /** @param courseCohortId curso-cohorte dueño
+   * @param kind tipo de trabajo
+   * @param id identificador
+   * @return el trabajo, si es de ese curso y tipo */
+  Optional<AuthoringJob> find(UUID courseCohortId, AuthoringJobKind kind, UUID id);
+
+  /** Toma el trabajo más viejo listo para correr, o uno cuyo intento venció. Uno
+   * vencido que ya agotó sus intentos no se retoma: queda fallido.
+   * @param lease cuánto tiempo queda reservado para este intento
+   * @param maxAttempts intentos máximos por trabajo
+   * @return el trabajo con su traza, si había alguno */
+  Optional<Claimed> claimNext(Duration lease, int maxAttempts);
+
+  /** @param id trabajo
+   * @param attempt intento que lo tomó
+   * @param result resultado en JSON
+   * @return si se aplicó */
+  boolean complete(UUID id, int attempt, String result);
+
+  /** @param id trabajo
+   * @param attempt intento que lo tomó
+   * @param delay espera antes del próximo intento
+   * @param code motivo del último fallo
+   * @return si se aplicó */
+  boolean retryLater(UUID id, int attempt, Duration delay, String code);
+
+  /** @param id trabajo
+   * @param attempt intento que lo tomó
+   * @param code motivo del fallo definitivo
+   * @return si se aplicó */
+  boolean fail(UUID id, int attempt, String code);
+
+  /** @param age antigüedad desde el cierre
+   * @return cuántos trabajos cerrados se borraron */
+  int purgeFinishedBefore(Duration age);
+
+  /** @param owner curso-cohorte y quién lo pide
+   * @param kind tipo de trabajo
+   * @param input entrada en JSON
+   * @param idempotencyKey clave de idempotencia del pedido
+   * @param requestHash hash de la entrada, para detectar otra con la misma clave
+   * @param trace request id y traceparent del pedido */
+  record NewJob(AuthoringJob.Owner owner, AuthoringJobKind kind, String input, UUID idempotencyKey,
+      String requestHash, Trace trace) { }
+
+  /** @param requestId identificador del pedido HTTP, o {@code null}
+   * @param traceparent traza W3C, o {@code null} */
+  record Trace(String requestId, String traceparent) { }
+
+  /** @param id trabajo encolado o existente
+   * @param sameRequest si la entrada guardada coincide con la pedida */
+  record Enqueued(UUID id, boolean sameRequest) { }
+
+  /** @param job trabajo tomado
+   * @param trace traza del pedido original */
+  record Claimed(AuthoringJob job, Trace trace) { }
+}

@@ -94,8 +94,8 @@ class OpenApiContractTest {
   private static Set<String> controllerOperations() {
     StandardEnvironment env = new StandardEnvironment();
     // Las rutas apagadas por flag (el pedido de generación, EP-11·H01, y el corrector de preguntas
-    // abiertas, LLM-EP12-H01) se cuentan como construidas: el contrato las describe aunque el flag
-    // esté apagado por defecto.
+    // abiertas, LLM-EP12-H01, y el asistente del evaluador del tutor) se cuentan como construidas:
+    // el contrato las describe aunque el flag esté apagado por defecto.
     env.getPropertySources()
         .addFirst(
             new MapPropertySource(
@@ -103,7 +103,8 @@ class OpenApiContractTest {
                 Map.of(
                     "app.api.private-path", "/api/llm",
                     "llm.generator.jobs.enabled", "true",
-                    "llm.open-answer.enabled", "true")));
+                    "llm.open-answer.enabled", "true",
+                    "llm.evaluation.detailed-prompt.enabled", "true")));
     ClassPathScanningCandidateComponentProvider scanner =
         new ClassPathScanningCandidateComponentProvider(false);
     scanner.setEnvironment(env);

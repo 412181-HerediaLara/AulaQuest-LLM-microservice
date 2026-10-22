@@ -107,70 +107,93 @@ public class ModerationRoundRobinConfig {
     return router(classifiers, resilience, routing, provider -> workerTimeoutMs);
   }
 
-  /** @param classifiers registrados (router en vivo dentro del gateway)
+  /** @param source clasificadores vigentes: la asignación o la configuración
    * @param gateway envoltura en el gateway y su disponibilidad
-   * @param routing modo, orden y timeouts
+   * @param routing modo y timeouts
    * @param replay grabados (perfil moderacion-fake)
-   * @return router en el modo configurado */
+   * @return router en el modo configurado, que sigue a la asignación vigente */
   @Bean(name = "moderationRouter")
   @Primary
   @ConditionalOnProperty(prefix = PREFIX, name = FLAG, havingValue = "true")
+  public RoundRobinModerationRouter assignedModerationRouter(
+      ModerationClassifierSource source,
+      ModerationGatewayFactory gateway,
+      ModerationRoutingProperties routing,
+      ObjectProvider<ReplayClassifiers> replay) {
+    return gatewayRouter(source, replay.getIfAvailable(), gateway.availability(), routing,
+        c -> gateway.live(c, routing.getCallTimeoutMs().get(c.providerId())));
+  }
+
+  /** @param source clasificadores vigentes: la asignación o la configuración
+   * @param gateway envoltura en el gateway y su disponibilidad
+   * @param routing modo
+   * @param workerTimeoutMs timeout por proveedor, en ms
+   * @param replay grabados (perfil moderacion-fake)
+   * @return router de la cola, que sigue a la asignación vigente */
+  @Bean(name = "moderationWorkerRouter")
+  @ConditionalOnProperty(prefix = PREFIX, name = FLAG, havingValue = "true")
+  public RoundRobinModerationRouter assignedModerationWorkerRouter(
+      ModerationClassifierSource source,
+      ModerationGatewayFactory gateway,
+      ModerationRoutingProperties routing,
+      @Value("${llm.moderation.queue.call-timeout-ms:5000}") long workerTimeoutMs,
+      ObjectProvider<ReplayClassifiers> replay) {
+    return gatewayRouter(source, replay.getIfAvailable(), gateway.queueAvailability(), routing,
+        c -> gateway.queue(c, workerTimeoutMs));
+  }
+
+  /** @param classifiers clasificadores fijos, en el orden configurado
+   * @param gateway envoltura en el gateway y su disponibilidad
+   * @param routing modo, orden y timeouts
+   * @param replay grabados (perfil moderacion-fake)
+   * @return router en vivo dentro del gateway */
   public RoundRobinModerationRouter gatewayModerationRouter(
       List<ModerationClassifierPort> classifiers,
       ModerationGatewayFactory gateway,
       ModerationRoutingProperties routing,
       ObjectProvider<ReplayClassifiers> replay) {
-    return gatewayRouter(
-        classifiersOf(classifiers, replay),
-        replay.getIfAvailable() == null,
-        gateway.availability(),
-        routing,
-        c -> gateway.live(c, routing.getCallTimeoutMs().get(c.providerId())));
+    return assignedModerationRouter(
+        ModerationClassifierSource.fixed(classifiers, routing), gateway, routing, replay);
   }
 
-  /** @param classifiers registrados (router de la cola dentro del gateway)
+  /** @param classifiers clasificadores fijos, en el orden configurado
    * @param gateway envoltura en el gateway y su disponibilidad
    * @param routing modo y orden
    * @param workerTimeoutMs timeout por proveedor, en ms
    * @param replay grabados (perfil moderacion-fake)
-   * @return router de la cola */
-  @Bean(name = "moderationWorkerRouter")
-  @ConditionalOnProperty(prefix = PREFIX, name = FLAG, havingValue = "true")
+   * @return router de la cola dentro del gateway */
   public RoundRobinModerationRouter gatewayModerationWorkerRouter(
       List<ModerationClassifierPort> classifiers,
       ModerationGatewayFactory gateway,
       ModerationRoutingProperties routing,
-      @Value("${llm.moderation.queue.call-timeout-ms:5000}") long workerTimeoutMs,
+      long workerTimeoutMs,
       ObjectProvider<ReplayClassifiers> replay) {
-    return gatewayRouter(
-        classifiersOf(classifiers, replay),
-        replay.getIfAvailable() == null,
-        gateway.queueAvailability(),
-        routing,
-        c -> gateway.queue(c, workerTimeoutMs));
+    return assignedModerationWorkerRouter(
+        ModerationClassifierSource.fixed(classifiers, routing), gateway, routing, workerTimeoutMs, replay);
   }
 
-  /** @param classifiers clasificadores a usar
-   * @param wrappable true si son los reales (los grabados no usan gateway)
+  /** @param source clasificadores vigentes
+   * @param recorded grabados (moderacion-fake), fijos y sin gateway; o null
    * @param availability disponibilidad por proveedor
-   * @param routing modo y orden de los proveedores
+   * @param routing modo de ruteo
    * @param wrap cómo se corre un clasificador real en el gateway
    * @return router con los candidatos en orden de prioridad */
   private RoundRobinModerationRouter gatewayRouter(
-      List<ModerationClassifierPort> classifiers,
-      boolean wrappable,
+      ModerationClassifierSource source,
+      ReplayClassifiers recorded,
       ModerationAvailabilityPort availability,
       ModerationRoutingProperties routing,
       UnaryOperator<ModerationClassifierPort> wrap) {
-    List<String> order = routing.getOrder();
-    List<ModerationClassifierCandidate> candidates =
-        classifiers.stream()
-            .sorted(Comparator.comparingInt(c -> rank(order, c.providerId())))
-            .map(c -> new ModerationClassifierCandidate(
-                c.providerId(), wrappable ? wrap.apply(c) : c))
-            .toList();
-    return new RoundRobinModerationRouter(
-        candidates,
+    if (recorded != null) {
+      List<ModerationClassifierCandidate> candidates =
+          ModerationClassifierSource.fixed(recorded.all(), routing).ordered().stream()
+              .map(c -> new ModerationClassifierCandidate(c.providerId(), c))
+              .toList();
+      return new RoundRobinModerationRouter(candidates, availability, severity,
+          RoundRobinModerationRouter.DEFAULT_MAX_ATTEMPTS, routing.getMode());
+    }
+    return RoundRobinModerationRouter.fromSource(
+        new WrappedCandidates(source::ordered, wrap),
         availability,
         severity,
         RoundRobinModerationRouter.DEFAULT_MAX_ATTEMPTS,
