@@ -273,7 +273,7 @@ public class RagIngestionService {
     }
 
     if (guard != null) {
-      guard.requireAi(courseCohortId, AiCallDomain.RAG);
+      guard.requireRag(courseCohortId);
     }
 
     uploadValidator.validateContent(bytes, fileName);
@@ -551,7 +551,7 @@ public class RagIngestionService {
 
     UUID cohortId = document.courseCohortId();
     if (guard != null) {
-      guard.requireAi(cohortId, AiCallDomain.RAG);
+      guard.requireRag(cohortId);
     }
 
     String content = visualIndexer.diagramChunkContent(document.fileName(), result);

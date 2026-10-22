@@ -133,7 +133,7 @@ class RagIngestionJobDeferredRepositoryIT extends AbstractIntegrationIT {
     repository.deferNoAi(job1.id());
     repository.deferNoAi(job2.id());
 
-    int resumedCount = repository.resumeDeferred(cohort);
+    int resumedCount = repository.resumeDeferred(cohort, 24);
     assertThat(resumedCount).isEqualTo(2);
 
     List<RagJobState> states = jdbc.queryForList(
@@ -151,6 +151,50 @@ class RagIngestionJobDeferredRepositoryIT extends AbstractIntegrationIT {
     // no_ai_result_reported remains true after resume
     assertThat(repository.isNoAiResultReported(job1.id())).isTrue();
     assertThat(repository.isNoAiResultReported(job2.id())).isTrue();
+  }
+
+  @Test
+  void resumeDeferredSkipsAndExpiresJobsOlderThanTheStagingWindow() {
+    RagIngestionJob job = enqueueJob(cohort, contentId, 1, "https://example.com/old");
+    jdbc.update(
+        "update llm.rag_ingestion_jobs set state = 'RUNNING',"
+            + " created_at = now() - interval '48 hours' where id = ?",
+        job.id());
+    repository.deferNoAi(job.id());
+
+    // La cohorte sigue apareciendo: el worker la visita para expirar la copia vencida.
+    assertThat(repository.findCohortsWithDeferredAfter(null, 10)).containsExactly(cohort);
+    assertThat(repository.resumeDeferred(cohort, 24)).isZero();
+
+    assertThat(repository.expireDeferred(cohort, 24)).isEqualTo(1);
+
+    RagJobState state = jdbc.queryForObject(
+        "select state from llm.rag_ingestion_jobs where id = ?",
+        RagJobState.class,
+        job.id());
+    String lastError = jdbc.queryForObject(
+        "select last_error from llm.rag_ingestion_jobs where id = ?", String.class, job.id());
+    String url = jdbc.queryForObject(
+        "select url from llm.rag_ingestion_jobs where id = ?", String.class, job.id());
+    assertThat(state).isEqualTo(RagJobState.DEAD_LETTER);
+    assertThat(lastError).isEqualTo("STAGING_EXPIRED");
+    assertThat(url).isNull();
+  }
+
+  @Test
+  void expireDeferredLeavesJobsInsideTheWindowRunnable() {
+    RagIngestionJob job = enqueueJob(cohort, contentId, 1, "https://example.com/fresh");
+    jdbc.update("update llm.rag_ingestion_jobs set state = 'RUNNING' where id = ?", job.id());
+    repository.deferNoAi(job.id());
+
+    assertThat(repository.expireDeferred(cohort, 24)).isZero();
+    assertThat(repository.resumeDeferred(cohort, 24)).isEqualTo(1);
+
+    RagJobState state = jdbc.queryForObject(
+        "select state from llm.rag_ingestion_jobs where id = ?",
+        RagJobState.class,
+        job.id());
+    assertThat(state).isEqualTo(RagJobState.QUEUED);
   }
 
   @Test

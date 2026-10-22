@@ -1,7 +1,7 @@
 # Proveedores LLM — la key de OpenAI oficial queda solo para la moderación del chat
 
 Fecha: 2026-10-22. Proveedores LLM y moderación social del chat.
-Contrato `llm-service.openapi.yaml` 4.9.0 → 4.9.1, solo texto: no cambian los esquemas. Sin migración ni
+Contrato `llm-service.openapi.yaml` 4.10.0 → 4.10.1, solo texto: no cambian los esquemas. Sin migración ni
 configuración nueva.
 
 ## Decisión anterior
@@ -43,7 +43,7 @@ alcanza: vale para todas las keys y, vacío, ofrece el catálogo entero.
 - Adapter: `OpenAiCompatibleProviderAdapter` (`registersEmbeddings` y el aviso del log).
 - SPI: `AiProviderAdapter.registersEmbeddings`, `true` por defecto; `EndpointGuardedProviderAdapter` lo delega.
 - Registro: `ProviderCredentialAdminService.registerModel`.
-- Contrato: `llm-service.openapi.yaml` 4.9.1.
+- Contrato: `llm-service.openapi.yaml` 4.10.1.
 
 ## Evidencia de prueba
 

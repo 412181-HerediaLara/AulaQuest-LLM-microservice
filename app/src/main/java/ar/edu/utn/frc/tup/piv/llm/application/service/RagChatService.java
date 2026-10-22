@@ -5,8 +5,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagChatDocumentQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
@@ -250,13 +250,25 @@ public class RagChatService {
    * @param actor identidad del alumno que consulta
    * @return la respuesta generada (o de abstención/error controlado) */
   public Response responder(Request request, UUID idempotencyKey, CallerIdentity actor) {
-    if (guard != null && request != null) {
-      guard.requireAi(request.courseCohortId(), AiCallDomain.RAG);
+    // Curso sin IA con embeddings locales: el RAG igual responde, sin modelo.
+    // El modo se resuelve una sola vez para no mezclar dos lecturas distintas.
+    CourseAiGuard.RagAccess access = guard == null || request == null
+        ? CourseAiGuard.RagAccess.AI_ENABLED
+        : guard.ragAccess(request.courseCohortId());
+    if (access == CourseAiGuard.RagAccess.BLOCKED) {
+      guard.requireRag(access, request.courseCohortId());
     }
-    return invocation.respond(request, idempotencyKey, actor, hash -> doRespond(request, actor, idempotencyKey, hash));
+    boolean courseHasAi = access == CourseAiGuard.RagAccess.AI_ENABLED;
+    // La admisión económica solo aplica al camino con IA: una respuesta en
+    // proceso no cuesta y no debe descontar ni rechazar por saldo.
+    boolean economicGate = access == CourseAiGuard.RagAccess.AI_ENABLED;
+    return invocation.respond(
+        request, idempotencyKey, actor, economicGate,
+        hash -> doRespond(request, actor, idempotencyKey, hash, courseHasAi));
   }
 
-  private Response doRespond(Request request, CallerIdentity actor, UUID key, String fingerprint) {
+  private Response doRespond(
+      Request request, CallerIdentity actor, UUID key, String fingerprint, boolean courseHasAi) {
     List<UUID> requested = request.documentIds() == null ? List.of() : request.documentIds();
     if (requested.isEmpty()) {
       return sinFuente(request, actor);
@@ -312,6 +324,18 @@ public class RagChatService {
     SupportPolicy policy = supportPolicies.current();
     Answering answering = new Answering(request, actor, authorizedDocIds, docKey);
 
+    // Curso sin IA: búsqueda con el embedding local y síntesis extractiva (0 tokens).
+    if (!courseHasAi) {
+      // La métrica SIN_IA describe "respuesta sin modelo": puede recuperar por
+      // léxico o por similitud con el vector en proceso.
+      metrics.recordModality(RagModality.SIN_IA);
+      // Una modalidad forzada a léxico no se ignora: no se vectoriza de más.
+      if (modalitySelector.selected() == RagModality.SIN_IA) {
+        return respondLexically(answering, policy);
+      }
+      return respondWithoutModel(answering, policy);
+    }
+
     // Modo SIN IA (LLM-EP09-H10, T9): recuperación léxica y síntesis extractiva,
     // sin vectorizar la pregunta ni invocar al modelo (0 tokens).
     if (modalitySelector.selected() == RagModality.SIN_IA) {
@@ -366,17 +390,51 @@ public class RagChatService {
     };
   }
 
+  // Curso sin IA: la pregunta se vectoriza en proceso (ONNX local) y la
+  // respuesta es extractiva. Es una operación gratuita: ante cualquier falla
+  // esperable del embedding (timeout, vector inválido, configuración, proveedor,
+  // presupuesto del gateway o curso que dejó de habilitar el RAG en el medio) se
+  // degrada a búsqueda léxica.
+  private Response respondWithoutModel(Answering answering, SupportPolicy policy) {
+    var request = answering.request();
+    float[] vector;
+    try {
+      vector = AiCallScope.with(
+          RagChatInvocation.attribution(request.courseCohortId()),
+          () -> embeddings.embed(request.pregunta(), embeddingTimeout)).vector();
+    } catch (EmbeddingTimeoutException
+        | InvalidEmbeddingException
+        | ProviderUnavailableException
+        | BudgetExceededException
+        | CourseAiDisabledException
+        | IllegalStateException exception) {
+      LOG.warn(
+          "Chat RAG sin IA degradado a recuperación léxica [courseCohortId={}, motivo={}]",
+          request.courseCohortId(),
+          exception.getClass().getSimpleName());
+      metrics.recordFallback("embedding");
+      return respondLexically(answering, policy);
+    }
+    metrics.recordLocalRetrieval();
+    return respondExtractively(answering, vector, policy);
+  }
+
   /** Recuperación léxica + síntesis extractiva (modo SIN IA y fallback, T8–T12).
    * @param answering datos de la consulta ya validada
    * @param policy política de respaldo vigente
    * @return la respuesta extractiva o la abstención controlada */
   private Response respondLexically(Answering answering, SupportPolicy policy) {
+    return respondExtractively(answering, null, policy);
+  }
+
+  // Sin vector la recuperación es léxica; con vector, por similitud.
+  private Response respondExtractively(Answering answering, float[] vector, SupportPolicy policy) {
     List<DocumentChunk> retrieved =
         retrievalService
             .retrieve(
                 answering.request().courseCohortId(),
                 answering.authorizedDocIds(),
-                new RetrievalQuery(answering.request().pregunta(), null, policy.topK()))
+                new RetrievalQuery(answering.request().pregunta(), vector, policy.topK()))
             .chunks();
     return switch (policy.evaluate(retrieved)) {
       case SupportAssessment.Supported supported ->
