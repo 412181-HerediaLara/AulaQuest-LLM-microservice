@@ -10,6 +10,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort;
@@ -73,6 +74,30 @@ class CalibratedEvaluatorPromotionTest {
     assertThat(auditedAction(audit)).isEqualTo("EVALUATOR_PROMOTION_FAILED");
   }
 
+  // El rastro de auditoría persiste el motivo: un fallo con código del catálogo deja ese
+  // código, no el nombre genérico de la clase.
+  @Test
+  void aCodedAssignmentFailureAuditsTheCatalogCode() {
+    UUID deployment = UUID.randomUUID();
+    doThrow(new CodedException("LLM_DEPLOYMENT_NOT_FOUND", "El modelo no existe"))
+        .when(assignments).replaceSingle(any(), any(), any());
+
+    promotion.promote(deployment, UUID.randomUUID());
+
+    assertThat(auditedReason(audit)).isEqualTo("LLM_DEPLOYMENT_NOT_FOUND");
+  }
+
+  @Test
+  void anUncodedAssignmentFailureStillAuditsTheExceptionName() {
+    UUID deployment = UUID.randomUUID();
+    doThrow(new IllegalArgumentException("El modelo no existe"))
+        .when(assignments).replaceSingle(any(), any(), any());
+
+    promotion.promote(deployment, UUID.randomUUID());
+
+    assertThat(auditedReason(audit)).isEqualTo("IllegalArgumentException");
+  }
+
   // Con el interruptor apagado (default) la corrida aprobada verifica y activa,
   // pero no toca la asignación de EVALUATOR de la plataforma ni audita una reasignación.
   @Test
@@ -89,6 +114,12 @@ class CalibratedEvaluatorPromotionTest {
     verify(assignments, never()).replaceSingle(any(), any(), any());
     verify(metrics, never()).recordPromotionFailure();
     verify(audit, never()).append(any());
+  }
+
+  private static String auditedReason(CalibrationAuditPort audit) {
+    var event = ArgumentCaptor.forClass(CalibrationAuditPort.AuditEvent.class);
+    verify(audit).append(event.capture());
+    return event.getValue().metadata().action().reasonCode();
   }
 
   private static String auditedAction(CalibrationAuditPort audit) {

@@ -25,6 +25,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService.Encrypte
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderInvocationGateway;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Credential;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialSecrets;
@@ -36,6 +37,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepo
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
@@ -314,7 +317,7 @@ class ProviderCredentialControllerCoverageTest {
     when(h.repository().get(id)).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> h.controller().discover(id))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_CREDENTIAL_NOT_ACTIVE:409"))
         .hasMessageContaining("no está activa");
 
     when(h.repository().get(id))
@@ -326,7 +329,7 @@ class ProviderCredentialControllerCoverageTest {
         new CredentialStatus(Map.of(), "DISABLED", Instant.now()))));
 
     assertThatThrownBy(() -> h.controller().discover(id))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_CREDENTIAL_NOT_ACTIVE:409"))
         .hasMessageContaining("no está activa");
   }
 
@@ -357,6 +360,36 @@ class ProviderCredentialControllerCoverageTest {
 
     assertThatThrownBy(() -> h.controller().testModel(id, new CreateDeployment("model-1", 1)))
         .hasMessageNotContaining("secret");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void aProviderTimeoutOnTheAdminTestIsAModelUnavailableFailure() {
+    var h = Harness.build();
+    UUID id = UUID.randomUUID();
+    Credential credential = activeCredential();
+    when(h.repository().get(id)).thenReturn(Optional.of(credential));
+    var executor = mock(GatewayExecutor.class);
+    var specs = ArgumentCaptor.forClass(GatewayExecutor.Spec.class);
+    when(executor.run(specs.capture())).thenThrow(new IllegalStateException("capturado"));
+    var controller =
+        new ProviderCredentialController(
+            new ProviderCredentialController.ProviderStack(
+                h.repository(),
+                mock(ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService.class),
+                h.registry(),
+                h.gateway(),
+                h.adminService()),
+            h.auth(),
+            h.events(),
+            executor);
+
+    assertThatThrownBy(() -> controller.testModel(id, new CreateDeployment("model-1", 1)))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException.class);
+
+    Throwable timeout = (Throwable) specs.getValue().timeoutFactory().apply("El proveedor no respondió a tiempo");
+    assertThat(timeout).isInstanceOf(ModelUnavailableException.class)
+        .hasMessage("El proveedor no respondió a tiempo");
   }
 
   @Test

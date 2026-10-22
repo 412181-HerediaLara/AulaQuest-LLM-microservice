@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -15,7 +16,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 /** Quién puede pedir y revisar generaciones: el docente como usuario o el servicio confiable. */
 class GeneratorGatewayAuthorizationTest {
@@ -44,7 +45,7 @@ class GeneratorGatewayAuthorizationTest {
   private void assertRejected(HttpStatus status) {
     assertThatThrownBy(authorization::require)
         .isInstanceOfSatisfying(
-            ResponseStatusException.class, e -> assertThat(e.getStatusCode()).isEqualTo(status));
+            CodedException.class, e -> assertThat(LlmErrorCode.statusOf(e)).isEqualTo(status));
   }
 
   @Test

@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.CalibrationProfileDtos.Cali
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.CalibrationProfileDtos.OperationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationLifecycleService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationActivationPreviewService;
@@ -17,6 +18,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.HexFormat;
 import org.springframework.stereotype.Component;
@@ -140,7 +143,7 @@ public final class CalibrationProfileContractController {
       activationService.activateAndMigrate(courseId, runId, actor,
           input.previewToken(), java.util.Set.copyOf(input.challengeIds()));
       var response = new OperationResponse(runId, "ACTIVE", Instant.now(),
-          java.util.List.of(), java.util.List.of());
+          List.of(), List.of());
       idempotency.complete(ACTIVATE_OPERATION, actor, key, runId, response);
       return ResponseEntity.status(HttpStatus.CREATED).body(response);
     } catch (RuntimeException exception) {
@@ -153,8 +156,12 @@ public final class CalibrationProfileContractController {
     try {
       return UUID.fromString(requiredHeader(request, "Idempotency-Key"));
     } catch (IllegalArgumentException exception) {
-      throw new org.springframework.web.server.ResponseStatusException(
-          HttpStatus.BAD_REQUEST, "Idempotency-Key debe ser un UUID", exception);
+      throw new CodedException(
+          LlmErrorCode.BAD_REQUEST.code(),
+          "Idempotency-Key debe ser un UUID",
+          Map.of("parameter", "Idempotency-Key"),
+          List.of(),
+          exception);
     }
   }
 
@@ -165,8 +172,7 @@ public final class CalibrationProfileContractController {
   private static String requiredHeader(HttpServletRequest request, String name) {
     String value = request.getHeader(name);
     if (value == null || value.isBlank()) {
-      throw new org.springframework.web.server.ResponseStatusException(
-          HttpStatus.BAD_REQUEST, "Falta una cabecera obligatoria");
+      throw LlmErrorCode.BAD_REQUEST.exception("Falta una cabecera obligatoria", Map.of("header", name));
     }
     return value.trim();
   }

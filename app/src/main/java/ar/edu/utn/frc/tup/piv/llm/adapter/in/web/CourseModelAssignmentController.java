@@ -2,15 +2,19 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseModelAssignmentService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -64,7 +68,9 @@ public class CourseModelAssignmentController {
     var actor = courses.requireCourseAiAdmin(courseId, authorization::require);
     if (request.backups() != null && request.backups().stream().map(Backup::priority).distinct().count()
         != request.backups().size()) {
-      throw new IllegalArgumentException("Las prioridades de respaldo no pueden repetirse");
+      throw CatalogCodes.unprocessable(
+          "Las prioridades de respaldo no pueden repetirse",
+          "backups", CatalogCodes.VALIDATION_DUPLICATE, Map.of());
     }
     List<UUID> chain = new java.util.ArrayList<>();
     chain.add(request.principal());
@@ -95,16 +101,34 @@ public class CourseModelAssignmentController {
   }
 
   static ModelFunction parse(String raw) {
+    return parse(raw, "function");
+  }
+
+  /** @param raw nombre de la función recibido
+   * @param field campo del pedido que lo trajo, para el error de validación
+   * @return la función asignable */
+  static ModelFunction parse(String raw, String field) {
     ModelFunction function;
     try {
       function = ModelFunction.valueOf(raw.toUpperCase(Locale.ROOT));
     } catch (IllegalArgumentException unknown) {
-      throw new IllegalArgumentException("Función desconocida: " + raw, unknown);
+      throw unknownFunction(raw, field, unknown);
     }
     if (!function.courseAssignable()) {
-      throw new IllegalArgumentException("Función desconocida: " + raw);
+      throw unknownFunction(raw, field, null);
     }
     return function;
+  }
+
+  /** @param raw nombre de la función recibido
+   * @param field campo del pedido que lo trajo
+   * @param cause causa original, o {@code null}
+   * @return validación 422 con las funciones permitidas */
+  static CodedException unknownFunction(String raw, String field, Throwable cause) {
+    List<String> allowed = Arrays.stream(ModelFunction.values()).filter(ModelFunction::assignable)
+        .map(Enum::name).toList();
+    return CatalogCodes.unprocessable("Función desconocida: " + raw, field,
+        CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("allowed", allowed), cause);
   }
 
   static AssignmentView view(CourseModelAssignmentService.FunctionView view) {

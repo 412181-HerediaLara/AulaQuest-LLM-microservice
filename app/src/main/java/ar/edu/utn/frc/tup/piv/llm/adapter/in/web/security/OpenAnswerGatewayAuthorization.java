@@ -22,7 +22,8 @@ public class OpenAnswerGatewayAuthorization {
 
   /** Valida servicio y scope.
    * @return el servicio que llama
-   * @throws org.springframework.web.server.ResponseStatusException 401 sin permiso */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     401 sin permiso */
   public CallerIdentity require() {
     return GatewayIdentitySupport.requireServiceOnly(
         properties.trustedService(), properties.requiredScope());

@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailureP
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Signal;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InvocationDeadlineExceededException;
@@ -257,7 +258,7 @@ class TutorDeadlineCandidatesTest {
     try {
       assertThatThrownBy(() -> retry.run(spec("A", ignored -> {
         throw unavailable();
-      }), observations::add, operation)).isInstanceOf(IllegalStateException.class)
+      }), observations::add, operation)).isInstanceOf(ModelUnavailableException.class)
           .hasMessageContaining("interrumpida");
       assertThat(Thread.currentThread().isInterrupted()).isTrue();
       assertThat(observations.getLast().facts().signal()).isEqualTo(Signal.CANCELLED);

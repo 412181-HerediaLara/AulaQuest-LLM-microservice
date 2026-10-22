@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertFieldRequired;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -18,9 +20,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.RubricV
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 class RubricDraftServiceCoverageTest {
   private final CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
@@ -58,10 +62,10 @@ class RubricDraftServiceCoverageTest {
     var service = new RubricDraftService(repository);
     UUID course = UUID.randomUUID(), template = UUID.randomUUID();
     assertThatThrownBy(() -> service.createFromTemplate(course, template, " ", actor))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("El nombre de la rúbrica es obligatorio");
+        .hasMessage("El nombre de la rúbrica es obligatorio")
+        .satisfies(error -> assertFieldRequired(error, "name"));
     assertThatThrownBy(() -> service.createFromTemplate(course, template, null, actor))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertFieldRequired(error, "name"));
     verify(repository, never()).createDraftFromPublishedTemplate(any(), any(), any(), any());
   }
 
@@ -74,8 +78,9 @@ class RubricDraftServiceCoverageTest {
             course, template, "Rúbrica", actor.delegatedUserId()))
         .thenReturn(Optional.empty());
     assertThatThrownBy(() -> service.createFromTemplate(course, template, "Rúbrica", actor))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("La plantilla institucional publicada no existe");
+        .hasMessage("La plantilla institucional publicada no existe")
+        .satisfies(error -> assertCoded(
+            error, "LLM_RUBRIC_TEMPLATE_NOT_FOUND", HttpStatus.UNPROCESSABLE_ENTITY));
   }
 
   @Test
@@ -84,21 +89,22 @@ class RubricDraftServiceCoverageTest {
     var service = new RubricDraftService(repository);
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
     assertThatThrownBy(() -> service.autosave(course, version, 1, null, actor))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("El borrador debe incluir nombre y exactamente las cinco dimensiones");
+        .hasMessage("El borrador debe incluir nombre y exactamente las cinco dimensiones")
+        .satisfies(error -> assertFieldRequired(error, "name"));
     assertThatThrownBy(
             () ->
                 service.autosave(
                     course, version, 1, new RubricInput(null, inputDimensions()), actor))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertFieldRequired(error, "name"));
     assertThatThrownBy(
             () ->
                 service.autosave(
                     course, version, 1, new RubricInput(" ", inputDimensions()), actor))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertFieldRequired(error, "name"));
     assertThatThrownBy(
             () -> service.autosave(course, version, 1, new RubricInput("Rúbrica", null), actor))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertCoded(
+            error, "LLM_RUBRIC_DIMENSIONS_INVALID", HttpStatus.UNPROCESSABLE_ENTITY, Map.of("expected", 5)));
     assertThatThrownBy(
             () ->
                 service.autosave(
@@ -107,7 +113,8 @@ class RubricDraftServiceCoverageTest {
                     1,
                     new RubricInput("Rúbrica", inputDimensions().subList(0, 4)),
                     actor))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertCoded(
+            error, "LLM_RUBRIC_DIMENSIONS_INVALID", HttpStatus.UNPROCESSABLE_ENTITY, Map.of("expected", 5)));
     verify(repository, never()).advanceRevision(any(), any(), anyLong());
   }
 
@@ -130,7 +137,8 @@ class RubricDraftServiceCoverageTest {
                     1,
                     new RubricInput("Rúbrica", duplicated),
                     actor))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertCoded(
+            error, "LLM_RUBRIC_DIMENSIONS_INVALID", HttpStatus.UNPROCESSABLE_ENTITY, Map.of("expected", 5)));
   }
 
   @Test
@@ -141,8 +149,12 @@ class RubricDraftServiceCoverageTest {
     when(repository.createNextDraft(course, version, actor.delegatedUserId()))
         .thenReturn(Optional.empty());
     assertThatThrownBy(() -> service.createNextVersion(course, version, actor))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("Solo una versión publicada del curso puede originar una nueva versión");
+        .hasMessage("Solo una versión publicada del curso puede originar una nueva versión")
+        .satisfies(error -> assertCoded(
+            error,
+            "LLM_VERSION_SOURCE_NOT_PUBLISHED",
+            HttpStatus.CONFLICT,
+            Map.of("resourceType", "rubric")));
   }
 
   @Test

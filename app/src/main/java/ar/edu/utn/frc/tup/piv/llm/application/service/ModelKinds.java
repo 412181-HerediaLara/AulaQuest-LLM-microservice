@@ -1,8 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelNotRegistrableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModerationClassifierKind;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /** Tipo de un modelo registrado: {@code chat}, {@code embedding} o
@@ -26,7 +29,9 @@ final class ModelKinds {
     if (kind != null && !kind.isBlank()) {
       String normalized = kind.trim().toLowerCase(Locale.ROOT);
       if (!KINDS.contains(normalized)) {
-        throw new IllegalArgumentException("kind debe ser chat, embedding o moderation");
+        throw CatalogCodes.unprocessable("kind debe ser chat, embedding o moderation", "kind",
+            CatalogCodes.VALIDATION_INVALID_VALUE,
+            Map.of("allowed", List.of("chat", "embedding", "moderation")));
       }
       if (MODERATION.equals(normalized) != classifier) {
         throw new ModelNotRegistrableException(classifier

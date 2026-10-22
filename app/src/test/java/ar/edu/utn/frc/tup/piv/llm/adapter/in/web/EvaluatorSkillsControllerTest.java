@@ -28,6 +28,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import org.springframework.web.server.ResponseStatusException;
 
 class EvaluatorSkillsControllerTest {
@@ -189,10 +190,10 @@ class EvaluatorSkillsControllerTest {
     var unknown = catchThrowable(() -> controller.getSkillContent("unknown"));
     var privateSkill = catchThrowable(() -> controller.getSkillContent("priv"));
 
-    assertThat(unknown).isInstanceOf(ResponseStatusException.class);
-    assertThat(privateSkill).isInstanceOf(ResponseStatusException.class);
-    assertThat(((ResponseStatusException) unknown).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-    assertThat(((ResponseStatusException) privateSkill).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    assertThat(unknown).isInstanceOf(CodedException.class);
+    assertThat(privateSkill).isInstanceOf(CodedException.class);
+    assertThat(LlmErrorCode.statusOf((CodedException) unknown)).isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(LlmErrorCode.statusOf((CodedException) privateSkill)).isEqualTo(HttpStatus.FORBIDDEN);
   }
 
   @Test
@@ -203,8 +204,8 @@ class EvaluatorSkillsControllerTest {
     when(repository.getSystemInstruction("priv", actor.delegatedUserId())).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> controller.getSkillContent("priv"))
-        .isInstanceOf(ResponseStatusException.class)
-        .matches(e -> ((ResponseStatusException) e).getStatusCode() == HttpStatus.FORBIDDEN);
+        .isInstanceOf(CodedException.class)
+        .matches(e -> LlmErrorCode.statusOf((CodedException) e) == HttpStatus.FORBIDDEN);
   }
 
   @Test
@@ -227,12 +228,12 @@ class EvaluatorSkillsControllerTest {
     when(authorization.requireHumanTeacher()).thenReturn(actor);
 
     assertThatThrownBy(() -> controller.cloneSkill("base", new CloneSkillRequest("", "Name")))
-        .isInstanceOf(ResponseStatusException.class)
-        .matches(e -> ((ResponseStatusException) e).getStatusCode() == HttpStatus.UNPROCESSABLE_ENTITY);
+        .isInstanceOf(CodedException.class)
+        .matches(e -> LlmErrorCode.statusOf((CodedException) e) == HttpStatus.UNPROCESSABLE_ENTITY);
 
     assertThatThrownBy(() -> controller.cloneSkill("base", new CloneSkillRequest(null, "Name")))
-        .isInstanceOf(ResponseStatusException.class)
-        .matches(e -> ((ResponseStatusException) e).getStatusCode() == HttpStatus.UNPROCESSABLE_ENTITY);
+        .isInstanceOf(CodedException.class)
+        .matches(e -> LlmErrorCode.statusOf((CodedException) e) == HttpStatus.UNPROCESSABLE_ENTITY);
   }
 
   @Test

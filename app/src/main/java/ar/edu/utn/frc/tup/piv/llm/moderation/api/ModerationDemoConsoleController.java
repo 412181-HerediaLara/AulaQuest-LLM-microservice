@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationBreakerStatePort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQueuePort;
@@ -13,6 +14,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -84,7 +86,14 @@ public class ModerationDemoConsoleController {
   @PutMapping("${app.api.private-path:/api/llm}/moderation/demo/outage")
   public ConsoleState outage(@Valid @RequestBody OutageRequest request) {
     authorization.requireScope();
-    providers.setOutage(request.provider(), request.enabled());
+    String provider = request.provider();
+    if (provider != null && !providers.providers().contains(provider)) {
+      throw CatalogCodes.unprocessable(
+          "Unknown provider '" + provider + "'; expected one of " + providers.providers(),
+          "provider", CatalogCodes.VALIDATION_INVALID_VALUE,
+          Map.of("allowed", providers.providers()));
+    }
+    providers.setOutage(provider, request.enabled());
     return currentState();
   }
 

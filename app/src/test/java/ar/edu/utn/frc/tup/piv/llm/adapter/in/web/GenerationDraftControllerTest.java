@@ -52,7 +52,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Contrato HTTP de la revisión del borrador tal como llega por el API Gateway. */
 class GenerationDraftControllerTest {
@@ -140,7 +139,10 @@ class GenerationDraftControllerTest {
   }
 
   private static void failTeacher(CourseAuthorization courses, HttpStatus status) {
-    doThrow(new ResponseStatusException(status, "no")).when(courses).requireGenerationTeacher(any(), any());
+    // El nombre de HttpStatus (FORBIDDEN, SERVICE_UNAVAILABLE) coincide con el del catálogo.
+    doThrow(LlmErrorCode.valueOf(status.name()).exception("no"))
+        .when(courses)
+        .requireGenerationTeacher(any(), any());
   }
 
   @Test

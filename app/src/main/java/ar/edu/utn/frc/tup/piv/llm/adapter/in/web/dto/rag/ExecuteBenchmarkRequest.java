@@ -31,7 +31,7 @@ public record ExecuteBenchmarkRequest(
     if (minScore == null) {
       return null;
     }
-    return new SupportPolicy(
+    return SupportPolicyInput.policy(
         minScore,
         topK == null ? DEFAULT_TOP_K : topK,
         minChunks == null ? DEFAULT_MIN_CHUNKS : minChunks);

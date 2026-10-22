@@ -40,6 +40,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import org.springframework.web.server.ResponseStatusException;
 
 class CalibrationDraftControllerTest {
@@ -110,12 +111,12 @@ class CalibrationDraftControllerTest {
     var req = new CalibrationDraftController.CreateDraftRequest(null, "{}", null);
 
     assertThatThrownBy(() -> controller.create(courseId, req, "", "req-1", "trace-1"))
-        .isInstanceOf(ResponseStatusException.class)
-        .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+        .isInstanceOf(CodedException.class)
+        .satisfies(ex -> assertThat(LlmErrorCode.statusOf((CodedException) ex)).isEqualTo(HttpStatus.BAD_REQUEST));
 
     assertThatThrownBy(() -> controller.create(courseId, req, "idemp-key", "", "trace-1"))
-        .isInstanceOf(ResponseStatusException.class)
-        .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+        .isInstanceOf(CodedException.class)
+        .satisfies(ex -> assertThat(LlmErrorCode.statusOf((CodedException) ex)).isEqualTo(HttpStatus.BAD_REQUEST));
   }
 
   @Test
@@ -277,11 +278,11 @@ class CalibrationDraftControllerTest {
 
     assertThatThrownBy(() -> controller.uploadSkill(
         courseId, draftId, emptyFile, 1L, "idemp-key", "req-1", "trace-1"))
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .satisfies(ex -> {
-          ResponseStatusException rse = (ResponseStatusException) ex;
-          assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-          assertThat(rse.getReason()).isEqualTo("SKILL_CONTENT_REJECTED");
+          CodedException rse = (CodedException) ex;
+          assertThat(LlmErrorCode.statusOf(rse)).isEqualTo(HttpStatus.BAD_REQUEST);
+          assertThat(rse.getMessage()).isEqualTo("SKILL_CONTENT_REJECTED");
         });
   }
 
@@ -293,11 +294,11 @@ class CalibrationDraftControllerTest {
 
     assertThatThrownBy(() -> controller.uploadSkill(
         courseId, draftId, file, 1L, "idemp-key", "req-1", "trace-1"))
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .satisfies(ex -> {
-          var response = (ResponseStatusException) ex;
-          assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-          assertThat(response.getReason()).isEqualTo("SKILL_CONTENT_REJECTED");
+          var response = (CodedException) ex;
+          assertThat(LlmErrorCode.statusOf(response)).isEqualTo(HttpStatus.BAD_REQUEST);
+          assertThat(response.getMessage()).isEqualTo("SKILL_CONTENT_REJECTED");
         });
 
     verify(drafts, org.mockito.Mockito.never()).uploadSkill(any());

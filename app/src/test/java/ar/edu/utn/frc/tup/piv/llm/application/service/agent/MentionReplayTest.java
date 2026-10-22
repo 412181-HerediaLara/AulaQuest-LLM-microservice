@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort;
 import java.time.Clock;
 import java.time.Instant;
@@ -15,7 +17,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 /** #6686 — qué devuelve un reintento según el resultado ya registrado. */
 class MentionReplayTest {
@@ -83,8 +84,11 @@ class MentionReplayTest {
   void aGuardrailCutRepeatsThe400() {
     assertThatThrownBy(() -> replay.responseFor(recorded("guardrail_blocked"), request(COHORT)))
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST))
+            CodedException.class,
+            e -> {
+              assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST);
+              assertThat(e.code()).isEqualTo("LLM_AGENT_GUARDRAIL_BLOCKED");
+            })
         .hasMessageContaining(MentionReplay.GUARDRAIL_MESSAGE);
   }
 
@@ -95,9 +99,13 @@ class MentionReplayTest {
         .isInstanceOfSatisfying(
             QuotaExceededException.class,
             e -> {
-              assertThat(e.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+              assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
               assertThat(e.getFunctionKey()).isEqualTo(QuotaRegistry.FUNCTION_AGENT);
               assertThat(e.getRetryAfterSeconds()).isPositive();
+              assertThat(e.code()).isEqualTo("LLM_QUOTA_EXCEEDED");
+              assertThat(e.params())
+                  .containsEntry("function", QuotaRegistry.FUNCTION_AGENT)
+                  .containsKey("retryAfterSeconds");
             });
   }
 

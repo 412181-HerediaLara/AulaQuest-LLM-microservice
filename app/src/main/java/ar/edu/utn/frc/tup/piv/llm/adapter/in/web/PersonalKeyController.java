@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayUserSupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyActivationService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -10,6 +11,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -62,7 +64,7 @@ public class PersonalKeyController {
   @PutMapping("/{function}")
   public Item activate(@PathVariable UUID courseId, @PathVariable String function,
       @Valid @RequestBody ActivationRequest request) {
-    var use = PersonalKeyUse.parse(function);
+    var use = use(function);
     var actor = GatewayUserSupport.requireHumanTeacherAccount();
     requireCanChange(courseId, use);
     return view(service.activate(courseId, use, request.modelDeploymentId(), actor.delegatedUserId()));
@@ -74,10 +76,19 @@ public class PersonalKeyController {
   @DeleteMapping("/{function}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void deactivate(@PathVariable UUID courseId, @PathVariable String function) {
-    var use = PersonalKeyUse.parse(function);
+    var use = use(function);
     GatewayUserSupport.requireHumanTeacherAccount();
     var actor = requireCanChange(courseId, use);
     service.deactivate(courseId, use, actor);
+  }
+
+  private static PersonalKeyUse use(String function) {
+    try {
+      return PersonalKeyUse.parse(function);
+    } catch (IllegalArgumentException unknown) {
+      throw CatalogCodes.unprocessable(unknown.getMessage(), "function", CatalogCodes.VALIDATION_INVALID_VALUE,
+          Map.of("allowed", List.of("generator", "tutor")), unknown);
+    }
   }
 
   // El generador es de cada docente que genera; el tutor lo usan los alumnos,

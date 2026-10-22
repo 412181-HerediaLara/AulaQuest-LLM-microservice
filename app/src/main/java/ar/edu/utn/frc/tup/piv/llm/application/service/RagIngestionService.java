@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagDocumentIngestionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -38,6 +40,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -45,10 +48,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Casos de uso de `/api/llm/rag/documents/**` (EP-09): sube y procesa un
  * documento (texto, chunking, detección/decodificación de diagramas, embeddings)
@@ -73,6 +74,8 @@ public class RagIngestionService {
   private static final String SAMPLE_PDF_FOLDER = "fuentes";
   /** Etiqueta de origen usada en las métricas de ingesta de archivos. */
   private static final String METRIC_SOURCE_FILE = "file";
+  /** Estado histórico de indexar un diagrama de una fuente inexistente. */
+  private static final int HTTP_UNPROCESSABLE = 422;
 
   /** Extrae texto y páginas del documento subido. */
   private final DocumentExtractionPort textExtractor;
@@ -319,8 +322,8 @@ public class RagIngestionService {
       // fuente creada (CA3 de LLM-EP09-H01); sin este mapeo escapaba como
       // 500. La InvalidDocumentSourceException (cifrado, tipo no permitido) se
       // propaga tal cual para que ApiExceptionHandler no pierda su motivo.
-      throw new ResponseStatusException(
-          HttpStatus.UNPROCESSABLE_ENTITY,
+      throw new CodedException(
+          CatalogCodes.LLM_RAG_INVALID_SOURCE_FILE,
           "El archivo no es un documento válido o está dañado",
           exception);
     }
@@ -547,7 +550,9 @@ public class RagIngestionService {
     RagDocument document =
         documents
             .findById(documentId)
-            .orElseThrow(() -> new IllegalArgumentException("Fuente no encontrada: " + documentId));
+            .orElseThrow(() -> new CodedException(
+                CatalogCodes.LLM_RAG_DOCUMENT_NOT_FOUND, "Fuente no encontrada: " + documentId,
+                Map.of("documentId", documentId.toString())).withHttpStatus(HTTP_UNPROCESSABLE));
 
     UUID cohortId = document.courseCohortId();
     if (guard != null) {

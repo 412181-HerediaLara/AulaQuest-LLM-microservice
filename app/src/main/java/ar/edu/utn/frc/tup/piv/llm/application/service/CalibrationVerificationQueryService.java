@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import java.util.UUID;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationRepository;
+import java.util.Map;
+import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,6 +26,7 @@ public class CalibrationVerificationQueryService {
   @Transactional(readOnly = true)
   public VerificationRepository.VerificationDetails get(UUID courseCohortId, UUID verificationId) {
     return repository.findVerificationDetails(courseCohortId, verificationId)
-        .orElseThrow(() -> new IllegalStateException("VERIFICATION_NOT_FOUND"));
+        .orElseThrow(() -> CatalogCodes.calibrationConflict(CatalogCodes.VERIFICATION_NOT_FOUND,
+            Map.of("courseCohortId", courseCohortId, "verificationId", verificationId)));
   }
 }

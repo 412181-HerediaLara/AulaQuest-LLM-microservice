@@ -24,7 +24,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 class SkillIncidentReprocessingControllerTest {
   private final UUID adminId = UUID.randomUUID();
@@ -94,8 +94,9 @@ class SkillIncidentReprocessingControllerTest {
     assertThatThrownBy(() -> controller.reprocess(
         incidentId, "key-1", "request-1", "trace-1",
         new SkillIncidentReprocessRequest(originSkillVersionId, null, targetAttemptId, "reason")))
-        .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("403");
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(403));
   }
 
   @Test
@@ -105,8 +106,9 @@ class SkillIncidentReprocessingControllerTest {
     assertThatThrownBy(() -> controller.reprocess(
         incidentId, "key-1", "request-1", "trace-1",
         new SkillIncidentReprocessRequest(originSkillVersionId, null, targetAttemptId, "reason")))
-        .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("401");
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(401));
   }
 
   @Test
@@ -115,15 +117,15 @@ class SkillIncidentReprocessingControllerTest {
         incidentId, "key-1", " ", "trace-1",
         new SkillIncidentReprocessRequest(originSkillVersionId, null, targetAttemptId, "reason")))
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+            CodedException.class,
+            exception -> assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.BAD_REQUEST));
 
     assertThatThrownBy(() -> controller.reprocess(
         incidentId, " ", "request-1", "trace-1",
         new SkillIncidentReprocessRequest(originSkillVersionId, null, targetAttemptId, "reason")))
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+            CodedException.class,
+            exception -> assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.BAD_REQUEST));
   }
 
   @Test
@@ -136,22 +138,22 @@ class SkillIncidentReprocessingControllerTest {
         incidentId, longKey, "request-1", "trace-1",
         new SkillIncidentReprocessRequest(originSkillVersionId, null, targetAttemptId, "reason")))
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+            CodedException.class,
+            exception -> assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.BAD_REQUEST));
 
     assertThatThrownBy(() -> controller.reprocess(
         incidentId, "key-1", longRequestId, "trace-1",
         new SkillIncidentReprocessRequest(originSkillVersionId, null, targetAttemptId, "reason")))
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+            CodedException.class,
+            exception -> assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.BAD_REQUEST));
 
     assertThatThrownBy(() -> controller.reprocess(
         incidentId, "key-1", "request-1", longTraceparent,
         new SkillIncidentReprocessRequest(originSkillVersionId, null, targetAttemptId, "reason")))
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+            CodedException.class,
+            exception -> assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.BAD_REQUEST));
 
     verify(useCase, org.mockito.Mockito.never())
         .reprocess(any(ReprocessSkillIncidentCommand.class));

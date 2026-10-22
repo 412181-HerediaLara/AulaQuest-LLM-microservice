@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort.Membership;
 import com.sun.net.httpserver.HttpServer;
@@ -18,7 +20,6 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * El cliente contra un servidor HTTP real con las respuestas que courses-service publica
@@ -138,8 +139,12 @@ class GatewayCoursesMembershipClientHttpTest {
 
     assertThatThrownBy(() -> client.membership(COHORT, USER, CALLER))
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+            CodedException.class,
+            e -> {
+              assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.FORBIDDEN);
+              assertThat(e.code()).isEqualTo("FORBIDDEN");
+              assertThat(e.params()).containsEntry("courseId", COHORT.toString());
+            });
   }
 
   @ParameterizedTest
@@ -149,8 +154,12 @@ class GatewayCoursesMembershipClientHttpTest {
 
     assertThatThrownBy(() -> client.membership(COHORT, USER, CALLER))
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+            CodedException.class,
+            e -> {
+              assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+              assertThat(e.code()).isEqualTo("SERVICE_UNAVAILABLE");
+              assertThat(e.params()).containsEntry("dependency", "courses");
+            });
   }
 
   @Test
@@ -159,7 +168,11 @@ class GatewayCoursesMembershipClientHttpTest {
 
     assertThatThrownBy(() -> client.membership(COHORT, USER, CALLER))
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+            CodedException.class,
+            e -> {
+              assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+              assertThat(e.code()).isEqualTo("BAD_GATEWAY");
+              assertThat(e.params()).containsEntry("dependency", "courses");
+            });
   }
 }

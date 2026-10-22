@@ -24,6 +24,23 @@ public final class GenerationRequestValidator {
   public static final String INSTRUCTIONS_NOT_ALLOWED =
       "Las indicaciones contienen texto no permitido";
 
+  /** Código de validación: valor fuera de rango. */
+  private static final String VALIDATION_OUT_OF_RANGE = "VALIDATION_OUT_OF_RANGE";
+  /** Código de validación: valor no permitido. */
+  private static final String VALIDATION_INVALID_VALUE = "VALIDATION_INVALID_VALUE";
+  /** Código de validación: campo obligatorio ausente. */
+  private static final String VALIDATION_REQUIRED = "VALIDATION_REQUIRED";
+  /** Código de validación: valor duplicado. */
+  private static final String VALIDATION_DUPLICATE = "VALIDATION_DUPLICATE";
+  /** Código de validación: valor demasiado largo. */
+  private static final String VALIDATION_TOO_LONG = "VALIDATION_TOO_LONG";
+  /** Campo del formulario con la lista de documentos. */
+  private static final String FIELD_DOCUMENTS = "documents";
+  /** Parámetro de rango: mínimo. */
+  private static final String PARAM_MIN = "min";
+  /** Parámetro de rango: máximo. */
+  private static final String PARAM_MAX = "max";
+
   /** Límites del pedido. */
   private final GeneratorLimits.RequestLimits limits;
 
@@ -43,14 +60,22 @@ public final class GenerationRequestValidator {
    */
   public void validatePlan(PlanRequest request) {
     List<String> violations = new ArrayList<>();
+    List<GenerationViolation> details = new ArrayList<>();
     if (request.total() < 1 || request.total() > limits.maxQuestions()) {
       violations.add(
           "La cantidad de preguntas debe estar entre 1 y " + limits.maxQuestions());
+      details.add(
+          new GenerationViolation(
+              "questionCount",
+              VALIDATION_OUT_OF_RANGE,
+              Map.of(PARAM_MIN, 1, PARAM_MAX, limits.maxQuestions())));
     }
-    checkPercents(request.typePercent(), "Los porcentajes por tipo", violations);
+    checkPercents(request.typePercent(), "Los porcentajes por tipo", "typePercent",
+        violations, details);
     checkPercents(
-        request.difficultyPercent(), "Los porcentajes por dificultad", violations);
-    failIfAny(violations);
+        request.difficultyPercent(), "Los porcentajes por dificultad", "difficultyPercent",
+        violations, details);
+    failIfAny(violations, details);
   }
 
   /**
@@ -60,28 +85,42 @@ public final class GenerationRequestValidator {
    */
   public void validateScope(MaterialScope scope) {
     List<String> violations = new ArrayList<>();
+    List<GenerationViolation> details = new ArrayList<>();
     List<DocumentRange> documents = scope.documents();
     if (documents.isEmpty() || documents.size() > limits.maxDocuments()) {
       violations.add("Se deben elegir entre 1 y " + limits.maxDocuments() + " documentos");
+      details.add(
+          new GenerationViolation(
+              FIELD_DOCUMENTS,
+              VALIDATION_OUT_OF_RANGE,
+              Map.of(PARAM_MIN, 1, PARAM_MAX, limits.maxDocuments())));
     }
     Set<UUID> seen = new HashSet<>();
     for (DocumentRange range : documents) {
       if (range.documentId() == null) {
         violations.add("El identificador del documento es obligatorio");
+        details.add(GenerationViolation.of(FIELD_DOCUMENTS, VALIDATION_REQUIRED));
       } else if (!seen.add(range.documentId())) {
         violations.add("Cada documento debe indicarse una sola vez");
+        details.add(GenerationViolation.of(FIELD_DOCUMENTS, VALIDATION_DUPLICATE));
       }
-      checkPages(range, violations);
+      checkPages(range, violations, details);
     }
     String focus = scope.focusTopic();
     if (focus != null && focus.length() > limits.maxFocusTopicChars()) {
       violations.add(
           "El tema de foco no puede superar los " + limits.maxFocusTopicChars() + " caracteres");
+      details.add(
+          new GenerationViolation(
+              "focusTopic",
+              VALIDATION_TOO_LONG,
+              Map.of(PARAM_MAX, limits.maxFocusTopicChars())));
     }
     if (screen.rejectionReason(focus).isPresent()) {
       violations.add(FOCUS_TOPIC_NOT_ALLOWED);
+      details.add(GenerationViolation.of("focusTopic", VALIDATION_INVALID_VALUE));
     }
-    failIfAny(violations);
+    failIfAny(violations, details);
   }
 
   /**
@@ -92,40 +131,58 @@ public final class GenerationRequestValidator {
    */
   public void validateInstructions(String instructions) {
     List<String> violations = new ArrayList<>();
+    List<GenerationViolation> details = new ArrayList<>();
     if (instructions != null && instructions.length() > limits.maxInstructionsChars()) {
       violations.add(
           "Las indicaciones no pueden superar los "
               + limits.maxInstructionsChars()
               + " caracteres");
+      details.add(
+          new GenerationViolation(
+              "instructions",
+              VALIDATION_TOO_LONG,
+              Map.of(PARAM_MAX, limits.maxInstructionsChars())));
     }
     if (screen.rejectionReason(instructions).isPresent()) {
       violations.add(INSTRUCTIONS_NOT_ALLOWED);
+      details.add(GenerationViolation.of("instructions", VALIDATION_INVALID_VALUE));
     }
-    failIfAny(violations);
+    failIfAny(violations, details);
   }
 
-  private static void checkPages(DocumentRange range, List<String> violations) {
+  private static void checkPages(
+      DocumentRange range, List<String> violations, List<GenerationViolation> details) {
     Integer from = range.pageFrom();
     Integer to = range.pageTo();
     if (from != null && from < 1 || to != null && to < 1) {
       violations.add("Las páginas se numeran desde 1");
+      details.add(
+          new GenerationViolation(FIELD_DOCUMENTS, VALIDATION_OUT_OF_RANGE, Map.of(PARAM_MIN, 1)));
     } else if (from != null && to != null && from > to) {
       violations.add("El rango de páginas es inválido: empieza después de terminar");
+      details.add(GenerationViolation.of(FIELD_DOCUMENTS, VALIDATION_INVALID_VALUE));
     }
   }
 
   private static <E> void checkPercents(
-      Map<E, Integer> percents, String label, List<String> violations) {
+      Map<E, Integer> percents, String label, String field, List<String> violations,
+      List<GenerationViolation> details) {
     boolean outOfRange = percents.values().stream().anyMatch(p -> p < 0 || p > FULL_PERCENT);
     int sum = percents.values().stream().mapToInt(Integer::intValue).sum();
     if (outOfRange || sum != FULL_PERCENT) {
       violations.add(label + " deben ser enteros entre 0 y 100 y sumar 100");
+      details.add(
+          new GenerationViolation(
+              field,
+              VALIDATION_INVALID_VALUE,
+              Map.of(PARAM_MIN, 0, PARAM_MAX, FULL_PERCENT, "sum", FULL_PERCENT)));
     }
   }
 
-  private static void failIfAny(List<String> violations) {
+  private static void failIfAny(
+      List<String> violations, List<GenerationViolation> details) {
     if (!violations.isEmpty()) {
-      throw new InvalidGenerationRequestException(violations);
+      throw new InvalidGenerationRequestException(violations, details);
     }
   }
 }

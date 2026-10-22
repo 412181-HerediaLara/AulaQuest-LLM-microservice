@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -13,6 +15,9 @@ import org.springframework.stereotype.Repository;
 /** Registro de claves de idempotencia para no reprocesar comandos duplicados. */
 @Repository
 public class IdempotencyRepository implements VerificationIdempotencyPort {
+  /** Estado HTTP histórico del reuso de clave (422, no el 409 del catálogo). */
+  private static final int HTTP_UNPROCESSABLE = 422;
+
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
@@ -58,11 +63,15 @@ public class IdempotencyRepository implements VerificationIdempotencyPort {
             throw new DuplicateKeyException("La Idempotency-Key existe pero no se pudo leer");
           }
           if (!hash.equals(rs.getString("request_hash"))) {
-            throw new IllegalArgumentException("La Idempotency-Key fue usada con otro payload");
+            throw new CodedException(
+                    CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED,
+                    "La Idempotency-Key fue usada con otro payload")
+                .withHttpStatus(HTTP_UNPROCESSABLE);
           }
           String response = rs.getString("response_body");
           if (response == null) {
-            throw new IllegalStateException("La solicitud original sigue en curso");
+            throw new CodedException(
+                CatalogCodes.LLM_REQUEST_IN_PROGRESS, "La solicitud original sigue en curso");
           }
           return Optional.of(parse(response));
         },

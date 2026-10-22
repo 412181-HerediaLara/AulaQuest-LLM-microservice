@@ -25,7 +25,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 /** Ramas de {@code GET /conversations/{id}/messages} por principal: servicio de
  * confianza que delega a un docente (rol y cursos asignados) y servicio de
@@ -119,7 +119,7 @@ class ConversationMessagesAuthorizationTest {
         "ROLE_PROFESSOR");
 
     assertThatThrownBy(() -> controller.messages(conversationId, null))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
     verify(service, never()).messages(any(), any(), any(), anyBoolean());
   }
 
@@ -184,7 +184,7 @@ class ConversationMessagesAuthorizationTest {
   private static void assertStatus(Runnable call, HttpStatus expected) {
     assertThatThrownBy(call::run)
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            e -> assertThat(e.getStatusCode()).isEqualTo(expected));
+            CodedException.class,
+            e -> assertThat(LlmErrorCode.statusOf(e)).isEqualTo(expected));
   }
 }

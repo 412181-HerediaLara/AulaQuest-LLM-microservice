@@ -41,12 +41,10 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Endpoints de catálogo, tags, clones, import de versiones, transiciones, adjuntos, uso y
@@ -129,9 +127,9 @@ class VersionedSkillsControllerEndpointsTest {
   void courseReadMapsCoursesFailuresTo403And503() throws Exception {
     UUID forbidden = UUID.randomUUID();
     UUID unavailable = UUID.randomUUID();
-    doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN))
+    doThrow(LlmErrorCode.FORBIDDEN.exception("forbidden"))
         .when(resourceAuthorization).requireCourseTeacher(forbidden, actor);
-    doThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY))
+    doThrow(LlmErrorCode.BAD_GATEWAY.exception("bad gateway"))
         .when(resourceAuthorization).requireCourseTeacher(unavailable, actor);
 
     mvc.perform(get("/api/llm/evaluator-skill-tags").param("course_cohort_id", forbidden.toString()))
@@ -174,7 +172,7 @@ class VersionedSkillsControllerEndpointsTest {
   @Test
   void reorderMapsCoursesOutageTo503() throws Exception {
     UUID course = UUID.randomUUID();
-    doThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE))
+    doThrow(LlmErrorCode.SERVICE_UNAVAILABLE.exception("service unavailable"))
         .when(resourceAuthorization).requireCourseMutation(course, actor);
 
     mvc.perform(put("/api/llm/courses/{course}/evaluator-skill-catalog/order", course)
@@ -200,7 +198,7 @@ class VersionedSkillsControllerEndpointsTest {
         .andExpect(status().isOk());
     verify(resourceAuthorization).requireAdmin(actor);
 
-    doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN))
+    doThrow(LlmErrorCode.FORBIDDEN.exception("forbidden"))
         .when(resourceAuthorization).requireAdmin(actor);
     mvc.perform(post("/api/llm/evaluator-skill-tags/promote")
             .contentType(MediaType.APPLICATION_JSON)
@@ -245,7 +243,7 @@ class VersionedSkillsControllerEndpointsTest {
   void importingIntoAForeignFamilyOrScopeFallsBackToAdminAuthority() throws Exception {
     UUID course = UUID.randomUUID();
     when(visibility.owner(KEY)).thenReturn(UUID.randomUUID());
-    doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN))
+    doThrow(LlmErrorCode.FORBIDDEN.exception("forbidden"))
         .when(resourceAuthorization).requireCourseMutation(course, actor);
     when(management.createVersion(any())).thenReturn(result());
 
@@ -289,7 +287,7 @@ class VersionedSkillsControllerEndpointsTest {
     when(visibility.owner(KEY)).thenReturn(actor.delegatedUserId());
     when(visibility.latest(KEY)).thenReturn(Optional.of(metadata(
         version(UUID.randomUUID(), SkillState.SUSPENDED, actor.delegatedUserId()), "PRIVATE")));
-    doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN))
+    doThrow(LlmErrorCode.FORBIDDEN.exception("forbidden"))
         .when(resourceAuthorization).requireAdmin(actor);
 
     mvc.perform(patch("/api/llm/evaluator-skills/{key}", KEY)
@@ -465,7 +463,7 @@ class VersionedSkillsControllerEndpointsTest {
     mvc.perform(get("/api/llm/evaluator-skills/{key}/versions", KEY))
         .andExpect(status().isOk());
 
-    doThrow(new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT))
+    doThrow(LlmErrorCode.TIMEOUT.exception("timeout"))
         .when(resourceAuthorization).requireCourseTeacher(course, actor);
     mvc.perform(get("/api/llm/evaluator-skills/{key}/versions", KEY))
         .andExpect(status().isServiceUnavailable());

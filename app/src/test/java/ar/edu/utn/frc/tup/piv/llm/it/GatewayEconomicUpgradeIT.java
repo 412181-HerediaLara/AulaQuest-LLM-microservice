@@ -28,7 +28,9 @@ class GatewayEconomicUpgradeIT {
       "161,163;164;165;166;167;169;170;171;172;175;176;177",
       "163,164;165;166;167;169;170;171;172;175;176;177",
       "164,165;166;167;169;170;171;172;175;176;177",
-      "165,166;167;169;170;171;172;175;176;177"})
+      "165,166;167;169;170;171;172;175;176;177",
+      // Base que aplicó V175 (PR #265) antes de que V176/V177 existieran: prod en el server 2.
+      "175,176;177"})
   void upgradeFromIntegratedBaselinesPreservesHistoryAndAddsProviderCostMode(String baselineVersion, String expectedVersions) {
     try (var database = new PostgreSQLContainer<>(DockerImageName.parse("pgvector/pgvector:pg16")
         .asCompatibleSubstituteFor("postgres"))) {

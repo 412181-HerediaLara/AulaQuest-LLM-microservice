@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -22,7 +23,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 /** ADR-027 §7: el front llama por el Gateway con la sesión del usuario, sin backoffice-service. */
 class AdminUserAuthorizationTest {
@@ -69,7 +70,7 @@ class AdminUserAuthorizationTest {
   private static void assertStatus(Runnable call, HttpStatus status) {
     assertThatThrownBy(call::run)
         .isInstanceOfSatisfying(
-            ResponseStatusException.class, e -> assertThat(e.getStatusCode()).isEqualTo(status));
+            CodedException.class, e -> assertThat(LlmErrorCode.statusOf(e)).isEqualTo(status));
   }
 
   @Test

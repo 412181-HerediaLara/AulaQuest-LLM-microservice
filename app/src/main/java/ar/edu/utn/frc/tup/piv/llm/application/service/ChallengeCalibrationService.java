@@ -1,10 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationHierarchyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillVersionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ChallengeCalibrationDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.ChallengeOverlay;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
@@ -43,7 +45,7 @@ public final class ChallengeCalibrationService {
       return existing.get();
     }
     var baseline = hierarchy.findBaseline(courseId, baselineRunId)
-        .orElseThrow(() -> new IllegalStateException("CALIBRATION_PRECONDITION_REQUIRED"));
+        .orElseThrow(() -> CatalogCodes.calibrationConflict(CatalogCodes.CALIBRATION_PRECONDITION_REQUIRED, Map.of()));
     return hierarchy.saveOverlay(inheritedOverlay(courseId, challengeId, baseline), caller);
   }
 
@@ -61,12 +63,12 @@ public final class ChallengeCalibrationService {
 
   private void validate(ChallengeCalibrationDraft request) {
     if (request == null) {
-      throw new IllegalArgumentException("CALIBRATION_OVERLAY_INVALID");
+      throw CatalogCodes.calibrationConflict(CatalogCodes.CALIBRATION_OVERLAY_INVALID, Map.of());
     }
     if (request.dimensions() != null && request.dimensions().stream().anyMatch(dimension ->
         dimension == null || dimension.key() == null || dimension.key().isBlank()
             || dimension.weight() == null || dimension.weight().signum() < 0)) {
-      throw new IllegalArgumentException("CALIBRATION_OVERLAY_WEIGHT_INVALID");
+      throw CatalogCodes.calibrationConflict(CatalogCodes.CALIBRATION_OVERLAY_WEIGHT_INVALID, Map.of());
     }
     if (request.skills() != null) {
       for (var skill : request.skills()) {
@@ -76,7 +78,7 @@ public final class ChallengeCalibrationService {
             || skills.findVersion(skill.skillVersionId()).isEmpty()
             || (skill.replacesSkillVersionId() != null
                 && skills.findVersion(skill.replacesSkillVersionId()).isEmpty())) {
-          throw new IllegalArgumentException("CALIBRATION_OVERLAY_SKILL_INVALID");
+          throw CatalogCodes.calibrationConflict(CatalogCodes.CALIBRATION_OVERLAY_SKILL_INVALID, Map.of());
         }
       }
     }
@@ -92,7 +94,7 @@ public final class ChallengeCalibrationService {
   // Merges a draft over the stored overlay; omitted sections are kept as is.
   private ChallengeOverlay merged(UUID courseId, UUID challengeId, ChallengeCalibrationDraft request) {
     var current = hierarchy.findOverlay(courseId, challengeId)
-        .orElseThrow(() -> new IllegalStateException("CALIBRATION_DRAFT_EXPIRED"));
+        .orElseThrow(() -> CatalogCodes.calibrationConflict(CatalogCodes.CALIBRATION_DRAFT_EXPIRED, Map.of()));
     var skillOverlays = request.skills() == null ? current.skills() : request.skills().stream()
         .map(skill -> new ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationSkillOverlay(
             skill.skillVersionId(), skill.action(), skill.replacesSkillVersionId()))
@@ -105,7 +107,7 @@ public final class ChallengeCalibrationService {
     String mode = current.goldenSetMode();
     if (request.goldenSetVersionId() != null) {
       if (!hierarchy.isPublishedCourseGoldenSet(courseId, request.goldenSetVersionId())) {
-        throw new IllegalArgumentException("CALIBRATION_GOLDEN_SET_NOT_AVAILABLE");
+        throw CatalogCodes.calibrationConflict(CatalogCodes.CALIBRATION_GOLDEN_SET_NOT_AVAILABLE, Map.of());
       }
       goldenSet = request.goldenSetVersionId();
       mode = goldenSet.equals(hierarchy.findBaselineGoldenSet(courseId, current.baselineId()).orElse(null))

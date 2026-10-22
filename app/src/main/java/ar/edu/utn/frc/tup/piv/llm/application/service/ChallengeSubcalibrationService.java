@@ -2,12 +2,14 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationRejectedException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationHierarchyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ChallengeSubcalibrationPort;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -68,7 +70,7 @@ public class ChallengeSubcalibrationService {
         () -> new CalibrationConflictException("CALIBRATION_PRECONDITION_REQUIRED",
             "El curso necesita una calibración activa y aprobada antes de calibrar un desafío"));
     var baseline = hierarchy.findBaseline(courseId, active).orElseThrow(
-        () -> new IllegalStateException("CALIBRATION_PRECONDITION_REQUIRED"));
+        () -> CatalogCodes.calibrationConflict(CatalogCodes.CALIBRATION_PRECONDITION_REQUIRED, Map.of()));
     if (!baseline.id().equals(overlay.baselineId())) {
       throw new CalibrationConflictException("CALIBRATION_REBASE_REQUIRED",
           "El borrador parte de una calibración anterior del curso: actualizalo (rebase) antes de correrlo");

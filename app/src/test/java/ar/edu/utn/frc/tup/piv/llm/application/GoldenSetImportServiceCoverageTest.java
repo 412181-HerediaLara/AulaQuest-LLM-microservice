@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertFieldRequired;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -8,6 +10,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.GoldenSetImportRequest;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetImportPort;
@@ -19,9 +22,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 class GoldenSetImportServiceCoverageTest {
   private final ObjectMapper mapper = new ObjectMapper();
@@ -110,8 +115,52 @@ class GoldenSetImportServiceCoverageTest {
                         List.of(mapper.createObjectNode()),
                         key,
                         actor)))
-        .isInstanceOf(IllegalStateException.class)
+        .satisfies(
+            error ->
+                assertCoded(
+                    error,
+                    "LLM_RESOURCE_NOT_DRAFT",
+                    HttpStatus.CONFLICT,
+                    Map.of("resourceType", "goldenSet")))
         .hasMessage("El Golden Set no es un borrador del curso");
+  }
+
+  @Test
+  void rejectsUnknownFormatsAndEmptyRows() {
+    var service = new GoldenSetImportService(mock(GoldenSetImportPort.class), mapper);
+    UUID id = UUID.randomUUID();
+    assertThatThrownBy(
+            () ->
+                service.create(
+                    new GoldenSetImportService.CreateRequest(
+                        id, id, "XML", List.of(mapper.createObjectNode()), id, id)))
+        .satisfies(
+            error -> {
+              assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY);
+              assertThat(((CodedException) error).errors())
+                  .containsExactly(
+                      Map.of(
+                          "field", "format",
+                          "code", "VALIDATION_INVALID_VALUE",
+                          "params", Map.of("allowed", List.of("JSON", "CSV"))));
+            })
+        .hasMessage("Formato de importación inválido");
+    assertThatThrownBy(
+            () ->
+                service.create(
+                    new GoldenSetImportService.CreateRequest(id, id, "JSON", List.of(), id, id)))
+        .satisfies(error -> assertFieldRequired(error, "rows"))
+        .hasMessage("El lote debe tener filas");
+  }
+
+  @Test
+  void rejectsCommitWhenTheBatchIsNotReady() {
+    var imports = mock(GoldenSetImportPort.class);
+    var service = new GoldenSetImportService(imports, mapper);
+    when(imports.claimReady(any(), any())).thenReturn(Optional.empty());
+    assertThatThrownBy(() -> service.commit(UUID.randomUUID(), UUID.randomUUID()))
+        .satisfies(error -> assertCoded(error, "LLM_IMPORT_BATCH_NOT_READY", HttpStatus.CONFLICT))
+        .hasMessage("El lote debe estar READY y todas sus filas deben ser válidas");
   }
 
   @Test
@@ -128,7 +177,7 @@ class GoldenSetImportServiceCoverageTest {
                         null,
                         UUID.randomUUID(),
                         UUID.randomUUID())))
-        .isInstanceOf(IllegalArgumentException.class)
+        .satisfies(error -> assertFieldRequired(error, "rows"))
         .hasMessage("El lote debe tener filas");
   }
 
@@ -152,7 +201,7 @@ class GoldenSetImportServiceCoverageTest {
             () ->
                 service.replaceRow(
                     UUID.randomUUID(), UUID.randomUUID(), 1, mapper.createObjectNode()))
-        .isInstanceOf(IllegalStateException.class)
+        .satisfies(error -> assertCoded(error, "LLM_IMPORT_ROW_NOT_EDITABLE", HttpStatus.CONFLICT))
         .hasMessage("La fila no puede modificarse");
   }
 
@@ -162,7 +211,8 @@ class GoldenSetImportServiceCoverageTest {
     var service = new GoldenSetImportService(imports, mapper);
     when(imports.beginValidation(any(), any())).thenReturn(false);
     assertThatThrownBy(() -> service.validate(UUID.randomUUID(), UUID.randomUUID()))
-        .isInstanceOf(IllegalStateException.class)
+        .satisfies(
+            error -> assertCoded(error, "LLM_IMPORT_BATCH_NOT_VALIDATABLE", HttpStatus.CONFLICT))
         .hasMessage("El lote no puede validarse");
   }
 

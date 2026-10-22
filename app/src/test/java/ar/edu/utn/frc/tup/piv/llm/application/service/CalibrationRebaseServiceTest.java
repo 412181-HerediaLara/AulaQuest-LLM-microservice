@@ -7,6 +7,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import org.springframework.http.HttpStatus;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationHierarchyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.ChallengeOverlay;
@@ -29,8 +32,11 @@ class CalibrationRebaseServiceTest {
         new ChallengeOverlay(UUID.randomUUID(), course, challenge, baseline, "READY", 2, "INHERITED")));
 
     assertThatThrownBy(() -> new CalibrationRebaseService(hierarchy).rebase(course, challenge,
-        baseline, 1, caller)).isInstanceOf(IllegalStateException.class)
-        .hasMessage("CALIBRATION_REBASE_CONFLICT");
+        baseline, 1, caller))
+        .satisfies(error -> {
+          assertCoded(error, "CALIBRATION_REBASE_CONFLICT", HttpStatus.CONFLICT);
+          assertThat(((CodedException) error).params()).containsEntry("expectedRevision", 1L);
+        });
   }
 
   @Test
@@ -42,8 +48,7 @@ class CalibrationRebaseServiceTest {
 
     assertThatThrownBy(() -> new CalibrationRebaseService(hierarchy).rebase(course, challenge,
         UUID.randomUUID(), 1, new CallerIdentity("test", UUID.randomUUID(), "req", null)))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("CALIBRATION_REBASE_CONFLICT");
+        .satisfies(error -> assertCoded(error, "CALIBRATION_REBASE_CONFLICT", HttpStatus.CONFLICT));
   }
 
   private static ChallengeOverlay rebased(String mode, UUID currentGoldenSet, UUID newBaselineGoldenSet,
@@ -88,5 +93,14 @@ class CalibrationRebaseServiceTest {
     assertThat(rebased("REPLACED", chosen, newSet,
         new CallerIdentity("llm-service", UUID.randomUUID(), "r2", null)).goldenSetVersionId())
         .isEqualTo(chosen);
+  }
+
+  private static void assertCoded(Throwable error, String code, HttpStatus status) {
+    assertThat(error).isInstanceOfSatisfying(CodedException.class, coded -> {
+      assertThat(coded.code()).isEqualTo(code);
+      assertThat(LlmErrorCode.statusOf(coded)).isEqualTo(status);
+      assertThat(coded.getMessage())
+          .isEqualTo("La operación de verificación de calibración no pudo completarse.");
+    });
   }
 }

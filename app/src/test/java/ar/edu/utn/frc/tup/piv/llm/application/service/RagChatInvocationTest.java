@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagChatAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
@@ -8,12 +9,14 @@ import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -67,12 +70,14 @@ class RagChatInvocationTest {
   void missingOrForeignCohortConversationIsRejectedBeforeReadingTheIdempotencyStore() {
     when(finance.enabled(course)).thenReturn(true);
     UUID missing = UUID.randomUUID();
-    assertThrows(ResponseStatusException.class,
-        () -> invocation.respond(request(missing), key, actor, true, hash -> null));
+    assertCoded(assertThrows(CodedException.class,
+        () -> invocation.respond(request(missing), key, actor, true, hash -> null)),
+        "LLM_CONVERSATION_NOT_FOUND", HttpStatus.NOT_FOUND, Map.of("conversationId", missing.toString()));
     var foreign = Conversation.nueva(UUID.randomUUID(), student, null, "synthetic");
     when(conversations.findById(foreign.id())).thenReturn(Optional.of(foreign));
-    assertThrows(ResponseStatusException.class,
-        () -> invocation.respond(request(foreign.id()), key, actor, true, hash -> null));
+    assertCoded(assertThrows(CodedException.class,
+        () -> invocation.respond(request(foreign.id()), key, actor, true, hash -> null)),
+        "LLM_CONVERSATION_COURSE_MISMATCH", HttpStatus.FORBIDDEN, Map.of("courseId", course.toString()));
     verifyNoInteractions(idempotency);
   }
 
@@ -95,8 +100,9 @@ class RagChatInvocationTest {
   void withoutEconomicGateAForeignConversationIsStillRejectedAndNoGateCallIsMade() {
     var foreign = Conversation.nueva(course, UUID.randomUUID(), null, "synthetic");
     when(conversations.findById(foreign.id())).thenReturn(Optional.of(foreign));
-    assertThrows(ResponseStatusException.class,
-        () -> invocation.respond(request(foreign.id()), key, actor, false, hash -> null));
+    assertCoded(assertThrows(CodedException.class,
+        () -> invocation.respond(request(foreign.id()), key, actor, false, hash -> null)),
+        "LLM_CONVERSATION_COURSE_MISMATCH", HttpStatus.FORBIDDEN, Map.of("courseId", course.toString()));
     verifyNoInteractions(idempotency, finance);
   }
 

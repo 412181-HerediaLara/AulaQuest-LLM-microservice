@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostScope;
@@ -8,11 +10,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.StudentBudgetRejected;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import java.time.Duration;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Identidad, replay y admisión del chat separados de su respuesta pedagógica. */
 final class RagChatInvocation {
@@ -92,11 +93,16 @@ final class RagChatInvocation {
     if (found.isEmpty() && !mustExist) {
       return;
     }
-    var conversation = found
-        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Conversación no encontrada"));
+    var conversation = found.orElseThrow(() -> new CodedException(
+        CatalogCodes.LLM_CONVERSATION_NOT_FOUND,
+        "Conversación no encontrada",
+        Map.of("conversationId", request.conversacionId().toString())));
     if (!request.courseCohortId().equals(conversation.courseCohortId())
         || !request.learnerId().equals(conversation.learnerId())) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "La conversación no pertenece al alumno y cohorte");
+      throw new CodedException(
+          CatalogCodes.LLM_CONVERSATION_COURSE_MISMATCH,
+          "La conversación no pertenece al alumno y cohorte",
+          Map.of("courseId", request.courseCohortId().toString()));
     }
   }
 }

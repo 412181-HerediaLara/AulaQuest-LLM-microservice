@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.agent;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ApiExceptionHandler;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.AgentMentionController;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.MentionAdmission;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.validation.MentionSenderValidator;
@@ -23,6 +25,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -30,7 +33,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 @DisplayName("LLM-S18-H02 #4060 — El rol declarado se contrasta con la identidad del Gateway")
 class AgentGatewayIdentityTest {
@@ -47,13 +50,13 @@ class AgentGatewayIdentityTest {
   void economicAdmissionNeverUsesTheLegacyObservationOnlyAuthorization() {
     var authorization = new AgentGatewayAuthorization("chat-service", SCOPE, false);
     assertThatThrownBy(() -> authorization.requireBudgetActor(UUID.fromString(USER)))
-        .isInstanceOf(ResponseStatusException.class);
+        .satisfies(e -> assertCoded(e, "UNAUTHENTICATED", HttpStatus.UNAUTHORIZED));
     authenticate("other-service", List.of(SCOPE), USER, Set.of("STUDENT"));
     assertThatThrownBy(() -> authorization.requireBudgetActor(UUID.fromString(USER)))
-        .isInstanceOf(ResponseStatusException.class);
+        .satisfies(e -> assertCoded(e, "UNAUTHENTICATED", HttpStatus.UNAUTHORIZED));
     authenticate("chat-service", List.of("unrelated.scope"), USER, Set.of("STUDENT"));
     assertThatThrownBy(() -> authorization.requireBudgetActor(UUID.fromString(USER)))
-        .isInstanceOf(ResponseStatusException.class);
+        .satisfies(e -> assertCoded(e, "UNAUTHENTICATED", HttpStatus.UNAUTHORIZED));
   }
 
   @Test
@@ -62,7 +65,7 @@ class AgentGatewayIdentityTest {
     authenticate("chat-service", List.of(SCOPE), USER, Set.of("STUDENT"));
     assertThat(authorization.requireBudgetActor(UUID.fromString(USER)).delegatedUserId()).isEqualTo(UUID.fromString(USER));
     assertThatThrownBy(() -> authorization.requireBudgetActor(UUID.randomUUID()))
-        .isInstanceOf(ResponseStatusException.class);
+        .satisfies(e -> assertCoded(e, "LLM_DELEGATED_IDENTITY_INVALID", HttpStatus.FORBIDDEN));
     authenticate("chat-service", List.of(SCOPE), null, Set.of());
     assertThat(authorization.requireBudgetActor(UUID.fromString(USER)).delegatedUserId()).isEqualTo(UUID.fromString(USER));
   }
@@ -122,14 +125,15 @@ class AgentGatewayIdentityTest {
     void untrustedCallerGets401() {
       authenticate("otro-servicio", List.of(SCOPE), USER, Set.of("STUDENT"));
       assertThatThrownBy(() -> authorization.check("student"))
-          .isInstanceOf(ResponseStatusException.class)
-          .hasMessageContaining("401");
+          .isInstanceOfSatisfying(
+              CodedException.class,
+              e -> assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(401));
       authenticate("chat-service", List.of("llm.moderation.decide"), USER, Set.of("STUDENT"));
       assertThatThrownBy(() -> authorization.check("student"))
-          .isInstanceOf(ResponseStatusException.class);
+          .isInstanceOf(CodedException.class);
       SecurityContextHolder.clearContext();
       assertThatThrownBy(() -> authorization.check("student"))
-          .isInstanceOf(ResponseStatusException.class);
+          .isInstanceOf(CodedException.class);
       assertThat(authorization.callerServiceId()).isNull();
     }
 

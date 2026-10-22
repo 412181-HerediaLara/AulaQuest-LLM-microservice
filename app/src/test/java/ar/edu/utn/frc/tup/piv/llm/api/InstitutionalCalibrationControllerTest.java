@@ -8,10 +8,12 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.InstitutionalCalibrationController;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -42,6 +44,10 @@ class InstitutionalCalibrationControllerTest {
         .thenReturn(new CallerIdentity("svc", actor, "req", null));
   }
 
+  private static String codeAndStatus(CodedException exception) {
+    return exception.code() + ":" + LlmErrorCode.statusOf(exception).value();
+  }
+
   @Test
   void profileReturnsConfiguredProfile() {
     var p =
@@ -55,7 +61,8 @@ class InstitutionalCalibrationControllerTest {
   void profileFailsWhenNotConfigured() {
     when(runs.profile()).thenReturn(Optional.empty());
     assertThatThrownBy(() -> controller.profile())
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(codeAndStatus(e))
+            .isEqualTo("LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED:409"))
         .hasMessageContaining("perfil institucional");
   }
 
@@ -101,7 +108,9 @@ class InstitutionalCalibrationControllerTest {
   void createFailsWithoutProfile() {
     when(runs.profile()).thenReturn(Optional.empty());
     assertThatThrownBy(() -> controller.create(UUID.randomUUID()))
-        .isInstanceOf(IllegalStateException.class);
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(codeAndStatus(e))
+            .isEqualTo("LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED:409"))
+        .hasMessage("Configure el perfil institucional antes de calibrar");
   }
 
   @Test
@@ -111,7 +120,9 @@ class InstitutionalCalibrationControllerTest {
     when(runs.profile()).thenReturn(Optional.of(p));
     when(deployments.calibrationTarget()).thenReturn(Optional.empty());
     assertThatThrownBy(() -> controller.create(UUID.randomUUID()))
-        .isInstanceOf(IllegalStateException.class);
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(codeAndStatus(e))
+            .isEqualTo("LLM_CALIBRATION_TARGET_NOT_SELECTED:409"))
+        .hasMessage("Seleccione un modelo candidato para calibrar");
   }
 
   @Test

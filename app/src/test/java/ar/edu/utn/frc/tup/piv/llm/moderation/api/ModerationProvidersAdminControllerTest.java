@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -21,7 +22,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 class ModerationProvidersAdminControllerTest {
 
@@ -61,9 +62,9 @@ class ModerationProvidersAdminControllerTest {
   void aGatewayUserWithoutAdminIsForbidden() {
     authenticateUser(Set.of("PROFESSOR"));
 
-    var error = catchThrowableOfType(() -> controller().providers(), ResponseStatusException.class);
+    var error = catchThrowableOfType(() -> controller().providers(), CodedException.class);
 
-    assertThat(error.getStatusCode().value()).isEqualTo(403);
+    assertThat(LlmErrorCode.statusOf(error).value()).isEqualTo(403);
   }
 
   @Test
@@ -77,9 +78,9 @@ class ModerationProvidersAdminControllerTest {
   void aServiceWithoutTheScopeIsUnauthorized() {
     authenticateService(Set.of(), Set.of("ADMIN"));
 
-    var error = catchThrowableOfType(() -> controller().providers(), ResponseStatusException.class);
+    var error = catchThrowableOfType(() -> controller().providers(), CodedException.class);
 
-    assertThat(error.getStatusCode().value()).isEqualTo(401);
+    assertThat(LlmErrorCode.statusOf(error).value()).isEqualTo(401);
   }
 
   private static ModerationProvidersAdminController controller() {

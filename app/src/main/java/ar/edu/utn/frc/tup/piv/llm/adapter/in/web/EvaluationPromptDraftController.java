@@ -4,9 +4,13 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.EvaluationPromptD
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.EvaluationPromptDraftResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RubricRules;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.EvaluatorAuthoringService;
+import ar.edu.utn.frc.tup.piv.llm.domain.RubricRejectedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.PromptDraftInput;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -60,8 +64,18 @@ public class EvaluationPromptDraftController {
     var actor = authorization.requireHumanTeacherOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
     var job = service.submit(new EvaluatorAuthoringService.Submission(
-        courseId, AuthoringJobKind.PROMPT_DRAFT, request.toDomain(), idempotencyKey), actor);
+        courseId, AuthoringJobKind.PROMPT_DRAFT, input(request), idempotencyKey), actor);
     return ResponseEntity.accepted().body(EvaluationPromptDraftResponse.from(job, mapper));
+  }
+
+  private static PromptDraftInput input(EvaluationPromptDraftRequest request) {
+    try {
+      return request.toDomain();
+    } catch (IllegalArgumentException invalid) {
+      throw CatalogCodes.unprocessable(invalid);
+    } catch (RubricRejectedException rejected) {
+      throw RubricRules.coded(rejected);
+    }
   }
 
   /** @param courseId curso

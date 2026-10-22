@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import java.util.Map;
@@ -70,12 +69,12 @@ class ModerationCorpusAtomicityIT extends AbstractIntegrationIT {
             "expected_block", false,
             "reason", FAILING_REASON);
 
-    assertThatThrownBy(
-            () ->
-                mvc.perform(
-                    admin(post("/api/llm/admin/moderation/corpus/cases"))
-                        .content(json.writeValueAsString(body))))
-        .hasRootCauseInstanceOf(java.sql.SQLException.class);
+    mvc.perform(
+            admin(post("/api/llm/admin/moderation/corpus/cases"))
+                .content(json.writeValueAsString(body)))
+        .andExpect(
+            org.springframework.test.web.servlet.result.MockMvcResultMatchers.status()
+                .isInternalServerError());
 
     assertThat(count("moderation_corpus_cases")).isEqualTo(cases);
     assertThat(count("moderation_corpus_audit")).isEqualTo(audits);

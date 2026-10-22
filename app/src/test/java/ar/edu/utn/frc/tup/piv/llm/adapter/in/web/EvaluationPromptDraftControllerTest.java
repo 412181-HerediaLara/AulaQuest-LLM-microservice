@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricDimensionRe
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricDimensionRequest.AnchorsRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.EvaluatorAuthoringService;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
@@ -100,6 +101,20 @@ class EvaluationPromptDraftControllerTest {
   }
 
   @Test
+  void weightsThatDoNotTotalOneHundredAnswerTheRubricWeightsCode() {
+    var anchors = new AnchorsRequest(new AnchorRequest("bajo", 20, null), new AnchorRequest("medio", 50, null),
+        new AnchorRequest("alto", 90, null));
+    var half = new RubricDimensionRequest("a", "n", BigDecimal.valueOf(50), "d", anchors);
+
+    assertThatThrownBy(() -> controller.request(COURSE, null, new EvaluationPromptDraftRequest("p", List.of(half))))
+        .isInstanceOfSatisfying(CodedException.class, e -> {
+          assertThat(e.code()).isEqualTo("LLM_RUBRIC_WEIGHTS_INVALID");
+          assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(422);
+        });
+    verify(service, never()).submit(any(), any());
+  }
+
+  @Test
   void aMalformedRubricIsRejectedBeforeEnqueueing() {
     var noAnchors = new RubricDimensionRequest("a", "n", BigDecimal.valueOf(100), "d", null);
     var badAnchor = new RubricDimensionRequest("a", "n", BigDecimal.valueOf(100), "d",
@@ -112,7 +127,7 @@ class EvaluationPromptDraftControllerTest {
         new EvaluationPromptDraftRequest("p", List.of(noAnchors)),
         new EvaluationPromptDraftRequest("p", List.of(badAnchor)),
         new EvaluationPromptDraftRequest("p", List.of(noScore)))) {
-      assertThatThrownBy(() -> controller.request(COURSE, null, request)).isInstanceOf(IllegalArgumentException.class);
+      assertThatThrownBy(() -> controller.request(COURSE, null, request)).isInstanceOf(CodedException.class);
     }
     verify(service, never()).submit(any(), any());
   }

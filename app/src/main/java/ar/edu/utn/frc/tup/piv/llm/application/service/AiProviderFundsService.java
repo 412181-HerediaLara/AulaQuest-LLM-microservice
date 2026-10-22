@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.DeclareFunds;
 import ar.edu.utn.frc.tup.piv.llm.application.model.FundsBalance;
@@ -26,9 +28,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Saldo por proveedor y carga de fondos del administrador.
  * El saldo es lo declarado menos lo consumido; la consulta en vivo al
@@ -162,7 +162,8 @@ public class AiProviderFundsService {
 
   private static UUID requireAuthor(CallerIdentity actor) {
     if (actor == null || actor.delegatedUserId() == null) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Falta la identidad del administrador");
+      throw new CodedException(
+          CatalogCodes.LLM_DELEGATED_IDENTITY_INVALID, "Falta la identidad del administrador");
     }
     return actor.delegatedUserId();
   }

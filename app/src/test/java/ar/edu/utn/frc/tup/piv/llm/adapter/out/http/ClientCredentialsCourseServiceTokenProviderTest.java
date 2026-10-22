@@ -10,8 +10,10 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.http.ClientCredentialsCourseServiceTokenProvider.TokenRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.http.ClientCredentialsCourseServiceTokenProvider.TokenResponse;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
@@ -36,7 +38,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
-import org.springframework.web.server.ResponseStatusException;
 
 class ClientCredentialsCourseServiceTokenProviderTest {
 
@@ -193,9 +194,9 @@ class ClientCredentialsCourseServiceTokenProviderTest {
             chain.builder, GATEWAY_BASE, CLIENT_ID, CLIENT_SECRET, clock);
 
     assertThatThrownBy(provider::getAccessToken)
-        .isInstanceOfSatisfying(ResponseStatusException.class, ex -> {
-          assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-          assertThat(ex.getReason()).contains("Error de emisión de token M2M");
+        .isInstanceOfSatisfying(CodedException.class, ex -> {
+          assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+          assertThat(ex.getMessage()).contains("Error de emisión de token M2M");
         });
   }
 
@@ -210,9 +211,9 @@ class ClientCredentialsCourseServiceTokenProviderTest {
             chain.builder, GATEWAY_BASE, CLIENT_ID, CLIENT_SECRET, clock);
 
     assertThatThrownBy(provider::getAccessToken)
-        .isInstanceOfSatisfying(ResponseStatusException.class, ex -> {
-          assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-          assertThat(ex.getReason()).contains("Error de emisión de token M2M");
+        .isInstanceOfSatisfying(CodedException.class, ex -> {
+          assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+          assertThat(ex.getMessage()).contains("Error de emisión de token M2M");
         });
   }
 
@@ -226,9 +227,9 @@ class ClientCredentialsCourseServiceTokenProviderTest {
         new MutableClock(Instant.parse("2026-10-10T12:00:00Z")));
 
     assertThatThrownBy(provider::getAccessToken)
-        .isInstanceOfSatisfying(ResponseStatusException.class, ex -> {
-          assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-          assertThat(ex.getReason()).isEqualTo("Error de emisión de token M2M");
+        .isInstanceOfSatisfying(CodedException.class, ex -> {
+          assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+          assertThat(ex.getMessage()).isEqualTo("Error de emisión de token M2M");
         });
   }
 
@@ -290,9 +291,9 @@ class ClientCredentialsCourseServiceTokenProviderTest {
             chain.builder, GATEWAY_BASE, CLIENT_ID, CLIENT_SECRET, clock);
 
     assertThatThrownBy(provider::getAccessToken)
-        .isInstanceOfSatisfying(ResponseStatusException.class, ex -> {
-          assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-          assertThat(ex.getReason()).contains("Error de emisión de token M2M");
+        .isInstanceOfSatisfying(CodedException.class, ex -> {
+          assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+          assertThat(ex.getMessage()).contains("Error de emisión de token M2M");
         });
   }
 
@@ -348,8 +349,8 @@ class ClientCredentialsCourseServiceTokenProviderTest {
 
       long start = System.nanoTime();
       assertThatThrownBy(provider::getAccessToken)
-          .isInstanceOfSatisfying(ResponseStatusException.class,
-              ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+          .isInstanceOfSatisfying(CodedException.class,
+              ex -> assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
       // Sin el límite esperaría los 10 s del servidor; el margen amplio tolera un CI cargado.
       assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(6));
     } finally {
@@ -368,11 +369,17 @@ class ClientCredentialsCourseServiceTokenProviderTest {
     var provider = ClientCredentialsCourseServiceTokenProvider.withClock(
         chain.builder, GATEWAY_BASE, CLIENT_ID, CLIENT_SECRET, clock);
 
-    assertThatThrownBy(provider::getAccessToken).isInstanceOf(ResponseStatusException.class);
+    assertThatThrownBy(provider::getAccessToken).isInstanceOf(CodedException.class);
     clock.advanceSeconds(ClientCredentialsCourseServiceTokenProvider.FAILURE_BACKOFF.toSeconds() - 1);
     assertThatThrownBy(provider::getAccessToken)
-        .isInstanceOfSatisfying(ResponseStatusException.class,
-            ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+        .isInstanceOfSatisfying(CodedException.class,
+            ex -> {
+              assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+              assertThat(ex.code()).isEqualTo("SERVICE_UNAVAILABLE");
+              assertThat(ex.params())
+                  .containsEntry("dependency", "identity")
+                  .containsEntry("retryAfterSeconds", 1L);
+            });
     verify(chain.client, times(1)).post();
 
     clock.advanceSeconds(1);
@@ -402,7 +409,7 @@ class ClientCredentialsCourseServiceTokenProviderTest {
       start.countDown();
       for (Future<?> call : calls) {
         assertThatThrownBy(() -> call.get(5, TimeUnit.SECONDS))
-            .hasCauseInstanceOf(ResponseStatusException.class);
+            .hasCauseInstanceOf(CodedException.class);
       }
     } finally {
       pool.shutdownNow();

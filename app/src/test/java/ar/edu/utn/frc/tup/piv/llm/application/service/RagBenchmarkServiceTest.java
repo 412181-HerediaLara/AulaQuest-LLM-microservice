@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagBenchmarkCase;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagBenchmarkRun;
@@ -32,6 +33,7 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -39,6 +41,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
 
 /** Runner de evaluación del benchmark RAG, con los colaboradores simulados. */
 class RagBenchmarkServiceTest {
@@ -191,7 +194,11 @@ class RagBenchmarkServiceTest {
     String tooLong = "k".repeat(201);
 
     assertThatThrownBy(() -> service.execute(COHORT, null, RagModality.CON_IA, tooLong))
-        .isInstanceOf(IllegalArgumentException.class)
+        .satisfies(error -> assertThat(CodedAssertions.assertCoded(
+                error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY).errors())
+            .containsExactly(Map.of(
+                "field", "idempotencyKey", "code", "VALIDATION_TOO_LONG",
+                "params", Map.of("max", 200))))
         .hasMessageContaining("Idempotency-Key");
     verify(repository, never()).saveRun(any(), any());
   }
@@ -303,6 +310,17 @@ class RagBenchmarkServiceTest {
     RagBenchmarkCase answer = answerCase();
     when(repository.findActiveCases(COHORT)).thenReturn(List.of(answer));
     when(embeddings.embedWithCourseModel(any(), any(), any())).thenThrow(new InvalidEmbeddingException("boom"));
+
+    assertThatThrownBy(() -> service.execute(COHORT, null))
+        .isInstanceOf(RagBenchmarkService.BenchmarkEmbeddingException.class)
+        .hasMessageContaining("embeddings");
+  }
+
+  @Test
+  void anEmbeddingModelThatCannotAnswerAbortsTheRunLikeAnyOtherEmbeddingFailure() {
+    when(repository.findActiveCases(COHORT)).thenReturn(List.of(answerCase()));
+    when(embeddings.embedWithCourseModel(any(), any(), any()))
+        .thenThrow(new ModelUnavailableException("La credencial del deployment no está activa"));
 
     assertThatThrownBy(() -> service.execute(COHORT, null))
         .isInstanceOf(RagBenchmarkService.BenchmarkEmbeddingException.class)

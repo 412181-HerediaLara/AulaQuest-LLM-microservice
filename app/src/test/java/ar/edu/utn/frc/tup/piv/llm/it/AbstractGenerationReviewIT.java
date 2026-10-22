@@ -280,6 +280,7 @@ abstract class AbstractGenerationReviewIT extends AbstractGenerationIT {
   protected static String bodyWithoutTrace(com.fasterxml.jackson.databind.node.ObjectNode node) {
     node.remove("request_id");
     node.remove("instance");
+    node.remove("timestamp");
     return node.toString();
   }
 
