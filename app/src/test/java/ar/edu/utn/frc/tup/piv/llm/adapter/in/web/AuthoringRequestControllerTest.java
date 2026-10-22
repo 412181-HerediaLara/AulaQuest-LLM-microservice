@@ -185,7 +185,7 @@ class AuthoringRequestControllerTest {
     mvc.perform(asService(post(base)).content(body()))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("BAD_REQUEST"))
-        .andExpect(jsonPath("$.error").value("bad_request"));
+        .andExpect(jsonPath("$.error").value("validation_error"));
 
     mvc.perform(asService(post(base), "", TRACE).header("Idempotency-Key", KEY).content(body()))
         .andExpect(status().isBadRequest());
