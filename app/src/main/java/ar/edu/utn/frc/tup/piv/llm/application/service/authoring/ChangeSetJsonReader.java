@@ -8,8 +8,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringChangeSetException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.SnapshotFile;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 import java.util.HashSet;
@@ -37,10 +39,15 @@ public class ChangeSetJsonReader {
   /** @param mapperParam JSON serializer */
   public ChangeSetJsonReader(ObjectMapper mapperParam) {
     this.mapper = mapperParam;
+    ObjectMapper strict = mapperParam.copy();
+    strict.disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT);
+    strict.disable(MapperFeature.ALLOW_COERCION_OF_SCALARS);
+    strict.enable(DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS);
+    strict.enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+    strict.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
     this.reader =
-        mapper
+        strict
             .readerFor(Payload.class)
-            .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
             .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
   }
 
@@ -125,15 +132,10 @@ public class ChangeSetJsonReader {
 
   private static void validateOperation(
       OperationItem item, Map<String, SnapshotFile> snapshot, Set<String> seen) {
-    if (item == null || item.operation() == null || item.operation().isBlank()) {
+    if (item == null || item.operation() == null) {
       throw invalid("Each operation requires operation");
     }
-    AuthoringOperationKind kind;
-    try {
-      kind = AuthoringOperationKind.valueOf(item.operation());
-    } catch (IllegalArgumentException exception) {
-      throw invalid("operation only accepts CREATE, MODIFY or DELETE");
-    }
+    AuthoringOperationKind kind = item.operation();
     String path = item.path();
     if (path == null || path.length() > MAX_PATH_LENGTH || !AuthoringPaths.isSafe(path)) {
       throw invalid("invalid or out-of-repository path");
@@ -184,7 +186,7 @@ public class ChangeSetJsonReader {
 
   private static AuthoringOperation toDomain(OperationItem item) {
     return new AuthoringOperation(
-        AuthoringOperationKind.valueOf(item.operation()),
+        item.operation(),
         item.path(),
         item.beforeSha256(),
         item.afterContent());
@@ -192,7 +194,7 @@ public class ChangeSetJsonReader {
 
   private static OperationItem toPayload(AuthoringOperation operation) {
     return new OperationItem(
-        operation.operation().name(),
+        operation.operation(),
         operation.path(),
         operation.beforeSha256(),
         operation.afterContent());
@@ -215,7 +217,7 @@ public class ChangeSetJsonReader {
 
   /** Operation wire shape. */
   record OperationItem(
-      String operation,
+      AuthoringOperationKind operation,
       String path,
       @JsonProperty("before_sha256") String beforeSha256,
       @JsonProperty("after_content") String afterContent) { }

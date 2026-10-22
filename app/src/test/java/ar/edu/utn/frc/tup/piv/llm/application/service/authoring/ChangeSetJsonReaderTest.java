@@ -109,6 +109,28 @@ class ChangeSetJsonReaderTest {
   }
 
   @Test
+  void rejectsNumericCoercionNumericEnumsAndDuplicateFields() {
+    assertThatThrownBy(() -> reader.read(
+            payload("[]").replace("\"schema_version\":1", "\"schema_version\":1.5"), stored))
+        .isInstanceOf(InvalidAuthoringChangeSetException.class);
+    assertThatThrownBy(() -> reader.read(
+            payload("[]").replace("\"schema_version\":1", "\"schema_version\":\"1\""), stored))
+        .isInstanceOf(InvalidAuthoringChangeSetException.class);
+
+    String numericOperation = payload(
+        """
+        [{"operation":0,"path":"README.md","before_sha256":"%s","after_content":"x"}]
+        """.formatted(before));
+    assertThatThrownBy(() -> reader.read(numericOperation, stored))
+        .isInstanceOf(InvalidAuthoringChangeSetException.class);
+
+    String duplicate = payload("[]")
+        .replace("\"schema_version\":1", "\"schema_version\":1,\"schema_version\":1");
+    assertThatThrownBy(() -> reader.read(duplicate, stored))
+        .isInstanceOf(InvalidAuthoringChangeSetException.class);
+  }
+
+  @Test
   void rejectsUnknownFields() {
     String json = payload(
         """

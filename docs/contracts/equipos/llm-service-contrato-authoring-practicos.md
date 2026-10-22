@@ -33,8 +33,8 @@ Todo pasa por el API Gateway. LLM no expone puertos directos.
 | `X-Service-Id` | sí (Gateway) | Debe ser `practical-challenge-service`. El Gateway lo inyecta; el cliente no lo falsifica. |
 | `X-Service-Scopes` | sí (Gateway) | Debe incluir el scope literal `llm.generator.manage`. |
 | `X-Delegated-User` | sí | UUID del profesor que originó la operación. Ausente o malformado: `401`/`403`. |
-| `X-Request-Id` | sí (Gateway) | Correlación de la llamada; se conserva en logs y en el pedido durable cuando viene. |
-| `traceparent` | sí (Gateway) | W3C Trace Context; se conserva para trazas cuando viene. |
+| `X-Request-Id` | sí | Correlación no vacía; se conserva en logs y en el pedido durable. Ausente o vacío: `400`. |
+| `traceparent` | sí | W3C Trace Context con formato válido; ausente o malformado: `400`. |
 | `Idempotency-Key` | sí en `POST` | String no vacío; Prácticos usa UUID. Único por `(course_cohort_id, requested_by, idempotency_key)`. |
 | `Content-Type` | sí en `POST` | `application/json`. |
 

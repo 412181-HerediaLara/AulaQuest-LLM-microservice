@@ -39,6 +39,8 @@ class AuthoringRequestControllerTest {
   private static final String SERVICE = "practical-challenge-service";
   private static final String SCOPE = "llm.generator.manage";
   private static final String KEY = "6f9619ff-8b86-d011-b42d-00c04fc964ff";
+  private static final String TRACE =
+      "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
   private static final String BODY =
       """
       {"challenge_id":"22222222-2222-2222-2222-222222222222","base_revision":"abc",
@@ -153,6 +155,25 @@ class AuthoringRequestControllerTest {
   }
 
   @Test
+  void requiresIdempotencyCorrelationAndJsonContentType() throws Exception {
+    mvc.perform(asService(post(base)).content(body()))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("validation_error"));
+
+    mvc.perform(asService(post(base)).header("Idempotency-Key", KEY)
+            .header("X-Request-Id", "").content(body()))
+        .andExpect(status().isBadRequest());
+
+    mvc.perform(asService(post(base)).header("Idempotency-Key", KEY)
+            .header("traceparent", "bad").content(body()))
+        .andExpect(status().isBadRequest());
+
+    mvc.perform(asService(post(base)).header("Idempotency-Key", KEY)
+            .contentType(MediaType.TEXT_PLAIN).content(body()))
+        .andExpect(status().isUnsupportedMediaType());
+  }
+
+  @Test
   void rejectsUntrustedServicesAndMissingScopeOrDelegate() throws Exception {
     mvc.perform(
             post(base)
@@ -194,6 +215,7 @@ class AuthoringRequestControllerTest {
         .header("X-Service-Scopes", SCOPE)
         .header("X-Delegated-User", teacher.toString())
         .header("X-Request-Id", "req-1")
+        .header("traceparent", TRACE)
         .contentType(MediaType.APPLICATION_JSON);
   }
 

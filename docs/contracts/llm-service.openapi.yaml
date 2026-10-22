@@ -4202,6 +4202,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/AuthoringIdempotencyKey'
+        - {name: X-Request-Id, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 200}}
+        - {name: traceparent, in: header, required: true, schema: {type: string, pattern: '^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$'}}
       requestBody:
         required: true
         content:

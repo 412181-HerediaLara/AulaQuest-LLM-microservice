@@ -29,6 +29,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 class AuthoringWorkflowIT extends AbstractIntegrationIT {
   private static final String SCOPE = "llm.generator.manage";
   private static final String SERVICE = "practical-challenge-service";
+  private static final String TRACE =
+      "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
 
   @Autowired
   private PracticalChangeSetJobRunner runner;
@@ -63,6 +65,10 @@ class AuthoringWorkflowIT extends AbstractIntegrationIT {
         .andReturn().getResponse().getContentAsString();
     UUID requestId = UUID.fromString(json.readTree(created).get("id").asText());
 
+    mvc.perform(asService(get(base + "/" + requestId)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("PENDING"));
+
     String replay = mvc.perform(asService(post(base)).header("Idempotency-Key", key).content(body))
         .andExpect(status().isOk())
         .andReturn().getResponse().getContentAsString();
@@ -78,7 +84,7 @@ class AuthoringWorkflowIT extends AbstractIntegrationIT {
                   AuthoringOperationKind.MODIFY, "README.md", file.sha256(), "# Hola 2\n")));
           String content = reader.write(changeSet);
           return new AuthoringChangeSetProducer.Produced(
-              changeSet, content, hashes.sha256(content), UUID.randomUUID(), "fake", "model");
+              changeSet, content, hashes.sha256(content), null, "fake", "model");
         });
     for (int i = 0; i < 10; i++) {
       if (!runner.runNext()) {
@@ -147,6 +153,7 @@ class AuthoringWorkflowIT extends AbstractIntegrationIT {
         .header("X-Service-Scopes", SCOPE)
         .header("X-Delegated-User", TEACHER.toString())
         .header("X-Request-Id", "req-it")
+        .header("traceparent", TRACE)
         .contentType(org.springframework.http.MediaType.APPLICATION_JSON);
   }
 }

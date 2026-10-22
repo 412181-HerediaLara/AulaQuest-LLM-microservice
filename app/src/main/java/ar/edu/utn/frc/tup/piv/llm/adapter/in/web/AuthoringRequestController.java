@@ -9,8 +9,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.AuthoringRequestService;
 import java.net.URI;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -19,12 +21,16 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 /** Durable authoring copilot API for Practical. */
 @RestController
 @RequestMapping(
     "${app.api.private-path}/v1/courses/{courseCohortId}/practical-change-set-requests")
 public class AuthoringRequestController {
+  /** Required W3C trace context shape. */
+  private static final Pattern TRACEPARENT =
+      Pattern.compile("^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$");
   /** Request use cases. */
   private final AuthoringRequestService service;
   /** M2M authorization. */
@@ -53,12 +59,13 @@ public class AuthoringRequestController {
    * @param idempotencyKey idempotency key
    * @return 202 when new, 200 when key and payload repeat
    */
-  @PostMapping
+  @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<AuthoringRequestResponse> create(
       @PathVariable UUID courseCohortId,
       @RequestBody AuthoringRequestBody body,
-      @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
+      @RequestHeader("Idempotency-Key") String idempotencyKey) {
     CallerIdentity actor = authorization.require();
+    requireCorrelation(actor);
     var accepted =
         service.request(
             courseCohortId,
@@ -82,6 +89,17 @@ public class AuthoringRequestController {
                 + "/practical-change-set-requests/"
                 + response.id());
     return ResponseEntity.status(HttpStatus.ACCEPTED).location(location).body(response);
+  }
+
+  // Correlation and trace are mandatory for the durable request, but come from
+  // the identity already resolved by the Gateway filter.
+  private static void requireCorrelation(CallerIdentity actor) {
+    if (actor.requestId() == null || actor.requestId().isBlank()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "X-Request-Id is required");
+    }
+    if (actor.traceparent() == null || !TRACEPARENT.matcher(actor.traceparent()).matches()) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "traceparent is required");
+    }
   }
 
   /**
