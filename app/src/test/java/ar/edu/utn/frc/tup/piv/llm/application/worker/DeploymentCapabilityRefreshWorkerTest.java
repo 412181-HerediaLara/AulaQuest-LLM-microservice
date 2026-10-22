@@ -69,6 +69,8 @@ class DeploymentCapabilityRefreshWorkerTest {
   void recertifiesStaleSnapshots() {
     when(deployments.findUncertified(eq(BATCH_SIZE), anyCollection(), any(Instant.class)))
         .thenReturn(List.of());
+    when(certification.certifyAll(any()))
+        .thenReturn(new CertificationOutcome(List.of(), List.of(), List.of()));
 
     worker.refreshOnce();
 
