@@ -22,7 +22,7 @@ info:
 
     ## Cambios de la 4.2.0 (aditivo)
 
-    Calibración de cohortes con pedido de IA: `POST /courses/{courseId}/calibrations` documenta `404 LLM_COURSE_COHORT_NOT_FOUND` (Cursos no conoce la cohorte) y `503 SERVICE_UNAVAILABLE` con `params.dependency: courses` (no se pudo verificar el permiso con Cursos). El `409 AI_DISABLED` sigue aplicando a una cohorte existente sin `ai_requested_at`. `CalibrationRun.failure_code` suma `COURSE_COHORT_NOT_FOUND` y `CALIBRATION_DEPENDENCY_UNAVAILABLE`. La lectura de servicio de Cursos usa la identidad `course-service` (singular). Aditivo.
+    Calibración de cohortes con pedido de IA: `POST /courses/{courseId}/calibrations` documenta `404 LLM_COURSE_COHORT_NOT_FOUND` (Cursos no conoce la cohorte) y `503 SERVICE_UNAVAILABLE` con `params.dependency: courses` (no se pudo verificar el permiso con Cursos). El `409 LLM_AI_DISABLED` sigue aplicando a una cohorte existente sin `ai_requested_at`. `CalibrationRun.failure_code` suma `COURSE_COHORT_NOT_FOUND` y `CALIBRATION_DEPENDENCY_UNAVAILABLE`. La lectura de servicio de Cursos usa la identidad `course-service` (singular). Aditivo.
 
     ## Cambios de la 4.1.0 (aditivo)
 
@@ -38,7 +38,7 @@ info:
 
     ## Cambios de la 3.22.0 (aditivo)
 
-    3.22.0 (curso sin IA = cero LLM): respuesta 409 `AI_DISABLED` (`urn:tpi:llm:problem:ai-disabled`) cuando un curso no usa IA o no se pudo confirmar que la use, en generador, calibración de curso, `/rag/chat`, `/rag/documents` y `/admin/rag/benchmark/runs`. Regla general: cualquier operación que llame a un modelo con un curso sin IA puede responder este 409. El tutor suma `incident_reason: ai_disabled`. `failure_code` suma `AI_DISABLED` en pedidos de generación, corridas shadow y corridas de calibración. Se incorpora `DEFERRED_NO_AI` al enum de estado de trabajos de ingesta RAG (`RagIngestionJob.state`). Aditivo.
+    3.22.0 (curso sin IA = cero LLM): respuesta 409 `LLM_AI_DISABLED` (`urn:tpi:llm:problem:ai-disabled`) cuando un curso no usa IA o no se pudo confirmar que la use, en generador, calibración de curso, `/rag/chat`, `/rag/documents` y `/admin/rag/benchmark/runs`. Regla general: cualquier operación que llame a un modelo con un curso sin IA puede responder este 409. El tutor suma `incident_reason: ai_disabled`. `failure_code` suma `AI_DISABLED` en pedidos de generación, corridas shadow y corridas de calibración. Se incorpora `DEFERRED_NO_AI` al enum de estado de trabajos de ingesta RAG (`RagIngestionJob.state`). Aditivo.
 
     ## Cambios de la 3.21.0 (aditivo)
 
@@ -1872,7 +1872,7 @@ paths:
                   value: { title: Conflict, status: 409, detail: La pregunta alcanzó el tope de 3 regeneraciones, error: regeneration_limit_reached, limit: 3, request_id: req-1 }
                 ai_disabled:
                   summary: Curso sin IA
-                  value: { type: 'urn:tpi:llm:problem:ai-disabled', title: AI disabled, status: 409, detail: Este curso no usa IA., code: AI_DISABLED, error: ai_disabled, course_cohort_id: 0776184b-0000-4000-8000-000000000000 }
+                  value: { type: 'urn:tpi:llm:problem:ai-disabled', title: AI disabled, status: 409, detail: Este curso no usa IA., code: LLM_AI_DISABLED, error: ai_disabled, course_cohort_id: 0776184b-0000-4000-8000-000000000000 }
         '429':
           description: Cuota del generador agotada.
           content:
@@ -2080,7 +2080,7 @@ paths:
         '401': {description: Servicio o scope incorrecto, content: {application/problem+json: {schema: {type: object}}}}
         '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
         '409':
-          description: "El material no supera el umbral de calidad de la ingesta o el curso no usa IA (AI_DISABLED)."
+          description: "El material no supera el umbral de calidad de la ingesta o el curso no usa IA (LLM_AI_DISABLED)."
           content:
             application/problem+json:
               schema:
@@ -3067,7 +3067,7 @@ paths:
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
         '409':
-          description: "Draft conflict o curso sin IA (AI_DISABLED)."
+          description: "Draft conflict o curso sin IA (LLM_AI_DISABLED)."
           content:
             application/problem+json:
               schema:
@@ -3151,7 +3151,7 @@ paths:
         '202': {$ref: '#/components/responses/CalibrationRun'}
         '403': {$ref: '#/components/responses/Problem'}
         '409':
-          description: "Conflict (draft sin rebase) o curso sin IA (AI_DISABLED). Se distinguen por error o code."
+          description: "Conflict (draft sin rebase) o curso sin IA (LLM_AI_DISABLED). Se distinguen por error o code."
           content:
             application/problem+json:
               schema:
