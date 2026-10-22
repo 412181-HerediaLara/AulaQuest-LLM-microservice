@@ -77,6 +77,14 @@ class RagMetricsTest {
   }
 
   @Test
+  void recordsLocalRetrievalApartFromTheModality() {
+    metrics.recordLocalRetrieval();
+
+    assertThat(registry.find("llm.rag.retrieval.local").counter().count()).isEqualTo(1.0);
+    assertThat(registry.find("llm.rag.modality").counter()).isNull();
+  }
+
+  @Test
   void recordsClassifiedFailuresWithClosedReasonTag() {
     metrics.recordIngestionFailure("file", RagFailureReason.fromDetails("INVALID_SOURCE"));
     metrics.recordIngestionFailure(

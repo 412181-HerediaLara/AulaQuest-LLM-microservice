@@ -202,9 +202,10 @@ public class RagBenchmarkService {
 
   private RagBenchmarkRun evaluateRun(
       UUID courseCohortId, SupportPolicy policy, RagModality modality) {
-    // Sin IA no se mide ni se guarda una corrida en cero: la corrida no se falsea.
+    // Mide solo recuperación (embeddings, sin modelo): corre donde corre el RAG.
+    // Si no, no se guarda una corrida en cero: la corrida no se falsea.
     if (guard != null) {
-      guard.requireAi(courseCohortId, AiCallDomain.RAG);
+      guard.requireRag(courseCohortId);
     }
 
     List<RagBenchmarkCase> active = repository.findActiveCases(courseCohortId);
@@ -301,11 +302,11 @@ public class RagBenchmarkService {
     }
     float[] vector;
     try {
-      // Medición de plataforma: sin curso, para no descontar de la
-      // bolsa del curso medido.
+      // Medición de plataforma: con el modelo del curso (ADR-027), pero sin
+      // curso en la atribución para no descontar de la bolsa del curso medido.
       vector = AiCallScope.with(
           new AiCallAttribution(AiCallDomain.PLATFORM, null, null),
-          () -> embeddings.embed(queryText, embeddingTimeout)).vector();
+          () -> embeddings.embedWithCourseModel(courseCohortId, queryText, embeddingTimeout)).vector();
     } catch (EmbeddingTimeoutException | InvalidEmbeddingException | IllegalStateException exception) {
       LOG.error(
           "Benchmark RAG abortado: fallo de vectorización [courseCohortId={}]: {}",

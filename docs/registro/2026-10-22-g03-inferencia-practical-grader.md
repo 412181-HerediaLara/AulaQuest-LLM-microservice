@@ -26,13 +26,13 @@ Practical confirmó ruta, scope `llm.inference.invoke`, `X-Service-Id: practical
    - Los rechazos (`evaluator_disabled`, `ai_disabled`, `course_mode_unavailable`, `model_unavailable`,
      `budget_exhausted`) no dejan estado y se pueden reenviar con el mismo id.
    - Los errores son RFC 7807 y llevan `error` y `request_id`.
-2. **Tabla `inference_operations` (V173).**
+2. **Tabla `inference_operations` (V176).**
    - La clave es servicio llamador + curso + `inference_id`.
    - Cada transición es un compare-and-set por estado, y el worker toma filas con `SKIP LOCKED`.
    - El pedido se borra al llegar a un estado terminal.
    - La salida se purga a los 30 días más el plazo de corrección (configurable; hoy `P0D`, hasta que Practical
      lo informe). La marca de idempotencia dura 1 año.
-3. **Bolsa propia del práctico (V174).** Las reservas viven en `inference_budget_reservations`, con un tope por
+3. **Bolsa propia del práctico (V177).** Las reservas viven en `inference_budget_reservations`, con un tope por
    curso en una ventana (`llm.inference.practical.budget.*`).
    - Reserva al aceptar y libera sin cobro.
    - Liquida con el costo real.
@@ -55,8 +55,8 @@ Practical confirmó ruta, scope `llm.inference.invoke`, `X-Service-Id: practical
 ## Contratos y base de datos
 
 - **Migraciones aprobadas por Lucas el 22/10:**
-  - V173: `inference_operations`.
-  - V174: CHECK de `ai_call_log.domain` con `practical_grader`, más `inference_budget_reservations`.
+  - V176: `inference_operations`.
+  - V177: CHECK de `ai_call_log.domain` con `practical_grader`, más `inference_budget_reservations`.
 - **`llm-service.openapi.yaml` 4.7.0 (aditivo, aprobado):** las tres rutas y los esquemas `Inference*`.
 - **Sin cambios** en el AsyncAPI ni en `ATTEMPT_CLOSED`. El borrador 0.2.0 de `wt-inferencias-openapi` no
   cambió.
@@ -71,5 +71,5 @@ Practical confirmó ruta, scope `llm.inference.invoke`, `X-Service-Id: practical
 | Contrato (`OpenApiContractTest`, `ContractCoherenceTest`, `SnakeCaseHttpContractTest`, `ContractSnakeCaseTest`, `InteriorStaysCamelCaseTest`) | 8/8 |
 | IT `PracticalInferenceIT` | 9/9 (Postgres real y proveedor fake por el AI Gateway) |
 | IT `PracticalInferenceDisabledIT` | 1/1 |
-| IT `GatewayEconomicUpgradeIT` (upgrade hasta V174) | 9/9 |
+| IT `GatewayEconomicUpgradeIT` (upgrade hasta V177) | 9/9 |
 | `./mvnw verify` completo, JaCoCo y `javadoc:javadoc` | **No se corrieron**: Lucas pidió cortar el `verify` y que lo corra un compañero. Tampoco se corrió la suite unitaria completa. |

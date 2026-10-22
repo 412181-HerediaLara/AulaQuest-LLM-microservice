@@ -328,8 +328,9 @@ public class GatewayExecutor {
    * @return resultado de la llamada, ya validado */
   public <T> T run(Spec<T> spec) {
     checkCourseAiGuard(spec);
-    return revisions.dispatch(spec, resolved -> GatewayPhysicalScope.operation(
-        () -> new LegacyGatewayExecution(this, policy, breakers).run(resolved)));
+    return revisions.dispatch(spec, resolved ->
+        LocalProviderCall.with(resolved.provider(), () -> GatewayPhysicalScope.operation(
+            () -> new LegacyGatewayExecution(this, policy, breakers).run(resolved))));
   }
 
   // Como run(spec), dentro del plazo de una operación que encadena varias
@@ -342,8 +343,9 @@ public class GatewayExecutor {
    * @return resultado de la llamada, ya validado */
   public <T> T run(Spec<T> spec, OperationDeadline deadline) {
     checkCourseAiGuard(spec);
-    return revisions.dispatch(spec, resolved -> GatewayPhysicalScope.operation(
-        () -> new LegacyGatewayExecution(this, policy, breakers).run(resolved, deadline)));
+    return revisions.dispatch(spec, resolved ->
+        LocalProviderCall.with(resolved.provider(), () -> GatewayPhysicalScope.operation(
+            () -> new LegacyGatewayExecution(this, policy, breakers).run(resolved, deadline))));
   }
 
   /** Observación segura del fallo original y su intención, sin causa técnica.

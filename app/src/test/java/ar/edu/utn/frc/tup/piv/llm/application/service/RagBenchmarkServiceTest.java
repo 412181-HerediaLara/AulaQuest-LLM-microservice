@@ -67,7 +67,7 @@ class RagBenchmarkServiceTest {
             embeddings, vectorStore, supportPolicies, documents, repository, 8000L);
     when(supportPolicies.current()).thenReturn(PERMISSIVE);
     when(documents.findActiveByCourse(COHORT)).thenReturn(List.of(document()));
-    when(embeddings.embed(any(), any()))
+    when(embeddings.embedWithCourseModel(any(), any(), any()))
         .thenReturn(new EmbeddingResult(new float[] {1f, 0f}, "fake", "fake-embedding"));
   }
 
@@ -123,7 +123,7 @@ class RagBenchmarkServiceTest {
     when(vectorStore.searchTopK(eq(COHORT), anyList(), any(), anyInt()))
         .thenReturn(List.of(chunkAt(documentId, 1)));
     var seen = new java.util.concurrent.atomic.AtomicReference<AiCallAttribution>();
-    when(embeddings.embed(any(), any()))
+    when(embeddings.embedWithCourseModel(any(), any(), any()))
         .thenAnswer(
             invocation -> {
               seen.set(AiCallScope.current());
@@ -309,7 +309,7 @@ class RagBenchmarkServiceTest {
   void anEmbeddingFailureAbortsTheRun() {
     RagBenchmarkCase answer = answerCase();
     when(repository.findActiveCases(COHORT)).thenReturn(List.of(answer));
-    when(embeddings.embed(any(), any())).thenThrow(new InvalidEmbeddingException("boom"));
+    when(embeddings.embedWithCourseModel(any(), any(), any())).thenThrow(new InvalidEmbeddingException("boom"));
 
     assertThatThrownBy(() -> service.execute(COHORT, null))
         .isInstanceOf(RagBenchmarkService.BenchmarkEmbeddingException.class)
@@ -332,7 +332,7 @@ class RagBenchmarkServiceTest {
   void theQueryEmbeddingIsAttributedToThePlatformWithoutACourse() {
     var seen = new AtomicReference<AiCallAttribution>();
     when(repository.findActiveCases(COHORT)).thenReturn(List.of(answerCase()));
-    when(embeddings.embed(any(), any()))
+    when(embeddings.embedWithCourseModel(any(), any(), any()))
         .thenAnswer(
             invocation -> {
               seen.set(AiCallScope.current());
