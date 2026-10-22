@@ -258,7 +258,7 @@ class ModelAssignmentControllerCoverageTest {
     assertThat(coded.errors().getFirst()).containsEntry("field", field)
         .containsEntry("code", "VALIDATION_INVALID_VALUE");
     assertThat(coded.errors().getFirst().get("params")).isEqualTo(Map.of("allowed",
-        List.of("TUTOR", "EVALUATOR", "MODERATOR", "GENERATOR", "EMBEDDING", "SOCIAL_MODERATION",
+        List.of("TUTOR", "EVALUATOR", "MODERATOR", "GENERATOR", "AUTHORING", "EMBEDDING", "SOCIAL_MODERATION",
             "PRACTICAL_GRADER")));
   }
 
