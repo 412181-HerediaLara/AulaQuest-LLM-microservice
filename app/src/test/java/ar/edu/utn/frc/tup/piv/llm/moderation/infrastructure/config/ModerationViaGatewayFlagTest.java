@@ -24,6 +24,7 @@ class ModerationViaGatewayFlagTest {
   private final ApplicationContextRunner runner = new ApplicationContextRunner()
       .withUserConfiguration(
           ModerationRoundRobinConfig.class,
+          ModerationClassifierSource.class,
           ModerationRoutingProperties.class,
           ModerationProviderResilience.class,
           ModerationGatewayFactory.class,

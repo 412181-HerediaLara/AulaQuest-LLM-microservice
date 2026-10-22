@@ -421,6 +421,20 @@ public final class ApiExceptionHandler {
     return p;
   }
 
+  /** Modelo que el proveedor no ofrece o el servidor no habilita: 400.
+   * @param exception modelo rechazado.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 400 y el campo a marcar. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.application.exception.ModelNotRegistrableException.class)
+  ProblemDetail modelNotRegistrable(
+      ar.edu.utn.frc.tup.piv.llm.application.exception.ModelNotRegistrableException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.BAD_REQUEST, exception.getMessage(), request);
+    p.setProperty(PROP_ERROR, ERROR_VALIDATION);
+    p.setProperty("field", exception.field());
+    return p;
+  }
+
   /** El Vault no respondió: 503 sin detalle interno; no se guardó nada (ADR-027 §11).
    * @param exception falla del almacén de claves.
    * @param request petición HTTP en curso, usada para propagar el request id.

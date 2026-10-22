@@ -122,6 +122,33 @@ class CourseModelAssignmentServiceTest {
   }
 
   @Test
+  void thePracticalGraderRulesRightAwayWithoutBackups() {
+    UUID model = UUID.randomUUID();
+    when(courses.candidates(List.of(model))).thenReturn(List.of(chat(model, UUID.randomUUID(), null)));
+
+    var view = service.assign(COURSE, ModelFunction.PRACTICAL_GRADER, List.of(model), ACTOR);
+
+    assertThat(view.activationState()).isEqualTo("ACTIVE");
+    verify(courses).replace(COURSE, "practical_grader", new Assignment(model, List.of(), "ACTIVE"), ACTOR);
+    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.PRACTICAL_GRADER,
+        List.of(model, UUID.randomUUID()), ACTOR)).hasMessageContaining("Solo el tutor admite respaldos");
+  }
+
+  @Test
+  void goingBackToTheGlobalPracticalGraderDoesNotRecalibrate() {
+    var recalibration = mock(ar.edu.utn.frc.tup.piv.llm.application.worker.RecalibrationScheduler
+        .RecalibrationTrigger.class);
+    var withTrigger = new CourseModelAssignmentService(courses, global, providers, recalibration);
+    when(global.loadRuntime(any())).thenReturn(new ModelCandidateChainPort.RuntimeChain(
+        ModelFunction.PRACTICAL_GRADER, true, List.of(candidate(0, UUID.randomUUID()))));
+    when(courses.delete(COURSE, "practical_grader")).thenReturn(true);
+
+    assertThat(withTrigger.reset(COURSE, ModelFunction.PRACTICAL_GRADER).source()).isEqualTo("GLOBAL");
+
+    verifyNoInteractions(recalibration);
+  }
+
+  @Test
   void rejectsWhatTheScreenDoesNotAllow() {
     UUID a = UUID.randomUUID();
     UUID b = UUID.randomUUID();
@@ -158,6 +185,10 @@ class CourseModelAssignmentServiceTest {
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.TUTOR, List.of(a), ACTOR))
         .hasMessageContaining("modelo de chat");
 
+    when(courses.candidates(List.of(a))).thenReturn(List.of(new Candidate(a, true, credential, null, "moderation", "fake")));
+    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.MODERATOR, List.of(a), ACTOR))
+        .hasMessageContaining("modelo de chat");
+
     when(courses.candidates(List.of(a))).thenReturn(List.of());
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.TUTOR, List.of(a), ACTOR))
         .hasMessageContaining("no existe");
@@ -183,11 +214,13 @@ class CourseModelAssignmentServiceTest {
     when(global.loadRuntime(ModelFunction.EVALUATOR)).thenThrow(new IllegalStateException("sin modelo"));
     when(global.loadRuntime(ModelFunction.EMBEDDING))
         .thenThrow(new org.springframework.dao.InvalidDataAccessApiUsageException("sin modelo"));
+    when(global.loadRuntime(ModelFunction.PRACTICAL_GRADER)).thenThrow(new IllegalStateException("sin modelo"));
 
     var views = service.list(COURSE);
 
     assertThat(views).extracting(CourseModelAssignmentService.FunctionView::function).containsExactly(
-        ModelFunction.TUTOR, ModelFunction.MODERATOR, ModelFunction.EVALUATOR, ModelFunction.EMBEDDING);
+        ModelFunction.TUTOR, ModelFunction.MODERATOR, ModelFunction.EVALUATOR, ModelFunction.EMBEDDING,
+        ModelFunction.PRACTICAL_GRADER);
     assertThat(views.get(0).source()).isEqualTo("GLOBAL");
     assertThat(views.get(0).backups()).containsExactly(globalBackup);
     assertThat(views.get(1).source()).isEqualTo("COURSE");

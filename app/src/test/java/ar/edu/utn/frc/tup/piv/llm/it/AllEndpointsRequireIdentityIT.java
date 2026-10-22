@@ -82,7 +82,9 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // + 1 lectura ADMIN de proveedores de moderación incorporada desde develop (#251).
   // + 3 consultas docentes de consumo por cohorte (resumen, dominios y evolución).
   // + 3 rutas de la key personal por curso (GET, PUT y DELETE /courses/{courseId}/personal-keys).
-  private static final int INVENTARIO_ESPERADO = 294;
+  // + 5 rutas de autoría del evaluador incorporadas desde develop (borradores del prompt de evaluación,
+  //   prompt detallado de la rúbrica y propuestas del golden set sintético).
+  private static final int INVENTARIO_ESPERADO = 299;
   private static final int TOLERANCIA_INVENTARIO = 3;
   private static final String PAQUETE_SERVICIO = "ar.edu.utn.frc.tup.piv.llm";
   private static final Pattern VARIABLE_DE_RUTA = Pattern.compile("\\{[^}]+}");

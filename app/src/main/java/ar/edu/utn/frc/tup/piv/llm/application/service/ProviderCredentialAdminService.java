@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialInUseException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelLimitException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelNotRegistrableException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CredentialScope;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort;
@@ -12,11 +13,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Cr
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretSlot;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.VaultSecret;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.RecommendedModels;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -198,7 +199,7 @@ public class ProviderCredentialAdminService {
    * @param course curso del alcance, o {@code null} si es global
    * @param id proveedor activo del alcance
    * @param modelId modelo del proveedor
-   * @param kind {@code chat} o {@code embedding}; nulo lo infiere del nombre
+   * @param kind chat, embedding o moderation; nulo lo infiere del nombre
    * @return el modelo registrado (o el que ya estaba) */
   public RegisteredModel registerModel(UUID course, UUID id, String modelId, String kind) {
     return registerModel(CredentialScope.course(course), id, modelId, kind);
@@ -215,13 +216,22 @@ public class ProviderCredentialAdminService {
       return new RegisteredModel(same.get().id(), same.get().modelId(), same.get().kind());
     }
     if (!allowlist.allowed(model)) {
-      throw new IllegalArgumentException("El modelo " + model + " no está habilitado en este servidor.");
+      throw new ModelNotRegistrableException("El modelo " + model + " no está habilitado en este servidor.");
+    }
+    // La misma lista que "Probar conexión": por API no se registra un modelo de
+    // chat que el selector no ofrece. Los embeddings no pasan por esa lista,
+    // pero pedir kind embedding no alcanza: el nombre tiene que decirlo.
+    String resolvedKind = kindOf(model, kind);
+    boolean embedding = "embedding".equals(resolvedKind) && ModelKinds.namedEmbedding(model);
+    if (!embedding && !registry.required(current.providerKey()).isRegistrable(current.configuration(), model)) {
+      throw new ModelNotRegistrableException(
+          "El modelo " + model + " no está disponible en «" + current.displayName() + "».");
     }
     if (existing.size() >= MAX_MODELS_PER_PROVIDER) {
       throw new ModelLimitException("Este proveedor ya tiene 3 modelos activos (los archivados que una función usa no cuentan)."
           + " Quitá uno para agregar otro.");
     }
-    var saved = admin.register(id, current.providerKey(), model, kindOf(model, kind));
+    var saved = admin.register(id, current.providerKey(), model, resolvedKind);
     return new RegisteredModel(saved.id(), saved.modelId(), saved.kind());
   }
 
@@ -302,7 +312,7 @@ public class ProviderCredentialAdminService {
   /** @param owner docente dueño
    * @param id una de sus keys
    * @param modelId modelo del proveedor
-   * @param kind {@code chat} o {@code embedding}; nulo lo infiere del nombre
+   * @param kind chat, embedding o moderation; nulo lo infiere del nombre
    * @return el modelo registrado (o el que ya estaba) */
   public RegisteredModel registerMine(UUID owner, UUID id, String modelId, String kind) {
     return registerModel(CredentialScope.owner(owner), id, modelId, kind);
@@ -337,19 +347,11 @@ public class ProviderCredentialAdminService {
         : new SecretStoreStatus("LOCAL", true);
   }
 
-  /** {@code embedding} si se pide o si el nombre lo dice; si no, {@code chat}.
-   * @param modelId modelo del proveedor
+  /** @param modelId modelo del proveedor
    * @param kind tipo pedido, o {@code null}
-   * @return el tipo del modelo */
+   * @return el tipo del modelo, según {@link ModelKinds#of} */
   static String kindOf(String modelId, String kind) {
-    if (kind != null && !kind.isBlank()) {
-      String normalized = kind.trim().toLowerCase(Locale.ROOT);
-      if (!"chat".equals(normalized) && !"embedding".equals(normalized)) {
-        throw new IllegalArgumentException("kind debe ser chat o embedding");
-      }
-      return normalized;
-    }
-    return modelId.toLowerCase(Locale.ROOT).contains("embed") ? "embedding" : "chat";
+    return ModelKinds.of(modelId, kind);
   }
 
   private ConnectionResult probe(ProviderCredentialMaterial material) {
@@ -360,7 +362,8 @@ public class ProviderCredentialAdminService {
     long latency = (System.nanoTime() - start) / NANOS_PER_MILLI;
     return new ConnectionResult(latency, models.stream()
         .filter(m -> allowlist.allowed(m.modelId()))
-        .map(m -> new DiscoveredModel(m.modelId(), m.displayName(), kindOf(m.modelId(), null))).toList());
+        .map(m -> new DiscoveredModel(m.modelId(), m.displayName(), kindOf(m.modelId(), null),
+            RecommendedModels.functionsFor(m.modelId()))).toList());
   }
 
   /** Proveedores con sus modelos y usos, para las tarjetas de un curso.
@@ -416,12 +419,14 @@ public class ProviderCredentialAdminService {
 
   /** @param modelId modelo del proveedor
    * @param displayName nombre visible
-   * @param kind {@code chat} o {@code embedding} */
-  public record DiscoveredModel(String modelId, String displayName, String kind) { }
+   * @param kind {@code chat}, {@code embedding} o {@code moderation}
+   * @param recommendedFor funciones para las que es el modelo recomendado;
+   *     vacía si ninguna */
+  public record DiscoveredModel(String modelId, String displayName, String kind, List<String> recommendedFor) { }
 
   /** @param id modelo registrado
    * @param modelId modelo del proveedor
-   * @param kind {@code chat} o {@code embedding} */
+   * @param kind {@code chat}, {@code embedding} o {@code moderation} */
   public record RegisteredModel(UUID id, String modelId, String kind) { }
 
   /** @param function función

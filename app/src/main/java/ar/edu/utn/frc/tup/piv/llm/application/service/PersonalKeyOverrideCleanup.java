@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyOverridePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyOverridePort.PersonalOverride;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
+import java.util.List;
 import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,13 +47,27 @@ public class PersonalKeyOverrideCleanup {
     this.activations = activationsParam;
   }
 
+  // Corre en el ApplicationReadyEvent: una excepción que se escape apaga el
+  // servicio. Lo que falla se loguea y se reintenta en el próximo arranque.
   /** @return cuántas asignaciones de curso pasaron a la key del sistema */
   @EventListener(ApplicationReadyEvent.class)
   public int clean() {
+    List<PersonalOverride> pending;
+    try {
+      pending = overrides.find();
+    } catch (RuntimeException failure) {
+      LOG.error("No se pudieron buscar las asignaciones de curso con key personal; se reintenta al próximo arranque", failure);
+      return 0;
+    }
     int cleaned = 0;
-    for (PersonalOverride found : overrides.find()) {
-      if (clean(found)) {
-        cleaned++;
+    for (PersonalOverride found : pending) {
+      try {
+        if (clean(found)) {
+          cleaned++;
+        }
+      } catch (RuntimeException failure) {
+        LOG.error("No se pudo pasar a la key del sistema la función {} del curso {}; se reintenta al próximo arranque",
+            found.function(), found.course(), failure);
       }
     }
     if (cleaned > 0) {

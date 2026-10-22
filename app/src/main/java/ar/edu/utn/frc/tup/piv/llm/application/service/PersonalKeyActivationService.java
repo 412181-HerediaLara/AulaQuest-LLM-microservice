@@ -20,6 +20,8 @@ import org.springframework.stereotype.Service;
 public class PersonalKeyActivationService {
   /** Tipo de modelo que no responde texto. */
   private static final String EMBEDDING = "embedding";
+  /** Clasificador de moderación: tampoco responde texto. */
+  private static final String MODERATION = "moderation";
   /** Cuánto hacia atrás se mira la última falla de la key. */
   private static final Duration FAILURE_WINDOW = Duration.ofHours(24);
 
@@ -68,7 +70,7 @@ public class PersonalKeyActivationService {
     if (!candidate.usable() || !providers.isInstalled(candidate.providerKey())) {
       throw new IllegalArgumentException("El modelo no está habilitado");
     }
-    if (EMBEDDING.equals(candidate.kind())) {
+    if (EMBEDDING.equals(candidate.kind()) || MODERATION.equals(candidate.kind())) {
       throw new IllegalArgumentException("Esta función necesita un modelo de chat");
     }
     activations.put(actor, course, use, deploymentId);

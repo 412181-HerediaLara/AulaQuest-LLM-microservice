@@ -90,12 +90,13 @@ class PersonalKeyActivationServiceTest {
   }
 
   @Test
-  void rejectsSomeoneElsesKeyAPlatformKeyAndUnusableOrEmbeddingModels() {
+  void rejectsSomeoneElsesKeyAPlatformKeyAndUnusableOrNonChatModels() {
     assertRejected(List.of(), "no existe");
     assertRejected(List.of(candidate(OTHER, true, "chat")), "tus keys personales");
     assertRejected(List.of(candidate(null, true, "chat")), "tus keys personales");
     assertRejected(List.of(candidate(TEACHER, false, "chat")), "no está habilitado");
     assertRejected(List.of(candidate(TEACHER, true, "embedding")), "modelo de chat");
+    assertRejected(List.of(candidate(TEACHER, true, "moderation")), "modelo de chat");
     when(providers.isInstalled("fake")).thenReturn(false);
     assertRejected(List.of(candidate(TEACHER, true, "chat")), "no está habilitado");
     verify(activations, never()).put(any(), any(), any(), any());

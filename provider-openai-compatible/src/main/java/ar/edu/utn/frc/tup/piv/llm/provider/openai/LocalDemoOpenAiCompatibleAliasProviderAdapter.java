@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /** Alias exclusivo del laboratorio local que mantiene una clave de proveedor
@@ -65,5 +66,10 @@ final class LocalDemoOpenAiCompatibleAliasProviderAdapter implements AiProviderA
   public ProviderEmbeddings embed(
       ProviderCredentialMaterial credential, ProviderEmbeddingRequest request) {
     return delegate.embed(credential, request);
+  }
+
+  @Override
+  public boolean isRegistrable(Map<String, String> configuration, String modelId) {
+    return delegate.isRegistrable(configuration, modelId);
   }
 }

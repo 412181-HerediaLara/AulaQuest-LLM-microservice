@@ -34,7 +34,7 @@ public class CourseAiSetupController {
 
   /** @param courseId curso
    * @throws IllegalArgumentException siempre (422), después de autorizar */
-  @Deprecated(since = "4.5.0")
+  @Deprecated(since = "4.7.0")
   @PostMapping("${app.api.private-path}/courses/{courseId}/ai-setup")
   public void apply(@PathVariable UUID courseId) {
     GatewayUserSupport.requireHumanTeacherAccount();

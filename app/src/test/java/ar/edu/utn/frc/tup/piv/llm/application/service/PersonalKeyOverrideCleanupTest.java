@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -78,6 +79,28 @@ class PersonalKeyOverrideCleanupTest {
     assertThat(cleanup.clean()).isEqualTo(2);
 
     verify(activations, never()).put(any(), any(), any(), any());
+  }
+
+  @Test
+  void aFailingAssignmentIsSkippedAndTheRestAreStillCleaned() {
+    when(overrides.find()).thenReturn(List.of(found(Place.COURSE_PRINCIPAL, "evaluator", "chat"),
+        found(Place.COURSE_PRINCIPAL, "tutor", "chat")));
+    doThrow(new IllegalStateException("base caída")).when(courses).reset(COURSE, ModelFunction.EVALUATOR);
+    when(activations.tutor(COURSE)).thenReturn(Optional.empty());
+
+    assertThat(cleanup.clean()).isOne();
+
+    verify(courses).reset(COURSE, ModelFunction.TUTOR);
+    verify(activations).put(TEACHER, COURSE, PersonalKeyUse.TUTOR, MODEL);
+  }
+
+  @Test
+  void whenTheAssignmentsCannotBeReadItDoesNotStopTheStartup() {
+    when(overrides.find()).thenThrow(new IllegalStateException("base caída"));
+
+    assertThat(cleanup.clean()).isZero();
+
+    verify(courses, never()).reset(any(), any());
   }
 
   @Test

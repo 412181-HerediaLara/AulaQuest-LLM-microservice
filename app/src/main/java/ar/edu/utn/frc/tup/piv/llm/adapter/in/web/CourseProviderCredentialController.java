@@ -199,7 +199,7 @@ public class CourseProviderCredentialController {
 
   static ConnectionTestResponse response(ProviderCredentialAdminService.ConnectionResult result) {
     return new ConnectionTestResponse(result.latencyMs(), result.models().stream()
-        .map(m -> new DiscoveredModel(m.modelId(), m.displayName(), m.kind())).toList());
+        .map(m -> new DiscoveredModel(m.modelId(), m.displayName(), m.kind(), m.recommendedFor())).toList());
   }
 
   /** @param providerKey protocolo instalado

@@ -14,7 +14,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Adaptador JDBC de las activaciones de la key personal por curso (V168). */
+/** Adaptador JDBC de las activaciones de la key personal por curso (V175). */
 @Repository
 public class PersonalKeyActivationRepository implements PersonalKeyActivationPort {
   /** Activación con su modelo y su key. */

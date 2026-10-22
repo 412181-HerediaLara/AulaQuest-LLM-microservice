@@ -488,7 +488,7 @@ OpenAPI 3.15.0.
 ## 16. La key personal del docente: solo para su generador y el tutor (2026-10-21)
 
 Implementa la [enmienda del 2026-10-21 de ADR-027](../00-gobierno-y-evolucion/adr/ADR-027-api-keys-en-vault-y-configuracion-por-curso.md#enmienda-del-2026-10-21-la-key-personal-solo-para-el-generador-y-el-tutor).
-OpenAPI 4.5.0, migración V168.
+OpenAPI 4.7.0, migración V175.
 
 | Tema | Cómo queda |
 |---|---|

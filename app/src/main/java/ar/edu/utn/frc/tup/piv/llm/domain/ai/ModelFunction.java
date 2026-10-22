@@ -18,10 +18,10 @@ public enum ModelFunction {
   /** Vectorización de texto para RAG (EP-09), resuelta por {@link
    * EmbeddingPort} en vez de un puerto de texto. */
   EMBEDDING,
-  /** Moderación social del chat (EP-08), en vivo.
-   * Sin asignación de modelo (el ruteo es el Round Robin de moderación) y con
-   * presupuesto propio, aparte del clasificador de intención del tutor
-   * ({@link #MODERATOR}). */
+  /** Moderación social del chat (EP-08), en vivo, con presupuesto propio,
+   * aparte del clasificador de intención del tutor ({@link #MODERATOR}). Su
+   * asignación global (principal que decide y un respaldo) arma el Round Robin
+   * de moderación; sin asignación rige {@code llm.moderation.classifiers}. */
   SOCIAL_MODERATION,
   /** Re-moderación en cola de los mensajes que quedaron PENDING: presupuesto
    * propio, para que agotar el del chat no impida rescatarlos. */
@@ -33,15 +33,24 @@ public enum ModelFunction {
    * #240): sus embeddings y su juez. El juez usa el modelo de
    * {@link #EVALUATOR} y los embeddings el de {@link #EMBEDDING}; agotarlo
    * deja al corrector sin IA y no al evaluador ni al RAG, ni al revés. */
-  OPEN_ANSWER_GRADER;
+  OPEN_ANSWER_GRADER,
+  /** Evaluador de desafíos prácticos: modelo propio, asignable global y por
+   * curso, aparte del evaluador del tutor ({@link #EVALUATOR}). Sin
+   * calibración en este servicio: las rúbricas las maneja Desafíos. */
+  PRACTICAL_GRADER;
 
-  /** La moderación social no tiene modelo asignable: la rutea su propio
-   * Round Robin y no figura en el CHECK de function_model_config. El
-   * corrector tampoco: toma los modelos de {@link #EVALUATOR} y
-   * {@link #EMBEDDING}.
+  /** La cola y los lotes de la moderación social no tienen modelo propio:
+   * usan el de {@link #SOCIAL_MODERATION}. El corrector tampoco: toma los
+   * modelos de {@link #EVALUATOR} y {@link #EMBEDDING}.
    * @return true si la función admite un modelo asignado */
   public boolean assignable() {
-    return this != SOCIAL_MODERATION && this != SOCIAL_MODERATION_QUEUE
-        && this != SOCIAL_MODERATION_BATCH && this != OPEN_ANSWER_GRADER;
+    return this != SOCIAL_MODERATION_QUEUE && this != SOCIAL_MODERATION_BATCH
+        && this != OPEN_ANSWER_GRADER;
+  }
+
+  /** La moderación social es de toda la plataforma: un curso no la reemplaza.
+   * @return true si un curso puede asignarle su propio modelo */
+  public boolean courseAssignable() {
+    return assignable() && this != SOCIAL_MODERATION;
   }
 }

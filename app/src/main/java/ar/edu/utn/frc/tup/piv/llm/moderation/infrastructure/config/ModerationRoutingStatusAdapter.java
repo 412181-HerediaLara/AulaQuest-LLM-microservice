@@ -11,17 +11,19 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-/** Arma la foto del ruteo con lo mismo que usa el router: el orden y modo de
- * {@code llm.moderation.routing.*}, los clasificadores registrados y el estado
- * de cada breaker. Primero van los del orden configurado; los registrados que
+/** Arma la foto del ruteo con lo mismo que usa el router: los clasificadores
+ * vigentes (la asignación de la moderación social, o si no hay los de la
+ * configuración con el orden de {@code llm.moderation.routing.order}), el modo
+ * y el estado de cada breaker. Primero van los del orden; los registrados que
  * no figuran en él, al final. */
 @Component
 public class ModerationRoutingStatusAdapter implements ModerationRoutingStatusPort {
 
-  /** Clasificadores registrados. */
-  private final ObjectProvider<ModerationClassifierPort> classifiers;
+  /** Clasificadores vigentes y su orden. */
+  private final ModerationClassifierSource classifiers;
   /** Modo, orden y timeout por proveedor. */
   private final ModerationRoutingProperties routing;
   /** Estado de los breakers, sin consumir permisos. */
@@ -31,6 +33,16 @@ public class ModerationRoutingStatusAdapter implements ModerationRoutingStatusPo
    * @param routingParam modo, orden y timeouts del ruteo
    * @param breakersParam estado de los breakers */
   public ModerationRoutingStatusAdapter(ObjectProvider<ModerationClassifierPort> classifiersParam,
+      ModerationRoutingProperties routingParam, ModerationBreakerStatePort breakersParam) {
+    this(ModerationClassifierSource.fixed(classifiersParam.stream().toList(), routingParam),
+        routingParam, breakersParam);
+  }
+
+  /** @param classifiersParam clasificadores vigentes (asignación o config.)
+   * @param routingParam modo y timeouts del ruteo
+   * @param breakersParam estado de los breakers */
+  @Autowired
+  public ModerationRoutingStatusAdapter(ModerationClassifierSource classifiersParam,
       ModerationRoutingProperties routingParam, ModerationBreakerStatePort breakersParam) {
     this.classifiers = classifiersParam;
     this.routing = routingParam;
@@ -42,8 +54,8 @@ public class ModerationRoutingStatusAdapter implements ModerationRoutingStatusPo
   @Override
   public ModerationRoutingStatus status() {
     Map<String, ModerationClassifierPort> registered = new LinkedHashMap<>();
-    classifiers.stream().forEach(c -> registered.putIfAbsent(c.providerId(), c));
-    List<String> order = routing.getOrder();
+    classifiers.ordered().forEach(c -> registered.putIfAbsent(c.providerId(), c));
+    List<String> order = classifiers.order();
     List<String> ids = new ArrayList<>(order);
     registered.keySet().stream().filter(id -> !order.contains(id)).forEach(ids::add);
     ModerationRoutingMode mode = routing.getMode();

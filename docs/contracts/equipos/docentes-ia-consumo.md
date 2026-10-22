@@ -7,7 +7,7 @@ Antes del gate final se incorpora develop 1fd46cb7baea81474d45a743e7b6f138231de6
 Todas las rutas llevan prefijo **/api/llm**, exclusivamente por API Gateway.
 No se acredita despliegue ni E2E real desde pruebas locales.
 
-> **Actualización 2026-10-21 (OpenAPI 4.5.0):** la key personal ya no se asigna a funciones del curso.
+> **Actualización 2026-10-21 (OpenAPI 4.7.0):** la key personal ya no se asigna a funciones del curso.
 > Se activa con `GET`/`PUT`/`DELETE /courses/{id}/personal-keys[/{generator|tutor}]`, solo para el generador
 > del docente y el tutor de los alumnos. `model-deployments` ya no lista modelos USER, las escrituras de
 > `model-assignments` son solo de ADMIN y `ai-setup` responde 422. Los pasos 4 y 5 de abajo quedan para un ADMIN
