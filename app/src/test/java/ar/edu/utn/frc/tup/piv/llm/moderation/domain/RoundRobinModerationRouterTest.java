@@ -29,6 +29,35 @@ class RoundRobinModerationRouterTest {
       new ClassificationRequest("sos un pelotudo", List.of(), "curso-42", "student");
 
   @Test
+  void aRouterFromASourceFollowsTheCandidatesOfEachCall() {
+    CountingClassifier first = new CountingClassifier("llama-guard");
+    CountingClassifier second = new CountingClassifier("omni");
+    java.util.concurrent.atomic.AtomicReference<List<ModerationClassifierCandidate>> current =
+        new java.util.concurrent.atomic.AtomicReference<>(null);
+    RoundRobinModerationRouter router = RoundRobinModerationRouter.fromSource(
+        current::get, allAvailable(), POLICY, RoundRobinModerationRouter.DEFAULT_MAX_ATTEMPTS,
+        ModerationRoutingMode.PRIORITY);
+
+    assertThat(router.candidateCount()).isZero();
+    assertThat(router.classify(REQ)).isEmpty();
+    current.set(List.of(candidate("llama-guard", first)));
+    assertThat(router.classify(REQ)).hasValueSatisfying(v -> assertThat(v.provider()).isEqualTo("llama-guard"));
+    current.set(List.of(candidate("omni", second), candidate("llama-guard", first)));
+    assertThat(router.classify(REQ)).hasValueSatisfying(v -> assertThat(v.provider()).isEqualTo("omni"));
+
+    assertThat(router.candidateCount()).isEqualTo(2);
+    assertThat(router.mode()).isEqualTo(ModerationRoutingMode.PRIORITY);
+    assertThat(first.calls.get()).isEqualTo(1);
+  }
+
+  @Test
+  void aRouterNeedsASource() {
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> RoundRobinModerationRouter.fromSource(
+            null, allAvailable(), POLICY, 1, null))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
   void distributesCallsEvenlyAcrossAvailableProviders() {
     CountingClassifier omni = new CountingClassifier("omni");
     CountingClassifier llama = new CountingClassifier("llama_guard");

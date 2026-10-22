@@ -543,7 +543,7 @@ public final class ApiExceptionHandler {
       p.setProperty("course_cohort_id", exception.courseCohortId().toString());
       params.put("courseCohortId", exception.courseCohortId().toString());
     }
-    return ProblemDetailsFactory.decorate(p, LlmErrorCode.LLM_AI_DISABLED.code(), params);
+    return ProblemDetailsFactory.decorate(p, LlmErrorCode.AI_DISABLED.code(), params);
   }
 
   /** Cursos no conoce la cohorte: 404 COURSE_COHORT_NOT_FOUND.
@@ -648,6 +648,21 @@ public final class ApiExceptionHandler {
             LlmErrorCode.LLM_MODEL_LIMIT_REACHED,
             request);
     p.setProperty(PROP_ERROR, "model_limit");
+    return p;
+  }
+
+  /** Modelo que el proveedor no ofrece o el servidor no habilita: 400.
+   * @param exception modelo rechazado.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 7807 con estado 400 y el campo a marcar. */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.application.exception.ModelNotRegistrableException.class)
+  ProblemDetail modelNotRegistrable(
+      ar.edu.utn.frc.tup.piv.llm.application.exception.ModelNotRegistrableException exception,
+      HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.BAD_REQUEST, exception.getMessage(),
+        LlmErrorCode.VALIDATION_ERROR, Map.of(PROP_FIELD, exception.field()), request);
+    p.setProperty(PROP_ERROR, ERROR_VALIDATION);
+    p.setProperty(PROP_FIELD, exception.field());
     return p;
   }
 
@@ -1178,9 +1193,9 @@ public final class ApiExceptionHandler {
         problem(
             HttpStatus.UNPROCESSABLE_ENTITY,
             exception.getMessage(),
-            LlmErrorCode.LLM_UNKNOWN_SKILL_KEY,
+            LlmErrorCode.UNKNOWN_SKILL_KEY,
             request);
-    p.setProperty(PROP_CODE, LlmErrorCode.LLM_UNKNOWN_SKILL_KEY.code());
+    p.setProperty(PROP_CODE, LlmErrorCode.UNKNOWN_SKILL_KEY.code());
     return p;
   }
 

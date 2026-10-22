@@ -43,6 +43,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.RegenerationLimitReachedExcep
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.RetiredSourcesException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewAction;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewDraft;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAnswer;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.SourceFragment;
@@ -211,6 +213,118 @@ class DraftReviewServiceTest {
     var captor = ArgumentCaptor.forClass(ReviewedQuestion.class);
     verify(store).updateQuestion(eq(cohort), eq(draft.id()), captor.capture());
     assertThat(captor.getValue().reviewStatus()).isEqualTo(ReviewStatus.PENDING);
+  }
+
+  private ReviewedQuestion structuredQuestion(QuestionAnswer answer) {
+    return new ReviewedQuestion(
+        UUID.randomUUID(),
+        1,
+        answer.type(),
+        Difficulty.MEDIUM,
+        LONG_STATEMENT,
+        answer,
+        ReviewStatus.PENDING,
+        false,
+        0,
+        List.of(),
+        source());
+  }
+
+  private ReviewedQuestion editStructured(
+      ReviewedQuestion question, DraftReviewService.StructuredEdit structured) {
+    var draft = draft(question);
+    lockReturns(draft);
+    when(store.updateQuestion(eq(cohort), eq(draft.id()), any())).thenReturn(true);
+    return service.editQuestion(
+        cohort,
+        requestId,
+        question.id(),
+        new DraftReviewService.EditCommand(LONG_STATEMENT, null, null, null, null, structured),
+        actor);
+  }
+
+  @Test
+  void editsTheThreeStructuredTypesThroughTheSameValidation() {
+    var matching =
+        editStructured(
+            structuredQuestion(
+                new QuestionAnswer.Matching(
+                    List.of(new QuestionAnswer.Pair("A", "1"), new QuestionAnswer.Pair("B", "2")))),
+            new DraftReviewService.StructuredEdit(
+                List.of(new QuestionAnswer.Pair("Pila", "LIFO"), new QuestionAnswer.Pair("Cola", "FIFO")),
+                null,
+                null,
+                null));
+    assertThat(matching.answer())
+        .isEqualTo(
+            new QuestionAnswer.Matching(
+                List.of(new QuestionAnswer.Pair("Pila", "LIFO"), new QuestionAnswer.Pair("Cola", "FIFO"))));
+
+    var ordering =
+        editStructured(
+            structuredQuestion(new QuestionAnswer.Ordering(List.of("a", "b", "c"))),
+            new DraftReviewService.StructuredEdit(null, List.of("c", "b", "a"), null, null));
+    assertThat(ordering.answer()).isEqualTo(new QuestionAnswer.Ordering(List.of("c", "b", "a")));
+
+    var missing =
+        editStructured(
+            structuredQuestion(
+                new QuestionAnswer.MissingWord(
+                    "Texto con un ___ hueco.", List.of(new QuestionAnswer.Gap(List.of("a", "b"), 0)))),
+            new DraftReviewService.StructuredEdit(
+                null,
+                null,
+                "Una pila apila y ___ elementos.",
+                List.of(new QuestionAnswer.Gap(List.of("desapila", "encola"), 1))));
+    assertThat(missing.answer())
+        .isEqualTo(
+            new QuestionAnswer.MissingWord(
+                "Una pila apila y ___ elementos.",
+                List.of(new QuestionAnswer.Gap(List.of("desapila", "encola"), 1))));
+    assertThat(missing.edited()).isTrue();
+  }
+
+  @Test
+  void aStructuredEditWithoutItsFieldsIsRejectedAndNothingIsSaved() {
+    var question =
+        structuredQuestion(
+            new QuestionAnswer.Matching(
+                List.of(new QuestionAnswer.Pair("A", "1"), new QuestionAnswer.Pair("B", "2"))));
+    lockReturns(draft(question));
+
+    assertThatThrownBy(
+            () ->
+                service.editQuestion(
+                    cohort,
+                    requestId,
+                    question.id(),
+                    new DraftReviewService.EditCommand(LONG_STATEMENT, null, null, null, null),
+                    actor))
+        .isInstanceOf(InvalidQuestionException.class)
+        .hasMessageContaining("pairs");
+    var missing =
+        structuredQuestion(
+            new QuestionAnswer.MissingWord(
+                "Texto con un ___ hueco.", List.of(new QuestionAnswer.Gap(List.of("a", "b"), 0))));
+    lockReturns(draft(missing));
+    assertThatThrownBy(
+            () ->
+                service.editQuestion(
+                    cohort,
+                    requestId,
+                    missing.id(),
+                    new DraftReviewService.EditCommand(
+                        LONG_STATEMENT,
+                        null,
+                        null,
+                        null,
+                        null,
+                        new DraftReviewService.StructuredEdit(
+                            null, null, null, List.of(new QuestionAnswer.Gap(List.of("a", "b"), 0)))),
+                    actor))
+        .isInstanceOf(InvalidQuestionException.class)
+        .hasMessageContaining("text");
+    verify(store, never()).updateQuestion(any(), any(), any());
   }
 
   @Test

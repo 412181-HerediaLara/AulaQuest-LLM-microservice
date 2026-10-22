@@ -16,8 +16,11 @@ import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 
-/** Cadenas válidas como precondición de rechazos, sin confundir prioridad con ownership. */
+/** Cadenas válidas como precondición de rechazos, sin confundir prioridad con ownership.
+ * Desde el 2026-10-21 (OpenAPI 4.7.0) la cadena del curso la arma un ADMIN con keys del sistema
+ * (globales o del curso): el docente la ve pero no la cambia, y ninguna key personal entra en ella. */
 class TeacherModelChainHttpRegressionIT extends AbstractCourseReportingHttpIT {
+  private UUID admin;
   private String first;
   private String second;
   private String global;
@@ -29,20 +32,24 @@ class TeacherModelChainHttpRegressionIT extends AbstractCourseReportingHttpIT {
 
   @BeforeEach
   void prepareDistinctCredentialsAndAValidChain() throws Exception {
-    first = ownModel(teacherHeaders(), "first");
-    second = ownModel(teacherHeaders(), "second");
+    admin = UUID.randomUUID();
+    USUARIOS_ADMIN.add(admin.toString());
+    first = courseModel("first");
+    second = courseModel("second");
     global = fakeDeployment("tutor").toString();
-    body(write(path(), HttpMethod.PUT, teacherHeaders(), chain(first, global, 1)), 200);
+    body(write(path(), HttpMethod.PUT, adminHeaders(), chain(first, global, 1)), 200);
   }
 
   @Test
-  void aTeacherCanReadAndReorderTheStoredChainUsingOwnAndGlobalModels() throws Exception {
+  void anAdminReordersTheStoredChainUsingCourseAndGlobalModelsAndTheTeacherReadsIt() throws Exception {
     assertChain(first, global);
-    body(write(path(), HttpMethod.PUT, teacherHeaders(), chain(global, first, 1)), 200);
+    body(write(path(), HttpMethod.PUT, teacherHeaders(), chain(global, first, 1)), 403);
+    assertChain(first, global);
+    body(write(path(), HttpMethod.PUT, adminHeaders(), chain(global, first, 1)), 200);
     assertChain(global, first);
     var view = assignment();
     assertThat(view.path("source").asText()).isEqualTo("COURSE");
-    assertThat(view.path("assigned_by_user_id").asText()).isEqualTo(teacher.toString());
+    assertThat(view.path("assigned_by_user_id").asText()).isEqualTo(admin.toString());
     assertThat(view.path("assigned_at").asText()).isNotBlank();
   }
 
@@ -51,7 +58,7 @@ class TeacherModelChainHttpRegressionIT extends AbstractCourseReportingHttpIT {
   void duplicatePrioritiesAreRejectedEvenWhenAllThreeCredentialsAreDifferent(int priority) throws Exception {
     var request = chain(global, first, priority);
     request.withArray("backups").addObject().put("model_deployment_id", second).put("priority", priority);
-    var problem = body(write(path(), HttpMethod.PUT, teacherHeaders(), request), 422);
+    var problem = body(write(path(), HttpMethod.PUT, adminHeaders(), request), 422);
     assertThat(problem.path("detail").asText()).isEqualTo("Las prioridades de respaldo no pueden repetirse");
     assertChain(first, global);
   }
@@ -59,7 +66,7 @@ class TeacherModelChainHttpRegressionIT extends AbstractCourseReportingHttpIT {
   @ParameterizedTest
   @ValueSource(ints = {-1, 0, 3, Integer.MAX_VALUE})
   void outOfRangePrioritiesCannotReplaceThePreviouslyValidChain(int priority) throws Exception {
-    body(write(path(), HttpMethod.PUT, teacherHeaders(), chain(global, first, priority)), 400);
+    body(write(path(), HttpMethod.PUT, adminHeaders(), chain(global, first, priority)), 400);
     assertChain(first, global);
   }
 
@@ -67,7 +74,7 @@ class TeacherModelChainHttpRegressionIT extends AbstractCourseReportingHttpIT {
   void aNullBackupIsRejectedBeforeReplacingTheExistingAssignment() throws Exception {
     var request = json.createObjectNode().put("principal_model_deployment_id", global);
     request.putArray("backups").addNull();
-    body(write(path(), HttpMethod.PUT, teacherHeaders(), request), 400);
+    body(write(path(), HttpMethod.PUT, adminHeaders(), request), 400);
     assertChain(first, global);
   }
 
@@ -75,7 +82,7 @@ class TeacherModelChainHttpRegressionIT extends AbstractCourseReportingHttpIT {
   void aBackupWithoutAModelIsRejectedWithoutChangingThePrincipal() throws Exception {
     var request = json.createObjectNode().put("principal_model_deployment_id", global);
     request.putArray("backups").addObject().put("priority", 1);
-    body(write(path(), HttpMethod.PUT, teacherHeaders(), request), 400);
+    body(write(path(), HttpMethod.PUT, adminHeaders(), request), 400);
     assertChain(first, global);
   }
 
@@ -83,7 +90,7 @@ class TeacherModelChainHttpRegressionIT extends AbstractCourseReportingHttpIT {
   void aMissingPrincipalCannotClearAnExistingCourseOverride() throws Exception {
     var request = json.createObjectNode();
     request.putArray("backups").addObject().put("model_deployment_id", first).put("priority", 1);
-    body(write(path(), HttpMethod.PUT, teacherHeaders(), request), 400);
+    body(write(path(), HttpMethod.PUT, adminHeaders(), request), 400);
     assertChain(first, global);
   }
 
@@ -91,7 +98,7 @@ class TeacherModelChainHttpRegressionIT extends AbstractCourseReportingHttpIT {
   void twoValidBackupsAreSortedByPriorityRegardlessOfRequestOrder() throws Exception {
     var request = chain(global, second, 2);
     request.withArray("backups").addObject().put("model_deployment_id", first).put("priority", 1);
-    body(write(path(), HttpMethod.PUT, teacherHeaders(), request), 200);
+    body(write(path(), HttpMethod.PUT, adminHeaders(), request), 200);
     var view = assignment();
     assertThat(view.path("principal_model_deployment_id").asText()).isEqualTo(global);
     assertThat(view.path("backups")).hasSize(2);
@@ -101,17 +108,20 @@ class TeacherModelChainHttpRegressionIT extends AbstractCourseReportingHttpIT {
 
   @Test
   void aSingleBackupWithPriorityTwoIsNormalizedToTheFirstOrdinal() throws Exception {
-    body(write(path(), HttpMethod.PUT, teacherHeaders(), chain(global, first, 2)), 200);
+    body(write(path(), HttpMethod.PUT, adminHeaders(), chain(global, first, 2)), 200);
     assertChain(global, first);
     assertThat(assignment().path("backups").get(0).path("priority").asInt()).isEqualTo(1);
   }
 
   @Test
-  void aTeacherCannotUseThePersonalCredentialOfAnotherTeacher() throws Exception {
+  void aPersonalKeyNeverEntersTheCourseChainNotEvenFromAnAdmin() throws Exception {
     var another = UUID.randomUUID();
     grant(course, another, EDITOR);
-    String foreign = ownModel(identity(another, "PROFESSOR"), "foreign");
-    body(write(path(), HttpMethod.PUT, teacherHeaders(), chain(foreign, global, 1)), 422);
+    String own = personalModel(teacherHeaders(), "own");
+    String foreign = personalModel(identity(another, "PROFESSOR"), "foreign");
+    body(write(path(), HttpMethod.PUT, adminHeaders(), chain(own, global, 1)), 422);
+    body(write(path(), HttpMethod.PUT, adminHeaders(), chain(global, foreign, 1)), 422);
+    body(write(path(), HttpMethod.PUT, teacherHeaders(), chain(foreign, global, 1)), 403);
     assertChain(first, global);
   }
 
@@ -125,7 +135,7 @@ class TeacherModelChainHttpRegressionIT extends AbstractCourseReportingHttpIT {
   }
 
   @Test
-  void theSamePayloadCannotAssignThePersonalModelToAnUnauthorizedCohort() throws Exception {
+  void theSamePayloadCannotAssignTheCourseModelToAnUnauthorizedCohort() throws Exception {
     body(write("/api/llm/courses/" + otherCourse + "/model-assignments/tutor", HttpMethod.PUT,
         teacherHeaders(), chain(first, global, 1)), 403);
     assertChain(first, global);
@@ -133,7 +143,24 @@ class TeacherModelChainHttpRegressionIT extends AbstractCourseReportingHttpIT {
         Integer.class, otherCourse)).isZero();
   }
 
-  private String ownModel(HttpHeaders headers, String label) throws Exception {
+  private HttpHeaders adminHeaders() {
+    return identity(admin, "ADMIN");
+  }
+
+  private String courseModel(String label) throws Exception {
+    var credential = json.createObjectNode().put("provider_key", "fake")
+        .put("display_name", "HTTP " + label + " " + UUID.randomUUID());
+    credential.putObject("configuration");
+    credential.putObject("secrets");
+    String keys = "/api/llm/courses/" + course + "/provider-credentials";
+    String key = body(write(keys, HttpMethod.POST, adminHeaders(), credential), 200).path("id").asText();
+    body(write(keys + "/" + key + "/connection-test", HttpMethod.POST, adminHeaders(), json.createObjectNode()), 200);
+    var request = json.createObjectNode().put("model_id", "fake-tutor-valid");
+    return body(write(keys + "/" + key + "/models", HttpMethod.POST, adminHeaders(), request), 200)
+        .path("id").asText();
+  }
+
+  private String personalModel(HttpHeaders headers, String label) throws Exception {
     var credential = json.createObjectNode().put("provider_key", "fake")
         .put("display_name", "HTTP " + label + " " + UUID.randomUUID());
     credential.putObject("configuration");

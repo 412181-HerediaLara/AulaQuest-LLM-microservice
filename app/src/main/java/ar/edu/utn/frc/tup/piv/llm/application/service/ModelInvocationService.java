@@ -69,6 +69,8 @@ public class ModelInvocationService {
   private final Optional<FallbackInvocationExecutor> fallbackExecutor;
   /** Key de cada llamada, elección del curso y precarga (HU 10086, 10088, 10113). */
   private final CourseKeyRouting keys;
+  /** Key personal que un docente activó para el tutor del curso. */
+  private PersonalTutorAttempt personalTutor = PersonalTutorAttempt.NONE;
 
   /** @param configsParam configuración de qué modelo atiende cada función
    * @param deploymentsParam repositorio de deployments de modelo
@@ -108,6 +110,12 @@ public class ModelInvocationService {
   public ModelInvocationResult invoke(
       ModelFunction function, String systemPrompt, String userPrompt, Duration timeout) {
     return invokeInternal(function, systemPrompt, userPrompt, timeout, null, null);
+  }
+
+  /** @param personalKeysParam activaciones de la key personal por curso */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setPersonalKeys(PersonalKeyRouting personalKeysParam) {
+    this.personalTutor = new PersonalTutorAttempt(personalKeysParam);
   }
 
   /** @param function función de IA
@@ -353,40 +361,48 @@ public class ModelInvocationService {
       if (!chain.enabled()) {
         throw configurationFailure(ModelFunction.TUTOR, "La función tutor está deshabilitada");
       }
-      var failures = new TutorFailures(operation, trail);
-      for (var candidate : chain.candidates()) {
-        long candidateStarted = trail.startCandidate();
-        guardCandidate(candidate, operation, failures, trail);
-        if (!routing.eligibility().isEligible(candidate)) {
-          trail.skipped(candidate, candidateStarted);
-          continue;
-        }
-        var access = access(candidate);
-        if (!failures.allows(access)) {
-          trail.skipped(candidate, candidateStarted);
-          continue;
-        }
-        int attemptsBefore = operation.attempts();
-        var attempt = attemptCandidate(candidate, systemPrompt, userPrompt, timeout,
-            expectedScoreKeys, operation);
-        if (attempt.result() != null) {
-          trail.succeeded(candidate, candidateStarted, operation.recoverySucceeded());
-          return attempt.result();
-        }
-        trail.failed(candidate, candidateStarted, attempt.failure().observation(),
-            operation.attempts() > attemptsBefore);
-        failures.record(candidate, attempt.failure(), access);
-      }
-      trail.exhausted();
-      var financial = ProviderCostScope.current();
-      if (financial != null) {
-        financial.requireEconomicCandidate();
-      }
-      failures.exhausted();
-      throw new ProviderUnavailableException("La función tutor no tiene candidato invocable");
+      PersonalTutorAttempt.Call call = (candidate, observation) -> invokeTutorCandidate(candidate,
+          systemPrompt, userPrompt, timeout, expectedScoreKeys, operation, observation);
+      return personalTutor.attempt(routing.eligibility(), operation, trail, call)
+          .orElseGet(() -> invokeTutorChain(chain, routing, operation, trail, call));
     } finally {
       tutorRouting.orElseThrow().observability().record(trail, actor);
     }
+  }
+
+  private ModelInvocationResult invokeTutorChain(ModelCandidateChainPort.RuntimeChain chain,
+      TutorRoutingDependencies routing, TutorOperation operation, RoutingAuditTrail trail,
+      PersonalTutorAttempt.Call call) {
+    var failures = new TutorFailures(operation, trail);
+    for (var candidate : chain.candidates()) {
+      long candidateStarted = trail.startCandidate();
+      guardCandidate(candidate, operation, failures, trail);
+      if (!routing.eligibility().isEligible(candidate)) {
+        trail.skipped(candidate, candidateStarted);
+        continue;
+      }
+      var access = access(candidate);
+      if (!failures.allows(access)) {
+        trail.skipped(candidate, candidateStarted);
+        continue;
+      }
+      int attemptsBefore = operation.attempts();
+      var attempt = attemptCandidate(candidate, call);
+      if (attempt.result() != null) {
+        trail.succeeded(candidate, candidateStarted, operation.recoverySucceeded());
+        return attempt.result();
+      }
+      trail.failed(candidate, candidateStarted, attempt.failure().observation(),
+          operation.attempts() > attemptsBefore);
+      failures.record(candidate, attempt.failure(), access);
+    }
+    trail.exhausted();
+    var financial = ProviderCostScope.current();
+    if (financial != null) {
+      financial.requireEconomicCandidate();
+    }
+    failures.exhausted();
+    throw new ProviderUnavailableException("La función tutor no tiene candidato invocable");
   }
 
   private static TutorRoutingDependencies requireCompleteRouting(
@@ -415,16 +431,10 @@ public class ModelInvocationService {
   }
 
   private CandidateAttempt attemptCandidate(
-      ModelCandidateChainPort.ModelCandidate candidate,
-      String systemPrompt,
-      String userPrompt,
-      Duration timeout,
-      List<String> expectedScoreKeys,
-      TutorOperation operation) {
+      ModelCandidateChainPort.ModelCandidate candidate, PersonalTutorAttempt.Call call) {
     var observation = new AtomicReference<GatewayExecutor.FailureObservation>();
     try {
-      return new CandidateAttempt(invokeTutorCandidate(candidate, systemPrompt, userPrompt, timeout,
-          expectedScoreKeys, operation, observation), null);
+      return new CandidateAttempt(call.invoke(candidate, observation), null);
     } catch (RuntimeException failure) {
       var observed = observation.get();
       if (observed == null) {

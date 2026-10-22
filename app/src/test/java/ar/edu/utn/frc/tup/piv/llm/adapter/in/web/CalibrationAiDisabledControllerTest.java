@@ -389,7 +389,7 @@ class CalibrationAiDisabledControllerTest {
         .andExpect(jsonPath("$.type").value("urn:tpi:llm:problem:ai-disabled"))
         .andExpect(jsonPath("$.title").value("AI disabled"))
         .andExpect(jsonPath("$.detail").value("Este curso no usa IA."))
-        .andExpect(jsonPath("$.code").value("LLM_AI_DISABLED"))
+        .andExpect(jsonPath("$.code").value("AI_DISABLED"))
         .andExpect(jsonPath("$.error").value("ai_disabled"))
         .andExpect(jsonPath("$.course_cohort_id").value(COURSE_ID.toString()))
         .andExpect(jsonPath("$.request_id").value("req-123"))
@@ -422,7 +422,7 @@ class CalibrationAiDisabledControllerTest {
             .content("{\"reason\":\"Verificación manual requerida\"}"))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.status").value(409))
-        .andExpect(jsonPath("$.code").value("LLM_AI_DISABLED"))
+        .andExpect(jsonPath("$.code").value("AI_DISABLED"))
         .andExpect(jsonPath("$.error").value("ai_disabled"))
         .andExpect(jsonPath("$.course_cohort_id").value(COURSE_ID.toString()));
   }
@@ -447,7 +447,7 @@ class CalibrationAiDisabledControllerTest {
             .header("Idempotency-Key", KEY.toString()))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.status").value(409))
-        .andExpect(jsonPath("$.code").value("LLM_AI_DISABLED"))
+        .andExpect(jsonPath("$.code").value("AI_DISABLED"))
         .andExpect(jsonPath("$.error").value("ai_disabled"))
         .andExpect(jsonPath("$.course_cohort_id").value(COURSE_ID.toString()));
   }
@@ -473,7 +473,7 @@ class CalibrationAiDisabledControllerTest {
             .header("X-Request-Id", "req-789"))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.status").value(409))
-        .andExpect(jsonPath("$.code").value("LLM_AI_DISABLED"))
+        .andExpect(jsonPath("$.code").value("AI_DISABLED"))
         .andExpect(jsonPath("$.error").value("ai_disabled"))
         .andExpect(jsonPath("$.course_cohort_id").value(COURSE_ID.toString()));
   }

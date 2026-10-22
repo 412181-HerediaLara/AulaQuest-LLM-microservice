@@ -37,7 +37,7 @@ class ApiExceptionHandlerAiDisabledTest {
     assertThat(p.getTitle()).isEqualTo("AI disabled");
     assertThat(p.getDetail()).isEqualTo("Este curso no usa IA.");
     assertThat(p.getProperties())
-        .containsEntry("code", "LLM_AI_DISABLED")
+        .containsEntry("code", "AI_DISABLED")
         .containsEntry("error", "ai_disabled")
         .containsEntry("course_cohort_id", cohortId.toString())
         .containsEntry("request_id", "req-ai-disabled")

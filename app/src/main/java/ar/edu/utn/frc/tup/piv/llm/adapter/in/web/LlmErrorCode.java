@@ -95,7 +95,9 @@ public enum LlmErrorCode {
   /** Presupuesto de IA agotado para la función. */
   LLM_AI_BUDGET_EXHAUSTED(HttpStatus.TOO_MANY_REQUESTS),
   /** El curso no usa IA. */
-  LLM_AI_DISABLED(HttpStatus.CONFLICT),
+  AI_DISABLED(HttpStatus.CONFLICT),
+  /** El paso único de configuración de IA del curso ya no existe. */
+  LLM_AI_SETUP_DEPRECATED(HttpStatus.UNPROCESSABLE_ENTITY),
   /** Cursos no conoce la cohorte o está dada de baja. */
   LLM_COURSE_COHORT_NOT_FOUND(HttpStatus.NOT_FOUND),
   /** Sin saldo de IA para el alumno. */
@@ -204,7 +206,7 @@ public enum LlmErrorCode {
   // Skills ------------------------------------------------------------------
 
   /** Skill de evaluador desconocida. */
-  LLM_UNKNOWN_SKILL_KEY(HttpStatus.UNPROCESSABLE_ENTITY),
+  UNKNOWN_SKILL_KEY(HttpStatus.UNPROCESSABLE_ENTITY),
   /** La skill origen de la clonación no existe. */
   LLM_SKILL_ORIGIN_NOT_FOUND(HttpStatus.UNPROCESSABLE_ENTITY),
   /** La skill origen de la clonación no es pública. */
@@ -406,6 +408,8 @@ public enum LlmErrorCode {
   LLM_DEPLOYMENT_FOREIGN_SCOPE(HttpStatus.UNPROCESSABLE_ENTITY),
   /** El tipo del modelo (chat o embeddings) no sirve para la función. */
   LLM_DEPLOYMENT_KIND_MISMATCH(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Una función del curso intenta usar la key personal de un docente. */
+  LLM_PERSONAL_KEY_NOT_ALLOWED(HttpStatus.UNPROCESSABLE_ENTITY),
   /** El proveedor del modelo no está instalado. */
   LLM_PROVIDER_NOT_INSTALLED(HttpStatus.UNPROCESSABLE_ENTITY),
   /** La función no se puede personalizar por curso. */
@@ -418,8 +422,10 @@ public enum LlmErrorCode {
   LLM_CHAIN_PRIORITIES_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
   /** Los candidatos del tutor deben usar proveedores distintos. */
   LLM_CHAIN_PROVIDERS_NOT_DISTINCT(HttpStatus.UNPROCESSABLE_ENTITY),
-  /** Solo el tutor admite una cadena de respaldos. */
-  LLM_CHAIN_BACKUPS_TUTOR_ONLY(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** La función no admite una cadena de candidatos. */
+  LLM_CHAIN_FUNCTION_NOT_SUPPORTED(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Los clasificadores de la moderación social repiten el mismo tipo. */
+  LLM_CHAIN_CLASSIFIERS_NOT_DISTINCT(HttpStatus.UNPROCESSABLE_ENTITY),
   /** La conversación está cerrada y no admite mensajes nuevos. */
   LLM_CONVERSATION_CLOSED(HttpStatus.CONFLICT),
   /** La versión de skill a clonar no está disponible. */

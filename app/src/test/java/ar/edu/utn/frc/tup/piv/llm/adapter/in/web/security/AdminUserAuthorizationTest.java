@@ -340,4 +340,31 @@ class AdminUserAuthorizationTest {
         .thenReturn(new Membership("PROFESSOR_READ_ONLY", "ACTIVE", true, false));
     CourseMembershipFixtures.assertWriteForbidden(() -> courses.requireCourseEditor(COURSE, () -> serviceIdentity));
   }
+
+  // Decisión del 2026-10-21: los modelos y las keys del sistema de un curso los cambia solo un ADMIN.
+  @Test
+  void onlyAnAdminUserChangesThePlatformAiOfACourse() {
+    CourseMembershipPort memberships = mock(CourseMembershipPort.class);
+    var courses = new CourseAuthorization(memberships, true);
+    UUID teacher = user("PROFESSOR");
+    when(memberships.membership(eq(COURSE), eq(teacher), any()))
+        .thenReturn(new Membership("PROFESSOR", "ACTIVE", true, true));
+
+    assertStatus(() -> courses.requireCourseAiAdmin(COURSE, () -> null), HttpStatus.FORBIDDEN);
+
+    UUID admin = user("ADMIN");
+    assertThat(courses.requireCourseAiAdmin(COURSE, () -> null).delegatedUserId()).isEqualTo(admin);
+  }
+
+  @Test
+  void aServiceKeepsItsDelegatedTeacherRuleForThePlatformAiOfACourse() {
+    CourseMembershipPort memberships = mock(CourseMembershipPort.class);
+    var courses = new CourseAuthorization(memberships, true);
+    UUID delegated = delegatingService();
+    var serviceIdentity = new CallerIdentity(SERVICE, delegated, "req-s", "tp-s");
+    when(memberships.membership(COURSE, delegated, serviceIdentity))
+        .thenReturn(new Membership("PROFESSOR", "ACTIVE", true, true));
+
+    assertThat(courses.requireCourseAiAdmin(COURSE, () -> serviceIdentity)).isSameAs(serviceIdentity);
+  }
 }

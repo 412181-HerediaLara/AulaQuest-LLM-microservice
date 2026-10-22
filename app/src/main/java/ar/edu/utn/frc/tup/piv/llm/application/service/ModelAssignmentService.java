@@ -9,11 +9,13 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelAssignmentCandidateP
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModerationClassifierKind;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +29,8 @@ public class ModelAssignmentService {
   private static final String DEPLOYMENT_ID = "deploymentId";
   /** Largo máximo de la cadena: el principal y dos respaldos. */
   private static final int MAX_CHAIN = 3;
+  /** La moderación social tiene un principal que decide y un respaldo. */
+  private static final int SOCIAL_MODERATION_MAX_BACKUPS = 1;
   /** Repositorio de asignaciones principales. */
   private final FunctionModelAssignmentPort configs;
   /** Repositorio de candidatos y dueño del lock. */
@@ -63,6 +67,7 @@ public class ModelAssignmentService {
         throw deploymentNotFound("El modelo no existe", principalId);
       }
       rejectCourseModels(deployments);
+      checkClassifiers(function, List.of(principalId));
       configs.upsert(function, principalId, actor);
       candidates.deleteBackups(function);
     } catch (DataAccessException exception) {
@@ -81,7 +86,7 @@ public class ModelAssignmentService {
     }
   }
 
-  /** Reemplaza atómicamente la cadena de TUTOR.
+  /** Reemplaza atómicamente la cadena de TUTOR o de la moderación social.
    * @param function función objetivo
    * @param principalId id del principal
    * @param backups respaldos ordenados
@@ -90,18 +95,25 @@ public class ModelAssignmentService {
   @Transactional
   public CandidateConfiguration replaceCandidates(
       ModelFunction function, UUID principalId, List<Backup> backups, CallerIdentity actor) {
-    validateTutor(function);
+    validateChainFunction(function);
     if (backups == null || backups.stream().anyMatch(java.util.Objects::isNull)) {
       throw chainSizeInvalid();
     }
     var orderedBackups = backups.stream().sorted(Comparator.comparingInt(Backup::priority)).toList();
     validateIds(principalId, orderedBackups);
+    boolean socialModeration = function == ModelFunction.SOCIAL_MODERATION;
+    if (socialModeration && orderedBackups.size() > SOCIAL_MODERATION_MAX_BACKUPS) {
+      throw new CodedException(CatalogCodes.LLM_CHAIN_SIZE_INVALID,
+          "La moderación social admite un principal y un respaldo",
+          Map.of("min", 1, "max", 1 + SOCIAL_MODERATION_MAX_BACKUPS));
+    }
     try {
       candidates.lock(function);
       var ids = new ArrayList<UUID>();
       ids.add(principalId);
       orderedBackups.stream().map(Backup::modelDeploymentId).forEach(ids::add);
       validateDeployments(ids);
+      checkClassifiers(function, ids);
       configs.upsertPreservingEnabled(function, principalId, actor);
       candidates.deleteBackups(function);
       orderedBackups.forEach(
@@ -112,11 +124,47 @@ public class ModelAssignmentService {
     }
   }
 
-  private void validateTutor(ModelFunction function) {
-    if (function != ModelFunction.TUTOR) {
-      throw new CodedException(CatalogCodes.LLM_CHAIN_BACKUPS_TUTOR_ONLY,
-          "La cadena de candidatos solo está disponible para TUTOR", Map.of("function", function.name()));
+  private void validateChainFunction(ModelFunction function) {
+    if (function != ModelFunction.TUTOR && function != ModelFunction.SOCIAL_MODERATION) {
+      throw new CodedException(CatalogCodes.LLM_CHAIN_FUNCTION_NOT_SUPPORTED,
+          "La cadena de candidatos solo está disponible para TUTOR y SOCIAL_MODERATION",
+          Map.of("function", function.name()));
     }
+  }
+
+  /** El Round Robin de moderación solo sabe llamar a sus clasificadores, y
+   * dos del mismo tipo compartirían breaker y umbrales. Al revés, un
+   * clasificador no responde como chat ni como embeddings.
+   * @param function función objetivo
+   * @param ids principal y respaldos, en orden */
+  private void checkClassifiers(ModelFunction function, List<UUID> ids) {
+    if (function != ModelFunction.SOCIAL_MODERATION) {
+      if (ids.stream().anyMatch(id -> classifierKind(id).isPresent())) {
+        throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
+            "Un clasificador de moderación solo sirve para la moderación social",
+            Map.of("function", function.name(), "expectedKind", "chat"));
+      }
+      return;
+    }
+    var kinds = new HashSet<ModerationClassifierKind>();
+    for (UUID id : ids) {
+      Optional<ModerationClassifierKind> kind = classifierKind(id);
+      if (kind.isEmpty()) {
+        throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
+            "La moderación social solo admite clasificadores de moderación",
+            Map.of("function", function.name(), "expectedKind", "moderation"));
+      }
+      if (!kinds.add(kind.get())) {
+        throw new CodedException(CatalogCodes.LLM_CHAIN_CLASSIFIERS_NOT_DISTINCT,
+            "El principal y el respaldo tienen que ser clasificadores distintos",
+            Map.of("function", function.name()));
+      }
+    }
+  }
+
+  private Optional<ModerationClassifierKind> classifierKind(UUID id) {
+    var live = chains.readLive(id);
+    return live == null ? Optional.empty() : ModerationClassifierKind.of(live.modelId());
   }
 
   private static void validateIds(UUID principalId, List<Backup> backups) {
@@ -168,7 +216,13 @@ public class ModelAssignmentService {
 
   // ADR-027: la key de un curso no puede terminar usándose en toda la plataforma.
   private static void rejectCourseModels(List<ModelAssignmentCandidatePort.AdminDeployment> deployments) {
+    // 2026-10-21: la key personal de un docente nunca es de la plataforma.
     for (var deployment : deployments) {
+      if (deployment.credentialOwnerId() != null) {
+        throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_FOREIGN_SCOPE,
+            "Un modelo de la key personal de un docente no se puede asignar globalmente",
+            Map.of(DEPLOYMENT_ID, deployment.id()));
+      }
       if (deployment.credentialCourseId() != null) {
         throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_FOREIGN_SCOPE,
             "Un modelo de la clave de un curso no se puede asignar globalmente",

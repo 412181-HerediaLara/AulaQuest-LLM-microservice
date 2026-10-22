@@ -48,7 +48,8 @@ class CourseControllersTest {
   @BeforeEach
   void setUp() {
     when(courses.requireCourseManager(eq(COURSE), any())).thenReturn(CallerIdentity.ofUser(ACTOR, "req", "tp"));
-    when(courses.requireCourseEditor(eq(COURSE), any())).thenReturn(CallerIdentity.ofUser(ACTOR, "req", "tp"));
+    // Decisión del 2026-10-21: cambiar la IA del sistema de un curso es solo de un ADMIN.
+    when(courses.requireCourseAiAdmin(eq(COURSE), any())).thenReturn(CallerIdentity.ofUser(ACTOR, "req", "tp"));
   }
 
   private static ProviderCredentialAdminService.CredentialView view() {
@@ -90,7 +91,7 @@ class CourseControllersTest {
     verify(admin).removeModel(COURSE, ID);
     // Leer pide docente del curso; crear, editar, rotar, probar, registrar y quitar piden escritura.
     verify(courses, org.mockito.Mockito.times(1)).requireCourseManager(eq(COURSE), any());
-    verify(courses, org.mockito.Mockito.times(8)).requireCourseEditor(eq(COURSE), any());
+    verify(courses, org.mockito.Mockito.times(8)).requireCourseAiAdmin(eq(COURSE), any());
   }
 
   @Test
@@ -115,7 +116,7 @@ class CourseControllersTest {
     assertThat(models.list(COURSE).items()).hasSize(1);
     assertThat(models.overrides().items().getFirst().courseCohortId()).isEqualTo(COURSE);
     verify(courses, org.mockito.Mockito.times(1)).requireCourseManager(eq(COURSE), any());
-    verify(courses, org.mockito.Mockito.times(2)).requireCourseEditor(eq(COURSE), any());
+    verify(courses, org.mockito.Mockito.times(2)).requireCourseAiAdmin(eq(COURSE), any());
     assertThatThrownBy(() -> models.reset(COURSE, "imagenes")).isInstanceOf(CodedException.class)
         .hasMessage("Función desconocida: imagenes").hasCauseInstanceOf(IllegalArgumentException.class)
         .satisfies(error -> assertUnknownFunction(error, "function"));
@@ -142,7 +143,8 @@ class CourseControllersTest {
   private static void assertUnknownFunction(Throwable error, String field) {
     var coded = assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY);
     assertThat(coded.errors()).containsExactly(Map.of("field", field, "code", "VALIDATION_INVALID_VALUE",
-        "params", Map.of("allowed", List.of("TUTOR", "EVALUATOR", "MODERATOR", "GENERATOR", "EMBEDDING"))));
+        "params", Map.of("allowed", List.of("TUTOR", "EVALUATOR", "MODERATOR", "GENERATOR", "EMBEDDING",
+            "SOCIAL_MODERATION", "PRACTICAL_GRADER"))));
   }
 
   @Test
@@ -167,6 +169,6 @@ class CourseControllersTest {
     assertThat(status.store()).isEqualTo("VAULT");
     assertThat(status.reachable()).isFalse();
     verify(courses, org.mockito.Mockito.times(2)).requireCourseManager(eq(COURSE), any());
-    verify(courses, org.mockito.Mockito.never()).requireCourseEditor(any(), any());
+    verify(courses, org.mockito.Mockito.never()).requireCourseAiAdmin(any(), any());
   }
 }

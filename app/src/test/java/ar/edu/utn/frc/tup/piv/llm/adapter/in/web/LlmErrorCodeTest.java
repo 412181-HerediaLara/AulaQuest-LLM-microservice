@@ -25,9 +25,9 @@ class LlmErrorCodeTest {
 
   @Test
   void fromFindsKnownCodesAndRejectsUnknownOnes() {
-    assertThat(LlmErrorCode.from("UNKNOWN_SKILL_KEY")).isEmpty();
-    assertThat(LlmErrorCode.from("LLM_UNKNOWN_SKILL_KEY"))
-        .contains(LlmErrorCode.LLM_UNKNOWN_SKILL_KEY);
+    assertThat(LlmErrorCode.from("NOT_A_CODE")).isEmpty();
+    assertThat(LlmErrorCode.from("UNKNOWN_SKILL_KEY"))
+        .contains(LlmErrorCode.UNKNOWN_SKILL_KEY);
     assertThat(LlmErrorCode.from(null)).isEmpty();
   }
 
@@ -155,7 +155,7 @@ class LlmErrorCodeTest {
             LlmErrorCode.LLM_CHAIN_DUPLICATE,
             LlmErrorCode.LLM_CHAIN_PRIORITIES_INVALID,
             LlmErrorCode.LLM_CHAIN_PROVIDERS_NOT_DISTINCT,
-            LlmErrorCode.LLM_CHAIN_BACKUPS_TUTOR_ONLY)
+            LlmErrorCode.LLM_CHAIN_FUNCTION_NOT_SUPPORTED)
         .forEach(code -> assertThat(code.status()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY));
   }
 

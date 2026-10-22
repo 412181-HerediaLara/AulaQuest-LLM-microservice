@@ -55,7 +55,7 @@ class ModelAssignmentControllerCoverageTest {
     authenticate();
     assertThatThrownBy(() -> controller(mock(ModelAssignmentService.class)).candidates("evaluator"))
         .isInstanceOf(CodedException.class).hasMessageContaining("solo está disponible para TUTOR")
-        .satisfies(error -> assertCoded(error, "LLM_CHAIN_BACKUPS_TUTOR_ONLY",
+        .satisfies(error -> assertCoded(error, "LLM_CHAIN_FUNCTION_NOT_SUPPORTED",
             HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "EVALUATOR")));
   }
 
@@ -72,16 +72,46 @@ class ModelAssignmentControllerCoverageTest {
   }
 
   @Test
-  void socialModerationFunctionsAreNotAssignableAndNeverReachTheDatabase() {
+  void theModerationQueueAndBatchAreNotAssignableAndNeverReachTheDatabase() {
     var assignments = mock(ModelAssignmentService.class);
     authenticate();
 
-    for (String function : List.of("social_moderation", "SOCIAL_MODERATION_QUEUE", "social_moderation_batch")) {
+    for (String function : List.of("SOCIAL_MODERATION_QUEUE", "social_moderation_batch")) {
       assertThatThrownBy(() -> controller(assignments).get(function))
           .isInstanceOf(CodedException.class).hasMessageContaining("Función desconocida")
           .satisfies(error -> assertUnknownFunction(error, "function"));
     }
     org.mockito.Mockito.verifyNoInteractions(assignments);
+  }
+
+  @Test
+  void socialModerationHasAPrincipalAndABackupLikeTheTutor() {
+    var assignments = mock(ModelAssignmentService.class);
+    UUID safeguard = UUID.randomUUID();
+    UUID omni = UUID.randomUUID();
+    when(assignments.load(ModelFunction.SOCIAL_MODERATION)).thenReturn(new ModelCandidateChainPort.RuntimeChain(
+        ModelFunction.SOCIAL_MODERATION, true, List.of(
+            new ModelCandidateChainPort.ModelCandidate(0, new ModelDeploymentSummary(
+                safeguard, "openai-compatible", "openai/gpt-oss-safeguard-20b", null, "ENABLED"), UUID.randomUUID()),
+            new ModelCandidateChainPort.ModelCandidate(1, new ModelDeploymentSummary(
+                omni, "openai-compatible", "omni-moderation-latest", null, "ENABLED"), UUID.randomUUID()))));
+    when(assignments.replaceCandidates(org.mockito.ArgumentMatchers.eq(ModelFunction.SOCIAL_MODERATION),
+        org.mockito.ArgumentMatchers.eq(safeguard), org.mockito.ArgumentMatchers.anyList(),
+        org.mockito.ArgumentMatchers.any(CallerIdentity.class))).thenReturn(
+            new ModelAssignmentService.CandidateConfiguration(ModelFunction.SOCIAL_MODERATION, true, safeguard,
+                List.of(new ModelAssignmentService.Backup(omni, 1))));
+    authenticate();
+
+    var read = controller(assignments).candidates("social_moderation");
+    var written = controller(assignments).putCandidates("social_moderation",
+        new ModelAssignmentController.CandidatePutRequest(safeguard,
+            List.of(new ModelAssignmentController.BackupEntry(omni, 1))), UUID.randomUUID());
+
+    assertThat(read.function()).isEqualTo("SOCIAL_MODERATION");
+    assertThat(read.principalModelDeploymentId()).isEqualTo(safeguard);
+    assertThat(read.backups()).containsExactly(new ModelAssignmentController.BackupEntry(omni, 1));
+    assertThat(written.function()).isEqualTo("SOCIAL_MODERATION");
+    assertThat(written.backups()).containsExactly(new ModelAssignmentController.BackupEntry(omni, 1));
   }
 
   @Test
@@ -228,7 +258,8 @@ class ModelAssignmentControllerCoverageTest {
     assertThat(coded.errors().getFirst()).containsEntry("field", field)
         .containsEntry("code", "VALIDATION_INVALID_VALUE");
     assertThat(coded.errors().getFirst().get("params")).isEqualTo(Map.of("allowed",
-        List.of("TUTOR", "EVALUATOR", "MODERATOR", "GENERATOR", "EMBEDDING")));
+        List.of("TUTOR", "EVALUATOR", "MODERATOR", "GENERATOR", "EMBEDDING", "SOCIAL_MODERATION",
+            "PRACTICAL_GRADER")));
   }
 
   private static UUID authenticateUser(Set<String> roles) {

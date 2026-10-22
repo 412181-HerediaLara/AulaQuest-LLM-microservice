@@ -126,7 +126,7 @@ class GenerationAiDisabledControllerTest {
         .perform(asTeacher(post(url).header("Idempotency-Key", KEY).content(BODY)))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.type").value("urn:tpi:llm:problem:ai-disabled"))
-        .andExpect(jsonPath("$.code").value("LLM_AI_DISABLED"))
+        .andExpect(jsonPath("$.code").value("AI_DISABLED"))
         .andExpect(jsonPath("$.error").value("ai_disabled"))
         .andExpect(jsonPath("$.title").value("AI disabled"))
         .andExpect(jsonPath("$.detail").value("Este curso no usa IA."))
@@ -147,7 +147,7 @@ class GenerationAiDisabledControllerTest {
     requestMvc
         .perform(asTeacher(post(url).header("Idempotency-Key", KEY).content(BODY)))
         .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.code").value("LLM_AI_DISABLED"))
+        .andExpect(jsonPath("$.code").value("AI_DISABLED"))
         .andExpect(jsonPath("$.error").value("ai_disabled"))
         .andExpect(content().string(not(containsString("NO_AI"))))
         .andExpect(content().string(not(containsString("UNKNOWN"))));
@@ -186,7 +186,7 @@ class GenerationAiDisabledControllerTest {
         .perform(asTeacher(post(url)))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.type").value("urn:tpi:llm:problem:ai-disabled"))
-        .andExpect(jsonPath("$.code").value("LLM_AI_DISABLED"))
+        .andExpect(jsonPath("$.code").value("AI_DISABLED"))
         .andExpect(jsonPath("$.error").value("ai_disabled"))
         .andExpect(jsonPath("$.detail").value("Este curso no usa IA."))
         .andExpect(jsonPath("$.course_cohort_id").value(course.toString()))
@@ -211,7 +211,7 @@ class GenerationAiDisabledControllerTest {
     draftMvc
         .perform(asTeacher(post(url)))
         .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.code").value("LLM_AI_DISABLED"))
+        .andExpect(jsonPath("$.code").value("AI_DISABLED"))
         .andExpect(jsonPath("$.error").value("ai_disabled"))
         .andExpect(content().string(not(containsString("NO_AI"))))
         .andExpect(content().string(not(containsString("UNKNOWN"))));

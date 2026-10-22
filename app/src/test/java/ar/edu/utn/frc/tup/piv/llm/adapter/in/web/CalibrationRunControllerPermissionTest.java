@@ -96,7 +96,7 @@ class CalibrationRunControllerPermissionTest {
             .contentType(MediaType.APPLICATION_JSON)
             .content(BODY))
         .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.code").value("LLM_AI_DISABLED"))
+        .andExpect(jsonPath("$.code").value("AI_DISABLED"))
         .andExpect(jsonPath("$.error").value("ai_disabled"));
 
     verify(fixture.service(), never()).enqueue(any());

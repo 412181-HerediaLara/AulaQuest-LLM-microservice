@@ -250,8 +250,8 @@ public class CalibrationDraftService {
     }
     CalibrationDraftRunPort.DeploymentTarget deployment = runDispatcher.courseEvaluator(courseId)
         .or(runDispatcher::calibrationTarget)
-        .orElseThrow(CalibrationDraftService::providerLimitsUnavailable);
-    budget.requireProviderCapabilities(draftId, deployment.id());
+        .orElseThrow(CalibrationRunAdmission::calibratedProviderUnavailable);
+    CalibrationRunAdmission.requireCertifiedCapabilities(budget, draftId, deployment.id());
     int caseCount = runDispatcher.countCases(selection.goldenSetVersionId());
     if (caseCount < MIN_GOLDEN_SET_CASES) {
       throw new CalibrationRunService.IncompleteGoldenSetException("DRAFT_INCOMPLETE");
@@ -281,13 +281,6 @@ public class CalibrationDraftService {
     runDispatcher.snapshot(run.id());
     runDispatcher.recordQueued(run.id(), courseId, draftId, actor);
     return run;
-  }
-
-  private static CodedException providerLimitsUnavailable() {
-    return new CodedException(
-        CatalogCodes.CALIBRATION_DEPENDENCY_FAILURE,
-        "PROVIDER_LIMITS_UNAVAILABLE",
-        Map.of("dependency", "gateway"));
   }
 
   /** Abandons an editable private draft.

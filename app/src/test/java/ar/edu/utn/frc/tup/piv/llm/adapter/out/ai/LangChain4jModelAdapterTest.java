@@ -258,7 +258,27 @@ class LangChain4jModelAdapterTest {
         .hasMessageContaining("llm.generator.max-output-tokens");
   }
 
+  @Test
+  void aRequestedOutputCapLowerThanTheFunctionCapIsSentToTheProvider() {
+    var request = new ModelInvocationRequest(ModelFunction.PRACTICAL_GRADER, "system", "user", TIMEOUT,
+        "gpt-4o-mini", false);
+
+    assertThat(sentMaxOutputTokens(request, 100)).isEqualTo(100);
+  }
+
+  @Test
+  void aRequestedOutputCapCannotExceedTheFunctionCap() {
+    var request = new ModelInvocationRequest(ModelFunction.PRACTICAL_GRADER, "system", "user", TIMEOUT,
+        "gpt-4o-mini", false);
+
+    assertThat(sentMaxOutputTokens(request, EVALUATOR_TOKENS + 1)).isEqualTo(EVALUATOR_TOKENS);
+  }
+
   private static int sentMaxOutputTokens(ModelFunction function) {
+    return sentMaxOutputTokens(new ModelInvocationRequest(function, "system", "user", TIMEOUT), null);
+  }
+
+  private static int sentMaxOutputTokens(ModelInvocationRequest request, Integer maxOutputTokens) {
     var deployments = mock(ProviderCredentialRepository.class);
     var gateway = mock(ProviderInvocationGateway.class);
     UUID deploymentId = UUID.randomUUID();
@@ -266,9 +286,10 @@ class LangChain4jModelAdapterTest {
     when(deployments.forId(deploymentId)).thenAnswer(call -> deployments.runtimeDeployment(deploymentId));
     when(gateway.invoke(eq(deploymentId), any(Credential.class), any(ProviderInvocation.class)))
         .thenReturn(new ProviderReply("respuesta", 5, 7, "fp"));
-    var request = new ModelInvocationRequest(function, "system", "user", TIMEOUT);
-    new LangChain4jModelAdapter(deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS).invoke(new ResolvedModelInvocation(
-        request, new ModelDeploymentSummary(deploymentId, "openai", "gpt-4o-mini", "1", "ENABLED")));
+    new LangChain4jModelAdapter(deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS).invoke(
+        new ResolvedModelInvocation(request,
+            new ModelDeploymentSummary(deploymentId, "openai", "gpt-4o-mini", "1", "ENABLED"),
+            null, maxOutputTokens));
     var captured = ArgumentCaptor.forClass(ProviderInvocation.class);
     verify(gateway).invoke(eq(deploymentId), any(Credential.class), captured.capture());
     return captured.getValue().settings().maxOutputTokens();

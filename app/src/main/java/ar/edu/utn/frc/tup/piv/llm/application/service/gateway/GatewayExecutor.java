@@ -328,8 +328,8 @@ public class GatewayExecutor {
    * @return resultado de la llamada, ya validado */
   public <T> T run(Spec<T> spec) {
     checkCourseAiGuard(spec);
-    var resolved = revisions.resolve(spec);
-    return GatewayPhysicalScope.operation(() -> new LegacyGatewayExecution(this, policy, breakers).run(resolved));
+    return revisions.dispatch(spec, resolved -> GatewayPhysicalScope.operation(
+        () -> new LegacyGatewayExecution(this, policy, breakers).run(resolved)));
   }
 
   // Como run(spec), dentro del plazo de una operación que encadena varias
@@ -342,9 +342,8 @@ public class GatewayExecutor {
    * @return resultado de la llamada, ya validado */
   public <T> T run(Spec<T> spec, OperationDeadline deadline) {
     checkCourseAiGuard(spec);
-    var resolved = revisions.resolve(spec);
-    return GatewayPhysicalScope.operation(
-        () -> new LegacyGatewayExecution(this, policy, breakers).run(resolved, deadline));
+    return revisions.dispatch(spec, resolved -> GatewayPhysicalScope.operation(
+        () -> new LegacyGatewayExecution(this, policy, breakers).run(resolved, deadline)));
   }
 
   /** Observación segura del fallo original y su intención, sin causa técnica.
@@ -360,8 +359,8 @@ public class GatewayExecutor {
    * @return resultado validado, o el error controlado compatible */
   public <T> T runTutor(Spec<T> spec, Consumer<FailureObservation> observer) {
     checkCourseAiGuard(spec);
-    var resolved = revisions.resolve(spec);
-    return GatewayPhysicalScope.operation(() -> new TutorGatewayExecution(this, policy, breakers).run(resolved, observer));
+    return revisions.dispatch(spec, resolved -> GatewayPhysicalScope.operation(
+        () -> new TutorGatewayExecution(this, policy, breakers).run(resolved, observer)));
   }
 
   /** Ejecuta TUTOR sujeto al contexto global compartido.
@@ -373,8 +372,8 @@ public class GatewayExecutor {
   public <T> T runTutor(Spec<T> spec, TutorOperation operation,
       Consumer<FailureObservation> observer) {
     checkCourseAiGuard(spec);
-    var resolved = revisions.resolve(spec);
-    return GatewayPhysicalScope.operation(() -> new TutorGatewayExecution(this, policy, breakers).run(resolved, observer, operation));
+    return revisions.dispatch(spec, resolved -> GatewayPhysicalScope.operation(
+        () -> new TutorGatewayExecution(this, policy, breakers).run(resolved, observer, operation)));
   }
 
   /** HU 10086 y tarea 10139: a qué proveedor y con qué key se llama.

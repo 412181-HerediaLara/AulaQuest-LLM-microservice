@@ -23,8 +23,9 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Modelos por función de un curso (ADR-027 §4): el docente activo del curso o
- * un ADMIN, por el Gateway. Sin personalizar, rige la configuración global. */
+/** Modelos por función de un curso (ADR-027 §4): el docente activo del curso
+ * los ve; desde el 2026-10-21 solo un ADMIN los cambia. Sin personalizar, rige
+ * la configuración global. */
 @RestController
 public class CourseModelAssignmentController {
   /** Reglas de asignación por curso. */
@@ -47,7 +48,7 @@ public class CourseModelAssignmentController {
     this.courses = coursesParam;
   }
 
-  /** "Modelos del curso": las cuatro funciones con su origen.
+  /** "Modelos del curso": las funciones del curso con su origen.
    * @param courseId curso
    * @return lo que rige para cada función */
   @GetMapping("${app.api.private-path}/courses/{courseId}/model-assignments")
@@ -64,7 +65,7 @@ public class CourseModelAssignmentController {
   @PutMapping("${app.api.private-path}/courses/{courseId}/model-assignments/{function}")
   public AssignmentView assign(
       @PathVariable UUID courseId, @PathVariable String function, @Valid @RequestBody AssignmentRequest request) {
-    var actor = courses.requireCourseEditor(courseId, authorization::require);
+    var actor = courses.requireCourseAiAdmin(courseId, authorization::require);
     if (request.backups() != null && request.backups().stream().map(Backup::priority).distinct().count()
         != request.backups().size()) {
       throw CatalogCodes.unprocessable(
@@ -86,7 +87,7 @@ public class CourseModelAssignmentController {
    * @return la función como queda */
   @DeleteMapping("${app.api.private-path}/courses/{courseId}/model-assignments/{function}")
   public AssignmentView reset(@PathVariable UUID courseId, @PathVariable String function) {
-    courses.requireCourseEditor(courseId, authorization::require);
+    courses.requireCourseAiAdmin(courseId, authorization::require);
     return view(service.reset(courseId, parse(function)));
   }
 
@@ -113,7 +114,7 @@ public class CourseModelAssignmentController {
     } catch (IllegalArgumentException unknown) {
       throw unknownFunction(raw, field, unknown);
     }
-    if (!function.assignable()) {
+    if (!function.courseAssignable()) {
       throw unknownFunction(raw, field, null);
     }
     return function;
@@ -167,7 +168,7 @@ public class CourseModelAssignmentController {
       @JsonProperty("assigned_by_user_id") UUID assignedBy,
       @JsonProperty("assigned_at") java.time.Instant assignedAt) { }
 
-  /** @param items las cuatro funciones */
+  /** @param items las funciones del curso */
   public record AssignmentPage(List<AssignmentView> items) { }
 
   /** @param function función en mayúscula

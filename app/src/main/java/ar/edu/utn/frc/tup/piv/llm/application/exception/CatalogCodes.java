@@ -227,6 +227,8 @@ public final class CatalogCodes {
   public static final String LLM_DEPLOYMENT_DISABLED = "LLM_DEPLOYMENT_DISABLED";
   /** El modelo elegido es de otro curso, de otro docente o de la key de un curso. */
   public static final String LLM_DEPLOYMENT_FOREIGN_SCOPE = "LLM_DEPLOYMENT_FOREIGN_SCOPE";
+  /** Una función del curso intenta usar la key personal de un docente. */
+  public static final String LLM_PERSONAL_KEY_NOT_ALLOWED = "LLM_PERSONAL_KEY_NOT_ALLOWED";
   /** El tipo del modelo (chat o embeddings) no sirve para la función. */
   public static final String LLM_DEPLOYMENT_KIND_MISMATCH = "LLM_DEPLOYMENT_KIND_MISMATCH";
   /** El proveedor del modelo no está instalado. */
@@ -241,8 +243,10 @@ public final class CatalogCodes {
   public static final String LLM_CHAIN_PRIORITIES_INVALID = "LLM_CHAIN_PRIORITIES_INVALID";
   /** Los candidatos del tutor deben usar proveedores distintos. */
   public static final String LLM_CHAIN_PROVIDERS_NOT_DISTINCT = "LLM_CHAIN_PROVIDERS_NOT_DISTINCT";
-  /** Solo el tutor admite una cadena de respaldos. */
-  public static final String LLM_CHAIN_BACKUPS_TUTOR_ONLY = "LLM_CHAIN_BACKUPS_TUTOR_ONLY";
+  /** La función no admite una cadena de candidatos. */
+  public static final String LLM_CHAIN_FUNCTION_NOT_SUPPORTED = "LLM_CHAIN_FUNCTION_NOT_SUPPORTED";
+  /** Los clasificadores de la moderación social repiten el mismo tipo. */
+  public static final String LLM_CHAIN_CLASSIFIERS_NOT_DISTINCT = "LLM_CHAIN_CLASSIFIERS_NOT_DISTINCT";
   /** La conversación está cerrada y no admite mensajes nuevos. */
   public static final String LLM_CONVERSATION_CLOSED = "LLM_CONVERSATION_CLOSED";
   /** La versión de skill a clonar no está disponible. */

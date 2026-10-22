@@ -23,12 +23,18 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Adapter para OpenAI, Groq y cualquier endpoint con el contrato de OpenAI
  * chat-completions. */
 final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
+  /** Avisos del descubrimiento de modelos; nunca registra la API key. */
+  private static final Logger LOG = LoggerFactory.getLogger(OpenAiCompatibleProviderAdapter.class);
   /** Nombre del campo de credencial que guarda la API key. */
   private static final String API_KEY_FIELD = "apiKey";
+  /** Nombre del campo de credencial que guarda la URL base. */
+  private static final String BASE_URL_FIELD = "baseUrl";
   /** Nombre de host del loopback IPv4/IPv6 local. */
   private static final String LOCALHOST = "localhost";
   /** Capacidades soportadas por este adapter (chat, streaming, tools, etc.). */
@@ -76,14 +82,14 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
         "OpenAI compatible",
         "1",
         List.of(
-            new CredentialField("baseUrl", "URL base", false, true, "https://api.openai.com"),
+            new CredentialField(BASE_URL_FIELD, "URL base", false, true, "https://api.openai.com"),
             new CredentialField(API_KEY_FIELD, "API key", true, true, "Nunca se devuelve al cliente")),
         CAPABILITIES);
   }
 
   @Override
   public void validate(ProviderCredentialMaterial credential) {
-    String baseUrl = credential.configuration("baseUrl");
+    String baseUrl = credential.configuration(BASE_URL_FIELD);
     if (baseUrl == null || baseUrl.isBlank() || !esUrlSegura(baseUrl)) {
       throw invalidBaseUrl(null);
     }
@@ -136,17 +142,25 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
               .GET()
               .build();
       JsonNode values = json.readTree(responseTransport.apply(request)).path("data");
-      boolean groq = OpenAiModelCatalog.isGroq(baseUrl(credential));
-      return values.findValuesAsText("id").stream()
-          .filter(OpenAiModelCatalog::isChatModel)
-          .filter(id -> !groq || OpenAiModelCatalog.isAllowed(id))
-          .sorted()
-          .map(value -> new ModelDescriptor(value, value, null, capabilitiesFor(value), Map.of()))
-          .toList();
+      String baseUrl = baseUrl(credential);
+      var page = OpenAiCompatibleModelCatalog.offeredModels(values, baseUrl, this::capabilitiesFor);
+      // Una lista fija que no coincide con nada de lo publicado suele ser un
+      // modelo renombrado o dado de baja: el selector queda sin chat y sin error.
+      if (page.offered().size() == page.moderationCount() && page.chatCount() > 0
+          && OpenAiModelCatalog.hasFixedList(baseUrl)) {
+        LOG.warn("Descubrimiento sin modelos en {}: publica {} de chat y ninguno está en su lista fija",
+            OpenAiModelCatalog.host(baseUrl), page.chatCount());
+      }
+      return page.offered();
     } catch (java.io.IOException exception) {
       throw new ProviderException(
           "MODEL_DISCOVERY_FAILED", "No se pudieron descubrir modelos", exception);
     }
+  }
+
+  @Override
+  public boolean isRegistrable(Map<String, String> configuration, String modelId) {
+    return OpenAiModelCatalog.isRegistrable(configuration.get(BASE_URL_FIELD), modelId);
   }
 
   @Override
@@ -187,7 +201,7 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   }
 
   private String baseUrl(ProviderCredentialMaterial credential) {
-    String value = credential.configuration("baseUrl").replaceFirst("/+$", "");
+    String value = credential.configuration(BASE_URL_FIELD).replaceFirst("/+$", "");
     return value.endsWith("/v1") || value.endsWith("/openai") ? value : value + "/v1";
   }
 

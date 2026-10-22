@@ -227,11 +227,50 @@ public class GenerationDraftController {
       List<String> options,
       @JsonProperty("correct_option_index") Integer correctOptionIndex,
       @JsonProperty("correct_answer") Boolean correctAnswer,
-      @JsonProperty("expected_answer") String expectedAnswer) {
+      @JsonProperty("expected_answer") String expectedAnswer,
+      List<PairBody> pairs,
+      @JsonProperty("ordered_items") List<String> orderedItems,
+      String text,
+      List<GapBody> gaps) {
 
     DraftReviewService.EditCommand toCommand() {
       return new DraftReviewService.EditCommand(
-          statement, options, correctOptionIndex, correctAnswer, expectedAnswer);
+          statement,
+          options,
+          correctOptionIndex,
+          correctAnswer,
+          expectedAnswer,
+          new DraftReviewService.StructuredEdit(
+              pairs == null ? null : pairs.stream().map(PairBody::toPair).toList(),
+              orderedItems,
+              text,
+              gaps == null ? null : gaps.stream().map(GapBody::toGap).toList()));
+    }
+  }
+
+  // Par de emparejar, en snake_case (ver DraftQuestion.pairs).
+  public record PairBody(String left, String right) {
+
+    QuestionAnswer.Pair toPair() {
+      return new QuestionAnswer.Pair(left, right);
+    }
+
+    static PairBody of(QuestionAnswer.Pair pair) {
+      return new PairBody(pair.left(), pair.right());
+    }
+  }
+
+  // Hueco de completar, en snake_case (ver DraftQuestion.gaps).
+  public record GapBody(
+      List<String> options, @JsonProperty("correct_index") Integer correctIndex) {
+
+    QuestionAnswer.Gap toGap() {
+      return new QuestionAnswer.Gap(
+          options == null ? List.of() : options, correctIndex == null ? -1 : correctIndex);
+    }
+
+    static GapBody of(QuestionAnswer.Gap gap) {
+      return new GapBody(gap.options(), gap.correctIndex());
     }
   }
 
@@ -280,6 +319,10 @@ public class GenerationDraftController {
       @JsonProperty("correct_option_index") Integer correctOptionIndex,
       @JsonProperty("correct_answer") Boolean correctAnswer,
       @JsonProperty("expected_answer") String expectedAnswer,
+      List<PairBody> pairs,
+      @JsonProperty("ordered_items") List<String> orderedItems,
+      String text,
+      List<GapBody> gaps,
       @JsonProperty("review_status") ReviewStatus reviewStatus,
       boolean edited,
       @JsonProperty("regenerations_used") int regenerationsUsed,
@@ -303,6 +346,7 @@ public class GenerationDraftController {
       } else if (question.answer() instanceof QuestionAnswer.Essay essay) {
         expectedAnswer = essay.expectedAnswer();
       }
+      StructuredView structured = StructuredView.of(question.answer());
       return new QuestionResponse(
           question.id(),
           question.position(),
@@ -313,6 +357,10 @@ public class GenerationDraftController {
           correctOptionIndex,
           correctAnswer,
           expectedAnswer,
+          structured.pairs(),
+          structured.orderedItems(),
+          structured.text(),
+          structured.gaps(),
           question.reviewStatus(),
           question.edited(),
           question.regenerationsUsed(),
@@ -320,6 +368,24 @@ public class GenerationDraftController {
           question.failed(),
           question.failureReasons(),
           SourceResponse.of(question));
+    }
+  }
+
+  // Campos de emparejar, ordenar y completar; los demás tipos los dejan nulos.
+  private record StructuredView(
+      List<PairBody> pairs, List<String> orderedItems, String text, List<GapBody> gaps) {
+
+    static StructuredView of(QuestionAnswer answer) {
+      return switch (answer) {
+        case QuestionAnswer.Matching matching ->
+            new StructuredView(matching.pairs().stream().map(PairBody::of).toList(), null, null, null);
+        case QuestionAnswer.Ordering ordering ->
+            new StructuredView(null, ordering.orderedItems(), null, null);
+        case QuestionAnswer.MissingWord missing ->
+            new StructuredView(
+                null, null, missing.text(), missing.gaps().stream().map(GapBody::of).toList());
+        case null, default -> new StructuredView(null, null, null, null);
+      };
     }
   }
 

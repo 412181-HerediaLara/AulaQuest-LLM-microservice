@@ -1,0 +1,78 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.inference;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
+
+/** @param identity versión, id, hash y estado
+ * @param waitingReason motivo de espera, solo con WAITING
+ * @param failure fallo, solo con FAILED
+ * @param output salida original, o {@code null}
+ * @param run modelo, uso, gasto y fin de la generación
+ * @param timeline fechas de la operación */
+public record InferenceResponse(@JsonUnwrapped Identity identity,
+    @JsonProperty("waiting_reason") String waitingReason, Failure failure, Output output,
+    @JsonUnwrapped Run run, @JsonUnwrapped Timeline timeline) {
+
+  /** @param contractVersion versión del contrato
+   * @param inferenceId id de la operación
+   * @param requestSha256 hash del cuerpo
+   * @param status estado de ejecución */
+  public record Identity(@JsonProperty("contract_version") int contractVersion,
+      @JsonProperty("inference_id") String inferenceId, @JsonProperty("request_sha256") String requestSha256,
+      String status) { }
+
+  /** @param reason motivo estable
+   * @param detail detalle sin contenido */
+  public record Failure(String reason, String detail) { }
+
+  /** @param rawText texto exacto del modelo
+   * @param parsed objeto interpretado, o {@code null} si no valida
+   * @param schemaValid si cumple el esquema
+   * @param schemaErrors errores por JSON Pointer */
+  public record Output(@JsonProperty("raw_text") String rawText,
+      @JsonInclude(JsonInclude.Include.ALWAYS) JsonNode parsed,
+      @JsonProperty("schema_valid") boolean schemaValid,
+      @JsonProperty("schema_errors") @JsonInclude(JsonInclude.Include.ALWAYS) List<SchemaError> schemaErrors) { }
+
+  /** @param path JSON Pointer
+   * @param message qué no cumple */
+  public record SchemaError(String path, String message) { }
+
+  /** @param model modelo, o {@code null}
+   * @param usage tokens, o {@code null}
+   * @param cost gasto
+   * @param finishReason fin de la generación, o {@code null} */
+  public record Run(Model model, Usage usage, Cost cost, @JsonProperty("finish_reason") String finishReason) { }
+
+  /** @param provider proveedor
+   * @param modelId modelo
+   * @param configurationVersion versión de la configuración */
+  public record Model(String provider, @JsonProperty("model_id") String modelId,
+      @JsonProperty("configuration_version") String configurationVersion) { }
+
+  /** @param inputTokens tokens de entrada
+   * @param outputTokens tokens de salida
+   * @param measurement PROVIDER_REPORTED o ESTIMATED */
+  public record Usage(@JsonProperty("input_tokens") int inputTokens,
+      @JsonProperty("output_tokens") int outputTokens, String measurement) { }
+
+  /** @param state NOT_CHARGED, CHARGED o UNCERTAIN
+   * @param estimatedUsd costo en USD, o {@code null}
+   * @param measurement PROVIDER_REPORTED o ESTIMATED */
+  public record Cost(String state,
+      @JsonProperty("estimated_usd") @JsonInclude(JsonInclude.Include.ALWAYS) BigDecimal estimatedUsd,
+      String measurement) { }
+
+  /** @param createdAt aceptación
+   * @param dispatchedAt despacho, o {@code null}
+   * @param completedAt estado terminal, o {@code null}
+   * @param outputPurgedAt purga de la salida, o {@code null} */
+  public record Timeline(@JsonProperty("created_at") Instant createdAt,
+      @JsonProperty("dispatched_at") Instant dispatchedAt, @JsonProperty("completed_at") Instant completedAt,
+      @JsonProperty("output_purged_at") Instant outputPurgedAt) { }
+}

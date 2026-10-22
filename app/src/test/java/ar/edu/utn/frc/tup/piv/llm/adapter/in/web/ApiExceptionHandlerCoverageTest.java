@@ -54,6 +54,18 @@ class ApiExceptionHandlerCoverageTest {
   }
 
   @Test
+  void aModelThatCannotBeRegisteredIsA400WithTheFieldToMark() {
+    var problem = handler.modelNotRegistrable(
+        new ar.edu.utn.frc.tup.piv.llm.application.exception.ModelNotRegistrableException(
+            "El modelo x/y no está disponible en «OpenRouter»."),
+        request);
+
+    assertThat(problem.getStatus()).isEqualTo(400);
+    assertThat(problem.getProperties()).containsEntry("error", "validation_error").containsEntry("field", "model_id");
+    assertThat(problem.getDetail()).isEqualTo("El modelo x/y no está disponible en «OpenRouter».");
+  }
+
+  @Test
   void anUnreachableVaultIsA503WithoutInternalDetail() {
     var problem =
         handler.secretStoreUnavailable(

@@ -41,7 +41,7 @@ class ApiExceptionHandlerTest {
         handler.unknownSkillKey(
             new EvaluatorSkillsController.UnknownSkillKeyException("unknown"), request);
     assertThat(skillProblem.getStatus()).isEqualTo(422);
-    assertThat(skillProblem.getProperties()).containsEntry("code", "LLM_UNKNOWN_SKILL_KEY");
+    assertThat(skillProblem.getProperties()).containsEntry("code", "UNKNOWN_SKILL_KEY");
   }
 
   @Test

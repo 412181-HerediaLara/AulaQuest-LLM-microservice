@@ -1,10 +1,43 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.4.0
+  version: 4.9.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.9.0 (aditivo)
+
+    El generador de preguntas teóricas suma tres tipos: `MATCHING` (emparejar), `ORDERING` (ordenar) y `MISSING_WORD` (completar huecos eligiendo entre opciones). `type_percent` acepta las claves nuevas en mayúscula y en snake_case. `DraftQuestion` y `EditDraftQuestion` suman los campos opcionales `pairs`, `ordered_items`, `text` y `gaps`, con la misma forma que el banco de Tema 04. Los cuatro tipos existentes, sus campos, las rutas y los errores no cambian: un consumidor que no conoce los tipos nuevos sigue funcionando.
+
+    ## Cambios de la 4.8.0 (aditivo)
+
+    La calibración por draft deja de responder `503 PROVIDER_LIMITS_UNAVAILABLE` y pasa a `409` con dos códigos estables: `PROVIDER_LIMITS_UNAVAILABLE` (el deployment elegido no tiene ventana de contexto certificada) y `CALIBRATED_PROVIDER_UNAVAILABLE` (el curso no tiene evaluador asignado). El front debe leer `code`, no el detalle. El `POST /courses/{courseId}/calibration-drafts/{draftId}/runs` no cambia su cuerpo de éxito ni sus demás errores.
+    La ventana de contexto certificada se escribe desde el catálogo `/models` del proveedor en un worker de reconciliación: la ven Groq, OpenRouter, Gemini y el proveedor fake. Los proveedores que no publican el dato (OpenAI oficial, Anthropic y los compatibles que no lo exponen) quedan sin certificar a propósito y responden `409 PROVIDER_LIMITS_UNAVAILABLE` con mensaje accionable; cubrirlos requiere un alta manual auditada o un override por configuración, fuera de este contrato.
+
+    ## Cambios de la 4.7.0 (aditivo)
+
+    Inferencia para Desafíos Prácticos (Tema 05), acordada en el borrador 0.2.0: `POST /v1/courses/{course_cohort_id}/inferences`, `GET .../inferences/{inference_id}` y `POST .../inferences/{inference_id}/cancellation`. Solo el servicio `practical-challenge-service` con el scope `llm.inference.invoke` y `purpose: PRACTICAL_GRADER`. La operación se guarda antes de despachar (202, o 200 si el cuerpo es idéntico; otro cuerpo con el mismo `inference_id` da 422 `idempotency_key_reused`). `llm-service` no interpreta la salida: devuelve el texto exacto en `output.raw_text`, también con `schema_valid: false` y con `OUTPUT_TRUNCATED`. Todo está apagado salvo `llm.inference.practical.enabled=true` (apagado responde 404). Migraciones V173 (operaciones) y V174 (reservas de la bolsa propia y dominio `practical_grader` en `ai_call_log`).
+
+    Key personal del docente ("Mis keys", alcance USER): se usa solo para lo que genera él y para el tutor de los alumnos, y se activa por curso.
+    Nuevo `GET /courses/{courseId}/personal-keys` y `PUT`/`DELETE /courses/{courseId}/personal-keys/{function}` (`generator` o `tutor`). El tutor es uno solo por curso: la última activación reemplaza a la anterior.
+    Las funciones del curso (tutor, moderador, evaluador, embeddings) y las asignaciones globales responden 422 con un modelo de key personal. `GET /courses/{courseId}/model-deployments` deja de listar modelos de keys personales; `mine` queda deprecado y siempre en false.
+    No es compatible hacia atrás en permisos: `PUT`/`DELETE /courses/{courseId}/model-assignments/{function}` y las escrituras de `/courses/{courseId}/provider-credentials/**` y `DELETE /courses/{courseId}/model-deployments/{id}` pasan a ser solo de un usuario ADMIN (el docente recibe 403; un servicio conserva su regla). Las lecturas no cambian.
+    `POST /courses/{courseId}/ai-setup` queda deprecado: responde 422 sin hacer nada.
+    `GenerationRequest.failure_code` suma `PERSONAL_KEY_FAILED`: falló la key personal del docente, sin reintentos ni caída a la key del sistema.
+    `GET /courses/{course_cohort_id}/ai-consumption` excluye de los totales y del desglose lo gastado con keys personales y lo informa aparte en `personal_keys`. `/domains` y `/timeseries` también lo excluyen.
+
+    ## Cambios de la 4.6.0 (aditivo)
+
+    La moderación social del chat (`social_moderation`) deja de tener sus modelos fijos por configuración: se asigna en `PUT /model-assignments/social_moderation/candidates` con un principal, que decide, y como mucho un respaldo, que responde si el principal falla. Solo admite clasificadores de moderación (el safeguard de Groq y omni-moderation de OpenAI), principal y respaldo de tipos distintos; otro modelo responde 422. Es global: `/courses/{courseId}/model-assignments/social_moderation` sigue respondiendo 422 "Función desconocida". Sin asignación rige la configuración del servidor, como hasta ahora. Cada instancia relee la asignación cada 30 s. `GET /admin/moderation/providers` muestra los proveedores de la asignación si existe. Migración V169: `social_moderation` se suma al CHECK de `function_model_config`.
+
+    "Probar conexión" ofrece esos dos clasificadores (el safeguard en Groq y `omni-moderation-latest` en OpenAI) con `kind: moderation`, y `recommended_for` suma `social_moderation` para los dos: el safeguard es el principal recomendado y omni el respaldo. El `kind` de los modelos registrados suma `moderation`; registrar uno sin `kind` lo infiere del nombre, y pedir `kind: moderation` para un modelo que no es clasificador responde 400 `validation_error` con `field: model_id`. Un curso no puede asignar un modelo `moderation` a sus funciones (422).
+
+    ## Cambios de la 4.5.0 (aditivo)
+
+    Cada modelo de `ProviderConnectionTest` ("Probar conexión" de un proveedor nuevo o guardado, global, del curso o de "Mis keys") suma el campo opcional `recommended_for`: las funciones (`tutor`, `evaluator`, `generator`, `moderator`) para las que ese modelo es el recomendado. Se omite si el modelo no es recomendado para ninguna. Es una sugerencia para destacar en los selectores: no cambia qué se puede registrar ni asignar. Sin migración.
+
+    El descubrimiento de Groq, OpenRouter y Gemini se filtra a una lista fija de modelos: "Probar conexión" devuelve solo los que el proveedor publica y están en esa lista. Los modelos ya registrados siguen funcionando. Si ninguno coincide, la lista llega vacía. Registrar un modelo de chat que no está en esa lista responde 400 `validation_error` con `field: model_id`; el filtro global de modelos (`llm.providers.discovery.allowed-models`) también responde así ahora (antes era 422 sin `error`), en las tres rutas de registro y en `POST /courses/{courseId}/ai-setup`; los embeddings y el safeguard de Groq se siguen registrando a mano.
 
     ## Cambios de la 4.4.0 (aditivo)
 
@@ -22,7 +55,7 @@ info:
 
     ## Cambios de la 4.2.0 (aditivo)
 
-    Calibración de cohortes con pedido de IA: `POST /courses/{courseId}/calibrations` documenta `404 LLM_COURSE_COHORT_NOT_FOUND` (Cursos no conoce la cohorte) y `503 SERVICE_UNAVAILABLE` con `params.dependency: courses` (no se pudo verificar el permiso con Cursos). El `409 LLM_AI_DISABLED` sigue aplicando a una cohorte existente sin `ai_requested_at`. `CalibrationRun.failure_code` suma `COURSE_COHORT_NOT_FOUND` y `CALIBRATION_DEPENDENCY_UNAVAILABLE`. La lectura de servicio de Cursos usa la identidad `course-service` (singular). Aditivo.
+    Calibración de cohortes con pedido de IA: `POST /courses/{courseId}/calibrations` documenta `404 LLM_COURSE_COHORT_NOT_FOUND` (Cursos no conoce la cohorte) y `503 SERVICE_UNAVAILABLE` con `params.dependency: courses` (no se pudo verificar el permiso con Cursos). El `409 AI_DISABLED` sigue aplicando a una cohorte existente sin `ai_requested_at`. `CalibrationRun.failure_code` suma `COURSE_COHORT_NOT_FOUND` y `CALIBRATION_DEPENDENCY_UNAVAILABLE`. La lectura de servicio de Cursos usa la identidad `course-service` (singular). Aditivo.
 
     ## Cambios de la 4.1.0 (aditivo)
 
@@ -38,7 +71,7 @@ info:
 
     ## Cambios de la 3.22.0 (aditivo)
 
-    3.22.0 (curso sin IA = cero LLM): respuesta 409 `LLM_AI_DISABLED` (`urn:tpi:llm:problem:ai-disabled`) cuando un curso no usa IA o no se pudo confirmar que la use, en generador, calibración de curso, `/rag/chat`, `/rag/documents` y `/admin/rag/benchmark/runs`. Regla general: cualquier operación que llame a un modelo con un curso sin IA puede responder este 409. El tutor suma `incident_reason: ai_disabled`. `failure_code` suma `AI_DISABLED` en pedidos de generación, corridas shadow y corridas de calibración. Se incorpora `DEFERRED_NO_AI` al enum de estado de trabajos de ingesta RAG (`RagIngestionJob.state`). Aditivo.
+    3.22.0 (curso sin IA = cero LLM): respuesta 409 `AI_DISABLED` (`urn:tpi:llm:problem:ai-disabled`) cuando un curso no usa IA o no se pudo confirmar que la use, en generador, calibración de curso, `/rag/chat`, `/rag/documents` y `/admin/rag/benchmark/runs`. Regla general: cualquier operación que llame a un modelo con un curso sin IA puede responder este 409. El tutor suma `incident_reason: ai_disabled`. `failure_code` suma `AI_DISABLED` en pedidos de generación, corridas shadow y corridas de calibración. Se incorpora `DEFERRED_NO_AI` al enum de estado de trabajos de ingesta RAG (`RagIngestionJob.state`). Aditivo.
 
     ## Cambios de la 3.21.0 (aditivo)
 
@@ -589,12 +622,48 @@ paths:
       responses: {'200': {$ref: '#/components/responses/GoldenSetCase'}, '403': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/synthetic-golden-set-cases:
     post:
-      summary: Propose Synthetic Golden Set Cases
+      summary: Propose Synthetic Golden Set Cases (templates; with dimensions the assistant drafts cases and suggests their scores, async)
       operationId: proposeSyntheticGoldenSetCases
       security: [{gatewayUser: []}, {gatewayService: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
-      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [count], properties: {count: {type: integer, minimum: 1, maximum: 20}}}}}}
-      responses: {'202': {$ref: '#/components/responses/Job'}, '403': {$ref: '#/components/responses/Problem'}}
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
+      requestBody: {required: false, content: {application/json: {schema: {type: object, properties: {count: {type: integer, minimum: 1, maximum: 20, description: 'Asistido: 1..5, por defecto 5'}, teacher_prompt: {type: string, maxLength: 4000}, challenge_context: {type: object, required: [statement], properties: {external_challenge_id: {type: string, maxLength: 120}, statement: {type: string, maxLength: 4000}}}, dimensions: {type: array, minItems: 1, maxItems: 10, description: 'Si viene, la propuesta es asistida y requiere challenge_context', items: {$ref: '#/components/schemas/RubricDimensionInput'}}}}}}}
+      responses: {'202': {description: Propuesta, content: {application/json: {schema: {$ref: '#/components/schemas/SyntheticGoldenSetProposal'}}}}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/synthetic-golden-set-cases/{proposalId}:
+    get:
+      summary: Get an assisted golden set proposal and, once completed, its cases with suggested scores
+      operationId: getSyntheticGoldenSetProposal
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: proposalId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Propuesta, content: {application/json: {schema: {$ref: '#/components/schemas/SyntheticGoldenSetProposal'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/rubrics/{versionId}/detailed-prompt:
+    put:
+      summary: Approve or edit the detailed prompt of a draft rubric version (origin decided by the server)
+      operationId: approveRubricDetailedPrompt
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [detailed_prompt], properties: {detailed_prompt: {type: string, minLength: 1, maxLength: 12000}, source_draft_id: {type: string, format: uuid, description: 'Borrador del asistente del que parte; si el texto es idéntico el origen queda GENERATED'}}}}}}
+      responses: {'200': {description: Prompt aprobado, content: {application/json: {schema: {$ref: '#/components/schemas/RubricDetailedPrompt'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+    get:
+      summary: Get the approved detailed prompt of a rubric version
+      operationId: getRubricDetailedPrompt
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Prompt aprobado, content: {application/json: {schema: {$ref: '#/components/schemas/RubricDetailedPrompt'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/evaluation-prompt-drafts:
+    post:
+      summary: Request a detailed prompt for the tutor evaluator (async; only proposes, never activates)
+      operationId: requestEvaluationPromptDraft
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluationPromptDraftInput'}}}}
+      responses: {'202': {description: Pedido encolado, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluationPromptDraft'}}}}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/AiDisabled'}, '422': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/evaluation-prompt-drafts/{draftId}:
+    get:
+      summary: Get a detailed prompt request and, once completed, its result
+      operationId: getEvaluationPromptDraft
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: draftId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Estado del pedido, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluationPromptDraft'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/calibrations:
     get:
       summary: List Calibration Runs
@@ -749,7 +818,7 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderModelRegistration'}}}}
-      responses: {'400': {$ref: '#/components/responses/Problem'}, '200': {description: Registered model, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialModel'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'400': {$ref: '#/components/responses/ModelNotRegistrable'}, '200': {description: Registered model, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialModel'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /me/model-deployments/{deploymentId}:
     delete:
       summary: Remove a model of one of my keys that no function uses
@@ -759,13 +828,37 @@ paths:
       responses: {'204': {description: Model removed}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/ai-setup:
     post:
-      summary: '"Usar en este curso" (HU 10109): one of my keys (or a new one), the model and the course functions that use it, all or nothing'
-      description: 'Only an active teacher of the course with write permission, and only with their own keys. With new_credential the key is tried and saved as one of my keys; if anything fails afterwards nothing stays (the Vault key is deleted). The evaluator stays PENDING_CALIBRATION. The last assignment wins and records who made it and when.'
+      deprecated: true
+      summary: 'Deprecated in 4.7.0: "Usar en este curso" (HU 10109) assigned a personal key to the course functions'
+      description: 'Since 4.7.0 the course functions always use the platform key and a personal key is activated with /courses/{courseId}/personal-keys/{function}, only for the generator and the tutor. After authorizing (an active teacher of the course) it always answers 422 without changing anything. The body is ignored.'
       operationId: applyCourseAiSetup
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
-      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseAiSetupInput'}}}}
-      responses: {'200': {description: Key, model and how each function stays, content: {application/json: {schema: {$ref: '#/components/schemas/CourseAiSetupResult'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/personal-keys:
+    get:
+      summary: '"Tu key en este curso": the caller''s generator activation and the course tutor activation'
+      description: 'Active human teacher of the course. The owner sees the model, the key name and the last failure of the key in the course (24 h); another teacher only sees whose tutor it is (owner_user_id), never key data.'
+      operationId: listCoursePersonalKeys
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: Activations visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivationPage'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/personal-keys/{function}:
+    put:
+      summary: 'Activate a model of one of my personal keys for my generator or for the course tutor'
+      description: 'Only a human teacher, with a chat model of one of their own active keys. generator: only the requests of that teacher use it, and if the key fails the request fails with PERSONAL_KEY_FAILED (no fallback). tutor: the students of the course use it; one per course and the last activation replaces the previous one; needs write permission in the course; if the key fails the tutor goes on with the platform key. Neither counts against the course budget nor the platform caps; the tutor keeps a per-student cap equal to the student allocation.'
+      operationId: activateCoursePersonalKey
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor]}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivationInput'}}}}
+      responses: {'200': {description: The activation as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivation'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {description: 'Another function, a model that does not exist, is not of one of my keys, is not enabled or is not a chat model', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: 'Stop using a personal key: my generator, or the course tutor whoever activated it'
+      description: 'Human teacher only. generator: removes the caller''s activation. tutor: any teacher with write permission in the course can remove it and the tutor goes back to the platform key.'
+      operationId: deactivateCoursePersonalKey
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor]}}]
+      responses: {'204': {description: No activation left}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/consumption/credentials:
     get:
       tags: [AI consumption]
@@ -787,7 +880,7 @@ paths:
       responses: {'200': {description: Balance of the key after the declaration, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialFundsItem'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/model-deployments:
     get:
-      summary: 'Models a course can pick (ADR-027): every enabled global model, the ones of the course keys and the ones of the caller''s own keys ("Mis keys", HU 10110). Since 3.15.0 each item says its kind and the key it comes from'
+      summary: 'Models a course can pick (ADR-027): every enabled global model and the ones of the course keys. Since 3.15.0 each item says its kind and the key it comes from; since 4.7.0 personal keys are not listed (mine is always false)'
       operationId: listCourseModelDeployments
       security: [{gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
@@ -806,7 +899,7 @@ paths:
       responses: {'200': {description: Store status, content: {application/json: {schema: {$ref: '#/components/schemas/SecretStoreStatus'}}}}, '403': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/provider-credentials:
     get:
-      summary: 'Course keys as cards (ADR-027): only visible and usable inside this course. Active teacher of the course or ADMIN'
+      summary: 'Course keys as cards (ADR-027): only visible and usable inside this course. Active teacher of the course or ADMIN; since 4.7.0 only an ADMIN changes them'
       operationId: listCourseProviderCredentials
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: Course provider cards, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
@@ -856,7 +949,7 @@ paths:
       operationId: registerCourseProviderModel
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderModelRegistration'}}}}
-      responses: {'400': {$ref: '#/components/responses/Problem'}, '200': {description: Registered model, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialModel'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'400': {$ref: '#/components/responses/ModelNotRegistrable'}, '200': {description: Registered model, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialModel'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/model-deployments/{deploymentId}:
     delete:
       summary: Remove a model of a course key that no course function uses
@@ -865,21 +958,21 @@ paths:
       responses: {'204': {description: Model removed}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/model-assignments:
     get:
-      summary: 'Model of each function for the course (TUTOR, MODERATOR, EVALUATOR, EMBEDDING): source COURSE when customized, GLOBAL when inherited'
+      summary: 'Model of each function for the course (TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER): source COURSE when customized, GLOBAL when inherited'
       operationId: listCourseModelAssignments
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: The four functions, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignmentPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/model-assignments/{function}:
     put:
-      summary: 'Customize a function for the course. Only global enabled models or the course keys models. TUTOR accepts up to 2 backups of distinct configured providers; EVALUATOR stays PENDING_CALIBRATION until the course calibration passes'
+      summary: 'Customize a function for the course (ADMIN only since 4.7.0). Only global enabled models or the course keys models, never a personal key (422). TUTOR accepts up to 2 backups of distinct configured providers; EVALUATOR stays PENDING_CALIBRATION until the course calibration passes'
       operationId: assignCourseModel
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader]}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignmentInput'}}}}
       responses: {'200': {description: The function as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '400': {description: 'Rule not met (other course model, wrong kind, repeated provider, too many backups)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: 'Rule not met, as the service answers it (validation_error): model of another course, wrong kind, repeated provider, too many backups, model not enabled or its provider not installed', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '403': {$ref: '#/components/responses/Problem'}}
     delete:
-      summary: Go back to the global configuration for that function
+      summary: Go back to the global configuration for that function (ADMIN only since 4.7.0)
       operationId: resetCourseModel
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader]}}]
       responses: {'200': {description: The function inheriting the global configuration, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '403': {$ref: '#/components/responses/Problem'}}
   /admin/course-model-overrides:
     get:
@@ -971,7 +1064,7 @@ paths:
       operationId: getModerationProviders
       summary: Proveedores de la moderación del chat (ADMIN, solo lectura)
       description: |-
-        Para la tarjeta "Moderador del chat" de Modelos por función. Lista los proveedores en el orden de `llm.moderation.routing.order`; los registrados que no figuran en el orden van al final con `position` null. Con `PRIORITY` decide solo el primero registrado; con `ROUND_ROBIN`, todos los registrados. `model` es null si el proveedor no está registrado (por ejemplo, sin key). `timeout_ms` null significa que usa el timeout general. No llama a los proveedores ni consume permisos del breaker.
+        Para la tarjeta "Moderador del chat" de Modelos por función. Si la función `social_moderation` tiene asignación, lista sus proveedores en el orden de la asignación (el principal primero); si no, en el orden de `llm.moderation.routing.order`; los registrados que no figuran en el orden van al final con `position` null. Con `PRIORITY` decide solo el primero registrado; con `ROUND_ROBIN`, todos los registrados. `model` es null si el proveedor no está registrado (por ejemplo, sin key). `timeout_ms` null significa que usa el timeout general. No llama a los proveedores ni consume permisos del breaker.
       security: [{gatewayUser: []}, {gatewayService: []}]
       responses: {'200': {description: Proveedores en el orden del ruteo, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationProviders'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
   /admin/moderation/policy/versions:
@@ -1134,7 +1227,7 @@ paths:
       operationId: registerProviderModel
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderModelRegistration'}}}}
-      responses: {'400': {$ref: '#/components/responses/Problem'}, '200': {description: Registered model, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialModel'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {description: 'Provider already has 3 models (error=model_limit)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+      responses: {'400': {$ref: '#/components/responses/ModelNotRegistrable'}, '200': {description: Registered model, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialModel'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {description: 'Provider already has 3 models (error=model_limit)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
   /admin/model-deployments/{deploymentId}:
     delete:
       summary: Remove a registered model no function uses
@@ -1256,18 +1349,20 @@ paths:
       responses: {'200': {$ref: '#/components/responses/ApiObject'}, '403': {$ref: '#/components/responses/Problem'}}
   /model-assignments/{function}/candidates:
     get:
-      summary: Get the ordered TUTOR deployment candidate chain
+      summary: Get the ordered TUTOR or SOCIAL_MODERATION deployment candidate chain
+      description: '`function` is `tutor` or `social_moderation`. For `social_moderation` the principal decides and the backup answers when it fails.'
       operationId: getTutorModelCandidates
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: function, in: path, required: true, schema: {type: string}}]
-      responses: {'200': {description: TUTOR candidate chain, content: {application/json: {schema: {$ref: '#/components/schemas/ModelCandidateChain'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Candidate chain, content: {application/json: {schema: {$ref: '#/components/schemas/ModelCandidateChain'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
     put:
-      summary: Replace the ordered TUTOR deployment candidate chain
+      summary: Replace the ordered TUTOR or SOCIAL_MODERATION deployment candidate chain
+      description: '`function` is `tutor` or `social_moderation`. `social_moderation` takes at most one backup and only moderation classifiers (the Groq safeguard and OpenAI omni-moderation), principal and backup of different kinds; otherwise 422. It is global: courses cannot override it.'
       operationId: putTutorModelCandidates
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: function, in: path, required: true, schema: {type: string}}, {$ref: '#/components/parameters/ModelAssignmentIdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModelCandidateChainInput'}}}}
-      responses: {'200': {description: Applied TUTOR candidate chain, content: {application/json: {schema: {$ref: '#/components/schemas/ModelCandidateChain'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Applied candidate chain, content: {application/json: {schema: {$ref: '#/components/schemas/ModelCandidateChain'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /tutor/interactions:
     post:
       summary: Invoke the protected tutor from practice-service
@@ -1505,6 +1600,77 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/GenerationForbidden' }
         '503': { description: El servicio de cursos no respondió y no se pudo verificar al docente (solo con el control de membresía activo). Reintentar. }
+  /v1/courses/{course_cohort_id}/inferences:
+    post:
+      tags: [Inferencias]
+      summary: Acepta una inferencia de Desafíos Prácticos (202) o devuelve la existente si el cuerpo es idéntico (200)
+      description: |
+        Persiste la operación antes de despacharla y no espera al modelo. Verifica, sin llamar al modelo, la flag
+        `evaluator_enabled` (ausente o false: 409 `evaluator_disabled`), el modo de IA del curso (409 `ai_disabled`;
+        Cursos caído: 503 `course_mode_unavailable`), el modelo asignado a `PRACTICAL_GRADER` (503 `model_unavailable`)
+        y la bolsa propia del práctico (503 `budget_exhausted`). Un rechazo no deja estado: se puede reenviar el mismo
+        `inference_id`. `request_sha256` es el SHA-256 de los bytes exactos del cuerpo. Contrato completo:
+        `llm-service-v1-inferencias.openapi.yaml` 0.2.0.
+      operationId: crearInferencia
+      security: [{ serviceJwt: [llm.inference.invoke] }]
+      parameters:
+        - { name: course_cohort_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid }, description: 'Igual a inference_id del cuerpo.' }
+        - { name: X-Request-Id, in: header, required: true, schema: { type: string } }
+        - { name: traceparent, in: header, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InferenceRequest' }
+      responses:
+        '202':
+          description: Operación aceptada y persistida; trae `Location`.
+          headers:
+            Location: { schema: { type: string } }
+          content: { application/json: { schema: { $ref: '#/components/schemas/InferenceOperation' } } }
+        '200':
+          description: Mismo cuerpo que una operación existente; no hay una nueva invocación.
+          content: { application/json: { schema: { $ref: '#/components/schemas/InferenceOperation' } } }
+        '400': { description: 'validation_error: campos, Idempotency-Key distinto de inference_id, purpose desconocido o cotas fuera de política.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '401': { description: 'unauthorized: sin identidad de servicio o sin el scope.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '409': { description: 'evaluator_disabled o ai_disabled.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '413': { description: 'payload_too_large.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '422': { description: 'idempotency_key_reused o unsupported_response_schema.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '503': { description: 'budget_exhausted, course_mode_unavailable o model_unavailable, con Retry-After.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+  /v1/courses/{course_cohort_id}/inferences/{inference_id}:
+    get:
+      tags: [Inferencias]
+      summary: Estado y resultado de una inferencia; nunca dispara una ejecución
+      description: Funciona aunque el evaluador esté deshabilitado. Si la salida se purgó por retención, `output` no viene y `output_purged_at` sí.
+      operationId: consultarInferencia
+      security: [{ serviceJwt: [llm.inference.invoke] }]
+      parameters:
+        - { name: course_cohort_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: inference_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Request-Id, in: header, required: true, schema: { type: string } }
+        - { name: traceparent, in: header, required: false, schema: { type: string } }
+      responses:
+        '200': { description: Operación en su estado actual., content: { application/json: { schema: { $ref: '#/components/schemas/InferenceOperation' } } } }
+        '401': { description: 'unauthorized.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '404': { description: 'not_found: no existe para este llamador y esta cohorte.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+  /v1/courses/{course_cohort_id}/inferences/{inference_id}/cancellation:
+    post:
+      tags: [Inferencias]
+      summary: Cancela una inferencia todavía no despachada (sin gasto)
+      description: Idempotente. Solo se cancelan `ACCEPTED` y `WAITING`; libera la reserva. Lo despachado o terminado responde 409 `already_dispatched`.
+      operationId: cancelarInferencia
+      security: [{ serviceJwt: [llm.inference.invoke] }]
+      parameters:
+        - { name: course_cohort_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: inference_id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: X-Request-Id, in: header, required: true, schema: { type: string } }
+        - { name: traceparent, in: header, required: false, schema: { type: string } }
+      responses:
+        '200': { description: Operación cancelada (o ya lo estaba)., content: { application/json: { schema: { $ref: '#/components/schemas/InferenceOperation' } } } }
+        '401': { description: 'unauthorized.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '404': { description: 'not_found.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
+        '409': { description: 'already_dispatched.', content: { application/problem+json: { schema: { $ref: '#/components/schemas/InferenceProblem' } } } }
   /v1/courses/{courseCohortId}/open-answer-corrections:
     post:
       tags: [OpenAnswerCorrection]
@@ -1872,7 +2038,7 @@ paths:
                   value: { title: Conflict, status: 409, detail: La pregunta alcanzó el tope de 3 regeneraciones, error: regeneration_limit_reached, limit: 3, request_id: req-1 }
                 ai_disabled:
                   summary: Curso sin IA
-                  value: { type: 'urn:tpi:llm:problem:ai-disabled', title: AI disabled, status: 409, detail: Este curso no usa IA., code: LLM_AI_DISABLED, error: ai_disabled, course_cohort_id: 0776184b-0000-4000-8000-000000000000 }
+                  value: { type: 'urn:tpi:llm:problem:ai-disabled', title: AI disabled, status: 409, detail: Este curso no usa IA., code: AI_DISABLED, error: ai_disabled, course_cohort_id: 0776184b-0000-4000-8000-000000000000 }
         '429':
           description: Cuota del generador agotada.
           content:
@@ -2080,7 +2246,7 @@ paths:
         '401': {description: Servicio o scope incorrecto, content: {application/problem+json: {schema: {type: object}}}}
         '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
         '409':
-          description: "El material no supera el umbral de calidad de la ingesta o el curso no usa IA (LLM_AI_DISABLED)."
+          description: "El material no supera el umbral de calidad de la ingesta o el curso no usa IA (AI_DISABLED)."
           content:
             application/problem+json:
               schema:
@@ -3067,7 +3233,7 @@ paths:
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
         '409':
-          description: "Draft conflict o curso sin IA (LLM_AI_DISABLED)."
+          description: "Draft conflict o curso sin IA (AI_DISABLED)."
           content:
             application/problem+json:
               schema:
@@ -3151,7 +3317,7 @@ paths:
         '202': {$ref: '#/components/responses/CalibrationRun'}
         '403': {$ref: '#/components/responses/Problem'}
         '409':
-          description: "Conflict (draft sin rebase) o curso sin IA (LLM_AI_DISABLED). Se distinguen por error o code."
+          description: "Conflict (draft sin rebase) o curso sin IA (AI_DISABLED). Se distinguen por error o code."
           content:
             application/problem+json:
               schema:
@@ -3808,7 +3974,7 @@ paths:
         '400': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
-        '409': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/DraftRunProviderNotCertified'}
         '422': {$ref: '#/components/responses/Problem'}
   /courses/{courseId}/calibrations/{runId}/cancellation:
     post:
@@ -4065,7 +4231,7 @@ components:
             title: AI disabled
             status: 409
             detail: Este curso no usa IA.
-            code: LLM_AI_DISABLED
+            code: AI_DISABLED
             error: ai_disabled
             course_cohort_id: 0776184b-0000-4000-8000-000000000000
     CourseCohortNotFound:
@@ -4100,11 +4266,36 @@ components:
             timestamp: '2026-10-12T15:04:05Z'
             error: calibration_dependency_unavailable
             course_cohort_id: 0776184b-0000-4000-8000-000000000000
+    DraftRunProviderNotCertified:
+      description: 'El deployment elegido no tiene la ventana de contexto certificada (code=PROVIDER_LIMITS_UNAVAILABLE) o el curso no tiene un evaluador asignado (code=CALIBRATED_PROVIDER_UNAVAILABLE). Antes estos dos casos respondían 503; el front debe leer `code` y mostrar el detalle accionable. Cobertura por proveedor y camino para los que no publican la ventana: docs/03-capacidades-de-ia/golden-set-y-calibracion/15-certificacion-de-capacidades-de-deployment.md.'
+      content:
+        application/problem+json:
+          schema: {type: object}
+          examples:
+            providerLimitsUnavailable:
+              value:
+                type: 'urn:tpi:llm:problem:provider-limits-unavailable'
+                title: Conflict
+                status: 409
+                detail: El modelo elegido no tiene límites certificados. Probá con otro modelo o pedí al administrador que recertifique el proveedor.
+                code: PROVIDER_LIMITS_UNAVAILABLE
+                request_id: req-1
+            calibratedProviderUnavailable:
+              value:
+                type: 'urn:tpi:llm:problem:calibrated-provider-unavailable'
+                title: Conflict
+                status: 409
+                detail: El curso no tiene un modelo de evaluación asignado. Asigná un modelo antes de calibrar.
+                code: CALIBRATED_PROVIDER_UNAVAILABLE
+                request_id: req-1
     RateLimited:
       description: 'Too many connection tests in the last minute for this user (HU 10087). Retry-After says how many seconds to wait; the problem carries error=rate_limited and retry_after.'
       headers: {Retry-After: {schema: {type: integer, minimum: 1}}}
       content: {application/problem+json: {schema: {type: object}}}
     Problem: {description: 'RFC 9457 Problem Details con las extensiones comunes: `code` (identificador estable), `params` (datos variables, puede ser `{}`), `errors` (lista de errores de validacion, `[]` si no aplica) y `timestamp` (ISO-8601 UTC).'}
+    ModelNotRegistrable:
+      description: 'Invalid request, or a model the provider does not offer (fixed list of Groq, OpenRouter and Gemini) or the server does not enable (llm.providers.discovery.allowed-models): code=VALIDATION_ERROR, error=validation_error, field=model_id. Nothing is saved.'
+      content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}
     GenerationForbidden:
       description: El usuario no tiene el rol PROFESSOR o, con el control de membresía activo, no es docente de esa cohorte; la respuesta es la misma para un curso ajeno y para uno inexistente.
       content:
@@ -4169,7 +4360,7 @@ components:
         title: { type: string, example: AI disabled }
         status: { type: integer, const: 409 }
         detail: { type: string, example: Este curso no usa IA. }
-        code: { type: string, const: LLM_AI_DISABLED }
+        code: { type: string, const: AI_DISABLED }
         error: { type: string, const: ai_disabled }
         course_cohort_id: { type: string, format: uuid }
         instance: { type: string }
@@ -4216,7 +4407,7 @@ components:
         - LLM_IDEMPOTENCY_KEY_REUSED
         - LLM_QUOTA_EXCEEDED
         - LLM_AI_BUDGET_EXHAUSTED
-        - LLM_AI_DISABLED
+        - AI_DISABLED
         - LLM_COURSE_COHORT_NOT_FOUND
         - LLM_AI_BALANCE_EXHAUSTED
         - LLM_AI_PRICING_UNAVAILABLE
@@ -4260,7 +4451,7 @@ components:
         - LLM_DELEGATED_IDENTITY_INVALID
         - LLM_AGENT_GUARDRAIL_BLOCKED
         - LLM_AGENT_MENTION_IN_PROGRESS
-        - LLM_UNKNOWN_SKILL_KEY
+        - UNKNOWN_SKILL_KEY
         - LLM_SKILL_ORIGIN_NOT_FOUND
         - LLM_SKILL_SOURCE_NOT_PUBLIC
         - LLM_SKILL_TARGET_ALREADY_EXISTS
@@ -4316,13 +4507,16 @@ components:
         - LLM_DEPLOYMENT_DISABLED
         - LLM_DEPLOYMENT_FOREIGN_SCOPE
         - LLM_DEPLOYMENT_KIND_MISMATCH
+        - LLM_PERSONAL_KEY_NOT_ALLOWED
         - LLM_PROVIDER_NOT_INSTALLED
         - LLM_FUNCTION_NOT_CUSTOMIZABLE
         - LLM_CHAIN_SIZE_INVALID
         - LLM_CHAIN_DUPLICATE
         - LLM_CHAIN_PRIORITIES_INVALID
         - LLM_CHAIN_PROVIDERS_NOT_DISTINCT
-        - LLM_CHAIN_BACKUPS_TUTOR_ONLY
+        - LLM_CHAIN_FUNCTION_NOT_SUPPORTED
+        - LLM_CHAIN_CLASSIFIERS_NOT_DISTINCT
+        - LLM_AI_SETUP_DEPRECATED
         - LLM_CONVERSATION_CLOSED
         - LLM_SKILL_SOURCE_NOT_AVAILABLE
         - LLM_DRAFT_NO_APPROVED_QUESTIONS
@@ -4778,6 +4972,13 @@ components:
       required: [id, attempt_id, assignment_id, calibration_run_id, state, reason, queued_at]
       properties: {id: {type: string, format: uuid}, attempt_id: {type: string, format: uuid}, assignment_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid, description: 'Immutable calibration version applied to the attempt'}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, reason: {type: string, enum: [CALIBRATION_UNAVAILABLE]}, queued_at: {type: string, format: date-time}}
     Job: {type: object, required: [id, state], properties: {id: {type: string, format: uuid}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}}}
+    EvaluationPromptDraftInput: {type: object, required: [teacher_prompt, dimensions], properties: {teacher_prompt: {type: string, minLength: 1, maxLength: 4000}, dimensions: {type: array, minItems: 1, maxItems: 10, description: 'Pesos > 0 que suman 100; claves únicas', items: {$ref: '#/components/schemas/RubricDimensionInput'}}}}
+    RubricDimensionInput: {type: object, required: [key, name, weight, description, anchors], properties: {key: {type: string, pattern: '^[a-z0-9_]{1,40}$'}, name: {type: string, maxLength: 120}, weight: {type: number, exclusiveMinimum: 0, maximum: 100}, description: {type: string, maxLength: 1000}, anchors: {type: object, required: [low, medium, high], properties: {low: {$ref: '#/components/schemas/RubricAnchorInput'}, medium: {$ref: '#/components/schemas/RubricAnchorInput'}, high: {$ref: '#/components/schemas/RubricAnchorInput'}}}}}
+    RubricAnchorInput: {type: object, required: [behavior, reference_score], properties: {behavior: {type: string, maxLength: 1000}, reference_score: {type: integer, minimum: 0, maximum: 100}, example: {type: string, maxLength: 1000}}}
+    EvaluationPromptDraft: {type: object, required: [id, state], description: 'Job del asistente; result solo con state COMPLETED y error solo con FAILED', properties: {id: {type: string, format: uuid}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, result: {type: object, required: [detailed_prompt, warnings, generator_version], properties: {detailed_prompt: {type: string, maxLength: 12000}, warnings: {type: array, maxItems: 20, items: {type: object, required: [type, message], properties: {type: {type: string, enum: [AMBIGUITY, ASSUMPTION, WEIGHT_INCONSISTENCY, OTHER]}, message: {type: string, maxLength: 500}}}}, generator_version: {type: string}, model_id: {type: string}}}, error: {type: string, enum: [AI_DISABLED, BUDGET_EXHAUSTED, INVALID_MODEL_OUTPUT, AUTHORING_FAILED]}}}
+    RubricDetailedPrompt: {type: object, required: [rubric_version_id, detailed_prompt, origin, approved_at], properties: {rubric_version_id: {type: string, format: uuid}, detailed_prompt: {type: string}, origin: {type: string, enum: [GENERATED, EDITED]}, generator_version: {type: string}, approved_by_user_id: {type: string, format: uuid}, approved_at: {type: string, format: date-time}}}
+    SyntheticGoldenSetProposal: {type: object, required: [id, state], description: 'Job con los casos propuestos; error solo con FAILED', properties: {id: {type: string, format: uuid}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, error: {type: string, enum: [AI_DISABLED, BUDGET_EXHAUSTED, INVALID_MODEL_OUTPUT, AUTHORING_FAILED]}, items: {type: array, items: {$ref: '#/components/schemas/SyntheticGoldenSetCaseProposal'}}}}
+    SyntheticGoldenSetCaseProposal: {type: object, required: [id, transcript, author, review_state], properties: {id: {type: string, format: uuid}, transcript: {type: array, items: {$ref: '#/components/schemas/TranscriptMessage'}}, challengeContext: {type: object, additionalProperties: true}, author: {type: string}, review_state: {type: string, enum: [DRAFT]}, suggestion: {type: object, description: 'Notas sugeridas por la IA; el docente las confirma o edita al cargar el caso', required: [target_level, reference_scores, score_justifications], properties: {target_level: {type: string, enum: [LOW, MEDIUM, HIGH]}, reference_scores: {type: object, additionalProperties: {type: integer, minimum: 0, maximum: 100}}, score_justifications: {type: object, additionalProperties: {type: string}}, generator_version: {type: string}, model_id: {type: string}}}}}
     RubricPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/RubricVersion'}}}}
     GoldenSetPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/GoldenSetVersion'}}}}
     CourseGoldenSetPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/CourseGoldenSetVersion'}}}}
@@ -5022,7 +5223,7 @@ components:
         breaker: {type: string, enum: [CLOSED, HALF_OPEN, OPEN]}
         timeout_ms: {type: ['integer', 'null'], format: int64, description: Timeout propio en ms; null usa el general}
     ModelCandidateChain:
-      allOf: [{$ref: '#/components/schemas/ModelCandidateChainInput'}, {type: object, required: [function, enabled], properties: {function: {type: string, enum: [TUTOR]}, enabled: {type: boolean}}}]
+      allOf: [{$ref: '#/components/schemas/ModelCandidateChainInput'}, {type: object, required: [function, enabled], properties: {function: {type: string, enum: [TUTOR, SOCIAL_MODERATION]}, enabled: {type: boolean}}}]
     ProviderCredentialInput:
       type: object
       required: [provider_key, display_name]
@@ -5052,12 +5253,12 @@ components:
     ProviderCredentialModel:
       type: object
       required: [id, model_id, kind]
-      properties: {id: {type: string, format: uuid}, model_id: {type: string}, kind: {type: string, enum: [chat, embedding]}}
+      properties: {id: {type: string, format: uuid}, model_id: {type: string}, kind: {type: string, enum: [chat, embedding, moderation]}}
     ProviderCredentialUsage:
       type: object
       required: [function, role, deployment_id, model_id]
       properties:
-        function: {type: string, enum: [TUTOR, MODERATOR, EVALUATOR, EMBEDDING, GENERATOR]}
+        function: {type: string, enum: [TUTOR, MODERATOR, EVALUATOR, EMBEDDING, GENERATOR, PRACTICAL_GRADER]}
         role: {type: string, description: 'principal, "respaldo N" or candidato'}
         deployment_id: {type: string, format: uuid}
         model_id: {type: string}
@@ -5087,13 +5288,20 @@ components:
     DiscoveredProviderModel:
       type: object
       required: [model_id, kind]
-      properties: {model_id: {type: string}, display_name: {type: string}, kind: {type: string, enum: [chat, embedding]}}
+      properties:
+        model_id: {type: string}
+        display_name: {type: string}
+        kind: {type: string, enum: [chat, embedding, moderation]}
+        recommended_for:
+          type: array
+          description: Funciones para las que es el modelo recomendado. Se omite si no lo es para ninguna.
+          items: {type: string, enum: [tutor, evaluator, generator, moderator, social_moderation]}
     ProviderModelRegistration:
       type: object
       required: [model_id]
       properties:
         model_id: {type: string, minLength: 1}
-        kind: {type: string, enum: [chat, embedding], description: 'Optional; inferred from the name (contains "embed") when absent'}
+        kind: {type: string, enum: [chat, embedding, moderation], description: 'Optional; inferred from the name when absent (contains "embed": embedding; a moderation classifier: moderation). moderation for a model that is not a classifier answers 400 validation_error'}
     ProviderProblem:
       type: object
       description: 'RFC 7807 of the providers screen (ADR-027). The text in detail is for the user.'
@@ -5105,7 +5313,7 @@ components:
         instance: {type: string}
         request_id: {type: string}
         error: {type: string, enum: [credential_duplicated, credential_in_use, model_limit, secret_store_unavailable, validation_error, provider_unavailable]}
-        field: {type: string, enum: [display_name], description: 'Only with credential_duplicated. Before HU 10111 it could also be baseUrl'}
+        field: {type: string, enum: [display_name, model_id], description: 'display_name only with credential_duplicated (before HU 10111 it could also be baseUrl); model_id only with validation_error when the model cannot be registered'}
         usages: {type: array, items: {type: string}, description: 'Only with credential_in_use, e.g. "TUTOR · principal · llama-3.3-70b-versatile"'}
         provider_code: {type: string, description: 'Provider error code, e.g. PROVIDER_AUTHENTICATION_FAILED'}
         code: {$ref: '#/components/schemas/LlmErrorCode'}
@@ -5126,7 +5334,7 @@ components:
       type: object
       required: [function, source, backups, activation_state]
       properties:
-        function: {type: string, enum: [TUTOR, MODERATOR, EVALUATOR, EMBEDDING]}
+        function: {type: string, enum: [TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER]}
         source: {type: string, enum: [COURSE, GLOBAL]}
         principal_model_deployment_id: {type: string, format: uuid, nullable: true}
         backups: {type: array, items: {$ref: '#/components/schemas/CourseModelBackup'}}
@@ -5142,7 +5350,7 @@ components:
         model_id: {type: string}
         model_version: {type: string, nullable: true}
         state: {type: string, enum: [ENABLED, DISABLED]}
-        kind: {type: string, enum: [chat, embedding], description: 'Embeddings only offers embedding models; the other functions, chat models'}
+        kind: {type: string, enum: [chat, embedding, moderation], description: 'Embeddings only offers embedding models; the other functions, chat models'}
         credential_id: {type: string, format: uuid}
         credential_name: {type: string}
         credential_scope: {type: string, enum: [GLOBAL, COURSE, USER], description: 'GLOBAL: platform key (admin). COURSE: legacy course key. USER: one of my keys'}
@@ -5159,8 +5367,8 @@ components:
         credential_id: {type: string, format: uuid, nullable: true}
         new_credential: {allOf: [{$ref: '#/components/schemas/ProviderCredentialInput'}], nullable: true}
         model_id: {type: string, minLength: 1}
-        kind: {type: string, enum: [chat, embedding], nullable: true, description: 'Inferred from the model name when absent'}
-        functions: {type: array, minItems: 1, items: {type: string, enum: [tutor, moderator, evaluator, embedding]}}
+        kind: {type: string, enum: [chat, embedding, moderation], nullable: true, description: 'Inferred from the model name when absent'}
+        functions: {type: array, minItems: 1, items: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader]}}
     CourseAiSetupResult:
       type: object
       required: [credential_id, model, functions]
@@ -5301,7 +5509,7 @@ components:
       properties:
         kind: { type: string, enum: [THEORY, PRACTICAL], description: "El generador real de cada tipo llega con su historia; el simulado procesa ambos." }
         total_questions: { type: integer, minimum: 1, maximum: 30, description: "Tope configurable (llm.generator.max-questions)." }
-        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta; suma 100. La clave se acepta en mayúscula (`MULTIPLE_CHOICE`) o en snake_case (`multiple_choice`, la que manda el front compartido); la misma clave en las dos formas se rechaza.", propertyNames: { enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER, multiple_choice, true_false, short_answer, open_answer] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
+        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta; suma 100. La clave se acepta en mayúscula (`MULTIPLE_CHOICE`) o en snake_case (`multiple_choice`, la que manda el front compartido); la misma clave en las dos formas se rechaza.", propertyNames: { enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER, MATCHING, ORDERING, MISSING_WORD, multiple_choice, true_false, short_answer, open_answer, matching, ordering, missing_word] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         difficulty_percent: { type: object, description: "Porcentaje entero por dificultad; suma 100. Un nivel único es 100 % en ese nivel. La clave se acepta en mayúscula (`EASY`) o en snake_case (`easy`).", propertyNames: { enum: [EASY, MEDIUM, HARD, easy, medium, hard] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         documents:
           type: array
@@ -5330,7 +5538,7 @@ components:
         started_at: { type: string, format: date-time, description: Inicio del intento en curso o del último. }
         finished_at: { type: string, format: date-time, description: Solo en READY o FAILED. }
         attempts: { type: integer, minimum: 0, description: Intentos de procesamiento iniciados. }
-        failure_code: { type: string, enum: [GENERATION_FAILED, INSUFFICIENT_MATERIAL, INVALID_REQUEST, ATTEMPTS_EXHAUSTED, AI_DISABLED], description: Motivo del último fallo; un pedido que espera un reintento lo conserva. }
+        failure_code: { type: string, enum: [GENERATION_FAILED, INSUFFICIENT_MATERIAL, INVALID_REQUEST, ATTEMPTS_EXHAUSTED, AI_DISABLED, PERSONAL_KEY_FAILED], description: 'Motivo del último fallo; un pedido que espera un reintento lo conserva. PERSONAL_KEY_FAILED (4.7.0): falló la key personal que el docente activó para el generador; no se reintenta ni cae a la key del sistema.' }
         failure_detail: { type: string, description: Explicación sin datos internos. }
         parameters: { $ref: '#/components/schemas/GenerationRequestParameters' }
     OpenAnswerCorrectionRequest:
@@ -5392,7 +5600,7 @@ components:
         opcional ausente no se envía. Solo lo ve el docente que hizo el pedido (el resto recibe 404): las indicaciones libres
         nunca llegan a otro docente.
       properties:
-        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta pedido.", propertyNames: { enum: [multiple_choice, true_false, short_answer, open_answer] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
+        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta pedido.", propertyNames: { enum: [multiple_choice, true_false, short_answer, open_answer, matching, ordering, missing_word] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         difficulty_percent: { type: object, description: "Porcentaje entero por dificultad pedido.", propertyNames: { enum: [easy, medium, hard] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         documents:
           type: array
@@ -5453,7 +5661,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         position: { type: integer, minimum: 1 }
-        type: { type: string, enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER] }
+        type: { type: string, enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER, MATCHING, ORDERING, MISSING_WORD] }
         difficulty: { type: string, enum: [EASY, MEDIUM, HARD] }
         statement: { type: string, description: "Enunciado de la pregunta. Puede ser nulo si generation_failed es true." }
         options:
@@ -5463,6 +5671,22 @@ components:
         correct_option_index: { type: integer, minimum: 0, description: "Índice (0-based) de la opción correcta para MULTIPLE_CHOICE." }
         correct_answer: { type: boolean, description: "Respuesta esperada para TRUE_FALSE." }
         expected_answer: { type: string, description: "Respuesta esperada para SHORT_ANSWER o guía esperada para OPEN_ANSWER." }
+        pairs:
+          type: array
+          minItems: 2
+          items: { $ref: '#/components/schemas/DraftQuestionPair' }
+          description: "MATCHING: pares correctos (por ejemplo concepto y definición). Cada `left` y cada `right` aparece una sola vez."
+        ordered_items:
+          type: array
+          minItems: 3
+          items: { type: string, minLength: 1 }
+          description: "ORDERING: elementos en el orden correcto, sin repetidos. El orden en que se muestran lo decide quien presenta la pregunta."
+        text: { type: string, description: "MISSING_WORD: texto con un marcador `___` por cada hueco, en el mismo orden que `gaps`." }
+        gaps:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/DraftQuestionGap' }
+          description: "MISSING_WORD: opciones de cada hueco y la correcta."
         review_status: { type: string, enum: [PENDING, APPROVED, DISCARDED] }
         edited: { type: boolean, description: "Indica si la pregunta fue modificada manualmente por el docente." }
         regenerations_used: { type: integer, minimum: 0, maximum: 3, description: "Cantidad de regeneraciones consumidas por esta pregunta." }
@@ -5483,6 +5707,20 @@ components:
             instruction_suspect:
               type: boolean
               description: "Advertencia para la revisión: el fragmento trae posibles instrucciones embebidas o delimitadores falsos. Marca el fragmento, no bloquea la generación."
+    DraftQuestionPair:
+      type: object
+      required: [left, right]
+      description: "Par correcto de una pregunta MATCHING."
+      properties:
+        left: { type: string, minLength: 1 }
+        right: { type: string, minLength: 1 }
+    DraftQuestionGap:
+      type: object
+      required: [options, correct_index]
+      description: "Hueco de una pregunta MISSING_WORD."
+      properties:
+        options: { type: array, minItems: 2, items: { type: string, minLength: 1 } }
+        correct_index: { type: integer, minimum: 0, description: "Índice (desde 0) de la opción correcta." }
     EditDraftQuestion:
       type: object
       required: [statement]
@@ -5496,6 +5734,22 @@ components:
         correct_option_index: { type: integer, minimum: 0, description: "Índice de la opción correcta para MULTIPLE_CHOICE." }
         correct_answer: { type: boolean, description: "Respuesta esperada para TRUE_FALSE." }
         expected_answer: { type: string, description: "Respuesta esperada para SHORT_ANSWER o guía para OPEN_ANSWER." }
+        pairs:
+          type: array
+          minItems: 2
+          items: { $ref: '#/components/schemas/DraftQuestionPair' }
+          description: "MATCHING: pares correctos (por ejemplo concepto y definición). Cada `left` y cada `right` aparece una sola vez."
+        ordered_items:
+          type: array
+          minItems: 3
+          items: { type: string, minLength: 1 }
+          description: "ORDERING: elementos en el orden correcto, sin repetidos. El orden en que se muestran lo decide quien presenta la pregunta."
+        text: { type: string, description: "MISSING_WORD: texto con un marcador `___` por cada hueco, en el mismo orden que `gaps`." }
+        gaps:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/DraftQuestionGap' }
+          description: "MISSING_WORD: opciones de cada hueco y la correcta."
     ReviewDraftQuestion:
       type: object
       required: [review_status]
@@ -5831,6 +6085,35 @@ components:
       type: object
       required: [funded_usd, consumed_usd, remaining_usd]
       properties: {funded_usd: {$ref: '#/components/schemas/UsdAmount'}, consumed_usd: {$ref: '#/components/schemas/UsdAmount'}, remaining_usd: {$ref: '#/components/schemas/UsdAmount'}}
+    PersonalKeyActivationInput:
+      type: object
+      required: [model_deployment_id]
+      properties:
+        model_deployment_id: {type: string, format: uuid, description: 'Chat model of one of my active personal keys'}
+    PersonalKeyActivationPage:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/PersonalKeyActivation'}}
+    PersonalKeyActivation:
+      type: object
+      required: [function, owner_user_id, mine, status, updated_at]
+      properties:
+        function: {type: string, enum: [generator, tutor]}
+        owner_user_id: {type: string, format: uuid, description: Teacher who activated it}
+        mine: {type: boolean}
+        status: {type: string, enum: [ACTIVE, UNAVAILABLE], description: 'UNAVAILABLE when the key or the model was disabled or removed; then the platform key is used'}
+        model:
+          type: object
+          description: Only for its owner
+          required: [model_deployment_id, model_id, credential_id, credential_name]
+          properties:
+            model_deployment_id: {type: string, format: uuid}
+            model_id: {type: string}
+            credential_id: {type: string, format: uuid}
+            credential_name: {type: string}
+        last_failure_at: {type: string, format: date-time, description: 'Last failed call with the key in the course in the last 24 h; only for its owner'}
+        updated_at: {type: string, format: date-time}
     CourseConsumptionSummary:
       type: object
       required: [course_cohort_id, period, include_non_ai, estimated, calls, tokens_in, tokens_out, cost_usd, providers]
@@ -5854,6 +6137,15 @@ components:
               tokens_in: {type: integer, format: int64, minimum: 0}
               tokens_out: {type: integer, format: int64, minimum: 0}
               cost_usd: {$ref: '#/components/schemas/UsdAmount'}
+        personal_keys:
+          type: object
+          description: 'Desde 4.7.0: lo gastado con keys personales de docentes, fuera de los totales y del desglose anteriores; no cuenta contra el presupuesto del curso. Agregado, sin nombre de key ni docente.'
+          required: [calls, tokens_in, tokens_out, cost_usd]
+          properties:
+            calls: {type: integer, format: int64, minimum: 0}
+            tokens_in: {type: integer, format: int64, minimum: 0}
+            tokens_out: {type: integer, format: int64, minimum: 0}
+            cost_usd: {$ref: '#/components/schemas/UsdAmount'}
     ConsumptionSummary:
       type: object
       required: [period, include_non_ai, month, balance, estimated]
@@ -6702,3 +6994,95 @@ components:
         effective_to: {type: string, format: date-time, nullable: true}
         changed_by_user_id: {type: string, format: uuid, nullable: true}
         reason: {type: string}
+    InferenceMessage:
+      type: object
+      required: [role, content]
+      properties:
+        role: { type: string, enum: [system, user] }
+        content: { type: string, minLength: 1, description: 'Ya armado por el llamador; nunca se registra en logs.' }
+    InferenceRequest:
+      type: object
+      required: [contract_version, inference_id, purpose, messages, response_format]
+      properties:
+        contract_version: { type: integer, enum: [1] }
+        inference_id: { type: string, format: uuid }
+        purpose: { type: string, enum: [PRACTICAL_GRADER] }
+        evaluator_enabled: { type: boolean, description: 'Ausente o false: 409 evaluator_disabled.' }
+        external_reference: { type: string, maxLength: 255 }
+        messages: { type: array, minItems: 1, items: { $ref: '#/components/schemas/InferenceMessage' } }
+        response_format:
+          type: object
+          required: [type, schema]
+          properties:
+            type: { type: string, enum: [JSON_SCHEMA] }
+            schema: { type: object, additionalProperties: true, description: 'Subconjunto de JSON Schema acordado en el contrato 0.2.0.' }
+        execution:
+          type: object
+          properties:
+            max_output_tokens: { type: integer, minimum: 1, description: 'Acota la generación; el tope efectivo es el menor entre este valor y el de la configuración del servicio.' }
+            timeout_ms: { type: integer, minimum: 1 }
+    InferenceSchemaError:
+      type: object
+      required: [path, message]
+      properties:
+        path: { type: string, description: JSON Pointer }
+        message: { type: string }
+    InferenceOutput:
+      type: object
+      required: [raw_text, schema_valid]
+      properties:
+        raw_text: { type: string, description: 'Texto exacto del modelo, sin reparar.' }
+        parsed: { type: object, nullable: true, additionalProperties: true }
+        schema_valid: { type: boolean }
+        schema_errors: { type: array, items: { $ref: '#/components/schemas/InferenceSchemaError' } }
+    InferenceOperation:
+      type: object
+      required: [contract_version, inference_id, request_sha256, status, cost, created_at]
+      properties:
+        contract_version: { type: integer, enum: [1] }
+        inference_id: { type: string, format: uuid }
+        request_sha256: { type: string }
+        status: { type: string, enum: [ACCEPTED, WAITING, DISPATCHED, COMPLETED, FAILED, CANCELLED, OUTCOME_UNKNOWN] }
+        waiting_reason: { type: string, enum: [BUDGET_EXHAUSTED, COURSE_MODE_UNAVAILABLE, MODEL_UNAVAILABLE] }
+        failure:
+          type: object
+          required: [reason]
+          properties:
+            reason: { type: string, enum: [SCHEMA_INVALID, OUTPUT_TRUNCATED, MODEL_UNAVAILABLE, PROVIDER_ERROR, INTERNAL_ERROR] }
+            detail: { type: string }
+        output: { $ref: '#/components/schemas/InferenceOutput' }
+        output_purged_at: { type: string, format: date-time }
+        model:
+          type: object
+          properties:
+            provider: { type: string }
+            model_id: { type: string }
+            configuration_version: { type: string }
+        usage:
+          type: object
+          properties:
+            input_tokens: { type: integer }
+            output_tokens: { type: integer }
+            measurement: { type: string, enum: [PROVIDER_REPORTED, ESTIMATED] }
+        cost:
+          type: object
+          required: [state, measurement]
+          properties:
+            state: { type: string, enum: [NOT_CHARGED, CHARGED, UNCERTAIN] }
+            estimated_usd: { type: number, nullable: true }
+            measurement: { type: string, enum: [PROVIDER_REPORTED, ESTIMATED] }
+        finish_reason: { type: string, enum: [STOP, LENGTH, CONTENT_FILTER, ERROR] }
+        created_at: { type: string, format: date-time }
+        dispatched_at: { type: string, format: date-time }
+        completed_at: { type: string, format: date-time }
+    InferenceProblem:
+      type: object
+      description: 'application/problem+json; error es un código estable del contrato 0.2.0.'
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        error: { type: string, enum: [validation_error, unauthorized, forbidden, not_found, evaluator_disabled, ai_disabled, already_dispatched, payload_too_large, idempotency_key_reused, unsupported_response_schema, context_limit_exceeded, rate_limited, budget_exhausted, course_mode_unavailable, model_unavailable] }
+        request_id: { type: string }
+        retry_after: { type: integer }

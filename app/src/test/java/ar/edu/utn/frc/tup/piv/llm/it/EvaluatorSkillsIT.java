@@ -79,7 +79,7 @@ class EvaluatorSkillsIT extends AbstractIntegrationIT {
             asTeacher(put("/api/llm/courses/" + course + "/evaluator-skills"), course)
                 .content("{\"active_skill_keys\":[\"no-such-skill\"]}"))
         .andExpect(status().isUnprocessableEntity())
-        .andExpect(jsonPath("$.code").value("LLM_UNKNOWN_SKILL_KEY"));
+        .andExpect(jsonPath("$.code").value("UNKNOWN_SKILL_KEY"));
   }
 
   @Test

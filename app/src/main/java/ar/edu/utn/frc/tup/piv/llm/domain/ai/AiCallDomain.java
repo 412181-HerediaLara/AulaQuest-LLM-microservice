@@ -22,6 +22,8 @@ public enum AiCallDomain {
   GENERATOR("generator"),
   /** Correccion de respuestas abiertas. */
   OPEN_ANSWER_GRADER("open_answer_grader"),
+  /** Evaluador de desafíos prácticos, con su bolsa propia. */
+  PRACTICAL_GRADER("practical_grader"),
   /** Consumo de plataforma, sin curso (p. ej. calibracion). */
   PLATFORM("platform"),
   /** Llamada sin dominio informado. */
