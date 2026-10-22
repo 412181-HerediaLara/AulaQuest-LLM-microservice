@@ -47,7 +47,7 @@ class SyntheticGoldenSetControllerTest {
     when(service.propose(courseId, 2)).thenReturn(jobResult);
 
     var response =
-        controller.propose(courseId, new SyntheticGoldenSetController.ProposeRequest(2));
+        controller.propose(courseId, null, new SyntheticGoldenSetController.ProposeRequest(2));
 
     assertThat(response.getStatusCode().value()).isEqualTo(202);
     assertThat(response.getBody().items()).hasSize(1);
@@ -65,7 +65,7 @@ class SyntheticGoldenSetControllerTest {
         .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
 
     assertWriteForbidden(
-        () -> controller.propose(courseId, new SyntheticGoldenSetController.ProposeRequest(2)));
+        () -> controller.propose(courseId, null, new SyntheticGoldenSetController.ProposeRequest(2)));
     verify(service, never()).propose(any(), anyInt());
   }
 }

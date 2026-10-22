@@ -601,12 +601,48 @@ paths:
       responses: {'200': {$ref: '#/components/responses/GoldenSetCase'}, '403': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/synthetic-golden-set-cases:
     post:
-      summary: Propose Synthetic Golden Set Cases
+      summary: Propose Synthetic Golden Set Cases (templates; with dimensions the assistant drafts cases and suggests their scores, async)
       operationId: proposeSyntheticGoldenSetCases
       security: [{gatewayUser: []}, {gatewayService: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
-      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [count], properties: {count: {type: integer, minimum: 1, maximum: 20}}}}}}
-      responses: {'202': {$ref: '#/components/responses/Job'}, '403': {$ref: '#/components/responses/Problem'}}
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
+      requestBody: {required: false, content: {application/json: {schema: {type: object, properties: {count: {type: integer, minimum: 1, maximum: 20, description: 'Asistido: 1..5, por defecto 5'}, teacher_prompt: {type: string, maxLength: 4000}, challenge_context: {type: object, required: [statement], properties: {external_challenge_id: {type: string, maxLength: 120}, statement: {type: string, maxLength: 4000}}}, dimensions: {type: array, minItems: 1, maxItems: 10, description: 'Si viene, la propuesta es asistida y requiere challenge_context', items: {$ref: '#/components/schemas/RubricDimensionInput'}}}}}}}
+      responses: {'202': {description: Propuesta, content: {application/json: {schema: {$ref: '#/components/schemas/SyntheticGoldenSetProposal'}}}}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/synthetic-golden-set-cases/{proposalId}:
+    get:
+      summary: Get an assisted golden set proposal and, once completed, its cases with suggested scores
+      operationId: getSyntheticGoldenSetProposal
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: proposalId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Propuesta, content: {application/json: {schema: {$ref: '#/components/schemas/SyntheticGoldenSetProposal'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/rubrics/{versionId}/detailed-prompt:
+    put:
+      summary: Approve or edit the detailed prompt of a draft rubric version (origin decided by the server)
+      operationId: approveRubricDetailedPrompt
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [detailed_prompt], properties: {detailed_prompt: {type: string, minLength: 1, maxLength: 12000}, source_draft_id: {type: string, format: uuid, description: 'Borrador del asistente del que parte; si el texto es idéntico el origen queda GENERATED'}}}}}}
+      responses: {'200': {description: Prompt aprobado, content: {application/json: {schema: {$ref: '#/components/schemas/RubricDetailedPrompt'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+    get:
+      summary: Get the approved detailed prompt of a rubric version
+      operationId: getRubricDetailedPrompt
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Prompt aprobado, content: {application/json: {schema: {$ref: '#/components/schemas/RubricDetailedPrompt'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/evaluation-prompt-drafts:
+    post:
+      summary: Request a detailed prompt for the tutor evaluator (async; only proposes, never activates)
+      operationId: requestEvaluationPromptDraft
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluationPromptDraftInput'}}}}
+      responses: {'202': {description: Pedido encolado, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluationPromptDraft'}}}}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/AiDisabled'}, '422': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/evaluation-prompt-drafts/{draftId}:
+    get:
+      summary: Get a detailed prompt request and, once completed, its result
+      operationId: getEvaluationPromptDraft
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: draftId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Estado del pedido, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluationPromptDraft'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/calibrations:
     get:
       summary: List Calibration Runs
@@ -877,7 +913,7 @@ paths:
       responses: {'204': {description: Model removed}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/model-assignments:
     get:
-      summary: 'Model of each function for the course (TUTOR, MODERATOR, EVALUATOR, EMBEDDING): source COURSE when customized, GLOBAL when inherited'
+      summary: 'Model of each function for the course (TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER): source COURSE when customized, GLOBAL when inherited'
       operationId: listCourseModelAssignments
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: The four functions, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignmentPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
@@ -885,13 +921,13 @@ paths:
     put:
       summary: 'Customize a function for the course. Only global enabled models or the course keys models. TUTOR accepts up to 2 backups of distinct configured providers; EVALUATOR stays PENDING_CALIBRATION until the course calibration passes'
       operationId: assignCourseModel
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader]}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignmentInput'}}}}
       responses: {'200': {description: The function as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '400': {description: 'Rule not met (other course model, wrong kind, repeated provider, too many backups)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: 'Rule not met, as the service answers it (validation_error): model of another course, wrong kind, repeated provider, too many backups, model not enabled or its provider not installed', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '403': {$ref: '#/components/responses/Problem'}}
     delete:
       summary: Go back to the global configuration for that function
       operationId: resetCourseModel
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader]}}]
       responses: {'200': {description: The function inheriting the global configuration, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '403': {$ref: '#/components/responses/Problem'}}
   /admin/course-model-overrides:
     get:
@@ -4561,6 +4597,13 @@ components:
       required: [id, attempt_id, assignment_id, calibration_run_id, state, reason, queued_at]
       properties: {id: {type: string, format: uuid}, attempt_id: {type: string, format: uuid}, assignment_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid, description: 'Immutable calibration version applied to the attempt'}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, reason: {type: string, enum: [CALIBRATION_UNAVAILABLE]}, queued_at: {type: string, format: date-time}}
     Job: {type: object, required: [id, state], properties: {id: {type: string, format: uuid}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}}}
+    EvaluationPromptDraftInput: {type: object, required: [teacher_prompt, dimensions], properties: {teacher_prompt: {type: string, minLength: 1, maxLength: 4000}, dimensions: {type: array, minItems: 1, maxItems: 10, description: 'Pesos > 0 que suman 100; claves únicas', items: {$ref: '#/components/schemas/RubricDimensionInput'}}}}
+    RubricDimensionInput: {type: object, required: [key, name, weight, description, anchors], properties: {key: {type: string, pattern: '^[a-z0-9_]{1,40}$'}, name: {type: string, maxLength: 120}, weight: {type: number, exclusiveMinimum: 0, maximum: 100}, description: {type: string, maxLength: 1000}, anchors: {type: object, required: [low, medium, high], properties: {low: {$ref: '#/components/schemas/RubricAnchorInput'}, medium: {$ref: '#/components/schemas/RubricAnchorInput'}, high: {$ref: '#/components/schemas/RubricAnchorInput'}}}}}
+    RubricAnchorInput: {type: object, required: [behavior, reference_score], properties: {behavior: {type: string, maxLength: 1000}, reference_score: {type: integer, minimum: 0, maximum: 100}, example: {type: string, maxLength: 1000}}}
+    EvaluationPromptDraft: {type: object, required: [id, state], description: 'Job del asistente; result solo con state COMPLETED y error solo con FAILED', properties: {id: {type: string, format: uuid}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, result: {type: object, required: [detailed_prompt, warnings, generator_version], properties: {detailed_prompt: {type: string, maxLength: 12000}, warnings: {type: array, maxItems: 20, items: {type: object, required: [type, message], properties: {type: {type: string, enum: [AMBIGUITY, ASSUMPTION, WEIGHT_INCONSISTENCY, OTHER]}, message: {type: string, maxLength: 500}}}}, generator_version: {type: string}, model_id: {type: string}}}, error: {type: string, enum: [AI_DISABLED, BUDGET_EXHAUSTED, INVALID_MODEL_OUTPUT, AUTHORING_FAILED]}}}
+    RubricDetailedPrompt: {type: object, required: [rubric_version_id, detailed_prompt, origin, approved_at], properties: {rubric_version_id: {type: string, format: uuid}, detailed_prompt: {type: string}, origin: {type: string, enum: [GENERATED, EDITED]}, generator_version: {type: string}, approved_by_user_id: {type: string, format: uuid}, approved_at: {type: string, format: date-time}}}
+    SyntheticGoldenSetProposal: {type: object, required: [id, state], description: 'Job con los casos propuestos; error solo con FAILED', properties: {id: {type: string, format: uuid}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, error: {type: string, enum: [AI_DISABLED, BUDGET_EXHAUSTED, INVALID_MODEL_OUTPUT, AUTHORING_FAILED]}, items: {type: array, items: {$ref: '#/components/schemas/SyntheticGoldenSetCaseProposal'}}}}
+    SyntheticGoldenSetCaseProposal: {type: object, required: [id, transcript, author, review_state], properties: {id: {type: string, format: uuid}, transcript: {type: array, items: {$ref: '#/components/schemas/TranscriptMessage'}}, challengeContext: {type: object, additionalProperties: true}, author: {type: string}, review_state: {type: string, enum: [DRAFT]}, suggestion: {type: object, description: 'Notas sugeridas por la IA; el docente las confirma o edita al cargar el caso', required: [target_level, reference_scores, score_justifications], properties: {target_level: {type: string, enum: [LOW, MEDIUM, HIGH]}, reference_scores: {type: object, additionalProperties: {type: integer, minimum: 0, maximum: 100}}, score_justifications: {type: object, additionalProperties: {type: string}}, generator_version: {type: string}, model_id: {type: string}}}}}
     RubricPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/RubricVersion'}}}}
     GoldenSetPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/GoldenSetVersion'}}}}
     CourseGoldenSetPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/CourseGoldenSetVersion'}}}}
@@ -4840,7 +4883,7 @@ components:
       type: object
       required: [function, role, deployment_id, model_id]
       properties:
-        function: {type: string, enum: [TUTOR, MODERATOR, EVALUATOR, EMBEDDING, GENERATOR]}
+        function: {type: string, enum: [TUTOR, MODERATOR, EVALUATOR, EMBEDDING, GENERATOR, PRACTICAL_GRADER]}
         role: {type: string, description: 'principal, "respaldo N" or candidato'}
         deployment_id: {type: string, format: uuid}
         model_id: {type: string}
@@ -4912,7 +4955,7 @@ components:
       type: object
       required: [function, source, backups, activation_state]
       properties:
-        function: {type: string, enum: [TUTOR, MODERATOR, EVALUATOR, EMBEDDING]}
+        function: {type: string, enum: [TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER]}
         source: {type: string, enum: [COURSE, GLOBAL]}
         principal_model_deployment_id: {type: string, format: uuid, nullable: true}
         backups: {type: array, items: {$ref: '#/components/schemas/CourseModelBackup'}}
@@ -4946,7 +4989,7 @@ components:
         new_credential: {allOf: [{$ref: '#/components/schemas/ProviderCredentialInput'}], nullable: true}
         model_id: {type: string, minLength: 1}
         kind: {type: string, enum: [chat, embedding, moderation], nullable: true, description: 'Inferred from the model name when absent'}
-        functions: {type: array, minItems: 1, items: {type: string, enum: [tutor, moderator, evaluator, embedding]}}
+        functions: {type: array, minItems: 1, items: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader]}}
     CourseAiSetupResult:
       type: object
       required: [credential_id, model, functions]

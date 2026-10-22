@@ -24,4 +24,11 @@ class ModelFunctionAssignableTest {
         .containsExactly(ModelFunction.SOCIAL_MODERATION);
     assertThat(ModelFunction.OPEN_ANSWER_GRADER.courseAssignable()).isFalse();
   }
+
+  @Test
+  void thePracticalGraderHasAModelOfItsOwnApartFromTheTutorEvaluator() {
+    assertThat(ModelFunction.PRACTICAL_GRADER.assignable()).isTrue();
+    assertThat(ModelFunction.PRACTICAL_GRADER.courseAssignable()).isTrue();
+    assertThat(ModelFunction.PRACTICAL_GRADER).isNotEqualTo(ModelFunction.EVALUATOR);
+  }
 }

@@ -19,13 +19,13 @@ import java.util.stream.Collectors;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
-/** Modelos por función de un curso (ADR-027 §4): Tutor, Moderador, Evaluador y
- * Embeddings. Sin personalizar, el curso usa la configuración global. */
+/** Modelos por función de un curso (ADR-027 §4): Tutor, Moderador, Evaluador,
+ * Embeddings y Evaluador de prácticos. Sin personalizar, rige la global. */
 @Service
 public class CourseModelAssignmentService {
   /** Funciones que un curso puede personalizar; el Generador sigue global. */
-  static final List<ModelFunction> COURSE_FUNCTIONS =
-      List.of(ModelFunction.TUTOR, ModelFunction.MODERATOR, ModelFunction.EVALUATOR, ModelFunction.EMBEDDING);
+  static final List<ModelFunction> COURSE_FUNCTIONS = List.of(ModelFunction.TUTOR, ModelFunction.MODERATOR,
+      ModelFunction.EVALUATOR, ModelFunction.EMBEDDING, ModelFunction.PRACTICAL_GRADER);
 
   /** Respaldos que admite el Tutor. */
   private static final int MAX_BACKUPS = 2;
@@ -70,7 +70,7 @@ public class CourseModelAssignmentService {
   }
 
   /** @param course curso
-   * @return las cuatro funciones con el modelo que rige y si es del curso o global */
+   * @return cada función con el modelo que rige y si es del curso o global */
   public List<FunctionView> list(UUID course) {
     List<FunctionView> views = new ArrayList<>();
     for (ModelFunction function : COURSE_FUNCTIONS) {
@@ -82,7 +82,7 @@ public class CourseModelAssignmentService {
     return views;
   }
 
-  /** Personaliza la función; el Evaluador queda pendiente de calibración.
+  /** Personaliza la función; solo el Evaluador espera la calibración.
    * @param course curso
    * @param function función a personalizar
    * @param requested principal primero y después los respaldos (solo Tutor)

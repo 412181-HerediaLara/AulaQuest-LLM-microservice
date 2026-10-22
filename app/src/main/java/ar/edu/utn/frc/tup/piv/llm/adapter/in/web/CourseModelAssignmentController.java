@@ -43,7 +43,7 @@ public class CourseModelAssignmentController {
     this.courses = coursesParam;
   }
 
-  /** "Modelos del curso": las cuatro funciones con su origen.
+  /** "Modelos del curso": las funciones del curso con su origen.
    * @param courseId curso
    * @return lo que rige para cada función */
   @GetMapping("${app.api.private-path}/courses/{courseId}/model-assignments")
@@ -143,7 +143,7 @@ public class CourseModelAssignmentController {
       @JsonProperty("assigned_by_user_id") UUID assignedBy,
       @JsonProperty("assigned_at") java.time.Instant assignedAt) { }
 
-  /** @param items las cuatro funciones */
+  /** @param items las funciones del curso */
   public record AssignmentPage(List<AssignmentView> items) { }
 
   /** @param function función en mayúscula
