@@ -69,17 +69,25 @@ public class JdbcAuthoringJobStore implements AuthoringJobStore {
 
   /** {@inheritDoc}. */
   @Override
-  public Optional<Claimed> claimNext(Duration lease) {
+  public Optional<Claimed> claimNext(Duration lease, int maxAttempts) {
+    failExhausted(maxAttempts);
     return jdbc.query(UPDATE + """
             status = 'RUNNING', attempts = attempts + 1, lease_until = now() + make_interval(secs => ?)
             where id = (
               select id from llm.evaluator_authoring_jobs
               where (status = 'QUEUED' and (lease_until is null or lease_until <= now()))
-                 or (status = 'RUNNING' and lease_until < now())
+                 or (status = 'RUNNING' and lease_until < now() and attempts < ?)
               order by created_at for update skip locked limit 1)
             returning\s""" + COLUMNS,
         (rs, row) -> new Claimed(map(rs), new Trace(rs.getString("request_id"), rs.getString("traceparent"))),
-        seconds(lease)).stream().findFirst();
+        seconds(lease), maxAttempts).stream().findFirst();
+  }
+
+  // Un intento vencido sin cerrarse (proceso caído) también cuenta:
+  // al agotarse, el trabajo falla en vez de repetirse.
+  private void failExhausted(int maxAttempts) {
+    jdbc.update(UPDATE + "status = 'FAILED', failure_code = 'AUTHORING_FAILED', " + CLOSE
+        + " where status = 'RUNNING' and lease_until < now() and attempts >= ?", maxAttempts);
   }
 
   /** {@inheritDoc}. */

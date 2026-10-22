@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedText;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -27,13 +28,12 @@ final class AuthoringPrompts {
     }
   }
 
-  /** Envuelve un dato entre etiquetas y quita cualquier cierre falso adentro.
+  /** Envuelve un dato entre etiquetas y neutraliza cualquier apertura o cierre
+   * de nuestras etiquetas adentro, sin distinguir mayúsculas.
    * @param tag nombre de la etiqueta
    * @param value dato del docente
    * @return el dato delimitado */
   static String delimit(String tag, String value) {
-    String close = "</" + tag + ">";
-    String safe = value == null ? "" : value.replace(close, "").replace("<" + tag + ">", "");
-    return "<" + tag + ">\n" + safe + "\n" + close + "\n";
+    return "<" + tag + ">\n" + UntrustedText.neutralize(value) + "\n</" + tag + ">\n";
   }
 }

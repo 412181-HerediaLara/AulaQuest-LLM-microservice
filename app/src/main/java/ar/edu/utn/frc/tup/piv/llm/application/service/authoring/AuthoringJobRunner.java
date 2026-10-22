@@ -37,8 +37,9 @@ public class AuthoringJobRunner {
   public static final String AUTHORING_FAILED = "AUTHORING_FAILED";
   /** Intentos máximos por trabajo. */
   static final int MAX_ATTEMPTS = 3;
-  /** Reserva de un intento: cubre el timeout y los reintentos del Gateway. */
-  static final Duration LEASE = Duration.ofMinutes(5);
+  /** Reserva de un intento: cubre el peor caso del golden set, 5 casos de hasta
+   * 60 s con los 3 intentos del Gateway cada uno. */
+  static final Duration LEASE = Duration.ofMinutes(15);
   /** Espera base entre intentos; crece con cada uno. */
   static final Duration RETRY_DELAY = Duration.ofSeconds(30);
   /** Logger del worker. */
@@ -58,7 +59,7 @@ public class AuthoringJobRunner {
 
   /** @return si había un trabajo para correr */
   public boolean runNext() {
-    var claimed = store.claimNext(LEASE);
+    var claimed = store.claimNext(LEASE, MAX_ATTEMPTS);
     claimed.ifPresent(this::process);
     return claimed.isPresent();
   }

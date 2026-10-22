@@ -95,4 +95,21 @@ class EvaluationPromptDraftIT extends AbstractIntegrationIT {
     assertThat(jdbc.queryForObject("select count(*) from llm.evaluator_authoring_jobs where course_cohort_id in (?, ?)",
         Integer.class, course, noAi)).isZero();
   }
+
+  @Test
+  void aJobWhoseLeaseExpiredAfterItsLastAttemptFailsInsteadOfRunningAgain() throws Exception {
+    UUID course = UUID.randomUUID();
+    String id = body(mvc.perform(asHumanTeacher(post(base(course)), course).content(BODY))
+        .andExpect(status().isAccepted())).path("id").asText();
+    jdbc.update("update llm.evaluator_authoring_jobs set status = 'RUNNING', attempts = 3,"
+        + " lease_until = now() - interval '1 minute' where id = ?::uuid", id);
+
+    while (runner.runNext()) {
+      // Corre lo encolado por este y otros tests del mismo contexto.
+    }
+
+    var failed = body(mvc.perform(asHumanTeacher(get(base(course) + "/" + id), course)).andExpect(status().isOk()));
+    assertThat(failed.path("state").asText()).isEqualTo("FAILED");
+    assertThat(failed.path("error").asText()).isEqualTo(AuthoringJobRunner.AUTHORING_FAILED);
+  }
 }

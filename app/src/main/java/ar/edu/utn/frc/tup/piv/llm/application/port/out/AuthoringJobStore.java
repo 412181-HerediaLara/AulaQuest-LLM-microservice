@@ -21,10 +21,12 @@ public interface AuthoringJobStore {
    * @return el trabajo, si es de ese curso y tipo */
   Optional<AuthoringJob> find(UUID courseCohortId, AuthoringJobKind kind, UUID id);
 
-  /** Toma el trabajo más viejo listo para correr, o uno cuyo intento venció.
+  /** Toma el trabajo más viejo listo para correr, o uno cuyo intento venció. Uno
+   * vencido que ya agotó sus intentos no se retoma: queda fallido.
    * @param lease cuánto tiempo queda reservado para este intento
+   * @param maxAttempts intentos máximos por trabajo
    * @return el trabajo con su traza, si había alguno */
-  Optional<Claimed> claimNext(Duration lease);
+  Optional<Claimed> claimNext(Duration lease, int maxAttempts);
 
   /** @param id trabajo
    * @param attempt intento que lo tomó

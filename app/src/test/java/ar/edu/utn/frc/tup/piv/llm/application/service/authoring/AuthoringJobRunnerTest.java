@@ -46,13 +46,13 @@ class AuthoringJobRunnerTest {
   private void claim(AuthoringJobKind kind, int attempts) {
     var job = new AuthoringJob(ID, new AuthoringJob.Owner(COURSE, TEACHER), kind, AuthoringJobStatus.RUNNING,
         attempts, new AuthoringJob.Payload("{\"in\":1}", null, null));
-    when(store.claimNext(AuthoringJobRunner.LEASE))
+    when(store.claimNext(AuthoringJobRunner.LEASE, AuthoringJobRunner.MAX_ATTEMPTS))
         .thenReturn(Optional.of(new AuthoringJobStore.Claimed(job, new AuthoringJobStore.Trace("req", "tp"))));
   }
 
   @Test
   void withNothingQueuedItDoesNothing() {
-    when(store.claimNext(any())).thenReturn(Optional.empty());
+    when(store.claimNext(any(), anyInt())).thenReturn(Optional.empty());
 
     assertThat(runner.runNext()).isFalse();
   }
@@ -123,12 +123,12 @@ class AuthoringJobRunnerTest {
   void aJobWithoutTraceStillRuns() {
     var job = new AuthoringJob(ID, new AuthoringJob.Owner(COURSE, null), AuthoringJobKind.PROMPT_DRAFT,
         AuthoringJobStatus.RUNNING, 1, new AuthoringJob.Payload("{}", null, null));
-    when(store.claimNext(any())).thenReturn(Optional.of(new AuthoringJobStore.Claimed(job, null)));
+    when(store.claimNext(any(), anyInt())).thenReturn(Optional.of(new AuthoringJobStore.Claimed(job, null)));
     when(task.run("{}")).thenReturn("{}");
 
     runner.runNext();
 
-    when(store.claimNext(any())).thenReturn(Optional.of(
+    when(store.claimNext(any(), anyInt())).thenReturn(Optional.of(
         new AuthoringJobStore.Claimed(job, new AuthoringJobStore.Trace(null, null))));
     runner.runNext();
     verify(store, org.mockito.Mockito.times(2)).complete(ID, 1, "{}");
