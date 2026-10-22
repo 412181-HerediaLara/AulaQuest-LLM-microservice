@@ -184,8 +184,8 @@ class AuthoringRequestControllerTest {
   void requiresIdempotencyCorrelationAndJsonContentType() throws Exception {
     mvc.perform(asService(post(base)).content(body()))
         .andExpect(status().isBadRequest())
-        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
-        .andExpect(jsonPath("$.error").value("validation_error"));
+        .andExpect(jsonPath("$.code").value("BAD_REQUEST"))
+        .andExpect(jsonPath("$.error").value("bad_request"));
 
     mvc.perform(asService(post(base), "", TRACE).header("Idempotency-Key", KEY).content(body()))
         .andExpect(status().isBadRequest());
