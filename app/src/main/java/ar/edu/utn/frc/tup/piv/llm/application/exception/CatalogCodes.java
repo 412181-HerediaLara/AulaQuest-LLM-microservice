@@ -22,6 +22,8 @@ public final class CatalogCodes {
   public static final String VALIDATION_INVALID_VALUE = "VALIDATION_INVALID_VALUE";
   /** Valor más largo que el máximo. */
   public static final String VALIDATION_TOO_LONG = "VALIDATION_TOO_LONG";
+  /** Un valor aparece repetido en un campo que no lo admite. */
+  public static final String VALIDATION_DUPLICATE = "VALIDATION_DUPLICATE";
   /** Permiso insuficiente. */
   public static final String FORBIDDEN = "FORBIDDEN";
   /** Dependencia caída. */

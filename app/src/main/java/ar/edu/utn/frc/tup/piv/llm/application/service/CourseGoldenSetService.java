@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetDetail;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +30,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class CourseGoldenSetService {
   /** Cantidad mínima de casos para publicar un golden set. */
+  /** Tipo de recurso que se informa en los conflictos del golden set. */
+  private static final String RESOURCE_TYPE = "goldenSet";
   private static final int MIN_CASES_TO_PUBLISH = 3;
   /** Cantidad máxima de casos permitida en un golden set. */
   private static final int MAX_CASES = 5;
@@ -100,7 +103,7 @@ public class CourseGoldenSetService {
    * @param baseVersionId versión publicada de la plataforma a copiar
    * @param actor docente que crea la copia
    * @return el nuevo borrador de golden set del curso
-   * @throws IllegalStateException si la versión base no existe/no está */
+   * @throws CodedException si la versión base no existe/no está */
   @Transactional
   public CourseGoldenSetVersion copyFromPublishedBase(
       UUID courseId, UUID baseVersionId, CallerIdentity actor) {
@@ -111,9 +114,12 @@ public class CourseGoldenSetService {
               .copyPublishedPlatformVersion(courseId, baseVersionId, actor.delegatedUserId())
               .orElseThrow(
                   () ->
-                      new IllegalStateException("La versión base no existe o no está publicada"));
+                      new CodedException(
+                          CatalogCodes.LLM_GOLDEN_SET_BASE_NOT_PUBLISHED,
+                          "La versión base no existe o no está publicada"));
     } catch (DuplicateKeyException e) {
-      throw new IllegalStateException("El curso ya posee un Golden Set", e);
+      throw new CodedException(
+          CatalogCodes.LLM_GOLDEN_SET_ALREADY_EXISTS, "El curso ya posee un Golden Set", e);
     }
     if (audit != null) {
       audit.record(
@@ -130,11 +136,12 @@ public class CourseGoldenSetService {
    * @param name nombre del nuevo golden set
    * @param actor docente que crea el borrador
    * @return el borrador de golden set recién creado
-   * @throws IllegalArgumentException si falta el nombre */
+   * @throws CodedException si falta el nombre */
   @Transactional
   public CourseGoldenSetVersion createDraft(UUID courseId, String name, CallerIdentity actor) {
     if (name == null || name.isBlank()) {
-      throw new IllegalArgumentException("El Golden Set debe tener un nombre");
+      throw CatalogCodes.unprocessable(
+          "El Golden Set debe tener un nombre", "name", CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
     CourseGoldenSetVersion created =
         goldenSets.createDraft(courseId, name.trim(), actor.delegatedUserId());
@@ -177,8 +184,7 @@ public class CourseGoldenSetService {
             .addDraftCase(courseId, versionId, sanitized)
             .orElseThrow(
                 () ->
-                    new IllegalStateException(
-                        "El caso sólo puede crearse en un Golden Set borrador del curso"));
+                    notDraft("El caso sólo puede crearse en un Golden Set borrador del curso"));
     if (audit != null && actor != null) {
       audit.record(
           "golden_set.case_added",
@@ -205,7 +211,7 @@ public class CourseGoldenSetService {
    * @param actor docente que publica
    * @throws GoldenSetSizeException si no tiene entre tres y cinco casos
    * @throws ResourceNotFoundException si el golden set no existe
-   * @throws IllegalStateException si ya no es un borrador */
+   * @throws CodedException si ya no es un borrador */
   @Transactional
   public void publish(UUID courseId, UUID versionId, CallerIdentity actor) {
     int cases = goldenSets.countCases(versionId);
@@ -218,7 +224,7 @@ public class CourseGoldenSetService {
             .findDetail(courseId, versionId)
             .orElseThrow(() -> new ResourceNotFoundException("El Golden Set no existe"));
     if (!goldenSets.publishDraft(courseId, versionId)) {
-      throw new IllegalStateException("El Golden Set no existe en el curso o ya no es un borrador");
+      throw notDraft("El Golden Set no existe en el curso o ya no es un borrador");
     }
     if (expirations != null) {
       expirations.expireByGoldenSet(version.familyId());
@@ -262,10 +268,18 @@ public class CourseGoldenSetService {
     if (versionIds == null
         || versionIds.isEmpty()
         || versionIds.size() > GoldenSetBatchLimits.MAX_VERSION_IDS) {
-      throw new IllegalArgumentException("versionIds debe contener entre 1 y 100 versiones");
+      throw CatalogCodes.unprocessable(
+          "versionIds debe contener entre 1 y 100 versiones",
+          "versionIds",
+          CatalogCodes.VALIDATION_OUT_OF_RANGE,
+          Map.of("min", 1, "max", GoldenSetBatchLimits.MAX_VERSION_IDS));
     }
     if (versionIds.stream().distinct().count() != versionIds.size()) {
-      throw new IllegalArgumentException("versionIds no debe contener valores duplicados");
+      throw CatalogCodes.unprocessable(
+          "versionIds no debe contener valores duplicados",
+          "versionIds",
+          CatalogCodes.VALIDATION_DUPLICATE,
+          Map.of());
     }
     List<GoldenSetDetail> versionDetails = details.findDetails(courseId, versionIds);
     if (versionDetails.size() != versionIds.size()) {
@@ -304,8 +318,7 @@ public class CourseGoldenSetService {
             .updateDraftCase(courseId, versionId, caseId, sanitized)
             .orElseThrow(
                 () ->
-                    new IllegalStateException(
-                        "El caso sólo puede editarse en un Golden Set borrador del curso"));
+                    notDraft("El caso sólo puede editarse en un Golden Set borrador del curso"));
     if (audit != null) {
       audit.record(
           "golden_set.case_updated",
@@ -322,12 +335,11 @@ public class CourseGoldenSetService {
    * @param versionId versión de golden set en borrador
    * @param caseId caso a quitar
    * @param actor docente solicitante
-   * @throws IllegalStateException si el caso no está en un borrador del curso */
+   * @throws CodedException si el caso no está en un borrador del curso */
   @Transactional
   public void deleteCase(UUID courseId, UUID versionId, UUID caseId, CallerIdentity actor) {
     if (!maintenance.deleteDraftCase(courseId, versionId, caseId)) {
-      throw new IllegalStateException(
-          "El caso sólo puede quitarse de un Golden Set borrador del curso");
+      throw notDraft("El caso sólo puede quitarse de un Golden Set borrador del curso");
     }
     if (auditRecords != null) {
       auditRecords.record(
@@ -343,7 +355,7 @@ public class CourseGoldenSetService {
    * @param publishedVersionId versión publicada a partir de la cual crear
    * @param actor docente que crea la nueva versión
    * @return el nuevo borrador de golden set
-   * @throws IllegalStateException si {@code publishedVersionId} no está */
+   * @throws CodedException si {@code publishedVersionId} no está */
   @Transactional
   public CourseGoldenSetVersion createNextVersion(
       UUID courseId, UUID publishedVersionId, CallerIdentity actor) {
@@ -352,8 +364,10 @@ public class CourseGoldenSetService {
             .createNextDraft(courseId, publishedVersionId, actor.delegatedUserId())
             .orElseThrow(
                 () ->
-                    new IllegalStateException(
-                        "Solo una versión publicada del curso puede originar una nueva versión"));
+                    CatalogCodes.resourceConflict(
+                        CatalogCodes.LLM_VERSION_SOURCE_NOT_PUBLISHED,
+                        "Solo una versión publicada del curso puede originar una nueva versión",
+                        RESOURCE_TYPE));
     if (audit != null) {
       audit.record(
           "golden_set.next_version_created",
@@ -369,13 +383,15 @@ public class CourseGoldenSetService {
   /** @param courseId id del curso/cohorte
    * @param versionId id de la versión de golden set a eliminar
    * @param actor docente que elimina el borrador
-   * @throws IllegalStateException si el golden set ya está en uso */
+   * @throws CodedException si el golden set ya está en uso */
   @Transactional
   public void deleteUnusedDraft(UUID courseId, UUID versionId, CallerIdentity actor) {
     if (!goldenSets.softDeleteUnusedDraft(courseId, versionId, actor.delegatedUserId())) {
-      throw new IllegalStateException(
+      throw CatalogCodes.resourceConflict(
+          CatalogCodes.LLM_RESOURCE_IN_USE,
           "No se puede eliminar: el Golden Set fue publicado, calibrado o está vinculado a un"
-              + " desafío, examen o intento.");
+              + " desafío, examen o intento.",
+          RESOURCE_TYPE);
     }
     if (audit != null) {
       audit.record(
@@ -385,6 +401,11 @@ public class CourseGoldenSetService {
           actor,
           AUDIT_COURSE_ONLY_TEMPLATE.formatted(courseId));
     }
+  }
+
+  private static CodedException notDraft(String detail) {
+    return CatalogCodes.resourceConflict(
+        CatalogCodes.LLM_RESOURCE_NOT_DRAFT, detail, RESOURCE_TYPE);
   }
 
   private void validateScores(JsonNode scores) {
