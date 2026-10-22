@@ -239,6 +239,12 @@ public final class CatalogCodes {
   public static final String LLM_CHAIN_PROVIDERS_NOT_DISTINCT = "LLM_CHAIN_PROVIDERS_NOT_DISTINCT";
   /** Solo el tutor admite una cadena de respaldos. */
   public static final String LLM_CHAIN_BACKUPS_TUTOR_ONLY = "LLM_CHAIN_BACKUPS_TUTOR_ONLY";
+  /** La conversación está cerrada y no admite mensajes nuevos. */
+  public static final String LLM_CONVERSATION_CLOSED = "LLM_CONVERSATION_CLOSED";
+  /** La versión de skill a clonar no está disponible. */
+  public static final String LLM_SKILL_SOURCE_NOT_AVAILABLE = "LLM_SKILL_SOURCE_NOT_AVAILABLE";
+  /** El borrador no tiene ninguna pregunta aprobada. */
+  public static final String LLM_DRAFT_NO_APPROVED_QUESTIONS = "LLM_DRAFT_NO_APPROVED_QUESTIONS";
   /** Estado HTTP que los endpoints de calibración devolvían ante un dato inválido. */
   private static final int HTTP_UNPROCESSABLE = 422;
   /** Parámetro que nombra el tipo de recurso de autoría afectado. */

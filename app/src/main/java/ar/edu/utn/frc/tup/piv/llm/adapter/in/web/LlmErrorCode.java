@@ -418,6 +418,12 @@ public enum LlmErrorCode {
   LLM_CHAIN_PROVIDERS_NOT_DISTINCT(HttpStatus.UNPROCESSABLE_ENTITY),
   /** Solo el tutor admite una cadena de respaldos. */
   LLM_CHAIN_BACKUPS_TUTOR_ONLY(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** La conversación está cerrada y no admite mensajes nuevos. */
+  LLM_CONVERSATION_CLOSED(HttpStatus.CONFLICT),
+  /** La versión de skill a clonar no está disponible. */
+  LLM_SKILL_SOURCE_NOT_AVAILABLE(HttpStatus.CONFLICT),
+  /** El borrador no tiene ninguna pregunta aprobada. */
+  LLM_DRAFT_NO_APPROVED_QUESTIONS(HttpStatus.CONFLICT),
   /** Una dependencia de calibración no responde. */
   CALIBRATION_DEPENDENCY_FAILURE(HttpStatus.SERVICE_UNAVAILABLE),
   /** Falta el motivo para deshabilitar una verificación. */

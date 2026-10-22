@@ -157,4 +157,13 @@ class LlmErrorCodeTest {
             LlmErrorCode.LLM_CHAIN_BACKUPS_TUTOR_ONLY)
         .forEach(code -> assertThat(code.status()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY));
   }
+
+  @Test
+  void conversationSkillAndDraftStateConflictsKeepTheirLegacyConflictStatus() {
+    List.of(
+            LlmErrorCode.LLM_CONVERSATION_CLOSED,
+            LlmErrorCode.LLM_SKILL_SOURCE_NOT_AVAILABLE,
+            LlmErrorCode.LLM_DRAFT_NO_APPROVED_QUESTIONS)
+        .forEach(code -> assertThat(code.status()).isEqualTo(HttpStatus.CONFLICT));
+  }
 }
