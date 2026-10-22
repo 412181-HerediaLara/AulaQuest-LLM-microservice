@@ -7,6 +7,10 @@
 > La conexión económica preserva esas identidades; no introduce nuevas reglas de selección,
 > fondos ni Vault, y no constituye aprobación de una política comercial.
 
+> **Vigente desde el 2026-10-21 ([§16](#16-la-key-personal-del-docente-solo-para-su-generador-y-el-tutor-2026-10-21)):** la key
+> personal del docente ya no se asigna a las funciones del curso. Lo que §8.2, §14 #2/#4 y §15 dicen de "Mis keys" en las
+> asignaciones del curso y en el paso único queda reemplazado por esa sección.
+
 > **Estado: diseño propuesto (2026-10-14).** Decisión: [ADR-027](../00-gobierno-y-evolucion/adr/ADR-027-api-keys-en-vault-y-configuracion-por-curso.md).
 > Pasos: [Plan de implementación](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-02/plan-api-keys-vault-y-por-curso.md).
 > Front: `docs/llm-api-keys/README.md` en `2026-PIV-TPI-FE`.
@@ -480,3 +484,26 @@ OpenAPI 3.15.0.
 | Fusible por key (HU 10086) | `Target.breakerKey()`: `proveedor:key`. Sin key conocida, por proveedor como antes. |
 | Vault caído (HU 10088) | `SECRET_STORE_UNAVAILABLE`: el registro dice `SECRET_STORE_UNAVAILABLE` (no `PROVIDER_ERROR`) y la API responde 503 `secret_store_unavailable`. La key del principal del tutor se precarga antes de que corra su plazo. |
 | Migraciones | V149 a V152, después de las V146 a V148 del PR 190 (economía durable), que esta rama incorpora. |
+
+## 16. La key personal del docente: solo para su generador y el tutor (2026-10-21)
+
+Implementa la [enmienda del 2026-10-21 de ADR-027](../00-gobierno-y-evolucion/adr/ADR-027-api-keys-en-vault-y-configuracion-por-curso.md#enmienda-del-2026-10-21-la-key-personal-solo-para-el-generador-y-el-tutor).
+OpenAPI 4.5.0, migración V168.
+
+| Tema | Cómo queda |
+|---|---|
+| De quién es | Del docente: la carga una vez en su cuenta ("Mis keys", `/me/provider-credentials/**`, sin cambios) y nadie más la ve. |
+| Para qué se usa | Solo para dos usos, y solo en los cursos donde el docente la activa: **su generador** (preguntas y borradores que pide él) y **el tutor de los alumnos** del curso. La regla única es `PersonalKeyUse` (dominio), por `AiCallDomain`: el tutor, el @agente y el chat del material comparten la función TUTOR, pero solo el dominio `tutor` la admite. |
+| Siempre con la key del sistema | @agente, chat del material (RAG), moderación (`MODERATOR`, `SOCIAL_MODERATION*`), embeddings e indexado, evaluador, corrector de respuestas abiertas, calibración y cualquier otra función. |
+| Activación por curso | `GET /courses/{courseId}/personal-keys` y `PUT`/`DELETE /courses/{courseId}/personal-keys/{generator\|tutor}` con `{model_deployment_id}` de un modelo de chat de una key propia y activa. Tabla `llm.personal_key_course_activation` (V168). |
+| Generador | Una activación por docente y curso; la usan solo sus pedidos (el dueño sale de `requested_by` del pedido o del actor de la regeneración, vía `AiCallScope`). Sin activación, la asignación global de siempre. |
+| Tutor | Uno por curso: la última activación reemplaza a la anterior (lock por curso). Cualquier docente con escritura lo puede sacar. Los otros docentes ven de quién es (`owner_user_id`), nunca datos de la key. |
+| Si la key falla | Generador: error explicado (`PersonalKeyFailureException`; el pedido termina `FAILED` con `failure_code=PERSONAL_KEY_FAILED`, sin reintentos ni caída a la key del sistema; una pregunta suelta queda fallida con el mismo texto). Tutor: el alumno sigue con la cadena del sistema (override del curso o global) ante cualquier falla, aunque la política de failover frenaría con el mismo protocolo; el dueño ve `last_failure_at` en `GET …/personal-keys`. Es una excepción explícita a "sin salto a lo global" (§9). |
+| Control en el Gateway | `GatewayTargetRevision` es el único punto: toda llamada con una credencial USER que no sea la activada para ese dominio y curso responde `PersonalKeyNotAllowedException` antes de salir al proveedor. |
+| Costos | No cuenta contra `course_ai_budget`, ni contra el saldo del alumno (la llamada corre fuera de `ProviderCostScope`), ni contra los topes diarios de `GatewayBudget`, ni contra `ai_provider_funds` (ya era solo GLOBAL). `ai_call_log` la registra con `credential_scope='USER'`. |
+| Tope por alumno (tutor) | Lo que el alumno gastó con el tutor de una key personal en el curso (`ai_call_log`, dominio `tutor`, `credential_scope='USER'`) no puede superar su última `student_ai_allocation`; al llegar, sigue el tutor del sistema. Sin asignación, sin tope. Sin migración. La admisión económica del turno (si `ENFORCE` está prendido) sigue igual: el alumno necesita saldo de la plataforma para empezar el turno. |
+| Reporte de consumo del curso | `GET /courses/{id}/ai-consumption`, `/domains` y `/timeseries` excluyen lo personal de los totales de la plataforma; el resumen lo informa aparte en `personal_keys`, agregado. |
+| Funciones del curso | `PUT`/`DELETE /courses/{id}/model-assignments/{function}` y las escrituras de `/courses/{id}/provider-credentials/**` son solo de un usuario ADMIN (`CourseAuthorization.requireCourseAiAdmin`); el docente las ve. Un modelo de key personal responde 422 en las asignaciones del curso y en las globales. `GET /courses/{id}/model-deployments` ya no lista modelos de keys personales. |
+| Paso único | `POST /courses/{id}/ai-setup` queda deprecado: responde 422 sin hacer nada. |
+| Datos existentes | `PersonalKeyOverrideCleanup` corre al arrancar (idempotente, `LLM_PERSONAL_KEYS_CLEANUP_ENABLED`, default `true`): un principal de curso con key personal vuelve a lo global (el evaluador encola su recalibración) y el docente queda con su key activada para el tutor (si era el tutor) o para su generador; un respaldo se quita (queda para su generador); el evaluador anterior se limpia. Una asignación global con key personal solo se informa en el log para que la corrija un ADMIN. |
+| Quitar la key o un modelo | Borra sus activaciones en todos los cursos. |

@@ -1,0 +1,111 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort.Activation;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+
+/** "Tu key en este curso" (decisión del 2026-10-21): el docente activa el modelo
+ * de una de sus keys personales para el generador (solo sus pedidos) o para el
+ * tutor de los alumnos del curso (uno por curso). Nadie más ve los datos de su
+ * key: a los otros docentes solo se les dice de quién es el tutor. */
+@Service
+public class PersonalKeyActivationService {
+  /** Tipo de modelo que no responde texto. */
+  private static final String EMBEDDING = "embedding";
+  /** Cuánto hacia atrás se mira la última falla de la key. */
+  private static final Duration FAILURE_WINDOW = Duration.ofHours(24);
+
+  /** Activaciones por curso. */
+  private final PersonalKeyActivationPort activations;
+  /** Modelos con su key, para validar el que se activa. */
+  private final CourseModelAssignmentPort models;
+  /** Protocolos instalados. */
+  private final ProviderAvailabilityPort providers;
+  /** Reloj de la ventana de fallas. */
+  private final Clock clock;
+
+  /** @param activationsParam activaciones por curso
+   * @param modelsParam modelos con su key
+   * @param providersParam protocolos instalados
+   * @param clockParam reloj */
+  public PersonalKeyActivationService(PersonalKeyActivationPort activationsParam,
+      CourseModelAssignmentPort modelsParam, ProviderAvailabilityPort providersParam, Clock clockParam) {
+    this.activations = activationsParam;
+    this.models = modelsParam;
+    this.providers = providersParam;
+    this.clock = clockParam;
+  }
+
+  /** @param course curso
+   * @param viewer docente que mira
+   * @return su activación del generador y la del tutor del curso */
+  public List<Entry> view(UUID course, UUID viewer) {
+    var generator = viewer == null ? java.util.Optional.<Activation>empty() : activations.generator(course, viewer);
+    return java.util.stream.Stream.of(generator, activations.tutor(course))
+        .flatMap(java.util.Optional::stream).map(activation -> entry(activation, viewer)).toList();
+  }
+
+  /** @param course curso
+   * @param use generador o tutor
+   * @param deploymentId modelo de una de las keys personales del docente
+   * @param actor docente
+   * @return la activación como queda; 422 si el modelo no es de chat de una
+   *     key propia habilitada */
+  public Entry activate(UUID course, PersonalKeyUse use, UUID deploymentId, UUID actor) {
+    var candidate = models.candidates(List.of(deploymentId)).stream().findFirst()
+        .orElseThrow(() -> new IllegalArgumentException("El modelo no existe"));
+    if (!actor.equals(candidate.ownerUserId())) {
+      throw new IllegalArgumentException("Elegí un modelo de una de tus keys personales");
+    }
+    if (!candidate.usable() || !providers.isInstalled(candidate.providerKey())) {
+      throw new IllegalArgumentException("El modelo no está habilitado");
+    }
+    if (EMBEDDING.equals(candidate.kind())) {
+      throw new IllegalArgumentException("Esta función necesita un modelo de chat");
+    }
+    activations.put(actor, course, use, deploymentId);
+    var saved = use == PersonalKeyUse.GENERATOR ? activations.generator(course, actor) : activations.tutor(course);
+    return saved.map(activation -> entry(activation, actor))
+        .orElseThrow(() -> new IllegalStateException("La activación no quedó guardada"));
+  }
+
+  /** @param course curso
+   * @param use generador o tutor; el tutor lo saca cualquier docente con
+   *     escritura en el curso
+   * @param actor docente
+   * @return si había una activación */
+  public boolean deactivate(UUID course, PersonalKeyUse use, UUID actor) {
+    return activations.delete(course, use, actor);
+  }
+
+  private Entry entry(Activation activation, UUID viewer) {
+    boolean mine = activation.owner().equals(viewer);
+    var model = activation.model();
+    Instant lastFailure = mine ? activations.lastFailure(activation.course(), model.credentialId(),
+        clock.instant().minus(FAILURE_WINDOW)).orElse(null) : null;
+    return new Entry(activation.use(), activation.owner(), mine, activation.usable() ? "ACTIVE" : "UNAVAILABLE",
+        mine ? new KeyModel(model.deployment().id(), model.deployment().modelId(), model.credentialId(),
+            model.credentialName()) : null,
+        lastFailure, activation.updatedAt());
+  }
+
+  // Una activación vista por un docente: status UNAVAILABLE si su key o su
+  // modelo ya no se pueden usar; el modelo y la última falla (24 h), solo para
+  // su dueño.
+  public record Entry(PersonalKeyUse use, UUID owner, boolean mine, String status, KeyModel model,
+      Instant lastFailureAt, Instant updatedAt) { }
+
+  /** @param deploymentId modelo
+   * @param modelId id del modelo en el proveedor
+   * @param credentialId key personal
+   * @param credentialName nombre de la key */
+  public record KeyModel(UUID deploymentId, String modelId, UUID credentialId, String credentialName) { }
+}

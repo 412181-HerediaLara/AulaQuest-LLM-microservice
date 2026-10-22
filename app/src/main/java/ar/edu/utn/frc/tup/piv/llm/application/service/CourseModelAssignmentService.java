@@ -103,7 +103,7 @@ public class CourseModelAssignmentService {
         throw new IllegalArgumentException("El modelo no existe");
       }
       validateCandidate(course, function, candidate);
-      requireOwnKey(candidate, actor);
+      requireSystemKey(candidate);
       if (!credentials.add(candidate.credentialId())) {
         throw new IllegalArgumentException("Los candidatos TUTOR deben usar providers distintos");
       }
@@ -177,12 +177,13 @@ public class CourseModelAssignmentService {
     }
   }
 
-  // HU 10110: cada docente maneja solo sus keys; la de otro docente no se puede
-  // asignar, aunque sea del mismo curso. El dueño ya pasó como docente activo
-  // del curso para poder asignar.
-  private static void requireOwnKey(Candidate candidate, UUID actor) {
-    if (candidate.ownerUserId() != null && !candidate.ownerUserId().equals(actor)) {
-      throw new IllegalArgumentException("El modelo usa la key de otro docente");
+  // Decisión del 2026-10-21: las funciones del curso (tutor, moderador,
+  // evaluador, embeddings) usan la key del sistema. La key personal del docente
+  // se activa aparte, en /personal-keys, y solo para el generador y el tutor.
+  private static void requireSystemKey(Candidate candidate) {
+    if (candidate.ownerUserId() != null) {
+      throw new IllegalArgumentException("Las funciones del curso usan la IA de la plataforma: la key personal"
+          + " se activa en \"Tu key en este curso\"");
     }
   }
 

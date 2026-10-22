@@ -51,23 +51,32 @@ class CourseModelAssignmentServiceTest {
     verify(courses).replace(COURSE, "tutor", new Assignment(groq, List.of(ownKey), "ACTIVE"), ACTOR);
   }
 
+  // Decisión del 2026-10-21: ninguna función del curso usa una key personal, ni
+  // la del propio docente ni la de otro; la suya se activa en /personal-keys.
   @Test
-  void aTeacherAssignsTheirOwnKeyButNotAnotherTeachersOne() {
+  void noCourseFunctionAcceptsAPersonalKeyNotEvenTheTeachersOwn() {
     UUID mine = UUID.randomUUID();
     UUID theirs = UUID.randomUUID();
+    UUID platform = UUID.randomUUID();
     when(courses.candidates(List.of(mine))).thenReturn(List.of(
         new Candidate(mine, true, new CourseModelAssignmentPort.CandidateKey(UUID.randomUUID(), null, ACTOR), "chat",
             "fake")));
     when(courses.candidates(List.of(theirs))).thenReturn(List.of(
         new Candidate(theirs, true, new CourseModelAssignmentPort.CandidateKey(UUID.randomUUID(), null,
             UUID.randomUUID()), "chat", "fake")));
+    when(courses.candidates(List.of(platform))).thenReturn(List.of(
+        new Candidate(platform, true, UUID.randomUUID(), null, "chat", "fake")));
 
-    var view = service.assign(COURSE, ModelFunction.MODERATOR, List.of(mine), ACTOR);
+    for (ModelFunction function : List.of(ModelFunction.TUTOR, ModelFunction.MODERATOR, ModelFunction.EVALUATOR)) {
+      assertThatThrownBy(() -> service.assign(COURSE, function, List.of(mine), ACTOR))
+          .hasMessageContaining("IA de la plataforma");
+      assertThatThrownBy(() -> service.assign(COURSE, function, List.of(theirs), ACTOR))
+          .hasMessageContaining("IA de la plataforma");
+    }
+    var view = service.assign(COURSE, ModelFunction.MODERATOR, List.of(platform), ACTOR);
 
     assertThat(view.assignedBy()).isEqualTo(ACTOR);
     assertThat(view.assignedAt()).isNotNull();
-    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.MODERATOR, List.of(theirs), ACTOR))
-        .hasMessageContaining("otro docente");
   }
 
   @Test

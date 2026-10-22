@@ -56,6 +56,20 @@ class ModelAssignmentServiceTest {
         .hasMessage("El modelo no existe");
   }
 
+  // Decisión del 2026-10-21: la key personal de un docente nunca es de la plataforma.
+  @Test
+  void aTeachersPersonalKeyCannotBeAssignedGlobally() {
+    var fixture = fixture();
+    UUID personal = UUID.randomUUID();
+    when(fixture.candidates().lockDeployments(List.of(personal))).thenReturn(List.of(
+        new ModelAssignmentCandidatePort.AdminDeployment(personal, "ENABLED", UUID.randomUUID(), "fake", "ACTIVE",
+            "fake", null, UUID.randomUUID())));
+
+    assertThatThrownBy(() -> fixture.service().replaceSingle(ModelFunction.MODERATOR, personal, actor()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("key personal");
+  }
+
   @Test
   void candidateReplacementRejectsRepeatedDeploymentsBeforeLocking() {
     var fixture = fixture();
@@ -202,7 +216,7 @@ class ModelAssignmentServiceTest {
   private static ModelAssignmentCandidatePort.AdminDeployment deployment(
       UUID id, UUID credential, String provider, String deploymentState, String credentialState) {
     return new ModelAssignmentCandidatePort.AdminDeployment(id, deploymentState, credential, provider,
-        credentialState, provider, null);
+        credentialState, provider, null, null);
   }
 
   private static CallerIdentity actor() {

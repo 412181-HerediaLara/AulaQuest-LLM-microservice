@@ -92,6 +92,12 @@ llm:
     # con ":free", solo la gratuita. Vacío ofrece el catálogo entero del proveedor.
     discovery:
       allowed-models: ${LLM_PROVIDERS_DISCOVERY_ALLOWED_MODELS:}
+  # Key personal del docente (decisión del 2026-10-21): solo para su generador y el tutor del curso.
+  personal-keys:
+    # Al arrancar, pasa a la key del sistema las asignaciones de curso que apuntan a una key personal.
+    # Es idempotente; false la apaga.
+    cleanup-overrides:
+      enabled: ${LLM_PERSONAL_KEYS_CLEANUP_ENABLED:true}
   # Red de seguridad por curso: corta antes del proveedor si el curso no usa IA.
   course-ai:
     enforce: ${LLM_COURSE_AI_ENFORCE:true}

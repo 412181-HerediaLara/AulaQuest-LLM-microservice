@@ -142,6 +142,10 @@ public class GatewayBudget {
    * @param function función de IA a verificar antes de invocar al proveedor
    * @throws BudgetExceededException si la función ya alcanzó su tope */
   public synchronized void check(ModelFunction function) {
+    // Los topes protegen la plata de la plataforma: la key personal no cuenta.
+    if (PersonalKeyCall.active()) {
+      return;
+    }
     rollover();
     Limit limit = limits.get(function);
     if (calls.get(function)[0] >= limit.maxCalls() || cost.get(function).compareTo(limit.maxCostUsd()) >= 0) {
@@ -156,6 +160,9 @@ public class GatewayBudget {
    * @param function función de IA que consumió presupuesto
    * @param costUsd costo (USD) de la llamada realizada */
   public synchronized void record(ModelFunction function, BigDecimal costUsd) {
+    if (PersonalKeyCall.active()) {
+      return;
+    }
     rollover();
     calls.get(function)[0]++;
     cost.merge(function, costUsd, BigDecimal::add);
