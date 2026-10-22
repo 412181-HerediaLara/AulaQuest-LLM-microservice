@@ -1,7 +1,7 @@
 # Copiloto de autoría: contrato de ChangeSets y operación
 
 Fecha: 2026-10-22. Plan: `2026-10-22_053000-copiloto-authoring-llm-autocontenido.md` (Task C3).
-Contrato aditivo OpenAPI 4.7.0. Migración `V178__authoring_requests_and_changesets.sql`.
+Contrato aditivo OpenAPI 4.11.0. Migración `V178__authoring_requests_and_changesets.sql`.
 
 ## Decisión anterior
 
@@ -40,7 +40,7 @@ el único camino que guarda sigue siendo el botón preexistente del editor.
 - `docs/contracts/equipos/llm-service-contrato-authoring-practicos.md` (nuevo).
 - `docs/contracts/authoring-changeset-v1.md` (nuevo).
 - `docs/03-capacidades-de-ia/10-copiloto-authoring-operacion.md` (nuevo).
-- `docs/contracts/llm-service.openapi.yaml` (4.7.0, aditivo).
+- `docs/contracts/llm-service.openapi.yaml` (4.11.0, aditivo).
 - Índices: `docs/contracts/README.md`, `docs/contracts/equipos/README.md`,
   `docs/03-capacidades-de-ia/README.md`, `docs/contracts/00-mapa-de-integracion.md`.
 

@@ -178,8 +178,10 @@ calcular el hash antes de aceptar el ChangeSet y compara `before_sha256` con el 
 
 ## 9. Errores
 
-Todos los errores usan `application/problem+json` (RFC 7807) con `status`, `detail`, `error` y
-`request_id`; cuando aplica, `violations` y `failure_code`. Códigos estables de este contrato:
+Todos los errores usan `application/problem+json` (RFC 7807) con `status`, `detail`, `code`,
+`error` y `request_id`; cuando aplica, `violations` y `failure_code`. `code` es el identificador del
+catálogo común (`LLM_AUTHORING_NOT_READY`, `LLM_AUTHORING_EXPIRED`, `LLM_AUTHORING_FAILED`,
+`LLM_IDEMPOTENCY_KEY_REUSED`, `VALIDATION_ERROR`); `error` es el código corto de este contrato:
 
 | `error` | HTTP | Cuándo |
 |---|---|---|

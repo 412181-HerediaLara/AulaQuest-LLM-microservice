@@ -40,7 +40,7 @@ public class AuthoringGatewayAuthorization {
   }
 
   /** @return the delegated teacher identity
-   * @throws org.springframework.web.server.ResponseStatusException 401/403 */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
   public CallerIdentity require() {
     return GatewayIdentitySupport.requireServiceAndScope(trustedServices, requiredScope);
   }

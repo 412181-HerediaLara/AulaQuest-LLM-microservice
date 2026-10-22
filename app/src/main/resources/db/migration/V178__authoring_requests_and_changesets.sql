@@ -1,23 +1,25 @@
 -- LLM authoring copilot: durable ChangeSet requests and the validated ChangeSet.
 -- It does not reuse generation_requests (questions and files are different flows).
 -- Function/domain constraints are closed: they are widened in a new migration
--- without editing already applied V82, V139 or V169.
+-- without editing already applied V82, V139, V169, V170 or V177.
 
 ALTER TABLE llm.function_model_config DROP CONSTRAINT function_model_config_function_check;
 ALTER TABLE llm.function_model_config ADD CONSTRAINT function_model_config_function_check
   CHECK (function IN ('tutor', 'evaluator', 'moderator', 'generator', 'embedding',
-    'social_moderation', 'authoring'));
+    'social_moderation', 'practical_grader', 'authoring'));
 
 ALTER TABLE llm.course_function_model_config
   DROP CONSTRAINT course_function_model_config_function_check;
 ALTER TABLE llm.course_function_model_config
   ADD CONSTRAINT course_function_model_config_function_check
-  CHECK (function IN ('tutor', 'evaluator', 'moderator', 'embedding', 'authoring'));
+  CHECK (function IN ('tutor', 'evaluator', 'moderator', 'embedding', 'practical_grader',
+    'authoring'));
 
 ALTER TABLE llm.ai_call_log DROP CONSTRAINT ai_call_log_domain_check;
 ALTER TABLE llm.ai_call_log ADD CONSTRAINT ai_call_log_domain_check
   CHECK (domain IN ('tutor', 'agent', 'personalized_challenge', 'evaluator', 'rag',
-    'moderation', 'generator', 'open_answer_grader', 'platform', 'unattributed', 'authoring'));
+    'moderation', 'generator', 'open_answer_grader', 'platform', 'unattributed',
+    'practical_grader', 'authoring'));
 
 CREATE TABLE llm.authoring_requests (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

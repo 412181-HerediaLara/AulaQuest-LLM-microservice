@@ -107,6 +107,7 @@ class AuthoringRequestControllerTest {
 
     mvc.perform(asService(post(base)).header("Idempotency-Key", KEY).content(body()))
         .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.code").value("LLM_IDEMPOTENCY_KEY_REUSED"))
         .andExpect(jsonPath("$.error").value("idempotency_key_reused"));
   }
 
@@ -138,18 +139,21 @@ class AuthoringRequestControllerTest {
         .thenThrow(new AuthoringNotReadyException());
     mvc.perform(asService(get(base + "/" + id + "/change-set")))
         .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("LLM_AUTHORING_NOT_READY"))
         .andExpect(jsonPath("$.error").value("authoring_not_ready"));
 
     when(service.changeSet(eq(cohort), eq(id), any()))
         .thenThrow(new AuthoringExpiredException());
     mvc.perform(asService(get(base + "/" + id + "/change-set")))
         .andExpect(status().isGone())
+        .andExpect(jsonPath("$.code").value("LLM_AUTHORING_EXPIRED"))
         .andExpect(jsonPath("$.error").value("authoring_expired"));
 
     when(service.changeSet(eq(cohort), eq(id), any()))
         .thenThrow(new AuthoringFailedException("INVALID_CHANGE_SET"));
     mvc.perform(asService(get(base + "/" + id + "/change-set")))
         .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("LLM_AUTHORING_FAILED"))
         .andExpect(jsonPath("$.error").value("authoring_failed"))
         .andExpect(jsonPath("$.failure_code").value("INVALID_CHANGE_SET"));
   }
@@ -158,6 +162,7 @@ class AuthoringRequestControllerTest {
   void requiresIdempotencyCorrelationAndJsonContentType() throws Exception {
     mvc.perform(asService(post(base)).content(body()))
         .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
         .andExpect(jsonPath("$.error").value("validation_error"));
 
     mvc.perform(asService(post(base), "", TRACE).header("Idempotency-Key", KEY).content(body()))

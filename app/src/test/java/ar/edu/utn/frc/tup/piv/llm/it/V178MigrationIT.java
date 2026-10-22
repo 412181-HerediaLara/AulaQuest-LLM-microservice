@@ -88,12 +88,13 @@ class V178MigrationIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void functionAndDomainConstraintsAcceptAuthoring() {
+  void functionAndDomainConstraintsAcceptAuthoringAndPreservePracticalGrader() {
     assertThat(constraintDefinition("function_model_config_function_check"))
-        .contains("authoring");
+        .contains("authoring", "practical_grader");
     assertThat(constraintDefinition("course_function_model_config_function_check"))
-        .contains("authoring");
-    assertThat(constraintDefinition("ai_call_log_domain_check")).contains("authoring");
+        .contains("authoring", "practical_grader");
+    assertThat(constraintDefinition("ai_call_log_domain_check"))
+        .contains("authoring", "practical_grader");
   }
 
   @Test

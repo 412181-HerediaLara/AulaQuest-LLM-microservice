@@ -369,7 +369,11 @@ public final class ApiExceptionHandler {
       ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringRequestException exception,
       HttpServletRequest request) {
     ProblemDetail p =
-        problem(HttpStatus.BAD_REQUEST, "The ChangeSet request is invalid", request);
+        problem(
+            HttpStatus.BAD_REQUEST,
+            "The ChangeSet request is invalid",
+            LlmErrorCode.VALIDATION_ERROR,
+            request);
     p.setProperty(PROP_ERROR, ERROR_VALIDATION);
     p.setProperty(PROP_VIOLATIONS, exception.violations());
     return p;
@@ -384,7 +388,12 @@ public final class ApiExceptionHandler {
   ProblemDetail authoringNotReady(
       ar.edu.utn.frc.tup.piv.llm.application.exception.AuthoringNotReadyException exception,
       HttpServletRequest request) {
-    ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+    ProblemDetail p =
+        problem(
+            HttpStatus.CONFLICT,
+            exception.getMessage(),
+            LlmErrorCode.LLM_AUTHORING_NOT_READY,
+            request);
     p.setProperty(PROP_ERROR, "authoring_not_ready");
     return p;
   }
@@ -398,7 +407,12 @@ public final class ApiExceptionHandler {
   ProblemDetail authoringExpired(
       ar.edu.utn.frc.tup.piv.llm.application.exception.AuthoringExpiredException exception,
       HttpServletRequest request) {
-    ProblemDetail p = problem(HttpStatus.GONE, exception.getMessage(), request);
+    ProblemDetail p =
+        problem(
+            HttpStatus.GONE,
+            exception.getMessage(),
+            LlmErrorCode.LLM_AUTHORING_EXPIRED,
+            request);
     p.setProperty(PROP_ERROR, "authoring_expired");
     return p;
   }
@@ -412,7 +426,12 @@ public final class ApiExceptionHandler {
   ProblemDetail authoringFailed(
       ar.edu.utn.frc.tup.piv.llm.application.exception.AuthoringFailedException exception,
       HttpServletRequest request) {
-    ProblemDetail p = problem(HttpStatus.CONFLICT, exception.getMessage(), request);
+    ProblemDetail p =
+        problem(
+            HttpStatus.CONFLICT,
+            exception.getMessage(),
+            LlmErrorCode.LLM_AUTHORING_FAILED,
+            request);
     p.setProperty(PROP_ERROR, "authoring_failed");
     p.setProperty("failure_code", exception.code());
     return p;
