@@ -10,7 +10,7 @@ import java.util.UUID;
 // de las de la plataforma (HU 10110 y 10112). En el JSON va todo al mismo nivel.
 /** Un modelo que se puede elegir en un curso.
  * @param model modelo registrado
- * @param kind {@code chat} o {@code embedding}
+ * @param kind {@code chat}, {@code embedding} o {@code moderation}
  * @param key key de la que sale el modelo */
 public record CourseModelDeploymentResponse(
     @JsonUnwrapped ModelDeploymentResponse model,

@@ -464,6 +464,44 @@ class ProviderCredentialAdminServiceTest {
   }
 
   @Test
+  void aModerationClassifierIsRegisteredAsModeration() {
+    assertThat(ProviderCredentialAdminService.kindOf("openai/gpt-oss-safeguard-20b", null)).isEqualTo("moderation");
+    assertThat(ProviderCredentialAdminService.kindOf("omni-moderation-latest", " Moderation ")).isEqualTo("moderation");
+    assertThatThrownBy(() -> ProviderCredentialAdminService.kindOf("openai/gpt-oss-20b", "moderation"))
+        .isInstanceOf(ModelNotRegistrableException.class)
+        .hasMessageContaining("no es un clasificador de moderación");
+  }
+
+  @Test
+  void theSafeguardIsRegisteredFromTheProviderListAsModeration() {
+    stored("openai-compatible", Map.of("baseUrl", "https://api.groq.com/openai/v1"), "ACTIVE", null);
+    when(admin.liveModels(ID)).thenReturn(List.of());
+    when(adapter.isRegistrable(any(), eq("openai/gpt-oss-safeguard-20b"))).thenReturn(true);
+    when(admin.register(ID, "openai-compatible", "openai/gpt-oss-safeguard-20b", "moderation"))
+        .thenReturn(new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "openai/gpt-oss-safeguard-20b",
+            "moderation"));
+
+    assertThat(service.registerModel(null, ID, "openai/gpt-oss-safeguard-20b", null).kind()).isEqualTo("moderation");
+  }
+
+  @Test
+  void aConnectionTestOffersBothModerationClassifiersAsRecommended() {
+    when(registry.required("openai-compatible")).thenReturn(adapter);
+    when(adapter.descriptor()).thenReturn(new ProviderDescriptor("openai-compatible", "OpenAI compatible", "1",
+        List.of(new CredentialField("apiKey", "API key", true, true, null)), CAPS));
+    when(adapter.discoverModels(any())).thenReturn(List.of(
+        new ModelDescriptor("omni-moderation-latest", "omni-moderation-latest", null, CAPS, Map.of()),
+        new ModelDescriptor("openai/gpt-oss-safeguard-20b", "safeguard", null, CAPS, Map.of())));
+
+    var result = service.testConnection("openai-compatible", Map.of(), Map.of("apiKey", "synthetic-key"));
+
+    assertThat(result.models()).allSatisfy(m -> {
+      assertThat(m.kind()).isEqualTo("moderation");
+      assertThat(m.recommendedFor()).containsExactly("social_moderation");
+    });
+  }
+
+  @Test
   void aModelInUseCannotBeRemoved() {
     stored("anthropic", Map.of(), "ACTIVE", null);
     UUID model = UUID.randomUUID();

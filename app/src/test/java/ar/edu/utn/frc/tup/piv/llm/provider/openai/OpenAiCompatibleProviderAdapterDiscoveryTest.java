@@ -36,15 +36,36 @@ class OpenAiCompatibleProviderAdapterDiscoveryTest {
   }
 
   @Test
-  void groqListsOnlyTheModelsThePlatformUses() {
+  void groqListsOnlyTheModelsThePlatformUsesPlusTheSafeguard() {
     var adapter = catalog(
         "llama-3.3-70b-versatile", "openai/gpt-oss-120b", "whisper-large-v3",
         "qwen/qwen3.8-27b", "openai/gpt-oss-safeguard-20b", "openai/gpt-oss-20b",
-        "llama-3.1-8b-instant");
+        "llama-3.1-8b-instant", "meta-llama/llama-guard-4-12b");
 
     assertThat(adapter.discoverModels(GROQ))
         .extracting(ModelDescriptor::modelId)
-        .containsExactly("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b");
+        .containsExactly(
+            "openai/gpt-oss-120b", "openai/gpt-oss-20b", "openai/gpt-oss-safeguard-20b", "qwen/qwen3.8-27b");
+  }
+
+  @Test
+  void openAiOffersOmniModerationButNotTheOtherModerationModels() {
+    var adapter = catalog("gpt-4o-mini", "omni-moderation-latest", "omni-moderation-2024-09-26",
+        "text-moderation-latest");
+
+    assertThat(adapter.discoverModels(credentialFor("https://api.openai.com/v1")))
+        .extracting(ModelDescriptor::modelId)
+        .containsExactly("gpt-4o-mini", "omni-moderation-latest");
+  }
+
+  @Test
+  void aFixedListThatOnlyMatchesTheSafeguardIsStillLogged(CapturedOutput output) {
+    var adapter = catalog("llama-3.3-70b-versatile", "openai/gpt-oss-safeguard-20b");
+
+    assertThat(adapter.discoverModels(GROQ))
+        .extracting(ModelDescriptor::modelId)
+        .containsExactly("openai/gpt-oss-safeguard-20b");
+    assertThat(output).contains("Descubrimiento sin modelos en api.groq.com: publica 1 de chat");
   }
 
   @Test

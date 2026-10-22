@@ -172,7 +172,8 @@ public class CourseModelAssignmentService {
     if (function == ModelFunction.EMBEDDING && !embedding) {
       throw new IllegalArgumentException("Embeddings solo admite modelos de embeddings");
     }
-    if (function != ModelFunction.EMBEDDING && embedding) {
+    // Un clasificador de moderación no responde como chat.
+    if (function != ModelFunction.EMBEDDING && (embedding || "moderation".equals(candidate.kind()))) {
       throw new IllegalArgumentException("Esta función necesita un modelo de chat");
     }
   }

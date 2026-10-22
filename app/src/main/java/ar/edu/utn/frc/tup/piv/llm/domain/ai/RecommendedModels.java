@@ -9,12 +9,15 @@ import java.util.Map;
  * asignar. Se reconoce por id, sin importar el proveedor que lo publique. */
 public final class RecommendedModels {
   /** Funciones que recomiendan cada modelo, en el orden de
-   * {@link ModelFunction}. */
+   * {@link ModelFunction}. La moderación social recomienda dos: el safeguard
+   * como principal (decide) y omni-moderation como respaldo. */
   private static final Map<String, List<ModelFunction>> FUNCTIONS_BY_MODEL =
       Map.of(
           "openai/gpt-oss-120b", List.of(ModelFunction.TUTOR, ModelFunction.GENERATOR),
           "qwen/qwen3.8-27b", List.of(ModelFunction.EVALUATOR),
-          "openai/gpt-oss-20b", List.of(ModelFunction.MODERATOR));
+          "openai/gpt-oss-20b", List.of(ModelFunction.MODERATOR),
+          "openai/gpt-oss-safeguard-20b", List.of(ModelFunction.SOCIAL_MODERATION),
+          "omni-moderation-latest", List.of(ModelFunction.SOCIAL_MODERATION));
 
   private RecommendedModels() { }
 

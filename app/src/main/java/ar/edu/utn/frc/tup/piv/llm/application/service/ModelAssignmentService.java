@@ -7,10 +7,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelAssignmentCandidateP
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModerationClassifierKind;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Service;
@@ -19,6 +21,8 @@ import org.springframework.dao.DataAccessException;
 /** Reemplazo administrativo atómico de la cadena de candidatos de una función. */
 @Service
 public class ModelAssignmentService {
+  /** La moderación social tiene un principal que decide y un respaldo. */
+  private static final int SOCIAL_MODERATION_MAX_BACKUPS = 1;
   /** Repositorio de asignaciones principales. */
   private final FunctionModelAssignmentPort configs;
   /** Repositorio de candidatos y dueño del lock. */
@@ -55,6 +59,9 @@ public class ModelAssignmentService {
         throw new IllegalArgumentException("El modelo no existe");
       }
       rejectCourseModels(deployments);
+      if (function == ModelFunction.SOCIAL_MODERATION) {
+        requireClassifiers(List.of(principalId));
+      }
       configs.upsert(function, principalId, actor);
       candidates.deleteBackups(function);
     } catch (DataAccessException exception) {
@@ -73,7 +80,7 @@ public class ModelAssignmentService {
     }
   }
 
-  /** Reemplaza atómicamente la cadena de TUTOR.
+  /** Reemplaza atómicamente la cadena de TUTOR o de la moderación social.
    * @param function función objetivo
    * @param principalId id del principal
    * @param backups respaldos ordenados
@@ -82,18 +89,25 @@ public class ModelAssignmentService {
   @Transactional
   public CandidateConfiguration replaceCandidates(
       ModelFunction function, UUID principalId, List<Backup> backups, CallerIdentity actor) {
-    validateTutor(function);
+    validateChainFunction(function);
     if (backups == null || backups.stream().anyMatch(java.util.Objects::isNull)) {
       throw new IllegalArgumentException("La cadena debe tener entre uno y tres candidatos");
     }
     var orderedBackups = backups.stream().sorted(Comparator.comparingInt(Backup::priority)).toList();
     validateIds(principalId, orderedBackups);
+    boolean socialModeration = function == ModelFunction.SOCIAL_MODERATION;
+    if (socialModeration && orderedBackups.size() > SOCIAL_MODERATION_MAX_BACKUPS) {
+      throw new IllegalArgumentException("La moderación social admite un principal y un respaldo");
+    }
     try {
       candidates.lock(function);
       var ids = new ArrayList<UUID>();
       ids.add(principalId);
       orderedBackups.stream().map(Backup::modelDeploymentId).forEach(ids::add);
       validateDeployments(ids);
+      if (socialModeration) {
+        requireClassifiers(ids);
+      }
       configs.upsertPreservingEnabled(function, principalId, actor);
       candidates.deleteBackups(function);
       orderedBackups.forEach(
@@ -104,9 +118,26 @@ public class ModelAssignmentService {
     }
   }
 
-  private void validateTutor(ModelFunction function) {
-    if (function != ModelFunction.TUTOR) {
-      throw new IllegalArgumentException("La cadena de candidatos solo está disponible para TUTOR");
+  private void validateChainFunction(ModelFunction function) {
+    if (function != ModelFunction.TUTOR && function != ModelFunction.SOCIAL_MODERATION) {
+      throw new IllegalArgumentException(
+          "La cadena de candidatos solo está disponible para TUTOR y SOCIAL_MODERATION");
+    }
+  }
+
+  /** El Round Robin de moderación solo sabe llamar a sus clasificadores, y
+   * dos del mismo tipo compartirían breaker y umbrales.
+   * @param ids principal y respaldos, en orden */
+  private void requireClassifiers(List<UUID> ids) {
+    var kinds = new HashSet<ModerationClassifierKind>();
+    for (UUID id : ids) {
+      Optional<ModerationClassifierKind> kind = ModerationClassifierKind.of(chains.readLive(id).modelId());
+      if (kind.isEmpty()) {
+        throw new IllegalArgumentException("La moderación social solo admite clasificadores de moderación");
+      }
+      if (!kinds.add(kind.get())) {
+        throw new IllegalArgumentException("El principal y el respaldo tienen que ser clasificadores distintos");
+      }
     }
   }
 

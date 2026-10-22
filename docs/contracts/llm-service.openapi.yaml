@@ -1,10 +1,16 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.5.0
+  version: 4.6.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.6.0 (aditivo)
+
+    La moderación social del chat (`social_moderation`) deja de tener sus modelos fijos por configuración: se asigna en `PUT /model-assignments/social_moderation/candidates` con un principal, que decide, y como mucho un respaldo, que responde si el principal falla. Solo admite clasificadores de moderación (el safeguard de Groq y omni-moderation de OpenAI), principal y respaldo de tipos distintos; otro modelo responde 422. Es global: `/courses/{courseId}/model-assignments/social_moderation` sigue respondiendo 422 "Función desconocida". Sin asignación rige la configuración del servidor, como hasta ahora. Cada instancia relee la asignación cada 30 s. `GET /admin/moderation/providers` muestra los proveedores de la asignación si existe. Migración V169: `social_moderation` se suma al CHECK de `function_model_config`.
+
+    "Probar conexión" ofrece esos dos clasificadores (el safeguard en Groq y `omni-moderation-latest` en OpenAI) con `kind: moderation`, y `recommended_for` suma `social_moderation` para los dos: el safeguard es el principal recomendado y omni el respaldo. El `kind` de los modelos registrados suma `moderation`; registrar uno sin `kind` lo infiere del nombre, y pedir `kind: moderation` para un modelo que no es clasificador responde 400 `validation_error` con `field: model_id`. Un curso no puede asignar un modelo `moderation` a sus funciones (422).
 
     ## Cambios de la 4.5.0 (aditivo)
 
@@ -977,7 +983,7 @@ paths:
       operationId: getModerationProviders
       summary: Proveedores de la moderación del chat (ADMIN, solo lectura)
       description: |-
-        Para la tarjeta "Moderador del chat" de Modelos por función. Lista los proveedores en el orden de `llm.moderation.routing.order`; los registrados que no figuran en el orden van al final con `position` null. Con `PRIORITY` decide solo el primero registrado; con `ROUND_ROBIN`, todos los registrados. `model` es null si el proveedor no está registrado (por ejemplo, sin key). `timeout_ms` null significa que usa el timeout general. No llama a los proveedores ni consume permisos del breaker.
+        Para la tarjeta "Moderador del chat" de Modelos por función. Si la función `social_moderation` tiene asignación, lista sus proveedores en el orden de la asignación (el principal primero); si no, en el orden de `llm.moderation.routing.order`; los registrados que no figuran en el orden van al final con `position` null. Con `PRIORITY` decide solo el primero registrado; con `ROUND_ROBIN`, todos los registrados. `model` es null si el proveedor no está registrado (por ejemplo, sin key). `timeout_ms` null significa que usa el timeout general. No llama a los proveedores ni consume permisos del breaker.
       security: [{gatewayUser: []}, {gatewayService: []}]
       responses: {'200': {description: Proveedores en el orden del ruteo, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationProviders'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
   /admin/moderation/policy/versions:
@@ -1262,18 +1268,20 @@ paths:
       responses: {'200': {$ref: '#/components/responses/ApiObject'}, '403': {$ref: '#/components/responses/Problem'}}
   /model-assignments/{function}/candidates:
     get:
-      summary: Get the ordered TUTOR deployment candidate chain
+      summary: Get the ordered TUTOR or SOCIAL_MODERATION deployment candidate chain
+      description: '`function` is `tutor` or `social_moderation`. For `social_moderation` the principal decides and the backup answers when it fails.'
       operationId: getTutorModelCandidates
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: function, in: path, required: true, schema: {type: string}}]
-      responses: {'200': {description: TUTOR candidate chain, content: {application/json: {schema: {$ref: '#/components/schemas/ModelCandidateChain'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Candidate chain, content: {application/json: {schema: {$ref: '#/components/schemas/ModelCandidateChain'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
     put:
-      summary: Replace the ordered TUTOR deployment candidate chain
+      summary: Replace the ordered TUTOR or SOCIAL_MODERATION deployment candidate chain
+      description: '`function` is `tutor` or `social_moderation`. `social_moderation` takes at most one backup and only moderation classifiers (the Groq safeguard and OpenAI omni-moderation), principal and backup of different kinds; otherwise 422. It is global: courses cannot override it.'
       operationId: putTutorModelCandidates
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: function, in: path, required: true, schema: {type: string}}, {$ref: '#/components/parameters/ModelAssignmentIdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModelCandidateChainInput'}}}}
-      responses: {'200': {description: Applied TUTOR candidate chain, content: {application/json: {schema: {$ref: '#/components/schemas/ModelCandidateChain'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Applied candidate chain, content: {application/json: {schema: {$ref: '#/components/schemas/ModelCandidateChain'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /tutor/interactions:
     post:
       summary: Invoke the protected tutor from practice-service
@@ -4797,7 +4805,7 @@ components:
         breaker: {type: string, enum: [CLOSED, HALF_OPEN, OPEN]}
         timeout_ms: {type: ['integer', 'null'], format: int64, description: Timeout propio en ms; null usa el general}
     ModelCandidateChain:
-      allOf: [{$ref: '#/components/schemas/ModelCandidateChainInput'}, {type: object, required: [function, enabled], properties: {function: {type: string, enum: [TUTOR]}, enabled: {type: boolean}}}]
+      allOf: [{$ref: '#/components/schemas/ModelCandidateChainInput'}, {type: object, required: [function, enabled], properties: {function: {type: string, enum: [TUTOR, SOCIAL_MODERATION]}, enabled: {type: boolean}}}]
     ProviderCredentialInput:
       type: object
       required: [provider_key, display_name]
@@ -4827,7 +4835,7 @@ components:
     ProviderCredentialModel:
       type: object
       required: [id, model_id, kind]
-      properties: {id: {type: string, format: uuid}, model_id: {type: string}, kind: {type: string, enum: [chat, embedding]}}
+      properties: {id: {type: string, format: uuid}, model_id: {type: string}, kind: {type: string, enum: [chat, embedding, moderation]}}
     ProviderCredentialUsage:
       type: object
       required: [function, role, deployment_id, model_id]
@@ -4865,17 +4873,17 @@ components:
       properties:
         model_id: {type: string}
         display_name: {type: string}
-        kind: {type: string, enum: [chat, embedding]}
+        kind: {type: string, enum: [chat, embedding, moderation]}
         recommended_for:
           type: array
           description: Funciones para las que es el modelo recomendado. Se omite si no lo es para ninguna.
-          items: {type: string, enum: [tutor, evaluator, generator, moderator]}
+          items: {type: string, enum: [tutor, evaluator, generator, moderator, social_moderation]}
     ProviderModelRegistration:
       type: object
       required: [model_id]
       properties:
         model_id: {type: string, minLength: 1}
-        kind: {type: string, enum: [chat, embedding], description: 'Optional; inferred from the name (contains "embed") when absent'}
+        kind: {type: string, enum: [chat, embedding, moderation], description: 'Optional; inferred from the name when absent (contains "embed": embedding; a moderation classifier: moderation). moderation for a model that is not a classifier answers 400 validation_error'}
     ProviderProblem:
       type: object
       description: 'RFC 7807 of the providers screen (ADR-027). The text in detail is for the user.'
@@ -4920,7 +4928,7 @@ components:
         model_id: {type: string}
         model_version: {type: string, nullable: true}
         state: {type: string, enum: [ENABLED, DISABLED]}
-        kind: {type: string, enum: [chat, embedding], description: 'Embeddings only offers embedding models; the other functions, chat models'}
+        kind: {type: string, enum: [chat, embedding, moderation], description: 'Embeddings only offers embedding models; the other functions, chat models'}
         credential_id: {type: string, format: uuid}
         credential_name: {type: string}
         credential_scope: {type: string, enum: [GLOBAL, COURSE, USER], description: 'GLOBAL: platform key (admin). COURSE: legacy course key. USER: one of my keys'}
@@ -4937,7 +4945,7 @@ components:
         credential_id: {type: string, format: uuid, nullable: true}
         new_credential: {allOf: [{$ref: '#/components/schemas/ProviderCredentialInput'}], nullable: true}
         model_id: {type: string, minLength: 1}
-        kind: {type: string, enum: [chat, embedding], nullable: true, description: 'Inferred from the model name when absent'}
+        kind: {type: string, enum: [chat, embedding, moderation], nullable: true, description: 'Inferred from the model name when absent'}
         functions: {type: array, minItems: 1, items: {type: string, enum: [tutor, moderator, evaluator, embedding]}}
     CourseAiSetupResult:
       type: object

@@ -12,6 +12,9 @@ class RecommendedModelsTest {
     assertThat(RecommendedModels.functionsFor("openai/gpt-oss-120b")).containsExactly("tutor", "generator");
     assertThat(RecommendedModels.functionsFor("qwen/qwen3.8-27b")).containsExactly("evaluator");
     assertThat(RecommendedModels.functionsFor("openai/gpt-oss-20b")).containsExactly("moderator");
+    assertThat(RecommendedModels.functionsFor("openai/gpt-oss-safeguard-20b"))
+        .containsExactly("social_moderation");
+    assertThat(RecommendedModels.functionsFor("omni-moderation-latest")).containsExactly("social_moderation");
   }
 
   @Test

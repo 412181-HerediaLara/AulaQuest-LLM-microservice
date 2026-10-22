@@ -30,11 +30,14 @@ public final class OpenAiModelCatalog {
   private static final Set<String> OPENROUTER_MODELS =
       Set.of("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b");
 
-  /** Modelos que el descubrimiento oculta pero se registran a mano: el
-   * safeguard de Groq sirve a la capa clasificador y su nombre contiene
-   * «guard», que {@link #isChatModel} descarta. */
-  private static final Map<String, Set<String>> MANUAL_BY_HOST =
-      Map.of("api.groq.com", Set.of("openai/gpt-oss-safeguard-20b"));
+  /** Clasificadores de la moderación social del chat que ofrece el
+   * descubrimiento de cada host: el safeguard de Groq y omni-moderation de
+   * OpenAI. No son modelos de chat ({@link #isChatModel} los descarta por
+   * «guard» y «moderation»), así que van aparte. */
+  private static final Map<String, Set<String>> MODERATION_BY_HOST =
+      Map.of(
+          "api.groq.com", Set.of("openai/gpt-oss-safeguard-20b"),
+          "api.openai.com", Set.of("omni-moderation-latest"));
 
   /** Hosts cuyas credenciales restringen el descubrimiento a una lista fija; el
    * resto de los endpoints compatibles (OpenAI, institucionales o locales)
@@ -65,11 +68,18 @@ public final class OpenAiModelCatalog {
   }
 
   /** @param baseUrl URL base de la credencial
-   * @param modelId modelo de chat a registrar
-   * @return {@code true} si se ofrece o es uno de los que se registran a mano */
+   * @param modelId id tal como lo lista {@code /models}
+   * @return {@code true} si es un clasificador de moderación que se ofrece en
+   *     ese host */
+  public static boolean isOfferedModeration(String baseUrl, String modelId) {
+    return MODERATION_BY_HOST.getOrDefault(host(baseUrl), Set.of()).contains(normalized(modelId));
+  }
+
+  /** @param baseUrl URL base de la credencial
+   * @param modelId modelo de chat o de moderación a registrar
+   * @return {@code true} si se ofrece como chat o como clasificador de moderación */
   public static boolean isRegistrable(String baseUrl, String modelId) {
-    return isOffered(baseUrl, modelId)
-        || MANUAL_BY_HOST.getOrDefault(host(baseUrl), Set.of()).contains(normalized(modelId));
+    return isOffered(baseUrl, modelId) || isOfferedModeration(baseUrl, modelId);
   }
 
   /** @param baseUrl URL base de la credencial

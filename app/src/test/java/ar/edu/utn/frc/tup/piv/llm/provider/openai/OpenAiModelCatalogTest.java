@@ -139,4 +139,17 @@ class OpenAiModelCatalogTest {
     assertThat(OpenAiModelCatalog.isRegistrable(OPENROUTER, "openai/gpt-oss-safeguard-20b")).isFalse();
     assertThat(OpenAiModelCatalog.isRegistrable("https://api.openai.com/v1", "gpt-5-nano")).isTrue();
   }
+
+  @Test
+  void eachHostOffersItsModerationClassifier() {
+    assertThat(OpenAiModelCatalog.isOfferedModeration(GROQ, " OpenAI/GPT-OSS-Safeguard-20B ")).isTrue();
+    assertThat(OpenAiModelCatalog.isOfferedModeration(GROQ, "omni-moderation-latest")).isFalse();
+    assertThat(OpenAiModelCatalog.isOfferedModeration("https://api.openai.com/v1", "omni-moderation-latest"))
+        .isTrue();
+    assertThat(OpenAiModelCatalog.isOfferedModeration("https://api.openai.com/v1", "text-moderation-latest"))
+        .isFalse();
+    assertThat(OpenAiModelCatalog.isOfferedModeration(OPENROUTER, "openai/gpt-oss-safeguard-20b")).isFalse();
+    assertThat(OpenAiModelCatalog.isOfferedModeration(null, "omni-moderation-latest")).isFalse();
+    assertThat(OpenAiModelCatalog.isRegistrable(GROQ, "omni-moderation-latest")).isFalse();
+  }
 }

@@ -23,6 +23,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -146,14 +147,17 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
       List<String> chat = values.findValuesAsText("id").stream()
           .filter(OpenAiModelCatalog::isChatModel)
           .toList();
-      List<ModelDescriptor> offered = chat.stream()
-          .filter(id -> OpenAiModelCatalog.isOffered(baseUrl, id))
+      List<String> moderation = values.findValuesAsText("id").stream()
+          .filter(id -> OpenAiModelCatalog.isOfferedModeration(baseUrl, id))
+          .toList();
+      List<ModelDescriptor> offered = Stream.concat(
+              chat.stream().filter(id -> OpenAiModelCatalog.isOffered(baseUrl, id)), moderation.stream())
           .sorted()
           .map(value -> new ModelDescriptor(value, value, null, capabilitiesFor(value), Map.of()))
           .toList();
       // Una lista fija que no coincide con nada de lo publicado suele ser un
-      // modelo renombrado o dado de baja: el selector queda vacío sin error.
-      if (offered.isEmpty() && !chat.isEmpty() && OpenAiModelCatalog.hasFixedList(baseUrl)) {
+      // modelo renombrado o dado de baja: el selector queda sin chat y sin error.
+      if (offered.size() == moderation.size() && !chat.isEmpty() && OpenAiModelCatalog.hasFixedList(baseUrl)) {
         LOG.warn("Descubrimiento sin modelos en {}: publica {} de chat y ninguno está en su lista fija",
             OpenAiModelCatalog.host(baseUrl), chat.size());
       }

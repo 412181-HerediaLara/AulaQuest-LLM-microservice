@@ -148,7 +148,7 @@ public class ProviderCredentialAdminController {
       Map<String, String> secrets) { }
 
   /** @param modelId modelo del proveedor
-   * @param kind {@code chat} o {@code embedding}; nulo lo infiere del nombre */
+   * @param kind chat, embedding o moderation; nulo lo infiere del nombre */
   public record RegisterModel(@NotBlank @JsonProperty("model_id") String modelId, String kind) { }
 
   /** @param latencyMs cuánto tardó el proveedor
@@ -157,7 +157,7 @@ public class ProviderCredentialAdminController {
 
   /** @param modelId modelo del proveedor
    * @param displayName nombre visible
-   * @param kind {@code chat} o {@code embedding}
+   * @param kind {@code chat}, {@code embedding} o {@code moderation}
    * @param recommendedFor funciones para las que es el recomendado; se omite
    *     si ninguna */
   public record DiscoveredModel(
