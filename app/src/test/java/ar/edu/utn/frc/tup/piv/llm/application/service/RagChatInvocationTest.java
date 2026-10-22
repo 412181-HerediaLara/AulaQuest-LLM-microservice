@@ -91,6 +91,27 @@ class RagChatInvocationTest {
     verify(idempotency).complete(eq("rag.chat"), eq(actor), eq(key), any(), eq(mapper.valueToTree(response)));
   }
 
+  @Test
+  void withoutEconomicGateAForeignConversationIsStillRejectedAndNoGateCallIsMade() {
+    var foreign = Conversation.nueva(course, UUID.randomUUID(), null, "synthetic");
+    when(conversations.findById(foreign.id())).thenReturn(Optional.of(foreign));
+    assertThrows(ResponseStatusException.class,
+        () -> invocation.respond(request(foreign.id()), key, actor, false, hash -> null));
+    verifyNoInteractions(idempotency, finance);
+  }
+
+  @Test
+  void withoutEconomicGateOwnOrAbsentConversationAnswersWithoutAdmission() {
+    var own = Conversation.nueva(course, student, null, "synthetic");
+    when(conversations.findById(own.id())).thenReturn(Optional.of(own));
+    var response = new RagChatService.Response(new RagChatService.Answer("synthetic", "OK", ""),
+        new RagChatService.Usage(0, false, "TUTOR"), new RagChatService.Sources(List.of(), own.id()));
+    assertSame(response, invocation.respond(request(own.id()), key, actor, false, hash -> response));
+    assertSame(response, invocation.respond(request(null), UUID.randomUUID(), actor, false, hash -> response));
+    assertSame(response, invocation.respond(request(UUID.randomUUID()), UUID.randomUUID(), actor, false, hash -> response));
+    verify(finance, never()).validate(any(), any());
+  }
+
   private RagChatService.Request request(UUID conversation) {
     return new RagChatService.Request(course, student, List.of(UUID.randomUUID()), "synthetic question", conversation);
   }

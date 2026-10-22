@@ -35,9 +35,13 @@ final class RagChatInvocation {
   RagChatService.Response respond(RagChatService.Request request, UUID key, CallerIdentity actor,
       boolean economicGate, Function<String, RagChatService.Response> body) {
     long start = System.nanoTime();
-    if (economicGate && enabled(request)) {
+    if (!economicGate) {
+      // Sin admisión económica (respuesta en proceso) una conversación existente
+      // igual debe ser del alumno; una inexistente se trata como sin opt-in.
+      validateOwner(request, false);
+    } else if (enabled(request)) {
       bookkeeping.finance().validate(request, actor);
-      validateOwner(request);
+      validateOwner(request, true);
     }
     String hash = RagChatSupport.hash(request);
     var replay = bookkeeping.idempotency().replay(OPERATION, actor, key, hash);
@@ -80,11 +84,15 @@ final class RagChatInvocation {
     bookkeeping.metrics().recordQueryDuration(Duration.ofNanos(System.nanoTime() - start), outcome);
   }
 
-  private void validateOwner(RagChatService.Request request) {
+  private void validateOwner(RagChatService.Request request, boolean mustExist) {
     if (request.conversacionId() == null) {
       return;
     }
-    var conversation = conversations.findById(request.conversacionId())
+    var found = conversations.findById(request.conversacionId());
+    if (found.isEmpty() && !mustExist) {
+      return;
+    }
+    var conversation = found
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Conversación no encontrada"));
     if (!request.courseCohortId().equals(conversation.courseCohortId())
         || !request.learnerId().equals(conversation.learnerId())) {

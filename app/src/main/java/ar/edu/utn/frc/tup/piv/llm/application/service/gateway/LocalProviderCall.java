@@ -25,7 +25,7 @@ final class LocalProviderCall {
    * @param <T> tipo del resultado
    * @return lo que devuelve la ejecución */
   static <T> T with(String provider, Supplier<T> body) {
-    if (!ProviderKeys.ONNX_LOCAL.equalsIgnoreCase(provider)) {
+    if (!ProviderKeys.ONNX_LOCAL.equals(provider)) {
       return body.get();
     }
     boolean previous = CURRENT.get();
