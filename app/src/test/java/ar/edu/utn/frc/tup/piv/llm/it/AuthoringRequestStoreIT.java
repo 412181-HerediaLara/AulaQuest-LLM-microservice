@@ -121,10 +121,10 @@ class AuthoringRequestStoreIT extends AbstractIntegrationIT {
     AuthoringChangeSet changeSet = changeSet(saved.request());
 
     assertThat(store.markReady(
-        first.id(), first.attempts(), changeSet, "{}", SHA, UUID.randomUUID(), "fake", "model"))
+        first.id(), first.attempts(), ready(changeSet)))
         .isFalse();
     assertThat(store.markReady(
-        second.id(), second.attempts(), changeSet, "{}", SHA, UUID.randomUUID(), "fake", "model"))
+        second.id(), second.attempts(), ready(changeSet)))
         .isTrue();
   }
 
@@ -157,10 +157,10 @@ class AuthoringRequestStoreIT extends AbstractIntegrationIT {
     AuthoringChangeSet changeSet = changeSet(saved.request());
 
     assertThat(store.markReady(
-        requestId, claimed.attempts(), changeSet, "{}", SHA, UUID.randomUUID(), "fake", "model"))
+        requestId, claimed.attempts(), ready(changeSet)))
         .isTrue();
     assertThat(store.markReady(
-        requestId, claimed.attempts(), changeSet, "{}", SHA, UUID.randomUUID(), "fake", "model"))
+        requestId, claimed.attempts(), ready(changeSet)))
         .isFalse();
     assertThat(store.findChangeSet(requestId)).isPresent();
   }
@@ -182,6 +182,11 @@ class AuthoringRequestStoreIT extends AbstractIntegrationIT {
             + " and status = 'GENERATING' and lease_until > now()",
         Integer.class, cohort);
     return active == null ? 0 : active;
+  }
+
+  private static AuthoringRequestStore.ReadyChangeSet ready(AuthoringChangeSet changeSet) {
+    return new AuthoringRequestStore.ReadyChangeSet(
+        changeSet.schemaVersion(), "{}", SHA, UUID.randomUUID(), "fake", "model");
   }
 
   private static AuthoringChangeSet changeSet(AuthoringRequest request) {

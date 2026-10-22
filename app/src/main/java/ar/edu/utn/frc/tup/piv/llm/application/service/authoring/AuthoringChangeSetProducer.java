@@ -214,7 +214,10 @@ public class AuthoringChangeSetProducer {
         retryable);
   }
 
-  /** Snapshot file in the prompt, with stable keys. */
+  /** Snapshot file in the prompt, with stable keys.
+   * @param path relative path
+   * @param content file content
+   * @param sha256 content hash */
   private record PromptFile(
       String path,
       String content,

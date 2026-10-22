@@ -208,7 +208,15 @@ public class ChangeSetJsonReader {
     return new InvalidAuthoringChangeSetException(detail);
   }
 
-  /** ChangeSet wire shape. */
+  /** ChangeSet wire shape.
+   * @param schemaVersion contract version
+   * @param requestId request UUID
+   * @param courseCohortId request cohort
+   * @param challengeId request challenge
+   * @param baseRevision repository revision
+   * @param snapshotSha256 manifest hash
+   * @param summary readable summary
+   * @param operations file changes */
   record Payload(
       Integer schemaVersion,
       UUID requestId,
@@ -219,7 +227,11 @@ public class ChangeSetJsonReader {
       String summary,
       List<OperationItem> operations) { }
 
-  /** Operation wire shape. */
+  /** Operation wire shape.
+   * @param operation change kind
+   * @param path relative path
+   * @param beforeSha256 snapshot hash of the prior content
+   * @param afterContent final content */
   record OperationItem(
       AuthoringOperationKind operation,
       String path,

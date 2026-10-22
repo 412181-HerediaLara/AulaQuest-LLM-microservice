@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuthoringRequestStore;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringChangeSet;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringStatus;
@@ -191,15 +190,7 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
   /** {@inheritDoc}. */
   @Override
   @Transactional
-  public boolean markReady(
-      UUID id,
-      int attempt,
-      AuthoringChangeSet changeSet,
-      String contentJson,
-      String contentSha256,
-      UUID deploymentId,
-      String provider,
-      String modelId) {
+  public boolean markReady(UUID id, int attempt, ReadyChangeSet ready) {
     int updated =
         jdbc.update(
             """
@@ -221,12 +212,12 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
         values (?, ?, cast(? as jsonb), ?, ?, ?, ?)
         """,
         id,
-        changeSet.schemaVersion(),
-        contentJson,
-        contentSha256,
-        deploymentId,
-        provider,
-        modelId);
+        ready.schemaVersion(),
+        ready.contentJson(),
+        ready.contentSha256(),
+        ready.deploymentId(),
+        ready.provider(),
+        ready.modelId());
     return true;
   }
 
@@ -433,7 +424,10 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
     }
   }
 
-  /** Snapshot file stored in the JSONB column, with snake_case keys. */
+  /** Snapshot file stored in the JSONB column, with snake_case keys.
+   * @param path relative path
+   * @param content file content
+   * @param sha256 content hash */
   private record StoredFile(
       String path,
       String content,
@@ -448,6 +442,9 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
     }
   }
 
-  /** Claim candidate selected under a row lock. */
+  /** Claim candidate selected under a row lock.
+   * @param id request id
+   * @param courseCohortId request cohort
+   * @param status current status */
   private record Candidate(UUID id, UUID courseCohortId, String status) { }
 }

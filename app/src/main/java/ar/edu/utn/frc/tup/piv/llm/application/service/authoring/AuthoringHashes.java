@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
@@ -84,16 +85,8 @@ public class AuthoringHashes {
   }
 
   private static int compareUtf8(String left, String right) {
-    byte[] a = left.getBytes(StandardCharsets.UTF_8);
-    byte[] b = right.getBytes(StandardCharsets.UTF_8);
-    int length = Math.min(a.length, b.length);
-    for (int index = 0; index < length; index++) {
-      int difference = (a[index] & 0xFF) - (b[index] & 0xFF);
-      if (difference != 0) {
-        return difference;
-      }
-    }
-    return a.length - b.length;
+    return Arrays.compareUnsigned(
+        left.getBytes(StandardCharsets.UTF_8), right.getBytes(StandardCharsets.UTF_8));
   }
 
   private ObjectNode fileNode(SnapshotFile file) {

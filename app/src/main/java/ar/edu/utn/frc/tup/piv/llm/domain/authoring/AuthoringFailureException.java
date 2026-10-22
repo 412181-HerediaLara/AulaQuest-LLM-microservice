@@ -1,9 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.authoring;
 
-/** Classified failure while generating a ChangeSet.
- * @param code stable code
- * @param detailSafe detail without secrets
- * @param retryable whether the worker may retry the job */
+/** Classified failure while generating a ChangeSet. */
 public final class AuthoringFailureException extends RuntimeException {
   private static final long serialVersionUID = 1L;
 

@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringChangeSet;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.SnapshotFile;
 import java.time.Duration;
@@ -50,6 +49,21 @@ public interface AuthoringRequestStore {
   record StoredChangeSet(
       String contentJson, String contentSha256, UUID deploymentId, String provider, String modelId) { }
 
+  /** Validated ChangeSet ready to persist with its audit metadata.
+   * @param schemaVersion contract version
+   * @param contentJson JSON validado
+   * @param contentSha256 hash del JSON
+   * @param deploymentId deployment usado
+   * @param provider proveedor
+   * @param modelId modelo */
+  record ReadyChangeSet(
+      int schemaVersion,
+      String contentJson,
+      String contentSha256,
+      UUID deploymentId,
+      String provider,
+      String modelId) { }
+
   /**
    * @param request pedido a guardar
    * @return the request and whether it was created
@@ -94,23 +108,10 @@ public interface AuthoringRequestStore {
   /**
    * @param id pedido
    * @param attempt attempt that finished it
-   * @param changeSet ChangeSet validado
-   * @param contentJson JSON validado
-   * @param contentSha256 hash del JSON
-   * @param deploymentId deployment usado
-   * @param provider proveedor
-   * @param modelId modelo
+   * @param ready validated ChangeSet and its audit metadata
    * @return falso si el pedido ya no es de ese intento
    */
-  boolean markReady(
-      UUID id,
-      int attempt,
-      AuthoringChangeSet changeSet,
-      String contentJson,
-      String contentSha256,
-      UUID deploymentId,
-      String provider,
-      String modelId);
+  boolean markReady(UUID id, int attempt, ReadyChangeSet ready);
 
   /**
    * @param id pedido
