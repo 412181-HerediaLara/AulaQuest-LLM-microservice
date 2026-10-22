@@ -4233,7 +4233,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/AuthoringRequestAccepted' }
         '400':
-          description: Cuerpo, header, UUID o hash inválido; no se crea nada. `violations` lista las reglas incumplidas.
+          description: Cuerpo, header, UUID, hash o correlación inválidos; no se crea nada. `violations` lista las reglas incumplidas. `X-Request-Id` vacío o `traceparent` ausente/malformado también responden 400.
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/AuthoringProblem' }
@@ -4248,6 +4248,8 @@ paths:
           content:
             application/problem+json:
               schema: { $ref: '#/components/schemas/AuthoringProblem' }
+        '415':
+          description: El `Content-Type` no es `application/json`.
         '422':
           description: La misma clave de idempotencia se usó con otro cuerpo.
           content:

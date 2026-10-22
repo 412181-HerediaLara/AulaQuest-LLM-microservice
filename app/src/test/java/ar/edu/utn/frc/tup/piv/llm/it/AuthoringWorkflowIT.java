@@ -25,7 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
-/** Flujo durable completo con el productor reemplazado: POST, worker, GET. */
+/** Full durable flow with a replaced producer: POST, worker, GET. */
 class AuthoringWorkflowIT extends AbstractIntegrationIT {
   private static final String SCOPE = "llm.generator.manage";
   private static final String SERVICE = "practical-challenge-service";

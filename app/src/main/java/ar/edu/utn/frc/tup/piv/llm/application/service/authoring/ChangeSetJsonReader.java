@@ -8,8 +8,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringChangeSetException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.SnapshotFile;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.StreamReadFeature;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -39,12 +40,13 @@ public class ChangeSetJsonReader {
   /** @param mapperParam JSON serializer */
   public ChangeSetJsonReader(ObjectMapper mapperParam) {
     this.mapper = mapperParam;
-    ObjectMapper strict = mapperParam.copy();
+    ObjectMapper strict = new ObjectMapper(JsonFactory.builder()
+        .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+        .build());
     strict.disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT);
     strict.disable(MapperFeature.ALLOW_COERCION_OF_SCALARS);
     strict.enable(DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS);
     strict.enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
-    strict.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
     this.reader =
         strict
             .readerFor(Payload.class)
@@ -66,7 +68,7 @@ public class ChangeSetJsonReader {
       payload = reader.readValue(raw);
     } catch (JsonProcessingException exception) {
       throw new InvalidAuthoringChangeSetException(
-          "El ChangeSet no es un JSON puro del schema v1", exception);
+          "The ChangeSet is not pure schema v1 JSON", exception);
     }
     if (payload == null) {
       throw invalid("The ChangeSet is empty");
