@@ -150,7 +150,7 @@ class CalibrationActivationConcurrencyIT extends AbstractIntegrationIT {
     UUID courseId = UUID.randomUUID();
     UUID runId = UUID.randomUUID();
     CallerIdentity actor = new CallerIdentity("admin-service", TEACHER, "request", "trace");
-    when(identity.requireHumanTeacher()).thenReturn(actor);
+    when(identity.requireHumanTeacherOrService()).thenReturn(actor);
     doThrow(new CalibrationActivationConflictException())
         .when(activationService)
         .activateAndMigrate(
@@ -164,7 +164,7 @@ class CalibrationActivationConcurrencyIT extends AbstractIntegrationIT {
             asHumanTeacher(
                     post("/api/llm/courses/{courseId}/calibrations/{runId}/activate", courseId, runId),
                     courseId)
-                .content("{\"previewToken\":\"token\",\"challengeIds\":[]}"))
+                .content("{\"preview_token\":\"token\",\"challenge_ids\":[]}"))
         .andExpect(status().isConflict())
         .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
         .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("secret-run-id"))));
