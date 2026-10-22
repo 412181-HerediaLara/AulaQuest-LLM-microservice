@@ -26,6 +26,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.OptimisticLockException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotEditableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotReadyException;
@@ -133,6 +135,8 @@ public final class ApiExceptionHandler {
   private static final String PROP_FUNCTION = "function";
   /** Nombre del parámetro con la dependencia caída. */
   private static final String PARAM_DEPENDENCY = "dependency";
+  /** Dependencia que atiende las llamadas a modelos y embeddings. */
+  private static final String DEPENDENCY_LLM_PROVIDER = "llm-provider";
 
   /** Tipo RFC 9457 del problema de cuota diaria agotada. */
   private static final URI QUOTA_EXCEEDED_TYPE =
@@ -625,9 +629,47 @@ public final class ApiExceptionHandler {
             HttpStatus.SERVICE_UNAVAILABLE,
             exception.getMessage(),
             LlmErrorCode.SERVICE_UNAVAILABLE,
-            Map.of(PARAM_DEPENDENCY, "llm-provider"),
+            Map.of(PARAM_DEPENDENCY, DEPENDENCY_LLM_PROVIDER),
             request);
     p.setProperty(PROP_ERROR, "provider_unavailable");
+    return p;
+  }
+
+  /** El modelo no pudo atender la llamada: 503 con un texto fijo, el mensaje de
+   * la excepción puede nombrar configuración interna y solo va al log.
+   * @param exception falla del despliegue, la credencial o el proveedor.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 9457 con estado 503. */
+  @ExceptionHandler(ModelUnavailableException.class)
+  ProblemDetail modelUnavailable(
+      ModelUnavailableException exception, HttpServletRequest request) {
+    ProblemDetail p =
+        problem(
+            HttpStatus.SERVICE_UNAVAILABLE,
+            "El modelo de IA no está disponible en este momento. Intentá de nuevo más tarde.",
+            LlmErrorCode.SERVICE_UNAVAILABLE,
+            Map.of(PARAM_DEPENDENCY, DEPENDENCY_LLM_PROVIDER),
+            request);
+    p.setProperty(PROP_ERROR, "provider_unavailable");
+    return p;
+  }
+
+  /** La función de embeddings no tiene un modelo utilizable: 503 con un texto
+   * fijo, sin el mensaje de la excepción.
+   * @param exception embeddings sin modelo, deshabilitados o sin despliegue.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 9457 con estado 503. */
+  @ExceptionHandler(EmbeddingConfigurationException.class)
+  ProblemDetail embeddingUnavailable(
+      EmbeddingConfigurationException exception, HttpServletRequest request) {
+    ProblemDetail p =
+        problem(
+            HttpStatus.SERVICE_UNAVAILABLE,
+            "La búsqueda semántica no está disponible en este momento. Intentá de nuevo más tarde.",
+            LlmErrorCode.SERVICE_UNAVAILABLE,
+            Map.of(PARAM_DEPENDENCY, DEPENDENCY_LLM_PROVIDER),
+            request);
+    p.setProperty(PROP_ERROR, "embedding_unavailable");
     return p;
   }
 
@@ -650,7 +692,7 @@ public final class ApiExceptionHandler {
       }
     } else {
       params.put(PARAM_DEPENDENCY,
-          "SECRET_STORE_UNAVAILABLE".equals(exception.code()) ? "storage" : "llm-provider");
+          "SECRET_STORE_UNAVAILABLE".equals(exception.code()) ? "storage" : DEPENDENCY_LLM_PROVIDER);
       if (exception.code() != null) {
         params.put("providerCode", exception.code());
       }

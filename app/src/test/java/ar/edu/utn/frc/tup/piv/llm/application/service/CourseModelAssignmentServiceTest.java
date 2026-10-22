@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -207,6 +208,20 @@ class CourseModelAssignmentServiceTest {
     assertThat(views.get(1).source()).isEqualTo("COURSE");
     assertThat(views.get(1).principal()).isEqualTo(own);
     assertThat(views.get(2).principal()).isNull();
+  }
+
+  @Test
+  void aGlobalModelThatCannotAnswerIsTreatedAsUnassignedWhenResetting() {
+    var recalibration = mock(ar.edu.utn.frc.tup.piv.llm.application.worker.RecalibrationScheduler
+        .RecalibrationTrigger.class);
+    var withTrigger = new CourseModelAssignmentService(courses, global, providers, recalibration);
+    when(global.loadRuntime(any()))
+        .thenThrow(new ModelUnavailableException("El deployment resuelto no está disponible"));
+    when(courses.delete(COURSE, "evaluator")).thenReturn(false);
+
+    withTrigger.reset(COURSE, ModelFunction.EVALUATOR);
+
+    verifyNoInteractions(recalibration);
   }
 
   @Test

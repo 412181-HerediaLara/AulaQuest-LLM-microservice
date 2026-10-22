@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagBenchmarkCase;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagBenchmarkRun;
@@ -309,6 +310,17 @@ class RagBenchmarkServiceTest {
     RagBenchmarkCase answer = answerCase();
     when(repository.findActiveCases(COHORT)).thenReturn(List.of(answer));
     when(embeddings.embed(any(), any())).thenThrow(new InvalidEmbeddingException("boom"));
+
+    assertThatThrownBy(() -> service.execute(COHORT, null))
+        .isInstanceOf(RagBenchmarkService.BenchmarkEmbeddingException.class)
+        .hasMessageContaining("embeddings");
+  }
+
+  @Test
+  void anEmbeddingModelThatCannotAnswerAbortsTheRunLikeAnyOtherEmbeddingFailure() {
+    when(repository.findActiveCases(COHORT)).thenReturn(List.of(answerCase()));
+    when(embeddings.embed(any(), any()))
+        .thenThrow(new ModelUnavailableException("La credencial del deployment no está activa"));
 
     assertThatThrownBy(() -> service.execute(COHORT, null))
         .isInstanceOf(RagBenchmarkService.BenchmarkEmbeddingException.class)
