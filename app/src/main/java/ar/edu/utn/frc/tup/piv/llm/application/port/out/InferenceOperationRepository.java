@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceTimeline;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -13,6 +14,10 @@ public interface InferenceOperationRepository {
   /** @param key identidad
    * @return la operación, si existe */
   Optional<InferenceOperation> find(InferenceKey key);
+
+  /** @param key identidad
+   * @return las fechas de la operación, si existe */
+  Optional<InferenceTimeline> timeline(InferenceKey key);
 
   /** @param operation operación nueva
    * @return si se guardó (false si ya había una con esa identidad) */

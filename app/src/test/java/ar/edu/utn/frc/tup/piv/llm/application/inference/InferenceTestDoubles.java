@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceOperationReposit
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceTimeline;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -70,6 +71,11 @@ final class InferenceTestDoubles {
     @Override
     public List<InferenceKey> claimUnresolved(int limit, Duration backoff) {
       return keysIn(limit, InferenceStatus.OUTCOME_UNKNOWN, InferenceStatus.DISPATCHED);
+    }
+
+    @Override
+    public Optional<InferenceTimeline> timeline(InferenceKey key) {
+      return find(key).map(op -> new InferenceTimeline(Instant.EPOCH, null, null, null));
     }
 
     @Override
