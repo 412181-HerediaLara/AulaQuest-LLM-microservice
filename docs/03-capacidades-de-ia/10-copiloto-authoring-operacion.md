@@ -49,7 +49,9 @@ llm:
 
 La función de modelo es `AUTHORING`; se resuelve por cohorte en
 `llm.course_function_model_config` y, si no hay override, por el deployment global. No reutiliza
-semánticamente `GENERATOR`: preguntas teóricas y ChangeSets son flujos distintos.
+semánticamente `GENERATOR`: preguntas teóricas y ChangeSets son flujos distintos. Para acotar el
+total de llamadas, AUTHORING no recorre la cadena de fallbacks runtime: un fallo del deployment
+primario vuelve al worker durable, que decide el reintento.
 
 ## 3. Cola durable, claim y concurrencia
 
