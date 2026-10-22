@@ -18,6 +18,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 class DeploymentCapabilityJdbcAdapterIT extends AbstractIntegrationIT {
   /** Wide enough to see our rows despite other ITs sharing the database. */
   private static final int SCAN_LIMIT = 1_000;
+  /** Nada es "viejo" para los tests que sólo miran snapshots ausentes. */
+  private static final Instant NEVER_STALE = Instant.EPOCH;
 
   @Autowired JdbcDeploymentCapabilityAdapter adapter;
   @Autowired JdbcProviderCapabilityAdapter reader;
@@ -64,7 +66,7 @@ class DeploymentCapabilityJdbcAdapterIT extends AbstractIntegrationIT {
             + "\"snapshot_version\":\"deployment-capabilities/1\",\"signature\":\"sha256:x\","
             + "\"observed_at\":\"2026-10-22T05:30:00Z\"}", "v1", null);
 
-    var uncertified = adapter.findUncertified(SCAN_LIMIT, Set.of());
+    var uncertified = adapter.findUncertified(SCAN_LIMIT, Set.of(), NEVER_STALE);
 
     assertThat(uncertified).extracting(DeploymentRef::id)
         .contains(candidate, corrupt)
@@ -77,11 +79,26 @@ class DeploymentCapabilityJdbcAdapterIT extends AbstractIntegrationIT {
     UUID underBackoff = deployment(credentialId, "chat", "{\"kind\":\"chat\"}", "v1", null);
     UUID eligible = deployment(credentialId, "chat", "{\"kind\":\"chat\"}", "v1", null);
 
-    var uncertified = adapter.findUncertified(SCAN_LIMIT, Set.of(underBackoff));
+    var uncertified = adapter.findUncertified(SCAN_LIMIT, Set.of(underBackoff), NEVER_STALE);
 
     assertThat(uncertified).extracting(DeploymentRef::id)
         .contains(eligible)
         .doesNotContain(underBackoff);
+  }
+
+  @Test
+  void reCertifiesASnapshotOlderThanTheStaleLimit() {
+    UUID credentialId = credential("ACTIVE");
+    UUID deploymentId = deployment(credentialId, "chat", "{\"kind\":\"chat\"}", "v1", null);
+    adapter.mergeSnapshot(deploymentId, snapshot(32_768L));
+
+    assertThat(adapter.findUncertified(SCAN_LIMIT, Set.of(), NEVER_STALE))
+        .extracting(DeploymentRef::id)
+        .doesNotContain(deploymentId);
+    assertThat(adapter.findUncertified(SCAN_LIMIT, Set.of(),
+        Instant.parse("2026-10-23T05:30:00Z")))
+        .extracting(DeploymentRef::id)
+        .contains(deploymentId);
   }
 
   @Test
@@ -92,7 +109,7 @@ class DeploymentCapabilityJdbcAdapterIT extends AbstractIntegrationIT {
         + "\"snapshot_version\":\"deployment-capabilities/1\",\"signature\":\"sha256:x\","
         + "\"observed_at\":\"2026-10-22T05:30:00Z\"}", "v1", null);
 
-    assertThat(adapter.findUncertified(SCAN_LIMIT, Set.of()))
+    assertThat(adapter.findUncertified(SCAN_LIMIT, Set.of(), NEVER_STALE))
         .extracting(DeploymentRef::id)
         .contains(zero);
     assertThat(reader.findByDeployment(zero)).isEmpty();

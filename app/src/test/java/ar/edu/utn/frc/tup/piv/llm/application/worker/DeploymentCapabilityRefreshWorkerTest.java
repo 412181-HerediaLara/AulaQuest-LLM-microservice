@@ -30,6 +30,7 @@ import org.mockito.ArgumentCaptor;
 class DeploymentCapabilityRefreshWorkerTest {
   private static final int BATCH_SIZE = 2;
   private static final long BACKOFF_MS = 60_000L;
+  private static final long REFRESH_AFTER_MS = 86_400_000L;
   private static final Instant NOW = Instant.parse("2026-10-22T05:30:00Z");
 
   private DeploymentCapabilityPort deployments;
@@ -50,7 +51,7 @@ class DeploymentCapabilityRefreshWorkerTest {
     certification = mock(DeploymentCapabilityService.class);
     clock = new MutableClock(NOW);
     worker = new DeploymentCapabilityRefreshWorker(deployments, certification, BATCH_SIZE,
-        BACKOFF_MS, clock);
+        BACKOFF_MS, REFRESH_AFTER_MS, clock);
   }
 
   @AfterEach
@@ -65,8 +66,20 @@ class DeploymentCapabilityRefreshWorkerTest {
   }
 
   @Test
+  void recertifiesStaleSnapshots() {
+    when(deployments.findUncertified(eq(BATCH_SIZE), anyCollection(), any(Instant.class)))
+        .thenReturn(List.of());
+
+    worker.refreshOnce();
+
+    var staleBefore = ArgumentCaptor.forClass(Instant.class);
+    verify(deployments).findUncertified(eq(BATCH_SIZE), anyCollection(), staleBefore.capture());
+    assertThat(staleBefore.getValue()).isEqualTo(NOW.minusMillis(REFRESH_AFTER_MS));
+  }
+
+  @Test
   void certifiesTheCandidatesThePortReturns() {
-    when(deployments.findUncertified(eq(BATCH_SIZE), anyCollection()))
+    when(deployments.findUncertified(eq(BATCH_SIZE), anyCollection(), any(Instant.class)))
         .thenReturn(List.of(first, skipped, failed));
     when(certification.certifyAll(any())).thenReturn(outcome());
 
@@ -81,7 +94,7 @@ class DeploymentCapabilityRefreshWorkerTest {
 
   @Test
   void excludesDeploymentsUnderBackoffFromTheNextQuery() {
-    when(deployments.findUncertified(eq(BATCH_SIZE), anyCollection()))
+    when(deployments.findUncertified(eq(BATCH_SIZE), anyCollection(), any(Instant.class)))
         .thenReturn(List.of(first, skipped, failed));
     when(certification.certifyAll(any()))
         .thenReturn(outcome())
@@ -94,14 +107,14 @@ class DeploymentCapabilityRefreshWorkerTest {
     ArgumentCaptor<java.util.Collection<UUID>> captor = ArgumentCaptor.forClass(
         java.util.Collection.class);
     verify(deployments, org.mockito.Mockito.times(2))
-        .findUncertified(eq(BATCH_SIZE), captor.capture());
+        .findUncertified(eq(BATCH_SIZE), captor.capture(), any(Instant.class));
     assertThat(captor.getAllValues().get(0)).isEmpty();
     assertThat(captor.getAllValues().get(1)).containsExactlyInAnyOrder(skipped.id(), failed.id());
   }
 
   @Test
   void retriesADeploymentOnceTheBackoffExpires() {
-    when(deployments.findUncertified(eq(BATCH_SIZE), anyCollection()))
+    when(deployments.findUncertified(eq(BATCH_SIZE), anyCollection(), any(Instant.class)))
         .thenReturn(List.of(skipped));
     when(certification.certifyAll(any()))
         .thenReturn(new CertificationOutcome(List.of(), List.of(skipped.id()), List.of()))
@@ -115,13 +128,14 @@ class DeploymentCapabilityRefreshWorkerTest {
     ArgumentCaptor<java.util.Collection<UUID>> captor = ArgumentCaptor.forClass(
         java.util.Collection.class);
     verify(deployments, org.mockito.Mockito.times(2))
-        .findUncertified(eq(BATCH_SIZE), captor.capture());
+        .findUncertified(eq(BATCH_SIZE), captor.capture(), any(Instant.class));
     assertThat(captor.getAllValues().get(1)).isEmpty();
   }
 
   @Test
   void theScheduledTickLeavesTheWorkOnItsOwnLane() {
-    when(deployments.findUncertified(eq(BATCH_SIZE), anyCollection())).thenReturn(List.of(first));
+    when(deployments.findUncertified(eq(BATCH_SIZE), anyCollection(), any(Instant.class)))
+        .thenReturn(List.of(first));
     when(certification.certifyAll(any()))
         .thenReturn(new CertificationOutcome(List.of(first.id()), List.of(), List.of()));
 

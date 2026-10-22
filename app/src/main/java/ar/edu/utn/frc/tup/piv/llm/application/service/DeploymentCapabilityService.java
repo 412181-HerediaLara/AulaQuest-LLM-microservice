@@ -27,27 +27,26 @@ import org.springframework.stereotype.Service;
 /** Certifies deployment context capabilities from the provider model catalog.
  * The provider is the source of truth: a deployment whose catalog entry does not
  * publish a context window stays uncertified instead of receiving an invented
- * limit. */
+ * limit. The snapshot carries a reproducible checksum, not a cryptographic
+ * signature, and the merge preserves keys it does not declare. */
 @Service
 public class DeploymentCapabilityService {
   /** Version of the snapshot format, not of the model. */
   static final String SNAPSHOT_VERSION = "deployment-capabilities/1";
-  /** Prefix that identifies the integrity seal algorithm. */
-  private static final String SIGNATURE_PREFIX = "sha256:";
+  /** Prefix that identifies the checksum algorithm. */
+  private static final String CHECKSUM_PREFIX = "sha256:";
   /** Snapshot key with the certified context window. */
   static final String CONTEXT_WINDOW_TOKENS = "context_window_tokens";
   /** Snapshot key with the tokenizer that actually counts. */
   static final String TOKENIZER_ID = "tokenizer_id";
   /** Snapshot key with the format version. */
   static final String SNAPSHOT_VERSION_KEY = "snapshot_version";
-  /** Snapshot key with the integrity seal. */
-  static final String SIGNATURE_KEY = "signature";
+  /** Snapshot key of the checksum. Conserva el nombre histórico {@code signature}
+   * que ya exige el lector; es un sello de integridad reproducible sin clave y
+   * sin valor de seguridad. */
+  static final String CHECKSUM_KEY = "signature";
   /** Snapshot key with the observation instant. */
   static final String OBSERVED_AT = "observed_at";
-  /** Snapshot key that keeps the deployment classified as chat. */
-  private static final String KIND = "kind";
-  /** Deployment kind certified by this service. */
-  private static final String CHAT_KIND = "chat";
   /** Active credential state. */
   private static final String ACTIVE = "ACTIVE";
   /** Separator of the canonical payload signed by the integrity seal. */
@@ -182,16 +181,15 @@ public class DeploymentCapabilityService {
     Instant observedAt = Instant.now(clock);
     String tokenizerId = estimator.tokenizerIdFor(deployment.modelId());
     Map<String, Object> snapshot = new LinkedHashMap<>();
-    snapshot.put(KIND, CHAT_KIND);
     snapshot.put(CONTEXT_WINDOW_TOKENS, contextWindow);
     snapshot.put(TOKENIZER_ID, tokenizerId);
     snapshot.put(SNAPSHOT_VERSION_KEY, SNAPSHOT_VERSION);
-    snapshot.put(SIGNATURE_KEY, signature(deployment, contextWindow, tokenizerId, observedAt));
+    snapshot.put(CHECKSUM_KEY, checksum(deployment, contextWindow, tokenizerId, observedAt));
     snapshot.put(OBSERVED_AT, observedAt.toString());
     capabilities.mergeSnapshot(deployment.id(), snapshot);
   }
 
-  private static String signature(DeploymentRef deployment, long contextWindow,
+  private static String checksum(DeploymentRef deployment, long contextWindow,
       String tokenizerId, Instant observedAt) {
     String payload = String.join(PAYLOAD_SEPARATOR,
         SNAPSHOT_VERSION,
@@ -202,7 +200,7 @@ public class DeploymentCapabilityService {
         Long.toString(contextWindow),
         tokenizerId,
         observedAt.toString());
-    return SIGNATURE_PREFIX + HexFormat.of().formatHex(sha256(payload));
+    return CHECKSUM_PREFIX + HexFormat.of().formatHex(sha256(payload));
   }
 
   private static byte[] sha256(String payload) {

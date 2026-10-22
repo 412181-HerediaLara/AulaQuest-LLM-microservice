@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -10,12 +11,15 @@ import java.util.UUID;
  * by {@link ProviderCapabilityPort}. */
 public interface DeploymentCapabilityPort {
 
-  /** Deployments whose certified snapshot is absent or unusable.
+  /** Deployments whose certified snapshot is absent, unusable or stale.
    * @param limit maximum number of rows to return
    * @param excludedIds deployments currently under backoff, skipped by the query
+   * @param staleBefore snapshots observed before this instant are re-certified, so a
+   *     provider that changes the window of an alias is picked up
    * @return candidates ordered by creation time
    */
-  List<DeploymentRef> findUncertified(int limit, Collection<UUID> excludedIds);
+  List<DeploymentRef> findUncertified(int limit, Collection<UUID> excludedIds,
+      Instant staleBefore);
 
   /** Merges a snapshot into the deployment capabilities, preserving other keys.
    * @param deploymentId deployment being certified

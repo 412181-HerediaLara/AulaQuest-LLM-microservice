@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeploymentCapabilityPort;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -19,7 +21,7 @@ import org.springframework.stereotype.Repository;
 public class JdbcDeploymentCapabilityAdapter implements DeploymentCapabilityPort {
   /** Minimum accepted row limit. */
   private static final int MIN_LIMIT = 1;
-  /** Selects chat deployments whose certified snapshot is missing or unusable. */
+  /** Selects chat deployments whose certified snapshot is missing, unusable or stale. */
   private static final String SELECT_UNCERTIFIED =
       "select d.id,d.provider_key,d.model_id,d.model_version,d.credential_id"
           + " from llm.model_deployments d"
@@ -36,6 +38,8 @@ public class JdbcDeploymentCapabilityAdapter implements DeploymentCapabilityPort
           + " when coalesce(d.capabilities->>'snapshot_version','')='' then true"
           + " when coalesce(d.capabilities->>'signature','')='' then true"
           + " when coalesce(d.capabilities->>'observed_at','')='' then true"
+          + " when (d.capabilities->>'observed_at') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T'"
+          + " and (d.capabilities->>'observed_at')::timestamptz<? then true"
           + " else false end";
   /** Predicate that skips deployments currently under backoff. */
   private static final String NOT_IN = " and d.id not in (";
@@ -66,7 +70,8 @@ public class JdbcDeploymentCapabilityAdapter implements DeploymentCapabilityPort
 
   /** {@inheritDoc} */
   @Override
-  public List<DeploymentRef> findUncertified(int limit, Collection<UUID> excludedIds) {
+  public List<DeploymentRef> findUncertified(int limit, Collection<UUID> excludedIds,
+      Instant staleBefore) {
     if (limit < MIN_LIMIT) {
       return List.of();
     }
@@ -78,7 +83,10 @@ public class JdbcDeploymentCapabilityAdapter implements DeploymentCapabilityPort
           .append(')');
     }
     sql.append(ORDER_AND_LIMIT);
-    List<Object> arguments = new ArrayList<>(excluded);
+    List<Object> arguments = new ArrayList<>();
+    // PgJDBC no infiere el tipo de un java.time.Instant en un parámetro; Timestamp sí.
+    arguments.add(Timestamp.from(staleBefore == null ? Instant.EPOCH : staleBefore));
+    arguments.addAll(excluded);
     arguments.add(limit);
     return jdbc.query(sql.toString(), ROW_MAPPER, arguments.toArray());
   }

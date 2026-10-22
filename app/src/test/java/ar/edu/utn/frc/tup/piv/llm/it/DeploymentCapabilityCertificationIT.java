@@ -30,6 +30,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 class DeploymentCapabilityCertificationIT extends AbstractIntegrationIT {
   /** Batch wide enough to include this test's deployment despite shared rows. */
   private static final int BATCH_SIZE = 1_000;
+  /** Un día de vigencia: el segundo tick no debe re-certificar lo recién escrito. */
+  private static final long REFRESH_AFTER_MS = 86_400_000L;
   /** Model registered in the fake provider catalog. */
   private static final String MODEL_ID = "fake-evaluator-v1";
 
@@ -84,7 +86,7 @@ class DeploymentCapabilityCertificationIT extends AbstractIntegrationIT {
 
   private DeploymentCapabilityRefreshWorker worker() {
     return new DeploymentCapabilityRefreshWorker(capabilityPort, certification, BATCH_SIZE, 0,
-        Clock.systemUTC());
+        REFRESH_AFTER_MS, Clock.systemUTC());
   }
 
   private JsonNode createDraft() throws Exception {

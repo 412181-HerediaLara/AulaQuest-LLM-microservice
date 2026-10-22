@@ -96,16 +96,16 @@ class DeploymentCapabilityServiceTest {
     assertThat(outcome.skipped()).isEmpty();
     assertThat(outcome.failed()).isEmpty();
     var snapshot = captureSnapshot();
-    assertThat(snapshot).containsEntry("kind", "chat")
+    assertThat(snapshot).doesNotContainKey("kind")
         .containsEntry("context_window_tokens", CONTEXT_WINDOW)
         .containsEntry("tokenizer_id", "jtokkit:cl100k_base")
         .containsEntry("snapshot_version", "deployment-capabilities/1")
         .containsEntry("observed_at", "2026-10-22T05:30:00Z");
-    assertThat(snapshot.get("signature")).isEqualTo(expectedSignature());
+    assertThat(snapshot.get("signature")).isEqualTo(expectedChecksum());
   }
 
   @Test
-  void theSignatureIsADeterministicIntegritySeal() {
+  void theChecksumIsDeterministicAndIsNotACryptographicSignature() {
     credentialIsActive();
     catalogPublishes(CONTEXT_WINDOW);
     when(estimator.tokenizerIdFor(MODEL_ID)).thenReturn("utf8-codepoint/4");
@@ -116,8 +116,9 @@ class DeploymentCapabilityServiceTest {
     var captor = ArgumentCaptor.forClass(Map.class);
     verify(deployments, org.mockito.Mockito.times(2)).mergeSnapshot(eq(deployment.id()),
         captor.capture());
-    assertThat(captor.getAllValues().get(0).get("signature"))
-        .isEqualTo(captor.getAllValues().get(1).get("signature"));
+    Object firstChecksum = captor.getAllValues().get(0).get("signature");
+    assertThat(firstChecksum).isEqualTo(captor.getAllValues().get(1).get("signature"));
+    assertThat(firstChecksum).asString().startsWith("sha256:");
     assertThat(captor.getAllValues().get(0).get("tokenizer_id")).isEqualTo("utf8-codepoint/4");
   }
 
@@ -217,7 +218,7 @@ class DeploymentCapabilityServiceTest {
     return snapshot;
   }
 
-  private String expectedSignature() {
+  private String expectedChecksum() {
     String payload = String.join("\n",
         "deployment-capabilities/1",
         deployment.id().toString(),

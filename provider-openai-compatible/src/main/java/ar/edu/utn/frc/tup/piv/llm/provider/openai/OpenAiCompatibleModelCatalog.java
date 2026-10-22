@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.provider.openai;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -38,7 +39,7 @@ final class OpenAiCompatibleModelCatalog {
             chat.stream().filter(node -> OpenAiModelCatalog.isOffered(baseUrl, idOf(node))),
             moderation.stream())
         .map(node -> descriptor(node, capabilitiesFor))
-        .sorted(java.util.Comparator.comparing(ModelDescriptor::modelId))
+        .sorted(Comparator.comparing(ModelDescriptor::modelId))
         .toList();
     return new CatalogPage(offered, chat.size(), moderation.size());
   }

@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeploymentCapabilityPort.
 import ar.edu.utn.frc.tup.piv.llm.application.service.DeploymentCapabilityService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.DeploymentCapabilityService.CertificationOutcome;
 import ar.edu.utn.frc.tup.piv.llm.application.service.DeploymentCapabilityService.Failure;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import jakarta.annotation.PreDestroy;
 import java.time.Clock;
 import java.time.Instant;
@@ -16,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.slf4j.MDC;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,6 +47,9 @@ public class DeploymentCapabilityRefreshWorker {
   private final int batchSize;
   /** Backoff applied to a deployment after a skip or a failure. */
   private final long failureBackoffMs;
+  /** Snapshots older than this are re-certified, so an alias that changes its
+   * window does not keep a stale limit. */
+  private final long refreshAfterMs;
   /** Deployments that must not be retried before the stored instant. */
   private final Map<UUID, Instant> retryAfter = new ConcurrentHashMap<>();
   /** Own thread lane: a provider call must not block the shared scheduler. */
@@ -56,33 +61,39 @@ public class DeploymentCapabilityRefreshWorker {
   /** @param deploymentsParam candidate lookup
    * @param certificationParam certification use case
    * @param batchSizeParam deployments per tick
-   * @param failureBackoffMsParam backoff after a skip or a failure */
+   * @param failureBackoffMsParam backoff after a skip or a failure
+   * @param refreshAfterMsParam age after which a snapshot is re-certified */
   @Autowired
   public DeploymentCapabilityRefreshWorker(
       DeploymentCapabilityPort deploymentsParam,
       DeploymentCapabilityService certificationParam,
       @Value("${llm.providers.capability-refresh.batch-size:5}") int batchSizeParam,
       @Value("${llm.providers.capability-refresh.failure-backoff-ms:1800000}")
-      long failureBackoffMsParam) {
+      long failureBackoffMsParam,
+      @Value("${llm.providers.capability-refresh.refresh-after-ms:86400000}")
+      long refreshAfterMsParam) {
     this(deploymentsParam, certificationParam, batchSizeParam, failureBackoffMsParam,
-        Clock.systemUTC());
+        refreshAfterMsParam, Clock.systemUTC());
   }
 
   /** @param deploymentsParam candidate lookup
    * @param certificationParam certification use case
    * @param batchSizeParam deployments per tick
    * @param failureBackoffMsParam backoff after a skip or a failure
+   * @param refreshAfterMsParam age after which a snapshot is re-certified
    * @param clockParam time source */
   public DeploymentCapabilityRefreshWorker(
       DeploymentCapabilityPort deploymentsParam,
       DeploymentCapabilityService certificationParam,
       int batchSizeParam,
       long failureBackoffMsParam,
+      long refreshAfterMsParam,
       Clock clockParam) {
     this.deployments = deploymentsParam;
     this.certification = certificationParam;
     this.batchSize = batchSizeParam;
     this.failureBackoffMs = failureBackoffMsParam;
+    this.refreshAfterMs = refreshAfterMsParam;
     this.clock = clockParam;
   }
 
@@ -93,12 +104,23 @@ public class DeploymentCapabilityRefreshWorker {
   public void tick() {
     if (busy.compareAndSet(false, true)) {
       lane.execute(() -> {
+        // Correlación propia del tick: el worker llama al proveedor sin un
+        // request HTTP que herede traceparent, igual que CalibrationRunWorker.
+        Map<String, String> previous = MDC.getCopyOfContextMap();
+        MDC.clear();
+        MDC.put(TraceContext.REQUEST_ID_MDC_KEY, UUID.randomUUID().toString());
+        MDC.put(TraceContext.TRACEPARENT_MDC_KEY, TraceContext.newRoot());
         try {
           refreshOnce();
         } catch (RuntimeException failure) {
           LOG.warn("Certificación de capabilities pospuesta [motivo={}]",
               failure.getClass().getSimpleName());
         } finally {
+          if (previous == null) {
+            MDC.clear();
+          } else {
+            MDC.setContextMap(previous);
+          }
           busy.set(false);
         }
       });
@@ -110,7 +132,9 @@ public class DeploymentCapabilityRefreshWorker {
   public CertificationOutcome refreshOnce() {
     Instant now = Instant.now(clock);
     retryAfter.entrySet().removeIf(entry -> !entry.getValue().isAfter(now));
-    List<DeploymentRef> batch = deployments.findUncertified(batchSize, Set.copyOf(retryAfter.keySet()));
+    Instant staleBefore = now.minusMillis(refreshAfterMs);
+    List<DeploymentRef> batch = deployments.findUncertified(batchSize,
+        Set.copyOf(retryAfter.keySet()), staleBefore);
     CertificationOutcome outcome = certification.certifyAll(batch);
     Instant retryAt = now.plusMillis(failureBackoffMs);
     for (Failure failure : outcome.failed()) {
