@@ -10,8 +10,10 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.application.service.InProcessEmbeddings;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -35,7 +37,9 @@ class GatewayExecutorCourseGuardTest {
   private static final UUID COURSE_ID = UUID.randomUUID();
 
   private final CourseAiModePort modes = mock(CourseAiModePort.class);
-  private final CourseAiGuard guard = new CourseAiGuard(modes);
+  private final InProcessEmbeddings inProcess = mock(InProcessEmbeddings.class);
+  private final CourseAiGuard guard =
+      new CourseAiGuard(modes, id -> CalibrationPermission.DENIED, inProcess);
   private final GatewayBudget budget = new GatewayBudget();
   private final GatewayUsageLog usage = new GatewayUsageLog();
   private final CircuitBreaker breaker = mock(CircuitBreaker.class);
@@ -45,6 +49,7 @@ class GatewayExecutorCourseGuardTest {
   void setUp() {
     when(breakers.of(any())).thenReturn(breaker);
     when(breaker.tryAcquirePermission()).thenReturn(true);
+    when(inProcess.forCourse(COURSE_ID)).thenReturn(true);
   }
 
   private GatewayExecutor executor(boolean enforce) {
@@ -379,5 +384,24 @@ class GatewayExecutorCourseGuardTest {
             new AiCallAttribution(AiCallDomain.RAG, COURSE_ID, null));
 
     assertThat(executor.run(spec)).isEqualTo("ok");
+  }
+
+  @Test
+  void runCutsInProcessRagEmbeddingsWhenTheCourseModeIsUnknown() {
+    when(modes.modeOf(COURSE_ID)).thenReturn(CourseAiMode.UNKNOWN);
+    var executor = executor(true);
+    var spec =
+        new GatewayExecutor.Spec<>(
+            new GatewayExecutor.Target(ModelFunction.EMBEDDING, "onnx-local", "e5"),
+            new GatewayExecutor.Execution<>(
+                1,
+                Duration.ofSeconds(1),
+                new GatewayExecutor.Callbacks<String>(() -> "ok", ignored -> new int[] {1, 0}, ignored -> {})),
+            new GatewayExecutor.FailurePolicy(
+                "timeout", "failure", ModelTimeoutException::new, false),
+            new AiCallAttribution(AiCallDomain.RAG, COURSE_ID, null));
+
+    assertThatThrownBy(() -> executor.run(spec))
+        .isInstanceOf(CourseAiDisabledException.class);
   }
 }

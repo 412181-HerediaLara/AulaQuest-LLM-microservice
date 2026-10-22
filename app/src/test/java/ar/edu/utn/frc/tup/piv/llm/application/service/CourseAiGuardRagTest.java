@@ -82,7 +82,7 @@ class CourseAiGuardRagTest {
 
   @Test
   void elGatewayDejaPasarSoloEmbeddingsRagEnProceso() {
-    CourseAiGuard guard = guard(CourseAiMode.NO_AI, false);
+    CourseAiGuard guard = guard(CourseAiMode.NO_AI, true);
     AiCallAttribution rag = new AiCallAttribution(AiCallDomain.RAG, COHORT, null);
     AiCallAttribution tutor = new AiCallAttribution(AiCallDomain.TUTOR, COHORT, null);
 
@@ -93,5 +93,16 @@ class CourseAiGuardRagTest {
         .isInstanceOf(CourseAiDisabledException.class);
     assertThatThrownBy(() -> guard.requireForCall(rag))
         .isInstanceOf(CourseAiDisabledException.class);
+  }
+
+  @Test
+  void elGatewayNoDejaPasarEmbeddingsRagConModoDesconocido() {
+    CourseAiGuard guard = guard(CourseAiMode.UNKNOWN, true);
+    AiCallAttribution rag = new AiCallAttribution(AiCallDomain.RAG, COHORT, null);
+
+    assertThatThrownBy(() -> guard.requireForCall(rag, InProcessEmbeddings.PROVIDER))
+        .isInstanceOf(CourseAiDisabledException.class)
+        .satisfies(ex -> assertThat(((CourseAiDisabledException) ex).domain())
+            .isEqualTo(AiCallDomain.RAG));
   }
 }

@@ -84,16 +84,24 @@ public class RagDeferredIngestionResumeWorker {
     this.maxAgeHours = maxAgeHoursParam;
   }
 
-  /** Revisa la página siguiente de cohortes con trabajos diferidos y reanuda las
-   * que pueden vectorizar; al llegar al final vuelve a empezar. Un trabajo fuera
-   * de la ventana de staging no se reanuda: su copia ya venció.
+  /** Revisa la página siguiente de cohortes con trabajos diferidos, expira los
+   * que quedaron fuera de la ventana de staging y reanuda los que pueden
+   * vectorizar; al llegar al final vuelve a empezar.
    * @return cantidad total de trabajos reanudados */
   @Scheduled(fixedDelayString = "${llm.rag.deferred-resume-delay-ms:60000}")
   public int resumeDeferred() {
-    List<UUID> cohorts = jobs.findCohortsWithDeferredAfter(cursor.get(), batchSize, maxAgeHours);
+    List<UUID> cohorts = jobs.findCohortsWithDeferredAfter(cursor.get(), batchSize);
     cursor.set(cohorts.size() < batchSize ? null : cohorts.get(cohorts.size() - 1));
     int totalResumed = 0;
     for (UUID cohortId : cohorts) {
+      int expired = jobs.expireDeferred(cohortId, maxAgeHours);
+      if (expired > 0) {
+        LOG.warn(
+            "Ingesta RAG: diferidos fuera de la ventana de staging, descartados"
+                + " [cohorte={}, trabajos={}]",
+            cohortId,
+            expired);
+      }
       if (guard != null && guard.allowsRag(cohortId)) {
         int resumed = jobs.resumeDeferred(cohortId, maxAgeHours);
         totalResumed += resumed;

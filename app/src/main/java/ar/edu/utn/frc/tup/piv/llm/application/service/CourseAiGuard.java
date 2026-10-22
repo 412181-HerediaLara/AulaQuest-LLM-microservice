@@ -86,7 +86,8 @@ public class CourseAiGuard {
       return CourseAiMode.UNKNOWN;
     }
     try {
-      return modes.modeOf(courseCohortId);
+      CourseAiMode current = modes.modeOf(courseCohortId);
+      return current == null ? CourseAiMode.UNKNOWN : current;
     } catch (RuntimeException e) {
       return CourseAiMode.UNKNOWN;
     }
@@ -131,11 +132,34 @@ public class CourseAiGuard {
    * @param courseCohortId identificador de la cohorte
    * @return true si el RAG de la cohorte puede vectorizar */
   public boolean allowsRag(UUID courseCohortId) {
+    return ragAccess(courseCohortId) != RagAccess.BLOCKED;
+  }
+
+  /** Acceso al RAG de la cohorte. Lee el modo una sola vez para que una
+   * respuesta no mezcle dos estados distintos si Courses cambia en el medio.
+   * @param courseCohortId identificador de la cohorte
+   * @return el acceso vigente; {@code BLOCKED} si no corresponde vectorizar */
+  public RagAccess ragAccess(UUID courseCohortId) {
     CourseAiMode current = mode(courseCohortId);
-    return current.allowsAiSpend()
-        || (current == CourseAiMode.NO_AI
-            && inProcessEmbeddings != null
-            && inProcessEmbeddings.forCourse(courseCohortId));
+    if (current.allowsAiSpend()) {
+      return RagAccess.AI_ENABLED;
+    }
+    if (current == CourseAiMode.NO_AI
+        && inProcessEmbeddings != null
+        && inProcessEmbeddings.forCourse(courseCohortId)) {
+      return RagAccess.IN_PROCESS;
+    }
+    return RagAccess.BLOCKED;
+  }
+
+  /** Formas de acceso al RAG según el modo del curso y su función embedding. */
+  public enum RagAccess {
+    /** La cohorte usa IA: camino con embeddings y modelo. */
+    AI_ENABLED,
+    /** Cohorte confirmada sin IA con embeddings en proceso (sin costo). */
+    IN_PROCESS,
+    /** Sin acceso: embeddings externos o modo no confirmado. */
+    BLOCKED
   }
 
   /** Como {@link #allowsRag(UUID)}, pero lanza si no corresponde.
@@ -188,19 +212,23 @@ public class CourseAiGuard {
   }
 
   /** Como {@link #requireForCall(AiCallAttribution)}, salvo los embeddings del
-   * RAG en proceso: no salen del servicio ni cuestan, y corren aunque el curso
-   * no tenga IA (ver {@link #allowsRag(UUID)}).
+   * RAG en proceso (sin costo), validados contra la cohorte: {@code UNKNOWN}
+   * sigue fallando cerrado.
    * @param attribution atribución de la llamada; {@code null} usa el alcance actual
-   * @param provider proveedor de la llamada, o {@code null} si no se conoce */
+   * @param provider proveedor de la llamada, o {@code null} si no se conoce
+   * @throws CourseAiDisabledException si la cohorte no puede vectorizar */
   public void requireForCall(AiCallAttribution attribution, String provider) {
     AiCallAttribution effective =
         attribution != null && attribution.courseCohortId() != null
             ? attribution
             : AiCallScope.current();
     UUID course = effective.courseCohortId();
-    if (course == null
-        || (effective.domain() == AiCallDomain.RAG
-            && InProcessEmbeddings.PROVIDER.equals(provider))) {
+    if (course == null) {
+      return;
+    }
+    if (effective.domain() == AiCallDomain.RAG
+        && InProcessEmbeddings.PROVIDER.equals(provider)) {
+      requireRag(course);
       return;
     }
     requireAi(course, effective.domain());

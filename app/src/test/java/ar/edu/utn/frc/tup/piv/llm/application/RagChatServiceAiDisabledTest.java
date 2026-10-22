@@ -289,6 +289,20 @@ class RagChatServiceAiDisabledTest {
   }
 
   @Test
+  void sinIaSiElCursoDejaDeHabilitarElRagDegradaALexico() {
+    RagChatService service = createService(noAiWithLocalEmbeddings());
+    when(embeddings.embed(anyString(), any()))
+        .thenThrow(new CourseAiDisabledException(cohort, AiCallDomain.RAG));
+    when(lexicalSearch.searchTopK(any(), any(), anyString(), anyInt())).thenReturn(List.of(dockerChunk()));
+
+    RagChatService.Response response = service.responder(docker(), UUID.randomUUID(), actor);
+
+    assertThat(response.respuesta()).contains("Docker es un contenedor");
+    verify(vectorStore, never()).searchTopK(any(), any(), any(), anyInt());
+    verify(models, never()).invokeWithActor(any(), any(), any(), any(), any());
+  }
+
+  @Test
   void unknownConEmbeddingsLocalesSigueBloqueado() {
     InProcessEmbeddings inProcess = mock(InProcessEmbeddings.class);
     when(inProcess.forCourse(cohort)).thenReturn(true);

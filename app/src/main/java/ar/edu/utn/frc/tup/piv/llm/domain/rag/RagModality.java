@@ -2,14 +2,15 @@ package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
 import java.util.Locale;
 
-/** Modalidad de recuperación del chat RAG (LLM-EP09-H10, tarea T9): CON IA
- * (embeddings + generación) o SIN IA (léxico/determinístico, sin invocar al
- * proveedor). La modalidad usada es **interna** (configuración, métricas y
- * auditoría); nunca aparece en el contrato de respuesta. */
+/** Modalidad del chat RAG (LLM-EP09-H10): CON IA (embeddings + generación) o
+ * SIN IA (síntesis extractiva sin modelo). En métricas, SIN_IA es "respuesta
+ * sin modelo" (léxico o vector en proceso); el selector lo usa como "léxico".
+ * Es interna: nunca aparece en el contrato de respuesta. */
 public enum RagModality {
   /** Recuperación densa por embeddings + síntesis con el modelo. */
   CON_IA,
-  /** Recuperación léxica determinística + síntesis extractiva (0 tokens). */
+  /** Respuesta sin modelo: recuperación léxica o vector en proceso +
+   * síntesis extractiva (0 tokens). */
   SIN_IA;
 
   /** Interpreta el valor de configuración sin distinguir mayúsculas.
