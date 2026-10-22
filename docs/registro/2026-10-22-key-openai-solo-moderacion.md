@@ -47,8 +47,10 @@ alcanza: vale para todas las keys y, vacío, ofrece el catálogo entero.
 
 ## Evidencia de prueba
 
-- Tests en verde (144): `OpenAiModelCatalogTest`, `OpenAiCompatibleProviderAdapterDiscoveryTest` y
-  `ProviderCredentialAdminServiceTest`, con casos nuevos para la key de OpenAI (solo omni, sin chat ni
-  embeddings, sin aviso en el log) y el rechazo de embeddings en el registro.
-- Checkstyle y PMD sin violaciones en `app`, `provider-spi` y `provider-openai-compatible`.
-- Falta `./mvnw verify` completo (tests de integración y cobertura).
+- Tests nuevos y ajustados: `OpenAiModelCatalogTest`, `OpenAiCompatibleProviderAdapterDiscoveryTest`,
+  `ProviderCredentialAdminServiceTest` y `ProviderEndpointGuardTest`, con casos para la key de OpenAI (solo
+  omni, sin chat ni embeddings, sin aviso en el log), el rechazo de embeddings en el registro y la delegación
+  del adapter con control de endpoints.
+- `./mvnw verify` completo en verde sobre la rama integrada con develop: 7447 tests unitarios y 1535 de
+  integración de `llm-service` sin fallas, el resto de los módulos sin fallas, cobertura cumplida, Checkstyle y
+  PMD sin violaciones.
