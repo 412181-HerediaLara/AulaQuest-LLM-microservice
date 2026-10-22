@@ -56,7 +56,19 @@ public class JdbcCourseConsumptionQueries implements CourseConsumptionQueryPort 
         (rs, row) -> new PeriodConsumption(rs.getObject("period_start", LocalDate.class), totals(rs)));
   }
 
+  /** {@inheritDoc} */
+  @Override
+  public ConsumptionTotals personalKeys(CourseConsumptionQuery query) {
+    return jdbc.queryForObject("select " + MEASURES + filters(query) + " and credential_scope='USER'",
+        params(query), (rs, row) -> totals(rs));
+  }
+
+  // Lo de la plataforma: las keys personales van aparte (2026-10-21).
   private static String scope(CourseConsumptionQuery query) {
+    return filters(query) + " and credential_scope is distinct from 'USER'";
+  }
+
+  private static String filters(CourseConsumptionQuery query) {
     return " from llm.ai_call_log where course_cohort_id=:course and occurred_at>=:from and occurred_at<:until"
         + (query.filter().includeNonAi() ? "" : " and (course_ai_enabled is null or course_ai_enabled)")
         + (query.provider() == null ? "" : " and provider=:provider")

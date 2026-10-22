@@ -72,16 +72,21 @@ class CourseConsumptionIT extends AbstractIntegrationIT {
         cost == null ? null : new BigDecimal(cost), UUID.randomUUID(), scope);
   }
 
+  // Decisión del 2026-10-21: lo gastado con keys personales (USER) no es de la plataforma; queda fuera
+  // de los totales y del desglose y se informa aparte en personal_keys.
   @Test
   void teacherSeesAllCredentialScopesOnlyInTheirCourseAndQueryIsAudited() throws Exception {
     var summary = body(human(BASE, TEACHER, "PROFESSOR"), 200);
     assertThat(summary.path("course_cohort_id").asText()).isEqualTo(COURSE.toString());
-    assertThat(summary.path("calls").asInt()).isEqualTo(3);
-    assertThat(summary.path("tokens_in").asInt()).isEqualTo(350);
-    assertThat(summary.path("tokens_out").asInt()).isEqualTo(50);
-    assertThat(summary.path("cost_usd").asText()).isEqualTo("0.3000");
+    assertThat(summary.path("calls").asInt()).isEqualTo(2);
+    assertThat(summary.path("tokens_in").asInt()).isEqualTo(150);
+    assertThat(summary.path("tokens_out").asInt()).isEqualTo(20);
+    assertThat(summary.path("cost_usd").asText()).isEqualTo("0.1000");
     assertThat(summary.path("estimated").asBoolean()).isTrue();
-    assertThat(summary.path("providers").get(0).path("calls").asInt()).isEqualTo(3);
+    assertThat(summary.path("providers").get(0).path("calls").asInt()).isEqualTo(2);
+    assertThat(summary.path("personal_keys").path("calls").asInt()).isEqualTo(1);
+    assertThat(summary.path("personal_keys").path("tokens_in").asInt()).isEqualTo(200);
+    assertThat(summary.path("personal_keys").path("cost_usd").asText()).isEqualTo("0.2000");
     assertThat(summary.has("available_usd")).isFalse();
     assertThat(summary.toString()).doesNotContain(OTHER.toString(), "user_id", "funds_usd");
     assertThat(jdbc.queryForObject("select count(*) from llm.audit_events where resource_id=?"
@@ -91,27 +96,31 @@ class CourseConsumptionIT extends AbstractIntegrationIT {
     assertThat(jdbc.queryForObject("select count(*) from llm.ai_call_log where course_cohort_id=? and cost_usd is null",
         Integer.class, COURSE)).isEqualTo(1);
     var all = body(human(BASE, TEACHER, "ADMIN").param("include_non_ai", "true"), 200);
-    assertThat(all.path("calls").asInt()).isEqualTo(4);
-    assertThat(all.path("cost_usd").asText()).isEqualTo("0.7000");
-    assertThat(body(asTeacher(get(BASE), COURSE), 200).path("calls").asInt()).isEqualTo(3);
+    assertThat(all.path("calls").asInt()).isEqualTo(2);
+    assertThat(all.path("cost_usd").asText()).isEqualTo("0.1000");
+    assertThat(all.path("personal_keys").path("calls").asInt()).isEqualTo(2);
+    assertThat(all.path("personal_keys").path("cost_usd").asText()).isEqualTo("0.6000");
+    assertThat(body(asTeacher(get(BASE), COURSE), 200).path("calls").asInt()).isEqualTo(2);
   }
 
   @Test
   void domainsSeriesAndFiltersUseTheSameCohortPredicate() throws Exception {
+    // Las keys personales quedan fuera de dominios y evolución; el filtro también se aplica a personal_keys.
     var domains = body(human(BASE + "/domains", TEACHER, "PROFESSOR"), 200);
-    assertThat(domains.path("items")).hasSize(2);
+    assertThat(domains.path("items")).hasSize(1);
     var rag = body(human(BASE, TEACHER, "PROFESSOR").param("domain", "rag").param("provider", "FAKE"), 200);
-    assertThat(rag.path("calls").asInt()).isEqualTo(1);
-    assertThat(rag.path("cost_usd").asText()).isEqualTo("0.2000");
+    assertThat(rag.path("calls").asInt()).isZero();
+    assertThat(rag.path("personal_keys").path("calls").asInt()).isEqualTo(1);
+    assertThat(rag.path("personal_keys").path("cost_usd").asText()).isEqualTo("0.2000");
     var series = body(human(BASE + "/timeseries", TEACHER, "PROFESSOR").param("granularity", "day"), 200);
     assertThat(series.path("points")).hasSize(3);
     assertThat(series.path("points").get(0).path("calls").asInt()).isZero();
-    assertThat(series.path("points").get(1).path("calls").asInt()).isEqualTo(3);
+    assertThat(series.path("points").get(1).path("calls").asInt()).isEqualTo(2);
     for (String granularity : new String[]{"week", "month"}) {
       var grouped = body(human(BASE + "/timeseries", TEACHER, "PROFESSOR")
-          .param("granularity", granularity).param("domain", "rag"), 200);
+          .param("granularity", granularity).param("domain", "tutor"), 200);
       assertThat(grouped.path("points")).hasSize(1);
-      assertThat(grouped.path("points").get(0).path("calls").asInt()).isEqualTo(1);
+      assertThat(grouped.path("points").get(0).path("calls").asInt()).isEqualTo(2);
     }
     var empty = body(human(BASE, TEACHER, "PROFESSOR").param("provider", "absent"), 200);
     assertThat(empty.path("calls").asInt()).isZero();
@@ -199,12 +208,14 @@ class CourseConsumptionIT extends AbstractIntegrationIT {
   void failedPhysicalAttemptAndItsSuccessfulFallbackBothRemainInTheSubtotal() throws Exception {
     UUID course = UUID.randomUUID();
     row(course, "GLOBAL", "tutor", true, "0.0500", 10, 3);
-    row(course, "USER", "tutor", true, "0.0800", 20, 5);
+    row(course, "COURSE", "tutor", true, "0.0800", 20, 5);
+    row(course, "USER", "tutor", true, "0.0300", 30, 6);
     jdbc.update("update llm.ai_call_log set outcome='ERROR' where course_cohort_id=? and credential_scope='GLOBAL'", course);
     String path = "/api/llm/courses/" + course + "/ai-consumption";
     var summary = body(human(path, TEACHER, "ADMIN"), 200);
     assertThat(summary.path("calls").asInt()).isEqualTo(2);
     assertThat(summary.path("cost_usd").asText()).isEqualTo("0.1300");
+    assertThat(summary.path("personal_keys").path("cost_usd").asText()).isEqualTo("0.0300");
     var domains = body(human(path + "/domains", TEACHER, "ADMIN"), 200);
     assertThat(domains.path("items").get(0).path("errors").asInt()).isEqualTo(1);
   }

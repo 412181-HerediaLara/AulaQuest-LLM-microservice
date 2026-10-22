@@ -142,6 +142,27 @@ Decidido con el responsable de credenciales y Vault (Picco), a partir de la prue
 - **Punto 7:** la IA del curso acepta los roles reales de Cursos (`PROFESSOR`, `GESTOR`) y cambiarla
   exige permiso de escritura (HU 10108).
 
+## Enmienda del 2026-10-21 (la key personal solo para el generador y el tutor)
+
+Decidido con el responsable de credenciales y Vault (Picco). Modifica la enmienda del 2026-10-16
+(punto 3, "Mis keys", y punto 4, paso único) y los puntos 1 y 7. Detalle en el
+[Diseño §16](../../02-arquitectura-y-plataforma/14-api-keys-vault-y-modelos-por-curso.md#16-la-key-personal-del-docente-solo-para-su-generador-y-el-tutor-2026-10-21).
+
+- **La key personal es de la cuenta del docente**, la ve solo él y la activa por curso.
+- **Se usa solo para su generador y para el tutor de los alumnos** del curso donde la activa. El
+  @agente, el chat del material, la moderación, los embeddings, el evaluador, el corrector de
+  respuestas abiertas y toda función de la plataforma usan siempre la key del sistema.
+- **El tutor es uno por curso**: la última activación reemplaza a la anterior y cualquier docente con
+  escritura lo puede sacar.
+- **Si la key falla**: en el generador, error explicado sin caer a la key del sistema; en el tutor, el
+  alumno sigue con el del sistema (excepción explícita al punto 5 para no dejar al alumno sin tutor).
+- **Costos**: lo gastado con la key personal no cuenta contra el presupuesto del curso ni contra los
+  topes de la plataforma y se reporta aparte; en el tutor rige un tope por alumno igual a su asignación.
+- **Punto 7**: cambiar los modelos y las keys del sistema de un curso es solo de un ADMIN; el docente
+  los ve. El paso único (HU 10109) queda deprecado.
+- **Datos**: las asignaciones de curso que apuntaban a keys personales pasan a la key del sistema al
+  arrancar, sin perder la key del docente donde ahora se permite.
+
 ## Alternativas descartadas
 
 | Alternativa | Por qué no |
