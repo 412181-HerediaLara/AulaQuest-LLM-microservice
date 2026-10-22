@@ -7,7 +7,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringPaths;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringChangeSetException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.SnapshotFile;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.StreamReadFeature;
@@ -15,6 +14,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -39,10 +39,12 @@ public class ChangeSetJsonReader {
 
   /** @param mapperParam JSON serializer */
   public ChangeSetJsonReader(ObjectMapper mapperParam) {
-    this.mapper = mapperParam;
+    this.mapper =
+        mapperParam.copy().setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
     ObjectMapper strict = new ObjectMapper(JsonFactory.builder()
         .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
         .build());
+    strict.setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
     strict.disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT);
     strict.disable(MapperFeature.ALLOW_COERCION_OF_SCALARS);
     strict.enable(DeserializationFeature.FAIL_ON_NUMBERS_FOR_ENUMS);
@@ -208,12 +210,12 @@ public class ChangeSetJsonReader {
 
   /** ChangeSet wire shape. */
   record Payload(
-      @JsonProperty("schema_version") Integer schemaVersion,
-      @JsonProperty("request_id") UUID requestId,
-      @JsonProperty("course_cohort_id") UUID courseCohortId,
-      @JsonProperty("challenge_id") UUID challengeId,
-      @JsonProperty("base_revision") String baseRevision,
-      @JsonProperty("snapshot_sha256") String snapshotSha256,
+      Integer schemaVersion,
+      UUID requestId,
+      UUID courseCohortId,
+      UUID challengeId,
+      String baseRevision,
+      String snapshotSha256,
       String summary,
       List<OperationItem> operations) { }
 
@@ -221,6 +223,6 @@ public class ChangeSetJsonReader {
   record OperationItem(
       AuthoringOperationKind operation,
       String path,
-      @JsonProperty("before_sha256") String beforeSha256,
-      @JsonProperty("after_content") String afterContent) { }
+      String beforeSha256,
+      String afterContent) { }
 }

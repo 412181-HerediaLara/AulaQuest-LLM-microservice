@@ -160,12 +160,11 @@ class AuthoringRequestControllerTest {
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.error").value("validation_error"));
 
-    mvc.perform(asService(post(base)).header("Idempotency-Key", KEY)
-            .header("X-Request-Id", "").content(body()))
+    mvc.perform(asService(post(base), "", TRACE).header("Idempotency-Key", KEY).content(body()))
         .andExpect(status().isBadRequest());
 
-    mvc.perform(asService(post(base)).header("Idempotency-Key", KEY)
-            .header("traceparent", "bad").content(body()))
+    mvc.perform(asService(post(base), "req-1", "bad")
+            .header("Idempotency-Key", KEY).content(body()))
         .andExpect(status().isBadRequest());
 
     mvc.perform(asService(post(base)).header("Idempotency-Key", KEY)
@@ -209,13 +208,18 @@ class AuthoringRequestControllerTest {
   }
 
   private MockHttpServletRequestBuilder asService(MockHttpServletRequestBuilder request) {
+    return asService(request, "req-1", TRACE);
+  }
+
+  private MockHttpServletRequestBuilder asService(
+      MockHttpServletRequestBuilder request, String requestId, String traceparent) {
     return request
         .header("X-Principal-Type", "service")
         .header("X-Service-Id", SERVICE)
         .header("X-Service-Scopes", SCOPE)
         .header("X-Delegated-User", teacher.toString())
-        .header("X-Request-Id", "req-1")
-        .header("traceparent", TRACE)
+        .header("X-Request-Id", requestId)
+        .header("traceparent", traceparent)
         .contentType(MediaType.APPLICATION_JSON);
   }
 

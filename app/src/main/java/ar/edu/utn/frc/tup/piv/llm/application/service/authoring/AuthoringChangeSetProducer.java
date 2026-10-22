@@ -18,7 +18,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringChangeSetException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.SnapshotFile;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Locale;
@@ -219,7 +218,7 @@ public class AuthoringChangeSetProducer {
   private record PromptFile(
       String path,
       String content,
-      @JsonProperty("sha256") String sha256) {
+      String sha256) {
 
     static PromptFile of(SnapshotFile file) {
       return new PromptFile(file.path(), file.content(), file.sha256());

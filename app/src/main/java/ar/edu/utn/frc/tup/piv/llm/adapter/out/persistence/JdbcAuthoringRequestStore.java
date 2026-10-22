@@ -6,7 +6,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.SnapshotFile;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -438,7 +437,7 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
   private record StoredFile(
       String path,
       String content,
-      @JsonProperty("sha256") String sha256) {
+      String sha256) {
 
     static StoredFile of(SnapshotFile file) {
       return new StoredFile(file.path(), file.content(), file.sha256());
