@@ -216,7 +216,7 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
    * @param credentialId credencial activa
    * @param providerKey protocolo de la credencial
    * @param modelId modelo del proveedor
-   * @param kind {@code chat} o {@code embedding}
+   * @param kind {@code chat}, {@code embedding} o {@code moderation}
    * @return el modelo registrado */
   @Override
   public Model register(UUID credentialId, String providerKey, String modelId, String kind) {

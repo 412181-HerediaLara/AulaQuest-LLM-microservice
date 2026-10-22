@@ -78,11 +78,11 @@ public final class ModelAssignmentController {
   }
 
   /** @param function valor de la ruta de función
-   * @return configuración de candidatos TUTOR */
+   * @return configuración de candidatos de TUTOR o de la moderación social */
   @GetMapping("/{function}/candidates")
   public CandidateResponse candidates(@PathVariable String function) {
     authorize();
-    ModelFunction parsed = tutorOnly(parse(function));
+    ModelFunction parsed = withCandidates(parse(function));
     var chain = assignments.load(parsed);
     var principal = chain.candidates().getFirst();
     return new CandidateResponse(parsed.name(), chain.enabled(), principal.deployment().id(),
@@ -93,12 +93,12 @@ public final class ModelAssignmentController {
   /** @param function valor de la ruta de función
    * @param body cadena de candidatos
    * @param idempotencyKey clave de la solicitud
-   * @return configuración de candidatos TUTOR persistida */
+   * @return configuración de candidatos persistida */
   @PutMapping("/{function}/candidates")
   public CandidateResponse putCandidates(@PathVariable String function, @Valid @RequestBody CandidatePutRequest body,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
     var actor = authorize();
-    ModelFunction parsed = tutorOnly(parse(function));
+    ModelFunction parsed = withCandidates(parse(function));
     var result = assignments.replaceCandidates(parsed, body.principalModelDeploymentId(),
         body.backups().stream().map(value -> new ModelAssignmentService.Backup(value.modelDeploymentId(),
             value.priority())).toList(), actor);
@@ -114,9 +114,10 @@ public final class ModelAssignmentController {
         trustedService, requiredScope, adminDelegatingServices);
   }
 
-  private static ModelFunction tutorOnly(ModelFunction function) {
-    if (function != ModelFunction.TUTOR) {
-      throw new IllegalArgumentException("La cadena de candidatos solo está disponible para TUTOR");
+  private static ModelFunction withCandidates(ModelFunction function) {
+    if (function != ModelFunction.TUTOR && function != ModelFunction.SOCIAL_MODERATION) {
+      throw new IllegalArgumentException(
+          "La cadena de candidatos solo está disponible para TUTOR y SOCIAL_MODERATION");
     }
     return function;
   }

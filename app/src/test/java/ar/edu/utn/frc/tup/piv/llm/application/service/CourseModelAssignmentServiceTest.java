@@ -176,6 +176,10 @@ class CourseModelAssignmentServiceTest {
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.TUTOR, List.of(a), ACTOR))
         .hasMessageContaining("modelo de chat");
 
+    when(courses.candidates(List.of(a))).thenReturn(List.of(new Candidate(a, true, credential, null, "moderation", "fake")));
+    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.MODERATOR, List.of(a), ACTOR))
+        .hasMessageContaining("modelo de chat");
+
     when(courses.candidates(List.of(a))).thenReturn(List.of());
     assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.TUTOR, List.of(a), ACTOR))
         .hasMessageContaining("no existe");

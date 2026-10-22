@@ -9,18 +9,26 @@ import org.junit.jupiter.api.Test;
 class ModelFunctionAssignableTest {
 
   @Test
-  void onlySocialModerationAndTheOpenAnswerGraderAreNotAssignable() {
+  void theModerationQueueAndBatchAndTheOpenAnswerGraderAreNotAssignable() {
     assertThat(Arrays.stream(ModelFunction.values()).filter(f -> !f.assignable()))
         .containsExactlyInAnyOrder(
-            ModelFunction.SOCIAL_MODERATION,
             ModelFunction.SOCIAL_MODERATION_QUEUE,
             ModelFunction.SOCIAL_MODERATION_BATCH,
             ModelFunction.OPEN_ANSWER_GRADER);
   }
 
   @Test
+  void socialModerationIsAssignedGloballyButNotByACourse() {
+    assertThat(ModelFunction.SOCIAL_MODERATION.assignable()).isTrue();
+    assertThat(Arrays.stream(ModelFunction.values()).filter(f -> f.assignable() && !f.courseAssignable()))
+        .containsExactly(ModelFunction.SOCIAL_MODERATION);
+    assertThat(ModelFunction.OPEN_ANSWER_GRADER.courseAssignable()).isFalse();
+  }
+
+  @Test
   void thePracticalGraderHasAModelOfItsOwnApartFromTheTutorEvaluator() {
     assertThat(ModelFunction.PRACTICAL_GRADER.assignable()).isTrue();
+    assertThat(ModelFunction.PRACTICAL_GRADER.courseAssignable()).isTrue();
     assertThat(ModelFunction.PRACTICAL_GRADER).isNotEqualTo(ModelFunction.EVALUATOR);
   }
 }

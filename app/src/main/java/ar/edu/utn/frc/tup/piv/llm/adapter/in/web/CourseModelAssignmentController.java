@@ -100,7 +100,7 @@ public class CourseModelAssignmentController {
     } catch (IllegalArgumentException unknown) {
       throw new IllegalArgumentException("Función desconocida: " + raw, unknown);
     }
-    if (!function.assignable()) {
+    if (!function.courseAssignable()) {
       throw new IllegalArgumentException("Función desconocida: " + raw);
     }
     return function;

@@ -133,7 +133,7 @@ public class CourseAiSetupController {
   /** @param credentialId una de mis keys, o nulo si cargo una nueva
    * @param newCredential la key nueva, o nulo si uso una existente
    * @param modelId modelo del proveedor
-   * @param kind {@code chat} o {@code embedding}; nulo lo infiere del nombre
+   * @param kind chat, embedding o moderation; nulo lo infiere del nombre
    * @param functions funciones del curso: tutor, moderator, evaluator o embedding */
   public record SetupRequest(
       @JsonProperty("credential_id") UUID credentialId,
