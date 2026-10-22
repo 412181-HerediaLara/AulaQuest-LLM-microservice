@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import java.net.URI;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -19,14 +20,30 @@ public final class OpenAiModelCatalog {
           "moderation", "realtime", "audio", "speech", "guard", "rerank", "davinci", "babbage",
           "sora", "image", "vision-preview", "search-preview", "codex");
 
-  /** Host de Groq: solo sus credenciales restringen el descubrimiento
-   * a {@link #ALLOWED}. */
-  private static final String GROQ_HOST = "api.groq.com";
-
   /** Modelos que ofrece el descubrimiento en Groq: los que la plataforma usa hoy
    * (tutor, clasificador de intención y candidato a evaluador). */
-  private static final Set<String> ALLOWED =
+  private static final Set<String> GROQ_MODELS =
       Set.of("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b");
+
+  /** Modelos que ofrece el descubrimiento en OpenRouter. Solo la variante paga:
+   * los ids {@code :free} quedan afuera. */
+  private static final Set<String> OPENROUTER_MODELS =
+      Set.of("openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b");
+
+  /** Clasificadores de la moderación social del chat que ofrece el
+   * descubrimiento de cada host: el safeguard de Groq y omni-moderation de
+   * OpenAI. No son modelos de chat ({@link #isChatModel} los descarta por
+   * «guard» y «moderation»), así que van aparte. */
+  private static final Map<String, Set<String>> MODERATION_BY_HOST =
+      Map.of(
+          "api.groq.com", Set.of("openai/gpt-oss-safeguard-20b"),
+          "api.openai.com", Set.of("omni-moderation-latest"));
+
+  /** Hosts cuyas credenciales restringen el descubrimiento a una lista fija; el
+   * resto de los endpoints compatibles (OpenAI, institucionales o locales)
+   * conserva el descubrimiento genérico. */
+  private static final Map<String, Set<String>> MODELS_BY_HOST =
+      Map.of("api.groq.com", GROQ_MODELS, "openrouter.ai", OPENROUTER_MODELS);
 
   /** Familias de razonamiento: o1, o3, o4-mini, gpt-5, gpt-5-mini, gpt-5.1, etc. */
   private static final Pattern REASONING =
@@ -41,26 +58,36 @@ public final class OpenAiModelCatalog {
     return !id.isBlank() && NON_CHAT_MARKERS.stream().noneMatch(id::contains);
   }
 
-  /** @param modelId id tal como lo lista {@code /models}
-   * @return {@code true} si el modelo está entre los que la plataforma ofrece */
-  public static boolean isAllowed(String modelId) {
-    return ALLOWED.contains(normalized(modelId));
+  /** @param baseUrl URL base de la credencial
+   * @param modelId id tal como lo lista {@code /models}
+   * @return {@code true} si el modelo se ofrece para esa credencial: en un host
+   *     con lista fija, solo los de la lista; en cualquier otro, todos */
+  public static boolean isOffered(String baseUrl, String modelId) {
+    Set<String> fixed = MODELS_BY_HOST.get(host(baseUrl));
+    return fixed == null || fixed.contains(normalized(modelId));
   }
 
-  /** El resto de los endpoints compatibles (OpenAI, OpenRouter, institucionales o
-   * locales) publica otros ids y conserva el descubrimiento genérico.
-   * @param baseUrl URL base de la credencial
-   * @return {@code true} si la credencial apunta a Groq */
-  public static boolean isGroq(String baseUrl) {
-    if (baseUrl == null) {
-      return false;
-    }
-    try {
-      String host = URI.create(baseUrl.trim()).getHost();
-      return host != null && GROQ_HOST.equalsIgnoreCase(host);
-    } catch (IllegalArgumentException exception) {
-      return false;
-    }
+  /** @param baseUrl URL base de la credencial
+   * @param modelId id tal como lo lista {@code /models}
+   * @return {@code true} si es un clasificador de moderación que se ofrece en
+   *     ese host */
+  public static boolean isOfferedModeration(String baseUrl, String modelId) {
+    return MODERATION_BY_HOST.getOrDefault(host(baseUrl), Set.of()).contains(normalized(modelId));
+  }
+
+  /** @param baseUrl URL base de la credencial
+   * @param modelId modelo de chat o de moderación a registrar
+   * @return {@code true} si se ofrece como chat o como clasificador de moderación;
+   *     un clasificador, solo en el host que lo ofrece aunque el resto no tenga
+   *     lista fija */
+  public static boolean isRegistrable(String baseUrl, String modelId) {
+    return isOfferedModeration(baseUrl, modelId) || isChatModel(modelId) && isOffered(baseUrl, modelId);
+  }
+
+  /** @param baseUrl URL base de la credencial
+   * @return {@code true} si el host restringe el descubrimiento a una lista fija */
+  public static boolean hasFixedList(String baseUrl) {
+    return MODELS_BY_HOST.containsKey(host(baseUrl));
   }
 
   /** @param modelId id del modelo
@@ -87,6 +114,20 @@ public final class OpenAiModelCatalog {
         false,
         base.topK(),
         base.providerFingerprint());
+  }
+
+  /** @param baseUrl URL base de la credencial
+   * @return su host en minúsculas, o vacío si no se puede leer */
+  static String host(String baseUrl) {
+    if (baseUrl == null) {
+      return "";
+    }
+    try {
+      String host = URI.create(baseUrl.trim()).getHost();
+      return host == null ? "" : host.toLowerCase(Locale.ROOT);
+    } catch (IllegalArgumentException exception) {
+      return "";
+    }
   }
 
   private static String normalized(String modelId) {
