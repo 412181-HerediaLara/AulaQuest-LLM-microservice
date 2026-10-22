@@ -22,15 +22,13 @@ import org.testcontainers.utility.DockerImageName;
 class GatewayEconomicUpgradeIT {
   @ParameterizedTest
   @CsvSource({
-      "152,153;154;156;157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177",
-      "154,156;157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177",
-      "156,157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177",
-      "161,163;164;165;166;167;169;170;171;172;175;176;177",
-      "163,164;165;166;167;169;170;171;172;175;176;177",
-      "164,165;166;167;169;170;171;172;175;176;177",
-      "165,166;167;169;170;171;172;175;176;177",
-      // Base que aplicó V175 (PR #265) antes de que V176/V177 existieran: prod en el server 2.
-      "175,176;177"})
+      "152,153;154;156;157;158;159;160;161;163;164;165;166;167;169;176",
+      "154,156;157;158;159;160;161;163;164;165;166;167;169;176",
+      "156,157;158;159;160;161;163;164;165;166;167;169;176",
+      "161,163;164;165;166;167;169;176",
+      "163,164;165;166;167;169;176",
+      "164,165;166;167;169;176",
+      "165,166;167;169;176"})
   void upgradeFromIntegratedBaselinesPreservesHistoryAndAddsProviderCostMode(String baselineVersion, String expectedVersions) {
     try (var database = new PostgreSQLContainer<>(DockerImageName.parse("pgvector/pgvector:pg16")
         .asCompatibleSubstituteFor("postgres"))) {
@@ -57,7 +55,7 @@ class GatewayEconomicUpgradeIT {
       assertEquals(expected, Arrays.stream(combined.info().pending()).map(info -> info.getVersion().toString()).toList());
       assertEquals(expected.size(), combined.migrate().migrationsExecuted);
       combined.validate();
-      assertEquals("177", combined.info().current().getVersion().toString());
+      assertEquals("176", combined.info().current().getVersion().toString());
       assertEquals(expected, jdbc.queryForList("select version from llm.flyway_schema_history"
           + " where installed_rank > ? order by installed_rank", String.class, lastRank));
       assertEquals(0, jdbc.queryForObject("select count(*) from llm.gateway_economic_entries", Integer.class));
@@ -149,12 +147,9 @@ class GatewayEconomicUpgradeIT {
       // V146-V148 (economía durable), V149-V152 (keys por curso, #205), V153-V154 (auditoría RAG EP-09),
       // V156 (origen rules del tutor sin IA, #209), V157 (capacidad de request_id), V158-V160 (dedup RAG)
       // V161 (prioridad de re-moderación), V163 (DEFERRED_NO_AI), V164 (metadata RAG), V165 (costo por intento)
-      // V169 (moderación social asignable), V170 (función PRACTICAL_GRADER), V171 (trabajos del asistente)
-      // V172 (prompt detallado aprobado), V175 (activación de la key personal por curso), V176 (operaciones de inferencia)
-      // y V177 (bolsa del práctico).
+      // y V169 (moderación social asignable), V176 (authoring durable).
       List<String> expectedVersions = List.of("146", "147", "148", "149", "150", "151", "152", "153", "154",
-          "156", "157", "158", "159", "160", "161", "163", "164", "165", "166", "167", "169", "170", "171", "172",
-          "175", "176", "177");
+          "156", "157", "158", "159", "160", "161", "163", "164", "165", "166", "167", "169", "176");
       assertEquals(expectedVersions, Arrays.stream(combined.info().pending()).map(info -> info.getVersion().toString()).toList());
       assertEquals(expectedVersions.size(), combined.migrate().migrationsExecuted);
       combined.validate();

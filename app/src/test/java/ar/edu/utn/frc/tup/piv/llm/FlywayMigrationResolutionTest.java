@@ -12,12 +12,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
-/** Resolves the migration classpath and guards V170 registration. */
+/** Resolves the migration classpath and guards V176 registration. */
 class FlywayMigrationResolutionTest {
   private static final Pattern VERSION = Pattern.compile("^V(\\d+)__.*\\.sql$");
 
   @Test
-  void everyMigrationHasAUniqueVersionAndV170IsRegistered() throws IOException {
+  void everyMigrationHasAUniqueVersionAndV176IsRegistered() throws IOException {
     Resource[] resources = new PathMatchingResourcePatternResolver()
         .getResources("classpath:db/migration/V*.sql");
     Set<String> versions = new TreeSet<>();
@@ -32,6 +32,6 @@ class FlywayMigrationResolutionTest {
       assertThat(matcher.matches()).as(name).isTrue();
       assertThat(versions.add(matcher.group(1))).as("duplicate version in " + name).isTrue();
     }
-    assertThat(versions).contains("169", "170");
+    assertThat(versions).contains("169", "176");
   }
 }

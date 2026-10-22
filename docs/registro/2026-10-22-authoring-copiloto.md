@@ -1,7 +1,7 @@
 # Copiloto de autoría: contrato de ChangeSets y operación
 
 Fecha: 2026-10-22. Plan: `2026-10-22_053000-copiloto-authoring-llm-autocontenido.md` (Task C3).
-Contrato aditivo OpenAPI 4.7.0. Migración `V170__authoring_requests_and_changesets.sql`.
+Contrato aditivo OpenAPI 4.7.0. Migración `V176__authoring_requests_and_changesets.sql`.
 
 ## Decisión anterior
 
@@ -47,7 +47,7 @@ el único camino que guarda sigue siendo el botón preexistente del editor.
 ## Evidencia
 
 - Fuente de verdad del comportamiento: controlador, store, worker, productor y validador de
-  `authoring` en la rama de implementación; migración V170.
+  `authoring` en la rama de implementación; migración V176.
 - Validación de formato: parseo YAML con detección de claves duplicadas y resolución de las
   referencias nuevas del OpenAPI.
 - La integración real con Prácticos y Cursos no está verificada en este corte: el gate de Cursos es
