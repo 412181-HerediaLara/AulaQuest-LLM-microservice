@@ -1,8 +1,11 @@
 # 09 — Modo IA por curso (con IA / sin IA)
 
 > Cada cohorte decide si usa IA. El dato es de Courses (`ai_enabled`); llm-service lo lee y cada
-> dominio elige su camino. La regla acordada el 2026-10-09 es: **sin IA no se consume ningún modelo,
-> ni de pago, ni local, ni de embeddings**. Hoy esa regla se cumple en dos dominios (ver §4).
+> dominio elige su camino. La regla acordada el 2026-10-09 es: **sin IA no se consume ningún modelo
+> externo ni de pago**. Desde el 2026-10-22 la única excepción son los embeddings **en proceso**
+> (`onnx-local`) del RAG, que no salen del servicio ni tienen costo
+> ([registro](../registro/2026-10-22-rag-sin-ia-embeddings-locales.md)). El estado por dominio
+> está en §4.
 
 Este documento junta en un lugar lo que antes estaba repartido entre el
 [contrato con Tema 02](../contracts/equipos/tema-02-cursos-y-matricula.md), el
@@ -129,7 +132,7 @@ bien el cliente de Vault que llm-service ya tiene para las credenciales de prove
 | Corrector de abiertas (`open_answer_grader`, EP-12) | Solo el camino sin IA, siempre con `needs_review: true` | ✅ `AiCorrectionRefiner` llama al juez y a embeddings solo con `AI_ENABLED` | — |
 | Evaluador (`evaluator`) | Motor de reglas sin modelo, nota provisoria (o cierre neutro por plazo) | ✅ `EvaluationEngine.forCourse` asigna `RULES` tanto con `NO_AI` como con `UNKNOWN` (D1, fail-closed). El intento queda `RULES_ENGINE_PENDING` sin evento. Desafíos avisa a Motor (`ANNOUNCEMENT`) sin nota; Motor cierra en neutro (ajuste 0 %, XP base) al vencer el plazo del práctico (24 h por defecto). Si el curso no tuvo chat con IA (el tutor sin IA no guarda turnos), el chequeo de evidencia publica `SCORE_NOT_EVALUATED NO_CHAT` y Motor cierra en neutro enseguida. Caso raro: chat con IA y la IA se apaga antes del cierre → espera hasta que vuelva la IA o el neutro por plazo. Tableros y alertas de diferidos deben excluir `RULES_ENGINE_PENDING` y `COURSE_BUDGET_EXHAUSTED` (no son caídas) | P1 |
 | Tutor (`tutor`) | Búsqueda léxica en el material, sin modelo (LLM-EP05-H06) y selector con caída al camino sin IA (H07) | ✅ Responde 200 con `state: unavailable`, `origin: unavailable`, `incident_reason: ai_disabled` y mensaje fijo «El tutor con IA no está habilitado para este curso.», sin descontar cuota, sin `ai_call_log` y sin guardar turnos con IA (FR-010) | P2 |
-| RAG (`rag`) | Índice y búsqueda léxicos, síntesis extractiva ([ADR-025](../00-gobierno-y-evolucion/adr/ADR-025-arquitectura-doble-implementacion-rag.md)) | ✅ Consulta devuelve contexto vacío sin embedder; `POST /rag/chat` responde 409 `AI_DISABLED`; ingesta queda `DEFERRED_NO_AI` (sin descarga, OCR ni embeddings) y emite `MATERIAL_INDEXED {chunk_count: 0}`; al encenderse la IA se indexa solo sin segundo evento si ocurre dentro de las 24 h de la copia en staging (después, la URL prefirmada venció y hace falta una versión nueva del material) (FR-020 a FR-025) | P3 |
+| RAG (`rag`) | Con embeddings **en proceso** (`onnx-local`): índice y búsqueda vectorial, síntesis extractiva sin modelo. Con embeddings **externos**: índice y búsqueda léxicos, síntesis extractiva ([ADR-025](../00-gobierno-y-evolucion/adr/ADR-025-arquitectura-doble-implementacion-rag.md)) | ✅ Con `NO_AI` **confirmado** y `embedding = onnx-local`: ingesta, worker, reindexado y reanudación indexan sin OCR ni modelos; `POST /rag/chat` vectoriza en proceso y responde extractivo (si el embedding falla, búsqueda léxica) y el benchmark mide con el modelo del curso. Con embeddings externos se conserva 409 `AI_DISABLED`, ingesta `DEFERRED_NO_AI` (sin descarga, OCR ni embeddings) y `MATERIAL_INDEXED {chunk_count: 0}`; al encenderse la IA se indexa solo sin segundo evento si ocurre dentro de las 24 h de la copia en staging (después, la URL prefirmada venció y hace falta una versión nueva del material) (FR-020 a FR-025). `UNKNOWN` (Cursos caído o cohorte inexistente) sigue fail-closed con 409 | P3 |
 | Generador (`generator`) | Sin generación; ofrecer solo el banco existente | ✅ Creación y regeneración responden 409 `AI_DISABLED` (`code: AI_DISABLED`, `error: ai_disabled`); jobs encolados de cursos que perdieron la IA terminan `FAILED` con motivo `ai_disabled` sin llamar al modelo (FR-040, FR-041) | — |
 | Agente y desafío personalizado (`agent`, `personalized_challenge`) | Apagados | ✅ Mención @agente responde 204 sin RAG ni modelo (FR-011); red del AI Gateway corta llamadas no autorizadas antes del proveedor (FR-003) | — |
 | Calibración | Una cohorte con pedido de IA vigente puede calibrarse; el resto de las calibraciones de curso sigue bloqueado | ✅ Los endpoints que inician calibración de curso (`POST /calibrations`, `/calibration-drafts/{id}/runs`, `/calibration-verifications` y `/challenge-calibrations/{id}/runs`) y el worker aceptan una cohorte con `ai_enabled=true` **o** (`calibration_status=PENDING` y `ai_requested_at != null`); una cohorte de `llm.demo.force-ai-cohorts` calibra sin consultar a Cursos. Sin pedido responden 409 `AI_DISABLED`; cohorte inexistente 404 `COURSE_COHORT_NOT_FOUND`; Cursos caído 503 `CALIBRATION_DEPENDENCY_UNAVAILABLE`. Con la corrida ya autorizada, cada caso solo corta si Cursos retira el permiso o la cohorte deja de existir; una caída de Cursos a mitad de la corrida no la interrumpe. El evaluador aún no valida la calibración activa (deuda separada) | P5 |
@@ -146,8 +149,11 @@ Ninguno se implementa en este documento. Cada uno se carga y prioriza por separa
   turnos de tutor. Publicar la nota por reglas antes del plazo (C6) queda como mejora opcional.
 - **P2 · Tutor sin IA.** Cerrado para corte de consumo: el tutor responde «no habilitado» (`incident_reason: ai_disabled`,
   mensaje fijo) sin usar modelo ni descontar cuota. Búsqueda léxica en el material (LLM-EP05-H06/H07) sigue abierta para cuando se priorice.
-- **P3 · RAG por cohorte.** Cerrado para corte de consumo: consultas con contexto vacío, `/rag/chat` con 409
-  `AI_DISABLED` e ingesta diferida (`DEFERRED_NO_AI`) con `chunk_count: 0`. RAG léxico por cohorte (US #8350) sigue pendiente aparte.
+- **P3 · RAG por cohorte.** Cerrado para corte de gasto: con embeddings externos, consultas con contexto vacío,
+  `/rag/chat` con 409 `AI_DISABLED` e ingesta diferida (`DEFERRED_NO_AI`) con `chunk_count: 0`. Desde el
+  2026-10-22, con embeddings en proceso (`onnx-local`) el RAG se mantiene en cohortes confirmadas sin IA;
+  `UNKNOWN` sigue cerrado ([registro](../registro/2026-10-22-rag-sin-ia-embeddings-locales.md)). RAG léxico
+  por cohorte (US #8350) sigue pendiente aparte.
 - **P4 · Generador, agente y desafío personalizado.** Cerrado: generador responde 409 `AI_DISABLED`, agente
   responde 204 y la red del AI Gateway corta llamadas con cohorte sin IA antes del proveedor.
 - **P5 · Calibración al encender la IA y Hueco de Q1.** Cerrado con Cursos (2026-10-21): el pedido explícito

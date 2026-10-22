@@ -33,6 +33,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
       "llm.calibrations.dispatch-delay-ms=3600000",
       // Los IT de verificación reclaman y completan ventanas con su worker manual.
       "llm.calibrations.verification-poll-ms=3600000",
+      // fixedDelay no evita la primera pasada al arrancar el contexto: sin esto el scheduler le
+      // gana la ventana al worker manual de PeriodicVerificationWindowConcurrencyIT.
+      "llm.calibrations.verification-initial-delay-ms=3600000",
       "llm.evaluations.resume-delay-ms=3600000",
       // El reintento de intentos diferidos (US #369) lo maneja a mano su IT.
       "llm.evaluation.deferred-retry.delay-ms=3600000",

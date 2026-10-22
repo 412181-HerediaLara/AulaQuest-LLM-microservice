@@ -8,7 +8,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 record GatewayCourseAccess(CourseAiGuard guard, boolean enforce) {
   void check(GatewayExecutor.Spec<?> spec) {
     if (enforce && guard != null) {
-      guard.requireForCall(spec == null ? null : spec.attribution());
+      guard.requireForCall(spec == null ? null : spec.attribution(),
+          spec == null || spec.target() == null ? null : spec.target().provider());
     }
   }
 }

@@ -10,14 +10,21 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagBenchmarkDocumentQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagBenchmarkPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalSearchPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagBenchmarkCase;
@@ -67,9 +74,14 @@ class RagBenchmarkServiceAiDisabledTest {
   }
 
   private RagBenchmarkService createService(CourseAiGuard guard) {
+    return createService(guard, embeddings);
+  }
+
+  private RagBenchmarkService createService(
+      CourseAiGuard guard, EmbeddingInvocationService embeddingService) {
     return new RagBenchmarkService(
         new RagBenchmarkService.Retrieval(
-            embeddings, vectorStore, lexicalSearch, supportPolicies, Duration.ofSeconds(8)),
+            embeddingService, vectorStore, lexicalSearch, supportPolicies, Duration.ofSeconds(8)),
         documents,
         repository,
         guard);
@@ -89,7 +101,7 @@ class RagBenchmarkServiceAiDisabledTest {
           assertThat(e.domain()).isEqualTo(AiCallDomain.RAG);
         });
 
-    verify(embeddings, never()).embed(anyString(), any());
+    verify(embeddings, never()).embedWithCourseModel(any(), anyString(), any());
     verify(repository, never()).findActiveCases(any());
     verify(repository, never()).saveRun(any(), any());
   }
@@ -121,7 +133,7 @@ class RagBenchmarkServiceAiDisabledTest {
     AtomicReference<UUID> observedCohort = new AtomicReference<>();
     AtomicReference<AiCallDomain> observedDomain = new AtomicReference<>();
 
-    when(embeddings.embed(anyString(), any()))
+    when(embeddings.embedWithCourseModel(any(), anyString(), any()))
         .thenAnswer(invocation -> {
           observedCohort.set(AiCallScope.current().courseCohortId());
           observedDomain.set(AiCallScope.current().domain());
@@ -143,6 +155,80 @@ class RagBenchmarkServiceAiDisabledTest {
     assertThat(observedCohort.get()).isNull();
     assertThat(observedDomain.get()).isEqualTo(AiCallDomain.PLATFORM);
     assertThat(AiCallScope.current()).isEqualTo(AiCallAttribution.NONE);
-    verify(embeddings).embed(anyString(), any());
+    verify(embeddings).embedWithCourseModel(any(), anyString(), any());
+  }
+
+  @Test
+  void benchmarkSinIaConEmbeddingsLocalesMide() {
+    InProcessEmbeddings inProcess = mock(InProcessEmbeddings.class);
+    when(inProcess.forCourse(cohort)).thenReturn(true);
+    RagBenchmarkService service = createService(
+        new CourseAiGuard(id -> CourseAiMode.NO_AI, id -> CalibrationPermission.DENIED, inProcess));
+    when(repository.findActiveCases(cohort)).thenReturn(List.of(new RagBenchmarkCase(
+        UUID.randomUUID(), cohort, "¿Qué es Kubernetes?", documentId, "k8s.pdf", 1, false, true)));
+    when(documents.findActiveByCourse(cohort)).thenReturn(List.of(new RagDocument(
+        new RagDocument.Identity(documentId, cohort, OffsetDateTime.now()),
+        new RagDocument.Metadata("k8s.pdf", 100, 1, 1, "p"),
+        new RagDocument.Lifecycle(true))));
+    when(embeddings.embedWithCourseModel(any(), anyString(), any()))
+        .thenReturn(new EmbeddingResult(new float[768], InProcessEmbeddings.PROVIDER, "e5"));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
+        .thenReturn(List.of(
+            DocumentChunk.nuevo(cohort, documentId, "k8s.pdf", 1, 0, "Kubernetes es orquestador")
+                .conSimilitud(0.95)));
+
+    RagBenchmarkRun run = service.execute(cohort, null, RagModality.CON_IA);
+
+    assertThat(run.successfulCases()).isEqualTo(1);
+  }
+
+  // El benchmark de un curso sin IA mide con el modelo del curso y nunca con el global pago.
+  @Test
+  void benchmarkSinIaMideConElModeloDelCursoYNoLlamaAlProveedorPago() {
+    InProcessEmbeddings inProcess = mock(InProcessEmbeddings.class);
+    when(inProcess.forCourse(cohort)).thenReturn(true);
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var paidDeployment = deployment(deployments, "gemini", "text-embedding-004");
+    var localDeployment = deployment(deployments, "onnx-local", "multilingual-e5-base");
+    when(configs.findConfiguration(ModelFunction.EMBEDDING))
+        .thenReturn(Optional.of(new FunctionModelConfiguration(paidDeployment, true)));
+    when(configs.findConfiguration(ModelFunction.EMBEDDING, cohort))
+        .thenReturn(Optional.of(new FunctionModelConfiguration(localDeployment, true)));
+    var adapter = mock(EmbeddingPort.class);
+    AtomicReference<String> providerUsed = new AtomicReference<>();
+    when(adapter.embedQuery(any(), anyString()))
+        .thenAnswer(invocation -> {
+          ModelDeploymentSummary used = invocation.getArgument(0);
+          providerUsed.set(used.provider());
+          return new EmbeddingResult(new float[768], used.provider(), used.modelId());
+        });
+    var embeddingService = new EmbeddingInvocationService(configs, deployments, adapter);
+    RagBenchmarkService service = createService(
+        new CourseAiGuard(id -> CourseAiMode.NO_AI, id -> CalibrationPermission.DENIED, inProcess),
+        embeddingService);
+    when(repository.findActiveCases(cohort)).thenReturn(List.of(new RagBenchmarkCase(
+        UUID.randomUUID(), cohort, "¿Qué es Kubernetes?", documentId, "k8s.pdf", 1, false, true)));
+    when(documents.findActiveByCourse(cohort)).thenReturn(List.of(new RagDocument(
+        new RagDocument.Identity(documentId, cohort, OffsetDateTime.now()),
+        new RagDocument.Metadata("k8s.pdf", 100, 1, 1, "p"),
+        new RagDocument.Lifecycle(true))));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
+        .thenReturn(List.of(
+            DocumentChunk.nuevo(cohort, documentId, "k8s.pdf", 1, 0, "Kubernetes es orquestador")
+                .conSimilitud(0.95)));
+
+    RagBenchmarkRun run = service.execute(cohort, null, RagModality.CON_IA);
+
+    assertThat(run.successfulCases()).isEqualTo(1);
+    assertThat(providerUsed.get()).isEqualTo("onnx-local");
+  }
+
+  private static UUID deployment(
+      ModelDeploymentRepository deployments, String provider, String modelId) {
+    UUID id = UUID.randomUUID();
+    when(deployments.byId(id))
+        .thenReturn(Optional.of(new ModelDeploymentSummary(id, provider, modelId, "1", "ENABLED")));
+    return id;
   }
 }

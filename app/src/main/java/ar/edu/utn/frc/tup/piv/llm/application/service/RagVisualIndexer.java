@@ -28,7 +28,10 @@ import org.slf4j.LoggerFactory;
 
 /** Construye los chunks visuales de un PDF (HU #3989): diagramas decodificados,
  * tablas con líneas y texto OCR de páginas escaneadas. Colaborador de
- * {@link RagIngestionService}, del que se extrajo para mantener la cohesión. */
+ * {@link RagIngestionService}, del que se extrajo para mantener la cohesión.
+ * Las tres etapas son locales y determinísticas (PDFBox y Tess4J): no invocan
+ * el AI Gateway, por eso siguen disponibles en una cohorte sin IA. El único
+ * modelo que participa de la ingesta es el embedding de los chunks. */
 final class RagVisualIndexer {
 
   /** Diagnóstico de detecciones fallidas. */
