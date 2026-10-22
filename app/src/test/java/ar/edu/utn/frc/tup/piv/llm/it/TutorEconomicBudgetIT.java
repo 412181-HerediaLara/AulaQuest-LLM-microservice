@@ -377,9 +377,15 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
     PROVIDER.verify(2, WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/embeddings")));
   }
 
-  @Test
-  void personalTutorWithUnknownPriceDoesNotRequireTheSystemAnswerPriceOrDebitItsCost() throws Exception {
+  @ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+  void personalTutorWithUnknownPriceDoesNotRequireTheSystemAnswerPriceOrDebitItsCost(boolean personalFails) throws Exception {
     UUID personal = activatePersonalTutor();
+    if (personalFails) {
+      PROVIDER.stubFor(WireMock.post(WireMock.urlEqualTo("/v1/chat/completions")).atPriority(0)
+          .withRequestBody(WireMock.containing("personal-synthetic")).willReturn(WireMock.aResponse().withStatus(403)
+              .withBody("{\"error\":{\"code\":\"access_denied\"}}")));
+    }
     UUID unpriced = UUID.randomUUID();
     jdbc.update("insert into llm.model_deployments(id,credential_id,provider_key,adapter_version,model_id,model_version,capabilities,evaluator_state)"
         + " values (?,?,'openai-compatible','1','unpriced-system','1','{}'::jsonb,'CANDIDATE')", unpriced, CREDENTIAL);
@@ -390,15 +396,24 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
     UUID key = UUID.randomUUID();
     var first = mvc.perform(economicAs(student, post("/api/llm/tutor/interactions"))
         .header("Idempotency-Key", key).content(input)).andReturn().getResponse();
-    assertThat(first.getStatus()).as(first.getContentAsString()).isEqualTo(200);
-    assertThat(json.readTree(first.getContentAsString()).path("state").asText()).isEqualTo("completed");
+    assertThat(first.getStatus()).as(first.getContentAsString()).isEqualTo(personalFails ? 503 : 200);
+    if (personalFails) {
+      assertThat(json.readTree(first.getContentAsString()).path("code").asText()).isEqualTo("LLM_AI_PRICING_UNAVAILABLE");
+    } else {
+      assertThat(json.readTree(first.getContentAsString()).path("state").asText()).isEqualTo("completed");
+    }
     assertThat(settled(student)).isEqualByComparingTo("0.00030000");
     assertThat(jdbc.queryForObject("select count(*) from llm.ai_call_log where user_id = ? and credential_id = ?"
         + " and credential_scope = 'USER' and cost_usd is null and economic_operation_id is null", Long.class, student, personal))
         .isEqualTo(1);
     var replay = mvc.perform(economicAs(student, post("/api/llm/tutor/interactions"))
         .header("Idempotency-Key", key).content(input)).andReturn().getResponse();
-    assertThat(json.readTree(replay.getContentAsString())).isEqualTo(json.readTree(first.getContentAsString()));
+    assertThat(replay.getStatus()).isEqualTo(first.getStatus());
+    if (!personalFails) {
+      assertThat(json.readTree(replay.getContentAsString())).isEqualTo(json.readTree(first.getContentAsString()));
+    } else {
+      assertThat(json.readTree(replay.getContentAsString()).path("code").asText()).isEqualTo("LLM_AI_PRICING_UNAVAILABLE");
+    }
     assertThat(attemptCount(student)).isEqualTo(3);
     PROVIDER.verify(0, WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/chat/completions"))
         .withRequestBody(WireMock.containing("unpriced-system")));
