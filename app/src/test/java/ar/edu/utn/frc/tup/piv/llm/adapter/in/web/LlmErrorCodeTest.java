@@ -140,4 +140,21 @@ class LlmErrorCodeTest {
             LlmErrorCode.LLM_RESOURCES_COURSE_MISMATCH)
         .forEach(code -> assertThat(code.status()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY));
   }
+
+  @Test
+  void modelAssignmentFailuresKeepTheirLegacyValidationStatus() {
+    List.of(
+            LlmErrorCode.LLM_DEPLOYMENT_NOT_FOUND,
+            LlmErrorCode.LLM_DEPLOYMENT_DISABLED,
+            LlmErrorCode.LLM_DEPLOYMENT_FOREIGN_SCOPE,
+            LlmErrorCode.LLM_DEPLOYMENT_KIND_MISMATCH,
+            LlmErrorCode.LLM_PROVIDER_NOT_INSTALLED,
+            LlmErrorCode.LLM_FUNCTION_NOT_CUSTOMIZABLE,
+            LlmErrorCode.LLM_CHAIN_SIZE_INVALID,
+            LlmErrorCode.LLM_CHAIN_DUPLICATE,
+            LlmErrorCode.LLM_CHAIN_PRIORITIES_INVALID,
+            LlmErrorCode.LLM_CHAIN_PROVIDERS_NOT_DISTINCT,
+            LlmErrorCode.LLM_CHAIN_BACKUPS_TUTOR_ONLY)
+        .forEach(code -> assertThat(code.status()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY));
+  }
 }

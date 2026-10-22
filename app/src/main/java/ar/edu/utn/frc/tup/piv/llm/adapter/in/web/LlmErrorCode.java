@@ -396,6 +396,28 @@ public enum LlmErrorCode {
   LLM_IMPORT_BATCH_NOT_VALIDATABLE(HttpStatus.CONFLICT),
   /** El lote de importación no está listo para confirmarse. */
   LLM_IMPORT_BATCH_NOT_READY(HttpStatus.CONFLICT),
+  /** El modelo (deployment) elegido no existe. */
+  LLM_DEPLOYMENT_NOT_FOUND(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** El modelo (deployment) elegido no está habilitado o su key no está activa. */
+  LLM_DEPLOYMENT_DISABLED(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** El modelo elegido es de otro curso, de otro docente o de la key de un curso. */
+  LLM_DEPLOYMENT_FOREIGN_SCOPE(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** El tipo del modelo (chat o embeddings) no sirve para la función. */
+  LLM_DEPLOYMENT_KIND_MISMATCH(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** El proveedor del modelo no está instalado. */
+  LLM_PROVIDER_NOT_INSTALLED(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** La función no se puede personalizar por curso. */
+  LLM_FUNCTION_NOT_CUSTOMIZABLE(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** La cadena de candidatos tiene una cantidad inválida de modelos. */
+  LLM_CHAIN_SIZE_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** La cadena de candidatos repite un modelo. */
+  LLM_CHAIN_DUPLICATE(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Las prioridades de los respaldos no son contiguas o se repiten. */
+  LLM_CHAIN_PRIORITIES_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Los candidatos del tutor deben usar proveedores distintos. */
+  LLM_CHAIN_PROVIDERS_NOT_DISTINCT(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Solo el tutor admite una cadena de respaldos. */
+  LLM_CHAIN_BACKUPS_TUTOR_ONLY(HttpStatus.UNPROCESSABLE_ENTITY),
   /** Una dependencia de calibración no responde. */
   CALIBRATION_DEPENDENCY_FAILURE(HttpStatus.SERVICE_UNAVAILABLE),
   /** Falta el motivo para deshabilitar una verificación. */

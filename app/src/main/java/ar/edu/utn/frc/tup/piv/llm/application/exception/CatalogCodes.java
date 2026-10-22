@@ -217,6 +217,28 @@ public final class CatalogCodes {
   public static final String LLM_IMPORT_BATCH_NOT_VALIDATABLE = "LLM_IMPORT_BATCH_NOT_VALIDATABLE";
   /** El lote de importación no está listo para confirmarse. */
   public static final String LLM_IMPORT_BATCH_NOT_READY = "LLM_IMPORT_BATCH_NOT_READY";
+  /** El modelo (deployment) elegido no existe. */
+  public static final String LLM_DEPLOYMENT_NOT_FOUND = "LLM_DEPLOYMENT_NOT_FOUND";
+  /** El modelo (deployment) elegido no está habilitado o su key no está activa. */
+  public static final String LLM_DEPLOYMENT_DISABLED = "LLM_DEPLOYMENT_DISABLED";
+  /** El modelo elegido es de otro curso, de otro docente o de la key de un curso. */
+  public static final String LLM_DEPLOYMENT_FOREIGN_SCOPE = "LLM_DEPLOYMENT_FOREIGN_SCOPE";
+  /** El tipo del modelo (chat o embeddings) no sirve para la función. */
+  public static final String LLM_DEPLOYMENT_KIND_MISMATCH = "LLM_DEPLOYMENT_KIND_MISMATCH";
+  /** El proveedor del modelo no está instalado. */
+  public static final String LLM_PROVIDER_NOT_INSTALLED = "LLM_PROVIDER_NOT_INSTALLED";
+  /** La función no se puede personalizar por curso. */
+  public static final String LLM_FUNCTION_NOT_CUSTOMIZABLE = "LLM_FUNCTION_NOT_CUSTOMIZABLE";
+  /** La cadena de candidatos tiene una cantidad inválida de modelos. */
+  public static final String LLM_CHAIN_SIZE_INVALID = "LLM_CHAIN_SIZE_INVALID";
+  /** La cadena de candidatos repite un modelo. */
+  public static final String LLM_CHAIN_DUPLICATE = "LLM_CHAIN_DUPLICATE";
+  /** Las prioridades de los respaldos no son contiguas o se repiten. */
+  public static final String LLM_CHAIN_PRIORITIES_INVALID = "LLM_CHAIN_PRIORITIES_INVALID";
+  /** Los candidatos del tutor deben usar proveedores distintos. */
+  public static final String LLM_CHAIN_PROVIDERS_NOT_DISTINCT = "LLM_CHAIN_PROVIDERS_NOT_DISTINCT";
+  /** Solo el tutor admite una cadena de respaldos. */
+  public static final String LLM_CHAIN_BACKUPS_TUTOR_ONLY = "LLM_CHAIN_BACKUPS_TUTOR_ONLY";
   /** Estado HTTP que los endpoints de calibración devolvían ante un dato inválido. */
   private static final int HTTP_UNPROCESSABLE = 422;
   /** Parámetro que nombra el tipo de recurso de autoría afectado. */
