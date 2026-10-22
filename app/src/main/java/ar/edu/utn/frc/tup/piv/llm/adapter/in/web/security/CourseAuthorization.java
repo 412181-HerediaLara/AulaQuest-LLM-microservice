@@ -167,6 +167,27 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
     return courseId == null ? Map.of() : Map.of("courseId", courseId.toString());
   }
 
+  /** Autoriza chat, sin abrir administración documental a estudiantes.
+   * @param courseId cohorte consultada
+   * @param learnerId sujeto del chat
+   * @param actor identidad ya autenticada
+   * @return true únicamente para un estudiante activo que consulta por sí mismo */
+  public boolean requireRagParticipant(UUID courseId, UUID learnerId, CallerIdentity actor) {
+    if (courseId != null && isGatewayAdmin(actor)) {
+      return false;
+    }
+    if (courseId != null && actor != null && actor.delegatedUserId() != null) {
+      var membership = memberships.membership(courseId, actor.delegatedUserId(), actor);
+      if (membership.isActiveCourseTeacher()) {
+        return false;
+      }
+      if (membership.isActiveStudent() && actor.delegatedUserId().equals(learnerId)) {
+        return true;
+      }
+    }
+    throw LlmErrorCode.FORBIDDEN.exception("El actor no puede consultar este chat", courseParams(courseId));
+  }
+
   /**
    * Solo cuenta el ADMIN del request en curso: el actor tiene que ser ese
    * mismo usuario del Gateway, así un worker o un servicio no hereda el rol.

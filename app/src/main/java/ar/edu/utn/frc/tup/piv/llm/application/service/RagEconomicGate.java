@@ -52,6 +52,15 @@ public final class RagEconomicGate {
     return gate.enforces(Flow.RAG_CHAT, course);
   }
 
+  /** El docente conserva el recorrido institucional, sin cargar al alumno del body.
+   * @param course cohorte
+   * @param actor identidad del consumidor
+   * @return si Courses acredita un docente activo */
+  public boolean institutional(UUID course, CallerIdentity actor) {
+    return actor != null && actor.delegatedUserId() != null
+        && memberships.membership(course, actor.delegatedUserId(), actor).isActiveCourseTeacher();
+  }
+
   /** @param request consulta
    * @param actor identidad autenticada por el consumidor
    * @throws CodedException 403 sin identidad verificable o sin inscripción activa */
