@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidQuestionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ModelUsage;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAssignment;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionDraft;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.PersonalKeyFailureException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionModelFailureException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.PromptLeakCheck;
 import java.util.ArrayList;
@@ -91,6 +92,9 @@ public final class QuestionGenerationService {
         Slot slot = generateOne(assignment, request, usage);
         drafts.add(slot.draft());
         usage = slot.usage();
+      } catch (PersonalKeyFailureException e) {
+        drafts.add(QuestionDraft.failed(assignment, List.of(PersonalKeyFailureException.DETAIL), 1));
+        lastProviderFailure = e;
       } catch (QuestionModelFailureException
           | ModelTimeoutException
           | ProviderUnavailableException

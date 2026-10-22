@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelLimitException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelNotRegistrableException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CredentialScope;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCatalogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialAdminPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
@@ -53,6 +54,8 @@ public class ProviderCredentialAdminService {
 
   /** Modelos que el servidor permite descubrir y registrar. */
   private final DiscoveryAllowlist allowlist;
+  /** Activaciones de la key personal por curso; nulas en los tests que no las usan. */
+  private PersonalKeyActivationPort activations;
 
   /** @param repositoryParam credenciales y modelos
    * @param adminParam unicidad, edición, rotación y usos
@@ -286,6 +289,17 @@ public class ProviderCredentialAdminService {
    * @param id una de sus keys, que ninguna función use */
   public void removeMine(UUID owner, UUID id) {
     remove(CredentialScope.owner(owner), id);
+    if (activations != null) {
+      activations.deleteByCredential(id);
+    }
+  }
+
+  /** Al quitar una key personal o uno de sus modelos, deja de estar activado en
+   * los cursos (decisión del 2026-10-21).
+   * @param activationsParam activaciones de la key personal por curso */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setActivations(PersonalKeyActivationPort activationsParam) {
+    this.activations = activationsParam;
   }
 
   /** @param owner docente dueño
@@ -308,6 +322,9 @@ public class ProviderCredentialAdminService {
    * @param deploymentId modelo de una de sus keys, que ninguna función use */
   public void removeMyModel(UUID owner, UUID deploymentId) {
     removeModel(CredentialScope.owner(owner), deploymentId);
+    if (activations != null) {
+      activations.deleteByDeployment(deploymentId);
+    }
   }
 
   /** @param id proveedor

@@ -58,6 +58,8 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
 
   /** Columna del curso de la credencial en la consulta administrativa (ADR-027). */
   private static final int ADMIN_CREDENTIAL_COURSE_COLUMN = 7;
+  /** Columna del dueño de la key personal en la consulta administrativa. */
+  private static final int ADMIN_CREDENTIAL_OWNER_COLUMN = 8;
   /** Cliente JDBC. */
   private final JdbcTemplate jdbc;
 
@@ -168,7 +170,7 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
     }
     String placeholders = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
     return jdbc.query("select d.id,d.state::text,d.credential_id,d.provider_key,c.state::text,c.provider_key,"
-            + "c.course_cohort_id"
+            + "c.course_cohort_id,c.owner_user_id"
             + " from llm.model_deployments d join llm.provider_credentials c on c.id=d.credential_id"
             + " where d.id in (" + placeholders + ") order by d.id for share",
         (rs, row) ->
@@ -179,7 +181,8 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
                 rs.getString(ADMIN_DEPLOYMENT_PROVIDER_KEY_COLUMN),
                 rs.getString(ADMIN_CREDENTIAL_STATE_COLUMN),
                 rs.getString(ADMIN_CREDENTIAL_PROVIDER_KEY_COLUMN),
-                rs.getObject(ADMIN_CREDENTIAL_COURSE_COLUMN, UUID.class)),
+                rs.getObject(ADMIN_CREDENTIAL_COURSE_COLUMN, UUID.class),
+                rs.getObject(ADMIN_CREDENTIAL_OWNER_COLUMN, UUID.class)),
         ids.toArray());
   }
 
