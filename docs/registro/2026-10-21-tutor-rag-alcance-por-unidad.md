@@ -2,7 +2,7 @@
 
 Fecha: 2026-10-21. Épica «G03 — Tutor» (HU 11990 · Tarea 11999 · FR-010).
 Rama: `feature/tutor-rag-unit-scope` (base `origin/develop`).
-Contratos: OpenAPI 4.4.0 (aditivo) y AsyncAPI 1.6.0 de material (aditivo).
+Contratos: OpenAPI 4.5.0 (aditivo) y AsyncAPI 1.6.0 de material (aditivo).
 Migración Flyway: `V168__rag_material_unit_scope.sql` (aditiva).
 
 ---
@@ -44,7 +44,7 @@ Pedagógicamente, adelantar conceptos, explicaciones o código de unidades poste
 
 - HU 11990 de Taiga (Tarea 11999 · FR-010).
 - Especificación técnica: `001-tutor-rag-unit-scope/spec.md` y `research.md`.
-- Contrato OpenAPI 4.4.0: [`docs/contracts/llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml).
+- Contrato OpenAPI 4.5.0: [`docs/contracts/llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml).
 - Contrato AsyncAPI 1.6.0: [`docs/contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml`](../contracts/equipos/llm-service-courses-service-material-ingestion.asyncapi.yaml).
 - Migración Flyway: `app/src/main/resources/db/migration/V168__rag_material_unit_scope.sql`.
 

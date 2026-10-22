@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionModelFailureException;
 import java.time.Duration;
 import java.util.Locale;
 
@@ -26,6 +27,13 @@ public final class GatewayQuestionModel implements QuestionModelPort {
 
   /** Espera máxima por llamada si no se indica otra. */
   public static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(60);
+
+  /**
+   * Mensaje con el que el AI Gateway avisa que el proveedor falló después de
+   * los reintentos. Lo fija este adaptador en su política de fallas, así que
+   * distingue esa falla de las demás (presupuesto, curso sin IA, etc.).
+   */
+  static final String PROVIDER_FAILURE_MESSAGE = "Fallo al invocar el modelo del generador";
 
   /** Qué modelo atiende cada función. */
   private final FunctionModelConfigRepository configs;
@@ -79,6 +87,8 @@ public final class GatewayQuestionModel implements QuestionModelPort {
    *
    * @throws IllegalStateException si la función no tiene modelo asignado, está
    *     deshabilitada o el despliegue ya no existe
+   * @throws QuestionModelFailureException si el proveedor falló después de
+   *     los reintentos del AI Gateway
    */
   @Override
   public ModelInvocationResult ask(String systemPrompt, String userPrompt) {
@@ -122,11 +132,18 @@ public final class GatewayQuestionModel implements QuestionModelPort {
                     GatewayQuestionModel::requireText)),
             new GatewayExecutor.FailurePolicy(
                 "El modelo del generador superó el timeout de " + timeout.toMillis() + "ms",
-                "Fallo al invocar el modelo del generador",
+                PROVIDER_FAILURE_MESSAGE,
                 ModelTimeoutException::new,
                 true),
             AiCallScope.current());
-    return executor.run(spec);
+    try {
+      return executor.run(spec);
+    } catch (IllegalStateException e) {
+      if (PROVIDER_FAILURE_MESSAGE.equals(e.getMessage())) {
+        throw new QuestionModelFailureException(PROVIDER_FAILURE_MESSAGE, e);
+      }
+      throw e;
+    }
   }
 
   /** El contenido de cada pregunta lo valida el generador; acá solo se exige texto.
