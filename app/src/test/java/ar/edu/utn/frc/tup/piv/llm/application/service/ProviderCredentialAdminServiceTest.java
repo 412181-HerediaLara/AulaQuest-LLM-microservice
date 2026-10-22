@@ -25,6 +25,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Cr
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialInUseException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelLimitException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelNotRegistrableException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretSlot;
@@ -384,7 +385,7 @@ class ProviderCredentialAdminServiceTest {
     var restricted = service(List.of("claude-haiku-5-5"));
 
     assertThatThrownBy(() -> restricted.registerModel(null, ID, "claude-sonnet-5-5", null))
-        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("claude-sonnet-5-5");
+        .isInstanceOf(ModelNotRegistrableException.class).hasMessageContaining("claude-sonnet-5-5");
     assertThat(restricted.registerModel(null, ID, "claude-opus-5-5", null).id()).isEqualTo(legacy.id());
     verify(admin, never()).register(any(), any(), any(), any());
   }
@@ -396,7 +397,7 @@ class ProviderCredentialAdminServiceTest {
     when(adapter.isRegistrable(any(), eq("anthropic/claude-opus-4.6"))).thenReturn(false);
 
     assertThatThrownBy(() -> service.registerModel(null, ID, "anthropic/claude-opus-4.6", null))
-        .isInstanceOf(IllegalArgumentException.class)
+        .isInstanceOf(ModelNotRegistrableException.class)
         .hasMessageContaining("anthropic/claude-opus-4.6 no está disponible");
     verify(admin, never()).register(any(), any(), any(), any());
   }

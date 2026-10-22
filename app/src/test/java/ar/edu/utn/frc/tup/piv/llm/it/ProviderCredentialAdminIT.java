@@ -179,6 +179,31 @@ class ProviderCredentialAdminIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void aChatModelOutsideTheOpenRouterListIsA400AndNothingIsRegistered() throws Exception {
+    HttpServer stub = groqStub();
+    String openRouter;
+    try {
+      openRouter = create("openai-compatible", unique("OpenRouter"),
+          "{\"baseUrl\":\"http://localhost:" + stub.getAddress().getPort() + "/v1\"}");
+    } finally {
+      stub.stop(0);
+    }
+    // El alta prueba la key contra el proveedor: se crea en el stub y se apunta a
+    // OpenRouter después, sin salir a la red (la transacción del test lo deshace).
+    jdbc.update("update llm.provider_credentials set public_configuration = cast(? as jsonb) where id = ?",
+        "{\"baseUrl\":\"https://openrouter.ai/api/v1\"}", UUID.fromString(openRouter));
+
+    var rejected = body(admin(post(BASE + "/provider-credentials/" + openRouter + "/models")
+        .content("{\"model_id\":\"anthropic/claude-opus-4.6\"}")), 400);
+
+    assertThat(rejected.get("error").asText()).isEqualTo("validation_error");
+    assertThat(rejected.get("field").asText()).isEqualTo("model_id");
+    assertThat(rejected.get("detail").asText()).contains("anthropic/claude-opus-4.6 no está disponible");
+    assertThat(jdbc.queryForObject("select count(*) from llm.model_deployments where credential_id = ?",
+        Integer.class, UUID.fromString(openRouter))).isZero();
+  }
+
+  @Test
   void aFreeProviderIsRemovedAndOnlyAnAdminManagesProviders() throws Exception {
     String fake = create("fake", unique("Fake libre"), "{}");
     String model = body(admin(post(BASE + "/provider-credentials/" + fake + "/models")

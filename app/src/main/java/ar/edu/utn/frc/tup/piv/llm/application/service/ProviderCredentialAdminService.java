@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialInUseException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelLimitException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelNotRegistrableException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CredentialScope;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCatalogPort;
@@ -213,13 +214,13 @@ public class ProviderCredentialAdminService {
       return new RegisteredModel(same.get().id(), same.get().modelId(), same.get().kind());
     }
     if (!allowlist.allowed(model)) {
-      throw new IllegalArgumentException("El modelo " + model + " no está habilitado en este servidor.");
+      throw new ModelNotRegistrableException("El modelo " + model + " no está habilitado en este servidor.");
     }
     // La misma lista que "Probar conexión": por API no se registra un modelo de
     // chat que el selector no ofrece. Los embeddings no pasan por esa lista.
     if (!"embedding".equals(kindOf(model, kind))
         && !registry.required(current.providerKey()).isRegistrable(current.configuration(), model)) {
-      throw new IllegalArgumentException(
+      throw new ModelNotRegistrableException(
           "El modelo " + model + " no está disponible en «" + current.displayName() + "».");
     }
     if (existing.size() >= MAX_MODELS_PER_PROVIDER) {
