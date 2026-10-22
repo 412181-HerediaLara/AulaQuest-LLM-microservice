@@ -320,6 +320,12 @@ class QuestionJsonReaderTest {
         .contains("text debe tener un ___ por cada hueco de gaps");
     assertThat(errorsOf(missingWord("Un texto largo sin huecos para completar.", ""), QuestionType.MISSING_WORD))
         .contains("gaps debe tener entre 1 y " + StructuredAnswerReader.MAX_GAPS + " huecos");
+    int tooMany = StructuredAnswerReader.MAX_GAPS + 1;
+    String manyMarkers = "Texto con huecos: " + "___ ".repeat(tooMany).trim();
+    String manyGaps =
+        String.join(",", java.util.Collections.nCopies(tooMany, "{\"options\":[\"a\",\"b\"],\"correctIndex\":0}"));
+    assertThat(errorsOf(missingWord(manyMarkers, manyGaps), QuestionType.MISSING_WORD))
+        .containsExactly("gaps debe tener entre 1 y " + StructuredAnswerReader.MAX_GAPS + " huecos");
   }
 
   @Test

@@ -33,7 +33,7 @@
     (P-01 quedó superada el 2026-10-15);
   - la entrega de servicio a servicio del conjunto aprobado (historia ref 4620), que con este diseño
     Tema 04 no necesita;
-  - tipos de pregunta que no sean los cuatro del generador.
+  - tipos de pregunta que no sean los del generador (hoy siete, ver `04-esquema-preguntas-teoricas.md`).
 
 ---
 

@@ -63,7 +63,7 @@ Formas, iguales a las del banco de Tema 04 para que el front convierta directo:
 
 ## Evidencia de prueba
 
-- Tests unitarios del generador en verde (506), con casos nuevos:
+- Tests unitarios del generador y del contrato en verde (558, después del merge de `develop` y de la revisión), con casos nuevos:
   - `QuestionJsonReaderTest`: lectura válida de los tres tipos y cada regla que rechaza (cantidad,
     repetidos, vacíos, marcadores y huecos, índice inválido o no entero).
   - `GenerationDraftControllerTest`: el borrador devuelve `pairs`, `ordered_items`, `text` y `gaps` en
@@ -72,7 +72,7 @@ Formas, iguales a las del banco de Tema 04 para que el front convierta directo:
     se rechaza y no se guarda.
   - `FakeAiProviderAdapterTest`: el proveedor simulado arma los tres tipos válidos.
   - `ContractExampleTest`: el ejemplo de contrato tiene los siete tipos y cada uno pasa la validación real.
-- `JdbcGenerationDraftStoreIT` (Postgres en Testcontainers, 10 tests): los tres tipos se guardan y se leen sin
+- `JdbcGenerationDraftStoreIT` (Postgres en Testcontainers, 11 tests): los tres tipos se guardan y se leen sin
   perder la estructura.
 - Tests del contrato (`OpenApi*`, `Contract*`) en verde. Checkstyle y PMD sin violaciones.
 - **Prueba local de punta a punta** con la imagen de esta rama y la de Tema 04 (`develop`), con Cursos,
@@ -82,6 +82,17 @@ Formas, iguales a las del banco de Tema 04 para que el front convierta directo:
   - aprobar las tres y el conjunto: `APPROVED`;
   - importarlas al banco de Tema 04 con la conversión documentada: `201` las tres, y el banco validó pares,
     orden y huecos; importar otra vez: `200` con el mismo ítem.
+
+## Ajustes por la revisión del PR
+
+- **Elementos nulos en la edición:** `"pairs": [null]`, `"gaps": [null]` o una opción nula respondían 500. Ahora
+  llegan vacíos y la validación los rechaza con 400.
+- **Lectura estricta de los tipos nuevos:** si el JSON guardado de emparejar, ordenar o completar está
+  incompleto, la lectura falla en lugar de asumir valores (por ejemplo, la opción 0 como correcta). La
+  conversión de respuestas a JSON pasó a su propia clase (`DraftAnswerJson`).
+- **Largo de `text` en completar:** usa los mismos límites que el enunciado (10 a 500), a propósito.
+- Tests nuevos: elementos nulos, edición inválida de ordenar, más huecos que el máximo y un dato roto en la
+  base.
 
 ## Qué no cubre
 

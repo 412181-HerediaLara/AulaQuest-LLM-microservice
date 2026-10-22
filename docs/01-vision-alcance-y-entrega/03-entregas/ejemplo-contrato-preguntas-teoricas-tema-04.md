@@ -14,7 +14,7 @@
 
 Este ejemplo lo vigila una prueba automática: `ContractExampleTest` lee
 [`theory-question-set.example.json`](../../../app/src/test/resources/contract-example/theory-question-set.example.json)
-y comprueba que cada pregunta pasa la validación real y que están los cuatro tipos. Si se agrega un
+y comprueba que cada pregunta pasa la validación real y que están todos los tipos de `QuestionType`. Si se agrega un
 tipo en `QuestionType` y no se actualiza el ejemplo, la prueba falla.
 
 ---

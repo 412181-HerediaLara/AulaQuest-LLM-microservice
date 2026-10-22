@@ -87,6 +87,7 @@ final class StructuredAnswerReader {
    * @return el texto y los huecos leídos, válidos o no */
   QuestionAnswer readMissingWord(JsonNode root, List<String> errors) {
     String gapText = text(root, "text");
+    // El texto de completar cumple el papel del enunciado: usa sus mismos límites.
     int length = gapText.length();
     if (length < limits.statement().min() || length > limits.statement().max()) {
       errors.add(
