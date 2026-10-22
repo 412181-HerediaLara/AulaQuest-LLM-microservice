@@ -217,6 +217,8 @@ public final class CatalogCodes {
   public static final String LLM_IMPORT_BATCH_NOT_VALIDATABLE = "LLM_IMPORT_BATCH_NOT_VALIDATABLE";
   /** El lote de importación no está listo para confirmarse. */
   public static final String LLM_IMPORT_BATCH_NOT_READY = "LLM_IMPORT_BATCH_NOT_READY";
+  /** La fuente del RAG no existe. */
+  public static final String LLM_RAG_DOCUMENT_NOT_FOUND = "LLM_RAG_DOCUMENT_NOT_FOUND";
   /** El modelo (deployment) elegido no existe. */
   public static final String LLM_DEPLOYMENT_NOT_FOUND = "LLM_DEPLOYMENT_NOT_FOUND";
   /** El modelo (deployment) elegido no está habilitado o su key no está activa. */

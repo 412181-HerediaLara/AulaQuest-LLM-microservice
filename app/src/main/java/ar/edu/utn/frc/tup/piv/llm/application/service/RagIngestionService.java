@@ -40,6 +40,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -73,6 +74,8 @@ public class RagIngestionService {
   private static final String SAMPLE_PDF_FOLDER = "fuentes";
   /** Etiqueta de origen usada en las métricas de ingesta de archivos. */
   private static final String METRIC_SOURCE_FILE = "file";
+  /** Estado histórico de indexar un diagrama de una fuente inexistente. */
+  private static final int HTTP_UNPROCESSABLE = 422;
 
   /** Extrae texto y páginas del documento subido. */
   private final DocumentExtractionPort textExtractor;
@@ -547,7 +550,9 @@ public class RagIngestionService {
     RagDocument document =
         documents
             .findById(documentId)
-            .orElseThrow(() -> new IllegalArgumentException("Fuente no encontrada: " + documentId));
+            .orElseThrow(() -> new CodedException(
+                CatalogCodes.LLM_RAG_DOCUMENT_NOT_FOUND, "Fuente no encontrada: " + documentId,
+                Map.of("documentId", documentId.toString())).withHttpStatus(HTTP_UNPROCESSABLE));
 
     UUID cohortId = document.courseCohortId();
     if (guard != null) {

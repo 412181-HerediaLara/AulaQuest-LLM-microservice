@@ -32,6 +32,7 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -39,6 +40,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
 
 /** Runner de evaluación del benchmark RAG, con los colaboradores simulados. */
 class RagBenchmarkServiceTest {
@@ -191,7 +193,11 @@ class RagBenchmarkServiceTest {
     String tooLong = "k".repeat(201);
 
     assertThatThrownBy(() -> service.execute(COHORT, null, RagModality.CON_IA, tooLong))
-        .isInstanceOf(IllegalArgumentException.class)
+        .satisfies(error -> assertThat(CodedAssertions.assertCoded(
+                error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY).errors())
+            .containsExactly(Map.of(
+                "field", "idempotencyKey", "code", "VALIDATION_TOO_LONG",
+                "params", Map.of("max", 200))))
         .hasMessageContaining("Idempotency-Key");
     verify(repository, never()).saveRun(any(), any());
   }
