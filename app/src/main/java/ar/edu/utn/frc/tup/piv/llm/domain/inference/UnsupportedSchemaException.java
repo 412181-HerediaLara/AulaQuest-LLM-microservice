@@ -10,7 +10,14 @@ public class UnsupportedSchemaException extends IllegalArgumentException {
   /** @param pointerParam JSON pointer dentro del esquema
    * @param message qué no se soporta */
   public UnsupportedSchemaException(String pointerParam, String message) {
-    super(message + (pointerParam.isEmpty() ? "" : " at " + pointerParam));
+    this(pointerParam, message, null);
+  }
+
+  /** @param pointerParam JSON pointer dentro del esquema
+   * @param message qué no se soporta
+   * @param cause error original, o {@code null} */
+  public UnsupportedSchemaException(String pointerParam, String message, Throwable cause) {
+    super(message + (pointerParam.isEmpty() ? "" : " at " + pointerParam), cause);
     this.schemaPointer = pointerParam;
   }
 

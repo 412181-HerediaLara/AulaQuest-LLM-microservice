@@ -30,12 +30,25 @@ public final class OutputSchemaValidator {
     }
     checkEnum(schema, value, pointer, out);
     checkBounds(schema, value, pointer, out);
+    checkPattern(schema, value, pointer, out);
     if (value.isObject()) {
       visitObject(schema, value, pointer, out);
     } else if (value.isArray() && schema.has("items")) {
       for (int i = 0; i < value.size(); i++) {
         visit(schema.get("items"), value.get(i), pointer + "/" + i, out);
       }
+    }
+  }
+
+  private static void checkPattern(JsonNode schema, JsonNode value, String pointer, List<SchemaViolation> out) {
+    if (!value.isTextual() || !schema.path("pattern").isTextual()) {
+      return;
+    }
+    var result = SchemaPatterns.find(SchemaPatterns.compile(schema.get("pattern").asText(), pointer), value.asText());
+    if (result == SchemaPatterns.Result.NO_MATCH) {
+      out.add(new SchemaViolation(pointer, "does not match pattern"));
+    } else if (result == SchemaPatterns.Result.TOO_COMPLEX) {
+      out.add(new SchemaViolation(pointer, "pattern evaluation exceeded its limit"));
     }
   }
 

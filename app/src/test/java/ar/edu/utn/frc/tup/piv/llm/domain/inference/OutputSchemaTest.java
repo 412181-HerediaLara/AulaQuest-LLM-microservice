@@ -67,7 +67,7 @@ class OutputSchemaTest {
   void anythingOutsideTheSubsetIsRejectedNotIgnored() {
     for (String bad : List.of("[]", "{\"type\":\"number\"}", "{\"type\":1}", "{\"oneOf\":[]}",
         "{\"additionalProperties\":{}}", "{\"properties\":[]}", "{\"properties\":{\"x\":{\"format\":\"date\"}}}",
-        "{\"items\":{\"pattern\":\"x\"}}", "{\"required\":\"x\"}", "{\"required\":[1]}", "{\"enum\":[]}",
+        "{\"items\":{\"format\":\"x\"}}", "{\"required\":\"x\"}", "{\"required\":[1]}", "{\"enum\":[]}",
         "{\"enum\":1}", "{\"minimum\":\"0\"}", "{\"maxLength\":-1}", "{\"minItems\":1.5}")) {
       assertThatThrownBy(() -> OutputSchemaSupport.requireSupported(json(bad))).as(bad)
           .isInstanceOf(UnsupportedSchemaException.class);

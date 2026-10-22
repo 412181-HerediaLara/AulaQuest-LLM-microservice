@@ -9,9 +9,8 @@ import java.util.Set;
 public final class OutputSchemaSupport {
   /** Palabras clave admitidas. */
   static final Set<String> KEYWORDS = Set.of("type", "properties", "required", "additionalProperties", "items",
-      "enum", "minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems", "title", "description");
-  /** Tipos admitidos. */
-  static final Set<String> TYPES = Set.of("object", "array", "string", "integer", "boolean");
+      "enum", "minimum", "maximum", "minLength", "maxLength", "minItems", "maxItems", "pattern", "title",
+      "description", "$schema");
 
   private OutputSchemaSupport() {
   }
@@ -31,30 +30,8 @@ public final class OutputSchemaSupport {
         throw new UnsupportedSchemaException(pointer, "keyword not supported: " + entry.getKey());
       }
     }
-    JsonNode type = schema.get("type");
-    if (type != null && (!type.isTextual() || !TYPES.contains(type.asText()))) {
-      throw new UnsupportedSchemaException(pointer, "type not supported");
-    }
-    JsonNode additional = schema.get("additionalProperties");
-    if (additional != null && !additional.isBoolean()) {
-      throw new UnsupportedSchemaException(pointer, "additionalProperties must be a boolean");
-    }
-    checkNumbers(schema, pointer);
+    SchemaValueChecks.check(schema, pointer);
     checkChildren(schema, pointer);
-  }
-
-  private static void checkNumbers(JsonNode schema, String pointer) {
-    for (String keyword : Set.of("minimum", "maximum")) {
-      if (schema.has(keyword) && !schema.get(keyword).isNumber()) {
-        throw new UnsupportedSchemaException(pointer, keyword + " must be a number");
-      }
-    }
-    for (String keyword : Set.of("minLength", "maxLength", "minItems", "maxItems")) {
-      JsonNode limit = schema.get(keyword);
-      if (limit != null && (!limit.isIntegralNumber() || limit.asLong() < 0)) {
-        throw new UnsupportedSchemaException(pointer, keyword + " must be a non-negative integer");
-      }
-    }
   }
 
   private static void checkChildren(JsonNode schema, String pointer) {
