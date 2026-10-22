@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -39,6 +40,7 @@ public class PracticalInferenceWorker {
    * @param reconcileParam reconciliación
    * @param batchSize operaciones por ciclo
    * @param backoff espera antes de volver a mirar una operación */
+  @Autowired
   public PracticalInferenceWorker(InferenceOperationRepository operationsParam, ExecuteInference executeParam,
       ReconcileInference reconcileParam, @Value("${llm.inference.practical.batch-size:10}") int batchSize,
       @Value("${llm.inference.practical.retry-backoff:PT60S}") Duration backoff) {

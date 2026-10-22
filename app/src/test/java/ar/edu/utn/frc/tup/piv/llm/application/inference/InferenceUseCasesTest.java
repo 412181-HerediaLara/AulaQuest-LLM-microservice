@@ -274,4 +274,21 @@ class InferenceUseCasesTest {
     assertThat(truncated.detail().output()).isEqualTo("{\"score\":");
     assertThat(truncated.detail().run()).isEqualTo(facts);
   }
+
+  @Test
+  void aStaleDispatchIsReconciledAsUnknownWithoutResending() {
+    accepted("h");
+    operations.rows.put(KEY, operations.rows.get(KEY).dispatched());
+
+    var unknown = reconcile.reconcile(KEY).orElseThrow();
+
+    assertThat(unknown.status()).isEqualTo(InferenceStatus.OUTCOME_UNKNOWN);
+    assertThat(unknown.cost().state()).isEqualTo(InferenceCost.State.UNCERTAIN);
+    assertThat(model.invocations).isZero();
+
+    var raced = InferenceOperation.accepted(KEY, "h", PAYLOAD).dispatched();
+    operations.rows.put(KEY, raced);
+    operations.interloper = raced.outcomeUnknown();
+    assertThat(reconcile.reconcile(KEY).orElseThrow().status()).isEqualTo(InferenceStatus.OUTCOME_UNKNOWN);
+  }
 }
