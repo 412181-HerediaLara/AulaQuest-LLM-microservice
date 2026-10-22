@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.AppealPage;
 import ar.edu.utn.frc.tup.piv.llm.application.model.AppealStatus;
 import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationAppeal;
@@ -8,12 +10,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.PublishedEvaluationQueryP
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 /** El alumno apela su nota y el docente lista las apelaciones (US #4424).
  * Una por evaluación, dentro del plazo desde su publicación. */
@@ -59,7 +60,7 @@ public class EvaluationAppealService {
    * @param learnerId alumno que apela
    * @param reason motivo, obligatorio
    * @return la apelación registrada
-   * @throws ResponseStatusException 400 sin motivo, 404 si no existe o es
+   * @throws CodedException 400 sin motivo, 404 si no existe o es
    *     ajeno, 409 si ya fue apelada, 422 si venció el plazo */
   @Transactional
   public EvaluationAppeal submit(UUID attemptId, UUID learnerId, String reason) {
@@ -68,11 +69,17 @@ public class EvaluationAppealService {
         published
             .findPublishedByAttempt(attemptId)
             .filter(row -> row.learnerId().equals(learnerId))
-            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
+            .orElseThrow(
+                () ->
+                    new CodedException(
+                        CatalogCodes.LLM_EVALUATION_NOT_FOUND,
+                        NOT_FOUND,
+                        Map.of("attemptId", attemptId.toString())));
     if (clock.instant().isAfter(evaluation.publishedAt().plus(window))) {
-      throw new ResponseStatusException(
-          HttpStatus.UNPROCESSABLE_ENTITY,
-          "Venció el plazo de " + window.toDays() + " días para apelar esta nota");
+      throw new CodedException(
+          CatalogCodes.LLM_APPEAL_WINDOW_EXPIRED,
+          "Venció el plazo de " + window.toDays() + " días para apelar esta nota",
+          Map.of("windowDays", window.toDays()));
     }
     var appeal =
         new EvaluationAppeal(
@@ -84,7 +91,11 @@ public class EvaluationAppealService {
     return appeals
         .insert(appeal)
         .orElseThrow(
-            () -> new ResponseStatusException(HttpStatus.CONFLICT, "Esa nota ya fue apelada"));
+            () ->
+                new CodedException(
+                    CatalogCodes.LLM_APPEAL_ALREADY_EXISTS,
+                    "Esa nota ya fue apelada",
+                    Map.of("attemptId", attemptId.toString())));
   }
 
   /** @param courseId cohorte del curso
@@ -95,10 +106,18 @@ public class EvaluationAppealService {
   @Transactional(readOnly = true)
   public AppealPage list(UUID courseId, String status, int page, int size) {
     if (page < 0) {
-      throw badRequest("page debe ser mayor o igual a 0");
+      throw CatalogCodes.invalid(
+          "page debe ser mayor o igual a 0",
+          "page",
+          CatalogCodes.VALIDATION_OUT_OF_RANGE,
+          Map.of("min", 0));
     }
     if (size < 1 || size > MAX_SIZE) {
-      throw badRequest("size debe estar entre 1 y " + MAX_SIZE);
+      throw CatalogCodes.invalid(
+          "size debe estar entre 1 y " + MAX_SIZE,
+          "size",
+          CatalogCodes.VALIDATION_OUT_OF_RANGE,
+          Map.of("min", 1, "max", MAX_SIZE));
     }
     return appeals.list(courseId, parseStatus(status), page, size);
   }
@@ -106,10 +125,18 @@ public class EvaluationAppealService {
   private static String requireReason(String reason) {
     String cleaned = reason == null ? "" : reason.trim();
     if (cleaned.isEmpty()) {
-      throw badRequest("El motivo de la apelación es obligatorio");
+      throw CatalogCodes.invalid(
+          "El motivo de la apelación es obligatorio",
+          "reason",
+          CatalogCodes.VALIDATION_REQUIRED,
+          Map.of());
     }
     if (cleaned.length() > MAX_REASON) {
-      throw badRequest("El motivo no puede superar los " + MAX_REASON + " caracteres");
+      throw CatalogCodes.invalid(
+          "El motivo no puede superar los " + MAX_REASON + " caracteres",
+          "reason",
+          CatalogCodes.VALIDATION_TOO_LONG,
+          Map.of("max", MAX_REASON));
     }
     return cleaned;
   }
@@ -122,10 +149,11 @@ public class EvaluationAppealService {
         .filter(candidate -> candidate.name().equals(status))
         .findFirst()
         .orElseThrow(
-            () -> badRequest("status debe ser uno de " + Arrays.toString(AppealStatus.values())));
-  }
-
-  private static ResponseStatusException badRequest(String reason) {
-    return new ResponseStatusException(HttpStatus.BAD_REQUEST, reason);
+            () ->
+                CatalogCodes.invalid(
+                    "status debe ser uno de " + Arrays.toString(AppealStatus.values()),
+                    "status",
+                    CatalogCodes.VALIDATION_INVALID_VALUE,
+                    Map.of("allowed", Arrays.stream(AppealStatus.values()).map(Enum::name).toList())));
   }
 }

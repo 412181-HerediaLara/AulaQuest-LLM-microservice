@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProblemDetailsFactory;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationCorpusCasePatchRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationCorpusCaseRequest;
@@ -18,6 +20,8 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusDataset;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusFilter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusPage;
 import jakarta.validation.Valid;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -31,7 +35,6 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 /** API admin del corpus de moderación (MOD-H09). Solo el ADMIN que llega por
  * el Back Office, con el scope {@code llm.moderation-corpus.manage}. Solo se
@@ -75,8 +78,9 @@ public class ModerationCorpusAdminController {
       @RequestParam(defaultValue = "20") int size) {
     authorization.requireManager();
     if (page < 0 || size < 1 || size > MAX_PAGE_SIZE) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-          "page must be >= 0 and size between 1 and 100");
+      throw ProblemDetailsFactory.invalidFields(
+          "page must be >= 0 and size between 1 and 100",
+          ProblemDetailsFactory.pagingErrors(page, size, MAX_PAGE_SIZE));
     }
     CorpusPage result = service.list(
         new CorpusFilter(ModerationCorpusApiMapper.dataset(dataset), category,
@@ -98,8 +102,12 @@ public class ModerationCorpusAdminController {
     try {
       return ModerationCorpusApiMapper.toSuggestions(service.suggest(q));
     } catch (IllegalArgumentException e) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-          e.getMessage(), e);
+      throw ProblemDetailsFactory.invalidFields(
+          e.getMessage(),
+          List.of(
+              ProblemDetailsFactory.validationError(
+                  "q", LlmErrorCode.VALIDATION_TOO_SHORT, Map.of("min", 2))),
+          e);
     }
   }
 
@@ -113,8 +121,8 @@ public class ModerationCorpusAdminController {
     authorization.requireManager();
     CorpusDataset set = ModerationCorpusApiMapper.dataset(dataset);
     if (set == null) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-          "dataset is required: CALIBRATION or GOLDEN");
+      throw ProblemDetailsFactory.requiredField(
+          "dataset is required: CALIBRATION or GOLDEN", "dataset");
     }
     String file = set.name().toLowerCase(java.util.Locale.ROOT) + ".jsonl";
     return ResponseEntity.ok()

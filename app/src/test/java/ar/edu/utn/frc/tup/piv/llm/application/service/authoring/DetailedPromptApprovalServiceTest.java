@@ -9,6 +9,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuthoringJobStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricDetailedPromptPort;
@@ -86,7 +87,7 @@ class DetailedPromptApprovalServiceTest {
     assertThat(service.approve(request, ACTOR)).isEmpty();
 
     when(prompts.stateOf(COURSE, VERSION)).thenReturn(Optional.of("PUBLISHED"));
-    assertThatThrownBy(() -> service.approve(request, ACTOR)).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> service.approve(request, ACTOR)).isInstanceOf(CodedException.class);
     verify(prompts, never()).approve(any(), any());
   }
 
@@ -95,10 +96,10 @@ class DetailedPromptApprovalServiceTest {
     when(prompts.stateOf(COURSE, VERSION)).thenReturn(Optional.of("DRAFT"));
     when(prompts.approve(eq(COURSE), any())).thenReturn(false);
     var request = new DetailedPromptApprovalService.Approval(COURSE, VERSION, "x", null);
-    assertThatThrownBy(() -> service.approve(request, ACTOR)).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> service.approve(request, ACTOR)).isInstanceOf(CodedException.class);
 
     var blank = new DetailedPromptApprovalService.Approval(COURSE, VERSION, " ", null);
-    assertThatThrownBy(() -> service.approve(blank, ACTOR)).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> service.approve(blank, ACTOR)).isInstanceOf(CodedException.class);
   }
 
   @Test

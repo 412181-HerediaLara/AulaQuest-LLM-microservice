@@ -8,6 +8,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import org.springframework.http.HttpStatus;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ChallengeCalibrationDraft;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationHierarchyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillVersionPort;
@@ -72,7 +75,7 @@ class ChallengeCalibrationServiceTest {
     when(hierarchy.findBaseline(course, run)).thenReturn(Optional.empty());
     assertThatThrownBy(() -> service(hierarchy).create(course, challenge,
         run, ACTOR))
-        .hasMessage("CALIBRATION_PRECONDITION_REQUIRED");
+        .satisfies(error -> assertCoded(error, "CALIBRATION_PRECONDITION_REQUIRED", HttpStatus.CONFLICT));
   }
 
   @Test
@@ -84,7 +87,7 @@ class ChallengeCalibrationServiceTest {
 
     assertThatThrownBy(() -> service(hierarchy).update(course,
         challenge, new ChallengeCalibrationDraft(List.of(), List.of(), null), ACTOR))
-        .hasMessage("CALIBRATION_DRAFT_EXPIRED");
+        .satisfies(error -> assertCoded(error, "CALIBRATION_DRAFT_EXPIRED", HttpStatus.CONFLICT));
   }
 
   private static final CallerIdentity ACTOR = new CallerIdentity("llm-service", UUID.randomUUID(), "req", null);
@@ -169,8 +172,8 @@ class ChallengeCalibrationServiceTest {
     when(scenario.hierarchy().isPublishedCourseGoldenSet(scenario.course(), unavailable)).thenReturn(false);
 
     assertThatThrownBy(() -> updateWithGoldenSet(scenario, unavailable))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("CALIBRATION_GOLDEN_SET_NOT_AVAILABLE");
+        .satisfies(error -> assertCoded(
+            error, "CALIBRATION_GOLDEN_SET_NOT_AVAILABLE", HttpStatus.UNPROCESSABLE_ENTITY));
     verify(scenario.hierarchy(), never()).saveOverlay(any(), any());
   }
 
@@ -253,7 +256,16 @@ class ChallengeCalibrationServiceTest {
     var request = new ChallengeCalibrationDraft(List.of(),
         List.of(new ChallengeCalibrationDraft.DimensionOverride("AUTONOMY", java.math.BigDecimal.ONE.negate())), null);
     assertThatThrownBy(() -> service(hierarchy).update(UUID.randomUUID(), UUID.randomUUID(), request, ACTOR))
-        .isInstanceOf(IllegalArgumentException.class).hasMessage("CALIBRATION_OVERLAY_WEIGHT_INVALID");
+        .satisfies(error -> assertCoded(error, "CALIBRATION_OVERLAY_WEIGHT_INVALID", HttpStatus.UNPROCESSABLE_ENTITY));
+    verify(hierarchy, never()).saveOverlay(any(), any());
+  }
+
+  @Test
+  void rejectsAMissingDraftBeforePersistence() {
+    var hierarchy = mock(CalibrationHierarchyPort.class);
+    assertThatThrownBy(() -> service(hierarchy).update(UUID.randomUUID(), UUID.randomUUID(), null, ACTOR))
+        .satisfies(error -> assertCoded(
+            error, "CALIBRATION_OVERLAY_INVALID", HttpStatus.UNPROCESSABLE_ENTITY));
     verify(hierarchy, never()).saveOverlay(any(), any());
   }
 
@@ -263,7 +275,7 @@ class ChallengeCalibrationServiceTest {
     var request = new ChallengeCalibrationDraft(
         List.of(new ChallengeCalibrationDraft.SkillOverlayEntry(UUID.randomUUID(), "EXECUTE", null)), null, null);
     assertThatThrownBy(() -> service(hierarchy).update(UUID.randomUUID(), UUID.randomUUID(), request, ACTOR))
-        .isInstanceOf(IllegalArgumentException.class).hasMessage("CALIBRATION_OVERLAY_SKILL_INVALID");
+        .satisfies(error -> assertCoded(error, "CALIBRATION_OVERLAY_SKILL_INVALID", HttpStatus.UNPROCESSABLE_ENTITY));
     verify(hierarchy, never()).saveOverlay(any(), any());
   }
 
@@ -294,7 +306,16 @@ class ChallengeCalibrationServiceTest {
 
     assertThatThrownBy(() -> new ChallengeCalibrationService(hierarchy, skills)
         .update(UUID.randomUUID(), UUID.randomUUID(), request, ACTOR))
-        .isInstanceOf(IllegalArgumentException.class).hasMessage("CALIBRATION_OVERLAY_SKILL_INVALID");
+        .satisfies(error -> assertCoded(error, "CALIBRATION_OVERLAY_SKILL_INVALID", HttpStatus.UNPROCESSABLE_ENTITY));
     verify(hierarchy, never()).saveOverlay(any(), any());
+  }
+
+  private static void assertCoded(Throwable error, String code, HttpStatus status) {
+    assertThat(error).isInstanceOfSatisfying(CodedException.class, coded -> {
+      assertThat(coded.code()).isEqualTo(code);
+      assertThat(LlmErrorCode.statusOf(coded)).isEqualTo(status);
+      assertThat(coded.getMessage())
+          .isEqualTo("La operación de verificación de calibración no pudo completarse.");
+    });
   }
 }

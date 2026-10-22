@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.EmbeddingInputType;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddingRequest;
 import java.util.List;
@@ -103,13 +104,13 @@ public class DeploymentEmbeddingAdapter implements EmbeddingPort {
         deployments
             .forId(summary.id())
             .orElseThrow(
-                () -> new IllegalStateException("El deployment resuelto no está disponible"));
+                () -> new ModelUnavailableException("El deployment resuelto no está disponible"));
     var credential =
         deployments
             .get(deployment.credentialId())
             .filter(value -> "ACTIVE".equals(value.state()))
             .orElseThrow(
-                () -> new IllegalStateException("La credencial del deployment no está activa"));
+                () -> new ModelUnavailableException("La credencial del deployment no está activa"));
     var reply =
         gateway.embed(
             deployment.id(), credential, new ProviderEmbeddingRequest(deployment.modelId(), texts, inputType));

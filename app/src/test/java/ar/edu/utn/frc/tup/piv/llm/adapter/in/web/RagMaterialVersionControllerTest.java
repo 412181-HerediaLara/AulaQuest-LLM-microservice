@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 /** Las versiones de material las lee el docente con los roles reales de Cursos. */
 class RagMaterialVersionControllerTest {
@@ -53,7 +53,7 @@ class RagMaterialVersionControllerTest {
 
     assertThatThrownBy(() -> controller.listVersions(CONTENT_ID, COHORT))
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            ex -> assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+            CodedException.class,
+            ex -> assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.FORBIDDEN));
   }
 }

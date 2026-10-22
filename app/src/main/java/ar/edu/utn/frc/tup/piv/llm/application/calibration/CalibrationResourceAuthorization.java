@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.calibration;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort;
@@ -7,9 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseResourceAuthorizati
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillAuthorizationPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft;
 import java.util.UUID;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Central authorization policy for calibration resources. */
 @Service
@@ -116,7 +116,7 @@ public class CalibrationResourceAuthorization {
   public void requireAdmin(CallerIdentity actor) {
     UUID userId = actorId(actor);
     if (!admins.isAdmin(userId, actor)) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Admin authority required");
+      throw new CodedException(CatalogCodes.FORBIDDEN, "Admin authority required");
     }
   }
 
@@ -129,7 +129,8 @@ public class CalibrationResourceAuthorization {
 
   private static UUID actorId(CallerIdentity actor) {
     if (actor == null || actor.delegatedUserId() == null) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Calibration resource forbidden");
+      throw new CodedException(
+          CatalogCodes.LLM_DELEGATED_IDENTITY_INVALID, "Calibration resource forbidden");
     }
     return actor.delegatedUserId();
   }

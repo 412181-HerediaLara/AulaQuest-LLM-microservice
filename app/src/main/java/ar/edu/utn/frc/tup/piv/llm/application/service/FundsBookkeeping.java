@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderFundsEntry;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderFundsAuditPort;
@@ -10,7 +12,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.Optional;
 import java.util.UUID;
-import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionOperations;
 
@@ -53,13 +54,9 @@ public class FundsBookkeeping {
   public Optional<JsonNode> replay(CallerIdentity actor, UUID key, String hash) {
     try {
       return idempotency.replay(OPERATION, actor, key, hash);
-    } catch (IllegalArgumentException | IllegalStateException exception) {
-      throw new IdempotencyConflictException(exception.getMessage(), exception);
-    } catch (InvalidDataAccessApiUsageException exception) {
-      // Spring traduce las dos anteriores al salir del repositorio;
-      // cualquier otra causa es un error y no un conflicto.
-      if (exception.getCause() instanceof IllegalArgumentException
-          || exception.getCause() instanceof IllegalStateException) {
+    } catch (CodedException exception) {
+      // Cualquier otra falla codificada es un error y no un conflicto.
+      if (CatalogCodes.isIdempotencyConflict(exception)) {
         throw new IdempotencyConflictException(exception.getMessage(), exception);
       }
       throw exception;

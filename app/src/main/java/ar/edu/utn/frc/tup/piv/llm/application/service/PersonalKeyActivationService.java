@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort.Activation;
@@ -9,6 +11,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
@@ -18,6 +21,8 @@ import org.springframework.stereotype.Service;
  * key: a los otros docentes solo se les dice de quién es el tutor. */
 @Service
 public class PersonalKeyActivationService {
+  /** Param con el modelo que originó la falla. */
+  private static final String DEPLOYMENT_ID = "deploymentId";
   /** Tipo de modelo que no responde texto. */
   private static final String EMBEDDING = "embedding";
   /** Clasificador de moderación: tampoco responde texto. */
@@ -63,15 +68,19 @@ public class PersonalKeyActivationService {
    *     key propia habilitada */
   public Entry activate(UUID course, PersonalKeyUse use, UUID deploymentId, UUID actor) {
     var candidate = models.candidates(List.of(deploymentId)).stream().findFirst()
-        .orElseThrow(() -> new IllegalArgumentException("El modelo no existe"));
+        .orElseThrow(() -> new CodedException(CatalogCodes.LLM_DEPLOYMENT_NOT_FOUND, "El modelo no existe",
+            Map.of(DEPLOYMENT_ID, deploymentId)));
     if (!actor.equals(candidate.ownerUserId())) {
-      throw new IllegalArgumentException("Elegí un modelo de una de tus keys personales");
+      throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_FOREIGN_SCOPE,
+          "Elegí un modelo de una de tus keys personales", Map.of(DEPLOYMENT_ID, deploymentId));
     }
     if (!candidate.usable() || !providers.isInstalled(candidate.providerKey())) {
-      throw new IllegalArgumentException("El modelo no está habilitado");
+      throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_DISABLED, "El modelo no está habilitado",
+          Map.of(DEPLOYMENT_ID, deploymentId));
     }
     if (EMBEDDING.equals(candidate.kind()) || MODERATION.equals(candidate.kind())) {
-      throw new IllegalArgumentException("Esta función necesita un modelo de chat");
+      throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
+          "Esta función necesita un modelo de chat", Map.of("function", use.name(), "expectedKind", "chat"));
     }
     activations.put(actor, course, use, deploymentId);
     var saved = use == PersonalKeyUse.GENERATOR ? activations.generator(course, actor) : activations.tutor(course);

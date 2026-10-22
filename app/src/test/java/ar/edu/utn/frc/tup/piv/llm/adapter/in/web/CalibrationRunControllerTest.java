@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseMembershipFixtures;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import static org.mockito.Mockito.never;
 import static org.mockito.ArgumentMatchers.any;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -96,13 +96,12 @@ class CalibrationRunControllerTest {
     UUID courseId = UUID.randomUUID();
     CallerIdentity actor = new CallerIdentity("workbench", UUID.randomUUID(), null, null);
     when(auth.requireHumanTeacherOrService()).thenReturn(actor);
-    org.mockito.Mockito.doThrow(new org.springframework.web.server.ResponseStatusException(
-            org.springframework.http.HttpStatus.FORBIDDEN, "El actor no tiene permisos de escritura en este curso"))
+    org.mockito.Mockito.doThrow(LlmErrorCode.FORBIDDEN.exception("El actor no tiene permisos de escritura en este curso"))
         .when(courses).requireCourseMutation(courseId, actor);
 
     org.assertj.core.api.Assertions.assertThatThrownBy(() ->
         controller.create(courseId, new CalibrationRunController.Request(UUID.randomUUID(), UUID.randomUUID()), UUID.randomUUID()))
-        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class)
         .hasMessageContaining("El actor no tiene permisos de escritura en este curso");
   }
 
@@ -124,8 +123,11 @@ class CalibrationRunControllerTest {
     verify(service, never()).get(any(), any());
 
     assertThatThrownBy(() -> writer.cancel(courseId, runId, "req-1", "trace-1"))
-        .isInstanceOfSatisfying(ResponseStatusException.class,
-            ex -> assertThat(ex.getReason()).isEqualTo("CALIBRATION_CANCELLATION_UNSUPPORTED"));
+        .isInstanceOfSatisfying(CodedException.class,
+            ex -> {
+              assertThat(ex.getMessage()).isEqualTo("CALIBRATION_CANCELLATION_UNSUPPORTED");
+              assertThat(ex.code()).isEqualTo("CALIBRATION_CANCELLATION_UNSUPPORTED");
+            });
   }
 
   @Test

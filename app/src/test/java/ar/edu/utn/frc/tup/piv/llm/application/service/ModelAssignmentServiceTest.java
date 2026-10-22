@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -11,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelAssignmentCandidatePort;
@@ -22,6 +24,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.http.HttpStatus;
 
 class ModelAssignmentServiceTest {
   @Test
@@ -53,8 +56,82 @@ class ModelAssignmentServiceTest {
     when(fixture.candidates().lockDeployments(List.of(missing))).thenReturn(List.of());
 
     assertThatThrownBy(() -> fixture.service().replaceSingle(ModelFunction.MODERATOR, missing, actor()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("El modelo no existe");
+        .isInstanceOf(CodedException.class)
+        .hasMessage("El modelo no existe")
+        .satisfies(error -> assertCoded(error, "LLM_DEPLOYMENT_NOT_FOUND",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("deploymentId", missing)));
+  }
+
+  @Test
+  void aCourseKeyModelCannotReplaceTheGlobalAssignment() {
+    var fixture = fixture();
+    UUID courseModel = UUID.randomUUID();
+    when(fixture.candidates().lockDeployments(List.of(courseModel))).thenReturn(
+        List.of(courseDeployment(courseModel)));
+
+    assertThatThrownBy(() -> fixture.service().replaceSingle(ModelFunction.MODERATOR, courseModel, actor()))
+        .isInstanceOf(CodedException.class)
+        .hasMessage("Un modelo de la clave de un curso no se puede asignar globalmente")
+        .satisfies(error -> assertCoded(error, "LLM_DEPLOYMENT_FOREIGN_SCOPE",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("deploymentId", courseModel)));
+  }
+
+  @Test
+  void aCourseKeyModelCannotJoinTheGlobalTutorChain() {
+    var fixture = fixture();
+    UUID courseModel = UUID.randomUUID();
+    when(fixture.candidates().lockDeployments(anyList())).thenReturn(List.of(courseDeployment(courseModel)));
+
+    assertThatThrownBy(
+            () -> fixture.service().replaceCandidates(ModelFunction.TUTOR, courseModel, List.of(), actor()))
+        .satisfies(error -> assertCoded(error, "LLM_DEPLOYMENT_FOREIGN_SCOPE",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("deploymentId", courseModel)));
+  }
+
+  @Test
+  void aMissingCandidateInTheChainIsReportedById() {
+    var fixture = fixture();
+    UUID principal = UUID.randomUUID();
+    UUID missing = UUID.randomUUID();
+    when(fixture.candidates().lockDeployments(anyList())).thenReturn(
+        List.of(deployment(principal, "fake", "ENABLED", "ACTIVE")));
+
+    assertThatThrownBy(() -> fixture.service().replaceCandidates(ModelFunction.TUTOR, principal,
+            List.of(new ModelAssignmentService.Backup(missing, 1)), actor()))
+        .hasMessage("El deployment no existe")
+        .satisfies(error -> assertCoded(error, "LLM_DEPLOYMENT_NOT_FOUND",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("deploymentId", missing)));
+  }
+
+  @Test
+  void onlyTutorAndSocialModerationAcceptACandidateChain() {
+    var fixture = fixture();
+
+    assertThatThrownBy(() -> fixture.service().replaceCandidates(
+            ModelFunction.EVALUATOR, UUID.randomUUID(), List.of(), actor()))
+        .hasMessage("La cadena de candidatos solo está disponible para TUTOR y SOCIAL_MODERATION")
+        .satisfies(error -> assertCoded(error, "LLM_CHAIN_FUNCTION_NOT_SUPPORTED",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "EVALUATOR")));
+    verifyNoInteractions(fixture.candidates());
+  }
+
+  @Test
+  void aChainWithoutBackupsListOrWithTooManyBackupsHasAnInvalidSize() {
+    var fixture = fixture();
+    var tooMany = List.of(new ModelAssignmentService.Backup(UUID.randomUUID(), 1),
+        new ModelAssignmentService.Backup(UUID.randomUUID(), 2),
+        new ModelAssignmentService.Backup(UUID.randomUUID(), 3));
+
+    assertThatThrownBy(() -> fixture.service().replaceCandidates(
+            ModelFunction.TUTOR, UUID.randomUUID(), null, actor()))
+        .hasMessage("La cadena debe tener entre uno y tres candidatos")
+        .satisfies(error -> assertCoded(error, "LLM_CHAIN_SIZE_INVALID",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("min", 1, "max", 3)));
+    assertThatThrownBy(() -> fixture.service().replaceCandidates(
+            ModelFunction.TUTOR, UUID.randomUUID(), tooMany, actor()))
+        .satisfies(error -> assertCoded(error, "LLM_CHAIN_SIZE_INVALID",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("min", 1, "max", 3)));
+    verifyNoInteractions(fixture.candidates());
   }
 
   // Decisión del 2026-10-21: la key personal de un docente nunca es de la plataforma.
@@ -67,8 +144,9 @@ class ModelAssignmentServiceTest {
             "fake", null, UUID.randomUUID())));
 
     assertThatThrownBy(() -> fixture.service().replaceSingle(ModelFunction.MODERATOR, personal, actor()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("key personal");
+        .hasMessageContaining("key personal")
+        .satisfies(error -> assertCoded(error, "LLM_DEPLOYMENT_FOREIGN_SCOPE",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("deploymentId", personal)));
   }
 
   @Test
@@ -79,8 +157,10 @@ class ModelAssignmentServiceTest {
     assertThatThrownBy(
             () -> fixture.service().replaceCandidates(ModelFunction.TUTOR, principal,
                 List.of(new ModelAssignmentService.Backup(principal, 1)), actor()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("deployment");
+        .isInstanceOf(CodedException.class)
+        .hasMessageContaining("deployment")
+        .satisfies(error -> assertCoded(error, "LLM_CHAIN_PRIORITIES_INVALID",
+            HttpStatus.UNPROCESSABLE_ENTITY));
 
     verifyNoInteractions(fixture.candidates());
   }
@@ -92,8 +172,10 @@ class ModelAssignmentServiceTest {
     assertThatThrownBy(
             () -> fixture.service().replaceCandidates(ModelFunction.TUTOR, UUID.randomUUID(),
                 List.of(new ModelAssignmentService.Backup(UUID.randomUUID(), 2)), actor()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("prioridades contiguas");
+        .isInstanceOf(CodedException.class)
+        .hasMessageContaining("prioridades contiguas")
+        .satisfies(error -> assertCoded(error, "LLM_CHAIN_PRIORITIES_INVALID",
+            HttpStatus.UNPROCESSABLE_ENTITY));
 
     verifyNoInteractions(fixture.candidates());
   }
@@ -128,8 +210,10 @@ class ModelAssignmentServiceTest {
     assertThatThrownBy(
             () -> fixture.service().replaceCandidates(ModelFunction.TUTOR, principal,
                 List.of(new ModelAssignmentService.Backup(backup, 1)), actor()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("providers distintos");
+        .isInstanceOf(CodedException.class)
+        .hasMessageContaining("providers distintos")
+        .satisfies(error -> assertCoded(error, "LLM_CHAIN_PROVIDERS_NOT_DISTINCT",
+            HttpStatus.UNPROCESSABLE_ENTITY));
   }
 
   @Test
@@ -141,8 +225,10 @@ class ModelAssignmentServiceTest {
 
     assertThatThrownBy(
             () -> fixture.service().replaceCandidates(ModelFunction.TUTOR, principal, List.of(), actor()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("no es elegible");
+        .isInstanceOf(CodedException.class)
+        .hasMessageContaining("no es elegible")
+        .satisfies(error -> assertCoded(error, "LLM_DEPLOYMENT_DISABLED",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("deploymentId", principal)));
   }
 
   @Test
@@ -154,8 +240,10 @@ class ModelAssignmentServiceTest {
 
     assertThatThrownBy(
             () -> fixture.service().replaceCandidates(ModelFunction.TUTOR, principal, List.of(), actor()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("no es elegible");
+        .isInstanceOf(CodedException.class)
+        .hasMessageContaining("no es elegible")
+        .satisfies(error -> assertCoded(error, "LLM_DEPLOYMENT_DISABLED",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("deploymentId", principal)));
   }
 
   @Test
@@ -168,8 +256,10 @@ class ModelAssignmentServiceTest {
 
     assertThatThrownBy(
             () -> fixture.service().replaceCandidates(ModelFunction.TUTOR, principal, List.of(), actor()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("no está instalado");
+        .isInstanceOf(CodedException.class)
+        .hasMessageContaining("no está instalado")
+        .satisfies(error -> assertCoded(error, "LLM_PROVIDER_NOT_INSTALLED",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("providerKey", "missing")));
   }
 
   @Test
@@ -223,8 +313,9 @@ class ModelAssignmentServiceTest {
     assertThatThrownBy(() -> fixture.service().replaceCandidates(ModelFunction.SOCIAL_MODERATION,
             UUID.randomUUID(), List.of(new ModelAssignmentService.Backup(UUID.randomUUID(), 1),
                 new ModelAssignmentService.Backup(UUID.randomUUID(), 2)), actor()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("La moderación social admite un principal y un respaldo");
+        .hasMessage("La moderación social admite un principal y un respaldo")
+        .satisfies(error -> assertCoded(error, "LLM_CHAIN_SIZE_INVALID",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("min", 1, "max", 2)));
     verifyNoInteractions(fixture.candidates());
   }
 
@@ -236,8 +327,9 @@ class ModelAssignmentServiceTest {
 
     assertThatThrownBy(() -> fixture.service().replaceCandidates(
             ModelFunction.SOCIAL_MODERATION, chat, List.of(), actor()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("La moderación social solo admite clasificadores de moderación");
+        .hasMessage("La moderación social solo admite clasificadores de moderación")
+        .satisfies(error -> assertCoded(error, "LLM_DEPLOYMENT_KIND_MISMATCH",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "SOCIAL_MODERATION", "expectedKind", "moderation")));
     verify(fixture.configs(), times(0)).upsertPreservingEnabled(
         org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
   }
@@ -251,8 +343,9 @@ class ModelAssignmentServiceTest {
 
     assertThatThrownBy(() -> fixture.service().replaceCandidates(ModelFunction.SOCIAL_MODERATION, first,
             List.of(new ModelAssignmentService.Backup(second, 1)), actor()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("El principal y el respaldo tienen que ser clasificadores distintos");
+        .hasMessage("El principal y el respaldo tienen que ser clasificadores distintos")
+        .satisfies(error -> assertCoded(error, "LLM_CHAIN_CLASSIFIERS_NOT_DISTINCT",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "SOCIAL_MODERATION")));
   }
 
   @Test
@@ -263,8 +356,9 @@ class ModelAssignmentServiceTest {
     lockedClassifiers(fixture, Map.of(chat, "openai/gpt-oss-120b", safeguard, "openai/gpt-oss-safeguard-20b"));
 
     assertThatThrownBy(() -> fixture.service().replaceSingle(ModelFunction.SOCIAL_MODERATION, chat, actor()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("La moderación social solo admite clasificadores de moderación");
+        .hasMessage("La moderación social solo admite clasificadores de moderación")
+        .satisfies(error -> assertCoded(error, "LLM_DEPLOYMENT_KIND_MISMATCH",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "SOCIAL_MODERATION", "expectedKind", "moderation")));
     fixture.service().replaceSingle(ModelFunction.SOCIAL_MODERATION, safeguard, actor());
 
     verify(fixture.configs()).upsert(
@@ -280,12 +374,14 @@ class ModelAssignmentServiceTest {
     lockedClassifiers(fixture, Map.of(chat, "openai/gpt-oss-120b", omni, "omni-moderation-latest"));
 
     assertThatThrownBy(() -> fixture.service().replaceSingle(ModelFunction.EVALUATOR, omni, actor()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("Un clasificador de moderación solo sirve para la moderación social");
+        .hasMessage("Un clasificador de moderación solo sirve para la moderación social")
+        .satisfies(error -> assertCoded(error, "LLM_DEPLOYMENT_KIND_MISMATCH",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "EVALUATOR", "expectedKind", "chat")));
     assertThatThrownBy(() -> fixture.service().replaceCandidates(ModelFunction.TUTOR, chat,
             List.of(new ModelAssignmentService.Backup(omni, 1)), actor()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("Un clasificador de moderación solo sirve para la moderación social");
+        .hasMessage("Un clasificador de moderación solo sirve para la moderación social")
+        .satisfies(error -> assertCoded(error, "LLM_DEPLOYMENT_KIND_MISMATCH",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "TUTOR", "expectedKind", "chat")));
     verify(fixture.configs(), times(0)).upsert(
         org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     verify(fixture.configs(), times(0)).upsertPreservingEnabled(
@@ -298,8 +394,9 @@ class ModelAssignmentServiceTest {
 
     assertThatThrownBy(() -> fixture.service().replaceCandidates(
             ModelFunction.EVALUATOR, UUID.randomUUID(), List.of(), actor()))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("solo está disponible para TUTOR y SOCIAL_MODERATION");
+        .hasMessageContaining("solo está disponible para TUTOR y SOCIAL_MODERATION")
+        .satisfies(error -> assertCoded(error, "LLM_CHAIN_FUNCTION_NOT_SUPPORTED",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "EVALUATOR")));
   }
 
   private static void lockedClassifiers(Fixture fixture, Map<UUID, String> models) {
@@ -334,6 +431,11 @@ class ModelAssignmentServiceTest {
       UUID id, UUID credential, String provider, String deploymentState, String credentialState) {
     return new ModelAssignmentCandidatePort.AdminDeployment(id, deploymentState, credential, provider,
         credentialState, provider, null, null);
+  }
+
+  private static ModelAssignmentCandidatePort.AdminDeployment courseDeployment(UUID id) {
+    return new ModelAssignmentCandidatePort.AdminDeployment(id, "ENABLED", UUID.randomUUID(), "fake", "ACTIVE",
+        "fake", UUID.randomUUID(), null);
   }
 
   private static CallerIdentity actor() {

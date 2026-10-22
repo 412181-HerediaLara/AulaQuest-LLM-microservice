@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertFieldRequired;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
@@ -15,14 +17,16 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
@@ -50,7 +54,21 @@ class ModelAssignmentControllerCoverageTest {
   void candidatesRejectsKnownNonTutorBeforeReadingDatabase() {
     authenticate();
     assertThatThrownBy(() -> controller(mock(ModelAssignmentService.class)).candidates("evaluator"))
-        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("solo está disponible para TUTOR");
+        .isInstanceOf(CodedException.class).hasMessageContaining("solo está disponible para TUTOR")
+        .satisfies(error -> assertCoded(error, "LLM_CHAIN_FUNCTION_NOT_SUPPORTED",
+            HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", "EVALUATOR")));
+  }
+
+  @Test
+  void putWithoutADeploymentIdIsAnUnprocessableValidationErrorOnTheWireField() {
+    var assignments = mock(ModelAssignmentService.class);
+    authenticate();
+
+    assertThatThrownBy(() -> controller(assignments).put(
+            "TUTOR", new ModelAssignmentController.Assignment(null), UUID.randomUUID()))
+        .hasMessage("modelDeploymentId es obligatorio")
+        .satisfies(error -> assertFieldRequired(error, "model_deployment_id"));
+    org.mockito.Mockito.verifyNoInteractions(assignments);
   }
 
   @Test
@@ -60,7 +78,8 @@ class ModelAssignmentControllerCoverageTest {
 
     for (String function : List.of("SOCIAL_MODERATION_QUEUE", "social_moderation_batch")) {
       assertThatThrownBy(() -> controller(assignments).get(function))
-          .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Función desconocida");
+          .isInstanceOf(CodedException.class).hasMessageContaining("Función desconocida")
+          .satisfies(error -> assertUnknownFunction(error, "function"));
     }
     org.mockito.Mockito.verifyNoInteractions(assignments);
   }
@@ -122,22 +141,22 @@ class ModelAssignmentControllerCoverageTest {
   void legacyOperationsRejectAnAdminWithoutTheRequiredScope() {
     authenticate(Set.of(), Set.of("ADMIN"));
 
-    ResponseStatusException exception = catchThrowableOfType(
+    CodedException exception = catchThrowableOfType(
         () -> controller(mock(ModelAssignmentService.class)).get("TUTOR"),
-        ResponseStatusException.class);
+        CodedException.class);
 
-    assertThat(exception.getStatusCode().value()).isEqualTo(401);
+    assertThat(LlmErrorCode.statusOf(exception).value()).isEqualTo(401);
   }
 
   @Test
   void candidateOperationsRejectAServiceWithoutTheAdminRole() {
     authenticate(Set.of("llm.model-assignment.manage"), Set.of("TEACHER"));
 
-    ResponseStatusException exception = catchThrowableOfType(
+    CodedException exception = catchThrowableOfType(
         () -> controller(mock(ModelAssignmentService.class)).candidates("TUTOR"),
-        ResponseStatusException.class);
+        CodedException.class);
 
-    assertThat(exception.getStatusCode().value()).isEqualTo(403);
+    assertThat(LlmErrorCode.statusOf(exception).value()).isEqualTo(403);
   }
 
   @Test
@@ -180,8 +199,8 @@ class ModelAssignmentControllerCoverageTest {
     var controller = delegatingController(mock(ModelAssignmentService.class));
 
     assertThatThrownBy(() -> controller.get("EVALUATOR"))
-        .isInstanceOfSatisfying(ResponseStatusException.class,
-            e -> assertThat(e.getStatusCode().value()).isEqualTo(403));
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(403));
   }
 
   @Test
@@ -190,18 +209,18 @@ class ModelAssignmentControllerCoverageTest {
 
     authenticateService("backoffice-service", Set.of("llm.model-assignment.manage"), null);
     assertThatThrownBy(() -> controller.get("EVALUATOR"))
-        .isInstanceOfSatisfying(ResponseStatusException.class,
-            e -> assertThat(e.getStatusCode().value()).isEqualTo(403));
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(403));
 
     authenticateService("backoffice-service", Set.of("llm.model-assignment.manage"), "no-es-uuid");
     assertThatThrownBy(() -> controller.get("EVALUATOR"))
-        .isInstanceOfSatisfying(ResponseStatusException.class,
-            e -> assertThat(e.getStatusCode().value()).isEqualTo(403));
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(403));
 
     authenticateService("backoffice-service", Set.of("otro.scope"), UUID.randomUUID().toString());
     assertThatThrownBy(() -> controller.get("EVALUATOR"))
-        .isInstanceOfSatisfying(ResponseStatusException.class,
-            e -> assertThat(e.getStatusCode().value()).isEqualTo(401));
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(401));
   }
 
   private static ModelAssignmentController delegatingController(ModelAssignmentService assignments) {
@@ -228,9 +247,19 @@ class ModelAssignmentControllerCoverageTest {
     authenticateUser(Set.of("PROFESSOR"));
 
     var error = catchThrowableOfType(
-        () -> controller(mock(ModelAssignmentService.class)).get("tutor"), ResponseStatusException.class);
+        () -> controller(mock(ModelAssignmentService.class)).get("tutor"), CodedException.class);
 
-    assertThat(error.getStatusCode().value()).isEqualTo(403);
+    assertThat(LlmErrorCode.statusOf(error).value()).isEqualTo(403);
+  }
+
+  private static void assertUnknownFunction(Throwable error, String field) {
+    var coded = assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(coded.errors()).hasSize(1);
+    assertThat(coded.errors().getFirst()).containsEntry("field", field)
+        .containsEntry("code", "VALIDATION_INVALID_VALUE");
+    assertThat(coded.errors().getFirst().get("params")).isEqualTo(Map.of("allowed",
+        List.of("TUTOR", "EVALUATOR", "MODERATOR", "GENERATOR", "EMBEDDING", "SOCIAL_MODERATION",
+            "PRACTICAL_GRADER")));
   }
 
   private static UUID authenticateUser(Set<String> roles) {

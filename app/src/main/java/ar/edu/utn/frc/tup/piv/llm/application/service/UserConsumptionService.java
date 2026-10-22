@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CoursePool;
 import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumptionPage;
@@ -15,9 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Consumo y dinero por profesor y por alumno, solo para el administrador.
  * Devuelve solo UUID y cifras: nunca nombres ni contenido. */
@@ -59,13 +59,14 @@ public class UserConsumptionService {
    * @param query rol, curso opcional y pagina ya validados
    * @param actor administrador que consulta
    * @return la pagina de usuarios y la bolsa de cada curso que aparece
-   * @throws ResponseStatusException 404 si la vista no esta publicada */
+   * @throws CodedException 404 si la vista no esta publicada */
   public UserConsumptionResult users(UserQuery query, CallerIdentity actor) {
     if (!enabled) {
       // Muestra UUID de alumnos: no se publica hasta firmar la decision de
       // privacidad (docs/registro/2026-10-10-decision-vista-por-usuario...).
-      throw new ResponseStatusException(
-          HttpStatus.NOT_FOUND, "La vista de consumo por usuario no esta habilitada");
+      throw new CodedException(
+          CatalogCodes.LLM_CONSUMPTION_VIEW_DISABLED,
+          "La vista de consumo por usuario no esta habilitada");
     }
     audit(query, actor);
     UserConsumptionPage page = queries.users(query);

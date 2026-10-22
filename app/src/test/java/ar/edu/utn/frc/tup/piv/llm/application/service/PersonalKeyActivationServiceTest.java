@@ -8,6 +8,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort.Candidate;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort.CandidateKey;
@@ -133,7 +134,7 @@ class PersonalKeyActivationServiceTest {
   private void assertRejected(List<Candidate> found, String message) {
     when(models.candidates(List.of(DEPLOYMENT))).thenReturn(found);
     assertThatThrownBy(() -> service.activate(COURSE, PersonalKeyUse.GENERATOR, DEPLOYMENT, TEACHER))
-        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining(message);
+        .isInstanceOf(CodedException.class).hasMessageContaining(message);
   }
 
   private static Candidate candidate(UUID owner, boolean usable, String kind) {

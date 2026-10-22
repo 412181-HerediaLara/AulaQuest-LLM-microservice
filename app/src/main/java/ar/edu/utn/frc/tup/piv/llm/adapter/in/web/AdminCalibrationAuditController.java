@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationBudgetService;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationDraftService;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationResourceAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort.AuditEvent;
@@ -13,10 +15,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort.Audi
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationLimitPolicyPort;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -25,7 +27,6 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Read-only ADMIN calibration audit query. */
 @RestController
@@ -83,12 +84,16 @@ public class AdminCalibrationAuditController {
       @RequestHeader(REQUEST_ID_HEADER) String requestId,
       @RequestHeader(value = TRACEPARENT_HEADER, required = false) String traceparent) {
     if (reason == null || reason.isBlank()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ADMIN_REASON_REQUIRED");
+      throw ProblemDetailsFactory.requiredField("ADMIN_REASON_REQUIRED", "reason");
     }
     int page = criteria.page();
     int size = criteria.size();
     if (requestId == null || requestId.isBlank() || page < 0 || size < 1 || size > MAX_PAGE_SIZE) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, DRAFT_REQUEST_INVALID);
+      throw invalidAuditRequest(requestId, page, size);
+    }
+    if (criteria.from() != null && criteria.to() != null && criteria.to().isBefore(criteria.from())) {
+      throw CatalogCodes.unprocessable(
+          "El rango de fechas de auditoría es inválido", "to", CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of());
     }
     CallerIdentity actor = resolveActor(requestId, traceparent);
     authorization.requireAdmin(actor);
@@ -139,7 +144,7 @@ public class AdminCalibrationAuditController {
       @RequestHeader(REQUEST_ID_HEADER) String requestId,
       @RequestHeader(value = TRACEPARENT_HEADER, required = false) String traceparent) {
     if (requestId == null || requestId.isBlank()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, DRAFT_REQUEST_INVALID);
+      throw ProblemDetailsFactory.requiredField(DRAFT_REQUEST_INVALID, REQUEST_ID_HEADER);
     }
     return AdminDraftPageResponse.from(drafts.listAdmin(page, size, reason, resolveActor(requestId, traceparent)));
   }
@@ -268,6 +273,16 @@ public class AdminCalibrationAuditController {
     }
   }
 
+  private static CodedException invalidAuditRequest(String requestId, int page, int size) {
+    List<Map<String, Object>> errors = new ArrayList<>();
+    if (requestId == null || requestId.isBlank()) {
+      errors.add(
+          ProblemDetailsFactory.validationError(REQUEST_ID_HEADER, LlmErrorCode.VALIDATION_REQUIRED));
+    }
+    errors.addAll(ProblemDetailsFactory.pagingErrors(page, size, MAX_PAGE_SIZE));
+    return ProblemDetailsFactory.invalidFields(DRAFT_REQUEST_INVALID, errors);
+  }
+
   private CallerIdentity resolveActor(String requestId, String traceparent) {
     org.springframework.security.core.Authentication authentication =
         org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
@@ -278,7 +293,7 @@ public class AdminCalibrationAuditController {
     try {
       userId = UUID.fromString(authenticatedUser);
     } catch (RuntimeException exception) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "ADMIN_FORBIDDEN", exception);
+      throw LlmErrorCode.FORBIDDEN.exception("ADMIN_FORBIDDEN", exception);
     }
     return new CallerIdentity(authentication == null ? null : authentication.getName(),
         userId, requestId, traceparent);

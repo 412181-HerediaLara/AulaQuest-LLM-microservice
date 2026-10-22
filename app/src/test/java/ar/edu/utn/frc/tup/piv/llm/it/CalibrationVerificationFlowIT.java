@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcDeploymentVerificationPort;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcVerificationRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.HistoricalCalibrationActivationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.VerificationPolicyService;
@@ -253,12 +254,12 @@ class CalibrationVerificationFlowIT extends AbstractIntegrationIT {
     policyService.enable(cohortId, TEACHER, Duration.ofMinutes(10), context);
 
     assertThatThrownBy(() -> policyService.disable(cohortId, TEACHER, null, context))
-        .isInstanceOf(VerificationPolicyService.VerificationPolicyException.class)
-        .hasMessage("VERIFICATION_DISABLE_REASON_REQUIRED");
+        .isInstanceOfSatisfying(CodedException.class,
+        error -> assertThat(error.code()).isEqualTo("VERIFICATION_DISABLE_REASON_REQUIRED"));
 
     assertThatThrownBy(() -> policyService.disable(cohortId, TEACHER, "   ", context))
-        .isInstanceOf(VerificationPolicyService.VerificationPolicyException.class)
-        .hasMessage("VERIFICATION_DISABLE_REASON_REQUIRED");
+        .isInstanceOfSatisfying(CodedException.class,
+        error -> assertThat(error.code()).isEqualTo("VERIFICATION_DISABLE_REASON_REQUIRED"));
   }
 
   @Test
@@ -320,8 +321,8 @@ class CalibrationVerificationFlowIT extends AbstractIntegrationIT {
     assertThatThrownBy(() -> reactivationService.reactivateHistoricalCalibration(
         cohortId, runId, "Reactivación rechazada por mismatch", teacherActor,
         new VerificationPolicyService.RequestContext("req-mismatch", "trace-mismatch")))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("REACTIVATION_PRECONDITION_FAILED");
+        .isInstanceOfSatisfying(CodedException.class,
+        error -> assertThat(error.code()).isEqualTo("REACTIVATION_PRECONDITION_FAILED"));
   }
 
   // ==========================================
@@ -381,8 +382,8 @@ class CalibrationVerificationFlowIT extends AbstractIntegrationIT {
     assertThatThrownBy(() -> reactivationService.reactivateHistoricalCalibration(
         cohortId, failedRunId, "Reactivar fallida", teacherActor,
         new VerificationPolicyService.RequestContext("req-failed-run", "trace-failed-run")))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("HISTORICAL_CALIBRATION_NOT_REACTIVATABLE");
+        .isInstanceOfSatisfying(CodedException.class,
+        error -> assertThat(error.code()).isEqualTo("HISTORICAL_CALIBRATION_NOT_REACTIVATABLE"));
   }
 
   @Test

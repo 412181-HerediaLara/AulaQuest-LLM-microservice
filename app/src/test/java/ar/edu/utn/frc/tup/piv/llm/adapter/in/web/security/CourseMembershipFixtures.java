@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -10,7 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import org.assertj.core.api.ThrowingConsumer;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 /**
  * Membresías de curso reales (con {@link CourseAuthorization} verdadero) para probar la diferencia
@@ -36,10 +37,10 @@ public final class CourseMembershipFixtures {
   public static void assertWriteForbidden(ThrowingCallable call) {
     assertThatThrownBy(call)
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            (ThrowingConsumer<ResponseStatusException>) ex -> {
-              assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-              assertThat(ex.getReason()).contains("permisos de escritura");
+            CodedException.class,
+            (ThrowingConsumer<CodedException>) ex -> {
+              assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.FORBIDDEN);
+              assertThat(ex.getMessage()).contains("permisos de escritura");
             });
   }
 

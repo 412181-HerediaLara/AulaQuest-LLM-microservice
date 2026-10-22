@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialAdminPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.LocalSecret;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretHandle;
@@ -54,10 +56,10 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
    * @param name nombre nuevo
    * @param configuration configuración pública nueva
    * @param actor usuario que la edita
-   * @throws IllegalStateException si la credencial no está activa */
+   * @throws CodedException si la credencial no está activa (409) */
   @Override
   public void updateDetails(UUID id, String name, Map<String, String> configuration, UUID actor) {
-    requireOne(jdbc.update(
+    requireOne(id, jdbc.update(
         "update llm.provider_credentials set display_name=?,public_configuration=cast(? as jsonb),"
             + "updated_at=now(),updated_by_user_id=? where id=? and state='ACTIVE'",
         name, write(configuration), actor, id));
@@ -68,7 +70,7 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
    * @param secret key nueva ya guardada
    * @param mask máscara de la key nueva
    * @param actor usuario que rota
-   * @throws IllegalStateException si no está activa */
+   * @throws CodedException si no está activa (409) */
   @Override
   public void rotate(UUID id, SecretHandle secret, String mask, UUID actor) {
     String set = "secret_mask=?,rotated_at=now(),updated_at=now(),updated_by_user_id=? where id=? and state='ACTIVE'";
@@ -82,7 +84,7 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
               + "encrypted_secrets=?,secret_nonce=?," + set,
           local.encryptedSecrets(), local.nonce(), mask, actor, id);
     };
-    requireOne(updated);
+    requireOne(id, updated);
   }
 
   /** Archiva los modelos de una credencial que se quita, liberando sus lugares.
@@ -240,9 +242,12 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
         .stream().findFirst().orElse(null);
   }
 
-  private void requireOne(int updated) {
+  private void requireOne(UUID id, int updated) {
     if (updated != ONE_ROW) {
-      throw new IllegalStateException("La credencial no está activa");
+      throw new CodedException(
+          CatalogCodes.LLM_CREDENTIAL_NOT_ACTIVE,
+          "La credencial no está activa",
+          Map.of("credentialId", id));
     }
   }
 

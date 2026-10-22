@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -29,6 +30,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 /** Pruebas de los cuatro escenarios BDD de la historia LLM-EP05-H03 (T7). El estado del desafío no
  * se valida en llm-service: lo controla practice-service, que es quien invoca al tutor. */
@@ -203,7 +205,8 @@ class ConversationH03BddTest {
               () ->
                   conversationService.appendMessage(
                       cerrada.id(), learnerId, "¿Sigo?", idempotencyKey, actor))
-          .isInstanceOf(IllegalStateException.class)
+          .satisfies(error -> assertCoded(
+              error, "LLM_CONVERSATION_CLOSED", HttpStatus.CONFLICT))
           .hasMessageContaining("cerrada");
     }
 

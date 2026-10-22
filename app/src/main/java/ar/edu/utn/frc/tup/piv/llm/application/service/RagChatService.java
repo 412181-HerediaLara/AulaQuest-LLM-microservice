@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagChatAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagChatDocumentQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
@@ -35,15 +37,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 /** `POST /api/llm/rag/chat` (`RagChatRequest`/`Response` del contrato v1).
  * Orquesta: fuentes autorizadas por `courseCohortId` → {@link RagQueryGuardrail}
@@ -665,8 +666,10 @@ public class RagChatService {
         // Aislamiento entre cohortes: reutilizar una conversación de otro curso filtraria
         // historial de otra cohorte al prompt del tutor.
         if (!request.courseCohortId().equals(conversation.courseCohortId())) {
-          throw new ResponseStatusException(
-              HttpStatus.FORBIDDEN, "La conversación no pertenece a este curso");
+          throw new CodedException(
+              CatalogCodes.LLM_CONVERSATION_COURSE_MISMATCH,
+              "La conversación no pertenece a este curso",
+              Map.of("courseId", String.valueOf(request.courseCohortId())));
         }
         return conversation;
       }

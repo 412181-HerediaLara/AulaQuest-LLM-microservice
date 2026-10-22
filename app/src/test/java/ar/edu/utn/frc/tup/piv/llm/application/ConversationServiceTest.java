@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -22,9 +23,11 @@ import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 class ConversationServiceTest {
   // findAndRegisterModules() trae JavaTimeModule (necesario para OffsetDateTime en Conversation),
@@ -50,7 +53,51 @@ class ConversationServiceTest {
                     "t",
                     UUID.randomUUID(),
                     actor)))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> {
+          var coded = assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY);
+          assertThat(coded.getMessage()).isEqualTo("courseCohortId y learnerId son obligatorios");
+          assertThat(coded.errors()).containsExactly(Map.of(
+              "field", "course_cohort_id", "code", "VALIDATION_REQUIRED", "params", Map.of()));
+        });
+  }
+
+  @Test
+  void createListsBothMissingIdentifiers() {
+    var service =
+        new ConversationService(
+            mock(ConversationRepository.class),
+            mock(MessageRepository.class),
+            idempotencyThatAlwaysProceeds(),
+            mock(AuditRepository.class),
+            mapper);
+
+    assertThatThrownBy(
+            () -> service.create(
+                new CreateRequest(
+                    new ConversationIdentity(null, null, null), "t", UUID.randomUUID(), actor)))
+        .satisfies(error -> assertThat(assertCoded(
+                error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY).errors())
+            .extracting(e -> e.get("field"))
+            .containsExactly("course_cohort_id", "learner_id"));
+  }
+
+  @Test
+  void appendMessageRejectsBlankContentAsRequired() {
+    var service =
+        new ConversationService(
+            mock(ConversationRepository.class),
+            mock(MessageRepository.class),
+            idempotencyThatAlwaysProceeds(),
+            mock(AuditRepository.class),
+            mapper);
+
+    assertThatThrownBy(() -> service.appendMessage(UUID.randomUUID(), UUID.randomUUID(), "  "))
+        .satisfies(error -> {
+          var coded = assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY);
+          assertThat(coded.getMessage()).isEqualTo("El contenido del mensaje no puede estar vacío");
+          assertThat(coded.errors()).containsExactly(Map.of(
+              "field", "contenido", "code", "VALIDATION_REQUIRED", "params", Map.of()));
+        });
   }
 
   @Test
@@ -322,7 +369,8 @@ class ConversationServiceTest {
             () ->
                 service.appendMessage(
                     conversationId, learnerId, "Mensaje", UUID.randomUUID(), actor))
-        .isInstanceOf(IllegalStateException.class)
+        .satisfies(error -> assertCoded(
+            error, "LLM_CONVERSATION_CLOSED", HttpStatus.CONFLICT))
         .hasMessageContaining("cerrada");
     verify(idempotency, never()).replay(any(), any(), any(), any());
     verify(messages, never()).save(any());

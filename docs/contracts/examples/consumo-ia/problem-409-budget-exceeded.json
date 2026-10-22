@@ -5,5 +5,10 @@
   "detail": "La suma de lo asignado superaría el total del curso.",
   "instance": "/api/llm/courses/c0a80101-0000-4000-8000-000000000001/ai-budget/students/bulk",
   "error": "budget_exceeded",
-  "available_usd": "3.6000"
+  "available_usd": "3.6000",
+  "code": "LLM_ALLOCATION_EXCEEDS_BUDGET",
+  "params": { "availableUsd": "3.6000" },
+  "errors": [],
+  "request_id": "req-1",
+  "timestamp": "2026-10-12T15:04:05Z"
 }

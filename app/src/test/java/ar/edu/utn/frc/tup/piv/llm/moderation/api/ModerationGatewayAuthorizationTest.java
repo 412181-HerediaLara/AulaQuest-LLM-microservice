@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -12,7 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 class ModerationGatewayAuthorizationTest {
 
@@ -41,12 +42,14 @@ class ModerationGatewayAuthorizationTest {
   @Test
   void throws401WhenNoAuthentication() {
     assertThatThrownBy(authorization::requireScope)
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .satisfies(
             ex -> {
-              ResponseStatusException rse = (ResponseStatusException) ex;
-              assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
-              assertThat(rse.getReason()).contains("Missing scope: llm.moderation.decide");
+              CodedException rse = (CodedException) ex;
+              assertThat(LlmErrorCode.statusOf(rse)).isEqualTo(HttpStatus.UNAUTHORIZED);
+              assertThat(rse.getMessage()).contains("Missing scope: llm.moderation.decide");
+              assertThat(rse.code()).isEqualTo("UNAUTHENTICATED");
+              assertThat(rse.params()).containsEntry("scope", "llm.moderation.decide");
             });
   }
 
@@ -58,11 +61,11 @@ class ModerationGatewayAuthorizationTest {
                 "chat-service", null, List.of(new SimpleGrantedAuthority("other:scope"))));
 
     assertThatThrownBy(authorization::requireScope)
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .satisfies(
             ex -> {
-              ResponseStatusException rse = (ResponseStatusException) ex;
-              assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+              CodedException rse = (CodedException) ex;
+              assertThat(LlmErrorCode.statusOf(rse)).isEqualTo(HttpStatus.UNAUTHORIZED);
             });
   }
 

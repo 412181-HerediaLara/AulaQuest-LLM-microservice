@@ -14,7 +14,6 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -22,7 +21,6 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Course-scoped, teacher-authorized calibration history. */
 @RestController
@@ -136,7 +134,8 @@ public class CalibrationHistoryController {
     runs.findByCourseAndRun(courseId, runId)
         .orElseThrow(() -> new ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException(
             RESOURCE_NOT_FOUND));
-    throw new ResponseStatusException(HttpStatus.CONFLICT, "CALIBRATION_CANCELLATION_UNSUPPORTED");
+    throw LlmErrorCode.CALIBRATION_CANCELLATION_UNSUPPORTED.exception(
+        "CALIBRATION_CANCELLATION_UNSUPPORTED");
   }
 
   /**
@@ -204,7 +203,8 @@ public class CalibrationHistoryController {
 
   private static void validatePaging(int page, int size) {
     if (page < 0 || size < 1 || size > MAX_PAGE_SIZE) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, INVALID_REQUEST);
+      throw ProblemDetailsFactory.invalidFields(
+          INVALID_REQUEST, ProblemDetailsFactory.pagingErrors(page, size, MAX_PAGE_SIZE));
     }
   }
 

@@ -208,7 +208,7 @@ descarta lo cacheado. El valor no sale en ninguna respuesta hacia afuera.
 **Calibración:** el permiso se cachea 3 s (`llm.courses.calibration-permission-cache-ttl-seconds`) y
 nunca reutiliza un valor viejo ante una falla. La regla es `ai_enabled=true` **o**
 (`calibration_status=PENDING` **y** `ai_requested_at != null`). Si la cohorte no existe, LLM responde
-`404 COURSE_COHORT_NOT_FOUND`; si Cursos no se puede consultar, `503 CALIBRATION_DEPENDENCY_UNAVAILABLE`.
+`404 LLM_COURSE_COHORT_NOT_FOUND`; si Cursos no se puede consultar, `503 SERVICE_UNAVAILABLE` con `params.dependency=courses`. Los valores anteriores (`COURSE_COHORT_NOT_FOUND`, `CALIBRATION_DEPENDENCY_UNAVAILABLE`) ya no se emiten como `code` HTTP; siguen siendo valores de `CalibrationRun.failure_code`.
 
 **Respuestas de Tema 02** (issue [tpi-course#111](https://github.com/2026-P4-BE/tpi-course/issues/111),
 respondió Alexis Cantonati, confirmado por Tema 07 el 2026-10-11):

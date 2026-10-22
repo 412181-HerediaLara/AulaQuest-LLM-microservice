@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -10,9 +11,11 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepositor
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.RubricVersion;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 class RubricVersioningServiceTest {
   @Test
@@ -46,6 +49,10 @@ class RubricVersioningServiceTest {
                 new RubricDraftService(repository)
                     .createNextVersion(
                         course, source, new CallerIdentity("gateway", user, null, null)))
-        .isInstanceOf(IllegalStateException.class);
+        .satisfies(error -> assertCoded(
+            error,
+            "LLM_VERSION_SOURCE_NOT_PUBLISHED",
+            HttpStatus.CONFLICT,
+            Map.of("resourceType", "rubric")));
   }
 }

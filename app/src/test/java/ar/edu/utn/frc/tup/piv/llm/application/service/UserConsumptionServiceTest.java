@@ -13,6 +13,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CoursePool;
 import ar.edu.utn.frc.tup.piv.llm.application.model.UserConsumption;
@@ -60,8 +62,11 @@ class UserConsumptionServiceTest {
 
     assertThatThrownBy(() -> disabled.users(query, ACTOR))
         .isInstanceOfSatisfying(
-            org.springframework.web.server.ResponseStatusException.class,
-            failure -> assertThat(failure.getStatusCode().value()).isEqualTo(404));
+            CodedException.class,
+            failure -> {
+              assertThat(LlmErrorCode.statusOf(failure).value()).isEqualTo(404);
+              assertThat(failure.code()).isEqualTo("LLM_CONSUMPTION_VIEW_DISABLED");
+            });
     verifyNoInteractions(queries, budgets, auditLog);
   }
 

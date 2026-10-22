@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationHierarchyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDimensionOverride;
@@ -18,6 +19,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -117,7 +119,9 @@ public class CalibrationHierarchyRepository implements CalibrationHierarchyPort 
           "select exists(select 1 from llm.challenge_calibration_overlays where overlay_id=?)",
           Boolean.class, overlay.id());
       if (Boolean.TRUE.equals(overlayExists)) {
-        throw new IllegalStateException("CALIBRATION_OVERLAY_REVISION_CONFLICT");
+        throw CatalogCodes.calibrationConflict(
+            CatalogCodes.CALIBRATION_OVERLAY_REVISION_CONFLICT,
+            Map.of("overlayId", overlay.id(), "revision", overlay.revision()));
       }
       int inserted = jdbcTemplate.update(
           "insert into llm.challenge_calibration_overlays(overlay_id,course_id,challenge_id,"
@@ -129,7 +133,9 @@ public class CalibrationHierarchyRepository implements CalibrationHierarchyPort 
           overlay.state(), overlay.revision(), payload, overlay.goldenSetMode(),
           overlay.goldenSetVersionId(), actor, actor, overlay.baselineId(), overlay.courseId());
       if (inserted == 0) {
-        throw new IllegalStateException("CALIBRATION_BASELINE_NOT_FOUND");
+        throw CatalogCodes.calibrationConflict(
+            CatalogCodes.CALIBRATION_BASELINE_NOT_FOUND,
+            Map.of("baselineId", overlay.baselineId(), "courseId", overlay.courseId()));
       }
     }
     jdbcTemplate.update("delete from llm.challenge_calibration_overlay_skills where overlay_id=?",
@@ -202,7 +208,7 @@ public class CalibrationHierarchyRepository implements CalibrationHierarchyPort 
 
   private UUID requireActor(CallerIdentity caller) {
     if (caller == null || caller.delegatedUserId() == null) {
-      throw new IllegalStateException("CALIBRATION_CALLER_NOT_FOUND");
+      throw CatalogCodes.calibrationConflict(CatalogCodes.CALIBRATION_CALLER_NOT_FOUND, Map.of());
     }
     return caller.delegatedUserId();
   }

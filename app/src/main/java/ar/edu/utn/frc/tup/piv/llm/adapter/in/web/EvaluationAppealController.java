@@ -12,7 +12,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 /** El alumno apela la nota de su intento (US #4424). */
 @RestController
@@ -34,15 +33,17 @@ public class EvaluationAppealController {
   /** @param attemptId intento apelado
    * @param request motivo de la apelación
    * @return la apelación abierta
-   * @throws ResponseStatusException 401 sin alumno, 404 si no existe o es
-   *     ajeno, 409 si ya fue apelada, 422 si venció el plazo */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     401 sin alumno, 404 si no existe o es ajeno, 409 si ya fue apelada,
+   *     422 si venció el plazo */
   @PostMapping("/{attemptId}/appeal")
   @ResponseStatus(HttpStatus.CREATED)
   public AppealResponse appeal(
       @PathVariable UUID attemptId, @RequestBody AppealRequest request) {
     UUID learnerId = authorization.require().delegatedUserId();
     if (learnerId == null) {
-      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Falta el alumno delegado");
+      throw LlmErrorCode.LLM_DELEGATED_IDENTITY_INVALID.exceptionWithStatus(
+          HttpStatus.UNAUTHORIZED, "Falta el alumno delegado");
     }
     return AppealResponse.opened(appeals.submit(attemptId, learnerId, request.reason()));
   }

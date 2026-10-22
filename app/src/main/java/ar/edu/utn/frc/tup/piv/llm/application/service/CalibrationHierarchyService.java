@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationHierarchyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.ChallengeOverlay;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
@@ -22,6 +24,6 @@ public final class CalibrationHierarchyService {
    * @return overlay */
   public ChallengeOverlay overlay(UUID courseId, UUID challengeId) {
     return hierarchy.findOverlay(courseId, challengeId)
-        .orElseThrow(() -> new IllegalStateException("CALIBRATION_CHALLENGE_NOT_ELIGIBLE"));
+        .orElseThrow(() -> CatalogCodes.calibrationConflict(CatalogCodes.CALIBRATION_CHALLENGE_NOT_ELIGIBLE, Map.of()));
   }
 }

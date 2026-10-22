@@ -135,13 +135,13 @@ class GatewayUsageControllerTest {
     try {
       assertThat(real.requireConsumptionAdmin().delegatedUserId()).isEqualTo(UUID.fromString(user));
       org.assertj.core.api.Assertions.assertThatThrownBy(endpoints::usage)
-          .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+          .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class);
       org.assertj.core.api.Assertions.assertThatThrownBy(() -> endpoints.calls(10))
-          .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+          .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class);
       token.setDetails(new ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails(
           user, "synthetic", "trace", java.util.Set.of("STUDENT")));
       org.assertj.core.api.Assertions.assertThatThrownBy(real::requireConsumptionAdmin)
-          .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+          .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class);
     } finally {
       org.springframework.security.core.context.SecurityContextHolder.clearContext();
     }

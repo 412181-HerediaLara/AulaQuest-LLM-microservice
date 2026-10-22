@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalInvocationRequest;
@@ -10,13 +12,12 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Núcleo económico RAG independiente de la coordinación del guard HTTP de #230. */
 @Component
@@ -53,14 +54,18 @@ public final class RagEconomicGate {
 
   /** @param request consulta
    * @param actor identidad autenticada por el consumidor
-   * @throws ResponseStatusException sin identidad o inscripción */
+   * @throws CodedException 403 sin identidad verificable o sin inscripción activa */
   public void validate(RagChatService.Request request, CallerIdentity actor) {
     if (actor == null || actor.user() || !trustedService.equals(actor.serviceId()) || request.learnerId() == null
         || !request.learnerId().equals(actor.delegatedUserId())) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Identidad económica RAG no verificable");
+      throw new CodedException(
+          CatalogCodes.LLM_DELEGATED_IDENTITY_INVALID, "Identidad económica RAG no verificable");
     }
     if (!memberships.membership(request.courseCohortId(), request.learnerId(), actor).isActiveStudent()) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "El alumno no pertenece a la cohorte");
+      throw new CodedException(
+          CatalogCodes.LLM_STUDENT_NOT_ACTIVE,
+          "El alumno no pertenece a la cohorte",
+          Map.of("courseId", request.courseCohortId().toString(), "studentId", request.learnerId().toString()));
     }
   }
 

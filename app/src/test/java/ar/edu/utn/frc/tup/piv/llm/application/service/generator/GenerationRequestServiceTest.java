@@ -299,7 +299,7 @@ class GenerationRequestServiceTest {
             e -> {
               assertThat(e.getFunctionKey()).isEqualTo("generator");
               assertThat(e.getRetryAfterSeconds()).isEqualTo(8 * 3600 + 30 * 60);
-              assertThat(e.getReason()).contains("3 pedidos");
+              assertThat(e.getMessage()).contains("3 pedidos");
             });
     verify(store, never()).saveIfAbsent(any());
   }

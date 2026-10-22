@@ -1,13 +1,14 @@
 package ar.edu.utn.frc.tup.piv.llm.application.calibration;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import java.util.UUID;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Admits a draft calibration run only with certified provider limits.
- * Keeps the budget service unchanged: its transient {@code 503} becomes an
- * actionable {@code 409} only on this path. */
+ * Keeps the budget service unchanged: its transient {@code 503}
+ * ({@code CALIBRATION_DEPENDENCY_FAILURE}) becomes an actionable {@code 409}
+ * only on this path. */
 final class CalibrationRunAdmission {
   /** Stable code for a deployment without a certified capability snapshot. */
   static final String PROVIDER_LIMITS_UNAVAILABLE = "PROVIDER_LIMITS_UNAVAILABLE";
@@ -32,9 +33,9 @@ final class CalibrationRunAdmission {
       CalibrationBudgetService budget, UUID draftId, UUID deploymentId) {
     try {
       budget.requireProviderCapabilities(draftId, deploymentId);
-    } catch (ResponseStatusException exception) {
-      if (HttpStatus.SERVICE_UNAVAILABLE.equals(exception.getStatusCode())
-          && PROVIDER_LIMITS_UNAVAILABLE.equals(exception.getReason())) {
+    } catch (CodedException exception) {
+      if (CatalogCodes.CALIBRATION_DEPENDENCY_FAILURE.equals(exception.code())
+          && PROVIDER_LIMITS_UNAVAILABLE.equals(exception.getMessage())) {
         throw new CalibrationConflictException(
             PROVIDER_LIMITS_UNAVAILABLE, DETAIL_PROVIDER_LIMITS_UNAVAILABLE, exception);
       }

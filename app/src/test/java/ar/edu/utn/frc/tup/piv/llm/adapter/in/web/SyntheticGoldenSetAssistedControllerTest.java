@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricDimensionRe
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricDimensionRequest.AnchorsRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.SyntheticGoldenSetProposalService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.EvaluatorAuthoringService;
@@ -130,7 +131,7 @@ class SyntheticGoldenSetAssistedControllerTest {
   void withTheAssistantOffTheAssistedPathIsNotAvailable() {
     var off = controller(null);
 
-    assertThatThrownBy(() -> off.propose(COURSE, null, assisted(2))).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> off.propose(COURSE, null, assisted(2))).isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> off.get(COURSE, UUID.randomUUID())).isInstanceOf(ResponseStatusException.class);
     assertThatThrownBy(() -> new SyntheticGoldenSetController(templates, auth, courses).get(COURSE, UUID.randomUUID()))
         .isInstanceOf(ResponseStatusException.class);
@@ -145,8 +146,8 @@ class SyntheticGoldenSetAssistedControllerTest {
     var noContext = new SyntheticGoldenSetController.ProposeRequest(2, null, null, rubric());
     var nullDimension = new SyntheticGoldenSetController.ProposeRequest(2, null,
         new SyntheticGoldenSetController.ChallengeContext(null, "e"), Arrays.asList((RubricDimensionRequest) null));
-    assertThatThrownBy(() -> on.propose(COURSE, null, noContext)).isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> on.propose(COURSE, null, nullDimension)).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> on.propose(COURSE, null, noContext)).isInstanceOf(CodedException.class);
+    assertThatThrownBy(() -> on.propose(COURSE, null, nullDimension)).isInstanceOf(CodedException.class);
     verify(authoring, never()).submit(any(), any());
   }
 

@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CorrectionCommand;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CorrectionOrigin;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CorrectionOutcome;
@@ -18,10 +20,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 /** El docente corrige o confirma la nota de un intento (US #4424).
  * Agrega un registro: la evaluación original no cambia. */
@@ -71,7 +71,7 @@ public class EvaluationCorrectionService {
    * @param teacherId docente que corrige
    * @param command pedido de corrección
    * @return la corrección registrada
-   * @throws ResponseStatusException 400, 404 o 409 */
+   * @throws CodedException 400, 404 o 409 */
   @Transactional
   public EvaluationCorrection correct(
       UUID courseId, UUID attemptId, UUID teacherId, CorrectionCommand command) {
@@ -82,8 +82,10 @@ public class EvaluationCorrectionService {
             .filter(row -> row.courseCohortId().equals(courseId))
             .orElseThrow(
                 () ->
-                    new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, TeacherEvaluationQueryService.NOT_FOUND));
+                    new CodedException(
+                        CatalogCodes.LLM_EVALUATION_NOT_FOUND,
+                        TeacherEvaluationQueryService.NOT_FOUND,
+                        Map.of("attemptId", attemptId.toString())));
     corrections.lock(evaluation.id());
     ScoreSnapshot previous =
         corrections
@@ -109,8 +111,10 @@ public class EvaluationCorrectionService {
             .insert(correction)
             .orElseThrow(
                 () ->
-                    new ResponseStatusException(
-                        HttpStatus.CONFLICT, "La apelación de esta nota ya fue resuelta"));
+                    new CodedException(
+                        CatalogCodes.LLM_APPEAL_ALREADY_RESOLVED,
+                        "La apelación de esta nota ya fue resuelta",
+                        Map.of("attemptId", attemptId.toString())));
     publish(saved, evaluation);
     return saved;
   }
@@ -145,8 +149,10 @@ public class EvaluationCorrectionService {
         .map(EvaluationAppeal::id)
         .orElseThrow(
             () ->
-                new ResponseStatusException(
-                    HttpStatus.CONFLICT, "Esa nota no tiene una apelación para resolver"));
+                new CodedException(
+                    CatalogCodes.LLM_APPEAL_NOT_FOUND_FOR_GRADE,
+                    "Esa nota no tiene una apelación para resolver",
+                    Map.of("evaluationId", evaluation.id().toString())));
   }
 
   private static ScoreSnapshot original(PublishedEvaluationForCorrection evaluation) {
@@ -209,11 +215,15 @@ public class EvaluationCorrectionService {
 
   private static void requireScore(Integer score, String field) {
     if (score == null || score < 0 || score > MAX_SCORE) {
-      throw badRequest(field + " debe estar entre 0 y " + MAX_SCORE);
+      throw CatalogCodes.invalid(
+          field + " debe estar entre 0 y " + MAX_SCORE,
+          field,
+          CatalogCodes.VALIDATION_OUT_OF_RANGE,
+          Map.of("min", 0, "max", MAX_SCORE));
     }
   }
 
-  private static ResponseStatusException badRequest(String reason) {
-    return new ResponseStatusException(HttpStatus.BAD_REQUEST, reason);
+  private static CodedException badRequest(String reason) {
+    return CatalogCodes.invalid(reason);
   }
 }

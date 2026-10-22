@@ -166,7 +166,9 @@ class RagBenchmarkControllerTest {
             post(URL + "/runs")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"course_cohort_id\":\"" + COHORT + "\",\"min_score\":1.5}"))
-        .andExpect(status().isUnprocessableEntity());
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+        .andExpect(jsonPath("$.errors[0].field").value("min_score"));
   }
 
   @Test

@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.VerificationPolicy;
 import java.time.Clock;
@@ -11,6 +13,7 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 class VerificationPolicyServiceTest {
   private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
@@ -40,8 +43,8 @@ class VerificationPolicyServiceTest {
 
     var context = new VerificationPolicyService.RequestContext("req-2", "trace-2");
     assertThatThrownBy(() -> service.disable(cohort, actor, "  ", context))
-        .isInstanceOf(VerificationPolicyService.VerificationPolicyException.class)
-        .hasMessage(VerificationPolicyService.DISABLE_REASON_REQUIRED);
+        .isInstanceOfSatisfying(VerificationPolicyService.VerificationPolicyException.class,
+        error -> assertCoded(error, "VERIFICATION_DISABLE_REASON_REQUIRED", HttpStatus.BAD_REQUEST));
     var disabled = service.disable(cohort, actor, "operational pause", context);
 
     assertThat(disabled.enabled()).isFalse();
@@ -73,14 +76,35 @@ class VerificationPolicyServiceTest {
         UUID.randomUUID(), false, 3600, " ",
         new VerificationPolicyService.PolicyActorContext(UUID.randomUUID(),
             new VerificationPolicyService.RequestContext("req", null)))))
-        .isInstanceOf(VerificationPolicyService.VerificationPolicyException.class)
-        .hasMessage("VERIFICATION_DISABLE_REASON_REQUIRED");
+        .isInstanceOfSatisfying(VerificationPolicyService.VerificationPolicyException.class,
+        error -> assertCoded(error, "VERIFICATION_DISABLE_REASON_REQUIRED", HttpStatus.BAD_REQUEST));
   }
 
   @Test
   void getPolicyReturnsNotFoundWhenNoPolicyExists() {
     assertThatThrownBy(() -> service.getPolicy(UUID.randomUUID()))
-        .isInstanceOf(IllegalArgumentException.class).hasMessage("VERIFICATION_NOT_FOUND");
+        .isInstanceOfSatisfying(CodedException.class,
+        error -> assertCoded(error, "VERIFICATION_NOT_FOUND", HttpStatus.NOT_FOUND));
+  }
+
+  @Test
+  void disableAndChangeIntervalKeepTheLegacyConflictWhenThePolicyIsMissing() {
+    UUID cohort = UUID.randomUUID();
+    var context = new VerificationPolicyService.RequestContext("req", null);
+
+    assertThatThrownBy(() -> service.disable(cohort, UUID.randomUUID(), "pause", context))
+        .isInstanceOfSatisfying(CodedException.class, error -> {
+          assertCoded(error, "VERIFICATION_NOT_FOUND", HttpStatus.CONFLICT);
+          assertThat(error.params()).containsEntry("courseCohortId", cohort);
+        });
+    assertThatThrownBy(() -> service.changeInterval(cohort, UUID.randomUUID(), Duration.ofMinutes(5)))
+        .isInstanceOfSatisfying(CodedException.class,
+        error -> assertCoded(error, "VERIFICATION_NOT_FOUND", HttpStatus.CONFLICT));
+  }
+
+  private static void assertCoded(CodedException error, String code, HttpStatus status) {
+    assertThat(error.code()).isEqualTo(code);
+    assertThat(LlmErrorCode.statusOf(error)).isEqualTo(status);
   }
 
   private static final class CapturingRepository implements VerificationRepository {

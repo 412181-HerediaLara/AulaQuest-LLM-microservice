@@ -12,6 +12,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
@@ -40,7 +42,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 /** #6686 — idempotencia de punta a punta por message_id en AgentMentionService. */
 class AgentMentionIdempotencyTest {
@@ -184,8 +185,12 @@ class AgentMentionIdempotencyTest {
 
       assertThatThrownBy(() -> service.processMention(request("msg-slow", COHORT), ACTOR))
           .isInstanceOfSatisfying(
-              ResponseStatusException.class,
-              e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+              CodedException.class,
+              e -> {
+                assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.CONFLICT);
+                assertThat(e.code()).isEqualTo("LLM_AGENT_MENTION_IN_PROGRESS");
+                assertThat(e.params()).containsEntry("messageId", "msg-slow");
+              });
 
       release.countDown();
       assertThat(first.get(5, TimeUnit.SECONDS).orElseThrow().status())

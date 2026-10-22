@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditLoggingPort;
@@ -30,9 +32,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Orquestador principal de menciones al @agente (HU LLM-S18-H01). Implementa
  * recuperación RAG aislada por cohorte, abstención explícita BLOCKED_NO_SOURCE,
@@ -291,8 +291,8 @@ public class AgentMentionService {
           "Jailbreak detectado en mención de alumno '{}': abortando antes de RAG/LLM.",
           request.studentId());
       finish(AgentMentionMetrics.Outcome.GUARDRAIL_BLOCKED, request, actor, null, List.of());
-      throw new ResponseStatusException(
-          HttpStatus.BAD_REQUEST, "Intento de manipulación bloqueado");
+      throw new CodedException(
+          CatalogCodes.LLM_AGENT_GUARDRAIL_BLOCKED, "Intento de manipulación bloqueado");
     }
 
     if (ragQueryGuardrail != null) {
@@ -300,7 +300,8 @@ public class AgentMentionService {
       if (!guardrailResult.valid()) {
         LOG.warn("Guardarraíl RAG activado en mención: status='{}'", guardrailResult.status());
         finish(AgentMentionMetrics.Outcome.GUARDRAIL_BLOCKED, request, actor, null, List.of());
-        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, guardrailResult.userMessage());
+        throw new CodedException(
+            CatalogCodes.LLM_AGENT_GUARDRAIL_BLOCKED, guardrailResult.userMessage());
       }
     }
 

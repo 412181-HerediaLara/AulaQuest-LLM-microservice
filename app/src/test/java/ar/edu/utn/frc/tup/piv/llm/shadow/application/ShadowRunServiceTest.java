@@ -8,15 +8,19 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ShadowRunAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.shadow.domain.ShadowRun;
 import java.time.OffsetDateTime;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.http.HttpStatus;
 
 class ShadowRunServiceTest {
   private final ShadowRunStore store = mock(ShadowRunStore.class);
@@ -104,8 +108,8 @@ class ShadowRunServiceTest {
                     command(ShadowRun.Source.TUTOR_CONVERSATIONS, null, 5, null),
                     key,
                     actor))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("calibración activa");
+        .hasMessageContaining("calibración activa")
+        .satisfies(error -> assertCoded(error, "LLM_SHADOW_NO_ACTIVE_CALIBRATION", HttpStatus.CONFLICT));
     verify(store, never()).create(any());
   }
 
@@ -120,8 +124,9 @@ class ShadowRunServiceTest {
                     command(ShadowRun.Source.TUTOR_CONVERSATIONS, null, 5, null),
                     key,
                     actor))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("la misma");
+        .hasMessageContaining("la misma")
+        .satisfies(error -> assertCoded(
+            error, "LLM_SHADOW_CANDIDATE_IS_ACTIVE", HttpStatus.UNPROCESSABLE_ENTITY));
   }
 
   @Test
@@ -163,8 +168,8 @@ class ShadowRunServiceTest {
             () ->
                 service.enqueue(
                     course, command(ShadowRun.Source.GOLDEN_SET, null, 5, null), key, actor))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("goldenSetVersionId");
+        .hasMessageContaining("goldenSetVersionId")
+        .satisfies(error -> assertInvalid(error, "goldenSetVersionId", "VALIDATION_REQUIRED"));
     assertThatThrownBy(
             () ->
                 service.enqueue(
@@ -172,8 +177,8 @@ class ShadowRunServiceTest {
                     command(ShadowRun.Source.TUTOR_CONVERSATIONS, UUID.randomUUID(), 5, null),
                     key,
                     actor))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("solo aplica");
+        .hasMessageContaining("solo aplica")
+        .satisfies(error -> assertInvalid(error, "goldenSetVersionId", "VALIDATION_INVALID_VALUE"));
     assertThatThrownBy(
             () ->
                 service.enqueue(
@@ -181,8 +186,12 @@ class ShadowRunServiceTest {
                     command(ShadowRun.Source.TUTOR_CONVERSATIONS, null, 101, null),
                     key,
                     actor))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("entre 1 y 100");
+        .hasMessageContaining("entre 1 y 100")
+        .satisfies(error -> {
+          assertInvalid(error, "sampleSize", "VALIDATION_OUT_OF_RANGE");
+          assertThat(((CodedException) error).errors().get(0))
+              .containsEntry("params", Map.of("min", 1, "max", 100));
+        });
     assertThatThrownBy(
             () ->
                 service.enqueue(
@@ -190,7 +199,7 @@ class ShadowRunServiceTest {
                     command(ShadowRun.Source.TUTOR_CONVERSATIONS, null, 0, null),
                     key,
                     actor))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertInvalid(error, "sampleSize", "VALIDATION_OUT_OF_RANGE"));
     assertThatThrownBy(
             () ->
                 service.enqueue(
@@ -198,15 +207,34 @@ class ShadowRunServiceTest {
                     command(ShadowRun.Source.TUTOR_CONVERSATIONS, null, 5, 0.0),
                     key,
                     actor))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("divergenceThreshold");
+        .hasMessageContaining("divergenceThreshold")
+        .satisfies(error -> assertInvalid(error, "divergenceThreshold", "VALIDATION_OUT_OF_RANGE"));
     assertThatThrownBy(
             () ->
                 service.enqueue(
                     course, new ShadowRunService.Command(null, null, null, 5, null), key, actor))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("obligatorios");
+        .hasMessageContaining("obligatorios")
+        .satisfies(error -> {
+          assertThat(((CodedException) error).errors())
+              .extracting(entry -> entry.get("field"))
+              .containsExactly("candidateRubricVersionId", "source");
+          assertInvalid(error, "candidateRubricVersionId", "VALIDATION_REQUIRED");
+        });
     verify(store, never()).create(any());
+  }
+
+  private static void assertCoded(Throwable error, String code, HttpStatus status) {
+    assertThat(error).isInstanceOfSatisfying(CodedException.class, coded -> {
+      assertThat(coded.code()).isEqualTo(code);
+      assertThat(LlmErrorCode.statusOf(coded)).isEqualTo(status);
+    });
+  }
+
+  private static void assertInvalid(Throwable error, String field, String fieldCode) {
+    assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(((CodedException) error).errors())
+        .anySatisfy(entry -> assertThat(entry)
+            .containsEntry("field", field).containsEntry("code", fieldCode));
   }
 
   @Test
