@@ -335,6 +335,9 @@ validación final es la del servicio:
 | `TRUE_FALSE` | `correct_answer` (booleano) | sin opciones |
 | `SHORT_ANSWER` | `expected_answer` (texto) | una palabra, sin espacios, hasta 40 caracteres, presente en `source.text` |
 | `OPEN_ANSWER` | `expected_answer` (texto) | respuesta guía de 20 a 1000 caracteres; la corrige el docente |
+| `MATCHING` | `pairs` (lista de `{ left, right }`) | entre 2 y 8 pares; los elementos de cada lado, distintos entre sí |
+| `ORDERING` | `ordered_items` (lista de textos) | entre 3 y 8 elementos distintos, en el orden correcto |
+| `MISSING_WORD` | `text`, `gaps` (lista de `{ options, correct_index }`) | un `___` en `text` por hueco; entre 1 y 5 huecos; entre 2 y 4 opciones distintas por hueco y un índice existente |
 
 > Los nombres son los del banco de teóricos (`ItemType`). Antes el generador usaba `SINGLE_WORD` y `ESSAY`; ver [`unificacion-tipos-generador.md`](unificacion-tipos-generador.md).
 
@@ -357,7 +360,8 @@ validación final es la del servicio:
 { "statement": "…", "options": ["…", "…", "…", "…"], "correct_option_index": 0 }
 ```
 
-- Para `TRUE_FALSE` va `correct_answer`; para `SHORT_ANSWER` y `OPEN_ANSWER`, `expected_answer`.
+- Para `TRUE_FALSE` va `correct_answer`; para `SHORT_ANSWER` y `OPEN_ANSWER`, `expected_answer`; para `MATCHING`,
+  `pairs`; para `ORDERING`, `ordered_items`; para `MISSING_WORD`, `text` y `gaps`.
 - Editar una pregunta aprobada o descartada la vuelve a `PENDING`.
 
 **E6, revisar:**
@@ -454,8 +458,11 @@ El front da de alta cada pregunta aprobada con `POST /api/theoretical-challenge/
 | `TRUE_FALSE` | `TRUE_FALSE` | `{}` | `{ "correct_value": <correct_answer> }` |
 | `SHORT_ANSWER` | `SHORT_ANSWER` | `{}` | `{ "answers": [<expected_answer>] }` |
 | `OPEN_ANSWER` | `OPEN_ANSWER` | `{ "instructions": <statement> }` | `{ "rubric": <expected_answer> }` |
+| `MATCHING` | `MATCHING` | `{ "left": [<cada left>], "right": [<cada right, en otro orden>] }` | `{ "pairs": [<pairs>] }` |
+| `ORDERING` | `ORDERING` | `{ "items": [<ordered_items, en otro orden>] }` | `{ "order": [<ordered_items>] }` |
+| `MISSING_WORD` | `MISSING_WORD` | `{ "text": <text>, "gaps": [{ "options": [<options>] }] }` | `{ "gaps": [{ "correct_index": <correct_index> }] }` |
 
-- `statement` pasa igual en los cuatro tipos.
+- `statement` pasa igual en todos los tipos.
 - **Lo que no se importa:**
   - `difficulty`, porque el ítem no tiene ese campo;
   - `source`, que fue solo para la revisión;
