@@ -13,6 +13,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Service;
 
 /** {@link TutorRagContextPort} sobre la recuperación por cohorte que ya existe
@@ -35,12 +36,13 @@ public class TutorRagContextService implements TutorRagContextPort {
 
   /** @param ragQueryParam recuperación aislada por cohorte
    * @param supportPoliciesParam política de respaldo vigente
-   * @param unitOrdersParam consulta de orden de unidad por sección */
+   * @param unitOrdersParam consulta de orden de unidad por sección; null deja
+   *     la búsqueda sin tope de unidad */
   @Autowired
   public TutorRagContextService(
       RagQueryService ragQueryParam,
       SupportPolicyPort supportPoliciesParam,
-      @Autowired(required = false) RagUnitOrderQueryPort unitOrdersParam) {
+      @Nullable RagUnitOrderQueryPort unitOrdersParam) {
     this.ragQuery = ragQueryParam;
     this.supportPolicies = supportPoliciesParam;
     this.unitOrders = unitOrdersParam;

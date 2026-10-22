@@ -1293,7 +1293,7 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TutorInteractionInput'}}}}
       responses:
         '200': { description: Respuesta del tutor, content: { application/json: { schema: { $ref: '#/components/schemas/TutorInteractionResponse' } } } }
-        '400': { description: Falta el header Idempotency-Key o el cuerpo no es JSON válido, content: { application/problem+json: { schema: { type: object } } } }
+        '400': { description: Falta el header Idempotency-Key, el cuerpo no es JSON válido o course_section_id no es un uuid, content: { application/problem+json: { schema: { type: object } } } }
         '401': { description: Servicio o scope incorrecto, content: { application/problem+json: { schema: { type: object } } } }
         '403': { description: X-Delegated-User presente pero inválido o distinto de learner_id, content: { application/problem+json: { schema: { type: object } } } }
         '404': { description: Conversación especificada en conversacion_id inexistente o ajena al alumno, content: { application/problem+json: { schema: { type: object } } } }

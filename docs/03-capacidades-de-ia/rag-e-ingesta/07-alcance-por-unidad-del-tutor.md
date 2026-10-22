@@ -111,5 +111,7 @@ La migración `V168__rag_material_unit_scope.sql` es puramente aditiva y no real
    El material indexado antes de la migración V168 carece de `course_section_id`, `unit_section_id` y `unit_order` (`NULL`). En consecuencia, es considerado material general del curso y permanece visible para todas las unidades hasta que Cursos republique el material con los nuevos metadatos.
 3. **Inconsistencias o datos sucios en Cursos:**
    Si en Cursos se clasifica material en secciones erróneas (por ejemplo, apuntes de la Unidad 3 asociados a la Unidad 1 o descripciones anómalas), el filtro de `llm-service` actuará conforme a los metadatos suministrados en el evento. La exactitud del filtro depende de la rigurosidad de los datos de origen.
-4. **Seguridad y confidencialidad:**
+4. **Sacar un material de una unidad (republicación):**
+   Al republicar un material ya indexado, la persistencia conserva el valor anterior de `course_section_id`, `unit_section_id` y `unit_order` cuando el evento no los trae (`coalesce`, FR-003). Si Cursos mueve un material de una unidad a la raíz del curso y lo republica sin esos campos, el material conserva su `unit_order` viejo y sigue oculto para los alumnos de unidades anteriores. Para sacarlo de una unidad, Cursos debe republicarlo con `unit_order` explícito (el de la nueva ubicación). Reemplazar los tres campos en bloque queda para un PR aparte.
+5. **Seguridad y confidencialidad:**
    La consulta, el filtrado y el registro de advertencias se ejecutan sin almacenar ni exponer prompts de sistema, soluciones de desafíos ni credenciales de API.

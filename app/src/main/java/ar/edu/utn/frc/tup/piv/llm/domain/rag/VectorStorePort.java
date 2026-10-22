@@ -59,7 +59,9 @@ public interface VectorStorePort {
     return searchTopK(courseCohortId, documentIds, queryVector, topK);
   }
 
-  /** Búsqueda acotada por unidad (HU 11990). {@inheritDoc} */
+  /** Búsqueda acotada por unidad (HU 11990). El default <b>no filtra</b>: ignora
+   * {@code maxUnitOrder}; un adaptador que deba respetarlo lo sobrescribe
+   * (como {@code PgVectorStoreAdapter}). {@inheritDoc} */
   default List<DocumentChunk> searchTopKUpToUnit(
       UUID courseCohortId,
       List<UUID> documentIds,

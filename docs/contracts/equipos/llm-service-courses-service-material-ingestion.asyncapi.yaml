@@ -59,6 +59,11 @@ info:
     desafío y de las anteriores. Sin ellos, el material es visible para cualquier unidad (como hasta
     la 1.5.0). Un valor inválido (no uuid, o un orden negativo o no entero) se ignora, no rechaza el
     material.
+
+    Al republicar un material ya indexado, los campos que faltan conservan el valor anterior (no
+    se borran). Para sacar un material de una unidad, Cursos debe republicarlo con `unit_order`
+    explícito (el de la nueva ubicación); si lo republica sin los tres campos, sigue oculto para
+    las unidades anteriores a la que tenía.
 defaultContentType: application/json
 servers:
   eventBus:

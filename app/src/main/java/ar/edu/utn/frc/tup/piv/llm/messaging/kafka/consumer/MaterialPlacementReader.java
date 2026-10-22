@@ -7,7 +7,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Lector de ubicacion de material desde payloads JSON.
+ * Lector de ubicación de material desde payloads JSON.
  */
 final class MaterialPlacementReader {
 
@@ -18,9 +18,9 @@ final class MaterialPlacementReader {
   private MaterialPlacementReader() { }
 
   /**
-   * Lee la ubicacion de unidad desde un payload.
+   * Lee la ubicación de unidad desde un payload.
    * @param payload nodo JSON raiz
-   * @return ubicacion de material resuelta
+   * @return ubicación de material resuelta
    */
   static MaterialPlacement read(JsonNode payload) {
     return MaterialPlacement.ofNullable(
@@ -49,7 +49,7 @@ final class MaterialPlacementReader {
     if (payload == null) {
       return null;
     }
-    JsonNode node = payload.isObject() ? payload.get("unit_order") : payload;
+    JsonNode node = payload.get("unit_order");
     if (node == null || node.isNull()) {
       return null;
     }
