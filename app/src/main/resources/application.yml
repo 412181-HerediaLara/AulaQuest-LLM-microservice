@@ -92,6 +92,15 @@ llm:
     # con ":free", solo la gratuita. Vacío ofrece el catálogo entero del proveedor.
     discovery:
       allowed-models: ${LLM_PROVIDERS_DISCOVERY_ALLOWED_MODELS:}
+    # Worker que certifica la ventana de contexto de cada deployment desde el catálogo /models del
+    # proveedor (calibración por draft). Sin snapshot certificado, el POST de calibración responde
+    # 409 accionable. El proveedor es la fuente de verdad: no hay límites hardcodeados.
+    capability-refresh:
+      enabled: ${LLM_PROVIDER_CAPABILITY_REFRESH_ENABLED:true}
+      initial-delay-ms: ${LLM_PROVIDER_CAPABILITY_REFRESH_INITIAL_DELAY_MS:30000}
+      interval-ms: ${LLM_PROVIDER_CAPABILITY_REFRESH_INTERVAL_MS:300000}
+      batch-size: ${LLM_PROVIDER_CAPABILITY_REFRESH_BATCH_SIZE:5}
+      failure-backoff-ms: ${LLM_PROVIDER_CAPABILITY_REFRESH_FAILURE_BACKOFF_MS:1800000}
   # Red de seguridad por curso: corta antes del proveedor si el curso no usa IA.
   course-ai:
     enforce: ${LLM_COURSE_AI_ENFORCE:true}

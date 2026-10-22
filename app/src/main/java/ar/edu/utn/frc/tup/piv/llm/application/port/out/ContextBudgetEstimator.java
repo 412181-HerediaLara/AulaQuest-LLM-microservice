@@ -13,4 +13,11 @@ public interface ContextBudgetEstimator {
    * @return deterministic estimate
    */
   SkillContextBudget estimate(String model, Map<String, String> components, long limitTokens);
+
+  /**
+   * Identifies the tokenizer this estimator actually counts with for a model.
+   * @param model model identifier, or {@code null} when unknown
+   * @return stable tokenizer identifier suitable for certification metadata
+   */
+  String tokenizerIdFor(String model);
 }

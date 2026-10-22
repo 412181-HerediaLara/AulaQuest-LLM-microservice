@@ -21,7 +21,6 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.function.Function;
 
 /** Adapter para OpenAI, Groq y cualquier endpoint con el contrato de OpenAI
@@ -137,12 +136,7 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
               .build();
       JsonNode values = json.readTree(responseTransport.apply(request)).path("data");
       boolean groq = OpenAiModelCatalog.isGroq(baseUrl(credential));
-      return values.findValuesAsText("id").stream()
-          .filter(OpenAiModelCatalog::isChatModel)
-          .filter(id -> !groq || OpenAiModelCatalog.isAllowed(id))
-          .sorted()
-          .map(value -> new ModelDescriptor(value, value, null, capabilitiesFor(value), Map.of()))
-          .toList();
+      return OpenAiCompatibleModelCatalog.chatModels(values, groq, this::capabilitiesFor);
     } catch (java.io.IOException exception) {
       throw new ProviderException(
           "MODEL_DISCOVERY_FAILED", "No se pudieron descubrir modelos", exception);
