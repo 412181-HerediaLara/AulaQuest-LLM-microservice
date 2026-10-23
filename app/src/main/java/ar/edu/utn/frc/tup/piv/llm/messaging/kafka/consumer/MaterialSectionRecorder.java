@@ -1,0 +1,46 @@
+package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.MaterialSectionPort;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/** Guarda la sección de Cursos de cada material publicado, para el filtro de
+ * material público del agente (V180). */
+final class MaterialSectionRecorder {
+  /** Registro de diagnóstico. */
+  private static final Logger LOG = LoggerFactory.getLogger(MaterialSectionRecorder.class);
+  /** Campo del payload con la sección. */
+  private static final String SECTION_FIELD = "course_section_id";
+
+  /** Dónde se guarda; {@code null} en los constructores de prueba. */
+  private final MaterialSectionPort sections;
+
+  /** @param sectionsParam dónde se guarda, o {@code null} para no guardar */
+  MaterialSectionRecorder(MaterialSectionPort sectionsParam) {
+    this.sections = sectionsParam;
+  }
+
+  /** Un evento sin el campo deja la sección desconocida; {@code null} es
+   * material de la cohorte, sin sección.
+   * @param payload nodo `payload` de un {@code COURSE_MATERIAL_PUBLISHED}
+   * @param courseCohortId cohorte ya validada
+   * @param materialId material ya validado */
+  void record(JsonNode payload, String courseCohortId, String materialId) {
+    if (sections == null || !payload.has(SECTION_FIELD)) {
+      return;
+    }
+    JsonNode field = payload.get(SECTION_FIELD);
+    UUID section = null;
+    if (!field.isNull()) {
+      try {
+        section = UUID.fromString(field.asText());
+      } catch (IllegalArgumentException notUuid) {
+        LOG.warn("course_section_id inválido, sección desconocida [materialId={}]", materialId);
+        return;
+      }
+    }
+    sections.put(UUID.fromString(courseCohortId), materialId, section);
+  }
+}

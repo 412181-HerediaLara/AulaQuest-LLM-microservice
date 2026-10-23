@@ -116,7 +116,7 @@ class AgentMentionMetricsTest {
         .containsExactlyInAnyOrder(
             "answered", "abstained", "moderation_blocked", "moderation_held",
             "quota_exceeded", "guardrail_blocked", "dropped_role", "course_disabled",
-            "loop_suspected", "ai_disabled");
+            "loop_suspected", "ai_disabled", "failed");
     new AgentMentionMetrics().recordOutcome(AgentMentionMetrics.Outcome.ANSWERED, COURSE_G);
     assertThat(registry.find(AgentMentionMetrics.OUTCOMES).tag(AgentMentionMetrics.COURSE_TAG, COURSE_G)
         .counters()).isEmpty();

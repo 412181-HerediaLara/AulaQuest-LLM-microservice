@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -87,7 +88,7 @@ public interface AgentMentionLogPort {
     }
     /** Copia defensivamente las citas. */
     public Recorded {
-      citations = List.copyOf(java.util.Objects.requireNonNullElse(citations, List.of()));
+      citations = List.copyOf(Objects.requireNonNullElse(citations, List.of()));
     }
 
     /** @return {@code true} si otro pedido la está procesando */
@@ -116,19 +117,40 @@ public interface AgentMentionLogPort {
    * @param economicError rechazo seguro, si existe */
   record FinancialIdentity(UUID actorUserId, String fingerprint, String economicError) { }
 
-  /** @param messageId id del mensaje del chat (idempotencia)
-   * @param courseCohortId curso-cohorte
-   * @param threadId hilo del chat
-   * @param senderRole rol declarado por el emisor
-   * @param actorUserId identidad resuelta del actor, o {@code null}
-   * @param mentionText texto de la mención */
+  // Mención recibida: messageId es la clave de idempotencia (el id del mensaje
+  // por HTTP, el request_id por evento); place dice por dónde llegó y dónde.
   record Mention(
       String messageId,
       UUID courseCohortId,
       String threadId,
       String senderRole,
       UUID actorUserId,
-      String mentionText) { }
+      String mentionText,
+      Place place) {
+    /** Sin lugar: llegó por HTTP desde chat. */
+    public Mention {
+      place = Objects.requireNonNullElse(place, Place.HTTP);
+    }
+
+    /** @param messageIdParam id del mensaje del chat (por HTTP, sin lugar)
+     * @param course curso-cohorte
+     * @param thread hilo del chat
+     * @param role rol declarado por el emisor
+     * @param actor identidad resuelta del actor, o {@code null}
+     * @param text texto de la mención */
+    public Mention(String messageIdParam, UUID course, String thread, String role, UUID actor, String text) {
+      this(messageIdParam, course, thread, role, actor, text, Place.HTTP);
+    }
+  }
+
+  /** @param source chat_http, chat_event o community_event (V179)
+   * @param contextType tipo de lugar, o {@code null}
+   * @param contextId canal o hilo, o {@code null}
+   * @param triggerMessageId mensaje que mencionó, o {@code null} */
+  record Place(String source, String contextType, String contextId, String triggerMessageId) {
+    /** Por HTTP desde chat, sin lugar informado. */
+    public static final Place HTTP = new Place("chat_http", null, null, null);
+  }
 
   /** @param mention la mención recibida
    * @param outcome resultado ({@code answered}, {@code abstained}, ...)
@@ -145,12 +167,21 @@ public interface AgentMentionLogPort {
       String traceparent) {
     /** Copia defensivamente las citas. */
     public Entry {
-      citations = List.copyOf(java.util.Objects.requireNonNullElse(citations, List.of()));
+      citations = List.copyOf(Objects.requireNonNullElse(citations, List.of()));
     }
   }
 
-  /** @param documentName documento citado
+  /** @param documentId documento citado, ausente en filas anteriores a V179
+   * @param documentName nombre del documento
    * @param pageNumber página
+   * @param chunkIndex fragmento, ausente en filas anteriores a V179
    * @param excerpt extracto citado */
-  record Citation(String documentName, int pageNumber, String excerpt) { }
+  record Citation(UUID documentId, String documentName, int pageNumber, Integer chunkIndex, String excerpt) {
+    /** @param documentNameParam documento citado
+     * @param page página
+     * @param excerptParam extracto citado */
+    public Citation(String documentNameParam, int page, String excerptParam) {
+      this(null, documentNameParam, page, null, excerptParam);
+    }
+  }
 }

@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.12.0
+  version: 4.14.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.12.0 (aditivo)
+    ## Cambios de la 4.14.0 (aditivo)
 
     `POST /v1/courses/{courseCohortId}/open-answer-corrections`: el camino con IA pasa a evaluar con la
     rúbrica del docente (acuerdo LLM–Teóricos del 2026-10-23, `docs/registro/2026-10-23-g03-corrector-con-rubrica-del-docente.md`).
@@ -18,6 +18,22 @@ info:
     la misma clave vuelve a intentar con IA. `needs_review` sigue en `true` en el camino con rúbrica.
     `SEMANTIC_MATCH`, `SEMANTIC_MISMATCH`, `JUDGED_CONFIDENT` y `JUDGED_LOW_CONFIDENCE` quedan solo por
     compatibilidad con respuestas guardadas.
+
+    ## Cambios de la 4.13.0 (aditivo)
+
+    El `@agente` responde en el canal del curso y en los foros, usando solo material de secciones de Cursos abiertas
+    para todo el curso (visibles, sin restricciones de grupo o prerrequisito y con las fechas abiertas hoy). Las
+    menciones llegan por eventos (`CHAT_AGENT_MENTIONED` y `COMMUNITY_AGENT_MENTIONED`) y el resultado sale con
+    `AGENT_MENTION_RESOLVED` (AsyncAPI 9.11.1).
+    - `POST /v1/agent/mentions` sigue fuera de este contrato (pendiente, ver COBERTURA-DE-CONTRATOS.md): el pedido no
+      cambia, las citas suman `document_id` y `chunk_index`, y queda por compatibilidad.
+    - Nuevos `GET` y `PUT /courses/{courseId}/agent`: el docente prende o apaga el agente en su curso. Por defecto el
+      agente atiende todos los cursos (`llm.agent.enablement-mode=all`); el modo `per-course` es un rollout aparte,
+      con los cursos activos habilitados antes.
+
+    ## Cambios de la 4.12.0 (aditivo)
+
+    El generador de preguntas teóricas suma dos tipos: `NUMERIC` (respuesta numérica con margen) y `CLOZE` (texto con huecos, cada uno con su propio tipo y puntaje). `type_percent` acepta las claves nuevas en mayúscula y en snake_case. `DraftQuestion` y `EditDraftQuestion` suman los campos opcionales `expected_value`, `tolerance` y `blanks`; `text` pasa a usarse también en `CLOZE`. Nuevo esquema `DraftQuestionBlank`. Los siete tipos existentes, sus campos, las rutas y los errores no cambian: un consumidor que no conoce los tipos nuevos sigue funcionando.
 
     ## Cambios de la 4.11.0 (aditivo)
 
@@ -895,6 +911,22 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor]}}]
       responses: {'204': {description: No activation left}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent:
+    get:
+      summary: 'Whether the @agente answers the mentions of the course channel and the forums'
+      description: 'Active human teacher of the course. Without a saved setting the agent is off (per-course mode).'
+      operationId: getCourseAgent
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: The setting, content: {application/json: {schema: {$ref: '#/components/schemas/CourseAgentSetting'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: 'Turn the @agente of the course on or off'
+      description: 'Human teacher with write permission in the course.'
+      operationId: setCourseAgent
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseAgentSettingInput'}}}}
+      responses: {'200': {description: The setting as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/CourseAgentSetting'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/consumption/credentials:
     get:
       tags: [AI consumption]
@@ -5859,7 +5891,7 @@ components:
       properties:
         kind: { type: string, enum: [THEORY, PRACTICAL], description: "El generador real de cada tipo llega con su historia; el simulado procesa ambos." }
         total_questions: { type: integer, minimum: 1, maximum: 30, description: "Tope configurable (llm.generator.max-questions)." }
-        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta; suma 100. La clave se acepta en mayúscula (`MULTIPLE_CHOICE`) o en snake_case (`multiple_choice`, la que manda el front compartido); la misma clave en las dos formas se rechaza.", propertyNames: { enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER, MATCHING, ORDERING, MISSING_WORD, multiple_choice, true_false, short_answer, open_answer, matching, ordering, missing_word] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
+        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta; suma 100. La clave se acepta en mayúscula (`MULTIPLE_CHOICE`) o en snake_case (`multiple_choice`, la que manda el front compartido); la misma clave en las dos formas se rechaza.", propertyNames: { enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER, MATCHING, ORDERING, MISSING_WORD, NUMERIC, CLOZE, multiple_choice, true_false, short_answer, open_answer, matching, ordering, missing_word, numeric, cloze] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         difficulty_percent: { type: object, description: "Porcentaje entero por dificultad; suma 100. Un nivel único es 100 % en ese nivel. La clave se acepta en mayúscula (`EASY`) o en snake_case (`easy`).", propertyNames: { enum: [EASY, MEDIUM, HARD, easy, medium, hard] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         documents:
           type: array
@@ -5930,8 +5962,8 @@ components:
       required: [correct, needs_review, review_reason, correction_path, reference_kind, matched_terms, missing_terms, suspect_answer, corrector_version]
       properties:
         correct: { type: boolean, description: La respuesta parece correcta. }
-        needs_review: { type: boolean, description: "El docente tiene que revisarla. Siempre true; solo una respuesta guardada antes de la 4.12.0 con JUDGED_CONFIDENT puede traer false." }
-        review_reason: { type: string, enum: [FULL_COVERAGE, PARTIAL_COVERAGE, NO_COVERAGE, NO_SUPPORT, RUBRIC_MET, RUBRIC_NOT_MET, SEMANTIC_MATCH, SEMANTIC_MISMATCH, JUDGED_CONFIDENT, JUDGED_LOW_CONFIDENCE], description: "Motivo de la revisión. Los cuatro primeros, del camino sin IA; RUBRIC_MET y RUBRIC_NOT_MET, del camino con rúbrica. SEMANTIC_* y JUDGED_* ya no se producen desde la 4.12.0: quedan por respuestas guardadas. Un valor desconocido se trata como revisar." }
+        needs_review: { type: boolean, description: "El docente tiene que revisarla. Siempre true; solo una respuesta guardada antes de la 4.14.0 con JUDGED_CONFIDENT puede traer false." }
+        review_reason: { type: string, enum: [FULL_COVERAGE, PARTIAL_COVERAGE, NO_COVERAGE, NO_SUPPORT, RUBRIC_MET, RUBRIC_NOT_MET, SEMANTIC_MATCH, SEMANTIC_MISMATCH, JUDGED_CONFIDENT, JUDGED_LOW_CONFIDENCE], description: "Motivo de la revisión. Los cuatro primeros, del camino sin IA; RUBRIC_MET y RUBRIC_NOT_MET, del camino con rúbrica. SEMANTIC_* y JUDGED_* ya no se producen desde la 4.14.0: quedan por respuestas guardadas. Un valor desconocido se trata como revisar." }
         correction_path: { type: string, enum: [NO_AI, AI], description: Camino que la resolvió. AI solo en un curso con IA, con el camino encendido y ai_outcome APPLIED. }
         reference_kind: { type: string, enum: [GENERATOR_SOURCE, STATEMENT_SEARCH, NONE], description: De dónde salió el material. }
         coverage: { type: number, minimum: 0, maximum: 1, description: Proporción de términos clave presentes. Ausente con NO_SUPPORT. }
@@ -5939,7 +5971,7 @@ components:
         missing_terms: { type: array, items: { type: string }, description: Términos clave faltantes, normalizados. Solo para el docente. }
         suspect_answer: { type: boolean, description: La respuesta parece traer instrucciones dirigidas a un modelo. No cambia correct ni review_reason. }
         corrector_version: { type: string, description: Versión de las reglas aplicadas. }
-        ai_outcome: { type: string, enum: [APPLIED, NOT_APPLIED, UNAVAILABLE], description: "Qué pasó con la IA. APPLIED - corrigió con la rúbrica. NOT_APPLIED - no correspondía (curso sin IA, IA apagada o respuesta sospechosa). UNAVAILABLE - debía corregir y no pudo (proveedor, plazo, salida inválida, bolsa o cuota agotadas), sin decir cuál; no se guarda bajo la clave de idempotencia y nunca se asienta sin el docente. Un valor desconocido se trata como UNAVAILABLE. Ausente en respuestas guardadas antes de la 4.12.0." }
+        ai_outcome: { type: string, enum: [APPLIED, NOT_APPLIED, UNAVAILABLE], description: "Qué pasó con la IA. APPLIED - corrigió con la rúbrica. NOT_APPLIED - no correspondía (curso sin IA, IA apagada o respuesta sospechosa). UNAVAILABLE - debía corregir y no pudo (proveedor, plazo, salida inválida, bolsa o cuota agotadas), sin decir cuál; no se guarda bajo la clave de idempotencia y nunca se asienta sin el docente. Un valor desconocido se trata como UNAVAILABLE. Ausente en respuestas guardadas antes de la 4.14.0." }
         score: { type: number, minimum: 0, maximum: 1, description: Puntaje sugerido por la rúbrica, de 0 a 1. Solo con ai_outcome APPLIED. No es una nota. }
         justification: { type: string, maxLength: 2000, description: "Por qué la rúbrica se cumple o no. Solo con ai_outcome APPLIED. Solo para el docente: nunca llega al alumno ni a los logs, y se muestra como texto." }
         prompt_version: { type: string, description: Versión del prompt base de LLM que produjo el resultado. Solo con ai_outcome APPLIED. }
@@ -5964,7 +5996,7 @@ components:
         opcional ausente no se envía. Solo lo ve el docente que hizo el pedido (el resto recibe 404): las indicaciones libres
         nunca llegan a otro docente.
       properties:
-        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta pedido.", propertyNames: { enum: [multiple_choice, true_false, short_answer, open_answer, matching, ordering, missing_word] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
+        type_percent: { type: object, description: "Porcentaje entero por tipo de pregunta pedido.", propertyNames: { enum: [multiple_choice, true_false, short_answer, open_answer, matching, ordering, missing_word, numeric, cloze] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         difficulty_percent: { type: object, description: "Porcentaje entero por dificultad pedido.", propertyNames: { enum: [easy, medium, hard] }, additionalProperties: { type: integer, minimum: 0, maximum: 100 } }
         documents:
           type: array
@@ -6025,7 +6057,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         position: { type: integer, minimum: 1 }
-        type: { type: string, enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER, MATCHING, ORDERING, MISSING_WORD] }
+        type: { type: string, enum: [MULTIPLE_CHOICE, TRUE_FALSE, SHORT_ANSWER, OPEN_ANSWER, MATCHING, ORDERING, MISSING_WORD, NUMERIC, CLOZE] }
         difficulty: { type: string, enum: [EASY, MEDIUM, HARD] }
         statement: { type: string, description: "Enunciado de la pregunta. Puede ser nulo si generation_failed es true." }
         options:
@@ -6045,12 +6077,20 @@ components:
           minItems: 3
           items: { type: string, minLength: 1 }
           description: "ORDERING: elementos en el orden correcto, sin repetidos. El orden en que se muestran lo decide quien presenta la pregunta."
-        text: { type: string, description: "MISSING_WORD: texto con un marcador `___` por cada hueco, en el mismo orden que `gaps`." }
+        text: { type: string, description: "MISSING_WORD y CLOZE: texto con un marcador `___` por cada hueco, en el mismo orden que `gaps` (MISSING_WORD) o `blanks` (CLOZE)." }
         gaps:
           type: array
           minItems: 1
           items: { $ref: '#/components/schemas/DraftQuestionGap' }
           description: "MISSING_WORD: opciones de cada hueco y la correcta."
+        expected_value: { type: number, description: "NUMERIC: valor esperado. Sale del fragmento fuente." }
+        tolerance: { type: number, minimum: 0, description: "NUMERIC: margen aceptado alrededor de `expected_value` (0 si el valor es exacto)." }
+        blanks:
+          type: array
+          minItems: 2
+          maxItems: 5
+          items: { $ref: '#/components/schemas/DraftQuestionBlank' }
+          description: "CLOZE: huecos en el mismo orden que los `___` de `text`."
         review_status: { type: string, enum: [PENDING, APPROVED, DISCARDED] }
         edited: { type: boolean, description: "Indica si la pregunta fue modificada manualmente por el docente." }
         regenerations_used: { type: integer, minimum: 0, maximum: 3, description: "Cantidad de regeneraciones consumidas por esta pregunta." }
@@ -6085,6 +6125,18 @@ components:
       properties:
         options: { type: array, minItems: 2, items: { type: string, minLength: 1 } }
         correct_index: { type: integer, minimum: 0, description: "Índice (desde 0) de la opción correcta." }
+    DraftQuestionBlank:
+      type: object
+      required: [type, points]
+      description: "Hueco de una pregunta CLOZE. Lleva los campos de su tipo con los mismos nombres que la pregunta: MULTIPLE_CHOICE usa `options` y `correct_option_index`; SHORT_ANSWER usa `expected_answer`; NUMERIC usa `expected_value` y `tolerance`."
+      properties:
+        type: { type: string, enum: [MULTIPLE_CHOICE, SHORT_ANSWER, NUMERIC] }
+        points: { type: number, exclusiveMinimum: 0, description: "Puntaje del hueco. El total de la pregunta es la suma; no viaja." }
+        options: { type: array, items: { type: string }, description: "MULTIPLE_CHOICE: opciones del hueco." }
+        correct_option_index: { type: integer, minimum: 0, description: "MULTIPLE_CHOICE: índice (desde 0) de la opción correcta." }
+        expected_answer: { type: string, description: "SHORT_ANSWER: una palabra presente en el fragmento." }
+        expected_value: { type: number, description: "NUMERIC: valor esperado." }
+        tolerance: { type: number, minimum: 0, description: "NUMERIC: margen aceptado." }
     EditDraftQuestion:
       type: object
       required: [statement]
@@ -6108,12 +6160,20 @@ components:
           minItems: 3
           items: { type: string, minLength: 1 }
           description: "ORDERING: elementos en el orden correcto, sin repetidos. El orden en que se muestran lo decide quien presenta la pregunta."
-        text: { type: string, description: "MISSING_WORD: texto con un marcador `___` por cada hueco, en el mismo orden que `gaps`." }
+        text: { type: string, description: "MISSING_WORD y CLOZE: texto con un marcador `___` por cada hueco, en el mismo orden que `gaps` (MISSING_WORD) o `blanks` (CLOZE)." }
         gaps:
           type: array
           minItems: 1
           items: { $ref: '#/components/schemas/DraftQuestionGap' }
           description: "MISSING_WORD: opciones de cada hueco y la correcta."
+        expected_value: { type: number, description: "NUMERIC: valor esperado. Sale del fragmento fuente." }
+        tolerance: { type: number, minimum: 0, description: "NUMERIC: margen aceptado alrededor de `expected_value` (0 si el valor es exacto)." }
+        blanks:
+          type: array
+          minItems: 2
+          maxItems: 5
+          items: { $ref: '#/components/schemas/DraftQuestionBlank' }
+          description: "CLOZE: huecos en el mismo orden que los `___` de `text`."
     ReviewDraftQuestion:
       type: object
       required: [review_status]
@@ -6449,6 +6509,18 @@ components:
       type: object
       required: [funded_usd, consumed_usd, remaining_usd]
       properties: {funded_usd: {$ref: '#/components/schemas/UsdAmount'}, consumed_usd: {$ref: '#/components/schemas/UsdAmount'}, remaining_usd: {$ref: '#/components/schemas/UsdAmount'}}
+    CourseAgentSettingInput:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: {type: boolean}
+    CourseAgentSetting:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: {type: boolean, description: 'Whether the agent answers in the course'}
+        updated_at: {type: string, format: date-time, description: 'Last change; absent if never changed'}
+        updated_by: {type: string, description: 'Who changed it'}
     PersonalKeyActivationInput:
       type: object
       required: [model_deployment_id]

@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentEnablementPort;
+import java.time.OffsetDateTime;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -31,10 +33,25 @@ public class CourseAgentSettingsRepository implements AgentEnablementPort {
             .orElse(false);
   }
 
-  /** Habilita o deshabilita el agente en un curso (carga administrativa y tests).
+  /** @param courseCohortId curso-cohorte
+   * @return la configuración guardada, o vacía si el curso no tiene fila */
+  @Override
+  public Optional<Setting> setting(UUID courseCohortId) {
+    return jdbc.query(
+            "select enabled, updated_at, updated_by from llm.course_agent_settings"
+                + " where course_cohort_id = ?",
+            (rs, row) -> new Setting(rs.getBoolean("enabled"),
+                rs.getObject("updated_at", OffsetDateTime.class), rs.getString("updated_by")),
+            courseCohortId)
+        .stream()
+        .findFirst();
+  }
+
+  /** Habilita o deshabilita el agente en un curso.
    * @param courseCohortId curso-cohorte
    * @param enabled si el agente queda habilitado
    * @param updatedBy quién hizo el cambio */
+  @Override
   public void save(UUID courseCohortId, boolean enabled, String updatedBy) {
     jdbc.update(
         "insert into llm.course_agent_settings (course_cohort_id, enabled, updated_by)"

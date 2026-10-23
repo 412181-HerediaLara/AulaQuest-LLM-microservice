@@ -338,6 +338,8 @@ validación final es la del servicio:
 | `MATCHING` | `pairs` (lista de `{ left, right }`) | entre 2 y 8 pares; los elementos de cada lado, distintos entre sí |
 | `ORDERING` | `ordered_items` (lista de textos) | entre 3 y 8 elementos distintos, en el orden correcto |
 | `MISSING_WORD` | `text`, `gaps` (lista de `{ options, correct_index }`) | un `___` en `text` por hueco; entre 1 y 5 huecos; entre 2 y 4 opciones distintas por hueco y un índice existente |
+| `NUMERIC` | `expected_value`, `tolerance` (números) | `tolerance` mayor o igual a 0 (0 si el valor es exacto); al generar, `expected_value` tiene que aparecer en `source.text` |
+| `CLOZE` | `text`, `blanks` (lista de `{ type, points, … }`) | un `___` en `text` por hueco; entre 2 y 5 huecos; cada hueco es `MULTIPLE_CHOICE` (`options`, `correct_option_index`), `SHORT_ANSWER` (`expected_answer`) o `NUMERIC` (`expected_value`, `tolerance`), con las reglas de ese tipo; `points` mayor que 0 (el generador pone 1) |
 
 > Los nombres son los del banco de teóricos (`ItemType`). Antes el generador usaba `SINGLE_WORD` y `ESSAY`; ver [`unificacion-tipos-generador.md`](unificacion-tipos-generador.md).
 
@@ -361,7 +363,9 @@ validación final es la del servicio:
 ```
 
 - Para `TRUE_FALSE` va `correct_answer`; para `SHORT_ANSWER` y `OPEN_ANSWER`, `expected_answer`; para `MATCHING`,
-  `pairs`; para `ORDERING`, `ordered_items`; para `MISSING_WORD`, `text` y `gaps`.
+  `pairs`; para `ORDERING`, `ordered_items`; para `MISSING_WORD`, `text` y `gaps`; para `NUMERIC`,
+  `expected_value` y `tolerance`; para `CLOZE`, `text` y `blanks` (la lista completa, con `type` y `points`
+  de cada hueco; el tipo de un hueco se puede cambiar).
 - Editar una pregunta aprobada o descartada la vuelve a `PENDING`.
 
 **E6, revisar:**
@@ -461,6 +465,8 @@ El front da de alta cada pregunta aprobada con `POST /api/theoretical-challenge/
 | `MATCHING` | `MATCHING` | `{ "left": [<cada left>], "right": [<cada right, en otro orden>] }` | `{ "pairs": [<pairs>] }` |
 | `ORDERING` | `ORDERING` | `{ "items": [<ordered_items, en otro orden>] }` | `{ "order": [<ordered_items>] }` |
 | `MISSING_WORD` | `MISSING_WORD` | `{ "text": <text>, "gaps": [{ "options": [<options>] }] }` | `{ "gaps": [{ "correct_index": <correct_index> }] }` |
+| `NUMERIC` | `NUMERIC` | `{}` | `{ "expected_value": <expected_value>, "tolerance": <tolerance> }` |
+| `CLOZE` | `CLOZE` | `{ "text": <text>, "blanks": [{ "payload": <payload del hueco> }] }` | `{ "total_points": <suma de points>, "blanks": [{ "type": <type>, "points": <points>, "criterion": <criterion del hueco> }] }` |
 
 - `statement` pasa igual en todos los tipos.
 - **Lo que no se importa:**
@@ -469,6 +475,11 @@ El front da de alta cada pregunta aprobada con `POST /api/theoretical-challenge/
   - los datos de la revisión.
 - **`OPEN_ANSWER`:** exige una consigna (`payload.instructions`). Como el generador solo da el
   enunciado, se usa el enunciado como consigna, y la respuesta guía queda como rúbrica del profesor.
+- **`CLOZE`:** el `payload` y el `criterion` de cada hueco salen de la fila de su tipo en esta misma
+  tabla (`MULTIPLE_CHOICE`, `SHORT_ANSWER` o `NUMERIC`). `total_points` no viaja en el borrador: es la
+  suma de los `points`, y el banco exige que coincidan. El banco no controla que haya un `___` por hueco;
+  el generador sí.
+
 ### 9.1 Importación sin duplicados
 
 > Es un cambio del back de Tema 04 (pendiente, con HU propia). No cambia nada del lado de Tema 07.

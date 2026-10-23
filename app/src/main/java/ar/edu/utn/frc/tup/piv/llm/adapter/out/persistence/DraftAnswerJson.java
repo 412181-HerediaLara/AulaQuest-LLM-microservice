@@ -18,7 +18,7 @@ import java.util.Map;
 final class DraftAnswerJson {
 
   /** Clave JSON para la respuesta correcta. */
-  private static final String CORRECT_ANSWER = "correct_answer";
+  static final String CORRECT_ANSWER = "correct_answer";
   /** Clave de la forma vieja de verdadero o falso. */
   private static final String CORRECT_LEGACY = "correct";
   /** Clave de la forma vieja de una sola palabra. */
@@ -28,7 +28,7 @@ final class DraftAnswerJson {
   /** Clave de la forma vieja de la respuesta guía. */
   private static final String EXPECTED_ANSWER_LEGACY = "expectedAnswer";
   /** Índice de la opción correcta en el JSON de opción múltiple. */
-  private static final String CORRECT_OPTION_INDEX = "correct_option_index";
+  static final String CORRECT_OPTION_INDEX = "correct_option_index";
   /** Clave de la forma vieja del índice correcto. */
   private static final String CORRECT_OPTION_INDEX_LEGACY = "correctIndex";
   /** Pares de emparejar en el JSON de la respuesta. */
@@ -40,11 +40,11 @@ final class DraftAnswerJson {
   /** Elementos de ordenar, en el orden correcto. */
   private static final String ORDERED_ITEMS = "ordered_items";
   /** Texto de completar, con un marcador por hueco. */
-  private static final String TEXT = "text";
+  static final String TEXT = "text";
   /** Huecos de completar. */
   private static final String GAPS = "gaps";
   /** Opciones de un hueco. */
-  private static final String OPTIONS = "options";
+  static final String OPTIONS = "options";
   /** Opción correcta de un hueco. */
   private static final String CORRECT_INDEX = "correct_index";
 
@@ -86,6 +86,12 @@ final class DraftAnswerJson {
       if (answer instanceof QuestionAnswer.MissingWord missing) {
         return mapper.writeValueAsString(Map.of(TEXT, missing.text(), GAPS, missing.gaps().stream()
             .map(gap -> Map.of(OPTIONS, gap.options(), CORRECT_INDEX, gap.correctIndex())).toList()));
+      }
+      if (answer instanceof QuestionAnswer.Numeric numeric) {
+        return mapper.writeValueAsString(ClozeAnswerJson.numericModel(numeric));
+      }
+      if (answer instanceof QuestionAnswer.Cloze cloze) {
+        return mapper.writeValueAsString(ClozeAnswerJson.clozeModel(cloze));
       }
       throw new IllegalArgumentException("Respuesta desconocida: " + answer.getClass());
     } catch (JsonProcessingException e) {
@@ -148,6 +154,8 @@ final class DraftAnswerJson {
               gap -> gaps.add(new QuestionAnswer.Gap(requiredTexts(gap, OPTIONS), requiredInt(gap, CORRECT_INDEX))));
           yield new QuestionAnswer.MissingWord(requiredText(node, TEXT), gaps);
         }
+        case NUMERIC -> ClozeAnswerJson.readNumeric(node);
+        case CLOZE -> ClozeAnswerJson.readCloze(node);
       };
     } catch (JsonProcessingException e) {
       throw new IllegalStateException("Error al leer respuesta JSON", e);
@@ -156,7 +164,7 @@ final class DraftAnswerJson {
 
   // Los tipos nuevos no tienen formas viejas: un campo que falta es un dato roto.
   // Detecta ausencia o tipo incorrecto; lo vacío lo frena la escritura.
-  private static JsonNode requiredArray(JsonNode node, String field) {
+  static JsonNode requiredArray(JsonNode node, String field) {
     JsonNode value = node.path(field);
     if (!value.isArray()) {
       throw new IllegalStateException("La respuesta guardada no tiene la lista " + field);
@@ -164,7 +172,7 @@ final class DraftAnswerJson {
     return value;
   }
 
-  private static String requiredText(JsonNode node, String field) {
+  static String requiredText(JsonNode node, String field) {
     JsonNode value = node.path(field);
     if (!value.isTextual()) {
       throw new IllegalStateException("La respuesta guardada no tiene el texto " + field);
@@ -172,7 +180,7 @@ final class DraftAnswerJson {
     return value.asText();
   }
 
-  private static int requiredInt(JsonNode node, String field) {
+  static int requiredInt(JsonNode node, String field) {
     JsonNode value = node.path(field);
     if (!value.isIntegralNumber()) {
       throw new IllegalStateException("La respuesta guardada no tiene el número " + field);
@@ -180,7 +188,7 @@ final class DraftAnswerJson {
     return value.asInt();
   }
 
-  private static List<String> requiredTexts(JsonNode node, String field) {
+  static List<String> requiredTexts(JsonNode node, String field) {
     List<String> values = new ArrayList<>();
     requiredArray(node, field).forEach(value -> {
       if (!value.isTextual()) {

@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportAssessment;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
@@ -37,10 +38,22 @@ public class TutorRagContextService implements TutorRagContextPort {
    * @return evidencia y citas, o la evaluación de respaldo insuficiente */
   @Override
   public RagContext contextFor(UUID courseCohortId, String question) {
+    return contextFor(courseCohortId, question, null);
+  }
+
+  /** Recupera el contexto solo de los documentos permitidos de la cohorte.
+   *
+   * @param courseCohortId cohorte cuyo material se consulta
+   * @param question pregunta del alumno
+   * @param allowedDocuments documentos permitidos, o {@code null} para todos
+   * @return evidencia y citas, o la evaluación de respaldo insuficiente */
+  @Override
+  public RagContext contextFor(UUID courseCohortId, String question, Set<UUID> allowedDocuments) {
     SupportPolicy policy = supportPolicies.current();
     List<DocumentChunk> retrieved =
         ragQuery.retrieveCohortContext(
-            courseCohortId, question, policy.topK(), supportPolicies.excludeSuspectChunks());
+            courseCohortId, question, policy.topK(), supportPolicies.excludeSuspectChunks(),
+            allowedDocuments);
     SupportAssessment support = policy.evaluate(retrieved);
     return switch (support) {
       case SupportAssessment.Supported supported ->

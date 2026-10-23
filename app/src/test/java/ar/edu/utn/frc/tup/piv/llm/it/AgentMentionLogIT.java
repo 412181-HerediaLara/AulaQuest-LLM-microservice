@@ -80,6 +80,38 @@ class AgentMentionLogIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void aFailedMentionIsRetriedOnlyAfterTheClaimTtl() {
+    String message = "failed-" + UUID.randomUUID();
+    var mention = new AgentMentionLogPort.Mention(message, UUID.randomUUID(), "thread", "student",
+        UUID.randomUUID(), "question");
+    var pending = new AgentMentionLogPort.Entry(mention, "processing", null, List.of(), "request", "trace");
+    mentionLog.record(new AgentMentionLogPort.Entry(mention, "failed", null, List.of(), "request", "trace"));
+
+    assertThat(mentionLog.claim(pending)).isFalse();
+
+    setCreatedAt(message, Instant.now().minusSeconds(120));
+    assertThat(mentionLog.claim(pending)).isTrue();
+  }
+
+  @Test
+  void aFailedProtectedMentionIsRetriedOnlyAfterTheClaimTtl() {
+    String message = "failed-protected-" + UUID.randomUUID();
+    var mention = new AgentMentionLogPort.Mention(message, UUID.randomUUID(), "thread", "student",
+        UUID.randomUUID(), "question");
+    var pending = new AgentMentionLogPort.Entry(mention, "processing", null, List.of(), "request", "trace");
+    var protection = new AgentMentionLogPort.Protection("d".repeat(64), UUID.randomUUID(), null);
+    assertThat(mentionLog.claimProtected(pending, protection)).isTrue();
+    assertThat(mentionLog.recordProtected(
+        new AgentMentionLogPort.Entry(mention, "failed", null, List.of(), "request", "trace"),
+        protection)).isTrue();
+
+    assertThat(mentionLog.claimProtected(pending, protection)).isFalse();
+
+    setCreatedAt(message, Instant.now().minusSeconds(120));
+    assertThat(mentionLog.claimProtected(pending, protection)).isTrue();
+  }
+
+  @Test
   void economicSuspensionIsSharedAndReopeningIsFencedAndAuditedAtomically() {
     UUID credential = UUID.randomUUID();
     jdbc.update("insert into llm.provider_credentials(id,provider_key,display_name,secret_mask,created_by_user_id,"

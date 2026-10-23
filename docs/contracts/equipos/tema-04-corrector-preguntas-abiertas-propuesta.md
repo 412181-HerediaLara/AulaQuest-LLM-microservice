@@ -11,7 +11,7 @@
 > El contrato del generador de preguntas con Tema 04 sigue en
 > [`tema-04-desafios-teoricos.md`](tema-04-desafios-teoricos.md) y no cambia.
 >
-> **Actualización 2026-10-23 (OpenAPI 4.12.0, aditivo):** acordado por Discord entre LLM y Teóricos,
+> **Actualización 2026-10-23 (OpenAPI 4.14.0, aditivo):** acordado por Discord entre LLM y Teóricos,
 > con visto bueno total de LLM
 > ([registro](../../registro/2026-10-23-g03-corrector-con-rubrica-del-docente.md)). El camino con IA
 > deja de decidir por similitud de embeddings y **evalúa con la rúbrica del docente**
@@ -163,10 +163,10 @@ Con la rúbrica del docente (camino con IA):
 | Campo | Qué significa |
 |---|---|
 | `correct` | Sugerencia: la respuesta parece correcta. **No es una nota** |
-| `needs_review` | Siempre `true`: el docente tiene que confirmar. Solo una respuesta guardada antes de la 4.12.0 con `JUDGED_CONFIDENT` puede traer `false` |
+| `needs_review` | Siempre `true`: el docente tiene que confirmar. Solo una respuesta guardada antes de la 4.14.0 con `JUDGED_CONFIDENT` puede traer `false` |
 | `review_reason` | `FULL_COVERAGE`, `PARTIAL_COVERAGE`, `NO_COVERAGE` o `NO_SUPPORT` sin IA; con la rúbrica, los de la segunda tabla |
 | `correction_path` | Qué camino resolvió: `NO_AI` o `AI` (solo con `ai_outcome: APPLIED`) |
-| `ai_outcome` | Qué pasó con la IA: `APPLIED`, `NOT_APPLIED` o `UNAVAILABLE` (tabla de abajo). Ausente en respuestas guardadas antes de la 4.12.0 |
+| `ai_outcome` | Qué pasó con la IA: `APPLIED`, `NOT_APPLIED` o `UNAVAILABLE` (tabla de abajo). Ausente en respuestas guardadas antes de la 4.14.0 |
 | `score` | Puntaje sugerido por la rúbrica, de 0 a 1. Solo con `APPLIED`. **No es una nota** |
 | `justification` | Por qué la rúbrica se cumple o no. Solo con `APPLIED`. **Solo para el docente** (sección 7) |
 | `prompt_version` y `model` | Versión del prompt base de Tema 07 y modelo que produjeron el resultado. Solo con `APPLIED` |
@@ -183,7 +183,7 @@ Con la rúbrica del docente (camino con IA):
 | `NO_COVERAGE` | `coverage` < `reject_coverage`, o la respuesta no llega al mínimo de longitud o de términos distintos | `false` |
 | `NO_SUPPORT` | No hay material de referencia que respalde la pregunta | `false` |
 
-Camino con IA (desde la 4.12.0), para toda respuesta de un curso con IA, con la rúbrica del docente:
+Camino con IA (desde la 4.14.0), para toda respuesta de un curso con IA, con la rúbrica del docente:
 
 | `review_reason` | Cuándo | `correct` | `needs_review` |
 |---|---|---|---|
@@ -193,7 +193,7 @@ Camino con IA (desde la 4.12.0), para toda respuesta de un curso con IA, con la 
 `coverage`, `matched_terms` y `missing_terms` siguen siendo los del camino sin IA, para el docente.
 
 `SEMANTIC_MATCH`, `SEMANTIC_MISMATCH`, `JUDGED_CONFIDENT` y `JUDGED_LOW_CONFIDENCE` (similitud y juez,
-3.18.0 a 4.11.0) ya no se producen. Pueden llegar en una respuesta guardada antes por idempotencia.
+3.18.0 a 4.13.0) ya no se producen. Pueden llegar en una respuesta guardada antes por idempotencia.
 
 | `ai_outcome` | Cuándo | Qué hace Tema 04 |
 |---|---|---|
@@ -223,7 +223,7 @@ Un valor desconocido de `ai_outcome` se trata como `UNAVAILABLE`.
 - La misma clave con otro cuerpo responde `422` `idempotency_key_reused`.
 - La misma clave mientras el primer pedido sigue en curso responde `409` `request_in_progress`.
 - Un pedido rechazado (`400`) no reserva la clave: se puede corregir y reenviar con la misma.
-- **Una respuesta con `ai_outcome: UNAVAILABLE` no se guarda bajo la clave** (desde la 4.12.0). Un
+- **Una respuesta con `ai_outcome: UNAVAILABLE` no se guarda bajo la clave** (desde la 4.14.0). Un
   reintento con la misma clave vuelve a intentar con IA, así una falla técnica no queda fijada. Las
   respuestas `APPLIED` y `NOT_APPLIED` sí se guardan.
 - **Recomendación para Tema 04:** derivar la clave de la respuesta a corregir (por ejemplo, un UUID
@@ -357,13 +357,13 @@ inventada** (HU91 · CA3).
 - **Respuesta sospechosa en el camino con IA:** una respuesta con `suspect_answer: true` **no se
   manda al modelo**. Se queda con el resultado sin IA y `needs_review: true`, sin gastar tokens ni
   exponer al juez.
-- **Lo que suma la 4.12.0 (camino con rúbrica, acuerdo del 2026-10-23), sin romper:**
+- **Lo que suma la 4.14.0 (camino con rúbrica, acuerdo del 2026-10-23), sin romper:**
   - en el pedido, `grading_instructions` y `rubric_ref`, opcionales;
   - en la respuesta, `ai_outcome`, `score`, `justification`, `prompt_version` y `model`;
   - `RUBRIC_MET` y `RUBRIC_NOT_MET` en `review_reason`;
   - `needs_review` vuelve a ser siempre `true`: el juez con confianza alta ya no saca respuestas de la
     revisión.
-- **Cambio de la regla de L7:** desde la 4.12.0, la bolsa agotada ya **no** es indistinguible para Tema
+- **Cambio de la regla de L7:** desde la 4.14.0, la bolsa agotada ya **no** es indistinguible para Tema
   04 de un curso sin IA: sale `ai_outcome: UNAVAILABLE`, mientras que un curso sin IA sale
   `NOT_APPLIED`. Sigue sin decir el motivo ni el saldo, y el alumno no ve nada de esto (regla 7 de la
   sección 7).
@@ -378,7 +378,7 @@ inventada** (HU91 · CA3).
 - Desarrollo local: con el perfil del laboratorio de Tema 07 y el material de demo del generador.
 - El camino sin IA no consume tokens ni embeddings, así que no gasta bolsa ni cupo.
 - El camino con IA tiene su propio interruptor (`llm.open-answer.ai.enabled`, apagado). Desde la
-  4.12.0 usa el modelo de la función **`OPEN_ANSWER_GRADER`**, todo por el AI Gateway y siempre con la
+  4.14.0 usa el modelo de la función **`OPEN_ANSWER_GRADER`**, todo por el AI Gateway y siempre con la
   key del sistema:
   - lo asigna un **ADMIN**, por curso o global, con los endpoints de modelos por curso (ADR-027); el
     docente lo ve, pero no lo cambia;
