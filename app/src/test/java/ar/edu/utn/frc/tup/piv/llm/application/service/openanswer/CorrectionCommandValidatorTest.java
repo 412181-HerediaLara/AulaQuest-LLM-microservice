@@ -106,6 +106,18 @@ class CorrectionCommandValidatorTest {
         new OpenAnswerCorrectionCommand.RubricRef("x".repeat(100), 1)), DEFAULTS)).isNotNull();
   }
 
+  // Sin el texto, rubric_ref haría evaluar con la rúbrica por defecto.
+  @Test
+  void aRubricRefWithoutItsTextIsRejected() {
+    var ref = new OpenAnswerCorrectionCommand.RubricRef("concepto", 1);
+    for (String missing : java.util.Arrays.asList(null, "", "   ")) {
+      assertThat(violationsOf(new OpenAnswerCorrectionCommand(
+          COURSE, "Enunciado", "Respuesta", null, null, null, missing, ref)))
+          .as(String.valueOf(missing))
+          .containsExactly("rubric_ref necesita grading_instructions con el texto de la rúbrica");
+    }
+  }
+
   @Test
   void missingTextsAreRequired() {
     assertThat(violationsOf(new OpenAnswerCorrectionCommand(COURSE, null, "", null, null, null, null, null)))

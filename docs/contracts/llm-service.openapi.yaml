@@ -11,7 +11,8 @@ info:
     `POST /v1/courses/{courseCohortId}/open-answer-corrections`: el camino con IA pasa a evaluar con la
     rúbrica del docente (acuerdo LLM–Teóricos del 2026-10-23, `docs/registro/2026-10-23-g03-corrector-con-rubrica-del-docente.md`).
     El pedido suma `grading_instructions` (rúbrica o instrucción del docente, de la versión de la pregunta
-    que vio el alumno) y `rubric_ref` (rúbrica predefinida de la que salió, solo informativo). La respuesta
+    que vio el alumno) y `rubric_ref` (rúbrica predefinida de la que salió, solo informativo; sin
+    `grading_instructions` es `400`). La respuesta
     suma `ai_outcome` (`APPLIED`, `NOT_APPLIED`, `UNAVAILABLE`), `score` (0 a 1), `justification` (solo
     para el docente), `prompt_version` y `model`, y `review_reason` suma `RUBRIC_MET` y `RUBRIC_NOT_MET`.
     Una respuesta con `ai_outcome: UNAVAILABLE` no se guarda bajo la `Idempotency-Key`: un reintento con
@@ -5955,7 +5956,7 @@ components:
         rubric_ref: { $ref: '#/components/schemas/OpenAnswerRubricRef' }
     OpenAnswerRubricRef:
       type: object
-      description: Rúbrica predefinida de la que salió grading_instructions. Solo informativa; el texto viaja siempre en grading_instructions.
+      description: Rúbrica predefinida de la que salió grading_instructions. Solo informativa; el texto viaja siempre en grading_instructions, y un rubric_ref sin grading_instructions es 400.
       required: [id, version]
       properties:
         id: { type: string, minLength: 1, maxLength: 100 }

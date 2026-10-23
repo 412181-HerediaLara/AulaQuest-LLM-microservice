@@ -111,7 +111,7 @@ omitidos, errores `application/problem+json` con `error` y `request_id`.
 | `tolerance.reject_coverage` | no | Proporción por debajo de la cual la respuesta se considera sin cobertura. Menor que `accept_coverage` |
 | `tolerance.max_edit_distance` | no | Tope de la distancia de edición para aceptar un término con typo (0 a 3) |
 | `grading_instructions` | no | Rúbrica o instrucción del docente (`criterion.grading_instructions` del ítem), hasta 4000 caracteres. **Sale de la versión de la pregunta que vio el alumno**, no de la vigente. Solo la usa el camino con IA. Sin ella se usa la rúbrica predefinida por defecto |
-| `rubric_ref` | no | Rúbrica predefinida de la que salió `grading_instructions`: `{ id, version }`. Solo informativa: el texto viaja siempre en `grading_instructions` |
+| `rubric_ref` | no | Rúbrica predefinida de la que salió `grading_instructions`: `{ id, version }`. Solo informativa: el texto viaja siempre en `grading_instructions`; un `rubric_ref` sin `grading_instructions` es `400` |
 
 - El curso-cohorte sale de la ruta, no del cuerpo.
 - **La rúbrica queda fija por intento:** vive en el `criterion` versionado de la pregunta. Si el docente

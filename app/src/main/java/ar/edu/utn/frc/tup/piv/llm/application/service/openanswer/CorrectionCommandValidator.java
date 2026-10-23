@@ -46,7 +46,7 @@ final class CorrectionCommandValidator {
         && command.gradingInstructions().length() > GRADING_INSTRUCTIONS_MAX_CHARS) {
       violations.add("grading_instructions supera los " + GRADING_INSTRUCTIONS_MAX_CHARS + " caracteres");
     }
-    rubricRef(command.rubricRef(), violations);
+    rubricRef(command.rubricRef(), command.gradingInstructions(), violations);
     Optional<AnswerOrigin> origin = origin(command.origin(), violations);
     CoverageTolerance tolerance = tolerance(command.tolerance(), defaults, violations);
     if (!violations.isEmpty()) {
@@ -61,10 +61,15 @@ final class CorrectionCommandValidator {
         blankToNull(command.gradingInstructions()));
   }
 
-  // Solo informativa, pero si viene tiene que poder identificar la rúbrica.
-  private static void rubricRef(OpenAnswerCorrectionCommand.RubricRef ref, List<String> violations) {
+  // Solo informativa, pero si viene tiene que poder identificar la rúbrica y
+  // traer su texto: sin él se evaluaría con la predefinida por defecto.
+  private static void rubricRef(OpenAnswerCorrectionCommand.RubricRef ref, String gradingInstructions,
+      List<String> violations) {
     if (ref == null) {
       return;
+    }
+    if (blankToNull(gradingInstructions) == null) {
+      violations.add("rubric_ref necesita grading_instructions con el texto de la rúbrica");
     }
     boolean validId = ref.id() != null && !ref.id().isBlank() && ref.id().length() <= RUBRIC_ID_MAX_CHARS;
     if (!validId || ref.version() == null || ref.version() < 1) {

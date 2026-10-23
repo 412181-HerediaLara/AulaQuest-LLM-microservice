@@ -172,7 +172,8 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
     verify(judge, times(1)).evaluate(any(), any(), anyList(), any(), any());
   }
 
-  // 400: la rúbrica tiene tope y rubric_ref tiene que identificar la rúbrica; no reserva la clave.
+  // 400: la rúbrica tiene tope y rubric_ref tiene que identificar la rúbrica y traer su texto; no
+  // reserva la clave.
   @Test
   void anOversizedRubricOrAnIncompleteRubricRefIsRejected() throws Exception {
     String origin = approvedOrigin();
@@ -180,8 +181,11 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
     var badRef = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(
         body(PARAPHRASE, origin, RUBRIC));
     badRef.putObject("rubric_ref").put("id", "concepto");
+    var refWithoutText = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(
+        body(PARAPHRASE, origin, RUBRIC));
+    refWithoutText.remove("grading_instructions");
 
-    for (var bad : List.of(tooLong, badRef)) {
+    for (var bad : List.of(tooLong, badRef, refWithoutText)) {
       mvc.perform(correction(json.writeValueAsString(bad), UUID.randomUUID()))
           .andExpect(status().isBadRequest())
           .andExpect(jsonPath("$.error").value("validation_error"));
