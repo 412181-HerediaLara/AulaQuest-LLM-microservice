@@ -15,6 +15,10 @@ public enum ModelFunction {
   MODERATOR,
   /** Generación de material (p.ej. propuestas de golden set). */
   GENERATOR,
+  /** Practical challenge authoring copilot: proposes a reviewable file
+   * ChangeSet. It is a different function from {@link #GENERATOR} even though
+   * both produce material. */
+  AUTHORING,
   /** Vectorización de texto para RAG (EP-09), resuelta por {@link
    * EmbeddingPort} en vez de un puerto de texto. */
   EMBEDDING,

@@ -88,6 +88,15 @@ public enum LlmErrorCode {
   /** Idempotency-Key usada con otro contenido o en curso. */
   LLM_IDEMPOTENCY_KEY_REUSED(HttpStatus.CONFLICT),
 
+  // Copiloto de autoría de desafíos prácticos -------------------------------
+
+  /** El ChangeSet todavía se está generando. */
+  LLM_AUTHORING_NOT_READY(HttpStatus.CONFLICT),
+  /** El pedido de autoría venció sin ChangeSet utilizable. */
+  LLM_AUTHORING_EXPIRED(HttpStatus.GONE),
+  /** La generación del ChangeSet falló. */
+  LLM_AUTHORING_FAILED(HttpStatus.CONFLICT),
+
   // Cuota y presupuesto -----------------------------------------------------
 
   /** Cuota diaria o tope por desafío agotado. */

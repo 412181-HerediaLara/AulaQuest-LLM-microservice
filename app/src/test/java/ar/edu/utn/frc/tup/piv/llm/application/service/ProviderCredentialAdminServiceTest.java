@@ -69,6 +69,7 @@ class ProviderCredentialAdminServiceTest {
     // Sin lista fija salvo en los tests que la prueban.
     when(registry.required(any())).thenReturn(adapter);
     when(adapter.isRegistrable(any(), any())).thenReturn(true);
+    when(adapter.registersEmbeddings(any())).thenReturn(true);
   }
 
   private ProviderCredentialAdminService service(List<String> allowedModels) {
@@ -413,6 +414,18 @@ class ProviderCredentialAdminServiceTest {
         .thenReturn(new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "nomic-embed-text", "embedding"));
 
     assertThat(service.registerModel(null, ID, "nomic-embed-text", "embedding").kind()).isEqualTo("embedding");
+  }
+
+  @Test
+  void aModerationOnlyKeyDoesNotRegisterEmbeddings() {
+    stored("openai-compatible", Map.of("baseUrl", "https://api.openai.com/v1"), "ACTIVE", null);
+    when(admin.liveModels(ID)).thenReturn(List.of());
+    when(adapter.registersEmbeddings(any())).thenReturn(false);
+
+    assertThatThrownBy(() -> service.registerModel(null, ID, "text-embedding-3-small", "embedding"))
+        .isInstanceOf(ModelNotRegistrableException.class)
+        .hasMessageContaining("text-embedding-3-small no está disponible");
+    verify(admin, never()).register(any(), any(), any(), any());
   }
 
   @Test

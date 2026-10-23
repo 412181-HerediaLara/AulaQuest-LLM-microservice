@@ -49,6 +49,22 @@ class DemoProviderAliasesConfigurationTest {
   }
 
   @Test
+  void demoAliasesDelegateTheOpenAiModerationOnlyRegistrationRules() {
+    providers.withPropertyValues("spring.profiles.active=local-demo").run(context -> {
+      var registry = registry(context.getBeansOfType(AiProviderAdapter.class));
+      var openAi = Map.of("baseUrl", "https://api.openai.com/v1");
+
+      for (String providerKey : new String[] {DEMO_A, DEMO_B, DEMO_C}) {
+        assertThat(registry.required(providerKey).isRegistrable(openAi, "omni-moderation-latest")).isTrue();
+        assertThat(registry.required(providerKey).isRegistrable(openAi, "gpt-4o-mini")).isFalse();
+        assertThat(registry.required(providerKey).registersEmbeddings(openAi)).isFalse();
+        assertThat(registry.required(providerKey).registersEmbeddings(
+            Map.of("baseUrl", "https://api.groq.com/openai/v1"))).isTrue();
+      }
+    });
+  }
+
+  @Test
   void regularProfileDoesNotRegisterDemoAliases() {
     providers.run(context -> {
       var registry = registry(context.getBeansOfType(AiProviderAdapter.class));

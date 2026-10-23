@@ -72,4 +72,9 @@ final class LocalDemoOpenAiCompatibleAliasProviderAdapter implements AiProviderA
   public boolean isRegistrable(Map<String, String> configuration, String modelId) {
     return delegate.isRegistrable(configuration, modelId);
   }
+
+  @Override
+  public boolean registersEmbeddings(Map<String, String> configuration) {
+    return delegate.registersEmbeddings(configuration);
+  }
 }

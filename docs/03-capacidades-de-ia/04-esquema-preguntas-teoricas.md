@@ -16,7 +16,7 @@ pregunta. La dificultad no la pide el modelo: la fija el plan del parcial.
 | `OPEN_ANSWER` | `expectedAnswer` | respuesta guía; la corrige el docente |
 | `MATCHING` | `pairs` (lista de `{left, right}`) | entre 2 y 8 pares; los elementos de cada lado, distintos entre sí |
 | `ORDERING` | `orderedItems` | entre 3 y 8 elementos distintos, en el orden correcto |
-| `MISSING_WORD` | `text`, `gaps` (lista de `{options, correctIndex}`) | entre 1 y 5 huecos; un `___` en `text` por hueco; entre 2 y N opciones distintas por hueco y un índice existente |
+| `MISSING_WORD` | `text`, `gaps` (lista de `{options, correctIndex}`) | `text` con los mismos límites que el enunciado; entre 1 y 5 huecos; un `___` en `text` por hueco; entre 2 y N opciones distintas por hueco y un índice existente |
 
 Todos llevan `type` (debe coincidir con el lugar del plan) y `statement` (enunciado).
 

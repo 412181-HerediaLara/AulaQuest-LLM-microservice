@@ -41,6 +41,10 @@ public class GatewayBudget {
   private static final int GENERATOR_MAX_CALLS = 500;
   /** Tope diario de costo (USD) para la función GENERATOR. */
   private static final BigDecimal GENERATOR_MAX_COST_USD = BigDecimal.valueOf(5);
+  /** Daily call cap for the authoring copilot. */
+  private static final int AUTHORING_MAX_CALLS = 500;
+  /** Daily cost cap (USD) for the authoring copilot. */
+  private static final BigDecimal AUTHORING_MAX_COST_USD = BigDecimal.valueOf(5);
   /** Tope diario de llamadas para la función EMBEDDING. */
   private static final int EMBEDDING_MAX_CALLS = 10000;
   /** Tope diario de llamadas de la moderación social en vivo y en cola. Es
@@ -102,6 +106,7 @@ public class GatewayBudget {
     limits.put(ModelFunction.EVALUATOR, new Limit(EVALUATOR_MAX_CALLS, EVALUATOR_MAX_COST_USD));
     limits.put(ModelFunction.MODERATOR, new Limit(MODERATOR_MAX_CALLS, MODERATOR_MAX_COST_USD));
     limits.put(ModelFunction.GENERATOR, new Limit(GENERATOR_MAX_CALLS, GENERATOR_MAX_COST_USD));
+    limits.put(ModelFunction.AUTHORING, new Limit(AUTHORING_MAX_CALLS, AUTHORING_MAX_COST_USD));
     limits.put(ModelFunction.EMBEDDING, new Limit(EMBEDDING_MAX_CALLS, BigDecimal.valueOf(2)));
     limits.put(
         ModelFunction.SOCIAL_MODERATION,

@@ -231,10 +231,15 @@ public class ProviderCredentialAdminService {
     }
     // La misma lista que "Probar conexión": por API no se registra un modelo de
     // chat que el selector no ofrece. Los embeddings no pasan por esa lista,
-    // pero pedir kind embedding no alcanza: el nombre tiene que decirlo.
+    // pero pedir kind embedding no alcanza: el nombre tiene que decirlo. Una
+    // credencial reservada a la moderación (OpenAI oficial) tampoco los registra.
     String resolvedKind = kindOf(model, kind);
     boolean embedding = "embedding".equals(resolvedKind) && ModelKinds.namedEmbedding(model);
-    if (!embedding && !registry.required(current.providerKey()).isRegistrable(current.configuration(), model)) {
+    var adapter = registry.required(current.providerKey());
+    boolean registrable = embedding
+        ? adapter.registersEmbeddings(current.configuration())
+        : adapter.isRegistrable(current.configuration(), model);
+    if (!registrable) {
       throw new ModelNotRegistrableException(
           "El modelo " + model + " no está disponible en «" + current.displayName() + "».");
     }

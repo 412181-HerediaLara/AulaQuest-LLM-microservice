@@ -90,7 +90,9 @@ public class FallbackInvocationExecutor {
    * @param function función invocada
    * @return si el gateway puede reintentar la llamada */
   public static boolean retries(ModelFunction function) {
-    return function != ModelFunction.TUTOR && function != ModelFunction.MODERATOR;
+    return function != ModelFunction.TUTOR
+        && function != ModelFunction.MODERATOR
+        && function != ModelFunction.AUTHORING;
   }
 
   /** @param input datos de la invocación

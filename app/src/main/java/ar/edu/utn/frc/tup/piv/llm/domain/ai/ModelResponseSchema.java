@@ -71,9 +71,18 @@ public final class ModelResponseSchema {
     switch (function) {
       case TUTOR, MODERATOR -> validateProse(text);
       case EVALUATOR -> evaluatorValidation.accept(text);
+      case AUTHORING -> validateAuthoring(text);
       default ->
           throw new UnsupportedOperationException(
               "La función " + function + " todavía no tiene adaptador ni schema definido");
+    }
+  }
+
+  // The ChangeSet is fully validated in ChangeSetJsonReader; here only an
+  // empty response is discarded so the Gateway does not record it as valid.
+  private static void validateAuthoring(String text) {
+    if (text == null || text.isBlank()) {
+      throw new InvalidModelResponseException("The model response was empty");
     }
   }
 
