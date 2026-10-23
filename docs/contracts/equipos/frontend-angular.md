@@ -164,6 +164,16 @@ responde 400 `validation_error` con `field: model_id`. Los modelos ya registrado
 | Evaluador: candidato y calibración | Las rutas `/api/llm/admin/evaluator-models/**` que ya existen |
 | Quitar un modelo que ya no se usa | `DELETE /api/llm/admin/model-deployments/{id}` (204, o 409 si una función lo usa) |
 
+**OpenAPI 4.14.0 — función sin modelo asignado (2026-10-23).** `GET
+/api/llm/model-assignments/{function}` responde **200** con `{"model_deployment_id": null}` cuando
+la función todavía no tiene asignación; ya no responde `503`. La pantalla debe mostrar "sin modelo
+asignado" en esa tarjeta y **no reintentar** la llamada (el `forkJoin` tiene que resolver con
+`catchError` por rama). El `503` queda solo para una caída real de storage (`dependency: storage`).
+En las rutas internas, la misma condición se informa como `503` con `error: model_not_assigned` y
+`code: LLM_MODEL_NOT_ASSIGNED`, distinguible del `503` de storage.
+`GET /api/llm/model-assignments/{function}/candidates` responde **404** con `error:
+model_not_assigned` cuando no hay asignación (antes `503`).
+
 ### IA del curso (Curso → Configuración → IA del curso)
 
 Lo usa el **docente activo del curso** o un ADMIN; llm-service lo verifica con courses-service.

@@ -1,10 +1,22 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.13.1
+  version: 4.14.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.14.0
+
+    Una función sin modelo asignado deja de confundirse con una caída de storage. `GET
+    /model-assignments/{function}` responde `200` con `model_deployment_id: null`; el `503`
+    queda reservado para una falla real de persistencia (`dependency: storage`). En las rutas
+    internas la condición se informa como `503` con `error: model_not_assigned` y el código
+    nuevo `LLM_MODEL_NOT_ASSIGNED`, separado del 503 de storage. `GET
+    /model-assignments/{function}/candidates` responde `404` con `error: model_not_assigned`
+    cuando la función no tiene asignación (antes respondía `503`), tal como el contrato ya
+    declaraba. Cambio observable: un consumidor que asumía `model_deployment_id` no nulo en la
+    lectura administrativa ahora tiene que tolerar `null`.
 
     ## Cambios de la 4.13.1
 
@@ -1403,7 +1415,13 @@ paths:
       operationId: getModelAssignment
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: function, in: path, required: true, schema: {type: string}}]
-      responses: {'200': {$ref: '#/components/responses/ApiObject'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses:
+        '200':
+          description: 'Deployment asignado. `model_deployment_id` es null si la función no tiene asignación.'
+          content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid, nullable: true}}}}}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
     put:
       summary: Assign a deployment to an internal LLM function
       operationId: putModelAssignment
@@ -4745,6 +4763,7 @@ components:
         - LLM_CANDIDATE_NOT_FOUND
         - LLM_CANDIDATE_NOT_ACTIVATABLE
         - LLM_MODEL_NOT_ENABLED
+        - LLM_MODEL_NOT_ASSIGNED
         - LLM_REQUEST_IN_PROGRESS
         - CALIBRATION_OVERLAY_REVISION_CONFLICT
         - CALIBRATION_BASELINE_NOT_FOUND

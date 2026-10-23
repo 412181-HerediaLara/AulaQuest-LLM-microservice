@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.ModelCandidate;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModerationClassifierKind;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
@@ -121,7 +122,7 @@ public class AssignedModerationClassifiers {
     try {
       var chain = chains.loadRuntime(ModelFunction.SOCIAL_MODERATION);
       return chain.enabled() ? chain.candidates() : List.of();
-    } catch (IllegalStateException unassigned) {
+    } catch (FunctionModelNotAssignedException | IllegalStateException unassigned) {
       return List.of();
     }
   }
