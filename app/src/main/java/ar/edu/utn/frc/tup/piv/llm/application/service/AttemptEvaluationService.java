@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationExplanation;
 import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationTrace;
 import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationVersionData;
 import ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ApprovedEvaluatorPromptPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AttemptEvaluationPublicationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
@@ -91,6 +92,8 @@ public class AttemptEvaluationService {
   private final EvaluatorSkillDirectives skillDirectives;
   /** Rúbrica de la calibración vigente; null si no se configuró. */
   private final CalibratedRubricPort calibratedRubrics;
+  /** Prompt detallado aprobado por el docente; no lee nada con el flag apagado. */
+  private final EvaluatorTeacherPrompt teacherPrompts;
 
   /** Resultado de intentar evaluar un intento; el worker de reintentos lo usa
    * para contar el reintento. */
@@ -233,23 +236,34 @@ public class AttemptEvaluationService {
       boolean modularRubricsEnabled,
       int minLeakChars) { }
 
-  /** De dónde sale el prompt de sistema: la rúbrica configurada y las skills
-   * activas del curso del intento.
+  /** De dónde sale el prompt de sistema del evaluador.
    * @param rubrics repositorio de rúbricas
    * @param skills directivas de las skills activas del curso
-   * @param calibrated rúbrica de la calibración vigente; null evalúa con la
-   *     rúbrica configurada */
+   * @param calibrated rúbrica de la calibración vigente; null, la configurada
+   * @param teacherPrompts prompt detallado aprobado; null no lo agrega */
   public record PromptSources(
       EffectiveRubricConfigurationPort rubrics,
       EvaluatorSkillDirectives skills,
-      CalibratedRubricPort calibrated) {
+      CalibratedRubricPort calibrated,
+      ApprovedEvaluatorPromptPort teacherPrompts) {
+
+    /** Fuentes sin prompt detallado del docente.
+     * @param rubricsParam repositorio de rúbricas
+     * @param skillsParam directivas de las skills activas del curso
+     * @param calibratedParam rúbrica de la calibración vigente, o null */
+    public PromptSources(
+        EffectiveRubricConfigurationPort rubricsParam,
+        EvaluatorSkillDirectives skillsParam,
+        CalibratedRubricPort calibratedParam) {
+      this(rubricsParam, skillsParam, calibratedParam, null);
+    }
 
     /** Fuentes sin selección por calibración.
      * @param rubricsParam repositorio de rúbricas
      * @param skillsParam directivas de las skills activas del curso */
     public PromptSources(
         EffectiveRubricConfigurationPort rubricsParam, EvaluatorSkillDirectives skillsParam) {
-      this(rubricsParam, skillsParam, null);
+      this(rubricsParam, skillsParam, null, null);
     }
   }
 
@@ -269,6 +283,7 @@ public class AttemptEvaluationService {
     this.rubrics = sources.rubrics();
     this.skillDirectives = sources.skills();
     this.calibratedRubrics = sources.calibrated();
+    this.teacherPrompts = new EvaluatorTeacherPrompt(sources.teacherPrompts());
     this.models = modelsParam;
     this.published = publishedParam;
     this.mapper = mapperParam;
@@ -329,18 +344,27 @@ public class AttemptEvaluationService {
     try {
       UUID versionId = rubricVersionFor(attempt);
       EffectiveRubric effectiveRubric;
+      String teacherPrompt;
       try {
         effectiveRubric = resolveEffectiveRubric(versionId);
+        teacherPrompt = teacherPrompts.of(versionId);
       } catch (RuntimeException e) {
         throw new Deferral(RUBRIC_UNAVAILABLE, "la rúbrica " + versionId + " no define dimensiones válidas: " + e.getMessage(), e);
       }
-      // Las skills activas del curso se suman al prompt de sistema; sin skills,
-      // o con el interruptor apagado, el prompt queda igual.
+      // El prompt aprobado por el docente va como en calibración, antes de las
+      // skills; sin él, o con el flag apagado, el prompt queda igual.
       var directives = skillDirectives.resolve(attempt.courseCohortId());
       var rubric =
-          ExplainedEvaluatorPrompt.render(effectiveRubric.dimensions(), directives.section());
+          ExplainedEvaluatorPrompt.render(
+              effectiveRubric.dimensions(),
+              ExplainedEvaluatorPrompt.teacherSection(teacherPrompt) + directives.section());
       var result = invokeModel(attempt, rubric, usable);
-      var evaluation = evaluationFrom(result, rubric, effectiveRubric, directives.instructions());
+      var evaluation =
+          evaluationFrom(
+              result,
+              rubric,
+              effectiveRubric,
+              EvaluatorTeacherPrompt.sensitive(teacherPrompt, directives.instructions()));
       publishScore(attempt, evaluation, effectiveRubric, start);
       return EvaluationOutcome.COMPLETED;
     } catch (Deferral deferral) {
