@@ -29,6 +29,22 @@ PROFESSOR conserva sus contratos financieros USD y consumos de cohortes autoriza
 
 No se altera /admin/consumption/users ni su flag de privacidad. La nueva consulta financiera exige una cuenta explícita, no crea un listado global alternativo.
 
+### Compatibilidad: contratos existentes, no proyecciones nuevas
+
+| Ruta existente (mismo prefijo) | Uso y límite |
+|---|---|
+| /me/ai-budget, /me/ai-economic-balance | USD histórico; no usar para la nueva pantalla STUDENT |
+| /courses/{course_cohort_id}/ai-budget/students/{student_id}/balance | Saldo USD ADMIN/docente propio, controles actuales |
+| /courses/{course_cohort_id}/ai-budget/students/{student_id}/credits | Historial USD de asignaciones: su nombre antiguo no significa CREDITS_V1 |
+| /courses/{course_cohort_id}/ai-budget/students/{student_id}/top-ups | POST monetario idempotente actual; no hay comando nuevo en este incremento |
+| /courses/{course_cohort_id}/ai-consumption y variantes | Reportes docentes actuales, sin ampliación de permisos |
+| /admin/consumption/summary, /providers, /domains, /timeseries | Informativos, no saldo financiero |
+| /admin/consumption/users | Mantiene flag de privacidad y autorización actuales |
+| /admin/consumption/credentials y fondos | Fondos declarados por proveedor/credencial, no crédito del alumno |
+| /admin/gateway/usage y /calls | Buffer operativo no durable; distinto de /admin/consumption/calls |
+
+Las APIs de modelos/deployments no son un CRUD de tarifas. /admin/audit-events pertenece a Calibración y no es un historial económico general. Ninguna se reutiliza para inventar evidencia faltante.
+
 ### Fechas y límites
 
 - Fechas ISO YYYY-MM-DD, UTC, desde inclusivo hasta día final inclusivo. Sin fechas: semántica de período de ConsumptionFilter vigente (mes actual hasta hoy).
