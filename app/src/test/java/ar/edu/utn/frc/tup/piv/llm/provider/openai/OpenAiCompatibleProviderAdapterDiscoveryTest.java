@@ -58,13 +58,24 @@ class OpenAiCompatibleProviderAdapterDiscoveryTest {
   }
 
   @Test
-  void openAiOffersOmniModerationButNotTheOtherModerationModels() {
+  void openAiOffersOnlyOmniModeration() {
     var adapter = catalog("gpt-4o-mini", "omni-moderation-latest", "omni-moderation-2024-09-26",
-        "text-moderation-latest");
+        "text-moderation-latest", "text-embedding-3-small");
 
     assertThat(adapter.discoverModels(credentialFor("https://api.openai.com/v1")))
         .extracting(ModelDescriptor::modelId)
-        .containsExactly("gpt-4o-mini", "omni-moderation-latest");
+        .containsExactly("omni-moderation-latest");
+  }
+
+  @Test
+  void theOpenAiKeyRegistersNeitherChatNorEmbeddings() {
+    var adapter = catalog();
+    var openAi = Map.of("baseUrl", "https://api.openai.com/v1");
+
+    assertThat(adapter.isRegistrable(openAi, "gpt-4o-mini")).isFalse();
+    assertThat(adapter.isRegistrable(openAi, "omni-moderation-latest")).isTrue();
+    assertThat(adapter.registersEmbeddings(openAi)).isFalse();
+    assertThat(adapter.registersEmbeddings(Map.of("baseUrl", "https://api.groq.com/openai/v1"))).isTrue();
   }
 
   @Test
@@ -99,7 +110,7 @@ class OpenAiCompatibleProviderAdapterDiscoveryTest {
 
   @ParameterizedTest
   @ValueSource(strings = {
-      "https://api.openai.com/v1", "https://openrouter.ai.evil.example/api/v1",
+      "https://api.openai.com.evil.example/v1", "https://openrouter.ai.evil.example/api/v1",
       "https://llm.frc.utn.edu.ar/v1", "https://api.groq.com.evil.example/v1"})
   void otherProvidersKeepTheGenericDiscovery(String baseUrl) {
     var adapter = catalog("gpt-4o-mini", "whisper-1", "openai/gpt-oss-120b", "gpt-4o");
@@ -174,9 +185,11 @@ class OpenAiCompatibleProviderAdapterDiscoveryTest {
   }
 
   @Test
-  void anEmptyCatalogOrAnOpenHostIsNotLogged(CapturedOutput output) {
+  void anEmptyCatalogAnOpenHostOrTheModerationOnlyOpenAiIsNotLogged(CapturedOutput output) {
     assertThat(catalog().discoverModels(GROQ)).isEmpty();
-    assertThat(catalog("gpt-4o").discoverModels(credentialFor("https://api.openai.com/v1"))).hasSize(1);
+    assertThat(catalog("gpt-4o").discoverModels(credentialFor("https://llm.frc.utn.edu.ar/v1"))).hasSize(1);
+    assertThat(catalog("gpt-4o", "omni-moderation-latest")
+        .discoverModels(credentialFor("https://api.openai.com/v1"))).hasSize(1);
     assertThat(catalog("openai/gpt-oss-20b").discoverModels(GROQ)).hasSize(1);
 
     assertThat(output).doesNotContain("Descubrimiento sin modelos");

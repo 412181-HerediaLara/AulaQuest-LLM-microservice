@@ -146,8 +146,9 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
       var page = OpenAiCompatibleModelCatalog.offeredModels(values, baseUrl, this::capabilitiesFor);
       // Una lista fija que no coincide con nada de lo publicado suele ser un
       // modelo renombrado o dado de baja: el selector queda sin chat y sin error.
+      // Un host solo de moderación (OpenAI oficial) no ofrece chat a propósito.
       if (page.offered().size() == page.moderationCount() && page.chatCount() > 0
-          && OpenAiModelCatalog.hasFixedList(baseUrl)) {
+          && OpenAiModelCatalog.hasFixedChatList(baseUrl)) {
         LOG.warn("Descubrimiento sin modelos en {}: publica {} de chat y ninguno está en su lista fija",
             OpenAiModelCatalog.host(baseUrl), page.chatCount());
       }
@@ -161,6 +162,11 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   @Override
   public boolean isRegistrable(Map<String, String> configuration, String modelId) {
     return OpenAiModelCatalog.isRegistrable(configuration.get(BASE_URL_FIELD), modelId);
+  }
+
+  @Override
+  public boolean registersEmbeddings(Map<String, String> configuration) {
+    return !OpenAiModelCatalog.isModerationOnly(configuration.get(BASE_URL_FIELD));
   }
 
   @Override

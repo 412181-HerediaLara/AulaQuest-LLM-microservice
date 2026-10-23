@@ -113,7 +113,7 @@ class OpenAiModelCatalogTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"https://api.openai.com/v1", "https://llm.frc.utn.edu.ar/v1",
+  @ValueSource(strings = {"https://llm.frc.utn.edu.ar/v1", "https://api.openai.com.evil.example/v1",
       "https://api.groq.com.evil.example/v1", "https://proxy.example/api.groq.com",
       "https://openrouter.ai.evil.example/api/v1", "https://proxy.example/openrouter.ai",
       "no es una url", "https://exa mple.com", ""})
@@ -137,7 +137,7 @@ class OpenAiModelCatalogTest {
     assertThat(OpenAiModelCatalog.isRegistrable(OPENROUTER, "anthropic/claude-opus-4.6")).isFalse();
     assertThat(OpenAiModelCatalog.isRegistrable(GROQ, "openai/gpt-oss-safeguard-20b")).isTrue();
     assertThat(OpenAiModelCatalog.isRegistrable(OPENROUTER, "openai/gpt-oss-safeguard-20b")).isFalse();
-    assertThat(OpenAiModelCatalog.isRegistrable("https://api.openai.com/v1", "gpt-5-nano")).isTrue();
+    assertThat(OpenAiModelCatalog.isRegistrable("https://llm.frc.utn.edu.ar/v1", "gpt-5-nano")).isTrue();
   }
 
   @Test
@@ -159,5 +159,27 @@ class OpenAiModelCatalogTest {
     assertThat(OpenAiModelCatalog.isOfferedModeration(OPENROUTER, "openai/gpt-oss-safeguard-20b")).isFalse();
     assertThat(OpenAiModelCatalog.isOfferedModeration(null, "omni-moderation-latest")).isFalse();
     assertThat(OpenAiModelCatalog.isRegistrable(GROQ, "omni-moderation-latest")).isFalse();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"https://api.openai.com/v1", " https://API.OpenAI.com/v1 "})
+  void theOfficialOpenAiKeyOffersOnlyOmniModeration(String baseUrl) {
+    assertThat(OpenAiModelCatalog.isOffered(baseUrl, "gpt-4.1-mini")).isFalse();
+    assertThat(OpenAiModelCatalog.isRegistrable(baseUrl, "gpt-5-nano")).isFalse();
+    assertThat(OpenAiModelCatalog.isRegistrable(baseUrl, "omni-moderation-latest")).isTrue();
+    assertThat(OpenAiModelCatalog.isModerationOnly(baseUrl)).isTrue();
+    assertThat(OpenAiModelCatalog.hasFixedChatList(baseUrl)).isFalse();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"https://api.groq.com/openai/v1", "https://openrouter.ai/api/v1",
+      "https://llm.frc.utn.edu.ar/v1", "https://proxy.example/api.openai.com", ""})
+  void otherHostsAreNotModerationOnly(String baseUrl) {
+    assertThat(OpenAiModelCatalog.isModerationOnly(baseUrl)).isFalse();
+  }
+
+  @Test
+  void aMissingBaseUrlIsNotModerationOnly() {
+    assertThat(OpenAiModelCatalog.isModerationOnly(null)).isFalse();
   }
 }
