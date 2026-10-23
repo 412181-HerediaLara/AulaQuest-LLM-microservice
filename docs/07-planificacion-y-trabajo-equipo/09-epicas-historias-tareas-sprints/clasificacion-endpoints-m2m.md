@@ -359,3 +359,29 @@ El inventario autoritativo del test de identidad se actualiza a 296 operaciones 
 | 194 | POST | `/api/llm/v1/courses/{courseCohortId}/practical-change-set-requests` | `AuthoringRequestController` L62 | **B** | servicio confiable + scope `llm.generator.manage` + delegado docente (`AuthoringGatewayAuthorization`); 401/403 sin identidad o scope | `adapter/in/web/AuthoringRequestController.java:62` · guard `adapter/in/web/security/AuthoringGatewayAuthorization.java:52` |
 | 195 | GET | `/api/llm/v1/courses/{courseCohortId}/practical-change-set-requests/{requestId}` | `AuthoringRequestController` L110 | **B** | servicio confiable + scope `llm.generator.manage` + delegado docente; 401/403 sin identidad o scope | `adapter/in/web/AuthoringRequestController.java:110` · guard `adapter/in/web/security/AuthoringGatewayAuthorization.java:52` |
 | 196 | GET | `/api/llm/v1/courses/{courseCohortId}/practical-change-set-requests/{requestId}/change-set` | `AuthoringRequestController` L122 | **B** | servicio confiable + scope `llm.generator.manage` + delegado docente; 401/403 sin identidad o scope | `adapter/in/web/AuthoringRequestController.java:122` · guard `adapter/in/web/security/AuthoringGatewayAuthorization.java:52` |
+
+## 11. Adenda 2026-10-23 — Créditos derivados del ledger
+
+Diez lecturas aditivas, sin rutas públicas nuevas ni cambios de permisos anteriores.
+El inventario esperado de AllEndpointsRequireIdentityIT pasa de 304 a 314,
+conservando su tolerancia de tres operaciones entre perfiles y comprobando además
+la presencia exacta de estas diez rutas. El descubrimiento de la ronda previa fue
+312; ese resultado no sustituye el inventario ni acredita una aprobación del gate.
+Las tablas y cifras de cortes anteriores conservan su carácter histórico.
+
+| # | Método | Ruta completa | Controller / mapping | Clase | Autorización efectiva y códigos 401/403 | Evidencia |
+|---:|---|---|---|---|---|---|
+| 244 | GET | `/api/llm/me/ai-consumption` | StudentCreditController.summary | **Mixta A/C** | Identidad propia humana o M2M Tutor confiable, sujeto delegado e inscripción activa; nunca student_id del navegador | CreditReadService.mine, CreditConsumptionControllerIT |
+| 245 | GET | `/api/llm/me/ai-consumption/history` | StudentCreditController.history | **Mixta A/C** | Mismo sujeto propio y Courses; sin vista EVENTS ni USD | CreditReadService.myHistory, CreditConsumptionControllerIT |
+| 246 | GET | `/api/llm/admin/consumption/credit-policy` | AdminCreditController.policy | **Mixta A/C** | requireConsumptionAdmin: ADMIN humano o camino M2M administrativo vigente; sin datos personales | GoldenSetAuthorization, CreditConsumptionControllerIT |
+| 247 | GET | `/api/llm/admin/consumption/credits` | AdminCreditController.summary | **Mixta A/C** | ADMIN, cuenta explícita y auditoría obligatoria antes de responder | CreditReadService.administrative, CreditConsumptionControllerIT |
+| 248 | GET | `/api/llm/admin/consumption/credits/history` | AdminCreditController.history | **Mixta A/C** | ADMIN y auditoría; cursor restringido a cuenta/vista/filtros | CreditReadService.administrativeHistory, CreditConsumptionControllerIT |
+| 249 | GET | `/api/llm/admin/consumption/calls` | AdminCreditController.calls | **Mixta A/C** | ADMIN y auditoría; hechos durables sin claves/prompts/respuestas | CreditReadService.administrativeCalls, CreditConsumptionControllerIT |
+| 250 | GET | `/api/llm/courses/{course_cohort_id}/ai-consumption/credits` | CourseCreditController.summary | **Mixta A/C** | ADMIN o autoridad docente de lectura comprobada por Courses; no exige can_write; auditoría obligatoria | CourseAuthorization.requireCourseManager, CreditConsumptionControllerIT |
+| 251 | GET | `/api/llm/courses/{course_cohort_id}/ai-consumption/credits/students` | CourseCreditController.students | **Mixta A/C** | Misma autoridad de cohorte; cada candidato se confirma como alumno activo antes de exponerlo | CourseCreditReadService.students, CreditConsumptionControllerIT |
+| 252 | GET | `/api/llm/courses/{course_cohort_id}/ai-consumption/credits/students/{student_id}` | CourseCreditController.student | **Mixta A/C** | Misma autoridad de cohorte y pertenencia real del alumno seleccionado; key GLOBAL/COURSE/USER no autoriza | CourseCreditReadService.student, CreditConsumptionControllerIT |
+| 253 | GET | `/api/llm/courses/{course_cohort_id}/ai-consumption/credits/history` | CourseCreditController.history | **Mixta A/C** | Cohorte autorizada; alumno opcional verificado; sin eventos/payloads ADMIN; auditoría obligatoria | CourseCreditReadService.history, CreditConsumptionControllerIT |
+
+El contrato técnico vigente y las limitaciones están en
+[Créditos](../../contracts/equipos/creditos-estudiantes.md).
+Estos controles locales no certifican la sanitización de headers del Gateway desplegado.

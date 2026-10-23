@@ -10,6 +10,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-10-23 | [creditos-estudiantiles](2026-10-23-creditos-estudiantiles.md) | CREDITS_V1: 100.000 créditos/USD desde el mismo ledger; STUDENT sin USD, PROFESSOR por cohorte y transparencia ADMIN. Sin migraciones, nuevos cargos ni despliegue. |
 | 2026-10-23 | [g03-compose-flags-evaluador-practicos](2026-10-23-g03-compose-flags-evaluador-practicos.md) | `compose.server.yaml` pasa `LLM_EVALUATION_DETAILED_PROMPT_ENABLED` y `LLM_INFERENCE_PRACTICAL_ENABLED` (default `false`): encenderlos es editar el `.env`. El prompt detallado también cambia la nota real. Paso manual: borrar el override de prueba del servidor. Sin Java, contrato ni migración |
 | 2026-10-22 | [generador-tipos-numerica-cloze](2026-10-22-generador-tipos-numerica-cloze.md) | El generador suma `NUMERIC` (el valor sale del fragmento, con coma o punto; margen propuesto por el modelo y editable) y `CLOZE` (2 a 5 huecos de opción múltiple, palabra o numérica; 1 punto por hueco, editable). Contrato 4.12.0 (aditivo), instrucciones `generator-theory-v3`. Sin migración. Falta el front |
 | 2026-10-22 | [key-openai-solo-moderacion](2026-10-22-key-openai-solo-moderacion.md) | La key de OpenAI oficial (`api.openai.com`) queda solo para la moderación del chat: "Probar conexión" ofrece solo `omni-moderation-latest` y no se registran modelos de chat ni de embeddings, en keys globales, de curso y personales. Lo ya registrado sigue funcionando. Contrato 4.10.1 (solo texto). Sin migración |
