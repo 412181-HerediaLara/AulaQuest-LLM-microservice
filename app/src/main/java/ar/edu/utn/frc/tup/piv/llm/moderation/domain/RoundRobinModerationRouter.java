@@ -8,9 +8,9 @@ import java.util.function.Supplier;
 
 /** Router de clasificadores (EP-08, H04-03): en ROUND_ROBIN arranca en el
  * turno; en PRIORITY, en el primero (H05-05). Salta breakers abiertos, hace
- * hasta maxAttempts intentos y aplica la severidad (MOD-H11); sin resultado,
- * vacío y el caso de uso decide PENDING (D4). Los candidatos son fijos o se
- * leen de una fuente en cada clasificación. Dominio puro. */
+ * hasta maxAttempts intentos y aplica la severidad (MOD-H11); sin resultado
+ * dice si fue un corte pasajero (PENDING, D4) o la IA fuera de servicio.
+ * Candidatos fijos o leídos de una fuente en cada llamada. Dominio puro. */
 public class RoundRobinModerationRouter {
 
   /** Intentos reales por candidato, por defecto. */
@@ -28,6 +28,18 @@ public class RoundRobinModerationRouter {
   private final int maxAttempts;
   /** Turno rotativo o prioridad fija. */
   private final ModerationRoutingMode routingMode;
+
+  /** Resultado del ruteo: el veredicto, o por qué no lo hubo.
+   * @param verdict veredicto con severidad, o {@code null} si nadie respondió
+   * @param outOfService sin veredicto: true si la IA está fuera de servicio
+   *     (sin cuota del día), false si fue un corte pasajero, breakers abiertos
+   *     o sin candidatos: lo resuelve la cola */
+  public record Routing(ProviderVerdict verdict, boolean outOfService) {
+    /** IA sin cuota: deciden los detectores deterministas. */
+    public static final Routing OUT_OF_SERVICE = new Routing(null, true);
+    /** Corte pasajero, breakers abiertos o sin candidatos: PENDING y cola. */
+    public static final Routing UNANSWERED = new Routing(null, false);
+  }
 
   /** @param candidatesParam proveedores candidatos
    * @param availabilityParam disponibilidad por proveedor
@@ -113,15 +125,28 @@ public class RoundRobinModerationRouter {
    * falla, prueba el siguiente (failover). No pensado para extensión.
    * @param request candidato a verificar
    * @return el primer veredicto, o vacío si no hubo proveedor que respondiera */
-  public Optional<ProviderVerdict> classify(ClassificationRequest request) {
+  public final Optional<ProviderVerdict> classify(ClassificationRequest request) {
+    // Final: un doble o decorador sobrescribe route(), así no queda desconectado
+    // del caso de uso en vivo, que llama a route().
+    return Optional.ofNullable(route(request).verdict());
+  }
+
+  /** Como {@link #classify}, pero sin veredicto dice si la IA está fuera de
+   * servicio (solo sin cuota) o fue un corte pasajero. Punto de extensión.
+   * @param request candidato a verificar
+   * @return el veredicto, o el motivo de que no lo haya */
+  public Routing route(ClassificationRequest request) {
     List<ModerationClassifierCandidate> current = candidates.get();
     int n = current.size();
     if (n == 0) {
-      return Optional.empty();
+      // Sin candidatos es un error de configuración: falla del lado seguro.
+      return Routing.UNANSWERED;
     }
 
     int start = routingMode == ModerationRoutingMode.PRIORITY ? 0 : counter.getAndIncrement();
     int attempts = 0;
+    boolean noQuota = false;
+    boolean blip = false;
 
     for (int i = 0; i < n && attempts < maxAttempts; i++) {
       ModerationClassifierCandidate candidate = current.get(Math.floorMod(start + i, n));
@@ -129,12 +154,17 @@ public class RoundRobinModerationRouter {
         continue;
       }
       attempts++;
-      Optional<ClassificationResult> result = tryClassify(candidate, request);
-      if (result.isPresent()) {
-        return result.map(severity::assess);
+      try {
+        return new Routing(severity.assess(candidate.classifier().classify(request)), false);
+      } catch (ModerationQuotaExhaustedException e) {
+        noQuota = true;
+      } catch (RuntimeException e) {
+        blip = true;
       }
     }
-    return Optional.empty();
+    // Un breaker abierto también sale de errores pasajeros: no alcanza para
+    // publicar sin IA. Solo la cuota agotada, sin otra falla, es fuera de servicio.
+    return noQuota && !blip ? Routing.OUT_OF_SERVICE : Routing.UNANSWERED;
   }
 
   /** No pensado para extensión.
@@ -157,17 +187,5 @@ public class RoundRobinModerationRouter {
   private static List<ModerationClassifierCandidate> nonNull(
       List<ModerationClassifierCandidate> candidatesParam) {
     return List.copyOf(candidatesParam != null ? candidatesParam : List.of());
-  }
-
-  /** @param candidate proveedor del turno
-   * @param request candidato a verificar
-   * @return su resultado, o vacío si el proveedor falló */
-  private static Optional<ClassificationResult> tryClassify(
-      ModerationClassifierCandidate candidate, ClassificationRequest request) {
-    try {
-      return Optional.of(candidate.classifier().classify(request));
-    } catch (RuntimeException e) {
-      return Optional.empty();
-    }
   }
 }

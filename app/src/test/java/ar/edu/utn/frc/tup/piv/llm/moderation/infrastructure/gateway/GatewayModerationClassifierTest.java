@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationQuotaExhaustedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
@@ -217,7 +218,10 @@ class GatewayModerationClassifierTest {
     }, ModelFunction.SOCIAL_MODERATION);
     classifier.classify(REQUEST);
 
-    assertThatThrownBy(() -> classifier.classify(REQUEST)).isInstanceOf(BudgetExceededException.class);
+    // Sin cuota sale como señal propia de moderación: el Round Robin la toma como IA fuera de servicio.
+    assertThatThrownBy(() -> classifier.classify(REQUEST))
+        .isInstanceOf(ModerationQuotaExhaustedException.class)
+        .hasCauseInstanceOf(BudgetExceededException.class);
 
     assertThat(calls).hasValue(1);
     assertThat(saved.get(1).measure().outcome()).isEqualTo("BUDGET_EXCEEDED");
@@ -230,7 +234,7 @@ class GatewayModerationClassifierTest {
     GatewayModerationClassifier batch = groq(() -> flagged(null), ModelFunction.SOCIAL_MODERATION_BATCH);
     live.classify(REQUEST);
 
-    assertThatThrownBy(() -> live.classify(REQUEST)).isInstanceOf(BudgetExceededException.class);
+    assertThatThrownBy(() -> live.classify(REQUEST)).isInstanceOf(ModerationQuotaExhaustedException.class);
     assertThat(batch.classify(REQUEST).flagged()).isTrue();
   }
 
