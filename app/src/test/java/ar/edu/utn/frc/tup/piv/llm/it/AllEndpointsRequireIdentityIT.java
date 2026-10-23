@@ -87,9 +87,22 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // + 2 rutas del switch del agente por curso (GET y PUT /courses/{courseId}/agent).
   // + 3 rutas de Authoring: POST /v1/courses/{courseCohortId}/practical-change-set-requests
   //   y sus GET de estado y ChangeSet, con autorización M2M de Prácticos.
+  // + 10 lecturas CREDITS_V1: 2 propias, 4 ADMIN y 4 de cohorte/docente.
   // + 5 rutas del saldo por key: recarga ADMIN y corrección/recarga en las keys de curso y personales.
-  private static final int INVENTARIO_ESPERADO = 309;
+  private static final int INVENTARIO_ESPERADO = 319;
   private static final int TOLERANCIA_INVENTARIO = 3;
+  /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
+  private static final Set<String> CREDITOS = Set.of(
+      "GET /api/llm/me/ai-consumption",
+      "GET /api/llm/me/ai-consumption/history",
+      "GET /api/llm/admin/consumption/credit-policy",
+      "GET /api/llm/admin/consumption/credits",
+      "GET /api/llm/admin/consumption/credits/history",
+      "GET /api/llm/admin/consumption/calls",
+      "GET /api/llm/courses/{course_cohort_id}/ai-consumption/credits",
+      "GET /api/llm/courses/{course_cohort_id}/ai-consumption/credits/students",
+      "GET /api/llm/courses/{course_cohort_id}/ai-consumption/credits/students/{student_id}",
+      "GET /api/llm/courses/{course_cohort_id}/ai-consumption/credits/history");
   private static final String PAQUETE_SERVICIO = "ar.edu.utn.frc.tup.piv.llm";
   private static final Pattern VARIABLE_DE_RUTA = Pattern.compile("\\{[^}]+}");
   private static final String VALOR_UUID = "00000000-0000-4000-8000-0000000000ab";
@@ -196,6 +209,9 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
     assertThat(operaciones.stream().map(Operacion::clave))
         .as("Las rutas públicas declaradas deben existir en el servicio (exención no vencida)")
         .containsAll(PUBLICAS.keySet());
+    assertThat(operaciones.stream().map(Operacion::clave))
+        .as("Las diez lecturas de Créditos deben formar parte del inventario protegido")
+        .containsAll(CREDITOS);
   }
 
   @Test
