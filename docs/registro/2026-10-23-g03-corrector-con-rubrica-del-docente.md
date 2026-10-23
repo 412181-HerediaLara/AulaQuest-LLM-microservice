@@ -73,10 +73,13 @@ Responsabilidades, tal como las confirmó LLM:
 
 Según lo acordado, se resuelven sobre el caso concreto y se informan a Tema 04 por el contrato:
 
-- Los nombres de los `review_reason` del camino con rúbrica (propuesta: `RUBRIC_MET` y `RUBRIC_NOT_MET`).
-- Si el camino con IA corre cuando no hay material de referencia (propuesta de Tema 07: sí, con el
-  enunciado y la rúbrica).
-- Quién llama al asistente de rúbricas y por qué ruta.
+- **Resuelto:** los `review_reason` del camino con rúbrica son `RUBRIC_MET` y `RUBRIC_NOT_MET`.
+- **Resuelto:** el camino con IA corre aunque no haya material de referencia, con el enunciado y la
+  rúbrica del docente (o la predefinida).
+- **Resuelto:** si no se puede confirmar el modo de IA del curso (Cursos no responde), la respuesta es
+  `UNAVAILABLE` y no `NOT_APPLIED`: no se sabe si el curso usa IA, así que es una falla y no una
+  decisión.
+- Pendiente: quién llama al asistente de rúbricas y por qué ruta.
 
 ## Fuentes
 

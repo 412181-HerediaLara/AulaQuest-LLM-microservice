@@ -13,12 +13,16 @@ public enum ReviewReason {
   NO_COVERAGE,
   /** No hay material de referencia que respalde la pregunta. */
   NO_SUPPORT,
-  /** Con IA: la similitud con el material sugiere aceptarla; el docente confirma. */
+  /** Con IA: la respuesta cumple la rúbrica del docente (2026-10-23). */
+  RUBRIC_MET,
+  /** Con IA: no cumple la rúbrica; el puntaje puede reconocer una parte. */
+  RUBRIC_NOT_MET,
+  /** Similitud, hasta la 4.13.0: solo en respuestas guardadas. */
   SEMANTIC_MATCH,
-  /** Con IA: la similitud queda bajo el umbral de rechazo; el docente confirma. */
+  /** Similitud, hasta la 4.13.0: solo en respuestas guardadas. */
   SEMANTIC_MISMATCH,
-  /** Con IA: en la zona gris decidió el modelo juez con confianza suficiente. */
+  /** Juez, hasta la 4.13.0: solo en respuestas guardadas. */
   JUDGED_CONFIDENT,
-  /** Con IA: el modelo juez no estuvo seguro; la decide el docente. */
+  /** Juez, hasta la 4.13.0: solo en respuestas guardadas. */
   JUDGED_LOW_CONFIDENCE
 }

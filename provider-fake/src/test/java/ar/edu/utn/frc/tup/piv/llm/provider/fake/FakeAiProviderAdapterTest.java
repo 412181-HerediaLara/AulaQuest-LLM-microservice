@@ -371,6 +371,19 @@ class FakeAiProviderAdapterTest {
         + "\n\nResponde guiando al alumno de forma socrática, sin darle código resuelto ni la solución directa:\n";
   }
 
+  // Registro 2026-10-23: el prompt del corrector con rúbrica recibe su propio formato.
+  @Test
+  void theOpenAnswerRubricPromptGetsARubricEvaluation() {
+    var reply = adapter.invoke(credential, invocation(FakeProviderAdapter.EVALUATOR_MODEL_ID,
+        "Sos un corrector de preguntas abiertas de un curso.\n\n<rubrica>r</rubrica>"));
+
+    assertThat(reply.text()).contains("\"correct\": true").contains("\"score\": 1.0")
+        .contains("\"justification\"");
+    assertThat(adapter.invoke(credential, invocation(FakeProviderAdapter.EVALUATOR_MODEL_ID,
+        "Otro prompt que menciona Sos un corrector de preguntas abiertas")).text())
+        .doesNotContain("\"justification\": \"Justificación fake con la rúbrica.\"");
+  }
+
   @Test
   void evaluatorWithThreeDimensionsReturnsThreeScores() {
     String systemPrompt = "Eres un evaluador...\n\n- d1 (peso 0.33): criterio 1\n- d2 (peso 0.33): criterio 2\n- d3 (peso 0.34): criterio 3";

@@ -199,7 +199,7 @@ Camino con IA (desde la 4.14.0), para toda respuesta de un curso con IA, con la 
 |---|---|---|
 | `APPLIED` | La IA corrigió con la rúbrica | Muestra la sugerencia al docente |
 | `NOT_APPLIED` | La IA no correspondía: curso sin IA, IA apagada o respuesta sospechosa. Es una decisión, no una falla | Muestra la sugerencia sin IA; la confirma el docente |
-| `UNAVAILABLE` | La IA debía corregir y no pudo: proveedor, plazo, salida inválida, bolsa o cuota agotadas. **No dice cuál** | **Nunca la asienta sin el docente.** Muestra la sugerencia sin IA y puede volver a pedirla (sección 4.5) |
+| `UNAVAILABLE` | La IA debía corregir y no pudo: proveedor, plazo, salida inválida, bolsa o cuota agotadas, o no se pudo confirmar si el curso usa IA. **No dice cuál** | **Nunca la asienta sin el docente.** Muestra la sugerencia sin IA y puede volver a pedirla (sección 4.5) |
 
 Un valor desconocido de `ai_outcome` se trata como `UNAVAILABLE`.
 
@@ -419,10 +419,12 @@ inventada** (HU91 · CA3).
 | A2 | Valores por defecto de `accept_coverage`, `reject_coverage` y `max_edit_distance` por curso. Se fijan en la implementación con ejemplos reales | Tema 07 |
 | A3 | Alta del scope `llm.open-answer.grade` con Identidad para la plataforma real | Tema 07 con Tema 01 |
 | A4 | **Texto del aviso de revisión pendiente** (regla 7 de la sección 7) y si la vista del alumno lo muestra a partir de `needs_review` (sí/no). L7.1 | Tema 04 con Tema 07 |
-| A5 | Si el camino con rúbrica corre cuando no hay material de referencia. Propuesta de Tema 07: sí, con el enunciado y la rúbrica | Tema 07, se define al implementar |
 | A6 | Ruta y llamador de las dos operaciones nuevas: listar las rúbricas predefinidas (con versión) y pedir una sugerencia para mejorar la rúbrica del docente (asíncrona). Entran al OpenAPI con su código | Tema 07 con Tema 04 |
 
 **Cerrados:**
 
 - **Respuesta con intento de inyección:** no se rechaza; se marca con `suspect_answer` (sección 4.6).
 - **Idempotencia:** se guarda la respuesta en el registro compartido, sin migración (sección 4.5).
+- **A5, camino con rúbrica sin material (2026-10-23):** corre igual, con el enunciado y la rúbrica del
+  docente (o la predefinida). El material, si lo hay, es contexto.
+- **Motivos del camino con rúbrica (2026-10-23):** `RUBRIC_MET` y `RUBRIC_NOT_MET` (sección 4.3).

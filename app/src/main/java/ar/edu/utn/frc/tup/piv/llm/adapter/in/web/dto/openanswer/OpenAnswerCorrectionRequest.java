@@ -5,17 +5,22 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.UUID;
 
 // Cuerpo de POST /v1/courses/{courseCohortId}/open-answer-corrections.
-/** @param questionStatement enunciado de la pregunta
- * @param studentAnswer respuesta del alumno
- * @param referenceAnswer respuesta modelo, opcional
- * @param origin pregunta generada de la que salió el ítem, opcional
- * @param tolerance umbrales de la pregunta, opcionales */
+// `//` y no Javadoc: PMD CommentSize topa el Javadoc en 6 líneas.
+// - questionStatement: enunciado de la pregunta.
+// - studentAnswer: respuesta del alumno.
+// - referenceAnswer: respuesta modelo, opcional.
+// - origin: pregunta generada de la que salió el ítem, opcional.
+// - tolerance: umbrales de la pregunta, opcionales.
+// - gradingInstructions: rúbrica o instrucción del docente, opcional.
+// - rubricRef: rúbrica predefinida de la que salió, opcional.
 public record OpenAnswerCorrectionRequest(
     @JsonProperty("question_statement") String questionStatement,
     @JsonProperty("student_answer") String studentAnswer,
     @JsonProperty("reference_answer") String referenceAnswer,
     @JsonProperty("origin") Origin origin,
-    @JsonProperty("tolerance") Tolerance tolerance) {
+    @JsonProperty("tolerance") Tolerance tolerance,
+    @JsonProperty("grading_instructions") String gradingInstructions,
+    @JsonProperty("rubric_ref") RubricRef rubricRef) {
 
   /** Arma el pedido para el caso de uso.
    * @param courseCohortId cohorte de la ruta
@@ -27,7 +32,21 @@ public record OpenAnswerCorrectionRequest(
         studentAnswer,
         referenceAnswer,
         origin == null ? null : origin.toCommand(),
-        tolerance == null ? null : tolerance.toCommand());
+        tolerance == null ? null : tolerance.toCommand(),
+        gradingInstructions,
+        rubricRef == null ? null : rubricRef.toCommand());
+  }
+
+  // Rúbrica predefinida de la que salió grading_instructions (D5).
+  /** @param id identificador de la rúbrica predefinida
+   * @param version versión de la rúbrica predefinida */
+  public record RubricRef(
+      @JsonProperty("id") String id,
+      @JsonProperty("version") Integer version) {
+    /** @return la referencia para el caso de uso */
+    OpenAnswerCorrectionCommand.RubricRef toCommand() {
+      return new OpenAnswerCorrectionCommand.RubricRef(id, version);
+    }
   }
 
   // Origen de la pregunta: el mismo que guarda el ítem de Tema 04 (HU84).

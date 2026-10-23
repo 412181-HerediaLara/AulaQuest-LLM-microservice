@@ -85,6 +85,15 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
    * del tutor ({@code prompts/tutor/user-v1.txt}). */
   private static final String QUESTION_MARKER = "PREGUNTA ACTUAL DEL ALUMNO";
 
+  /** Comienzo del prompt base del corrector de preguntas abiertas con rúbrica
+   * ({@code GatewayOpenAnswerJudge}, registro 2026-10-23): con el modelo del
+   * evaluador, la respuesta sale en su formato. */
+  private static final String OPEN_ANSWER_RUBRIC_MARKER = "Sos un corrector de preguntas abiertas";
+
+  /** Evaluación fija con la rúbrica: cumple, con puntaje completo. */
+  private static final String OPEN_ANSWER_RUBRIC_REPLY =
+      "{\"correct\": true, \"score\": 1.0, \"justification\": \"Justificación fake con la rúbrica.\"}";
+
   /** Línea en blanco (con o sin espacios) que cierra la pregunta; se aplica
    * con los saltos ya normalizados a LF. */
   private static final Pattern BLANK_LINE = Pattern.compile("\\n[ \\t]*\\n");
@@ -174,7 +183,9 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
               tutorReply(invocation.prompt());
           case TUTOR_INVALID_MODEL_ID -> "";
           case EVALUATOR_VALID_MODEL_ID, EVALUATOR_MODEL_ID, EVALUATOR_FIXTURE_MODEL_ID ->
-              evaluatorReplies.create(invocation.prompt());
+              invocation.prompt().startsWith(OPEN_ANSWER_RUBRIC_MARKER)
+                  ? OPEN_ANSWER_RUBRIC_REPLY
+                  : evaluatorReplies.create(invocation.prompt());
           case EVALUATOR_INVALID_MODEL_ID -> "no soy json";
           case GENERATOR_MODEL_ID -> generatorReply(invocation.prompt());
           case EVALUATOR_AUTHORING_MODEL_ID -> authoringReplies.create(invocation.prompt());
