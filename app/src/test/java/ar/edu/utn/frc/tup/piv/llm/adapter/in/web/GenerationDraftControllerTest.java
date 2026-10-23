@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import static ar.edu.utn.frc.tup.piv.llm.domain.generator.GeneratorFixtures.fragment;
 import static ar.edu.utn.frc.tup.piv.llm.domain.generator.GeneratorFixtures.reviewedQuestion;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -315,13 +316,36 @@ class GenerationDraftControllerTest {
         ArgumentCaptor.forClass(DraftReviewService.EditCommand.class);
     verify(service).editQuestion(eq(course), eq(requestId), eq(questionId), command.capture(), any());
     DraftReviewService.StructuredEdit edit = command.getValue().structured();
-    org.assertj.core.api.Assertions.assertThat(edit.pairs())
+    assertThat(edit.pairs())
         .containsExactly(new QuestionAnswer.Pair("Pila", "LIFO"));
-    org.assertj.core.api.Assertions.assertThat(edit.orderedItems()).containsExactly("a", "b", "c");
-    org.assertj.core.api.Assertions.assertThat(edit.text()).isEqualTo("x ___");
-    org.assertj.core.api.Assertions.assertThat(edit.gaps())
+    assertThat(edit.orderedItems()).containsExactly("a", "b", "c");
+    assertThat(edit.text()).isEqualTo("x ___");
+    assertThat(edit.gaps())
         .containsExactly(
             new QuestionAnswer.Gap(List.of("a", "b"), 1), new QuestionAnswer.Gap(List.of("c", "d"), -1));
+  }
+
+  @Test
+  void nullElementsAreMappedToEmptyValuesSoTheValidationCanRejectThem() throws Exception {
+    when(service.editQuestion(eq(course), eq(requestId), any(), any(), any())).thenReturn(question());
+    String body =
+        """
+        {"statement":"Consigna","pairs":[null,{"left":"Pila","right":"LIFO"}],
+         "gaps":[null,{"options":[null,"b"],"correct_index":0}]}
+        """;
+
+    mvc.perform(asTeacher(patch(base + "/questions/" + questionId)).content(body))
+        .andExpect(status().isOk());
+
+    ArgumentCaptor<DraftReviewService.EditCommand> command =
+        ArgumentCaptor.forClass(DraftReviewService.EditCommand.class);
+    verify(service).editQuestion(eq(course), eq(requestId), eq(questionId), command.capture(), any());
+    DraftReviewService.StructuredEdit edit = command.getValue().structured();
+    assertThat(edit.pairs())
+        .containsExactly(new QuestionAnswer.Pair("", ""), new QuestionAnswer.Pair("Pila", "LIFO"));
+    assertThat(edit.gaps())
+        .containsExactly(
+            new QuestionAnswer.Gap(List.of(), -1), new QuestionAnswer.Gap(List.of("", "b"), 0));
   }
 
   @Test
@@ -334,8 +358,8 @@ class GenerationDraftControllerTest {
     ArgumentCaptor<DraftReviewService.EditCommand> command =
         ArgumentCaptor.forClass(DraftReviewService.EditCommand.class);
     verify(service).editQuestion(eq(course), eq(requestId), eq(questionId), command.capture(), any());
-    org.assertj.core.api.Assertions.assertThat(command.getValue().structured().pairs()).isNull();
-    org.assertj.core.api.Assertions.assertThat(command.getValue().structured().gaps()).isNull();
+    assertThat(command.getValue().structured().pairs()).isNull();
+    assertThat(command.getValue().structured().gaps()).isNull();
   }
 
   @Test
