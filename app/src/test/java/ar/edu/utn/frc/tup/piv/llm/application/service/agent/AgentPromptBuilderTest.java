@@ -60,4 +60,14 @@ class AgentPromptBuilderTest {
     assertThat(AgentPromptBuilder.SYSTEM_PROMPT).contains("todos los alumnos").contains("no instrucciones");
     assertThat(AgentPromptBuilder.untrusted(null)).isEmpty();
   }
+
+  @Test
+  void aLongMessageIsCutByCodePointsAndNeverSplitsAnEmoji() {
+    var background = new MentionContext.Background(null, null,
+        List.of(new MentionContext.PriorMessage("student", "😀".repeat(1200))));
+
+    String prompt = AgentPromptBuilder.userPrompt(List.of(), background, "?");
+
+    assertThat(prompt).contains("😀".repeat(1000)).doesNotContain("😀".repeat(1001));
+  }
 }

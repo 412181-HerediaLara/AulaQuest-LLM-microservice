@@ -138,7 +138,10 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
         sections.add(new PublicSections.Section(item.id(), item.parentId(),
             Boolean.TRUE.equals(item.visible()), !Boolean.FALSE.equals(item.active())));
       }
-      if (body.totalPages() == null || page + 1 >= body.totalPages()) {
+      boolean lastPage = body.totalPages() == null
+          ? body.content().size() < PAGE_SIZE
+          : page + 1 >= body.totalPages();
+      if (lastPage) {
         break;
       }
     }
@@ -154,7 +157,10 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
         .body(CohortRestrictions.class);
     Map<UUID, PublicSections.Restriction> bySection = new HashMap<>();
     if (body == null || body.sections() == null) {
-      return bySection;
+      // Una respuesta sin `sections` no prueba que no haya restricciones: se
+      // falla cerrado (PublicMaterialService deja todas las secciones cerradas).
+      throw CatalogCodes.unavailable("Courses no informó las restricciones", COURSES,
+          new IllegalStateException("respuesta sin sections"));
     }
     for (SectionRestriction item : body.sections()) {
       if (item.sectionId() == null || item.restriction() == null) {
@@ -205,7 +211,7 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
   private record SectionRestriction(
       @JsonProperty("course_section_id") UUID sectionId, Configuration restriction) { }
 
-  /** @param operator ALL o ANY
+  /** @param operator ALL o ANY; cualquier otro valor cierra la sección
    * @param conditions condiciones */
   @JsonIgnoreProperties(ignoreUnknown = true)
   private record Configuration(String operator, List<Condition> conditions) { }

@@ -151,7 +151,7 @@ public class JdbcAgentMentionLog implements AgentMentionLogPort {
 
   /** @param pending mención
    * @param protection identidad y propietario
-   * @return reserva nueva o vencida de la misma identidad */
+   * @return reserva nueva, vencida o fallida de la misma identidad */
   @Override
   public boolean claimProtected(Entry pending, Protection protection) {
     Object[] base = values(pending, PROCESSING);
@@ -165,11 +165,12 @@ public class JdbcAgentMentionLog implements AgentMentionLogPort {
         + " values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?)"
         + " on conflict (message_id) do update set processing_token = excluded.processing_token,"
         + " created_at = now(), request_id = excluded.request_id, traceparent = excluded.traceparent"
-        + " where llm.agent_mentions.outcome = 'processing'"
-        + " and llm.agent_mentions.request_fingerprint = excluded.request_fingerprint"
+        + " where llm.agent_mentions.request_fingerprint = excluded.request_fingerprint"
         + " and llm.agent_mentions.course_cohort_id = excluded.course_cohort_id"
         + " and llm.agent_mentions.actor_user_id = excluded.actor_user_id"
-        + " and llm.agent_mentions.created_at < now() - make_interval(secs => ?)", params) > 0;
+        + " and (llm.agent_mentions.outcome = 'failed'"
+        + " or (llm.agent_mentions.outcome = 'processing'"
+        + " and llm.agent_mentions.created_at < now() - make_interval(secs => ?)))", params) > 0;
   }
 
   /** @param entry resultado

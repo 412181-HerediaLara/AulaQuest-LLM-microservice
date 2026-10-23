@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 class MaterialSectionBackfillWorkerTest {
   private static final UUID COURSE = UUID.randomUUID();
   private static final UUID OTHER = UUID.randomUUID();
+  private static final UUID THIRD = UUID.randomUUID();
   private static final UUID SECTION = UUID.randomUUID();
 
   private final CourseSectionsPort courses = mock(CourseSectionsPort.class);
@@ -62,5 +63,18 @@ class MaterialSectionBackfillWorkerTest {
     worker.run();
 
     verify(materials).materialsWithoutSection(OTHER);
+  }
+
+  @Test
+  void onlyTheConfiguredNumberOfCohortsIsProcessedPerRun() {
+    var limited = new MaterialSectionBackfillWorker(courses, materials, 2);
+    when(materials.cohortsWithUnknownSections()).thenReturn(List.of(COURSE, OTHER, THIRD));
+    when(materials.materialsWithoutSection(any())).thenReturn(List.of());
+
+    limited.run();
+
+    verify(materials).materialsWithoutSection(COURSE);
+    verify(materials).materialsWithoutSection(OTHER);
+    verify(materials, never()).materialsWithoutSection(THIRD);
   }
 }

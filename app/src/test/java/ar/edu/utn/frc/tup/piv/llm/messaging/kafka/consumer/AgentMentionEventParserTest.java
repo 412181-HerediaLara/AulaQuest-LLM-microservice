@@ -50,12 +50,30 @@ class AgentMentionEventParserTest {
 
   @ParameterizedTest
   @ValueSource(strings = {"request_id", "course_cohort_id", "sender_user_id", "context_id", "message_id", "text",
-      "mentioned_at", "context_type"})
+      "mentioned_at", "context_type", "sender_role"})
   void aMissingRequiredFieldIsRejected(String field) {
     ObjectNode payload = valid("FORUM_POST");
     payload.remove(field);
 
     assertThat(AgentMentionEventParser.parse(payload, MentionSource.COMMUNITY_EVENT).rejection()).isNotNull();
+  }
+
+  @Test
+  void idsAndRoleOverTheColumnWidthAreRejected() {
+    ObjectNode longContext = valid("FORUM_POST");
+    longContext.put("context_id", "c".repeat(AgentMentionEventParser.CONTEXT_ID_MAX_CHARS + 1));
+    ObjectNode longMessage = valid("FORUM_POST");
+    longMessage.put("message_id", "m".repeat(AgentMentionEventParser.TRIGGER_MESSAGE_ID_MAX_CHARS + 1));
+    ObjectNode longRole = valid("FORUM_POST");
+    longRole.put("sender_role", "r".repeat(AgentMentionEventParser.SENDER_ROLE_MAX_CHARS + 1));
+
+    for (ObjectNode payload : new ObjectNode[] {longContext, longMessage, longRole}) {
+      assertThat(AgentMentionEventParser.parse(payload, MentionSource.COMMUNITY_EVENT).rejection()).isNotNull();
+    }
+
+    ObjectNode atLimit = valid("FORUM_POST");
+    atLimit.put("context_id", "c".repeat(AgentMentionEventParser.CONTEXT_ID_MAX_CHARS));
+    assertThat(AgentMentionEventParser.parse(atLimit, MentionSource.COMMUNITY_EVENT).rejection()).isNull();
   }
 
   @Test
@@ -85,8 +103,10 @@ class AgentMentionEventParserTest {
     ObjectNode longMessage = valid("COURSE_CHANNEL");
     longMessage.putObject("context").putArray("recent_messages").addObject()
         .put("text", "m".repeat(AgentMentionEventParser.MESSAGE_MAX_CHARS + 1));
+    ObjectNode notAnArray = valid("COURSE_CHANNEL");
+    notAnArray.putObject("context").putObject("recent_messages").put("role", "student");
 
-    for (ObjectNode payload : new ObjectNode[] {longTitle, tooMany, longMessage}) {
+    for (ObjectNode payload : new ObjectNode[] {longTitle, tooMany, longMessage, notAnArray}) {
       assertThat(AgentMentionEventParser.parse(payload, MentionSource.CHAT_EVENT).rejection()).isNotNull();
     }
   }

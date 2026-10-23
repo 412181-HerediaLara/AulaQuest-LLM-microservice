@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -80,5 +81,11 @@ class PublicMaterialServiceTest {
     service.documentsFor(COURSE);
 
     verify(materials).publicDocuments(COURSE, Set.of());
+  }
+
+  @Test
+  void aNonPositiveTtlIsRejected() {
+    assertThatThrownBy(() -> new PublicMaterialService(courses, materials, Duration.ZERO, clock))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 }

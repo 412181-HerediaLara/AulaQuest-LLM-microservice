@@ -12,14 +12,16 @@ import java.util.UUID;
 /** Secciones de Cursos abiertas para todo el curso (aprobado 2026-10-22): el
  * agente responde en lugares públicos y solo cita material que cualquier
  * alumno puede ver. Una sección está abierta si está activa y visible, sus
- * restricciones se cumplen para cualquiera y lo mismo vale para cada padre.
- * Solo las condiciones de fecha se cumplen para cualquiera; las de grupo o de
- * sección completada dependen del alumno y la dejan cerrada. */
+ * restricciones se cumplen para cualquiera y lo mismo vale para cada padre;
+ * las condiciones de grupo o prerrequisito dependen del alumno y la cierran,
+ * igual que un operador desconocido (fail-closed). */
 public final class PublicSections {
   /** Condición de fecha de Cursos, la única que no depende del alumno. */
   public static final String DATE = "DATE";
   /** Operador de Cursos que pide que se cumpla al menos una condición. */
   public static final String ANY = "ANY";
+  /** Operador de Cursos que pide que se cumplan todas las condiciones. */
+  public static final String ALL = "ALL";
 
   private PublicSections() { }
 
@@ -95,7 +97,9 @@ public final class PublicSections {
     if (ANY.equalsIgnoreCase(restriction.operator())) {
       return restriction.conditions().stream().anyMatch(c -> openDate(c, now));
     }
-    return restriction.conditions().stream().allMatch(c -> openDate(c, now));
+    // Un operador que no conocemos no se adivina: la sección queda cerrada.
+    return ALL.equalsIgnoreCase(restriction.operator())
+        && restriction.conditions().stream().allMatch(c -> openDate(c, now));
   }
 
   private static boolean openDate(Condition condition, Instant now) {

@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.11.0
+  version: 9.11.1
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -944,10 +944,10 @@ components:
         request_id: { type: string, format: uuid }
         course_cohort_id: { type: string, format: uuid }
         context_type: { type: string, enum: [COURSE_CHANNEL, FORUM_POST, FORUM_ANSWER, FORUM_COMMENT] }
-        context_id: { type: string, description: 'Canal del curso o post (hilo) del foro.' }
-        message_id: { type: string, description: 'Mensaje, post, respuesta o comentario que mencionó al agente.' }
+        context_id: { type: string, maxLength: 128, description: 'Canal del curso o post (hilo) del foro.' }
+        message_id: { type: string, maxLength: 128, description: 'Mensaje, post, respuesta o comentario que mencionó al agente.' }
         sender_user_id: { type: string, format: uuid }
-        sender_role: { type: string, description: 'student o teacher; otro rol se cierra con DISCARDED.' }
+        sender_role: { type: string, maxLength: 32, description: 'student o teacher; otro rol se cierra con DISCARDED.' }
         text: { type: string, maxLength: 4000 }
         context:
           type: object
@@ -1205,6 +1205,10 @@ components:
 
 # Historial de versiones
 
+# - **v9.11.1 (2026-10-23):** corrección del contrato de la v9.11.0: se acotan `context_id` y
+#   `message_id` a 128 caracteres y `sender_role` a 32 (los anchos de `agent_mentions`), y
+#   `recent_messages` debe ser un array. Un payload fuera de tope va a `event_dead_letter` en vez
+#   de romper el insert. Aditivo/restrictivo: no cambia eventos existentes.
 # - **v9.11.0 (2026-10-22):** el agente en el canal del curso y en los foros. llm-service consume
 #   CHAT_AGENT_MENTIONED (chat.events, producer `tema-11-chat`) y COMMUNITY_AGENT_MENTIONED (community.events,
 #   canal nuevo, producer `tema-14-community-service`) con el grupo propio `llm-service-agent-mentions`, y publica

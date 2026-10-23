@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionEventService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionLimits;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.MentionSource;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
@@ -50,7 +51,9 @@ public class AgentMentionListener {
   /** Productor autorizado de comunidad. */
   static final String COMMUNITY_PRODUCER = "tema-14-community-service";
   /** Tope del extracto de cada cita en el evento. */
-  static final int EXCERPT_MAX_CHARS = 300;
+  static final int EXCERPT_MAX_CHARS = AgentMentionLimits.EXCERPT_MAX_CHARS;
+  /** Tope del texto de respuesta publicado en el evento. */
+  static final int REPLY_TEXT_MAX_CHARS = AgentMentionLimits.REPLY_TEXT_MAX_CHARS;
 
   /** Resolución de la mención. */
   private final AgentMentionEventService mentions;
@@ -97,12 +100,13 @@ public class AgentMentionListener {
       envelope = mapper.readTree(rawValue);
     } catch (Exception malformed) {
       // Los dos tópicos mezclan eventos de otros productores: no es nuestro.
-      LOG.debug("Mensaje ilegible en {} ignorado [key={}]", topic, key);
+      LOG.warn("Mensaje ilegible en {} ignorado [key={}]: {}", topic, key, malformed.getMessage());
       return;
     }
     String eventType = envelope.path("event_type").asText(null);
     MentionSource source = sourceOf(topic, eventType);
     if (source == null) {
+      LOG.debug("Evento '{}' en {} ignorado: no es una mención del agente", eventType, topic);
       return;
     }
     String traceparent = EnvelopeValidation.textHeader(headers.get(IdentityHeaders.TRACEPARENT));
@@ -141,6 +145,9 @@ public class AgentMentionListener {
     CallerIdentity actor = new CallerIdentity(producer, UUID.fromString(request.studentId()), requestId,
         traceparent);
     AgentMentionEventService.Resolution resolution = mentions.resolve(request, actor);
+    // Chequeo best-effort: el índice único parcial del outbox solo cubre los
+    // resultados de material, así que dos eventos del mismo request_id con
+    // event_id distinto podrían encolar dos AGENT_MENTION_RESOLVED.
     if (events.alreadyEnqueued(RESOLVED, request.messageId())) {
       return;
     }
@@ -158,7 +165,7 @@ public class AgentMentionListener {
         request.cohortUuid(),
         new AgentMentionResolvedPayload.Place(context.type(), context.id(), context.triggerMessageId()),
         resolution.status().name(),
-        resolution.replyText(),
+        truncate(resolution.replyText(), REPLY_TEXT_MAX_CHARS),
         resolution.citations().stream()
             .map(c -> new AgentMentionResolvedPayload.Citation(c.documentId(), c.documentName(),
                 c.pageNumber(), c.chunkIndex(), excerpt(c.excerpt())))
@@ -168,10 +175,14 @@ public class AgentMentionListener {
   }
 
   private static String excerpt(String text) {
-    if (text == null || text.length() <= EXCERPT_MAX_CHARS) {
+    return truncate(text, EXCERPT_MAX_CHARS);
+  }
+
+  private static String truncate(String text, int max) {
+    if (text == null || text.codePointCount(0, text.length()) <= max) {
       return text;
     }
-    return text.substring(0, EXCERPT_MAX_CHARS);
+    return text.substring(0, text.offsetByCodePoints(0, max));
   }
 
   private static MentionSource sourceOf(String topic, String eventType) {

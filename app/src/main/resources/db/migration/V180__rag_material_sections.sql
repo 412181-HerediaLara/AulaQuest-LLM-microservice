@@ -4,7 +4,7 @@
 -- recibir el evento, sin pasar por la cola de ingesta. course_section_id NULL = material de la
 -- cohorte, sin sección (abierto para todos). Un material sin fila tiene la sección desconocida
 -- (se indexó antes de este cambio) y el agente no lo cita hasta completarla.
-CREATE TABLE IF NOT EXISTS llm.rag_material_sections (
+CREATE TABLE llm.rag_material_sections (
   course_cohort_id  UUID         NOT NULL,
   content_id        VARCHAR(255) NOT NULL,
   course_section_id UUID,

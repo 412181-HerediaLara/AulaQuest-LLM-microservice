@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
 
 /** Contrato: lo que {@link AgentMentionListener} consume y publica coincide con
- * la AsyncAPI 9.11.0. Falla si el YAML o el código cambian por separado un
+ * la AsyncAPI 9.11.1. Falla si el YAML o el código cambian por separado un
  * tópico, un productor, un tipo de evento, los lugares o los estados. */
 class AgentMentionAsyncApiContractTest {
 
@@ -73,11 +73,25 @@ class AgentMentionAsyncApiContractTest {
     Map<String, Object> mention = map(map(schemas, "AgentMentionPayload"), "properties");
     assertThat((List<String>) map(mention, "context_type").get("enum")).isEqualTo(MentionContext.TYPES);
     assertThat(map(mention, "text").get("maxLength")).isEqualTo(AgentMentionEventParser.TEXT_MAX_CHARS);
+    assertThat(map(mention, "context_id").get("maxLength"))
+        .isEqualTo(AgentMentionEventParser.CONTEXT_ID_MAX_CHARS);
+    assertThat(map(mention, "message_id").get("maxLength"))
+        .isEqualTo(AgentMentionEventParser.TRIGGER_MESSAGE_ID_MAX_CHARS);
+    assertThat(map(mention, "sender_role").get("maxLength"))
+        .isEqualTo(AgentMentionEventParser.SENDER_ROLE_MAX_CHARS);
+    assertThat((List<String>) map(schemas, "AgentMentionPayload").get("required"))
+        .contains("sender_role", "context_id", "message_id");
 
     Map<String, Object> resolved = eventProperties(schemas, "AgentMentionResolvedEvent");
     assertThat(map(resolved, "event_type").get("const")).isEqualTo(AgentMentionListener.RESOLVED);
     Map<String, Object> payload = map(map(resolved, "payload"), "properties");
     assertThat((List<String>) map(payload, "status").get("enum")).isEqualTo(
         Arrays.stream(AgentMentionEventService.Status.values()).map(Enum::name).toList());
+    Map<String, Object> citation = map(map(map(payload, "citations"), "items"), "properties");
+    assertThat(map(citation, "excerpt").get("maxLength")).isEqualTo(AgentMentionListener.EXCERPT_MAX_CHARS);
+    assertThat(map(payload, "reply_text").get("maxLength"))
+        .isEqualTo(AgentMentionListener.REPLY_TEXT_MAX_CHARS);
+    assertThat((List<String>) map(resolved, "payload").get("required"))
+        .contains("request_id", "context_type", "context_id", "message_id", "citations");
   }
 }

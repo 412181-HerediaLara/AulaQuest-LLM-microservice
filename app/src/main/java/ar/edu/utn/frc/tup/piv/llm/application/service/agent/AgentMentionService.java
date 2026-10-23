@@ -496,6 +496,12 @@ public class AgentMentionService {
   private List<DocumentChunk> supportingChunks(Request request) {
     UUID cohortUuid = request.cohortUuid();
     if (ragContext == null) {
+      if (publicMaterial != null) {
+        // Sin TutorRagContextPort no se puede aplicar el filtro de material
+        // público: se abstiene antes que buscar en todo el material del curso.
+        LOG.warn("Sin contexto RAG compartido no se puede filtrar el material público; se abstiene.");
+        return List.of();
+      }
       return ragQueryService.queryCohortContext(cohortUuid, request.text(), RAG_TOP_K);
     }
     TutorRagContextPort.RagContext context = publicMaterial == null

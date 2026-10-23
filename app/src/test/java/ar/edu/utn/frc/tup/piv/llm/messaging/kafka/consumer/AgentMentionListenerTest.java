@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
@@ -96,6 +97,10 @@ class AgentMentionListenerTest {
     AgentMentionResolvedPayload resolved = sent.getValue();
     assertThat(resolved.source()).isEqualTo("CHAT");
     assertThat(resolved.status()).isEqualTo("ANSWERED");
+    assertThat(resolved.requestId()).isEqualTo(REQUEST);
+    assertThat(resolved.courseCohortId()).isEqualTo(COURSE);
+    assertThat(resolved.place().contextType()).isEqualTo("COURSE_CHANNEL");
+    assertThat(resolved.place().contextId()).isEqualTo("place-1");
     assertThat(resolved.place().messageId()).isEqualTo("msg-1");
     assertThat(resolved.citations()).singleElement()
         .satisfies(c -> assertThat(c.excerpt()).hasSize(AgentMentionListener.EXCERPT_MAX_CHARS));
@@ -168,5 +173,32 @@ class AgentMentionListenerTest {
         payload("COURSE_CHANNEL")), "k", KafkaTopics.CHAT_EVENTS, headers());
 
     verify(events, never()).enqueue(anyString(), anyString(), anyString(), any());
+  }
+
+  @Test
+  void aLongReplyIsCutToTheContractLimit() {
+    when(mentions.resolve(any(), any())).thenReturn(new AgentMentionEventService.Resolution(
+        AgentMentionEventService.Status.ANSWERED, "x".repeat(AgentMentionListener.REPLY_TEXT_MAX_CHARS + 1),
+        List.of(), null));
+
+    listener.onMessage(envelope(AgentMentionListener.CHAT_MENTIONED, AgentMentionListener.CHAT_PRODUCER,
+        payload("COURSE_CHANNEL")), REQUEST.toString(), KafkaTopics.CHAT_EVENTS, headers());
+
+    ArgumentCaptor<AgentMentionResolvedPayload> sent = ArgumentCaptor.forClass(AgentMentionResolvedPayload.class);
+    verify(events).enqueue(anyString(), anyString(), anyString(), sent.capture());
+    assertThat(sent.getValue().replyText()).hasSize(AgentMentionListener.REPLY_TEXT_MAX_CHARS);
+  }
+
+  @Test
+  void aFailedEnqueuePropagatesSoTheTransactionRollsBack() {
+    when(mentions.resolve(any(), any()))
+        .thenReturn(new AgentMentionEventService.Resolution(AgentMentionEventService.Status.ANSWERED, "ok", null, null));
+    when(events.enqueue(anyString(), anyString(), anyString(), any()))
+        .thenThrow(new IllegalStateException("outbox caído"));
+
+    assertThatThrownBy(() -> listener.onMessage(envelope(AgentMentionListener.CHAT_MENTIONED,
+        AgentMentionListener.CHAT_PRODUCER, payload("COURSE_CHANNEL")), REQUEST.toString(),
+        KafkaTopics.CHAT_EVENTS, headers()))
+        .isInstanceOf(IllegalStateException.class);
   }
 }

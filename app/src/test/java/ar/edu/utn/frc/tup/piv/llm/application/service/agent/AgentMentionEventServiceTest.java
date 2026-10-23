@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionEventService.Status;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.StudentBudgetRejected;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.MentionLoopCircuitBreaker;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -32,7 +33,8 @@ class AgentMentionEventServiceTest {
   private final CourseAiGuard guard = mock(CourseAiGuard.class);
   private final AgentEnablementService enablement = mock(AgentEnablementService.class);
   private final MentionLoopCircuitBreaker breaker = mock(MentionLoopCircuitBreaker.class);
-  private final AgentMentionMetrics metrics = new AgentMentionMetrics();
+  private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+  private final AgentMentionMetrics metrics = new AgentMentionMetrics(meters);
   private final AgentMentionEventService service =
       new AgentMentionEventService(agent, guard, enablement, breaker, metrics);
 
@@ -160,5 +162,31 @@ class AgentMentionEventServiceTest {
     when(agent.processMention(any(), any())).thenReturn(Optional.empty());
 
     assertThat(service.resolve(request("student"), ACTOR).status()).isEqualTo(Status.DISCARDED);
+  }
+
+  @Test
+  void aFailureWhileAdmittingTheMentionIsClosedAsFailed() {
+    when(enablement.isEnabled(COURSE)).thenThrow(new IllegalStateException("sin base"));
+
+    assertThat(service.resolve(request("student"), ACTOR).status()).isEqualTo(Status.FAILED);
+  }
+
+  @Test
+  void aFailureIsCountedOnceInTheMetrics() {
+    org.mockito.Mockito.doThrow(new IllegalStateException("proveedor caído")).when(agent).processMention(any(), any());
+
+    assertThat(service.resolve(request("student"), ACTOR).status()).isEqualTo(Status.FAILED);
+    assertThat(meters.get(AgentMentionMetrics.OUTCOMES)
+        .tag(AgentMentionMetrics.OUTCOME_TAG, "failed")
+        .tag(AgentMentionMetrics.COURSE_TAG, COURSE.toString())
+        .counter().count()).isEqualTo(1.0);
+  }
+
+  @Test
+  void anUnknownStatusFromTheAgentIsPublishedAsFailed() {
+    when(agent.processMention(any(), any())).thenReturn(Optional.of(
+        new AgentMentionService.Response("texto", List.of(), "FUERA_DE_CONTRATO")));
+
+    assertThat(service.resolve(request("student"), ACTOR).status()).isEqualTo(Status.FAILED);
   }
 }

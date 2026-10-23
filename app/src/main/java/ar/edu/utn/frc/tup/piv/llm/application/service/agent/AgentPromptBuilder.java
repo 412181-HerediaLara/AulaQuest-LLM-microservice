@@ -23,11 +23,11 @@ final class AgentPromptBuilder {
           "<\\s*/?\\s*(material_no_confiable|contexto_no_confiable|pregunta_alumno)[^>]*>",
           Pattern.CASE_INSENSITIVE);
   /** Tope de caracteres de cada texto de fondo. */
-  private static final int BACKGROUND_MAX_CHARS = 2000;
+  private static final int BACKGROUND_MAX_CHARS = AgentMentionLimits.BACKGROUND_MAX_CHARS;
   /** Tope de caracteres de cada mensaje previo. */
-  private static final int MESSAGE_MAX_CHARS = 1000;
+  private static final int MESSAGE_MAX_CHARS = AgentMentionLimits.MESSAGE_MAX_CHARS;
   /** Tope de mensajes previos. */
-  private static final int MAX_MESSAGES = 10;
+  private static final int MAX_MESSAGES = AgentMentionLimits.MAX_MESSAGES;
   /** Capacidad inicial del prompt. */
   private static final int INITIAL_CAPACITY = 1024;
 
@@ -78,7 +78,14 @@ final class AgentPromptBuilder {
   }
 
   private static String cut(String text, int max) {
-    return text.length() <= max ? text : text.substring(0, max);
+    if (text == null) {
+      return "";
+    }
+    // Por code points: un substring por chars puede partir un emoji al medio.
+    if (text.codePointCount(0, text.length()) <= max) {
+      return text;
+    }
+    return text.substring(0, text.offsetByCodePoints(0, max));
   }
 
   /** @param text texto no confiable, puede ser {@code null}

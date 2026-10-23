@@ -7,25 +7,22 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.StudentBudgetRejected;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.MentionLoopCircuitBreaker;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /** Resuelve una mención al agente que llegó por evento (chat o comunidad,
- * aprobado 2026-10-22). Aplica los mismos controles que el endpoint HTTP
- * (rol, curso con IA, agente habilitado, freno de bucles) y siempre devuelve
- * un resultado: por evento no hay a quién contestarle un error. */
+ * aprobado 2026-10-22). Aplica la misma política de admisión que el endpoint
+ * HTTP (rol, curso con IA, agente habilitado) más el freno de bucles, y
+ * siempre devuelve un resultado: por evento no hay a quién contestarle un
+ * error. */
 @Service
 public class AgentMentionEventService {
   /** Registro de diagnóstico. */
   private static final Logger LOG = LoggerFactory.getLogger(AgentMentionEventService.class);
-  /** Roles que pueden mencionar al agente. */
-  private static final Set<String> ROLES = Set.of("student", "teacher");
   /** Rechazos de identidad o membresía: la mención no corresponde. */
   private static final Set<String> NOT_ADMITTED = Set.of(CatalogCodes.LLM_STUDENT_NOT_ACTIVE,
       CatalogCodes.LLM_COURSE_NOT_TEACHER, CatalogCodes.LLM_DELEGATED_IDENTITY_INVALID,
@@ -33,10 +30,8 @@ public class AgentMentionEventService {
 
   /** Resolución de la mención (RAG, modelo, moderación, registro). */
   private final AgentMentionService service;
-  /** Curso con IA. */
-  private final CourseAiGuard courseAiGuard;
-  /** Agente habilitado en el curso. */
-  private final AgentEnablementService enablement;
+  /** Política de admisión compartida con el endpoint HTTP. */
+  private final MentionAdmissionPolicy admission;
   /** Freno de bucles por lugar. */
   private final MentionLoopCircuitBreaker loopBreaker;
   /** Métricas de menciones. */
@@ -54,8 +49,7 @@ public class AgentMentionEventService {
       MentionLoopCircuitBreaker loopBreakerParam,
       AgentMentionMetrics metricsParam) {
     this.service = serviceParam;
-    this.courseAiGuard = courseAiGuardParam;
-    this.enablement = enablementParam;
+    this.admission = new MentionAdmissionPolicy(enablementParam, courseAiGuardParam);
     this.loopBreaker = loopBreakerParam;
     this.metrics = metricsParam;
   }
@@ -99,11 +93,11 @@ public class AgentMentionEventService {
    * @return el resultado, siempre presente */
   public Resolution resolve(AgentMentionService.Request request, CallerIdentity actor) {
     metrics.recordReceived(request.cohortId());
-    Optional<Resolution> refused = refusal(request);
-    if (refused.isPresent()) {
-      return refused.get();
-    }
     try {
+      Optional<Resolution> refused = refusal(request);
+      if (refused.isPresent()) {
+        return refused.get();
+      }
       return answer(request, actor);
     } catch (RuntimeException failure) {
       return fromFailure(request, actor, failure);
@@ -113,18 +107,12 @@ public class AgentMentionEventService {
   // Rol no admitido, curso sin IA o agente apagado: se descarta sin
   // llamar al modelo.
   private Optional<Resolution> refusal(AgentMentionService.Request request) {
-    String role = request.senderRole() == null ? "" : request.senderRole().toLowerCase(Locale.ROOT);
-    UUID course = request.cohortUuid();
-    if (!ROLES.contains(role)) {
-      return Optional.of(discard(AgentMentionMetrics.Outcome.DROPPED_ROLE, request));
-    }
-    if (courseAiGuard != null && !courseAiGuard.allows(course)) {
-      return Optional.of(discard(AgentMentionMetrics.Outcome.AI_DISABLED, request));
-    }
-    if (!enablement.isEnabled(course)) {
-      return Optional.of(discard(AgentMentionMetrics.Outcome.COURSE_DISABLED, request));
-    }
-    return Optional.empty();
+    return switch (admission.decide(request.senderRole(), request.cohortUuid())) {
+      case DROP_ROLE -> Optional.of(discard(AgentMentionMetrics.Outcome.DROPPED_ROLE, request));
+      case AI_DISABLED -> Optional.of(discard(AgentMentionMetrics.Outcome.AI_DISABLED, request));
+      case COURSE_DISABLED -> Optional.of(discard(AgentMentionMetrics.Outcome.COURSE_DISABLED, request));
+      case ADMIT -> Optional.empty();
+    };
   }
 
   private Resolution answer(AgentMentionService.Request request, CallerIdentity actor) {
@@ -174,12 +162,12 @@ public class AgentMentionEventService {
   }
 
   private Resolution failed(AgentMentionService.Request request, CallerIdentity actor, RuntimeException cause) {
-    LOG.warn("La mención {} al agente falló: {}", request.messageId(), cause.getMessage());
+    LOG.warn("La mención {} al agente falló", request.messageId(), cause);
     metrics.recordOutcome(AgentMentionMetrics.Outcome.FAILED, request.cohortId());
     try {
       service.logDiscarded(request, actor, AgentMentionMetrics.Outcome.FAILED);
     } catch (RuntimeException logFailure) {
-      LOG.warn("No se pudo registrar la mención fallida {}: {}", request.messageId(), logFailure.getMessage());
+      LOG.warn("No se pudo registrar la mención fallida {}", request.messageId(), logFailure);
     }
     return Resolution.of(Status.FAILED);
   }
@@ -190,7 +178,12 @@ public class AgentMentionEventService {
           new Resolution(Status.ANSWERED, response.replyText(), response.citations(), null);
       case AgentMentionService.STATUS_BLOCKED_NO_SOURCE ->
           new Resolution(Status.NO_SOURCE, response.replyText(), List.of(), null);
-      default -> Resolution.of(Status.BLOCKED);
+      case AgentMentionService.STATUS_BLOCKED -> Resolution.of(Status.BLOCKED);
+      default -> {
+        // Un estado que no conocemos no se publica como BLOCKED: se avisa como fallo.
+        LOG.warn("Estado de mención desconocido '{}'; se publica FAILED", response.status());
+        yield Resolution.of(Status.FAILED);
+      }
     };
   }
 }

@@ -90,6 +90,13 @@ class PublicSectionsTest {
   }
 
   @Test
+  void anUnknownOrMissingOperatorClosesTheSection() {
+    assertThat(PublicSections.satisfiedByAnyone(restriction("NONE", date(null, null)), NOW)).isFalse();
+    assertThat(PublicSections.satisfiedByAnyone(restriction(null, date(null, null)), NOW)).isFalse();
+    assertThat(PublicSections.satisfiedByAnyone(restriction("", date(null, null)), NOW)).isFalse();
+  }
+
+  @Test
   void aParentCycleNeverLoopsForever() {
     var open = PublicSections.open(List.of(section(ROOT, CHILD, true), section(CHILD, ROOT, true)), Map.of(), NOW);
 

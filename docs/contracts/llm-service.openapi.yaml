@@ -11,7 +11,7 @@ info:
     El `@agente` responde en el canal del curso y en los foros, usando solo material de secciones de Cursos abiertas
     para todo el curso (visibles, sin restricciones de grupo o prerrequisito y con las fechas abiertas hoy). Las
     menciones llegan por eventos (`CHAT_AGENT_MENTIONED` y `COMMUNITY_AGENT_MENTIONED`) y el resultado sale con
-    `AGENT_MENTION_RESOLVED` (AsyncAPI 9.11.0).
+    `AGENT_MENTION_RESOLVED` (AsyncAPI 9.11.1).
     - `POST /v1/agent/mentions` sigue fuera de este contrato (pendiente, ver COBERTURA-DE-CONTRATOS.md): el pedido no
       cambia, las citas suman `document_id` y `chunk_index`, y queda por compatibilidad.
     - Nuevos `GET` y `PUT /courses/{courseId}/agent`: el docente prende o apaga el agente en su curso. Por defecto el

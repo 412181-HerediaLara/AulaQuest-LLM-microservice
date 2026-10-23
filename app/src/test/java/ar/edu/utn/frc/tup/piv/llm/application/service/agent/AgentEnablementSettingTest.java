@@ -70,4 +70,12 @@ class AgentEnablementSettingTest {
     assertThatThrownBy(() -> service.change(COURSE, true, TEACHER))
         .isInstanceOf(UnsupportedOperationException.class);
   }
+
+  @Test
+  void withoutThePropertyTheModeFallsBackToAllLikeTheYaml() {
+    var service = new AgentEnablementService(new InMemory(), null);
+
+    assertThat(service.setting(COURSE).enabled()).isTrue();
+    assertThat(service.isEnabled(COURSE)).isTrue();
+  }
 }

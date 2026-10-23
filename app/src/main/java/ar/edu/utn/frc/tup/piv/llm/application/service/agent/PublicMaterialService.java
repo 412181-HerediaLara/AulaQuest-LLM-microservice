@@ -7,6 +7,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -24,6 +25,8 @@ import org.springframework.stereotype.Service;
 public class PublicMaterialService {
   /** Registro de diagnóstico. */
   private static final Logger LOG = LoggerFactory.getLogger(PublicMaterialService.class);
+  /** Tope de cohortes en caché antes de purgar las vencidas. */
+  private static final int MAX_CACHED_COHORTS = 10_000;
 
   /** Estructura de secciones en Cursos. */
   private final CourseSectionsPort courses;
@@ -49,14 +52,17 @@ public class PublicMaterialService {
 
   /** @param coursesParam estructura de secciones en Cursos
    * @param materialsParam sección de cada material
-   * @param ttlParam vigencia de la caché
+   * @param ttlParam vigencia de la caché (positiva)
    * @param clockParam reloj */
   public PublicMaterialService(
       CourseSectionsPort coursesParam, MaterialSectionPort materialsParam, Duration ttlParam, Clock clockParam) {
     this.courses = coursesParam;
     this.materials = materialsParam;
-    this.ttl = ttlParam;
-    this.clock = clockParam;
+    this.clock = Objects.requireNonNull(clockParam, "clock es obligatorio");
+    this.ttl = Objects.requireNonNull(ttlParam, "ttl es obligatorio");
+    if (ttl.isZero() || ttl.isNegative()) {
+      throw new IllegalArgumentException("llm.agent.public-sections-cache-ttl-seconds debe ser >= 1: " + ttl);
+    }
   }
 
   /** @param courseCohortId cohorte
@@ -82,6 +88,9 @@ public class PublicMaterialService {
       open = Set.of();
     }
     cache.put(courseCohortId, new Cached(open, now.plus(ttl)));
+    if (cache.size() > MAX_CACHED_COHORTS) {
+      cache.entrySet().removeIf(entry -> !now.isBefore(entry.getValue().expiresAt()));
+    }
     return open;
   }
 

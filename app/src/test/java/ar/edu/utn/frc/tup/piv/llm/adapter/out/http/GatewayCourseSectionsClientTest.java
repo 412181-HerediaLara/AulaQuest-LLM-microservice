@@ -53,15 +53,37 @@ class GatewayCourseSectionsClientTest {
   }
 
   @Test
-  void anEmptyAnswerFromCoursesMeansNoSectionsAndNoRestrictions() {
+  void anEmptySectionsAnswerMeansNoSections() {
     server.expect(requestTo(BASE + "/sections?page=0&size=50"))
         .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
-    server.expect(requestTo(BASE + "/restrictions")).andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+    server.expect(requestTo(BASE + "/restrictions"))
+        .andRespond(withSuccess("{\"sections\":[]}", MediaType.APPLICATION_JSON));
 
     var structure = client.structure(COHORT);
 
     assertThat(structure.sections()).isEmpty();
     assertThat(structure.restrictions()).isEmpty();
+  }
+
+  @Test
+  void restrictionsWithoutSectionsFailClosed() {
+    server.expect(requestTo(BASE + "/sections?page=0&size=50"))
+        .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+    server.expect(requestTo(BASE + "/restrictions")).andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+    assertThatThrownBy(() -> client.structure(COHORT)).isInstanceOf(CodedException.class);
+  }
+
+  @Test
+  void aPageWithoutTotalPagesIsStillRead() {
+    server.expect(requestTo(BASE + "/sections?page=0&size=50"))
+        .andRespond(withSuccess("{\"content\":[{\"id\":\"" + ROOT + "\",\"is_visible\":true,\"is_active\":true}]}",
+            MediaType.APPLICATION_JSON));
+    server.expect(requestTo(BASE + "/restrictions"))
+        .andRespond(withSuccess("{\"sections\":[]}", MediaType.APPLICATION_JSON));
+
+    assertThat(client.structure(COHORT).sections())
+        .containsExactly(new PublicSections.Section(ROOT, null, true, true));
   }
 
   @Test

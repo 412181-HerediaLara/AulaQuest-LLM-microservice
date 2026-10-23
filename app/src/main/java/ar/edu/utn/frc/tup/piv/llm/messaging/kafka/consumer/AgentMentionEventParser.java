@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionLimits;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.MentionContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.MentionSource;
@@ -11,17 +12,23 @@ import java.util.List;
 import java.util.UUID;
 
 /** Lee el payload de {@code CHAT_AGENT_MENTIONED} y {@code
- * COMMUNITY_AGENT_MENTIONED} (AsyncAPI 9.11.0). Un payload que no cumple el
+ * COMMUNITY_AGENT_MENTIONED} (AsyncAPI 9.11.1). Un payload que no cumple el
  * contrato no se adivina: se rechaza con su motivo. */
 final class AgentMentionEventParser {
   /** Tope del texto de la mención. */
-  static final int TEXT_MAX_CHARS = 4000;
+  static final int TEXT_MAX_CHARS = AgentMentionLimits.TEXT_MAX_CHARS;
   /** Tope de cada texto de fondo. */
-  static final int BACKGROUND_MAX_CHARS = 2000;
+  static final int BACKGROUND_MAX_CHARS = AgentMentionLimits.BACKGROUND_MAX_CHARS;
   /** Tope de cada mensaje previo. */
-  static final int MESSAGE_MAX_CHARS = 1000;
+  static final int MESSAGE_MAX_CHARS = AgentMentionLimits.MESSAGE_MAX_CHARS;
   /** Tope de mensajes previos. */
-  static final int MAX_MESSAGES = 10;
+  static final int MAX_MESSAGES = AgentMentionLimits.MAX_MESSAGES;
+  /** Tope de {@code context_id} (columna de V179). */
+  static final int CONTEXT_ID_MAX_CHARS = AgentMentionLimits.CONTEXT_ID_MAX_CHARS;
+  /** Tope del mensaje que disparó la mención (columna de V179). */
+  static final int TRIGGER_MESSAGE_ID_MAX_CHARS = AgentMentionLimits.TRIGGER_MESSAGE_ID_MAX_CHARS;
+  /** Tope de {@code sender_role} (columna de V65). */
+  static final int SENDER_ROLE_MAX_CHARS = AgentMentionLimits.SENDER_ROLE_MAX_CHARS;
 
   private AgentMentionEventParser() { }
 
@@ -51,9 +58,14 @@ final class AgentMentionEventParser {
     }
     String contextId = text(payload, "context_id");
     String messageId = text(payload, "message_id");
+    String role = text(payload, "sender_role");
     String text = text(payload, "text");
-    if (contextId == null || messageId == null || text == null || text.length() > TEXT_MAX_CHARS) {
-      return Parsed.rejected("sin context_id, message_id o text válido");
+    if (contextId == null || messageId == null || role == null || text == null
+        || contextId.length() > CONTEXT_ID_MAX_CHARS
+        || messageId.length() > TRIGGER_MESSAGE_ID_MAX_CHARS
+        || role.length() > SENDER_ROLE_MAX_CHARS
+        || text.length() > TEXT_MAX_CHARS) {
+      return Parsed.rejected("sin context_id, message_id, sender_role o text válido, o fuera de tope");
     }
     if (!isIsoInstant(text(payload, "mentioned_at"))) {
       return Parsed.rejected("mentioned_at no es una fecha ISO-8601");
@@ -63,7 +75,7 @@ final class AgentMentionEventParser {
       return Parsed.rejected("context fuera de los topes del contrato");
     }
     return new Parsed(new AgentMentionService.Request(requestId.toString(), course.toString(), contextId,
-        text(payload, "sender_role"), sender.toString(), text,
+        role, sender.toString(), text,
         new MentionContext(source, type, contextId, messageId, background)), null);
   }
 
@@ -75,7 +87,8 @@ final class AgentMentionEventParser {
     String parent = text(context, "parent_text");
     JsonNode messages = context.path("recent_messages");
     if (tooLong(title, BACKGROUND_MAX_CHARS) || tooLong(parent, BACKGROUND_MAX_CHARS)
-        || messages.isArray() && messages.size() > MAX_MESSAGES) {
+        || (!messages.isMissingNode() && !messages.isNull() && !messages.isArray())
+        || (messages.isArray() && messages.size() > MAX_MESSAGES)) {
       return null;
     }
     List<MentionContext.PriorMessage> prior = new ArrayList<>();
