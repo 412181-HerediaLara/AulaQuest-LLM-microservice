@@ -28,6 +28,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -72,13 +73,35 @@ class FakeGeneratorContractTest {
     for (QuestionType type : QuestionType.values()) {
       for (SourceFragment source : fragments) {
         String failure = failureOf(type, source);
-        if (failure != null) {
+        if (!Objects.equals(failure, expectedFailure(type, source))) {
           failures.add(type + " / " + source.id() + " -> " + failure);
         }
       }
     }
 
     assertThat(failures).isEmpty();
+  }
+
+  @Test
+  void aNumericQuestionFromAFragmentWithNumbersIsGrounded() {
+    SourceFragment source =
+        new SourceFragment(
+            UUID.randomUUID(), UUID.randomUUID(), "Redes", 1, 0,
+            "El puerto por defecto de HTTP es el 80 y el de HTTPS es el 443.");
+
+    assertThat(failureOf(QuestionType.NUMERIC, source)).isNull();
+    assertThat(failureOf(QuestionType.CLOZE, source)).isNull();
+  }
+
+  /** La numérica tiene que salir del fragmento: sin números no queda respaldada.
+   * @param type tipo pedido del plan
+   * @param source fragmento asignado
+   * @return el motivo esperado, o {@code null} si la pregunta tiene que pasar */
+  private static String expectedFailure(QuestionType type, SourceFragment source) {
+    boolean withoutNumbers = source.text().chars().noneMatch(Character::isDigit);
+    return type == QuestionType.NUMERIC && withoutNumbers
+        ? "sin respaldo: [expectedValue debe aparecer en el fragmento fuente]"
+        : null;
   }
 
   @Test
@@ -89,7 +112,7 @@ class FakeGeneratorContractTest {
     for (QuestionType type : QuestionType.values()) {
       for (int invocation = 1; invocation <= GENERATION_AND_REGENERATIONS; invocation++) {
         String failure = failureOf(type, source);
-        if (failure != null) {
+        if (!Objects.equals(failure, expectedFailure(type, source))) {
           failures.add(type + " invocation " + invocation + " -> " + failure);
         }
       }

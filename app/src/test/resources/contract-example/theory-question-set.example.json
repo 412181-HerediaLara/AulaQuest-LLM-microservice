@@ -3,7 +3,7 @@
   "evaluation_id": "b1e2c3d4-0100-4a00-8000-000000000100",
   "course_cohort_id": "b1e2c3d4-0003-4a00-8000-000000000003",
   "generation": {
-    "prompt_version": "generator-theory-v2",
+    "prompt_version": "generator-theory-v3",
     "model": "fake-gen-v1"
   },
   "questions": [
@@ -115,6 +115,45 @@
         "page_number": 2,
         "chunk_index": 2,
         "text": "Una pila sigue la política LIFO: el último elemento en entrar es el primero en salir, y sus operaciones básicas son apilar y desapilar."
+      }
+    },
+    {
+      "question_id": "b1e2c3d4-0108-4a00-8000-000000000108",
+      "type": "NUMERIC",
+      "statement": "¿Cuántos hijos tiene como máximo cada nodo de un árbol binario?",
+      "expected_value": 2,
+      "tolerance": 0,
+      "difficulty": "EASY",
+      "source": {
+        "document_id": "b1e2c3d4-0201-4a00-8000-000000000201",
+        "document_name": "Apuntes de Estructuras de datos.pdf",
+        "page_number": 5,
+        "chunk_index": 9,
+        "text": "En un árbol binario cada nodo tiene como máximo 2 hijos: el hijo izquierdo y el hijo derecho."
+      }
+    },
+    {
+      "question_id": "b1e2c3d4-0109-4a00-8000-000000000109",
+      "type": "CLOZE",
+      "statement": "Completá el texto sobre tablas hash.",
+      "text": "Una tabla hash se ___ cuando el factor de carga supera ___; para resolver colisiones puede usar ___.",
+      "blanks": [
+        { "type": "SHORT_ANSWER", "points": 1, "correct_answer": "redimensiona" },
+        { "type": "NUMERIC", "points": 1, "expected_value": 0.75, "tolerance": 0 },
+        {
+          "type": "MULTIPLE_CHOICE",
+          "points": 1,
+          "options": ["encadenamiento", "recursión", "ordenamiento", "herencia"],
+          "correct_option_index": 0
+        }
+      ],
+      "difficulty": "MEDIUM",
+      "source": {
+        "document_id": "b1e2c3d4-0201-4a00-8000-000000000201",
+        "document_name": "Apuntes de Estructuras de datos.pdf",
+        "page_number": 4,
+        "chunk_index": 8,
+        "text": "Una tabla hash se redimensiona cuando el factor de carga supera 0,75. Para resolver colisiones puede usar encadenamiento o direccionamiento abierto."
       }
     }
   ]

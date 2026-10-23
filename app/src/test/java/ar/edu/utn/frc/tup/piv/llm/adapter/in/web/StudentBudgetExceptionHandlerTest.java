@@ -28,6 +28,14 @@ class StudentBudgetExceptionHandlerTest {
     };
     assertThat(result.getStatus()).isEqualTo(expected);
     assertThat(result.getProperties()).containsEntry("error", code.name().toLowerCase(Locale.ROOT));
+    String sharedCode = switch (code) {
+      case AI_BALANCE_EXHAUSTED -> "LLM_AI_BALANCE_EXHAUSTED";
+      case AI_PRICING_UNAVAILABLE -> "LLM_AI_PRICING_UNAVAILABLE";
+      case OPERATION_UNAVAILABLE -> "LLM_OPERATION_UNAVAILABLE";
+      case DEPENDENCY_UNAVAILABLE -> "SERVICE_UNAVAILABLE";
+    };
+    assertThat(result.getProperties()).containsEntry("code", sharedCode);
+    assertThat(result.getInstance().toString()).isEqualTo(request.getRequestURI());
     assertThat(meters.counter("llm.gateway.economy.http.rejections", "reason", code.name().toLowerCase(Locale.ROOT)).count())
         .isEqualTo(1);
     assertThat(meters.getMeters()).hasSize(1);

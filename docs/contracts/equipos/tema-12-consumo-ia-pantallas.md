@@ -1,5 +1,13 @@
 # Contrato de integración — `llm-service` (Tema 07) ↔ Backoffice (Tema 12): pantallas de consumo y costo de IA
 
+> Cierre 4.13.1: las APIs informativas y financieras existentes conservan sus DTO.
+> La aclaración de RAG es exclusivamente M2M estudiantil, no habilita rutas ADMIN
+> a otros roles. Los ejemplos de errores y separación USER/sistema están en el
+> [runbook del Gateway](../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-02/runbook-ai-gateway.md#errores-para-consumidores-7919--contrato-común-270).
+> practical_grader existe desde V177: los clientes con lista fija de diez dominios
+> deben admitir ese dominio institucional, sin cargarlo al alumno. Esto requiere
+> coordinación frontend; no se atribuye aceptación a la conformidad anterior.
+
 > **Estado: contrato informativo acordado con Back Office** (consumo, proveedores, dominios y evolución
 > incorporados en 3.6.0; usuarios, bolsa y reparto en 3.7.0; autorización humana en 3.20.0).
 > La ampliación docente 4.4.0 de esta rama sigue pendiente de integración/aceptación frontend.

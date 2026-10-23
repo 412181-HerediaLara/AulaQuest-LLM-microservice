@@ -69,6 +69,12 @@ public class ProviderRegistry implements ProviderAvailabilityPort, ProviderCatal
     }
   }
 
+  /** {@inheritDoc} */
+  @Override
+  public boolean isNonBillableLocalModel(String providerKey, String modelId) {
+    return isInstalled(providerKey) && required(providerKey).isNonBillableLocalModel(modelId);
+  }
+
   /** Lista los descriptores de todos los adaptadores instalados, ordenados por
    * clave.
    * @return los descriptores instalados. */

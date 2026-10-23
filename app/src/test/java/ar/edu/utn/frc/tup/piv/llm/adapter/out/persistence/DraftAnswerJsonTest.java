@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAnswer;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -34,6 +35,88 @@ class DraftAnswerJsonTest {
         new QuestionAnswer.MissingWord(
             "Una pila apila y ___ elementos.",
             List.of(new QuestionAnswer.Gap(List.of("desapila", "encola"), 0))));
+  }
+
+  private static final QuestionAnswer.Cloze CLOZE =
+      new QuestionAnswer.Cloze(
+          "Se ___ al superar ___; usa ___.",
+          List.of(
+              new QuestionAnswer.Blank(BigDecimal.ONE, new QuestionAnswer.SingleWord("redimensiona")),
+              new QuestionAnswer.Blank(
+                  new BigDecimal("2.5"), new QuestionAnswer.Numeric(new BigDecimal("0.75"), BigDecimal.ZERO)),
+              new QuestionAnswer.Blank(
+                  BigDecimal.ONE, new QuestionAnswer.Choice(List.of("a", "b", "c", "d"), 2))));
+
+  @Test
+  void writesAndReadsNumericAndCloze() {
+    assertRoundTrip(
+        QuestionType.NUMERIC, new QuestionAnswer.Numeric(new BigDecimal("3.5"), new BigDecimal("0.1")));
+    assertRoundTrip(QuestionType.CLOZE, CLOZE);
+  }
+
+  @Test
+  void writesNumericAndClozeInSnakeCase() throws Exception {
+    var mapper = new ObjectMapper();
+    var numeric =
+        mapper.readTree(answers.write(new QuestionAnswer.Numeric(new BigDecimal("3.5"), BigDecimal.ZERO)));
+    var cloze = mapper.readTree(answers.write(CLOZE));
+
+    assertThat(numeric.path("expected_value").asDouble()).isEqualTo(3.5);
+    assertThat(numeric.path("tolerance").asInt()).isZero();
+    assertThat(cloze.path("text").asText()).isEqualTo("Se ___ al superar ___; usa ___.");
+    assertThat(cloze.path("blanks").get(0).path("type").asText()).isEqualTo("SHORT_ANSWER");
+    assertThat(cloze.path("blanks").get(0).path("correct_answer").asText()).isEqualTo("redimensiona");
+    assertThat(cloze.path("blanks").get(1).path("points").asDouble()).isEqualTo(2.5);
+    assertThat(cloze.path("blanks").get(1).path("expected_value").asDouble()).isEqualTo(0.75);
+    assertThat(cloze.path("blanks").get(2).path("correct_option_index").asInt()).isEqualTo(2);
+  }
+
+  @Test
+  void aBlankOfAnotherTypeCannotBeWritten() {
+    var cloze =
+        new QuestionAnswer.Cloze(
+            "Un ___ y otro ___.",
+            List.of(
+                new QuestionAnswer.Blank(BigDecimal.ONE, new QuestionAnswer.TrueFalse(true)),
+                new QuestionAnswer.Blank(BigDecimal.ONE, new QuestionAnswer.SingleWord("x"))));
+
+    assertThatThrownBy(() -> answers.write(cloze))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("Hueco desconocido: TRUE_FALSE");
+  }
+
+  @Test
+  void aNumericOrClozeAnswerWithoutItsFieldsFails() {
+    assertThatThrownBy(() -> answers.read(QuestionType.NUMERIC, "{\"tolerance\":0}"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("número expected_value");
+    assertThatThrownBy(() -> answers.read(QuestionType.NUMERIC, "{\"expected_value\":1,\"tolerance\":\"0\"}"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("número tolerance");
+    assertThatThrownBy(() -> answers.read(QuestionType.CLOZE, "{\"text\":\"x\"}"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("lista blanks");
+    assertThatThrownBy(() -> answers.read(QuestionType.CLOZE, "{\"blanks\":[]}"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("texto text");
+    assertThatThrownBy(
+            () -> answers.read(QuestionType.CLOZE, "{\"text\":\"x\",\"blanks\":[{\"type\":\"TRUE_FALSE\"}]}"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("hueco de tipo inválido");
+    assertThatThrownBy(
+            () ->
+                answers.read(
+                    QuestionType.CLOZE,
+                    "{\"text\":\"x\",\"blanks\":[{\"type\":\"SHORT_ANSWER\",\"correct_answer\":\"a\"}]}"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("número points");
+    assertThatThrownBy(
+            () ->
+                answers.read(
+                    QuestionType.CLOZE,
+                    "{\"text\":\"x\",\"blanks\":[{\"type\":\"MULTIPLE_CHOICE\",\"points\":1,\"options\":[\"a\"]}]}"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("número correct_option_index");
   }
 
   @Test

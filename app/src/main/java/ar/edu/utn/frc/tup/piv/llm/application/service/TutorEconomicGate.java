@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.function.BooleanSupplier;
 
 /** Frontera financiera del Tutor, separada de la conversación pedagógica. */
 final class TutorEconomicGate {
@@ -27,11 +28,15 @@ final class TutorEconomicGate {
   private final TutorInteractionService.Bookkeeping bookkeeping;
   /** Etapas potenciales cotizadas antes del primer despacho. */
   private final List<ModelFunction> stages;
+  /** Preferencia personal anticipada; M1 vuelve a validarla antes del despacho. */
+  private final BooleanSupplier personalTutor;
 
-  TutorEconomicGate(TutorInteractionService.Guards guards, TutorInteractionService.Bookkeeping bookkeepingParam) {
+  TutorEconomicGate(TutorInteractionService.Guards guards, TutorInteractionService.Bookkeeping bookkeepingParam,
+      BooleanSupplier personalTutorParam) {
     logical = guards.logical();
     individual = guards.individual();
     bookkeeping = bookkeepingParam;
+    personalTutor = personalTutorParam;
     var selected = new ArrayList<ModelFunction>();
     selected.add(ModelFunction.TUTOR);
     if (guards.classifier() != null && guards.classifier().isEnabled()) {
@@ -56,8 +61,12 @@ final class TutorEconomicGate {
       return body.get();
     }
     try {
+      // No cotizar el TUTOR del sistema si primero se usará una key personal.
+      // El ledger obtiene capacidad adicional atómicamente si M1 necesita fallback.
+      var billableStages = personalTutor.getAsBoolean()
+          ? stages.stream().filter(function -> function != ModelFunction.TUTOR).toList() : stages;
       return individual.invoke(LogicalInvocationRequest.tutor(input.actor(), attribution, input.key(), input.fingerprint()),
-          timeout, stages, body);
+          timeout, billableStages, body);
     } catch (StudentBudgetRejected rejected) {
       var marker = bookkeeping.mapper().createObjectNode().put(ECONOMIC_ERROR, rejected.code().name());
       bookkeeping.audit().record(TutorInteractionService.OPERATION, "tutor-interaction", input.interactionId(),

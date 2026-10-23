@@ -31,6 +31,11 @@ final class PersonalTutorAttempt {
     this.personalKeys = personalKeysParam;
   }
 
+  /** @return activación usable antes de planificar las etapas del sistema */
+  boolean available() {
+    return personalKeys != null && personalKeys.tutor(AiCallScope.current()).isPresent();
+  }
+
   /** @param eligibility revalidación del candidato
    * @param operation plazo y cupo de la operación TUTOR
    * @param trail auditoría del recorrido

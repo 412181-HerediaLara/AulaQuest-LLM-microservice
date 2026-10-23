@@ -200,7 +200,7 @@ llm:
       recovery-enabled: ${LLM_GATEWAY_ECONOMY_RECOVERY_ENABLED:false}
       credential-availability-enabled: ${LLM_GATEWAY_ECONOMY_CREDENTIAL_AVAILABILITY_ENABLED:false}
       multidomain:
-        # RAG_CHAT requiere además coordinación del guard HTTP con #230.
+        # RAG_CHAT exige M2M delegado, membresía y activación operativa explícita.
         flows: ${LLM_GATEWAY_ECONOMY_MULTIDOMAIN_FLOWS:}
       individual:
         mode: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_MODE:OFF}
@@ -404,9 +404,23 @@ llm:
     trusted-service: chat-service
     required-scope: llm.agent.mention
     enforce-gateway-identity: ${LLM_AGENT_ENFORCE_GATEWAY_IDENTITY:false}
-    # #4050: all = el agente atiende todos los cursos; per-course = solo los habilitados en
-    # llm.course_agent_settings (un curso sin fila se ignora sin RAG ni modelo).
+    # #4050: all (por defecto) = el agente atiende todos los cursos; per-course = solo los
+    # habilitados en llm.course_agent_settings (un curso sin fila se ignora sin RAG ni modelo).
+    # El docente prende el agente de su curso con PUT /courses/{id}/agent. El flip a per-course
+    # es un rollout aparte, con los cursos activos ya habilitados: no se cambia con este feature.
     enablement-mode: ${LLM_AGENT_ENABLEMENT_MODE:all}
+    # El agente responde en lugares públicos y solo cita material de secciones abiertas para todo
+    # el curso. Las secciones se leen de Cursos (scopes course.sections.read y
+    # course.restrictions.read) y se guardan este tiempo; sin Cursos solo cita material sin sección.
+    public-sections-cache-ttl-seconds: ${LLM_AGENT_PUBLIC_SECTIONS_CACHE_TTL_SECONDS:60}
+    # Completa la sección del material indexado antes de V180 (scope course.activities.read).
+    # Apagado hasta que Cursos otorgue los scopes: sin ellos solo genera 403 cada corrida.
+    section-backfill:
+      enabled: ${LLM_AGENT_SECTION_BACKFILL_ENABLED:false}
+      initial-delay-ms: ${LLM_AGENT_SECTION_BACKFILL_INITIAL_DELAY_MS:60000}
+      interval-ms: ${LLM_AGENT_SECTION_BACKFILL_INTERVAL_MS:21600000}
+      # Tope de cohortes por corrida: evita una ráfaga de llamadas a Cursos al arrancar.
+      max-cohorts-per-run: ${LLM_AGENT_SECTION_BACKFILL_MAX_COHORTS:50}
     # #4049: retención de llm.agent_mentions (borrado definitivo, diario a las 03:15).
     mentions:
       retention-days: ${LLM_AGENT_MENTIONS_RETENTION_DAYS:30}
@@ -493,6 +507,8 @@ llm:
     # escribe ai_requested_at justo antes de calibrar. Una ventana corta evita
     # consultar a Courses en cada caso de la corrida sin bloquear el pedido.
     calibration-permission-cache-ttl-seconds: ${LLM_COURSES_CALIBRATION_PERMISSION_CACHE_TTL_SECONDS:3}
+    # Scopes del token para leer secciones, restricciones y actividades (filtro del agente).
+    sections-token-scope: ${LLM_COURSES_SECTIONS_TOKEN_SCOPE:course.sections.read course.restrictions.read course.activities.read}
   users:
     base-url: ${LLM_USERS_BASE_URL:http://api-gateway}
   context-budget:

@@ -18,7 +18,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
@@ -240,7 +242,10 @@ public class GenerationDraftController {
       List<PairBody> pairs,
       @JsonProperty("ordered_items") List<String> orderedItems,
       String text,
-      List<GapBody> gaps) {
+      List<GapBody> gaps,
+      @JsonProperty("expected_value") BigDecimal expectedValue,
+      BigDecimal tolerance,
+      List<BlankBody> blanks) {
 
     DraftReviewService.EditCommand toCommand() {
       return new DraftReviewService.EditCommand(
@@ -253,7 +258,50 @@ public class GenerationDraftController {
               pairs == null ? null : pairs.stream().map(PairBody::toPair).toList(),
               orderedItems,
               text,
-              gaps == null ? null : gaps.stream().map(GapBody::toGap).toList()));
+              gaps == null ? null : gaps.stream().map(GapBody::toGap).toList(),
+              new DraftReviewService.NumericEdit(expectedValue, tolerance),
+              blanks == null ? null : blanks.stream().map(BlankBody::toEdit).toList()));
+    }
+  }
+
+  // Hueco de Cloze, en snake_case (ver DraftQuestionBlank).
+  // Solo viajan los campos de su tipo.
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record BlankBody(
+      String type,
+      BigDecimal points,
+      List<String> options,
+      @JsonProperty("correct_option_index") Integer correctOptionIndex,
+      @JsonProperty("expected_answer") String expectedAnswer,
+      @JsonProperty("expected_value") BigDecimal expectedValue,
+      BigDecimal tolerance) {
+
+    // Un hueco nulo llega como null y la validación lo rechaza con 400.
+    static DraftReviewService.BlankEdit toEdit(BlankBody body) {
+      if (body == null) {
+        return null;
+      }
+      return new DraftReviewService.BlankEdit(
+          body.type,
+          body.points,
+          body.options,
+          body.correctOptionIndex,
+          body.expectedAnswer,
+          new DraftReviewService.NumericEdit(body.expectedValue, body.tolerance));
+    }
+
+    static BlankBody of(QuestionAnswer.Blank blank) {
+      String type = blank.type().name();
+      return switch (blank.answer()) {
+        case QuestionAnswer.Choice choice ->
+            new BlankBody(type, blank.points(), choice.options(), choice.correctIndex(), null, null, null);
+        case QuestionAnswer.SingleWord word ->
+            new BlankBody(type, blank.points(), null, null, word.key(), null, null);
+        case QuestionAnswer.Numeric numeric ->
+            new BlankBody(
+                type, blank.points(), null, null, null, numeric.expectedValue(), numeric.tolerance());
+        default -> new BlankBody(type, blank.points(), null, null, null, null, null);
+      };
     }
   }
 
@@ -340,6 +388,9 @@ public class GenerationDraftController {
       @JsonProperty("ordered_items") List<String> orderedItems,
       String text,
       List<GapBody> gaps,
+      @JsonProperty("expected_value") BigDecimal expectedValue,
+      BigDecimal tolerance,
+      List<BlankBody> blanks,
       @JsonProperty("review_status") ReviewStatus reviewStatus,
       boolean edited,
       @JsonProperty("regenerations_used") int regenerationsUsed,
@@ -378,6 +429,9 @@ public class GenerationDraftController {
           structured.orderedItems(),
           structured.text(),
           structured.gaps(),
+          structured.expectedValue(),
+          structured.tolerance(),
+          structured.blanks(),
           question.reviewStatus(),
           question.edited(),
           question.regenerationsUsed(),
@@ -388,20 +442,39 @@ public class GenerationDraftController {
     }
   }
 
-  // Campos de emparejar, ordenar y completar; los demás tipos los dejan nulos.
+  // Campos de los tipos estructurados; los demás tipos los dejan nulos.
   private record StructuredView(
-      List<PairBody> pairs, List<String> orderedItems, String text, List<GapBody> gaps) {
+      List<PairBody> pairs,
+      List<String> orderedItems,
+      String text,
+      List<GapBody> gaps,
+      BigDecimal expectedValue,
+      BigDecimal tolerance,
+      List<BlankBody> blanks) {
+
+    /** Vista de los tipos sin campos estructurados. */
+    private static final StructuredView EMPTY =
+        new StructuredView(null, null, null, null, null, null, null);
 
     static StructuredView of(QuestionAnswer answer) {
       return switch (answer) {
         case QuestionAnswer.Matching matching ->
-            new StructuredView(matching.pairs().stream().map(PairBody::of).toList(), null, null, null);
+            new StructuredView(
+                matching.pairs().stream().map(PairBody::of).toList(), null, null, null, null, null, null);
         case QuestionAnswer.Ordering ordering ->
-            new StructuredView(null, ordering.orderedItems(), null, null);
+            new StructuredView(null, ordering.orderedItems(), null, null, null, null, null);
         case QuestionAnswer.MissingWord missing ->
             new StructuredView(
-                null, null, missing.text(), missing.gaps().stream().map(GapBody::of).toList());
-        case null, default -> new StructuredView(null, null, null, null);
+                null, null, missing.text(), missing.gaps().stream().map(GapBody::of).toList(),
+                null, null, null);
+        case QuestionAnswer.Numeric numeric ->
+            new StructuredView(
+                null, null, null, null, numeric.expectedValue(), numeric.tolerance(), null);
+        case QuestionAnswer.Cloze cloze ->
+            new StructuredView(
+                null, null, cloze.text(), null, null, null,
+                cloze.blanks().stream().map(BlankBody::of).toList());
+        case null, default -> EMPTY;
       };
     }
   }

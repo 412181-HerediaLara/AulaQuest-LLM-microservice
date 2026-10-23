@@ -24,6 +24,12 @@ spring:
 # notó que los 99 ITs de `dev` no pueden arrancar sin estos valores. Se fijan acá y no en
 # application.yml para que producción siga fallando rápido si faltan.
 llm:
+  agent:
+    # Las ITs del agente atienden todos los cursos, como antes del switch (2026-10-22);
+    # las que prueban el switch fijan per-course.
+    enablement-mode: all
+    section-backfill:
+      enabled: false
   calibrations:
     # Los contextos en caché de ITs con propiedades propias no deben despachar corridas de fondo:
     # los ITs de calibración las despachan a mano y compiten con ese worker.

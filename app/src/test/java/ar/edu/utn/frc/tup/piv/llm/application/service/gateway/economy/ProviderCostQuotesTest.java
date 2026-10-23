@@ -88,7 +88,7 @@ class ProviderCostQuotesTest {
         .thenReturn(new ModelCandidateChainPort.RuntimeChain(ModelFunction.TUTOR, true, List.of(candidate)));
     when(chains.readLive(deployment)).thenReturn(new ModelCandidateChainPort.LiveCandidateState(
         true, "ENABLED", credentialId, "openai-compatible", "synthetic-model", true, "ACTIVE", "openai-compatible"));
-    quotes = new ProviderCostQuotes(settings, prices, assignments, deployments, credentials, new EconomicCandidates(chains, availability));
+    quotes = new ProviderCostQuotes(settings, prices, assignments, deployments, credentials, new EconomicCandidates(chains, availability, null));
     assertThrows(EconomicFailure.class, () -> quotes.multidomainEnvelope(course, List.of(ModelFunction.TUTOR)));
     when(availability.permits(credentialId)).thenReturn(true);
     assertTrue(quotes.eligible(deployment));
@@ -105,6 +105,30 @@ class ProviderCostQuotesTest {
     var bounds = new ProviderCostQuotes.DispatchBounds(900, 512, hash);
     assertEquals(new BigDecimal("0.00000203"), quotes.quote(target, price, bounds));
     assertEquals(new BigDecimal("0.00000406"), quotes.envelope(course, List.of(ModelFunction.TUTOR, ModelFunction.TUTOR)));
+  }
+
+  @Test
+  void onlyTheInstalledLocalEngineCanExcludeAnEmbeddingFromTheEnvelope() {
+    var providers = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort.class);
+    quotes = new ProviderCostQuotes(settings, prices, assignments, deployments, credentials,
+        new EconomicCandidates(null, null, providers));
+    when(assignments.findConfiguration(ModelFunction.EMBEDDING, course))
+        .thenReturn(Optional.of(new FunctionModelConfiguration(deployment, true)));
+    when(deployments.byId(deployment)).thenReturn(Optional.of(
+        new ModelDeploymentSummary(deployment, "onnx-local", "loaded-model", "1", "ENABLED")));
+    when(credential.providerKey()).thenReturn("onnx-local");
+    when(prices.findSnapshot(any(), any(), any())).thenReturn(Optional.empty());
+    assertThrows(EconomicFailure.class, () -> quotes.envelope(course, List.of(ModelFunction.EMBEDDING)));
+    when(providers.isNonBillableLocalModel("onnx-local", "loaded-model")).thenReturn(true);
+    assertEquals(new BigDecimal("0.00000000"), quotes.envelope(course, List.of(ModelFunction.EMBEDDING)));
+    var local = new Target("onnx-local", "loaded-model", deployment, new CredentialAttribution(credentialId, "GLOBAL"));
+    assertTrue(quotes.nonBillableLocal(local));
+    assertFalse(quotes.nonBillableLocal(new Target("onnx-local", "another-model", deployment, local.credential())));
+    assertFalse(quotes.nonBillableLocal(new Target("onnx-local", "loaded-model", deployment,
+        new CredentialAttribution(UUID.randomUUID(), "GLOBAL"))));
+    when(credential.providerKey()).thenReturn("openai-compatible");
+    assertFalse(quotes.nonBillableLocal(local));
+    assertThrows(EconomicFailure.class, () -> quotes.envelope(course, List.of(ModelFunction.EMBEDDING)));
   }
 
   @Test

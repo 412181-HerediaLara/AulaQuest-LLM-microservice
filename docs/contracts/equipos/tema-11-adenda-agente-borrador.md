@@ -1,5 +1,10 @@
 # Adenda BORRADOR — Menciones al @agente desde el chat (Tema 07 ↔ Tema 11)
 
+> **Reemplazada el 2026-10-22:** las menciones del canal del curso pasan a eventos
+> (`CHAT_AGENT_MENTIONED` en `chat.events` → `AGENT_MENTION_RESOLVED` en `llm.events`, AsyncAPI 9.11.1). Ver
+> [registro](../../registro/2026-10-22-agente-chat-y-foros.md). Este borrador queda como antecedente del
+> camino HTTP, que sigue por compatibilidad.
+
 > **Estado: BORRADOR para la sesión con Tema 11 (`chat-service`). No es contrato.** No modifica el
 > [OpenAPI](../llm-service.openapi.yaml) ni el [AsyncAPI](../llm-service.asyncapi.yaml) publicados,
 > ni el [contrato con Tema 11](tema-11-chat.md). `POST /api/llm/v1/agent/mentions` sigue en el

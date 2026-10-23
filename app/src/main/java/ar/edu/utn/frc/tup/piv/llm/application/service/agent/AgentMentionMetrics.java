@@ -145,7 +145,9 @@ public final class AgentMentionMetrics {
     COURSE_DISABLED,
     /** Abrió el disyuntor anti-bucle (solo para el registro, #4049; el
      * contador propio es {@code llm.agent.loop.suspected}). */
-    LOOP_SUSPECTED;
+    LOOP_SUSPECTED,
+    /** Llegó por evento y falló sin respuesta: se avisa con FAILED (V179). */
+    FAILED;
 
     /** @return valor de la etiqueta {@code outcome} */
     String tag() {

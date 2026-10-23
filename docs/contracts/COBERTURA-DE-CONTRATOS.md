@@ -62,6 +62,15 @@ POST   /api/llm/tutor/conversations
 POST   /api/llm/v1/agent/mentions
 ```
 
+> 2026-10-22: `POST /v1/agent/mentions` mantiene el pedido, suma `document_id` y `chunk_index` en las
+> citas y queda por compatibilidad: las menciones llegan por eventos
+> (`CHAT_AGENT_MENTIONED`, `COMMUNITY_AGENT_MENTIONED`, AsyncAPI 9.11.1). Sigue sin contrato porque el
+> control del llamador está en modo observación (`LLM_AGENT_ENFORCE_GATEWAY_IDENTITY=false`): documentarlo
+> como `gatewayService` prometería una protección que no se aplica.
+>
+> Las rutas `GET`/`PUT /api/llm/courses/{courseId}/agent` (OpenAPI 4.13.0) están documentadas en el
+> contrato principal; no forman parte de esta clasificación de rutas sin documentar.
+
 ### Grupo C — Internas / diagnóstico, sin contrato público por diseño (8 rutas)
 
 Estas rutas son de diagnóstico o infraestructura interna. No se exponen en el contrato público por decisión de diseño (ADR-015: solo el API Gateway publica puertos; estas rutas no están en la ruta del Gateway).
