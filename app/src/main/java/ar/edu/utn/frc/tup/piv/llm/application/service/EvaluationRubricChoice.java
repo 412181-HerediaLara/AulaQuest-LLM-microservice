@@ -1,0 +1,52 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/** Elige la rúbrica de un intento: la calibrada del desafío o del curso y, si no
+ * hay o no se puede publicar, la institucional configurada. Nunca deja un
+ * intento sin rúbrica. */
+final class EvaluationRubricChoice {
+  /** Logger del origen de la rúbrica de cada intento. */
+  private static final Logger LOG = LoggerFactory.getLogger(EvaluationRubricChoice.class);
+
+  /** Tipo de cada versión de rúbrica. */
+  private final EffectiveRubricConfigurationPort rubrics;
+
+  /** @param rubricsParam tipo de cada versión de rúbrica */
+  EvaluationRubricChoice(EffectiveRubricConfigurationPort rubricsParam) {
+    this.rubrics = rubricsParam;
+  }
+
+  /** @param attempt intento a evaluar
+   * @param calibrated rúbrica de la calibración vigente; null con el flag apagado
+   * @param institutional rúbrica institucional configurada
+   * @param modularEnabled si el evento puede llevar claves libres
+   * @return versión de rúbrica con la que evaluarlo */
+  UUID versionFor(AttemptEvaluationService.ClosedAttempt attempt, CalibratedRubricPort calibrated,
+      UUID institutional, boolean modularEnabled) {
+    if (calibrated == null) {
+      return institutional;
+    }
+    var found = calibrated.rubricVersionOf(attempt.challengeId(), attempt.courseCohortId());
+    if (found.isEmpty()) {
+      LOG.info("Intento {} sin calibración vigente: rúbrica institucional {} [curso={}]",
+          attempt.attemptId(), institutional, attempt.courseCohortId());
+      return institutional;
+    }
+    UUID version = found.get();
+    if (!modularEnabled && RubricKind.MODULAR_CUSTOM.name().equalsIgnoreCase(rubrics.rubricKindOf(version))) {
+      // Tema 05 solo acepta las 5 claves institucionales: con claves libres el
+      // evento no sale, así que se evalúa con la institucional en vez de diferir.
+      LOG.warn("Intento {} con rúbrica calibrada modular {} y modulares apagadas: rúbrica institucional {}"
+          + " [curso={}]", attempt.attemptId(), version, institutional, attempt.courseCohortId());
+      return institutional;
+    }
+    LOG.info("Intento {} con la rúbrica calibrada {} [curso={}]",
+        attempt.attemptId(), version, attempt.courseCohortId());
+    return version;
+  }
+}

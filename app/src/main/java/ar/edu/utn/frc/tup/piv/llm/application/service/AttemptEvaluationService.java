@@ -37,7 +37,7 @@ import org.springframework.stereotype.Service;
 /** Evalúa un intento cerrado (`ATTEMPT_CLOSED`, Tema 05) con EVALUATOR y
  * publica `SCORE_CALCULATED`, `SCORE_DEFERRED` o `SCORE_NOT_EVALUATED`. La
  * rúbrica sale de config o, si hay {@link CalibratedRubricPort}, de la
- * calibración vigente; sin ella se difiere. Va dentro de la transacción del
+ * calibración vigente; sin ella, de config. Va dentro de la transacción del
  * consumidor (encola en el outbox).
  * @see AttemptEvidenceGate */
 @Service
@@ -92,6 +92,8 @@ public class AttemptEvaluationService {
   private final EvaluatorSkillDirectives skillDirectives;
   /** Rúbrica de la calibración vigente; null si no se configuró. */
   private final CalibratedRubricPort calibratedRubrics;
+  /** Rúbrica calibrada del desafío o del curso; si no hay, la configurada. */
+  private final EvaluationRubricChoice rubricChoice;
   /** Prompt detallado aprobado por el docente; no lee nada con el flag apagado. */
   private final EvaluatorTeacherPrompt teacherPrompts;
 
@@ -283,6 +285,7 @@ public class AttemptEvaluationService {
     this.rubrics = sources.rubrics();
     this.skillDirectives = sources.skills();
     this.calibratedRubrics = sources.calibrated();
+    this.rubricChoice = new EvaluationRubricChoice(sources.rubrics());
     this.teacherPrompts = new EvaluatorTeacherPrompt(sources.teacherPrompts());
     this.models = modelsParam;
     this.published = publishedParam;
@@ -342,7 +345,8 @@ public class AttemptEvaluationService {
 
   private EvaluationOutcome score(ClosedAttempt attempt, JsonNode usable, Instant start) {
     try {
-      UUID versionId = rubricVersionFor(attempt);
+      UUID versionId =
+          rubricChoice.versionFor(attempt, calibratedRubrics, rubricVersionId, modularRubricsEnabled);
       EffectiveRubric effectiveRubric;
       String teacherPrompt;
       try {
@@ -381,27 +385,6 @@ public class AttemptEvaluationService {
    * @param attempt intento que no se pudo evaluar */
   public void deferAfterUnexpectedFailure(ClosedAttempt attempt) {
     outcomes.recordUnexpectedFailure(attempt, Instant.now().plus(retryAfter));
-  }
-
-  /** Con el interruptor apagado, la rúbrica configurada; encendido, la de la
-   * calibración vigente, y sin ella no hay rúbrica por defecto: se difiere y el
-   * reintento automático lo retoma cuando exista.
-   * @param attempt intento a evaluar
-   * @return versión de rúbrica con la que evaluarlo */
-  private UUID rubricVersionFor(ClosedAttempt attempt) {
-    if (calibratedRubrics == null) {
-      return rubricVersionId;
-    }
-    return calibratedRubrics
-        .rubricVersionOf(attempt.challengeId(), attempt.courseCohortId())
-        .orElseThrow(
-            () ->
-                new Deferral(
-                    RUBRIC_UNAVAILABLE,
-                    "sin calibración vigente para el desafío "
-                        + attempt.challengeId()
-                        + " ni para el curso "
-                        + attempt.courseCohortId()));
   }
 
   private EffectiveRubric resolveEffectiveRubric(UUID versionId) {
