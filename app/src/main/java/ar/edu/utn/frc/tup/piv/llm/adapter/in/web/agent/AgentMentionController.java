@@ -5,9 +5,9 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.validation.MentionSenderV
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AgentGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
-import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentEnablementService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.MentionAdmissionPolicy;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.AgentSelfMentionSanitizer;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.MentionLoopCircuitBreaker;
@@ -54,12 +54,9 @@ public class AgentMentionController {
   /** Métricas de menciones por resultado y del disyuntor, por curso. */
   private final AgentMentionMetrics metrics;
 
-  /** Habilitación del agente por curso (#4050); {@code null} en los
-   * constructores de prueba, que atienden todos los cursos. */
-  private final AgentEnablementService enablement;
-
-  /** Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm). */
-  private final CourseAiGuard courseAiGuard;
+  /** Habilitación del agente y IA del curso: la misma política que usa el
+   * consumidor de eventos (#4050). */
+  private final MentionAdmissionPolicy admissionPolicy;
   /** Identidad financiera y replay, separados del anti-bucle. */
   private final AgentFinancialAdmission finance;
 
@@ -85,9 +82,8 @@ public class AgentMentionController {
         admission != null ? admission : MentionAdmission.none();
     this.gatewayAuthorization = safeAdmission.gatewayAuthorization();
     this.finance = new AgentFinancialAdmission(serviceParam, safeAdmission.gatewayAuthorization());
-    this.enablement = safeAdmission.enablement();
     this.metrics = safeAdmission.metrics();
-    this.courseAiGuard = courseAiGuardParam;
+    this.admissionPolicy = new MentionAdmissionPolicy(safeAdmission.enablement(), courseAiGuardParam);
   }
 
   /** @param serviceParam servicio que resuelve la mención (RAG + citas)
@@ -176,13 +172,13 @@ public class AgentMentionController {
       return discard(AgentMentionMetrics.Outcome.DROPPED_ROLE, request);
     }
 
-    // 1c. Curso sin IA: se descarta sin RAG ni modelo (FR-011, AC-6)
-    if (courseAiGuard != null && !courseAiGuard.allows(request.cohortUuid())) {
+    // 1c. Curso sin IA o sin el agente habilitado: se descarta sin RAG ni modelo
+    //     (FR-011, AC-6, #4050). La regla es la misma que en el camino por eventos.
+    var courseDecision = admissionPolicy.courseDecision(request.cohortUuid());
+    if (courseDecision == MentionAdmissionPolicy.Decision.AI_DISABLED) {
       return discard(AgentMentionMetrics.Outcome.AI_DISABLED, request);
     }
-
-    // 1d. Curso sin el agente habilitado: se ignora sin RAG ni modelo (#4050)
-    if (enablement != null && !enablement.isEnabled(request.cohortUuid())) {
+    if (courseDecision == MentionAdmissionPolicy.Decision.COURSE_DISABLED) {
       return discard(AgentMentionMetrics.Outcome.COURSE_DISABLED, request);
     }
 
@@ -231,7 +227,8 @@ public class AgentMentionController {
   private static AgentMentionResponse toResponse(AgentMentionService.Response res) {
     List<MentionCitationDto> citations =
         res.citations().stream()
-            .map(c -> new MentionCitationDto(c.documentName(), c.pageNumber(), c.excerpt()))
+            .map(c -> new MentionCitationDto(
+                c.documentId(), c.documentName(), c.pageNumber(), c.chunkIndex(), c.excerpt()))
             .toList();
     return new AgentMentionResponse(res.replyText(), citations, res.status());
   }

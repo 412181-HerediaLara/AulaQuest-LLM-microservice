@@ -27,11 +27,12 @@ public class AgentMentionServiceConfig {
 
   /** @param ragQueryService recuperación aislada por cohorte
    * @param ragContext contexto con la SupportPolicy compartida (#4044)
+   * @param publicMaterial documentos citables en público (secciones abiertas)
    * @return la recuperación agrupada en {@code Retrieval} */
   @Bean
   public AgentMentionService.Retrieval agentMentionRetrieval(
-      RagQueryService ragQueryService, TutorRagContextPort ragContext) {
-    return new AgentMentionService.Retrieval(ragQueryService, ragContext);
+      RagQueryService ragQueryService, TutorRagContextPort ragContext, PublicMaterialService publicMaterial) {
+    return new AgentMentionService.Retrieval(ragQueryService, ragContext, publicMaterial);
   }
 
   /** @param auditRepository bitácora de auditoría, o null
