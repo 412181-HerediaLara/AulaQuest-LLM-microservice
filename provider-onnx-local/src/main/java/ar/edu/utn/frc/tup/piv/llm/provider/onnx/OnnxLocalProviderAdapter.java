@@ -55,6 +55,11 @@ final class OnnxLocalProviderAdapter implements AiProviderAdapter {
   }
 
   @Override
+  public boolean isNonBillableLocalModel(String modelId) {
+    return embedder instanceof OnnxTextEmbedder && settings.modelId().equals(modelId);
+  }
+
+  @Override
   public List<ModelDescriptor> discoverModels(ProviderCredentialMaterial credential) {
     validate(credential);
     return List.of(

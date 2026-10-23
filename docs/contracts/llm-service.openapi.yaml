@@ -25,6 +25,15 @@ info:
     no recalibra el evaluador del tutor. Sin asignación, el corrector usa el modelo de `EVALUATOR`, como antes.
     Migración `V181__open_answer_grader_function.sql`.
 
+    ## Cambios de la 4.13.1
+
+    El chat RAG estudiantil valida servicio M2M confiable, delegado explícito e inscripción activa,
+    conservando el recorrido docente. El Tutor personal separa su intento USER de las etapas del
+    sistema: un rechazo económico del fallback puede ocurrir después de consumo parcial de los
+    auxiliares ya ejecutados; no implica costo cero ni autoriza reenvío automático.
+    Las etapas ONNX verificablemente locales no generan un débito externo; un proveedor externo
+    sin precio verificado continúa bloqueado en ENFORCE. Sin nuevos endpoints ni cambios de DTO.
+
     ## Cambios de la 4.13.0 (aditivo)
 
     El `@agente` responde en el canal del curso y en los foros, usando solo material de secciones de Cursos abiertas
@@ -2243,9 +2252,12 @@ paths:
     post:
       summary: Ask the course material (RAG) with source citations or an explicit abstention
       description: |
-        El guard HTTP estudiantil de la ampliación económica sigue condicionado a la coordinación de #230;
-        no se publica acceso humano nuevo ni se habilita el cobro por defecto. El núcleo opt-in conserva
-        alumno/cohorte, valida propietario de conversación y no convierte rechazos financieros en abstenciones.
+        Desde 4.13.1 el chat admite al estudiante exclusivamente mediante el servicio M2M confiable,
+        scope vigente y X-Delegated-User explícito igual a learner_id, con inscripción activa verificada
+        en Courses. No deriva identidad del body ni habilita acceso humano estudiantil general/workbench.
+        Conserva el recorrido docente autorizado por Courses, fuera del saldo del alumno indicado en el body.
+        No se habilita el cobro por defecto. El núcleo opt-in conserva alumno/cohorte, valida propietario
+        de conversación antes del historial/replay y no convierte rechazos financieros en abstenciones.
         Requiere scope `llm.rag.query` del servicio confiable (`llm.rag.trusted-service`) e identidad delegada
         autorizada sobre `course_cohort_id`. La búsqueda queda restringida a los documentos activos de esa cohorte
         aunque se pidan ids ajenos. Las abstenciones y bloqueos responden `200` con un `estado` distinto de `OK`
@@ -6469,7 +6481,7 @@ components:
               score: {type: integer, minimum: 0, maximum: 100}
               justification: {type: [string, 'null'], maxLength: 280}
     UsdAmount: {type: string, pattern: '^-?\d+\.\d{4}$', example: '16.7500', description: 'USD exactos con 4 decimales; nunca número JSON'}
-    ConsumptionDomain: {type: string, enum: [tutor, agent, personalized_challenge, evaluator, rag, moderation, generator, open_answer_grader, platform, unattributed]}
+    ConsumptionDomain: {type: string, enum: [tutor, agent, personalized_challenge, evaluator, rag, moderation, generator, open_answer_grader, practical_grader, platform, unattributed]}
     ConsumptionPeriod: {type: object, required: [from, to], properties: {from: {type: string, format: date}, to: {type: string, format: date}}}
     ConsumptionProblem:
       type: object

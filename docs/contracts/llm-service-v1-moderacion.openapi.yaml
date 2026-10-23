@@ -1,13 +1,18 @@
 openapi: 3.0.3
 info:
   title: llm-service — Moderación de chat (EP-08)
-  version: 4.0.1
+  version: 4.1.0
   description: |
     Contrato del API de moderación implementado en `llm-service` (EP-08). Reemplaza al borrador
     `llm-service-v1-moderacion-borrador.yaml` (que describía `/ai/moderador`, ya inexistente).
 
     **Fuente de comportamiento:** `docs/contracts/CONTRATO-MODERACION-LLM-CHAT.md`. Este YAML es su forma exacta
     (campos y tipos); ante una diferencia es un defecto que se corrige en el mismo cambio.
+
+    **Cambios de la 4.1.0 (el cable no cambia; cambia cuándo puede llegar `ALLOW`, pendiente de conformidad de G02):**
+    excepción a H-1 ampliada (contrato §3.3). Sin cuota del día, o con un `PENDING` que agotó los 5 reintentos,
+    decide el respaldo determinista y lo que no marca puede salir `ALLOW`/`LOW` con `classifier_used: deterministic`.
+    Breakers abiertos y falta de proveedores siguen siendo `PENDING`. Nuevo ejemplo `allowWithoutQuota`.
 
     **Cambios de la 4.0.1 (solo texto, el cable no cambia):** el corte interno es de 2,1 s en modo prioridad (el
     proveedor principal decide primero y el de respaldo solo si falla, 1,8 s cada uno) y chat espera 2,5 s; antes
@@ -87,10 +92,17 @@ paths:
       description: |
         Requiere principal de **servicio** con scope `llm.moderation.decide`. Idempotente por `idempotency_key`:
         reenviarlo devuelve la última decisión sin volver a llamar al proveedor. Corte interno de 2,1 s (modo
-        prioridad, 1,8 s por proveedor; chat espera 2,5 s): si vence (o todos los proveedores están caídos)
-        responde `PENDING` y chat NO debe publicar; el
+        prioridad, 1,8 s por proveedor; chat espera 2,5 s): si vence, o todos los proveedores están caídos o con
+        el breaker abierto, o no hay ninguno configurado, responde `PENDING` y chat NO debe publicar; el
         veredicto final llega después por evento `MODERATION_DECISION_RESOLVED`, o `MODERATION_DECISION_EXPIRED` si nadie
-        pudo resolverlo (5 reintentos o 24 h). Nunca se aprueba automáticamente un candidato que no pudo verificarse.
+        pudo resolverlo.
+
+        **Excepción a H-1 (contrato §3.3, pendiente de conformidad de G02).** Solo en dos casos decide el respaldo
+        determinista (`classifier_used: deterministic`) y lo que no marca puede salir `ALLOW`/`LOW`: (1) la
+        moderación se quedó **sin cuota del día** (respuesta inmediata), y (2) un `PENDING` que agotó los 5
+        reintentos de la cola (llega como `MODERATION_DECISION_RESOLVED`). Amenaza ⇒ `BLOCK`/`HIGH`, insulto ⇒
+        `BLOCK`/`MEDIUM`. Una posible autolesión nunca se publica: queda `PENDING` y sale `MODERATION_DECISION_EXPIRED`.
+        Con los detectores apagados nunca se publica sin IA. Un curso sin IA usa siempre ese respaldo.
       parameters:
         - $ref: '#/components/parameters/PrincipalType'
         - $ref: '#/components/parameters/ServiceId'
@@ -150,8 +162,11 @@ paths:
                   summary: Veiled threat -> BLOCK / HIGH (chat holds it and notifications alerts the teacher)
                   value: { decision: BLOCK, severity: HIGH, category: THREAT, decision_id: c7d8e9f0-1a2b-4c3d-8e4f-5a6b7c8d9e0f, classifier_used: omni-moderation, latency_ms: 118 }
                 pending:
-                  summary: Every provider down or the 2.1 s cut exceeded -> PENDING (chat holds it until MODERATION_DECISION_RESOLVED)
+                  summary: Every provider down (or breaker open) or the 2.1 s cut exceeded -> PENDING (chat holds it until MODERATION_DECISION_RESOLVED)
                   value: { decision: PENDING, severity: null, category: null, decision_id: 5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9, classifier_used: null, latency_ms: 801 }
+                allowWithoutQuota:
+                  summary: Moderation out of daily quota and the deterministic detectors flag nothing -> ALLOW / LOW deterministic (H-1 exception, contract 3.3)
+                  value: { decision: ALLOW, severity: LOW, category: null, decision_id: 9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d, classifier_used: deterministic, latency_ms: 12 }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '422': { $ref: '#/components/responses/IdempotencyKeyReused' }

@@ -103,6 +103,30 @@ class AssignedModerationClassifiersTest {
   }
 
   @Test
+  void aKeyGoneFromTheVaultSkipsOnlyThatCandidate() {
+    credential(GROQ, "https://api.groq.com/openai/v1", "ACTIVE");
+    credential(OPENAI, "https://api.openai.com/v1", "ACTIVE");
+    when(secrets.resolve(any())).thenReturn(Map.of("apiKey", SECRET))
+        .thenThrow(new IllegalStateException("La clave de la credencial no está en el Vault"));
+    chain(true, candidate(0, "openai/gpt-oss-safeguard-20b", "ENABLED", GROQ),
+        candidate(1, "omni-moderation-latest", "ENABLED", OPENAI));
+
+    assigned.refresh();
+
+    assertThat(assigned.current()).hasValueSatisfying(list ->
+        assertThat(list).extracting(ModerationClassifierPort::providerId).containsExactly("llama-guard"));
+  }
+
+  @Test
+  void anUnexpectedFailureAtStartupLeavesTheConfigurationAndDoesNotStopTheService() {
+    when(chains.loadRuntime(ModelFunction.SOCIAL_MODERATION)).thenThrow(new NullPointerException("bug"));
+
+    assigned.loadAtStartup();
+
+    assertThat(assigned.current()).isEmpty();
+  }
+
+  @Test
   void aDisabledFunctionLeavesTheConfiguration() {
     credential(GROQ, "https://api.groq.com/openai/v1", "ACTIVE");
     chain(false, candidate(0, "openai/gpt-oss-safeguard-20b", "ENABLED", GROQ));

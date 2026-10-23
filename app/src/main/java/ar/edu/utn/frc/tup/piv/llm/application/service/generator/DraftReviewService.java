@@ -522,7 +522,7 @@ public class DraftReviewService {
 
   private GeneratedQuestion readEdition(ReviewedQuestion current, EditCommand command) {
     String json = editionJson(current.type(), command);
-    return reader.read(
+    return reader.readEdition(
         json, new PlanSlot(current.type(), current.difficulty()), current.source());
   }
 

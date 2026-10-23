@@ -23,11 +23,13 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.PlanRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.PlanSlot;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAnswer;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAssignment;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionModelFailureException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionType;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.SourceFragment;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -401,6 +403,25 @@ class QuestionGenerationServiceTest {
     assertThat(result.failed()).isFalse();
     assertThat(result.question().source()).isEqualTo(source);
     assertThat(result.question().type()).isEqualTo(QuestionType.MULTIPLE_CHOICE);
+  }
+
+  @Test
+  void theModelPointsOfAClozeAreIgnoredAndEveryBlankIsWorthOne() {
+    var assignment =
+        new QuestionAssignment(
+            new PlanSlot(QuestionType.CLOZE, Difficulty.MEDIUM), fragment(docA.id(), "a.pdf", 1, 0));
+    var request = new DraftRequest(cohort, scope(docA), plan(1, 100, 0, 0, 0), SEED, null);
+    String choice = "\"type\":\"MULTIPLE_CHOICE\",\"options\":[\"a\",\"b\",\"c\",\"d\"],\"correctOptionIndex\":0";
+    String json = "{\"type\":\"CLOZE\",\"statement\":\"" + STATEMENT
+        + "\",\"text\":\"El hash usa ___ y también ___.\",\"blanks\":[{" + choice + ",\"points\":0.5},{"
+        + choice + ",\"points\":3}]}";
+
+    var result = service(new ScriptedModel(prompt -> json)).regenerate(assignment, request);
+
+    assertThat(result.failed()).isFalse();
+    assertThat(((QuestionAnswer.Cloze) result.question().answer()).blanks())
+        .extracting(QuestionAnswer.Blank::points)
+        .containsExactly(BigDecimal.ONE, BigDecimal.ONE);
   }
 
   @Test

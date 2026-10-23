@@ -200,7 +200,7 @@ llm:
       recovery-enabled: ${LLM_GATEWAY_ECONOMY_RECOVERY_ENABLED:false}
       credential-availability-enabled: ${LLM_GATEWAY_ECONOMY_CREDENTIAL_AVAILABILITY_ENABLED:false}
       multidomain:
-        # RAG_CHAT requiere además coordinación del guard HTTP con #230.
+        # RAG_CHAT exige M2M delegado, membresía y activación operativa explícita.
         flows: ${LLM_GATEWAY_ECONOMY_MULTIDOMAIN_FLOWS:}
       individual:
         mode: ${LLM_GATEWAY_ECONOMY_INDIVIDUAL_MODE:OFF}
@@ -687,7 +687,9 @@ llm:
     offensive:
       default-threshold: 0.70
     # Respaldo sin IA (docs/02-arquitectura-y-plataforma/20-moderacion-respaldo-sin-ia.md): solo actúa si ningún
-    # proveedor respondió. Bloquea amenazas explícitas (HIGH) e insultos dirigidos (MEDIUM); nunca aprueba.
+    # proveedor respondió. Bloquea amenazas explícitas (HIGH) e insultos dirigidos (MEDIUM). Ante un corte pasajero
+    # nunca aprueba (tampoco con breakers abiertos); sin cuota del día lo que no marca se publica (contrato
+    # §3.3). Apagado (false), sin IA nunca se publica nada.
     fallback:
       deterministic:
         enabled: ${LLM_MODERATION_FALLBACK_ENABLED:true}

@@ -143,4 +143,32 @@ class CourseAuthorizationCoverageTest {
             CodedException.class,
             exception -> assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.FORBIDDEN));
   }
+
+  @Test
+  void ragStudentIsSelfScopedAndDoesNotGainTeacherPermissions() {
+    UUID course = UUID.randomUUID();
+    UUID student = UUID.randomUUID();
+    var actor = new CallerIdentity("practice-service", student, null, null);
+    var authorization = new CourseAuthorization(memberships);
+    when(memberships.membership(course, student, actor))
+        .thenReturn(new CourseMembershipPort.Membership("STUDENT", "ACTIVE", true, false));
+    assertThat(authorization.requireRagParticipant(course, student, actor)).isTrue();
+    assertForbidden(() -> authorization.requireRagParticipant(course, UUID.randomUUID(), actor));
+    assertForbidden(() -> authorization.requireRagParticipant(null, student, actor));
+    assertForbidden(() -> authorization.requireRagParticipant(course, student, null));
+    assertForbidden(() -> authorization.requireCourseTeacher(course, actor));
+    when(memberships.membership(course, student, actor))
+        .thenReturn(new CourseMembershipPort.Membership("STUDENT", "INACTIVE", false, false));
+    assertThatThrownBy(() -> authorization.requireRagParticipant(course, student, actor))
+        .isInstanceOfSatisfying(CodedException.class,
+            failure -> assertThat(failure.code()).isEqualTo("LLM_COURSE_NOT_TEACHER"));
+    when(memberships.membership(course, student, actor))
+        .thenReturn(new CourseMembershipPort.Membership("PROFESSOR", "INACTIVE", false, false));
+    assertThatThrownBy(() -> authorization.requireRagParticipant(course, student, actor))
+        .isInstanceOfSatisfying(CodedException.class,
+            failure -> assertThat(failure.code()).isEqualTo("LLM_COURSE_NOT_TEACHER"));
+    when(memberships.membership(course, student, actor))
+        .thenReturn(new CourseMembershipPort.Membership("PROFESSOR_READ_ONLY", "ACTIVE", true, false));
+    assertThat(authorization.requireRagParticipant(course, UUID.randomUUID(), actor)).isFalse();
+  }
 }

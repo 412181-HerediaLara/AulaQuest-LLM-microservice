@@ -5,7 +5,6 @@ import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventOutboxRelay;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.ModerationRemoderationWorker;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
-import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ProviderVerdict;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationRoutingMode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter;
@@ -15,7 +14,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -365,12 +363,41 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
         }
     }
 
-    /** A PENDING that runs out of retries is FAILED and EXPIRED reaches Kafka, so chat can send it to the teacher. */
+    /**
+     * Contract §4.1 (2026-10-23, 3A): a PENDING that runs out of retries is decided by the deterministic detectors
+     * before giving up. What they do not flag is RESOLVED as ALLOW deterministic, instead of landing on the teacher.
+     */
     @Test
-    void cae2PendingThatRunsOutOfRetriesEmitsExpiredOnKafka() throws Exception {
-        String key = key("expired");
+    void cae2PendingThatRunsOutOfRetriesIsDecidedByTheDetectors() throws Exception {
+        String key = key("exhausted");
         PROVIDERS_UP.set(false);
         decide(key, HELD_INSULT);
+
+        for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+            makeDue(key);
+            worker.processQueue();
+        }
+        relay.publishPending();
+
+        assertThat(queueStatus(key)).isEqualTo("DONE");
+        assertThat(eventsOf(key, Duration.ofSeconds(10))).singleElement().satisfies(record -> {
+            assertEnvelope(record, RESOLVED);
+            assertThat(payload(record).get("decision").asText()).isEqualTo("ALLOW");
+            assertThat(payload(record).get("severity").asText()).isEqualTo("LOW");
+            assertThat(record.value()).doesNotContain(HELD_INSULT);
+        });
+        JsonNode current = decide(key, HELD_INSULT);
+        assertThat(current.get("decision").asText()).isEqualTo("ALLOW");
+        assertThat(current.get("classifier_used").asText()).isEqualTo("deterministic");
+    }
+
+    /** What the detectors cannot settle (a possible self-harm) is still FAILED and EXPIRED, for the teacher. */
+    @Test
+    void cae2SelfHarmThatRunsOutOfRetriesEmitsExpiredOnKafka() throws Exception {
+        String key = key("expired");
+        String selfHarm = "me quiero matar";
+        PROVIDERS_UP.set(false);
+        decide(key, selfHarm);
 
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
             makeDue(key);
@@ -384,10 +411,10 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
             assertEnvelope(record, EXPIRED);
             assertThat(payload(record).get("message_id").asText()).isEqualTo(key);
             assertThat(payload(record).has("decision_id")).isTrue();
-            assertThat(record.value()).doesNotContain(HELD_INSULT);
+            assertThat(record.value()).doesNotContain(selfHarm);
         });
-        // Nothing was invented for the student: the message is still held, never published as allowed.
-        assertThat(decide(key, HELD_INSULT).get("decision").asText()).isEqualTo("PENDING");
+        // Never published: the message is still held for the teacher.
+        assertThat(decide(key, selfHarm).get("decision").asText()).isEqualTo("PENDING");
     }
 
     /** Chat's timeout-and-retry with the same key while everything is down does not duplicate anything. */
@@ -546,13 +573,15 @@ class ModerationEndToEndIT extends AbstractIntegrationIT {
             this.delegate = delegateParam;
         }
 
+        // route() es el único punto de extensión: el caso de uso en vivo y la cola pasan por acá.
+        // "Caídos" simula un corte pasajero (no sin cuota): el candidato queda PENDING.
         @Override
-        public Optional<ProviderVerdict> classify(ClassificationRequest request) {
+        public Routing route(ClassificationRequest request) {
             if (!PROVIDERS_UP.get()) {
-                return Optional.empty();
+                return Routing.UNANSWERED;
             }
             PROVIDER_CALLS.incrementAndGet();
-            return delegate.classify(request);
+            return delegate.route(request);
         }
 
         @Override

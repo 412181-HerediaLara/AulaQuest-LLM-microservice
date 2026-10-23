@@ -93,6 +93,18 @@ public final class ProviderCostSession {
     }
   }
 
+  /** Conserva lease/fencing aunque el motor local no necesite dinero.
+   * @param physical escritor único del hecho físico
+   * @param request intento local acreditado por el runtime
+   * @return primera preparación, sin retención ni tarifa ficticia */
+  public boolean observeNonBillable(PhysicalAttemptPort physical, PhysicalAttemptPort.Request request) {
+    throwIfRejected();
+    // Verifica claim/cierre con reloj DB, sin exigir dinero al cómputo local.
+    ledger.capacity(claim);
+    return physical.prepare(new PhysicalAttemptPort.Request(request.operation(), request.attempt(),
+        request.deadline().isAfter(deadline) ? deadline : request.deadline()));
+  }
+
   /** @param failure rechazo económico, no fallo del proveedor */
   public void reject(EconomicFailure failure) {
     rejection.compareAndSet(null, failure);

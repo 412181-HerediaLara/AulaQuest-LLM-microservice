@@ -58,7 +58,11 @@ export class ModerationPage {
 
   readonly state = httpResource<ConsoleState>(() => `${MODERATION_API}/demo/state`);
   readonly history = httpResource<DecisionRow[]>(() => ({ url: `${MODERATION_API}/demo/decisions`, params: { limit: 20 } }), { defaultValue: [] });
-  readonly anyDown = computed(() => this.state.value()?.providers.some((p) => p.down) ?? false);
+  /** `value()` throws while a resource is in error (Angular 20+): read it only when there is one, so a 5xx or a
+   * dropped network never breaks the page; the next refresh brings the data back. */
+  readonly panel = computed(() => (this.state.hasValue() ? this.state.value() : undefined));
+  readonly rows = computed(() => (this.history.hasValue() ? this.history.value() : []));
+  readonly anyDown = computed(() => this.panel()?.providers.some((p) => p.down) ?? false);
 
   constructor() {
     const timer = setInterval(() => { this.state.reload(); this.history.reload(); }, REFRESH_MS);
@@ -133,7 +137,7 @@ export class ModerationPage {
   }
 
   private applyOutage(preset: OutagePreset): Observable<unknown> {
-    const current = this.state.value()?.providers ?? [];
+    const current = this.panel()?.providers ?? [];
     const alreadyThere = current.length > 0 && current.every((p) => p.down === (preset === 'all' || p.provider === preset));
     if (alreadyThere) return of(null);
     return this.api.setOutage(false).pipe(concatMap(() => preset === 'none'
