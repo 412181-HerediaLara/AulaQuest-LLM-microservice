@@ -34,4 +34,3 @@ public class CourseAiModeService implements CourseAiModePort {
     }
   }
 }
-
