@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.QualityReportResponse;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.AuthoringExpiredException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.AuthoringFailedException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.AuthoringNotReadyException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationActivationConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationBudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationCancellationUnsupportedException;
@@ -30,6 +33,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringRequestException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotEditableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotReadyException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftVersionInReviewException;
@@ -121,6 +125,8 @@ public final class ApiExceptionHandler {
 
   /** Nombre de la propiedad RFC 9457 con el código corto histórico. */
   private static final String PROP_ERROR = "error";
+  /** Nombre de la propiedad RFC 7807 con la lista de violaciones. */
+  private static final String PROP_VIOLATIONS = "violations";
 
   /** Código corto de error para datos inválidos/incompletos. */
   private static final String ERROR_VALIDATION = "validation_error";
@@ -197,7 +203,7 @@ public final class ApiExceptionHandler {
             LlmErrorCode.VALIDATION_ERROR,
             request);
     p.setProperty(PROP_ERROR, ERROR_VALIDATION);
-    p.setProperty("violations", exception.errors());
+    p.setProperty(PROP_VIOLATIONS, exception.errors());
     return p;
   }
 
@@ -357,6 +363,84 @@ public final class ApiExceptionHandler {
     return p;
   }
 
+  /** Invalid ChangeSet request: 400 with every violation.
+   * @param exception rejection reasons.
+   * @param request current HTTP request.
+   * @return RFC 7807 problem with status 400. */
+  @ExceptionHandler(
+      InvalidAuthoringRequestException.class)
+  ProblemDetail invalidAuthoringRequest(
+      InvalidAuthoringRequestException exception,
+      HttpServletRequest request) {
+    ProblemDetail p =
+        problem(
+            HttpStatus.BAD_REQUEST,
+            "The ChangeSet request is invalid",
+            LlmErrorCode.VALIDATION_ERROR,
+            request);
+    p.setProperty(PROP_ERROR, ERROR_VALIDATION);
+    p.setProperty(PROP_VIOLATIONS, exception.violations());
+    return p;
+  }
+
+  /** The ChangeSet is still being generated: 409.
+   * @param exception request not ready.
+   * @param request current HTTP request.
+   * @return RFC 7807 problem with status 409. */
+  @ExceptionHandler(
+      AuthoringNotReadyException.class)
+  ProblemDetail authoringNotReady(
+      AuthoringNotReadyException exception,
+      HttpServletRequest request) {
+    ProblemDetail p =
+        problem(
+            HttpStatus.CONFLICT,
+            exception.getMessage(),
+            LlmErrorCode.LLM_AUTHORING_NOT_READY,
+            request);
+    p.setProperty(PROP_ERROR, "authoring_not_ready");
+    return p;
+  }
+
+  /** The request expired: 410.
+   * @param exception expired request.
+   * @param request current HTTP request.
+   * @return RFC 7807 problem with status 410. */
+  @ExceptionHandler(
+      AuthoringExpiredException.class)
+  ProblemDetail authoringExpired(
+      AuthoringExpiredException exception,
+      HttpServletRequest request) {
+    ProblemDetail p =
+        problem(
+            HttpStatus.GONE,
+            exception.getMessage(),
+            LlmErrorCode.LLM_AUTHORING_EXPIRED,
+            request);
+    p.setProperty(PROP_ERROR, "authoring_expired");
+    return p;
+  }
+
+  /** The request failed: 409 with the safe code.
+   * @param exception request failure.
+   * @param request current HTTP request.
+   * @return RFC 7807 problem with status 409. */
+  @ExceptionHandler(
+      AuthoringFailedException.class)
+  ProblemDetail authoringFailed(
+      AuthoringFailedException exception,
+      HttpServletRequest request) {
+    ProblemDetail p =
+        problem(
+            HttpStatus.CONFLICT,
+            exception.getMessage(),
+            LlmErrorCode.LLM_AUTHORING_FAILED,
+            request);
+    p.setProperty(PROP_ERROR, "authoring_failed");
+    p.setProperty("failure_code", exception.code());
+    return p;
+  }
+
   /** Misma clave mientras el pedido original sigue en curso: 409.
    * @param exception pedido original todavía sin respuesta.
    * @param request petición HTTP en curso, usada para propagar el request id.
@@ -387,7 +471,7 @@ public final class ApiExceptionHandler {
     ProblemDetail p =
         problem(HttpStatus.BAD_REQUEST, exception.getMessage(), LlmErrorCode.VALIDATION_ERROR, request);
     p.setProperty(PROP_ERROR, ERROR_VALIDATION);
-    p.setProperty("violations", exception.violations());
+    p.setProperty(PROP_VIOLATIONS, exception.violations());
     return p;
   }
 

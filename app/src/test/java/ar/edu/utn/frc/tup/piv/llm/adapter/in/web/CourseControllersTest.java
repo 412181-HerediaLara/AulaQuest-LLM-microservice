@@ -143,7 +143,7 @@ class CourseControllersTest {
   private static void assertUnknownFunction(Throwable error, String field) {
     var coded = assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY);
     assertThat(coded.errors()).containsExactly(Map.of("field", field, "code", "VALIDATION_INVALID_VALUE",
-        "params", Map.of("allowed", List.of("TUTOR", "EVALUATOR", "MODERATOR", "GENERATOR", "EMBEDDING",
+        "params", Map.of("allowed", List.of("TUTOR", "EVALUATOR", "MODERATOR", "GENERATOR", "AUTHORING", "EMBEDDING",
             "SOCIAL_MODERATION", "PRACTICAL_GRADER"))));
   }
 
