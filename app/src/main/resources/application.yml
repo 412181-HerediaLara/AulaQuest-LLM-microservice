@@ -448,10 +448,9 @@ llm:
     reject-coverage: ${LLM_OPEN_ANSWER_REJECT_COVERAGE:0.3}
     max-edit-distance: ${LLM_OPEN_ANSWER_MAX_EDIT_DISTANCE:2}
     max-fragment-terms: ${LLM_OPEN_ANSWER_MAX_FRAGMENT_TERMS:10}
-    # LLM-EP12-H02: camino con IA, solo para cursos con IA y solo para lo que las reglas dejan en
-    # duda. Similitud por embeddings (función embedding) y, en la zona gris, juez con el modelo de la
-    # función evaluator, todo por el AI Gateway. Apagado por defecto; umbrales provisorios hasta
-    # calibrarlos con respuestas corregidas a mano por la cátedra.
+    # LLM-EP12-H02: camino con IA, solo para cursos con IA. Desde el registro 2026-10-23 toda respuesta
+    # se evalúa con la rúbrica del docente, con el modelo de la función open_answer_grader (sin
+    # asignación propia, el de evaluator), por el AI Gateway. Apagado por defecto.
     ai:
       enabled: ${LLM_OPEN_ANSWER_AI_ENABLED:false}
       # L7: con la bolsa del curso gastada el corrector no llama a ningún modelo y cae al camino sin
@@ -459,17 +458,15 @@ llm:
       # (llm.consumption.course-budget.enabled). Apagado por defecto.
       course-budget:
         enabled: ${LLM_OPEN_ANSWER_AI_COURSE_BUDGET_ENABLED:false}
-      accept-similarity: ${LLM_OPEN_ANSWER_AI_ACCEPT_SIMILARITY:0.85}
-      reject-similarity: ${LLM_OPEN_ANSWER_AI_REJECT_SIMILARITY:0.6}
-      judge-min-confidence: ${LLM_OPEN_ANSWER_AI_JUDGE_MIN_CONFIDENCE:0.8}
       # Tope de cada intento al AI Gateway. No puede superar el plazo (deadline), que es el que manda
       # sobre el total: con un timeout mayor, el servicio no arranca.
       timeout: ${LLM_OPEN_ANSWER_AI_TIMEOUT:8s}
-      # LLM-EP12-H02: plazo de todo el camino con IA (similitud y juez, con sus reintentos). Tiene que
-      # quedar por debajo de los 25 s del API Gateway: si no, el servicio no arranca. El juez usa lo
-      # que dejó la similitud y no se lo llama si queda menos que judge-min-time (positivo); en ese caso
-      # queda el resultado sin IA, con needs_review. judge-min-time tiene que cubrir la latencia p95 del
-      # juez: con menos, se lo llama con un intento que no llega a responder y gasta cuota igual.
+      # LLM-EP12-H02: plazo de todo el camino con IA (modo del curso, bolsa y evaluación con la
+      # rúbrica, con sus reintentos). Tiene que quedar por debajo de los 25 s del API Gateway: si no,
+      # el servicio no arranca. No se llama al modelo si queda menos que judge-min-time (positivo); en
+      # ese caso sale ai_outcome UNAVAILABLE con el resultado sin IA. judge-min-time tiene que cubrir
+      # la latencia p95 del modelo: con menos, se lo llama con un intento que no llega a responder y
+      # gasta cuota igual.
       deadline: ${LLM_OPEN_ANSWER_AI_DEADLINE:15s}
       judge-min-time: ${LLM_OPEN_ANSWER_AI_JUDGE_MIN_TIME:2s}
   tutor:

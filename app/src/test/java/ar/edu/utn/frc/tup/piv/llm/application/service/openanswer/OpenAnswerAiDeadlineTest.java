@@ -26,7 +26,7 @@ class OpenAnswerAiDeadlineTest {
   private static OpenAnswerAiProperties withTimeout(
       Duration timeout, Duration deadline, Duration judgeMinTime, boolean enabled) {
     return new OpenAnswerAiProperties(
-        enabled, 0.85, 0.6, 0.8, timeout, deadline, judgeMinTime, null);
+        enabled, timeout, deadline, judgeMinTime, null);
   }
 
   @EnableConfigurationProperties(OpenAnswerAiProperties.class)

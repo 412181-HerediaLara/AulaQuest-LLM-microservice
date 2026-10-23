@@ -1,0 +1,79 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.credits.CreditResponseMapper;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.credits.CreditResponses;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CreditReadModel;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CreditReadService;
+import java.time.Clock;
+import java.util.Map;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Transparencia ADMIN aditiva sin ampliar permisos históricos. */
+@RestController
+@RequestMapping("${app.api.private-path}/admin/consumption")
+public final class AdminCreditController {
+  /** Mismo guard administrativo que consumo existente. */
+  private final GoldenSetAuthorization authorization;
+  /** Consulta con auditoría fail-closed. */
+  private final CreditReadService service;
+  /** Política y proyección compartidas. */
+  private final CreditResponseMapper mapper;
+  /** Períodos UTC. */
+  private final Clock clock;
+
+  /** @param authorizationParam guard vigente
+   * @param serviceParam consultas
+   * @param mapperParam mapper por audiencia
+   * @param clockParam reloj */
+  public AdminCreditController(GoldenSetAuthorization authorizationParam, CreditReadService serviceParam,
+      CreditResponseMapper mapperParam, Clock clockParam) {
+    authorization = authorizationParam;
+    service = serviceParam;
+    mapper = mapperParam;
+    clock = clockParam;
+  }
+
+  /** @return fórmula y política inmutable */
+  @GetMapping("/credit-policy")
+  public CreditResponses.AdminPolicy policy() {
+    var actor = authorization.requireConsumptionAdmin();
+    service.auditAdministrativePolicy(actor);
+    return CreditResponseMapper.administrativePolicy();
+  }
+
+  /** @param parameters cuenta explícita, no listado global de personas
+   * @return saldo respaldado por USD */
+  @GetMapping("/credits")
+  public CreditResponses.AdminSummary summary(@RequestParam Map<String, String> parameters) {
+    var actor = authorization.requireConsumptionAdmin();
+    var request = new CreditRequestParameters(parameters);
+    request.validate(true, false);
+    var account = new CreditReadModel.Account(request.requiredUuid("course_cohort_id"), request.requiredUuid("student_id"));
+    var period = request.period(clock, false);
+    return mapper.administrative(service.administrative(account, period, actor), period);
+  }
+
+  /** @param parameters cuenta, vista y filtros financieros
+   * @return historial auditado */
+  @GetMapping("/credits/history")
+  public CreditResponses.AdminHistory history(@RequestParam Map<String, String> parameters) {
+    var actor = authorization.requireConsumptionAdmin();
+    var request = new CreditRequestParameters(parameters);
+    request.validate(true, true);
+    var query = request.history(request.requiredUuid("course_cohort_id"), request.requiredUuid("student_id"), true, clock);
+    return CreditResponseMapper.administrativeHistory(service.administrativeHistory(query, actor), query);
+  }
+
+  /** @param parameters período y filtros públicos, no columnas
+   * @return intentos persistidos auditados */
+  @GetMapping("/calls")
+  public CreditResponses.CallPage calls(@RequestParam Map<String, String> parameters) {
+    var actor = authorization.requireConsumptionAdmin();
+    var query = new CreditRequestParameters(parameters).calls(clock);
+    return CreditResponseMapper.calls(service.administrativeCalls(query, actor));
+  }
+}
