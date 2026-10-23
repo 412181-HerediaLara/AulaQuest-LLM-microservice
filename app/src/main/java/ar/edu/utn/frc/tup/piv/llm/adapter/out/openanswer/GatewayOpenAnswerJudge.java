@@ -201,7 +201,8 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
         .orElseThrow(() -> new IllegalStateException("El corrector no tiene modelo asignado"));
   }
 
-  /** La evaluación exige un booleano, un puntaje de 0 a 1 y una justificación.
+  /** La evaluación exige un booleano, un puntaje de 0 a 1 y una justificación,
+   * que se acorta si supera el máximo del dominio.
    * @param text respuesta cruda del modelo
    * @param modelId modelo que la produjo
    * @return evaluación estructurada
@@ -220,10 +221,18 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
         throw new InvalidModelResponseException("La evaluación con rúbrica no tiene el formato pedido");
       }
       return new RubricEvaluation(correct.booleanValue(), score.doubleValue(),
-          justification.asText().strip(), modelId, PROMPT_VERSION);
+          capped(justification.asText().strip()), modelId, PROMPT_VERSION);
     } catch (IllegalArgumentException | IOException invalid) {
       throw new InvalidModelResponseException("La evaluación con rúbrica no es válida", invalid);
     }
+  }
+
+  // Una justificación larga no invalida una evaluación ya pagada: se acorta
+  // al máximo del dominio, porque un UNAVAILABLE haría pagar cada reintento.
+  private static String capped(String justification) {
+    return justification.length() <= RubricEvaluation.JUSTIFICATION_MAX_CHARS
+        ? justification
+        : justification.substring(0, RubricEvaluation.JUSTIFICATION_MAX_CHARS).strip();
   }
 
   static String userPrompt(String statement, String gradingInstructions, List<String> references,

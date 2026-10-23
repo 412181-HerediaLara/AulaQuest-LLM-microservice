@@ -25,6 +25,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiCorrectionUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricEvaluation;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -185,6 +186,19 @@ class GatewayOpenAnswerJudgeTest {
     assertThat(received.get(0).request().userPrompt().length()).isLessThan(5_000);
   }
 
+  // La evaluación ya está pagada: una justificación larga se acorta y no se descarta.
+  @Test
+  void aTooLongJustificationIsCutInsteadOfDiscarded() {
+    var judge = replying(
+        "{\"correct\": true, \"score\": 0.8, \"justification\": \"" + "j".repeat(2500) + "\"}");
+
+    var evaluation = judge.evaluate(null, null, List.of("r"), "a", DEADLINE);
+
+    assertThat(evaluation.correct()).isTrue();
+    assertThat(evaluation.score()).isEqualTo(0.8);
+    assertThat(evaluation.justification()).hasSize(RubricEvaluation.JUSTIFICATION_MAX_CHARS);
+  }
+
   @Test
   void malformedAnswersMeanTheAiIsUnavailable() {
     for (String bad :
@@ -196,7 +210,6 @@ class GatewayOpenAnswerJudgeTest {
             "{\"correct\": true, \"score\": -0.1, \"justification\": \"j\"}",
             "{\"correct\": true, \"score\": 1, \"justification\": \"  \"}",
             "{\"correct\": true, \"score\": 1, \"justification\": 7}",
-            "{\"correct\": true, \"score\": 1, \"justification\": \"" + "j".repeat(2001) + "\"}",
             "{\"correct\": true, \"score\": 1}",
             "{\"correct\": true, \"confidence\": 0.9}",
             "  ")) {
