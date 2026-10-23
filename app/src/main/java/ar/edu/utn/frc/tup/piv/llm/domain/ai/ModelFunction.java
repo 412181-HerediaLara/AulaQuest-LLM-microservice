@@ -33,10 +33,12 @@ public enum ModelFunction {
   /** Moderación social en lote (calibración, vista previa y grabación del
    * corpus): presupuesto aparte para que un lote no agote el del chat. */
   SOCIAL_MODERATION_BATCH,
-  /** Presupuesto del corrector de preguntas abiertas (LLM-EP12-H02 · T5 y
-   * #240): sus embeddings y su juez. El juez usa el modelo de
-   * {@link #EVALUATOR} y los embeddings el de {@link #EMBEDDING}; agotarlo
-   * deja al corrector sin IA y no al evaluador ni al RAG, ni al revés. */
+  /** Corrector de preguntas abiertas (LLM-EP12-H02): presupuesto propio (T5 y
+   * #240) y, desde el registro del 2026-10-23 (D6), modelo propio, asignable
+   * global y por curso, aparte del evaluador del tutor. Sin asignación usa el
+   * modelo de {@link #EVALUATOR}; sus embeddings, el de {@link #EMBEDDING}.
+   * Agotar su presupuesto deja al corrector sin IA y no al evaluador ni al RAG,
+   * ni al revés. */
   OPEN_ANSWER_GRADER,
   /** Evaluador de desafíos prácticos: modelo propio, asignable global y por
    * curso, aparte del evaluador del tutor ({@link #EVALUATOR}). Sin
@@ -44,12 +46,10 @@ public enum ModelFunction {
   PRACTICAL_GRADER;
 
   /** La cola y los lotes de la moderación social no tienen modelo propio:
-   * usan el de {@link #SOCIAL_MODERATION}. El corrector tampoco: toma los
-   * modelos de {@link #EVALUATOR} y {@link #EMBEDDING}.
+   * usan el de {@link #SOCIAL_MODERATION}.
    * @return true si la función admite un modelo asignado */
   public boolean assignable() {
-    return this != SOCIAL_MODERATION_QUEUE && this != SOCIAL_MODERATION_BATCH
-        && this != OPEN_ANSWER_GRADER;
+    return this != SOCIAL_MODERATION_QUEUE && this != SOCIAL_MODERATION_BATCH;
   }
 
   /** La moderación social es de toda la plataforma: un curso no la reemplaza.

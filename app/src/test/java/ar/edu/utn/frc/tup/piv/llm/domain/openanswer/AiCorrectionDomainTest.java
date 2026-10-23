@@ -33,15 +33,37 @@ class AiCorrectionDomainTest {
   }
 
   @Test
-  void theJudgeIsConfidentFromTheMinimum() {
-    assertThat(new JudgeVerdict(true, 0.8).isConfident(0.8)).isTrue();
-    assertThat(new JudgeVerdict(true, 0.79).isConfident(0.8)).isFalse();
+  void aRubricEvaluationKeepsItsScoreJustificationAndTraceability() {
+    var evaluation = new RubricEvaluation(false, 0.5, "Le falta explicar.", "model-x", "v1");
+
+    assertThat(evaluation.correct()).isFalse();
+    assertThat(evaluation.score()).isEqualTo(0.5);
+    assertThat(evaluation.justification()).isEqualTo("Le falta explicar.");
+    assertThat(evaluation.model()).isEqualTo("model-x");
+    assertThat(evaluation.promptVersion()).isEqualTo("v1");
+    assertThat(new RubricEvaluation(true, 1, "j".repeat(RubricEvaluation.JUSTIFICATION_MAX_CHARS), "m", "v")
+        .score()).isEqualTo(1.0);
   }
 
   @ParameterizedTest
   @CsvSource({"-0.1", "1.1", "NaN"})
-  void aJudgeConfidenceOutOfRangeIsRejected(double confidence) {
-    assertThatIllegalArgumentException().isThrownBy(() -> new JudgeVerdict(true, confidence));
+  void aRubricScoreOutOfRangeIsRejected(double score) {
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> new RubricEvaluation(true, score, "j", "m", "v"));
+  }
+
+  @Test
+  void aRubricEvaluationNeedsAJustificationAndItsTraceability() {
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> new RubricEvaluation(true, 1, null, "m", "v"));
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> new RubricEvaluation(true, 1, " ", "m", "v"));
+    assertThatIllegalArgumentException().isThrownBy(() -> new RubricEvaluation(
+        true, 1, "j".repeat(RubricEvaluation.JUSTIFICATION_MAX_CHARS + 1), "m", "v"));
+    org.assertj.core.api.Assertions.assertThatNullPointerException()
+        .isThrownBy(() -> new RubricEvaluation(true, 1, "j", null, "v"));
+    org.assertj.core.api.Assertions.assertThatNullPointerException()
+        .isThrownBy(() -> new RubricEvaluation(true, 1, "j", "m", null));
   }
 
   @Test

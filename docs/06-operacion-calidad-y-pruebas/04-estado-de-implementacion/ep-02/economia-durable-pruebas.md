@@ -1,5 +1,128 @@
 # Economía durable — matriz y evidencia de validación
 
+## Créditos CREDITS_V1 y consumos docentes — PASS (2026-10-23)
+
+Rama: `feature/s03/llm-s03-creditos-estudiantes`. Base final:
+**`d4e4f192e69032cea06b6c55cd38b2885e1775fd`**, incluida la PR #285 de moderación,
+que se integró sin conflictos ni archivos compartidos con este incremento.
+OpenAPI principal 4.14.0; Flyway V180. No se agregaron migraciones, dependencias,
+wallets, tarifas, flags de activación ni comandos económicos.
+
+HEAD de código, tests y contratos validado:
+**`479f96d1d8558a0d60ec6a8cded734cccf2d3fa0`**.
+El commit posterior solo registra esta evidencia Markdown; no se atribuye otra
+ejecución Maven a ese commit ni se altera el código validado.
+
+### Gate definitivo
+
+Se comprobaron previamente los XML versionados de Checkstyle/PMD y ambos plugins
+en el POM. Todos los comandos se ejecutaron desde la raíz del worktree aislado,
+sin Maven concurrente ni cambios de reglas, supresiones, exclusiones o umbrales.
+
+| Control | Resultado | Log fuera del repositorio |
+|---|---|---|
+| `git diff --check` | PASS, antes del gate y al registrar evidencia | credits-final5-diff.log |
+| `.\mvnw.cmd -B clean compile` | BUILD SUCCESS, 29,859 s | credits-final5-compile.log |
+| `.\mvnw.cmd -B clean verify '-Dintegration=true'` | BUILD SUCCESS, 24 min 42 s, reactor completo | credits-final5-verify.log |
+| Checkstyle / PMD mediante verify | PASS, sin infracciones | credits-final5-verify.log |
+| `.\mvnw.cmd -B jacoco:report` | BUILD SUCCESS, 9,011 s | credits-final5-jacoco.log |
+| `.\mvnw.cmd -B -pl app jacoco:check@check` | All coverage checks have been met, 3,484 s | credits-final5-coverage.log |
+
+Logs locales de esta sesión:
+`C:/Users/frant/AppData/Local/Temp/g03-credits-c41c515290184201baf31c886d3b9a65/`.
+Los resultados siguientes proceden de 1.209 XML Surefire/Failsafe del gate definitivo,
+no de sumar ejecuciones focalizadas superpuestas.
+
+| Ámbito | Reportadas | Fallos | Errores | Omitidas |
+|---|---:|---:|---:|---:|
+| Unitarias, reactor | 7991 | 0 | 0 | 11 |
+| Integración, reactor | 1621 | 0 | 0 | 3 |
+| Unitarias, app | 7869 | 0 | 0 | 9 |
+| Integración, app | 1595 | 0 | 0 | 3 |
+
+**9612 reportadas; 9598 ejecutadas satisfactoriamente y 14 omitidas.**
+Proveedores: 59 unitarias, dos omitidas por modelo ONNX real ausente.
+Laboratorios Java: 63 unitarias y 26 IT, sin omisiones.
+PostgreSQL/Testcontainers, Kafka de prueba, esquema limpio y upgrades se ejecutaron.
+Esto no certifica una E2E desplegada ni llamadas a proveedores comerciales reales.
+
+| JaCoCo app | Cubiertas | Sin cubrir | Porcentaje |
+|---|---:|---:|---:|
+| Instrucciones | 225036 | 9151 | 96,0924 % |
+| Líneas | 42625 | 1831 | 95,8813 % |
+| Ramas | 14717 | 2452 | 85,7184 % |
+
+Se cumplieron el piso global del 90 % de instrucciones y las reglas específicas
+versionadas. Dominio RAG: 99,4891 % de instrucciones, superior al 97 % requerido.
+Paquetes nuevos: modelo de lectura 100 %, JDBC de créditos 97,2987 %,
+DTO/mapeo de créditos 91,3519 %. No se presenta el porcentaje de ramas como un 90 %.
+
+### Escenarios acreditados
+
+- Política y matemática: conversión exacta, FLOOR negativo, DOWN, CEILING,
+  fracciones, grandes cantidades y agregación antes del redondeo.
+- Mismo saldo canónico para STUDENT/PROFESSOR/ADMIN; STUDENT sin USD ni datos ADMIN.
+- Profesor con lectura y sin escritura, cohorte ajena rechazada, alumno seleccionado
+  confirmado por Courses y candidatos con consumo aunque no tengan asignación.
+- GLOBAL/COURSE/USER y todos los dominios registrados en las nuevas estadísticas;
+  costo institucional físico separado del cargo estudiantil.
+- Historial y reservas diferenciados; estados acreditables sin inventar liberaciones;
+  ajustes con ambos signos, deuda excepcional, refinamiento y ausencia de doble cargo.
+- Lecturas concurrentes con escrituras, cursores acotados y filtros aplicados antes
+  de agregar; GET sin crear cuenta, crédito, reserva ni cargo.
+- Ausencia de uso/precio conserva null y cobertura; snapshots históricos no se
+  reemplazan por precios actuales; FIXED no se reparte ficticiamente por intento.
+- Auditoría administrativa/docente obligatoria: un fallo impide devolver datos.
+
+Suites definitivas sin fallos, errores ni omisiones:
+CreditConsumptionControllerIT (11), EconomicLedgerIT (58),
+GatewayBudgetConcurrencyIT (11), GatewayEconomicUpgradeIT (10),
+GatewayPhysicalAccountingIT (33), TutorEconomicBudgetIT (14),
+CourseConsumptionIT (8), TeacherModelChainHttpRegressionIT (16),
+TeacherModelChainIT (1), AllEndpointsRequireIdentityIT (5).
+El guard HTTP global también aprobó sin infracciones.
+
+Selecciones focalizadas: 25 unitarias/de contratos, 69 IT de créditos/ledger y,
+separadamente, cinco IT del inventario de identidad. Son selecciones superpuestas,
+no pruebas adicionales a los totales del reactor.
+El inventario pasó de 304 a 314 por las diez rutas nuevas; su tolerancia continúa
+siendo tres y se agregó una aserción de presencia de esas diez rutas.
+El contexto descubre 312 operaciones, diferencia -2; no se amplió ninguna exención pública.
+
+### Omisiones existentes y trazabilidad de intentos
+
+Las 14 omisiones no se introdujeron en esta rama:
+dos unitarias ONNX y dos IT RAG necesitan LLM_ONNX_LOCAL_MODEL_PATH;
+el recorder de moderación necesita claves reales (dos casos), el generador de replay
+es opt-in (uno), y los gates/reportes de corpus no tienen respuestas grabadas (cinco).
+RagAlertsPromtoolTest omite por el entorno Bash sin Promtool/Docker visible, no porque
+los IT PostgreSQL/Kafka no se hayan ejecutado. El favorito de VersionedSkillRepositoryIT
+continúa deshabilitado por la FK histórica de V104. No se corrigió ese trabajo ajeno.
+
+El primer gate se interrumpió para completar reservation.state.
+El segundo detectó el guard que prohíbe JsonNaming: se sustituyó por JsonProperty
+explícito, sin cambiar el JSON ni el test.
+El tercero detectó el inventario de identidad desactualizado; se actualizó el listado
+y se fortaleció su comprobación, sin modificar tolerancias.
+El cuarto aprobó sobre d1ce71b21 (7972 unitarias, 1620 IT, instrucciones 96,0893 %).
+Después avanzó develop con #285: el quinto, registrado arriba, es el definitivo
+sobre el estado integrado. No se mezclan sus cantidades o HEAD.
+
+### Entrega y límites
+
+[Contrato técnico](../../../contracts/equipos/creditos-estudiantes.md),
+[handoff frontend](../../../contracts/equipos/handoff-integracion-creditos.md)
+y [decisión / propuestas Taiga](../../../registro/2026-10-23-creditos-estudiantiles.md).
+Los ejemplos JSON completos están versionados en docs/contracts/examples/creditos.
+
+Sin push, merge de PR en GitHub, despliegue, activación de enforcement ni escrituras
+Taiga. La única integración Git fue local y conservó los commits publicados de develop.
+Quedan para coordinación: revisión humana y publicación, pantallas frontend,
+aceptación contractual, SHA desplegado, Gateway/Courses reales y E2E.
+La historia incompleta no permite inventar liberaciones, saldos históricos por página
+o dominios financieros sin vínculo; las proyecciones exponen esas limitaciones.
+
+
 ## PR #278 reconciliada — OpenAPI 4.13.1 — PASS (2026-10-23)
 
 Base final consultada: `c3ccc049b5941471693e3a4a7b775b7f3bd2d56e`, con #274,

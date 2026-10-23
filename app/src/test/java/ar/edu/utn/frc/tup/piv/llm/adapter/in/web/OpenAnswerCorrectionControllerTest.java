@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.OpenAnswerCorre
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.OpenAnswerProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.ReferenceMaterialService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayIdentityFilter;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiOutcome;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReferenceKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReferenceMaterial;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -61,9 +62,11 @@ class OpenAnswerCorrectionControllerTest {
   @BeforeEach
   void setUp() {
     var properties = new OpenAnswerProperties(TRUSTED, SCOPE, 0.7, 0.3, 2, 10);
+    var refiner = mock(AiCorrectionRefiner.class);
+    when(refiner.refine(any(), any()))
+        .thenReturn(new AiCorrectionRefiner.AiRefinement(AiOutcome.NOT_APPLIED, null, null));
     var service = new OpenAnswerCorrectionService(
-        references, idempotency, new ObjectMapper(), properties, new SimpleMeterRegistry(),
-        mock(AiCorrectionRefiner.class));
+        references, idempotency, new ObjectMapper(), properties, new SimpleMeterRegistry(), refiner);
     var controller = new OpenAnswerCorrectionController(
         service, new OpenAnswerGatewayAuthorization(properties));
     mvc = MockMvcBuilders.standaloneSetup(controller)
@@ -92,7 +95,11 @@ class OpenAnswerCorrectionControllerTest {
         .andExpect(jsonPath("$.reference_kind").value("GENERATOR_SOURCE"))
         .andExpect(jsonPath("$.matched_terms", hasItem("aislamiento")))
         .andExpect(jsonPath("$.suspect_answer").value(false))
-        .andExpect(jsonPath("$.corrector_version").value("open-answer-no-ai-v1"));
+        .andExpect(jsonPath("$.corrector_version").value("open-answer-no-ai-v1"))
+        .andExpect(jsonPath("$.ai_outcome").value("NOT_APPLIED"))
+        .andExpect(jsonPath("$.score").doesNotExist())
+        .andExpect(jsonPath("$.justification").doesNotExist())
+        .andExpect(jsonPath("$.model").doesNotExist());
   }
 
   @Test
