@@ -356,9 +356,9 @@ llm:
     detailed-prompt:
       enabled: ${LLM_EVALUATION_DETAILED_PROMPT_ENABLED:false}
       poll-delay-ms: ${LLM_EVALUATION_DETAILED_PROMPT_POLL_DELAY_MS:2000}
-    # La rúbrica sale de la calibración vigente (del desafío o, si no hay, del curso) y no de
-    # rubric-version-id. Sin calibración no hay rúbrica por defecto: el intento se difiere
-    # (RUBRIC_UNAVAILABLE) y deferred-retry lo retoma. Apagado: se usa rubric-version-id.
+    # La rúbrica sale de la calibración vigente (del desafío o, si no hay, del curso): la del
+    # docente se usa solo si la calibró. Sin calibración, o si la calibrada es modular con
+    # modular-rubrics apagado, se usa rubric-version-id (la institucional). Apagado: siempre esa.
     rubric-from-calibration:
       enabled: ${LLM_EVALUATION_RUBRIC_FROM_CALIBRATION_ENABLED:false}
     # US #4993: una justificación que reproduce al menos esta cantidad de caracteres seguidos de un

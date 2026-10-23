@@ -105,8 +105,9 @@ services:
       # LLM_KAFKA_ENABLED=true y un modelo asignado a EVALUATOR (sin él, SCORE_DEFERRED/EVALUATOR_UNAVAILABLE).
       # Solo llegan al contenedor las variables listadas acá: todas arrancan apagadas, igual que el default
       # del servicio. La compuerta de calibración NO se enciende hasta que el PendingEvaluationWorker evalúe
-      # lo encolado (#7804): encendida, los intentos quedan sin nota. Las rúbricas modulares y la rúbrica
-      # desde calibración exigen la conformidad de Tema 05 (solo acepta las 5 claves institucionales).
+      # lo encolado (#7804): encendida, los intentos quedan sin nota. Las rúbricas modulares exigen la
+      # conformidad de Tema 05 (solo acepta las 5 claves institucionales). La rúbrica desde calibración usa la
+      # calibrada del curso y, sin calibración, la institucional: cambia rubric_version_id de SCORE_CALCULATED.
       LLM_EVALUATIONS_CALIBRATION_GATE_ENABLED: "${LLM_EVALUATIONS_CALIBRATION_GATE_ENABLED:-false}"
       LLM_EVALUATION_MODULAR_RUBRICS_ENABLED: "${LLM_EVALUATION_MODULAR_RUBRICS_ENABLED:-false}"
       LLM_EVALUATION_RUBRIC_FROM_CALIBRATION_ENABLED: "${LLM_EVALUATION_RUBRIC_FROM_CALIBRATION_ENABLED:-false}"

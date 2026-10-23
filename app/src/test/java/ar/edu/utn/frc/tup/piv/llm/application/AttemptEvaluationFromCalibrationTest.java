@@ -48,12 +48,12 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 /** US G03: la rúbrica del intento sale de la calibración vigente (desafío y, si
- * no hay, curso) y sin calibración el intento se difiere. */
+ * no hay, curso) y sin calibración se usa la institucional configurada. */
 class AttemptEvaluationFromCalibrationTest {
   private static final EvaluatorSkillDirectives NO_SKILLS =
       new EvaluatorSkillDirectives(mock(EvaluatorSkillDirectivePort.class), false, 500, 2000);
   private final ObjectMapper mapper = new ObjectMapper();
-  /** Rúbrica de la config: no debe usarse con el interruptor encendido. */
+  /** Rúbrica de la config: encendido el interruptor, solo sin calibración. */
   private final UUID configuredVersion = UUID.randomUUID();
   /** Rúbrica de 2 dimensiones de la calibración. */
   private final UUID calibratedVersion = UUID.randomUUID();
@@ -156,33 +156,69 @@ class AttemptEvaluationFromCalibrationTest {
     verify(calibrated).rubricVersionOf(null, attempt.courseCohortId());
   }
 
-  @Test
-  void withoutACalibrationTheAttemptIsDeferredAndNoDefaultRubricIsUsed() {
-    when(calibrated.rubricVersionOf(any(), any())).thenReturn(Optional.empty());
+  private void configuredRubricHasTwoDimensions() {
+    when(rubrics.effectiveDimensions(configuredVersion))
+        .thenReturn(
+            List.of(
+                new DimensionCustomInput("design", "Diseño", "a", null, BigDecimal.valueOf(50)),
+                new DimensionCustomInput("tests", "Testing", "b", null, BigDecimal.valueOf(50))));
+  }
 
-    var outcome = service(true, true).evaluate(attempt);
-
-    assertThat(outcome).isEqualTo(EvaluationOutcome.DEFERRED);
+  private ScoreCalculated scoreCalculated() {
     var payload = ArgumentCaptor.forClass(Object.class);
     verify(events)
         .enqueue(
-            eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_DEFERRED"), payload.capture());
-    assertThat(((ScoreDeferred) payload.getValue()).reason()).isEqualTo("RUBRIC_UNAVAILABLE");
-    verify(deferredQueue).enqueue(any(), eq("RUBRIC_UNAVAILABLE"), any());
-    verify(models, never()).invoke(any(), anyString(), anyString(), any(), any());
-    verify(rubrics, never()).weightsAndPrompts(any());
-    verify(events, never()).enqueue(any(), anyString(), eq("SCORE_CALCULATED"), any());
+            eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_CALCULATED"), payload.capture());
+    return (ScoreCalculated) payload.getValue();
   }
 
   @Test
-  void aModularCalibratedRubricWithTheModularFlagOffIsDeferred() {
+  void withoutACalibrationTheConfiguredInstitutionalRubricIsUsed() {
+    when(calibrated.rubricVersionOf(any(), any())).thenReturn(Optional.empty());
+    configuredRubricHasTwoDimensions();
+    modelAnswersTwoDimensions();
+
+    var outcome = service(true, true).evaluate(attempt);
+
+    assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
+    assertThat(scoreCalculated().rubricVersionId()).isEqualTo(configuredVersion);
+    verify(events, never()).enqueue(any(), anyString(), eq("SCORE_DEFERRED"), any(ScoreDeferred.class));
+    verify(deferredQueue, never()).enqueue(any(), anyString(), any());
+  }
+
+  @Test
+  void aModularCalibratedRubricWithTheModularFlagOffFallsBackToTheConfiguredRubric() {
     when(calibrated.rubricVersionOf(any(), any())).thenReturn(Optional.of(calibratedVersion));
+    configuredRubricHasTwoDimensions();
+    modelAnswersTwoDimensions();
 
     var outcome = service(true, false).evaluate(attempt);
 
-    assertThat(outcome).isEqualTo(EvaluationOutcome.DEFERRED);
-    verify(deferredQueue).enqueue(any(), eq("RUBRIC_UNAVAILABLE"), any());
-    verify(models, never()).invoke(any(), anyString(), anyString(), any(), any());
+    assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
+    var score = scoreCalculated();
+    assertThat(score.rubricVersionId()).isEqualTo(configuredVersion);
+    assertThat(score.rubricKind()).isEqualTo(RubricKind.DEFAULT_INSTITUTIONAL);
+    verify(rubrics, never()).effectiveDimensions(calibratedVersion);
+    verify(deferredQueue, never()).enqueue(any(), anyString(), any());
+  }
+
+  @Test
+  void aCalibratedTeacherRubricWithTheInstitutionalKeysIsUsedWithTheModularFlagOff() {
+    UUID teacherVersion = UUID.randomUUID();
+    when(rubrics.rubricKindOf(teacherVersion)).thenReturn("DEFAULT_INSTITUTIONAL");
+    when(rubrics.effectiveDimensions(teacherVersion))
+        .thenReturn(
+            List.of(
+                new DimensionCustomInput("design", "Diseño", "a", null, BigDecimal.valueOf(60)),
+                new DimensionCustomInput("tests", "Testing", "b", null, BigDecimal.valueOf(40))));
+    when(calibrated.rubricVersionOf(any(), any())).thenReturn(Optional.of(teacherVersion));
+    modelAnswersTwoDimensions();
+
+    var outcome = service(true, false).evaluate(attempt);
+
+    assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
+    assertThat(scoreCalculated().rubricVersionId()).isEqualTo(teacherVersion);
+    verify(rubrics, never()).effectiveDimensions(configuredVersion);
   }
 
   @Test
