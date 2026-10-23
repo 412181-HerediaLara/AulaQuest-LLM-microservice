@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort.Assignment;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort.Candidate;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
@@ -102,6 +103,23 @@ class CourseModelAssignmentServiceTest {
 
     verify(recalibration).enqueueForCourseModelChange(COURSE, globalEvaluator);
     org.mockito.Mockito.verifyNoMoreInteractions(recalibration);
+  }
+
+  @Test
+  void aGlobalFunctionWithoutAssignmentIsReportedAsUnassignedNotAsAnOutage() {
+    UUID tutor = UUID.randomUUID();
+    when(global.loadRuntime(any())).thenReturn(new ModelCandidateChainPort.RuntimeChain(
+        ModelFunction.MODERATOR, true, List.of(new ModelCandidateChainPort.ModelCandidate(0,
+            new ModelDeploymentSummary(tutor, "fake", "fake-moderator", "1", "ENABLED"), UUID.randomUUID()))));
+    when(global.loadRuntime(ModelFunction.TUTOR))
+        .thenThrow(new FunctionModelNotAssignedException(ModelFunction.TUTOR));
+
+    var view = service.list(COURSE).stream()
+        .filter(candidate -> candidate.function() == ModelFunction.TUTOR).findFirst().orElseThrow();
+
+    assertThat(view.source()).isEqualTo("GLOBAL");
+    assertThat(view.principal()).isNull();
+    assertThat(view.backups()).isEmpty();
   }
 
   @Test
