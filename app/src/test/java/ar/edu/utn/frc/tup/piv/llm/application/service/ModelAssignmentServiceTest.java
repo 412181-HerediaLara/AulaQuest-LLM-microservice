@@ -13,6 +13,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelAssignmentPersistenceException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelAssignmentCandidatePort;
@@ -25,8 +26,29 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
 
 class ModelAssignmentServiceTest {
+  @Test
+  void anUnassignedFunctionLoadsAsEmptyInsteadOfAStorageFailure() {
+    var fixture = fixture();
+    when(fixture.chains().loadRuntime(ModelFunction.AUTHORING))
+        .thenThrow(new ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException(
+            ModelFunction.AUTHORING));
+
+    assertThat(fixture.service().load(ModelFunction.AUTHORING)).isEmpty();
+  }
+
+  @Test
+  void aRealDatabaseFailureWhileLoadingStillIsAStorageFailure() {
+    var fixture = fixture();
+    when(fixture.chains().loadRuntime(ModelFunction.AUTHORING))
+        .thenThrow(new CannotGetJdbcConnectionException("jdbc password"));
+
+    assertThatThrownBy(() -> fixture.service().load(ModelFunction.AUTHORING))
+        .isInstanceOf(ModelAssignmentPersistenceException.class);
+  }
+
   @Test
   void legacyReplacementKeepsNonTutorAssignmentsOutsideCandidateEligibility() {
     var configs = mock(FunctionModelAssignmentPort.class);

@@ -27,6 +27,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.GoldenSetIncompleteExcepti
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagBenchmarkService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationDependencyUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.OptimisticLockException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
@@ -936,6 +937,9 @@ public final class ApiExceptionHandler {
   @ExceptionHandler(CodedException.class)
   ProblemDetail codedException(CodedException exception, HttpServletRequest request) {
     ProblemDetail problem = ProblemDetailsFactory.coded(exception, request);
+    if (LlmErrorCode.LLM_MODEL_NOT_ASSIGNED.code().equals(exception.code())) {
+      problem.setProperty(PROP_ERROR, "model_not_assigned");
+    }
     if (CALIBRATION_TOKEN_CODES.contains(exception.code())
         && CatalogCodes.calibrationConflictDetail().equals(exception.getMessage())) {
       problem.setType(CalibrationProblemDetails.type(exception.code()));
@@ -1371,6 +1375,26 @@ public final class ApiExceptionHandler {
             Map.of(PARAM_DEPENDENCY, "storage"),
             request);
     p.setProperty(PROP_ERROR, "model_assignment_unavailable");
+    return p;
+  }
+
+  /** La función no tiene modelo asignado: 503 propio, separado del de storage.
+   * Es un estado de configuración y queda como WARN, sin stacktrace.
+   * @param exception función sin asignación.
+   * @param request petición HTTP en curso.
+   * @return problema RFC 9457 con {@code error: model_not_assigned}. */
+  @ExceptionHandler(FunctionModelNotAssignedException.class)
+  ProblemDetail modelNotAssigned(
+      FunctionModelNotAssignedException exception, HttpServletRequest request) {
+    logger.warn("Función sin modelo asignado: {}", exception.function());
+    ProblemDetail p =
+        problem(
+            HttpStatus.SERVICE_UNAVAILABLE,
+            "La función no tiene modelo asignado",
+            LlmErrorCode.LLM_MODEL_NOT_ASSIGNED,
+            Map.of(PROP_FUNCTION, exception.function().name()),
+            request);
+    p.setProperty(PROP_ERROR, "model_not_assigned");
     return p;
   }
 
