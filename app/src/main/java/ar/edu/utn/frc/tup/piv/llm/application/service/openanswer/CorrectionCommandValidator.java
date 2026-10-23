@@ -22,6 +22,10 @@ final class CorrectionCommandValidator {
 
   /** Largo máximo de la respuesta modelo. */
   static final int REFERENCE_MAX_CHARS = 2000;
+  /** Largo máximo de la rúbrica o instrucción del docente. */
+  static final int GRADING_INSTRUCTIONS_MAX_CHARS = 4000;
+  /** Largo máximo del id de una rúbrica predefinida. */
+  static final int RUBRIC_ID_MAX_CHARS = 100;
 
   private CorrectionCommandValidator() { }
 
@@ -38,6 +42,11 @@ final class CorrectionCommandValidator {
         && command.referenceAnswer().length() > REFERENCE_MAX_CHARS) {
       violations.add("reference_answer supera los " + REFERENCE_MAX_CHARS + " caracteres");
     }
+    if (command.gradingInstructions() != null
+        && command.gradingInstructions().length() > GRADING_INSTRUCTIONS_MAX_CHARS) {
+      violations.add("grading_instructions supera los " + GRADING_INSTRUCTIONS_MAX_CHARS + " caracteres");
+    }
+    rubricRef(command.rubricRef(), command.gradingInstructions(), violations);
     Optional<AnswerOrigin> origin = origin(command.origin(), violations);
     CoverageTolerance tolerance = tolerance(command.tolerance(), defaults, violations);
     if (!violations.isEmpty()) {
@@ -48,7 +57,29 @@ final class CorrectionCommandValidator {
         command.studentAnswer(),
         command.referenceAnswer(),
         origin,
-        tolerance);
+        tolerance,
+        blankToNull(command.gradingInstructions()));
+  }
+
+  // Solo informativa, pero si viene tiene que poder identificar la rúbrica y
+  // traer su texto: sin él se evaluaría con la predefinida por defecto.
+  private static void rubricRef(OpenAnswerCorrectionCommand.RubricRef ref, String gradingInstructions,
+      List<String> violations) {
+    if (ref == null) {
+      return;
+    }
+    if (blankToNull(gradingInstructions) == null) {
+      violations.add("rubric_ref necesita grading_instructions con el texto de la rúbrica");
+    }
+    boolean validId = ref.id() != null && !ref.id().isBlank() && ref.id().length() <= RUBRIC_ID_MAX_CHARS;
+    if (!validId || ref.version() == null || ref.version() < 1) {
+      violations.add("rubric_ref necesita un id de 1 a " + RUBRIC_ID_MAX_CHARS
+          + " caracteres y una version desde 1");
+    }
+  }
+
+  private static String blankToNull(String text) {
+    return text == null || text.isBlank() ? null : text;
   }
 
   private static void requireText(String text, String field, int max, List<String> violations) {
@@ -102,11 +133,13 @@ final class CorrectionCommandValidator {
    * @param studentAnswer respuesta del alumno
    * @param referenceAnswer respuesta modelo, posiblemente null
    * @param origin pregunta generada de origen, si la hay
-   * @param tolerance umbrales a aplicar */
+   * @param tolerance umbrales a aplicar
+   * @param gradingInstructions rúbrica del docente, o null para la predefinida */
   record ValidCorrection(
       String questionStatement,
       String studentAnswer,
       String referenceAnswer,
       Optional<AnswerOrigin> origin,
-      CoverageTolerance tolerance) { }
+      CoverageTolerance tolerance,
+      String gradingInstructions) { }
 }

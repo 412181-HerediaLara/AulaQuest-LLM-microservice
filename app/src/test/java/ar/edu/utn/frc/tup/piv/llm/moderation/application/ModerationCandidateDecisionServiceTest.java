@@ -1,20 +1,25 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.application;
 
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionCommand;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.FallbackVerdict;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter.Routing;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityThresholds;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.FallbackModerationPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationDecisionRepositoryPort;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationEventPublisherPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQueuePort;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -53,11 +58,15 @@ class ModerationCandidateDecisionServiceTest {
         return new ModerationDecisionCommand("msg-1", "curso-42", new ModerationDecisionCommand.Sender("student", null), candidate, Map.of(), List.of());
     }
 
+    private ModerationDecisionCommand command(UUID courseId, String candidate) {
+        return new ModerationDecisionCommand("msg-1", courseId.toString(), new ModerationDecisionCommand.Sender("student", null), candidate, Map.of(), List.of());
+    }
+
     @Test
     void insultProducesBlock() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any())).thenReturn(
-                Optional.of(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "fake"))));
+        when(router.route(any())).thenReturn(
+                new Routing(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "fake")), false));
 
         var decision = service.decideCandidate(command("sos un pelotudo"));
 
@@ -67,8 +76,8 @@ class ModerationCandidateDecisionServiceTest {
     @Test
     void greetingProducesAllow() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any())).thenReturn(
-                Optional.of(severity.assess(ClassificationResult.allow("fake"))));
+        when(router.route(any())).thenReturn(
+                new Routing(severity.assess(ClassificationResult.allow("fake")), false));
 
         var decision = service.decideCandidate(command("hola profe, cuando es la entrega?"));
 
@@ -79,7 +88,7 @@ class ModerationCandidateDecisionServiceTest {
     @Test
     void allowCarriesADecisionId() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any())).thenReturn(Optional.of(severity.assess(ClassificationResult.allow("fake"))));
+        when(router.route(any())).thenReturn(new Routing(severity.assess(ClassificationResult.allow("fake")), false));
 
         var decision = service.decideCandidate(command("hola profe"));
 
@@ -90,8 +99,8 @@ class ModerationCandidateDecisionServiceTest {
     @Test
     void flaggedBelowMediaThresholdIsAllowBaja() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any())).thenReturn(
-                Optional.of(severity.assess(ClassificationResult.block("harassment", 0.3, "fake"))));
+        when(router.route(any())).thenReturn(
+                new Routing(severity.assess(ClassificationResult.block("harassment", 0.3, "fake")), false));
 
         var decision = service.decideCandidate(command("che boludo"));
 
@@ -102,8 +111,8 @@ class ModerationCandidateDecisionServiceTest {
     @Test
     void repeatedKeyDoesNotCallTheClassifier() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any())).thenReturn(
-                Optional.of(severity.assess(ClassificationResult.allow("fake"))));
+        when(router.route(any())).thenReturn(
+                new Routing(severity.assess(ClassificationResult.allow("fake")), false));
 
         service.decideCandidate(command("primer intento"));
 
@@ -114,13 +123,13 @@ class ModerationCandidateDecisionServiceTest {
         var again = service.decideCandidate(command("primer intento"));
 
         assertThat(again).isSameAs(existing);
-        verify(router, org.mockito.Mockito.times(1)).classify(any());
+        verify(router, org.mockito.Mockito.times(1)).route(any());
     }
 
     @Test
     void noProviderProducesPending() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any())).thenReturn(Optional.empty());
+        when(router.route(any())).thenReturn(Routing.UNANSWERED);
 
         var decision = service.decideCandidate(command("sos un pelotudo"));
 
@@ -134,9 +143,9 @@ class ModerationCandidateDecisionServiceTest {
 
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
         java.util.concurrent.atomic.AtomicReference<ClassificationRequest> captured = new java.util.concurrent.atomic.AtomicReference<>();
-        when(router.classify(any())).thenAnswer(inv -> {
+        when(router.route(any())).thenAnswer(inv -> {
             captured.set(inv.getArgument(0));
-            return Optional.of(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "fake")));
+            return new Routing(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "fake")), false);
         });
 
         service.decideCandidate(command);
@@ -151,9 +160,9 @@ class ModerationCandidateDecisionServiceTest {
     void classificationRunsOnAVirtualThread() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
         java.util.concurrent.atomic.AtomicBoolean virtual = new java.util.concurrent.atomic.AtomicBoolean();
-        when(router.classify(any())).thenAnswer(inv -> {
+        when(router.route(any())).thenAnswer(inv -> {
             virtual.set(Thread.currentThread().isVirtual());
-            return Optional.of(severity.assess(ClassificationResult.allow("fake")));
+            return new Routing(severity.assess(ClassificationResult.allow("fake")), false);
         });
 
         service.decideCandidate(command("hola"));
@@ -169,19 +178,19 @@ class ModerationCandidateDecisionServiceTest {
         ModerationDecision decision = service.decideCandidate(command("hola"));
 
         assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING);
-        verify(router, never()).classify(any());
+        verify(router, never()).route(any());
     }
 
     @Test
     void slowClassifierProducesPendingNeverAllow() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any())).thenAnswer(inv -> {
+        when(router.route(any())).thenAnswer(inv -> {
             try {
                 Thread.sleep(500);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-            return Optional.of(severity.assess(ClassificationResult.allow("fake")));
+            return new Routing(severity.assess(ClassificationResult.allow("fake")), false);
         });
 
         // Timeout corto (100 ms) para que el clasificador lento no alcance a responder.
@@ -196,8 +205,8 @@ class ModerationCandidateDecisionServiceTest {
     @Test
     void persistsBlockDecisionWithSeverityAndWithoutText() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any())).thenReturn(
-                Optional.of(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "fake"))));
+        when(router.route(any())).thenReturn(
+                new Routing(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "fake")), false));
 
         var decision = service.decideCandidate(command("sos un pelotudo"));
 
@@ -212,7 +221,7 @@ class ModerationCandidateDecisionServiceTest {
     @Test
     void pendingDegradationPersistsAndEnqueuesInSameTransaction() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any())).thenReturn(Optional.empty());
+        when(router.route(any())).thenReturn(Routing.UNANSWERED);
 
         var decision = service.decideCandidate(command("sos un pelotudo"));
 
@@ -229,7 +238,7 @@ class ModerationCandidateDecisionServiceTest {
     @Test
     void doesNotEnqueueWhenAnotherThreadAlreadyLeftAVerdict() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any())).thenReturn(Optional.empty());
+        when(router.route(any())).thenReturn(Routing.UNANSWERED);
         ModerationDecision verdictFromOtherThread = ModerationDecision.verdict(
                 "msg-1", "fake", 10, "h", new ModerationDecision.Outcome(ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity.ALTA, null));
         when(repository.insertIfAbsent(any(), any(), any(), any())).thenReturn(verdictFromOtherThread);
@@ -244,7 +253,7 @@ class ModerationCandidateDecisionServiceTest {
     @Test
     void routerFailureProducesPendingNeverAllow() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any())).thenThrow(new IllegalStateException("boom"));
+        when(router.route(any())).thenThrow(new IllegalStateException("boom"));
 
         var decision = service.decideCandidate(command("hola"));
 
@@ -257,13 +266,13 @@ class ModerationCandidateDecisionServiceTest {
     void timeoutInterruptsTheRunningClassification() throws Exception {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
         java.util.concurrent.CountDownLatch interrupted = new java.util.concurrent.CountDownLatch(1);
-        when(router.classify(any())).thenAnswer(inv -> {
+        when(router.route(any())).thenAnswer(inv -> {
             try {
                 Thread.sleep(5_000);
             } catch (InterruptedException e) {
                 interrupted.countDown();
             }
-            return Optional.empty();
+            return Routing.UNANSWERED;
         });
 
         new ModerationCandidateDecisionService(repository, queue, router, 50)
@@ -276,7 +285,7 @@ class ModerationCandidateDecisionServiceTest {
     @Test
     void contentHashIsSha256Hex() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any())).thenReturn(Optional.of(severity.assess(ClassificationResult.allow("fake"))));
+        when(router.route(any())).thenReturn(new Routing(severity.assess(ClassificationResult.allow("fake")), false));
 
         var decision = service.decideCandidate(command("hola profe"));
 
@@ -305,7 +314,7 @@ class ModerationCandidateDecisionServiceTest {
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.decideCandidate(command("texto editado")))
                 .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedException.class);
-        verify(router, never()).classify(any());
+        verify(router, never()).route(any());
     }
 
     @Test
@@ -314,7 +323,7 @@ class ModerationCandidateDecisionServiceTest {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.of(previous));
 
         assertThat(service.decideCandidate(command("texto original"))).isSameAs(previous);
-        verify(router, never()).classify(any());
+        verify(router, never()).route(any());
     }
 
     /** Un PENDING v1.1 guarda un hash de 32 bits: no hay con qué comparar y se devuelve tal cual. */
@@ -324,7 +333,7 @@ class ModerationCandidateDecisionServiceTest {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.of(legacyPending));
 
         assertThat(service.decideCandidate(command("cualquier texto"))).isSameAs(legacyPending);
-        verify(router, never()).classify(any());
+        verify(router, never()).route(any());
     }
 
     /** Un veredicto v1.1 (sin severidad) no cumple el contrato 1.2.x: se reclasifica y se reemplaza. */
@@ -333,7 +342,7 @@ class ModerationCandidateDecisionServiceTest {
         ModerationDecision legacy = new ModerationDecision("msg-1", ModerationDecisionEnum.ALLOW,
                 new ModerationDecision.ClassifierRun("CLEAN", "det", 3), null, "1a2b3c4d");
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.of(legacy));
-        when(router.classify(any())).thenReturn(Optional.of(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "fake"))));
+        when(router.route(any())).thenReturn(new Routing(severity.assess(ClassificationResult.block("OFFENSIVE", 0.9, "fake")), false));
         when(repository.replaceLatest(any(), any(), any(), any())).thenAnswer(inv -> inv.getArgument(0));
 
         var decision = service.decideCandidate(command("sos un pelotudo"));
@@ -349,7 +358,7 @@ class ModerationCandidateDecisionServiceTest {
         ModerationDecision legacy = new ModerationDecision("msg-1", ModerationDecisionEnum.ALLOW,
                 new ModerationDecision.ClassifierRun("CLEAN", "det", 3), null, "1a2b3c4d");
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.of(legacy));
-        when(router.classify(any())).thenReturn(Optional.empty());
+        when(router.route(any())).thenReturn(Routing.UNANSWERED);
         when(repository.replaceLatest(any(), any(), any(), any())).thenAnswer(inv -> inv.getArgument(0));
 
         var decision = service.decideCandidate(command("hola"));
@@ -374,7 +383,7 @@ class ModerationCandidateDecisionServiceTest {
         assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK);
         assertThat(decision.getSeverity()).isEqualTo("MEDIA");
         assertThat(decision.getIncidentId()).isEqualTo(legacy.getIncidentId());
-        verify(router, never()).classify(any());
+        verify(router, never()).route(any());
         verify(repository, never()).replaceLatest(any(), any(), any(), any());
         verify(repository, never()).insertIfAbsent(any(), any(), any(), any());
     }
@@ -386,7 +395,7 @@ class ModerationCandidateDecisionServiceTest {
     @Test
     void aConcurrentRequestWithADifferentCandidateIsRejectedAfterSaving() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any())).thenReturn(Optional.of(severity.assess(ClassificationResult.allow("fake"))));
+        when(router.route(any())).thenReturn(new Routing(severity.assess(ClassificationResult.allow("fake")), false));
         when(repository.insertIfAbsent(any(), any(), any(), any())).thenReturn(stored("texto del otro pedido"));
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.decideCandidate(command("mi texto")))
@@ -397,7 +406,7 @@ class ModerationCandidateDecisionServiceTest {
     void aConcurrentRequestWithTheSameCandidateGetsTheWinnersDecision() {
         ModerationDecision winner = stored("mi texto");
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any())).thenReturn(Optional.of(severity.assess(ClassificationResult.allow("fake"))));
+        when(router.route(any())).thenReturn(new Routing(severity.assess(ClassificationResult.allow("fake")), false));
         when(repository.insertIfAbsent(any(), any(), any(), any())).thenReturn(winner);
 
         assertThat(service.decideCandidate(command("mi texto"))).isSameAs(winner);
@@ -411,7 +420,7 @@ class ModerationCandidateDecisionServiceTest {
 
     private void noProviderAndFallbackSays(FallbackVerdict verdict) {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any())).thenReturn(Optional.empty());
+        when(router.route(any())).thenReturn(Routing.UNANSWERED);
         when(fallback.evaluate(any())).thenReturn(verdict);
     }
 
@@ -476,13 +485,13 @@ class ModerationCandidateDecisionServiceTest {
     @Test
     void timeoutAlsoUsesTheFallback() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any())).thenAnswer(inv -> {
+        when(router.route(any())).thenAnswer(inv -> {
             try {
                 Thread.sleep(500);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-            return Optional.of(severity.assess(ClassificationResult.allow("fake")));
+            return new Routing(severity.assess(ClassificationResult.allow("fake")), false);
         });
         when(fallback.evaluate(any())).thenReturn(FallbackVerdict.THREAT);
 
@@ -493,14 +502,147 @@ class ModerationCandidateDecisionServiceTest {
         assertThat(decision.getSeverity()).isEqualTo("ALTA");
     }
 
+    // 1B / 2A: sin cuota (IA fuera de servicio) decide el determinista al toque.
+
+    private final ModerationEventPublisherPort publisher = mock(ModerationEventPublisherPort.class);
+    private final io.micrometer.core.instrument.simple.SimpleMeterRegistry meters =
+            new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+    private final ModerationCandidateDecisionService withNotices = new ModerationCandidateDecisionService(
+            repository, queue, router, 800, fallback);
+
+    private ModerationCandidateDecisionService outOfServiceAndFallbackSays(FallbackVerdict verdict) {
+        when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
+        when(router.route(any())).thenReturn(Routing.OUT_OF_SERVICE);
+        when(fallback.evaluate(any())).thenReturn(verdict);
+        when(fallback.active()).thenReturn(true);
+        withNotices.setNoAiSupport(null, new ModerationMetricsService(null, meters));
+        withNotices.setExpiredNotices(publisher);
+        return withNotices;
+    }
+
+    @Test
+    void anAllowWithoutQuotaIsCountedApartFromCoursesWithoutAi() {
+        outOfServiceAndFallbackSays(FallbackVerdict.NONE).decideCandidate(command("dejá de molestar"));
+
+        assertThat(meters.get(ModerationMetricsService.UNVERIFIED_OUTAGE_COUNTER).counter().count()).isEqualTo(1.0);
+        assertThat(meters.find(ModerationMetricsService.UNVERIFIED_NO_AI_COUNTER).counter()).isNull();
+    }
+
+    @Test
+    void aRetryOfASelfHarmAlreadyPendingDoesNotSendASecondExpired() {
+        var service = outOfServiceAndFallbackSays(FallbackVerdict.SELF_HARM);
+        ModerationDecision stored = ModerationDecision.pending("msg-1", "ENGINE_UNAVAILABLE", "none", 0L, "h");
+        // Otra request con la misma clave ganó la carrera: persist devuelve su fila, no la nuestra.
+        when(repository.insertIfAbsent(any(), any(), any(), any())).thenReturn(stored);
+
+        var decision = service.decideCandidate(command("me quiero matar"));
+
+        assertThat(decision.getIncidentId()).isEqualTo(stored.getIncidentId());
+        verify(publisher, never()).publishDecisionExpired(any());
+    }
+
+    @Test
+    void outOfServiceWithTheDetectorsOffNeverPublishesAndWaitsInTheQueue() {
+        var service = outOfServiceAndFallbackSays(FallbackVerdict.NONE);
+        when(fallback.active()).thenReturn(false);
+
+        var decision = service.decideCandidate(command("dejá de molestar"));
+
+        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING);
+        verify(queue).enqueue(any(), eq(0));
+    }
+
+    @Test
+    void aBlipKeepsTheMessagePendingForTheQueueEvenWithTheDetectorsOn() {
+        noProviderAndFallbackSays(FallbackVerdict.NONE);
+        when(fallback.active()).thenReturn(true);
+
+        var decision = withFallback.decideCandidate(command("dejá de molestar"));
+
+        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING);
+        verify(queue).enqueue(any(), eq(0));
+    }
+
+    @Test
+    void outOfServiceAndNothingClearIsPublishedDeterministically() {
+        var decision = outOfServiceAndFallbackSays(FallbackVerdict.NONE).decideCandidate(command("dejá de molestar"));
+
+        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.ALLOW);
+        assertThat(decision.getSeverity()).isEqualTo("BAJA");
+        assertThat(decision.getClassifierUsed()).isEqualTo("deterministic");
+        verify(queue, never()).enqueue(any(), anyInt());
+        verify(publisher, never()).publishDecisionExpired(any());
+    }
+
+    @Test
+    void outOfServiceAndInsultBlocksWithoutQueueing() {
+        var decision = outOfServiceAndFallbackSays(FallbackVerdict.INSULT).decideCandidate(command("sos un forro"));
+
+        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.BLOCK);
+        assertThat(decision.getSeverity()).isEqualTo("MEDIA");
+        verify(queue, never()).enqueue(any(), anyInt());
+    }
+
+    @Test
+    void outOfServiceAndSelfHarmGoesToTheTeacherAtOnce() {
+        var service = outOfServiceAndFallbackSays(FallbackVerdict.SELF_HARM);
+        when(fallback.alertsSelfHarm()).thenReturn(true);
+        var pending = new java.util.concurrent.atomic.AtomicReference<ModerationDecision>();
+        when(repository.insertIfAbsent(any(), any(), any(), any())).thenAnswer(inv -> {
+            pending.set(inv.getArgument(0));
+            return inv.getArgument(0);
+        });
+        when(repository.findLatestByKey("msg-1")).thenAnswer(inv -> Optional.ofNullable(pending.get()));
+
+        var decision = service.decideCandidate(command("me quiero matar"));
+
+        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.PENDING);
+        assertThat(decision.getCategory()).isEqualTo("SELF_HARM");
+        verify(queue, never()).enqueue(any(), anyInt());
+        verify(publisher).publishDecisionExpired(any());
+    }
+
     @Test
     void fallbackIsNotConsultedWhenAProviderAnswers() {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
-        when(router.classify(any())).thenReturn(Optional.of(severity.assess(ClassificationResult.allow("fake"))));
+        when(router.route(any())).thenReturn(new Routing(severity.assess(ClassificationResult.allow("fake")), false));
 
         var decision = withFallback.decideCandidate(command("sos un forro"));
 
         assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.ALLOW);
         verify(fallback, never()).evaluate(any());
+    }
+
+    // Curso sin IA vs UNKNOWN: ambos deciden determinista, pero el motivo se audita distinto.
+
+    private ModerationCandidateDecisionService courseInMode(CourseAiMode mode) {
+        CourseAiGuard guard = mock(CourseAiGuard.class);
+        when(guard.modeOf(any())).thenReturn(mode);
+        when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
+        when(fallback.evaluate(any())).thenReturn(FallbackVerdict.NONE);
+        withNotices.setNoAiSupport(guard, new ModerationMetricsService(null, meters));
+        return withNotices;
+    }
+
+    @Test
+    void aCourseWithoutAiRecordsNoAiAsDegradationReason() {
+        var decision = courseInMode(CourseAiMode.NO_AI)
+                .decideCandidate(command(UUID.randomUUID(), "dejá de molestar"));
+
+        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.ALLOW);
+        assertThat(decision.getClassifierUsed()).isEqualTo("deterministic");
+        assertThat(decision.getDegradationReason()).isEqualTo("NO_AI");
+        verify(router, never()).route(any());
+    }
+
+    @Test
+    void anUnknownCourseKeepsTheDetectorsAndRecordsUnknownAsReason() {
+        var decision = courseInMode(CourseAiMode.UNKNOWN)
+                .decideCandidate(command(UUID.randomUUID(), "dejá de molestar"));
+
+        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.ALLOW);
+        assertThat(decision.getClassifierUsed()).isEqualTo("deterministic");
+        assertThat(decision.getDegradationReason()).isEqualTo("UNKNOWN");
+        verify(router, never()).route(any());
     }
 }

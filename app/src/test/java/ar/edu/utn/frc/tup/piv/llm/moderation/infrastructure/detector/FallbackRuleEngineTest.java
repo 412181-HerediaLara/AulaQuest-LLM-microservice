@@ -60,6 +60,9 @@ class FallbackRuleEngineTest {
         new FallbackRuleEngine(new TextNormalizationPipeline(), registry, false, false);
 
     assertThat(disabled.evaluate("te voy a matar")).isEqualTo(FallbackVerdict.NONE);
+    assertThat(disabled.active()).as("apagado, su NONE no habilita publicar").isFalse();
+    assertThat(new FallbackRuleEngine(new TextNormalizationPipeline(), registry, true, false).active()).isTrue();
+    assertThat(ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.FallbackModerationPort.NONE.active()).isFalse();
   }
 
   @Test

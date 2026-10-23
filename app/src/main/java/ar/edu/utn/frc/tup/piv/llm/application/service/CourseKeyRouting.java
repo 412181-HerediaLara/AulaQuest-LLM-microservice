@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPo
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.Optional;
@@ -70,7 +71,8 @@ final class CourseKeyRouting {
           : chains.get().loadRuntime(ModelFunction.TUTOR, course);
       chain.candidates().stream().findFirst()
           .ifPresent(candidate -> prefetch.get().prefetch(candidate.credentialId()));
-    } catch (IllegalStateException | org.springframework.dao.DataAccessException unassigned) {
+    } catch (FunctionModelNotAssignedException | IllegalStateException
+        | org.springframework.dao.DataAccessException unassigned) {
       LOG.debug("Sin cadena TUTOR para precargar la key");
     }
   }

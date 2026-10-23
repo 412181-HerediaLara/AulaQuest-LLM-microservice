@@ -115,4 +115,24 @@ class CourseAiGuardTest {
           assertThat(e.domain()).isEqualTo(AiCallDomain.UNATTRIBUTED);
         });
   }
+
+  // --- modo resuelto para distinguir NO_AI de UNKNOWN ---
+
+  @Test
+  void modeOfDevuelveElEstadoResuelto() {
+    assertThat(new CourseAiGuard(id -> CourseAiMode.NO_AI).modeOf(COHORT))
+        .isEqualTo(CourseAiMode.NO_AI);
+    assertThat(new CourseAiGuard(id -> CourseAiMode.AI_ENABLED).modeOf(COHORT))
+        .isEqualTo(CourseAiMode.AI_ENABLED);
+  }
+
+  @Test
+  void modeOfResuelveUnknownSinCohorteOPuertoCaido() {
+    CourseAiGuard guard = new CourseAiGuard(id -> {
+      throw new RuntimeException("courses caido");
+    });
+
+    assertThat(guard.modeOf(COHORT)).isEqualTo(CourseAiMode.UNKNOWN);
+    assertThat(guard.modeOf(null)).isEqualTo(CourseAiMode.UNKNOWN);
+  }
 }

@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionCommand;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationCandidateDecisionUseCase;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
@@ -17,8 +18,10 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ProviderVerdict;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RemoderationWorkItem;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter.Routing;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.FallbackModerationPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationDecisionRepositoryPort;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationEventPublisherPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQueuePort;
 import jakarta.annotation.PreDestroy;
 import java.util.Optional;
@@ -37,11 +40,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionOperations;
 
 /** Caso de uso central de EP-08 (H03-01): candidato + contexto a veredicto con
- * severidad. Chequea idempotencia antes de gastar cuota, clasifica con el Round
- * Robin y acota la llamada a timeoutMs (H03-06); si vence o no hay proveedor
- * queda PENDING y se encola, nunca ALLOW (H-1). La clasificación corre fuera
- * de toda transacción: solo guardar el PENDING y encolarlo es atómico, así no
- * se retiene una conexión de la base mientras se espera al proveedor. */
+ * severidad. Chequea idempotencia antes de gastar cuota y clasifica con el
+ * Round Robin acotado a timeoutMs (H03-06). Un corte pasajero queda PENDING y
+ * se encola (H-1); sin cuota (IA fuera de servicio) deciden los detectores
+ * deterministas, como en un curso sin IA (excepción a H-1, contrato §3.3).
+ * Clasificar corre fuera de toda transacción. */
 @Service
 public class ModerationCandidateDecisionService implements ModerationCandidateDecisionUseCase {
 
@@ -50,8 +53,6 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       LoggerFactory.getLogger(ModerationCandidateDecisionService.class);
   /** Límite por defecto hacia notificaciones, en ms (contrato 1.2.0). */
   private static final long DEFAULT_TIMEOUT_MS = 800;
-  /** classifier_used de los BLOCK del respaldo sin IA (texto opaco, contrato §3.3). */
-  private static final String FALLBACK_CLASSIFIER = "deterministic";
   /** Prioridad en la cola de la posible autolesión (MOD-H14). */
   private static final int SELF_HARM_PRIORITY = 1;
 
@@ -75,6 +76,8 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
   private CourseAiGuard guard;
   /** Métricas internas de moderación. */
   private ModerationMetricsService metrics;
+  /** Avisa EXPIRED (revisión del docente) de una posible autolesión sin IA. */
+  private ExpiredDecisionNotifier expired;
 
   /** @param repositoryParam decisiones append-only
    * @param queueParam cola de re-moderación
@@ -105,6 +108,14 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
   void setNoAiSupport(CourseAiGuard guardParam, ModerationMetricsService metricsParam) {
     this.guard = guardParam;
     this.metrics = metricsParam;
+  }
+
+  /** Setter como setNoAiSupport: el constructor ya está en el tope de PMD.
+   * Sin publicador, la posible autolesión sin IA queda PENDING sin aviso.
+   * @param publisherParam publicador de eventos de moderación */
+  @Autowired
+  void setExpiredNotices(ModerationEventPublisherPort publisherParam) {
+    this.expired = new ExpiredDecisionNotifier(repository, publisherParam);
   }
 
   /** Sin transacción real (pruebas con puertos simulados).
@@ -202,18 +213,26 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       replaceLegacy = true;
     }
 
-    if (NoAiModeration.courseWithoutAi(guard, command.courseId())) {
-      return decideWithoutAi(command, replaceLegacy);
+    CourseAiMode courseMode = NoAiModeration.courseMode(guard, command.courseId());
+    if (!courseMode.allowsAiSpend()) {
+      // NO_AI y UNKNOWN deciden determinista (fail-safe), pero cada uno deja
+      // su propio motivo de degradación para poder auditarlos por separado.
+      return decideWithoutAi(command, 0L, replaceLegacy, false, courseMode);
     }
 
     long start = System.currentTimeMillis();
-    Optional<ProviderVerdict> result = classify(command, loggedKey);
-    if (result.isEmpty()) {
-      return decideWithoutProvider(command, System.currentTimeMillis() - start, replaceLegacy);
+    Routing routing = classify(command, loggedKey);
+    ProviderVerdict verdict = routing.verdict();
+    long latency = System.currentTimeMillis() - start;
+    if (verdict == null) {
+      if (routing.outOfService() && fallback.active()) {
+        LOG.warn("Moderación sin cuota para idempotency_key='{}': decide el determinista.",
+            loggedKey);
+        return decideWithoutAi(command, latency, replaceLegacy, true, null);
+      }
+      return decideWithoutProvider(command, latency, replaceLegacy);
     }
 
-    ProviderVerdict verdict = result.get();
-    long latency = System.currentTimeMillis() - start;
     String provider = verdict.provider();
     ModerationDecision decision =
         ModerationDecision.verdict(
@@ -233,11 +252,11 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
    * tarea (interrumpe el hilo) para no seguir gastando cuota del proveedor.
    * @param command candidato y contexto
    * @param loggedKey clave ya saneada para el log
-   * @return el resultado, o vacío si no hay proveedor, venció, falló o no se
-   *     pudo lanzar (en esos casos queda PENDING, nunca ALLOW) */
-  private Optional<ProviderVerdict> classify(
+   * @return el ruteo; si venció, falló o no se pudo lanzar, un corte pasajero
+   *     (queda PENDING, nunca ALLOW) */
+  private Routing classify(
       ModerationDecisionCommand command, String loggedKey) {
-    Future<Optional<ProviderVerdict>> task;
+    Future<Routing> task;
     try {
       task =
           classifications.submit(
@@ -245,14 +264,14 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
                   AiCallScope.with(
                       AiCallAttribution.lenient(
                           AiCallDomain.MODERATION, command.courseId(), command.senderId()),
-                      () -> router.classify(toClassificationRequest(command))));
+                      () -> router.route(toClassificationRequest(command))));
     } catch (RejectedExecutionException e) {
       LOG.warn("Clasificador no disponible para idempotency_key='{}': PENDING.", loggedKey);
-      return Optional.empty();
+      return Routing.UNANSWERED;
     }
     try {
-      Optional<ProviderVerdict> result = task.get(timeoutMs, TimeUnit.MILLISECONDS);
-      if (result.isEmpty()) {
+      Routing result = task.get(timeoutMs, TimeUnit.MILLISECONDS);
+      if (Routing.UNANSWERED.equals(result)) {
         LOG.warn("Sin proveedor disponible para idempotency_key='{}': PENDING.", loggedKey);
       }
       return result;
@@ -270,7 +289,7 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
           "Falló el clasificador para idempotency_key='{}': PENDING (nunca ALLOW).",
           loggedKey, e.getCause());
     }
-    return Optional.empty();
+    return Routing.UNANSWERED;
   }
 
   /** Persiste de forma idempotente, sin el texto (E-7). Si otro pedido ganó la
@@ -328,10 +347,12 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       ModerationDecisionCommand command, long latency, boolean replaceLegacy) {
     return switch (fallback.evaluate(command.candidate())) {
       case THREAT -> persist(
-          fallbackBlock(command, latency, ModerationSeverity.ALTA, ModerationCategory.THREAT),
+          NoAiModeration.block(command, latency, ModerationSeverity.ALTA,
+              ModerationCategory.THREAT, null),
           command, replaceLegacy);
       case INSULT -> persist(
-          fallbackBlock(command, latency, ModerationSeverity.MEDIA, ModerationCategory.OFFENSIVE),
+          NoAiModeration.block(command, latency, ModerationSeverity.MEDIA,
+              ModerationCategory.OFFENSIVE, null),
           command, replaceLegacy);
       case SELF_HARM -> degradeToPendingAndEnqueue(
           command, latency, replaceLegacy,
@@ -342,40 +363,50 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
     };
   }
 
-  /** Curso sin IA: decide solo con detectores deterministas. THREAT e INSULT
-   * bloquean; SELF_HARM queda PENDING sin re-moderación con modelo; NONE es
-   * ALLOW deterministic con marca interna (FR-060 / FR-061).
-   * @param command candidato, contexto y clave de idempotencia
+  /** @param command candidato, contexto y clave de idempotencia
+   * @param latency latencia hasta decidir, en ms
    * @param replaceLegacy true si reemplaza un ALLOW v1.1 sin severidad
+   * @param outage true si el curso tiene IA y faltó la cuota
+   * @param mode modo resuelto, o {@code null}
    * @return decisión determinista */
   private ModerationDecision decideWithoutAi(
-      ModerationDecisionCommand command, boolean replaceLegacy) {
+      ModerationDecisionCommand command, long latency, boolean replaceLegacy, boolean outage,
+      CourseAiMode mode) {
+    String reason = NoAiModeration.degradationReason(mode);
     return switch (fallback.evaluate(command.candidate())) {
       case THREAT -> persist(
-          fallbackBlock(command, 0L, ModerationSeverity.ALTA, ModerationCategory.THREAT),
+          NoAiModeration.block(command, latency, ModerationSeverity.ALTA,
+              ModerationCategory.THREAT, reason),
           command, replaceLegacy);
       case INSULT -> persist(
-          fallbackBlock(command, 0L, ModerationSeverity.MEDIA, ModerationCategory.OFFENSIVE),
+          NoAiModeration.block(command, latency, ModerationSeverity.MEDIA,
+              ModerationCategory.OFFENSIVE, reason),
           command, replaceLegacy);
-      case SELF_HARM -> persist(
-          NoAiModeration.pending(
-              command, fallback.alertsSelfHarm() ? ModerationCategory.SELF_HARM.name() : null),
-          command, replaceLegacy);
-      case NONE -> persist(NoAiModeration.allow(command, metrics), command, replaceLegacy);
+      case SELF_HARM -> pendingForTeacher(command, replaceLegacy, reason);
+      case NONE -> persist(
+          NoAiModeration.allow(command, metrics, outage, reason), command, replaceLegacy);
     };
   }
 
-  private static ModerationDecision fallbackBlock(
-      ModerationDecisionCommand command,
-      long latency,
-      ModerationSeverity severity,
-      ModerationCategory category) {
-    String key = command.messageId();
-    LOG.info("Sin proveedor: el respaldo sin IA bloquea idempotency_key='{}' con {} {}.",
-        LogSafe.value(key), severity, category);
-    return ModerationDecision.verdict(
-        key, FALLBACK_CLASSIFIER, latency, ContentHash.sha256(command.candidate()),
-        new ModerationDecision.Outcome(severity, category));
+  /** Posible autolesión sin IA: nadie la va a re-moderar, así que el aviso
+   * EXPIRED sale ya y chat la manda a revisión del docente (contrato §4.3).
+   * @param command candidato, contexto y clave de idempotencia
+   * @param replaceLegacy true si reemplaza un ALLOW v1.1 sin severidad
+   * @param degradationReason motivo de degradación, o {@code null}
+   * @return el PENDING vigente */
+  private ModerationDecision pendingForTeacher(
+      ModerationDecisionCommand command, boolean replaceLegacy, String degradationReason) {
+    String category = fallback.alertsSelfHarm() ? ModerationCategory.SELF_HARM.name() : null;
+    ModerationDecision pending = NoAiModeration.pending(command, category, degradationReason);
+    return transaction.execute(
+        txStatus -> {
+          ModerationDecision persisted = persist(pending, command, replaceLegacy);
+          // Solo quien insertó la fila avisa: un reintento no duplica el EXPIRED.
+          if (expired != null && pending.getIncidentId().equals(persisted.getIncidentId())) {
+            expired.notifyExpired(command.messageId());
+          }
+          return persisted;
+        });
   }
 
   /** Prioridad en la cola y categoría que lleva el PENDING.

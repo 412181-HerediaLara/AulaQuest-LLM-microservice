@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.ModelCandidate;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModerationClassifierKind;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
@@ -79,10 +80,17 @@ public class AssignedModerationClassifiers {
     return snapshot.get();
   }
 
-  /** Lee la asignación al arrancar. No pensado para extensión. */
+  /** Lee la asignación al arrancar. Un error acá no puede frenar el arranque de
+   * todo el servicio: rige la configuración y el refresco reintenta. No pensado
+   * para extensión. */
   @EventListener(ApplicationReadyEvent.class)
   public void loadAtStartup() {
-    refresh();
+    try {
+      refresh();
+    } catch (RuntimeException unexpected) {
+      LOG.warn("No se pudo leer la asignación de la moderación social al arrancar ({}); rige"
+          + " llm.moderation.classifiers", unexpected.getClass().getSimpleName());
+    }
   }
 
   /** Relee la asignación; si la base o el almacén de keys no responden
@@ -114,7 +122,7 @@ public class AssignedModerationClassifiers {
     try {
       var chain = chains.loadRuntime(ModelFunction.SOCIAL_MODERATION);
       return chain.enabled() ? chain.candidates() : List.of();
-    } catch (IllegalStateException unassigned) {
+    } catch (FunctionModelNotAssignedException | IllegalStateException unassigned) {
       return List.of();
     }
   }
@@ -137,8 +145,9 @@ public class AssignedModerationClassifiers {
           deployment.id(), deployment.modelId());
       return Optional.empty();
     }
-    String apiKey = secrets.resolve(credential.get().secretHandle()).get(API_KEY);
     try {
+      // Una key que ya no está en el Vault (o ilegible) inutiliza solo este deployment.
+      String apiKey = secrets.resolve(credential.get().secretHandle()).get(API_KEY);
       String baseUrl = classifierBaseUrl(credential.get().configuration().get(BASE_URL));
       return Optional.of(classifier(kind.get(), baseUrl, apiKey, deployment.modelId()));
     } catch (IllegalStateException | IllegalArgumentException unusable) {

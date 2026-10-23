@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.R
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Credential;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ProviderConfig;
@@ -47,6 +48,16 @@ class AssignedModerationClassifiersTest {
         .thenThrow(new IllegalStateException("La función no tiene modelo asignado"));
 
     assigned.loadAtStartup();
+
+    assertThat(assigned.current()).isEmpty();
+  }
+
+  @Test
+  void theUnassignedExceptionFromTheRepositoryReturnsToTheConfiguration() {
+    when(chains.loadRuntime(ModelFunction.SOCIAL_MODERATION))
+        .thenThrow(new FunctionModelNotAssignedException(ModelFunction.SOCIAL_MODERATION));
+
+    assigned.refresh();
 
     assertThat(assigned.current()).isEmpty();
   }
@@ -100,6 +111,30 @@ class AssignedModerationClassifiersTest {
 
     assertThat(assigned.current()).hasValueSatisfying(list ->
         assertThat(list).extracting(ModerationClassifierPort::providerId).containsExactly("llama-guard"));
+  }
+
+  @Test
+  void aKeyGoneFromTheVaultSkipsOnlyThatCandidate() {
+    credential(GROQ, "https://api.groq.com/openai/v1", "ACTIVE");
+    credential(OPENAI, "https://api.openai.com/v1", "ACTIVE");
+    when(secrets.resolve(any())).thenReturn(Map.of("apiKey", SECRET))
+        .thenThrow(new IllegalStateException("La clave de la credencial no está en el Vault"));
+    chain(true, candidate(0, "openai/gpt-oss-safeguard-20b", "ENABLED", GROQ),
+        candidate(1, "omni-moderation-latest", "ENABLED", OPENAI));
+
+    assigned.refresh();
+
+    assertThat(assigned.current()).hasValueSatisfying(list ->
+        assertThat(list).extracting(ModerationClassifierPort::providerId).containsExactly("llama-guard"));
+  }
+
+  @Test
+  void anUnexpectedFailureAtStartupLeavesTheConfigurationAndDoesNotStopTheService() {
+    when(chains.loadRuntime(ModelFunction.SOCIAL_MODERATION)).thenThrow(new NullPointerException("bug"));
+
+    assigned.loadAtStartup();
+
+    assertThat(assigned.current()).isEmpty();
   }
 
   @Test

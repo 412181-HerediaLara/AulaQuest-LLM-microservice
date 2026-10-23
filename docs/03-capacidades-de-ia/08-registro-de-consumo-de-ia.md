@@ -1,5 +1,21 @@
 # 08 — Registro de consumo de IA, calidad del costo y consultas
 
+## Créditos y evidencia administrativa
+
+Las nuevas proyecciones 4.14.0 separan saldo financiero en Créditos de estadísticas
+físicas de tokens. El historial financiero procede del ledger, nunca de sumar
+ai_call_log; los intentos físicos se agregan independientemente de sus revisiones
+de liquidación. El detalle ADMIN conserva el snapshot aplicado, sin llamarlo
+verificado si esa aprobación no está registrada. Desconocidos siguen null.
+Reservas y deuda no se presentan como nuevos cargos. Contrato y limitaciones:
+[Créditos estudiantiles](../contracts/equipos/creditos-estudiantes.md).
+
+La proyección docente /courses/{cohort}/ai-consumption/credits y sus variantes
+students e history agrega Créditos y USD desde las mismas fuentes, previa lectura
+autorizada en Courses. Incluye todos los dominios/scopes físicos sin imputarlos
+automáticamente al alumno; el histórico económico solo añade dominio acreditado
+por el intento o la operación persistidos. No modifica reportes docentes anteriores.
+
 > ai_call_log es el registro canónico de consumo físico. El camino legacy usa una cola y
 > cálculos/estimaciones; no garantiza una fila por cada invocación ni una factura exacta.
 > La feature económica de Sprint 3 añade un camino durable opt-in, con flags apagados.
@@ -103,7 +119,7 @@ como texto y deja vacío el que no sea UUID.
 | RAG: ingesta e indexado | `rag` | `RagIngestionService` (subida y diagramas) y `RagMaterialIndexer` (jobs de Cursos) | Atribuye curso; sin usuario |
 | Moderación del chat | `moderation` | `ModerationCandidateDecisionService` y `ModerationRemoderationWorker` | Atribuye curso y emisor (`llm.moderation.via-gateway`, `true` por defecto); con `false` no pasa por el Gateway (ver abajo) |
 | Moderación por lotes (corpus) | `moderation` | `GatewayModerationClassifier`, si el llamador no abrió alcance | Sin curso ni usuario |
-| Corrector de abiertas | `open_answer_grader` | `AiCorrectionRefiner`, `EmbeddingOpenAnswerSimilarity` | Atribuye curso; sin usuario |
+| Corrector de abiertas | `open_answer_grader` | `AiCorrectionRefiner`, `GatewayOpenAnswerJudge` | Atribuye curso; sin usuario |
 | Desafío personalizado | `personalized_challenge` | — | No hay código que lo use todavía: el panel lo muestra en cero |
 | Calibración | `platform` | RealCalibrationExecutor y frontera física de CalibrationProviderAdapter | Cohorte de la ejecución si existe; usuario desconocido NULL; cada retry es físico, sin otra cuota |
 | Evaluación en sombra | `platform` | `ShadowEvaluationRunner` | Sin curso ni usuario |

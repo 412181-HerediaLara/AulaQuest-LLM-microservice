@@ -309,8 +309,8 @@ llm:
     trusted-service: ${LLM_REQUIRED_RESOURCES_TRUSTED_SERVICE:course-service}
   evaluation:
     # Evaluación de intentos cerrados (ATTEMPT_CLOSED → SCORE_*, ambos en llm.events).
-    # Rúbrica por defecto: la plantilla institucional sembrada (V14). Solo se usa con
-    # rubric-from-calibration.enabled=false; encendido, la rúbrica sale de la calibración vigente.
+    # Rúbrica por defecto: la plantilla institucional sembrada (V14). Con
+    # rubric-from-calibration.enabled=false siempre; encendido, solo si no hay calibración vigente.
     rubric-version-id: ${LLM_EVALUATION_RUBRIC_VERSION_ID:10000000-0000-0000-0000-000000000002}
     timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:8000}
     retry-after-minutes: ${LLM_EVALUATION_RETRY_AFTER_MINUTES:30}
@@ -356,9 +356,9 @@ llm:
     detailed-prompt:
       enabled: ${LLM_EVALUATION_DETAILED_PROMPT_ENABLED:false}
       poll-delay-ms: ${LLM_EVALUATION_DETAILED_PROMPT_POLL_DELAY_MS:2000}
-    # La rúbrica sale de la calibración vigente (del desafío o, si no hay, del curso) y no de
-    # rubric-version-id. Sin calibración no hay rúbrica por defecto: el intento se difiere
-    # (RUBRIC_UNAVAILABLE) y deferred-retry lo retoma. Apagado: se usa rubric-version-id.
+    # La rúbrica sale de la calibración vigente (del desafío o, si no hay, del curso): la del
+    # docente se usa solo si la calibró. Sin calibración, o si la calibrada es modular con
+    # modular-rubrics apagado, se usa rubric-version-id (la institucional). Apagado: siempre esa.
     rubric-from-calibration:
       enabled: ${LLM_EVALUATION_RUBRIC_FROM_CALIBRATION_ENABLED:false}
     # US #4993: una justificación que reproduce al menos esta cantidad de caracteres seguidos de un
@@ -448,10 +448,9 @@ llm:
     reject-coverage: ${LLM_OPEN_ANSWER_REJECT_COVERAGE:0.3}
     max-edit-distance: ${LLM_OPEN_ANSWER_MAX_EDIT_DISTANCE:2}
     max-fragment-terms: ${LLM_OPEN_ANSWER_MAX_FRAGMENT_TERMS:10}
-    # LLM-EP12-H02: camino con IA, solo para cursos con IA y solo para lo que las reglas dejan en
-    # duda. Similitud por embeddings (función embedding) y, en la zona gris, juez con el modelo de la
-    # función evaluator, todo por el AI Gateway. Apagado por defecto; umbrales provisorios hasta
-    # calibrarlos con respuestas corregidas a mano por la cátedra.
+    # LLM-EP12-H02: camino con IA, solo para cursos con IA. Desde el registro 2026-10-23 toda respuesta
+    # se evalúa con la rúbrica del docente, con el modelo de la función open_answer_grader (sin
+    # asignación propia, el de evaluator), por el AI Gateway. Apagado por defecto.
     ai:
       enabled: ${LLM_OPEN_ANSWER_AI_ENABLED:false}
       # L7: con la bolsa del curso gastada el corrector no llama a ningún modelo y cae al camino sin
@@ -459,17 +458,15 @@ llm:
       # (llm.consumption.course-budget.enabled). Apagado por defecto.
       course-budget:
         enabled: ${LLM_OPEN_ANSWER_AI_COURSE_BUDGET_ENABLED:false}
-      accept-similarity: ${LLM_OPEN_ANSWER_AI_ACCEPT_SIMILARITY:0.85}
-      reject-similarity: ${LLM_OPEN_ANSWER_AI_REJECT_SIMILARITY:0.6}
-      judge-min-confidence: ${LLM_OPEN_ANSWER_AI_JUDGE_MIN_CONFIDENCE:0.8}
       # Tope de cada intento al AI Gateway. No puede superar el plazo (deadline), que es el que manda
       # sobre el total: con un timeout mayor, el servicio no arranca.
       timeout: ${LLM_OPEN_ANSWER_AI_TIMEOUT:8s}
-      # LLM-EP12-H02: plazo de todo el camino con IA (similitud y juez, con sus reintentos). Tiene que
-      # quedar por debajo de los 25 s del API Gateway: si no, el servicio no arranca. El juez usa lo
-      # que dejó la similitud y no se lo llama si queda menos que judge-min-time (positivo); en ese caso
-      # queda el resultado sin IA, con needs_review. judge-min-time tiene que cubrir la latencia p95 del
-      # juez: con menos, se lo llama con un intento que no llega a responder y gasta cuota igual.
+      # LLM-EP12-H02: plazo de todo el camino con IA (modo del curso, bolsa y evaluación con la
+      # rúbrica, con sus reintentos). Tiene que quedar por debajo de los 25 s del API Gateway: si no,
+      # el servicio no arranca. No se llama al modelo si queda menos que judge-min-time (positivo); en
+      # ese caso sale ai_outcome UNAVAILABLE con el resultado sin IA. judge-min-time tiene que cubrir
+      # la latencia p95 del modelo: con menos, se lo llama con un intento que no llega a responder y
+      # gasta cuota igual.
       deadline: ${LLM_OPEN_ANSWER_AI_DEADLINE:15s}
       judge-min-time: ${LLM_OPEN_ANSWER_AI_JUDGE_MIN_TIME:2s}
   tutor:
@@ -687,7 +684,9 @@ llm:
     offensive:
       default-threshold: 0.70
     # Respaldo sin IA (docs/02-arquitectura-y-plataforma/20-moderacion-respaldo-sin-ia.md): solo actúa si ningún
-    # proveedor respondió. Bloquea amenazas explícitas (HIGH) e insultos dirigidos (MEDIUM); nunca aprueba.
+    # proveedor respondió. Bloquea amenazas explícitas (HIGH) e insultos dirigidos (MEDIUM). Ante un corte pasajero
+    # nunca aprueba (tampoco con breakers abiertos); sin cuota del día lo que no marca se publica (contrato
+    # §3.3). Apagado (false), sin IA nunca se publica nada.
     fallback:
       deterministic:
         enabled: ${LLM_MODERATION_FALLBACK_ENABLED:true}
@@ -795,10 +794,6 @@ llm:
     # deben habilitar una promoción global del evaluador fuera de un entorno de prueba.
     institutional-calibration:
       enabled: ${LLM_DEMO_INSTITUTIONAL_CALIBRATION_ENABLED:false}
-    # TRANSITORIO para demos: ids de cohorte (separados por coma, o `*` para todas) que se tratan como
-    # con IA sin consultar ai_enabled a Courses. Vacío (default) no fuerza ninguna; quitarlo cuando
-    # Courses lo informe.
-    force-ai-cohorts: ${LLM_DEMO_FORCE_AI_COHORTS:}
   notifications:
     # F5: habilitar solo tras acordar el directorio Gateway y el topic con Notificaciones.
     enabled: ${LLM_NOTIFICATIONS_ENABLED:false}
