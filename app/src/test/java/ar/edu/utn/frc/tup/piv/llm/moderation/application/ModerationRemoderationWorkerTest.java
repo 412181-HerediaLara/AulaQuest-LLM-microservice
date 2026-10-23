@@ -174,6 +174,69 @@ class ModerationRemoderationWorkerTest {
         assertThat(event.getValue().decisionId()).isEqualTo(pending.getIncidentId());
     }
 
+    /** 3A: out of retries, the deterministic detectors decide instead of sending everything to the teacher. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"NONE, ALLOW, LOW", "INSULT, BLOCK, MEDIUM", "THREAT, BLOCK, HIGH"})
+    void exhaustedAttemptsAreDecidedByTheDeterministicDetectors(String detected, String decision, String wireSeverity) {
+        var fallback = mock(ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.FallbackModerationPort.class);
+        when(fallback.evaluate("sos un pelotudo"))
+                .thenReturn(ar.edu.utn.frc.tup.piv.llm.moderation.domain.FallbackVerdict.valueOf(detected));
+        when(fallback.active()).thenReturn(true);
+        worker.setNoAiSupport(null, fallback);
+        when(queue.claimNext(10)).thenReturn(List.of(item(1, 4)));
+        when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
+        when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.empty());
+        when(decisionRepository.insertSuperseding(any(), any(), any(), any(), any()))
+                .thenAnswer(inv -> inv.getArgument(1));
+
+        worker.processQueue();
+
+        var resolved = org.mockito.ArgumentCaptor.forClass(ModerationDecisionResolvedEvent.class);
+        verify(eventPublisher).publishDecisionResolved(resolved.capture());
+        assertThat(resolved.getValue().decision()).isEqualTo(decision);
+        assertThat(resolved.getValue().severity()).isEqualTo(wireSeverity);
+        verify(queue).markDone(1);
+        verify(queue, never()).markFailed(1);
+        verify(eventPublisher, never()).publishDecisionExpired(any());
+        assertThat(meters.get("llm.moderation.queue.failed").counter().count()).isZero();
+    }
+
+    /** 3A / 2A: what the detectors cannot settle (possible self-harm) still goes to the teacher. */
+    @Test
+    void exhaustedSelfHarmStillExpiresForTheTeacher() {
+        var fallback = mock(ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.FallbackModerationPort.class);
+        when(fallback.evaluate(any())).thenReturn(ar.edu.utn.frc.tup.piv.llm.moderation.domain.FallbackVerdict.SELF_HARM);
+        when(fallback.active()).thenReturn(true);
+        worker.setNoAiSupport(null, fallback);
+        when(queue.claimNext(10)).thenReturn(List.of(item(1, 4)));
+        when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.of(
+                ModerationDecision.pending("msg-1", "ENGINE_UNAVAILABLE", "none", 5L, "h")));
+        when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.empty());
+
+        worker.processQueue();
+
+        verify(queue).markFailed(1);
+        verify(eventPublisher).publishDecisionExpired(any());
+        verify(eventPublisher, never()).publishDecisionResolved(any());
+    }
+
+    /** With the detectors switched off their NONE proves nothing: never publish, send it to the teacher. */
+    @Test
+    void exhaustedWithTheDetectorsOffStillExpires() {
+        var fallback = mock(ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.FallbackModerationPort.class);
+        when(fallback.evaluate(any())).thenReturn(ar.edu.utn.frc.tup.piv.llm.moderation.domain.FallbackVerdict.NONE);
+        when(fallback.active()).thenReturn(false);
+        worker.setNoAiSupport(null, fallback);
+        when(queue.claimNext(10)).thenReturn(List.of(item(1, 4)));
+        when(decisionRepository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
+        when(router.classify(any(ClassificationRequest.class))).thenReturn(Optional.empty());
+
+        worker.processQueue();
+
+        verify(queue).markFailed(1);
+        verify(eventPublisher, never()).publishDecisionResolved(any());
+    }
+
     /** A retry that is not the last one is not an expiry. */
     @Test
     void aRetryThatIsNotTheLastOneDoesNotExpireAnything() {

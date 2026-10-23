@@ -143,6 +143,13 @@ public class FallbackRuleEngine implements FallbackModerationPort {
     return selfHarmAlert;
   }
 
+  /** No pensado para extensión.
+   * @return el interruptor general del respaldo */
+  @Override
+  public boolean active() {
+    return enabled;
+  }
+
   private FallbackVerdict classify(String raw) {
     String cleaned = TRAILING_PUNCT.matcher(raw).replaceAll(" ");
     List<String> tokens = tokenize(MENTION.matcher(cleaned).replaceAll("vos"));

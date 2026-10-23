@@ -10,11 +10,13 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.Ta
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassifierInput;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationQuotaExhaustedException;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ProviderConfig;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.MeteredClassifier;
@@ -74,7 +76,12 @@ public final class GatewayModerationClassifier implements ModerationClassifierPo
                 new Callbacks<>(() -> meter(request), GatewayModerationClassifier::usageOf, m -> { })),
             failurePolicy(),
             attribution());
-    return executor.run(spec).result();
+    try {
+      return executor.run(spec).result();
+    } catch (BudgetExceededException noBudget) {
+      // Sin cuota no es un corte pasajero: IA fuera de servicio.
+      throw new ModerationQuotaExhaustedException(noBudget);
+    }
   }
 
   // Todo lo que clasifica es moderación: sin alcance (lotes del

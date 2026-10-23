@@ -264,6 +264,54 @@ class RoundRobinModerationRouterTest {
         .isNotNull();
   }
 
+  @Test
+  void withEveryBreakerOpenTheAiIsOutOfService() {
+    CountingClassifier omni = new CountingClassifier("omni");
+    RoundRobinModerationRouter router = new RoundRobinModerationRouter(
+        List.of(candidate("omni", omni)), availableSet(Set.of()), POLICY);
+
+    RoundRobinModerationRouter.Routing routing = router.route(REQ);
+
+    assertThat(routing.verdict()).isNull();
+    assertThat(routing.outOfService()).isTrue();
+    assertThat(omni.calls.get()).isZero();
+  }
+
+  @Test
+  void withoutQuotaOnEveryProviderTheAiIsOutOfService() {
+    RoundRobinModerationRouter router = new RoundRobinModerationRouter(
+        List.of(candidate("omni", request -> { throw new ModerationQuotaExhaustedException(null); }),
+            candidate("llama-guard", request -> { throw new ModerationQuotaExhaustedException(null); })),
+        allAvailable(), POLICY);
+
+    assertThat(router.route(REQ).outOfService()).isTrue();
+    assertThat(router.classify(REQ)).isEmpty();
+  }
+
+  @Test
+  void aProviderThatFailsForAnyOtherReasonIsOnlyABlip() {
+    RoundRobinModerationRouter router = new RoundRobinModerationRouter(
+        List.of(candidate("omni", new FailingClassifier("omni")),
+            candidate("llama-guard", request -> { throw new ModerationQuotaExhaustedException(null); })),
+        allAvailable(), POLICY, 2, ModerationRoutingMode.PRIORITY);
+
+    RoundRobinModerationRouter.Routing routing = router.route(REQ);
+
+    assertThat(routing.verdict()).isNull();
+    assertThat(routing.outOfService()).isFalse();
+  }
+
+  @Test
+  void withoutProvidersThereIsNoAiAndAnAnswerIsNotOutOfService() {
+    RoundRobinModerationRouter none = new RoundRobinModerationRouter(List.of(), allAvailable(), POLICY);
+    RoundRobinModerationRouter answering = new RoundRobinModerationRouter(
+        List.of(candidate("omni", new CountingClassifier("omni"))), allAvailable(), POLICY);
+
+    assertThat(none.route(REQ).outOfService()).isTrue();
+    assertThat(answering.route(REQ).outOfService()).isFalse();
+    assertThat(answering.route(REQ).verdict().provider()).isEqualTo("omni");
+  }
+
   private static ModerationClassifierCandidate candidate(String provider, ModerationClassifierPortStub classifier) {
     return new ModerationClassifierCandidate(provider, classifier);
   }

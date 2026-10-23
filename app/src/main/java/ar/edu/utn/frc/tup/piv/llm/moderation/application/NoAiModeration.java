@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.application;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionCommand;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContentHash;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationCategory;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationReasonCode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity;
@@ -10,8 +11,9 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** Piezas de la moderación de un curso sin IA: sin clasificador, solo detectores
- * deterministas. Arma las decisiones; las persiste el caso de uso. */
+/** Piezas de la moderación sin IA (curso sin IA, IA fuera de servicio o corte
+ * pasajero): solo detectores deterministas. Arma las decisiones; las persiste
+ * el caso de uso. */
 final class NoAiModeration {
 
   /** Logger de la clase. */
@@ -20,6 +22,22 @@ final class NoAiModeration {
   private static final String CLASSIFIER = "deterministic";
 
   private NoAiModeration() { }
+
+  /** BLOCK del respaldo sin IA.
+   * @param command candidato, contexto y clave de idempotencia
+   * @param latency latencia hasta decidir, en ms
+   * @param severity severidad del bloqueo
+   * @param category categoría pública
+   * @return la decisión, sin persistir */
+  static ModerationDecision block(ModerationDecisionCommand command, long latency,
+      ModerationSeverity severity, ModerationCategory category) {
+    String key = command.messageId();
+    LOG.info("Sin IA: el respaldo bloquea idempotency_key='{}' con {} {}.",
+        LogSafe.value(key), severity, category);
+    return ModerationDecision.verdict(
+        key, CLASSIFIER, latency, ContentHash.sha256(command.candidate()),
+        new ModerationDecision.Outcome(severity, category));
+  }
 
   /** @param guard guarda de curso; {@code null} si no se cableó
    * @param courseId identificador de la cohorte

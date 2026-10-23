@@ -239,22 +239,28 @@ public class ModerationRemoderationWorker {
     return true;
   }
 
-  /** FR-062: con curso sin IA, la re-moderación no llama a ningún modelo LLM.
-   * THREAT/INSULT resuelven en BLOCK determinista (ALTA/MEDIA), NONE resuelve en
-   * ALLOW determinista (BAJA) registrando la métrica interna unverified_no_ai,
-   * y SELF_HARM permanece PENDING saliendo de la cola sin llamar a proveedores.
+  /** FR-062: con curso sin IA, la re-moderación no llama a ningún modelo LLM:
+   * decide el determinista y SELF_HARM va al docente (FAILED + EXPIRED).
    * @param item trabajo reclamado
    * @return {@code true} si quedó resuelto y sale de la cola */
   private boolean processWithoutAi(RemoderationWorkItem item) {
     FallbackVerdict verdict = fallback != null ? fallback.evaluate(item.candidate()) : FallbackVerdict.NONE;
     if (verdict == FallbackVerdict.SELF_HARM) {
-      queue.markDone(item.id());
+      expireForTeacher(item);
       LOG.info(
-          "Re-moderación sin IA message_id='{}': SELF_HARM permanece PENDING, descartado de cola",
+          "Re-moderación sin IA message_id='{}': SELF_HARM al docente (EXPIRED)",
           LogSafe.value(item.messageId()));
       return true;
     }
+    resolveDeterministically(item, verdict);
+    return true;
+  }
 
+  /** THREAT/INSULT resuelven en BLOCK determinista (ALTA/MEDIA) y NONE en ALLOW
+   * determinista (BAJA) con la métrica interna unverified_no_ai.
+   * @param item trabajo reclamado
+   * @param verdict lo que dijeron los detectores (nunca SELF_HARM) */
+  private void resolveDeterministically(RemoderationWorkItem item, FallbackVerdict verdict) {
     ModerationDecision finalDecision = switch (verdict) {
       case THREAT -> ModerationDecision.verdict(
           item.messageId(),
@@ -283,7 +289,17 @@ public class ModerationRemoderationWorker {
     LOG.info(
         "Re-moderado sin IA message_id='{}' -> {} {} (provider=deterministic)",
         LogSafe.value(item.messageId()), saved.getDecision(), saved.getSeverity());
-    return true;
+  }
+
+  /** FAILED y EXPIRED en una transacción: sin el aviso, chat retendría el
+   * mensaje para siempre; con él lo manda a revisión del docente.
+   * @param item trabajo que nadie va a resolver */
+  private void expireForTeacher(RemoderationWorkItem item) {
+    transactions.executeWithoutResult(
+        status -> {
+          queue.markFailed(item.id());
+          expiredNotifier.notifyExpired(item.messageId());
+        });
   }
 
   /** Determina si el curso opera en modo sin IA.
@@ -323,20 +339,22 @@ public class ModerationRemoderationWorker {
     return saved;
   }
 
-  /** Difiere el reintento con backoff, o marca FAILED si se agotaron (el mensaje
-   * sigue PENDING y queda visible en la métrica). Un fallo de la base acá no
-   * corta el lote: el trabajo vuelve solo cuando vence su lease.
+  /** Difiere el reintento con backoff. Agotados, decide el determinista (3A) y
+   * solo lo que no resuelve (SELF_HARM, o sin detectores) queda FAILED con
+   * EXPIRED. Un fallo de la base acá no corta el lote: el trabajo vuelve solo
+   * cuando vence su lease.
    * @param item trabajo sin proveedor disponible */
   private void handleFailure(RemoderationWorkItem item) {
     try {
       if (item.attempts() + 1 >= settings.maxAttempts()) {
-        // FAILED y EXPIRED en una transacción: sin el aviso, chat
-        // retendría el mensaje para siempre.
-        transactions.executeWithoutResult(
-            status -> {
-              queue.markFailed(item.id());
-              expiredNotifier.notifyExpired(item.messageId());
-            });
+        // Sin detectores prendidos su NONE no prueba nada: queda para el docente.
+        boolean detectors = fallback != null && fallback.active();
+        FallbackVerdict verdict = detectors ? fallback.evaluate(item.candidate()) : FallbackVerdict.SELF_HARM;
+        if (verdict != FallbackVerdict.SELF_HARM) {
+          resolveDeterministically(item, verdict);
+          return;
+        }
+        expireForTeacher(item);
         failedCounter.increment();
         LOG.error(
             "Re-moderación FAILED tras {} intentos para message_id='{}'",

@@ -687,7 +687,9 @@ llm:
     offensive:
       default-threshold: 0.70
     # Respaldo sin IA (docs/02-arquitectura-y-plataforma/20-moderacion-respaldo-sin-ia.md): solo actúa si ningún
-    # proveedor respondió. Bloquea amenazas explícitas (HIGH) e insultos dirigidos (MEDIUM); nunca aprueba.
+    # proveedor respondió. Bloquea amenazas explícitas (HIGH) e insultos dirigidos (MEDIUM). Ante un corte pasajero
+    # nunca aprueba; con la IA fuera de servicio (sin cuota, breakers abiertos) lo que no marca se publica (contrato
+    # §3.3). Apagado (false), sin IA nunca se publica nada.
     fallback:
       deterministic:
         enabled: ${LLM_MODERATION_FALLBACK_ENABLED:true}
