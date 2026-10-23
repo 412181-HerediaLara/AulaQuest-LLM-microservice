@@ -510,6 +510,66 @@ class DraftReviewServiceTest {
     verify(store, never()).updateQuestion(any(), any(), any());
   }
 
+  private ReviewedQuestion editOriginal(ReviewedQuestion question, DraftReviewService.EditCommand command) {
+    var draft = draft(question);
+    lockReturns(draft);
+    when(store.updateQuestion(eq(cohort), eq(draft.id()), any())).thenReturn(true);
+    return service.editQuestion(cohort, requestId, question.id(), command, actor);
+  }
+
+  private void assertOriginalEditRejected(
+      ReviewedQuestion question, DraftReviewService.EditCommand command, String error) {
+    lockReturns(draft(question));
+    assertThatThrownBy(() -> service.editQuestion(cohort, requestId, question.id(), command, actor))
+        .isInstanceOf(InvalidQuestionException.class)
+        .hasMessageContaining(error);
+  }
+
+  @Test
+  void editsTrueFalseShortAndOpenAnswersThroughTheSameValidation() {
+    var trueFalse =
+        editOriginal(
+            structuredQuestion(new QuestionAnswer.TrueFalse(true)),
+            new DraftReviewService.EditCommand(LONG_STATEMENT, null, null, false, null));
+    assertThat(trueFalse.answer()).isEqualTo(new QuestionAnswer.TrueFalse(false));
+
+    var word =
+        editOriginal(
+            structuredQuestion(new QuestionAnswer.SingleWord("clave")),
+            new DraftReviewService.EditCommand(LONG_STATEMENT, null, null, null, "tupla"));
+    assertThat(word.answer()).isEqualTo(new QuestionAnswer.SingleWord("tupla"));
+
+    String guide = "Debe decir que la clave primaria identifica cada tupla de la tabla.";
+    var essay =
+        editOriginal(
+            structuredQuestion(new QuestionAnswer.Essay("Debe explicar para qué sirve la clave primaria.")),
+            new DraftReviewService.EditCommand(LONG_STATEMENT, null, null, null, guide));
+    assertThat(essay.answer()).isEqualTo(new QuestionAnswer.Essay(guide));
+    assertThat(List.of(trueFalse, word, essay))
+        .allSatisfy(edited -> assertThat(edited.edited()).isTrue());
+  }
+
+  @Test
+  void anInvalidTrueFalseShortOrOpenEditIsRejectedAndNothingIsSaved() {
+    assertOriginalEditRejected(
+        structuredQuestion(new QuestionAnswer.TrueFalse(true)),
+        new DraftReviewService.EditCommand(LONG_STATEMENT, null, null, null, null),
+        "correctAnswer debe ser true o false");
+    assertOriginalEditRejected(
+        structuredQuestion(new QuestionAnswer.SingleWord("clave")),
+        new DraftReviewService.EditCommand(LONG_STATEMENT, null, null, null, "clave primaria"),
+        "correctAnswer debe ser una sola palabra");
+    assertOriginalEditRejected(
+        structuredQuestion(new QuestionAnswer.Essay("Debe explicar para qué sirve la clave primaria.")),
+        new DraftReviewService.EditCommand(LONG_STATEMENT, null, null, null, "Muy corta"),
+        "expectedAnswer debe tener entre 20 y 1000 caracteres");
+    assertOriginalEditRejected(
+        structuredQuestion(new QuestionAnswer.TrueFalse(true)),
+        new DraftReviewService.EditCommand("Corto", null, null, true, null),
+        "statement debe tener entre 10 y 500 caracteres");
+    verify(store, never()).updateQuestion(any(), any(), any());
+  }
+
   @Test
   void anInvalidEditIsRejectedAndNothingIsSaved() {
     var question = reviewedQuestion(1, ReviewStatus.PENDING, source());

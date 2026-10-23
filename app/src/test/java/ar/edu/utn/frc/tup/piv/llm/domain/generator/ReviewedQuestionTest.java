@@ -100,6 +100,18 @@ class ReviewedQuestionTest {
   }
 
   @Test
+  @DisplayName("una edición necesita enunciado y respuesta")
+  void anEditNeedsAStatementAndAnAnswer() {
+    var answer = new QuestionAnswer.TrueFalse(true);
+
+    assertThatThrownBy(() -> new QuestionEdit("   ", answer))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("El enunciado no puede estar vacío");
+    assertThatThrownBy(() -> new QuestionEdit(null, answer)).isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> new QuestionEdit("Enunciado", null)).isInstanceOf(NullPointerException.class);
+  }
+
+  @Test
   @DisplayName("withFailedRegeneration actualiza motivos y regeneraciones consumidas")
   void withFailedRegenerationUpdatesReasons() {
     ReviewedQuestion valid = GeneratorFixtures.reviewedQuestion(1, ReviewStatus.PENDING, source);
