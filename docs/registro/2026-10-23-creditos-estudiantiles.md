@@ -11,7 +11,7 @@ Las APIs financieras existentes muestran USD. Producto/Facu confirmó en esta co
 - Única fuente financiera: ledger USD actual. Conversión decimal exacta de lectura; sin wallet, persistencia de créditos, nuevas tarifas ni migraciones.
 - Agregar antes de convertir. Disponibles FLOOR incluso negativos; componentes/movimientos DOWN; deuda y déficit positivos CEILING. Exacto con tres decimales, strings.
 - Mantener las políticas de Facu, keys personales #265, exclusiones institucionales, reservas, ajustes, deuda y admisión.
-- STUDENT propio sin USD; ADMIN con equivalencias y evidencia persistida; PROFESSOR conserva APIs y permisos, presentación futura pendiente.
+- STUDENT propio sin USD; ADMIN con equivalencias y evidencia persistida. La ampliación posterior autorizada en esta misma sesión incorpora PROFESSOR: créditos, USD y actividad física de sus cohortes, independientemente del dueño de la key. Conserva rutas monetarias y no abre las ADMIN.
 - APIs monetarias antiguas conservadas por compatibilidad. Frontend nuevo no debe utilizarlas para la pantalla estudiantil.
 - No inventar cargos ni liberaciones históricos; null y cobertura cuando no hay evidencia.
 
@@ -41,7 +41,7 @@ Título: G03 — Proyectar Créditos propios y transparencia administrativa desd
 
 Responsable propuesto: Francisco Tejerina Ridder, 855555. Estado propuesto: In progress mientras se desarrolla; Ready for test únicamente tras validación completa.
 
-Entregable: seis GET aditivos, CREDITS_V1 centralizado, proyecciones por rol, historial y detalle físico con cobertura; contrato y handoff. Criterios: mismo crédito ADMIN/STUDENT, sin USD en STUDENT, sin doble cargo, GET sin escritura, aislamiento, auditoría fail-closed, tests PostgreSQL/contrato y gate vigente.
+Entregable: seis GET STUDENT/ADMIN y cuatro GET docentes aditivos, CREDITS_V1 centralizado, proyecciones por rol, historial y detalle físico con cobertura; contrato y handoff. Criterios: mismo crédito ADMIN/PROFESSOR/STUDENT, sin USD en STUDENT, sin doble cargo, GET sin escritura, aislamiento, auditoría fail-closed, tests PostgreSQL/contrato y gate vigente. La ampliación docente no requiere otra tarea artificial para cada pantalla.
 
 Padre candidato: #7903 (consulta y explicación del saldo que determina admisión), con **encaje de alcance pendiente**: su texto histórico dice “sin endpoint nuevo” y no cubre íntegramente transparencia ADMIN. No añadir artificialmente la tarea ni reabrir #9839/#9842 Done. Antes de crear, confirmar extensión de una US existente o aprobar una US propia; no se inventa ID. No hace falta resolverlo para completar el código autorizado.
 

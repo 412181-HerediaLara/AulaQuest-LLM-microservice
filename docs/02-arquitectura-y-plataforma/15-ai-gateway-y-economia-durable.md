@@ -6,7 +6,10 @@ Las lecturas aditivas 4.14.0 convierten el estado USD canónico a Créditos en b
 (100.000 por USD), sin otra wallet, migraciones ni cambios de admisión. STUDENT tiene
 DTO propio sin USD; ADMIN puede consultar política y vínculos físicos/financieros.
 Las lecturas usan snapshots MVCC cortos, sin locks de cohorte; la auditoría ADMIN es
-obligatoria. Las APIs monetarias y permisos docentes se conservan. Ver el
+obligatoria. PROFESSOR obtiene una proyección aditiva de su cohorte y alumnos,
+con Créditos y USD, previa autorización de lectura en Courses y auditoría obligatoria.
+Incluye todos los scopes de credencial y dominios registrados, sin equiparar costo
+físico con cargo estudiantil. Las APIs monetarias anteriores se conservan. Ver el
 [contrato](../contracts/equipos/creditos-estudiantes.md) y la
 [decisión](../registro/2026-10-23-creditos-estudiantiles.md).
 Este incremento de rama no acredita despliegue, aceptación frontend ni E2E.

@@ -25,7 +25,7 @@ Todas las rutas llevan el prefijo `/api/llm` en Gateway. No inventar otro host n
 
 Las llamadas STUDENT nunca admiten student_id. El sujeto procede de la identidad autenticada por Gateway, no de un UUID o rol fabricado por frontend. Se preservan scopes/delegación M2M del Tutor; consultar OpenAPI para la configuración real. No enviar tokens de servicios desde un navegador.
 
-PROFESSOR conserva sus contratos financieros USD y consumos de cohortes autorizadas por Courses. No accede a las nuevas rutas ADMIN. Su presentación futura en créditos está pendiente: no desarrollar una proyección nueva suponiendo permisos monetarios adicionales.
+PROFESSOR conserva sus contratos monetarios y suma la proyección docente autorizada en esta sesión: créditos y USD de sus cohortes, con costo físico separado del cargo estudiantil. No accede a rutas ADMIN; ver la sección docente al final. La presentación ya está definida funcionalmente, pero su integración frontend/E2E sigue pendiente.
 
 No se altera /admin/consumption/users ni su flag de privacidad. La nueva consulta financiera exige una cuenta explícita, no crea un listado global alternativo.
 
@@ -309,3 +309,97 @@ Para ADMIN agregar la conversión oficial, fórmulas, precisión y distinción e
 
 No se tocó frontend, servidor, flags ni precios. La conformidad anterior de las pantallas administrativas no acepta automáticamente estas rutas nuevas.
 
+## Proyección PROFESSOR — ampliación funcional autorizada
+
+El equipo confirmó durante la implementación que el profesor debe ver créditos **y USD** correspondientes a sus cohortes, globalmente y por alumno. Esto reemplaza la presentación docente pendiente de la versión inicial del plan. No modifica tarifas, pagadores, exclusiones, presupuesto ni permisos de escritura.
+
+### Cuatro lecturas aditivas
+
+Base: /api/llm/courses/{course_cohort_id}/ai-consumption/credits.
+
+| Método y sufijo | DTO | Parámetros adicionales |
+|---|---|---|
+| GET base | ProfessorCreditSummary | from/to, granularity day/week/month (default day) |
+| GET /students | ProfessorCreditStudentPage | from/to, granularity, cursor, limit |
+| GET /students/{student_id} | ProfessorCreditStudent | from/to, granularity |
+| GET /history | ProfessorCreditHistory | student_id opcional, view MOVEMENTS/RESERVATIONS, from/to, cursor, limit |
+
+No se agrega un endpoint por gráfico. Resumen y detalle ya contienen dominios y evolución temporal. Los filtros temporales siguen afectando actividad física, no saldo actual; en historia filtran movimientos. Sin fechas, historia incluye todos los hechos reconstruibles.
+
+ADMIN conserva acceso por sus contratos y puede consultar estas vistas de cohorte. PROFESSOR requiere autorización de lectura real en Courses, incluyendo el rol docente de solo lectura. can_write no es necesario para consultar y sigue siendo necesario para mutar presupuesto. STUDENT no accede.
+
+La selección individual exige matrícula estudiantil activa confirmada por Courses: un UUID del frontend no prueba pertenencia. El histórico general conserva cuentas estudiantiles históricas de la cohorte; no acredita matrícula actual de todos sus titulares. No se abre /admin/consumption/** ni se envía origin/actor_id/request_id/traceparent a la proyección docente.
+
+Cada lectura se audita antes de responder. Fallos de Courses o auditoría son seguros: no hay permiso implícito, datos parciales expuestos ni fallback a reportes globales.
+
+### Información financiera y física
+
+ProfessorCreditSummary:
+- course_cohort_id, as_of y policy compartida.
+- financial.student_accounts: cuentas con asignación o cuenta económica registrada, no tamaño del padrón.
+- financial.balance: mismas seis magnitudes en USD, créditos enteros y exactos.
+- financial.recorded_totals y financial_quality: mismas definiciones canónicas y nulabilidad.
+- physical: totals, domains y timeseries; **todos los scopes GLOBAL/COURSE/USER y dominios realmente registrados**.
+
+Las asignaciones y liquidaciones se agregan en USD antes de convertir. La deuda y commitment_shortfall del curso son la suma de esas magnitudes positivas por cuenta, antes del redondeo; no se compensa deuda de un alumno con el excedente de otro. El disponible agregado no promete que un alumno concreto pueda gastar.
+
+ProfessorCreditStudent contiene student_id, balance, recorded_totals, financial_quality, availability y physical, con metadatos comunes. Para la misma cuenta/snapshot, los créditos coinciden con STUDENT y ADMIN. La estadística física docente incluye todos los dominios atribuibles al alumno en la cohorte, mientras la vista propia STUDENT conserva su estadística de asistencia. Esa diferencia no altera cargos.
+
+physical.totals, y totals de cada grupo, contienen:
+- usage: from/to, recorded_attempts, tokens completos nullable, subtotales conocidos y calidad según la definición anterior.
+- costs.cost_usd: total nullable si falta el costo de algún intento.
+- costs.known_cost_usd: subtotal registrado disponible; no completitud ni precio verificado.
+- costs.reported_attempts: intentos con tokens REPORTED.
+- costs.estimated_cost_attempts: costos marcados ESTIMATED.
+- costs.unknown_cost_attempts: costos NULL.
+
+domains y timeseries son listas de {key, totals}. Los dominios se agrupan desde ai_call_log, sin una lista estática incompleta; null conserva falta de atribución. Las series contienen períodos UTC **con hechos registrados**: no se simulan consumos en huecos. Las APIs anteriores siguen siendo útiles, pero sus totales de plataforma separan USER; esta nueva proyección completa declara la inclusión de todas las keys.
+
+Costo físico de moderación/evaluación/ingesta puede existir sin débito estudiantil. No multiplicar por el factor para llamar a ese costo “créditos descontados”. El cargo financiero solo proviene del ledger, incluidos intentos fallidos/failover que efectivamente lo originaron.
+
+### Listado, matrícula y cobertura
+
+/students pagina candidatos de la unión de asignaciones, cuentas STUDENT y usuarios con consumo físico atribuido. **No requiere tener una asignación.** Tras cerrar la transacción SQL, Courses confirma cada estudiante antes de exponerlo. Los usuarios sin confirmación no se presentan como alumnos.
+
+No existe en este incremento un contrato de padrón completo de Courses. Un alumno sin asignación, sin cuenta y sin hechos no aparecerá; el frontend puede completar su padrón mediante el contrato propio del equipo de Cursos, sin inventarlo aquí.
+
+unconfirmed_candidates cuenta candidatos descartados de esa página. Puede haber items vacío y next_cursor no nulo: seguir paginando. El cursor avanza por candidatos, no por el número de alumnos visibles. No revela sus identidades descartadas. El orden es estable por UUID para este listado; la historia conserva fecha/id descendentes.
+
+Las consultas se acotan a 100 candidatos y una transacción corta. No se mantienen transacciones abiertas durante las verificaciones de Courses. Las respuestas por página son snapshots, no una transacción abierta entre solicitudes.
+
+### Historial docente
+
+/history admite toda la cohorte o student_id verificado. Cada movimiento añade student_id y domain nullable; conserva id, kind, occurred_at, direction, posted_delta, reservation, quality, late y related_attempt_id. **No contiene el origen administrativo sensible.**
+
+domain procede del intento físico enlazado a la operación y a la misma cohorte, o de la atribución persistida de la operación económica de esa cuenta. Esto permite explicar un cargo FIXED sin repartirlo entre intentos. Una asignación o apertura consolidada sin ese vínculo devuelve domain=null. No inferir dominio por nombre del modelo o por proximidad temporal.
+
+MOVEMENTS y RESERVATIONS son vistas distintas. Una reserva no es un asiento; una deuda no crea otro cargo. EVENTS continúa exclusivo de ADMIN. El costo institucional sin enlace estudiantil solo aparece en physical, no se fabrica un movimiento de débito.
+
+### Ejemplos completos
+
+Todos son sintéticos; no son una tarifa ni un despliegue aprobado:
+
+- [Resumen de cohorte y costos institucionales](../examples/creditos/professor-summary.json).
+- [Alumno individual, costo físico distinto del cargo](../examples/creditos/professor-student.json).
+- [Listado con un alumno sin asignación](../examples/creditos/professor-students.json).
+- [Historia con dominio acreditado y asignación sin dominio](../examples/creditos/professor-history.json).
+- [Reservas docentes sin doble cargo](../examples/creditos/professor-reservations.json).
+
+### Matriz definitiva de consumo frontend
+
+| Rol | Funcionalidad | Endpoint (tras /api/llm) | DTO | Estado | Permiso | Uso recomendado |
+|---|---|---|---|---|---|---|
+| STUDENT | Saldo y tokens propios | /me/ai-consumption | StudentCreditSummary | Nuevo implementado en rama | Identidad propia y matrícula | Pantalla sin USD |
+| STUDENT | Movimientos/reservas | /me/ai-consumption/history | StudentCreditHistory | Nuevo implementado | Propio | Detalle paginado |
+| PROFESSOR | Consumos plataforma actuales | /courses/{cohort}/ai-consumption, /domains, /timeseries | DTO de consumo existentes | Existente conservado | Courses lectura | Vistas anteriores, USER separado |
+| PROFESSOR | Créditos globales y actividad completa | /courses/{cohort}/ai-consumption/credits | ProfessorCreditSummary | Nuevo implementado | Courses lectura | Panel de cohorte |
+| PROFESSOR | Alumnos con métricas | .../credits/students | ProfessorCreditStudentPage | Nuevo implementado | Courses y matrícula de cada alumno | Tabla, sin exigir presupuesto previo |
+| PROFESSOR | Detalle individual | .../credits/students/{student} | ProfessorCreditStudent | Nuevo implementado | Cohorte propia y alumno verificado | Créditos, USD, dominios, serie |
+| PROFESSOR | Historia de cohorte/alumno | .../credits/history | ProfessorCreditHistory | Nuevo implementado | Cohorte; alumno opcional verificado | Movimientos y reservas |
+| PROFESSOR | Asignación/recarga USD | /courses/{cohort}/ai-budget y rutas vigentes | DTO financieros existentes | Existente conservado | Escritura solo con can_write | Administración actual |
+| ADMIN | Política completa | /admin/consumption/credit-policy | AdminCreditPolicy | Nuevo implementado | ADMIN | Fórmula y unidades |
+| ADMIN | Cuenta e historia | /admin/consumption/credits y /history | AdminCreditSummary/History | Nuevo implementado | ADMIN y auditoría | Transparencia financiera |
+| ADMIN | Intentos durables | /admin/consumption/calls | CreditPhysicalCallPage | Nuevo implementado | ADMIN y auditoría | Tarifa aplicada/costo/cargo |
+| ADMIN | Reportes anteriores | /admin/consumption/** ya existentes | DTO vigentes | Existente conservado | Reglas/flag actuales | Panel global anterior |
+
+“Implementado” no significa mergeado ni integrado en frontend. No quedan propuestas docentes bloqueadas por presentación monetaria: esa decisión fue autorizada. Sí siguen pendientes aceptación de contratos, pantallas, despliegue y E2E real.

@@ -4,7 +4,7 @@
 
 Para la persona y su agente que implementen las pantallas. El equipo frontend decide en qué módulo viven; este backend no impone Back Office, Usuarios ni una arquitectura Angular.
 
-Este incremento añade lecturas de Créditos para STUDENT y transparencia para ADMIN. Están implementadas en la rama feature/s03/llm-s03-creditos-estudiantes; **no asumir merge, despliegue, flags activos ni E2E**. Consultar la evidencia de calidad del incremento antes de publicar.
+Este incremento añade lecturas de Créditos para STUDENT, transparencia para ADMIN y proyecciones de créditos/USD para PROFESSOR dentro de sus cohortes. Están implementadas en la rama feature/s03/llm-s03-creditos-estudiantes; **no asumir merge, despliegue, flags activos ni E2E**. Consultar la evidencia de calidad del incremento antes de publicar.
 
 El [contrato canónico](creditos-estudiantes.md) y OpenAPI 4.14.0 son la referencia técnica. No modificar endpoints monetarios anteriores ni migrar cálculos al navegador.
 
@@ -18,9 +18,9 @@ En la pantalla del alumno **no mostrar USD ni llamar a las APIs monetarias hist�
 |---|---|---|
 | STUDENT | Saldo, movimientos, reservas y tokens propios en su cohorte; sin USD | Saldo de otro alumno o administración de recargas |
 | ADMIN | Política completa; cuenta, historial, eventos y detalle físico con USD/créditos | Otro CRUD de precios ni aprobación de tarifas no registrada |
-| PROFESSOR | APIs actuales USD/consumos de sus cohortes | Estas nuevas rutas ADMIN o una nueva vista docente en créditos |
+| PROFESSOR | APIs actuales más créditos, USD, alumnos e historial de sus cohortes autorizadas | Rutas ADMIN, cohortes ajenas o costo físico como cargo estudiantil |
 
-La presentación docente en USD/créditos sigue sin definición: no bloquea STUDENT/ADMIN.
+La ampliación docente en créditos y USD fue autorizada durante esta implementación; su contrato y ejemplos están al final de este handoff. Las rutas anteriores no cambian.
 
 ## Solicitudes e identidad
 
@@ -332,5 +332,315 @@ Errores conservan ProblemDetail, code/error/correlación del contrato común. No
 - [ ] Contratos monetarios existentes continúan.
 - [ ] Antes de E2E: SHA desplegado, rutas Gateway, Courses y datos sintéticos confirmados.
 
-La validación local con Testcontainers no acredita E2E desplegada. La integración frontend, aceptación de nuevos contratos y decisión docente deben registrarse aparte.
+La validación local con Testcontainers no acredita E2E desplegada. La integración frontend y aceptación de nuevos contratos deben registrarse aparte.
 
+## Ampliación confirmada — frontend docente de Cursos
+
+Este bloque ya no es una propuesta de presentación pendiente: el equipo autorizó al profesor a ver **Créditos y USD** de sus cohortes. No decide el dueño de la key. No se le abre ninguna ruta ADMIN ni se cambia su permiso para recargar.
+
+### Contratos a consumir
+
+Todas son GET bajo /api/llm/courses/{course_cohort_id}/ai-consumption/credits:
+
+| Vista frontend sugerida | Sufijo | DTO | Parámetros |
+|---|---|---|---|
+| Panel del curso | base | ProfessorCreditSummary | from/to, granularity day/week/month |
+| Tabla de alumnos | /students | ProfessorCreditStudentPage | fechas, granularity, cursor, limit |
+| Detalle del alumno | /students/{student_id} | ProfessorCreditStudent | fechas y granularity |
+| Movimientos/reservas | /history | ProfessorCreditHistory | student_id opcional, view MOVEMENTS/RESERVATIONS, fechas, cursor, limit |
+
+granularity por defecto day; limit por defecto20/máximo100. Saldo siempre actual; fechas recortan actividad física o historia, no recalculan un saldo de cierre del período. Mantener curso/filtros al continuar un cursor. UUID de ruta no es prueba de autorización.
+
+Se reutilizan los endpoints previos /ai-consumption, /domains, /timeseries y /ai-budget con sus variantes de saldo, asignación, historial de créditos monetarios y recarga. No eliminar sus consumidores. Los reportes previos separan keys personales USER de los totales de plataforma; las nuevas proyecciones declaran **actividad completa de todos los scopes**.
+
+### Seguridad por rol y lectura
+
+| Rol | Recursos nuevos | Autoridad | Exposición |
+|---|---|---|---|
+| STUDENT | /me/ai-consumption y /history | Identidad propia + Courses | Solo créditos y estadísticas propias, sin USD |
+| PROFESSOR | Cuatro lecturas de cohorte anteriores | Courses confirma docente/can_read | Créditos, USD y consumo completo de sus cursos |
+| ADMIN | Política, cuenta, historia y llamadas durables; vistas de cohorte | ADMIN vigente, auditoría | USD, snapshots y trazabilidad administrativa acreditable |
+| Docente de solo lectura | Mismas lecturas docentes | Courses lectura, sin exigir can_write | No puede modificar asignaciones/recargas |
+
+Para consultar un alumno individual, backend verifica matrícula estudiantil activa en esa cohorte. No basta con seleccionarlo en un componente. Un profesor ajeno o estudiante recibe403. Courses no disponible o auditoría fallida devuelven error seguro; nunca mostrar datos de otra cohorte como alternativa.
+
+### Resumen de curso completo de ejemplo
+
+```http
+GET /api/llm/courses/11111111-1111-4111-8111-111111111111/ai-consumption/credits?from=2026-10-01&to=2026-10-23&granularity=day
+```
+
+```json
+{
+  "course_cohort_id": "11111111-1111-4111-8111-111111111111",
+  "as_of": "2026-10-23T14:00:00Z",
+  "policy": {
+    "unit": "CREDITS",
+    "version": "CREDITS_V1",
+    "factor": "100000",
+    "exact_scale": 3,
+    "rounding": {
+      "available": "FLOOR",
+      "amounts": "DOWN",
+      "debt": "CEILING"
+    },
+    "explanation": "Los créditos representan tu presupuesto de asistencia, no tokens físicos. Las reservas protegen saldo antes de conocer el consumo definitivo. La evidencia posterior puede producir ajustes y deuda excepcional. Los enteros son una representación: consultá el detalle exacto. Las operaciones institucionales excluidas no descuentan tu presupuesto."
+  },
+  "financial": {
+    "student_accounts": 1,
+    "balance": {
+      "allocated": {
+        "usd": "0.50000000",
+        "credits": "50000",
+        "exact_credits": "50000.000"
+      },
+      "consumed": {
+        "usd": "0.06000000",
+        "credits": "6000",
+        "exact_credits": "6000.000"
+      },
+      "reserved": {
+        "usd": "0.02000000",
+        "credits": "2000",
+        "exact_credits": "2000.000"
+      },
+      "available": {
+        "usd": "0.42000000",
+        "credits": "42000",
+        "exact_credits": "42000.000"
+      },
+      "debt": {
+        "usd": "0.00000000",
+        "credits": "0",
+        "exact_credits": "0.000"
+      },
+      "commitment_shortfall": {
+        "usd": "0.00000000",
+        "credits": "0",
+        "exact_credits": "0.000"
+      }
+    },
+    "recorded_totals": {
+      "historical_consumption": {
+        "usd": "0.00000000",
+        "credits": "0",
+        "exact_credits": "0.000"
+      },
+      "settled_consumption": {
+        "usd": "0.06000000",
+        "credits": "6000",
+        "exact_credits": "6000.000"
+      },
+      "top_ups": {
+        "usd": "0.00000000",
+        "credits": "0",
+        "exact_credits": "0.000"
+      },
+      "settlement_adjustments": {
+        "usd": "0.00000000",
+        "credits": "0",
+        "exact_credits": "0.000"
+      }
+    },
+    "financial_quality": {
+      "has_estimated_settlements": false,
+      "has_partial_settlements": false,
+      "pending_attempts": 1,
+      "adjustment_breakdown_available": true,
+      "historical_coverage": "HISTORICAL_DEBIT_CONSOLIDATED_WHEN_PRESENT"
+    }
+  },
+  "physical": {
+    "totals": {
+      "usage": {
+        "from": "2026-10-01",
+        "to": "2026-10-23",
+        "recorded_attempts": 3,
+        "tokens_in": null,
+        "tokens_out": null,
+        "tokens_total": null,
+        "known_tokens_in": 1020,
+        "known_tokens_out": 501,
+        "known_tokens_total": 1521,
+        "has_estimates": false,
+        "has_legacy_usage": false,
+        "partial_attempts": 0,
+        "unknown_attempts": 1,
+        "pending_attempts": 0
+      },
+      "costs": {
+        "cost_usd": null,
+        "known_cost_usd": "0.06010000",
+        "reported_attempts": 2,
+        "estimated_cost_attempts": 0,
+        "unknown_cost_attempts": 1
+      }
+    },
+    "domains": [
+      {
+        "key": "tutor",
+        "totals": {
+          "usage": {
+            "from": "2026-10-01",
+            "to": "2026-10-23",
+            "recorded_attempts": 1,
+            "tokens_in": 1000,
+            "tokens_out": 500,
+            "tokens_total": 1500,
+            "known_tokens_in": 1000,
+            "known_tokens_out": 500,
+            "known_tokens_total": 1500,
+            "has_estimates": false,
+            "has_legacy_usage": false,
+            "partial_attempts": 0,
+            "unknown_attempts": 0,
+            "pending_attempts": 0
+          },
+          "costs": {
+            "cost_usd": "0.06000000",
+            "known_cost_usd": "0.06000000",
+            "reported_attempts": 1,
+            "estimated_cost_attempts": 0,
+            "unknown_cost_attempts": 0
+          }
+        }
+      },
+      {
+        "key": "moderation",
+        "totals": {
+          "usage": {
+            "from": "2026-10-01",
+            "to": "2026-10-23",
+            "recorded_attempts": 1,
+            "tokens_in": 20,
+            "tokens_out": 1,
+            "tokens_total": 21,
+            "known_tokens_in": 20,
+            "known_tokens_out": 1,
+            "known_tokens_total": 21,
+            "has_estimates": false,
+            "has_legacy_usage": false,
+            "partial_attempts": 0,
+            "unknown_attempts": 0,
+            "pending_attempts": 0
+          },
+          "costs": {
+            "cost_usd": "0.00010000",
+            "known_cost_usd": "0.00010000",
+            "reported_attempts": 1,
+            "estimated_cost_attempts": 0,
+            "unknown_cost_attempts": 0
+          }
+        }
+      },
+      {
+        "key": "practical_grader",
+        "totals": {
+          "usage": {
+            "from": "2026-10-01",
+            "to": "2026-10-23",
+            "recorded_attempts": 1,
+            "tokens_in": null,
+            "tokens_out": null,
+            "tokens_total": null,
+            "known_tokens_in": 0,
+            "known_tokens_out": 0,
+            "known_tokens_total": 0,
+            "has_estimates": false,
+            "has_legacy_usage": false,
+            "partial_attempts": 0,
+            "unknown_attempts": 1,
+            "pending_attempts": 0
+          },
+          "costs": {
+            "cost_usd": null,
+            "known_cost_usd": "0.00000000",
+            "reported_attempts": 0,
+            "estimated_cost_attempts": 0,
+            "unknown_cost_attempts": 1
+          }
+        }
+      }
+    ],
+    "timeseries": [
+      {
+        "key": "2026-10-23",
+        "totals": {
+          "usage": {
+            "from": "2026-10-01",
+            "to": "2026-10-23",
+            "recorded_attempts": 3,
+            "tokens_in": null,
+            "tokens_out": null,
+            "tokens_total": null,
+            "known_tokens_in": 1020,
+            "known_tokens_out": 501,
+            "known_tokens_total": 1521,
+            "has_estimates": false,
+            "has_legacy_usage": false,
+            "partial_attempts": 0,
+            "unknown_attempts": 1,
+            "pending_attempts": 0
+          },
+          "costs": {
+            "cost_usd": null,
+            "known_cost_usd": "0.06010000",
+            "reported_attempts": 2,
+            "estimated_cost_attempts": 0,
+            "unknown_cost_attempts": 1
+          }
+        }
+      }
+    ]
+  }
+}
+```
+
+financial incluye student_accounts, balance, recorded_totals y financial_quality. student_accounts cuenta identidades financieras registradas, no el padrón completo. Sus créditos se calculan después de agregar USD canónicos. La deuda y el déficit se suman por cuenta antes de convertir: un excedente de otro alumno no borra una deuda.
+
+physical incluye totals, domains y timeseries. Cada total tiene usage (mismos campos de tokens/calidad descritos arriba) y costs:
+cost_usd nullable si cualquier costo es desconocido; known_cost_usd subtotal disponible; reported_attempts por uso reportado; estimated_cost_attempts y unknown_cost_attempts. Nunca llamar a known_cost_usd un gasto total exacto si hay desconocidos.
+
+Los dominios vienen del backend: no crear una lista estática en frontend que descarte moderación, práctico, evaluador, authoring o futuros dominios. key puede ser null si falta atribución. La serie devuelve solo períodos registrados; no llenar huecos inventando consumos.
+
+### Alumno individual y listado
+
+El detalle contiene course_cohort_id, student_id, as_of, policy, balance, recorded_totals, financial_quality, availability y physical. Los créditos de la cuenta coinciden con STUDENT/ADMIN para el mismo estado. La estadística física docente incluye todos sus dominios atribuibles, no solamente asistencia.
+
+[Respuesta individual completa](../examples/creditos/professor-student.json) y [listado completo con alumno sin asignación](../examples/creditos/professor-students.json) son fixtures listos para usar. No requieren leer Java.
+
+La tabla pagina candidatos de asignaciones + cuentas + usuarios con consumo atribuido, y Courses confirma a cada alumno. Por eso incluye alumnos con consumo sin presupuesto, pero no promete un padrón completo de estudiantes sin ningún hecho registrado. El frontend de Cursos puede usar su propio padrón autorizado para completar esos ceros, sin atribuirlos a esta API.
+
+La página tiene metadatos, items, unconfirmed_candidates, coverage y next_cursor. Un candidato que Courses no confirma no se expone. Puede haber página vacía y cursor siguiente: continuar hasta next_cursor=null. No usar el tamaño de items como total de matrícula.
+
+El histórico general puede contener cuentas estudiantiles históricas, sin acreditar su matrícula actual. La selección individual requiere matrícula actual; no inferir permisos a partir de esa diferencia.
+
+### Histórico con dominio y reservas
+
+[Historia docente completa](../examples/creditos/professor-history.json) y [reservas completas](../examples/creditos/professor-reservations.json).
+
+Cada fila identifica student_id, domain nullable, id, kind, occurred_at, direction, posted_delta, reservation, quality, late y related_attempt_id. No incluye actores administrativos, request_id, traceparent ni payloads.
+
+domain se obtiene del intento enlazado de la misma cohorte o de la atribución registrada en la operación económica de esa cuenta. Un cargo FIXED conserva su dominio lógico sin repartir el importe entre intentos. Una asignación o apertura consolidada no adquiere dominio por inferencia. MOVEMENTS y RESERVATIONS se muestran separados; EVENTS sigue siendo ADMIN.
+
+### Caso institucional que debe entender la pantalla
+
+Una moderación o evaluación puede tener tokens y costo USD positivo en physical.domains, pero no aparecer como débito del alumno. No calcular créditos descontados convirtiendo ese gasto físico. El cargo estudiantil es únicamente financial.balance.consumed y su historial canónico.
+
+La respuesta de ejemplo distingue el gasto registrado de moderación del consumo financiero de asistencia. Lo desconocido queda null con un subtotal conocido. Una key GLOBAL, COURSE o USER no cambia la autorización ni demuestra por sí sola el pagador.
+
+### Trabajo frontend y aceptación
+
+- [ ] Consumir los cuatro contratos nuevos para el panel docente, sin abrir ADMIN.
+- [ ] Usar créditos backend, no sumar enteros redondeados por alumno.
+- [ ] Mostrar USD solo en roles autorizados, nunca en STUDENT.
+- [ ] Distinguir agregado financiero, cargo individual y costo físico institucional.
+- [ ] Dominios dinámicos, estimaciones, desconocidos, reservas y ajustes visibles.
+- [ ] Tabla con alumnos sin asignación y estados de padrón/cobertura explícitos.
+- [ ] Paginar historia/listado sin asumir snapshot congelado.
+- [ ] Docente lector consulta pero no recarga; profesor ajeno y estudiante no acceden.
+- [ ] Probar dos cohortes y dos alumnos, GLOBAL/COURSE/USER y ausencia de datos.
+- [ ] Verificar saldo STUDENT/PROFESSOR/ADMIN, costos institucionales sin débito y ajuste tardío.
+- [ ] Diferenciar implementación local, merge, despliegue y E2E real.
+
+Estos endpoints están implementados en la rama de este incremento; la aceptación frontend, el SHA realmente desplegado, Gateway/Courses y la E2E siguen pendientes hasta obtener evidencia. No tocar flags ni tarifas para adaptar la pantalla.

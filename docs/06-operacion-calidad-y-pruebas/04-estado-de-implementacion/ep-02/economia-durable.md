@@ -5,8 +5,10 @@
 Se agrega CREDITS_V1 (100.000 créditos/USD), derivado centralmente del ledger actual.
 No cambia inicialización, recargas, pagadores, reservas, costos ni enforcement.
 STUDENT usa /me/ai-consumption y su historial; ADMIN consulta política, cuenta,
-historial y llamadas durables. Las APIs monetarias previas continúan y PROFESSOR
-no recibe permisos nuevos. Ver [contrato](../../../contracts/equipos/creditos-estudiantes.md)
+historial y llamadas durables. PROFESSOR consulta proyecciones aditivas de Créditos
+y USD de sus cohortes/alumnos, con autorización de lectura de Courses y auditoría;
+no obtiene acceso ADMIN. Las APIs monetarias previas continúan.
+Ver [contrato](../../../contracts/equipos/creditos-estudiantes.md)
 y [handoff](../../../contracts/equipos/handoff-integracion-creditos.md).
 No activar flags ni volver a sembrar precios o migraciones para usar esta proyección.
 La verificación desplegada debe comprobar SHA, Gateway, Courses y auditoría; IT local
