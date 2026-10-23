@@ -1,5 +1,10 @@
 # RAG sin IA con embeddings en proceso (2026-10-22)
 
+> **Nota (2026-10-23):** el punto 4 de este registro quedó superado por
+> [`2026-10-23-curso-sin-ia-gates.md`](2026-10-23-curso-sin-ia-gates.md) solo en cuanto a
+> `UNKNOWN`: con embeddings `onnx-local`, el RAG ya no se bloquea si Courses no responde.
+> Con embeddings externos, `UNKNOWN` sigue fail-closed.
+
 **Fecha:** 2026-10-22 · **Problema:** `prob-rag-sin-ia-embeddings-locales` · **Feature:** `fix/rag-always-on`
 · **Contratos:** aditivo (OpenAPI 4.4.0 → 4.10.0) · **Migración:** ninguna nueva; renumera V173→V176 y V174→V177
 
