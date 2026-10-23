@@ -325,6 +325,24 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void anOutputCapOverTheServiceCapIsAcceptedAndRunsWithTheServiceCap() throws Exception {
+    // Lo que manda Practical (4000 tokens, 15 s) contra un tope de 5: se recorta, no es un 400.
+    UUID course = UUID.randomUUID();
+    UUID id = UUID.randomUUID();
+    String json = body(id, "Compila.").replace("\"max_output_tokens\":5,\"timeout_ms\":30000",
+        "\"max_output_tokens\":4000,\"timeout_ms\":15000");
+    assertThat(json).contains("\"max_output_tokens\":4000");
+
+    mvc.perform(create(course, id, json)).andExpect(status().isAccepted());
+    assertThat(jdbc.queryForObject("select (request_payload->>'max_output_tokens')::int from llm.inference_operations"
+        + " where inference_id = ?", Integer.class, id)).isEqualTo(5);
+    worker.dispatch();
+
+    assertThat(read(course, id).path("status").asText()).isEqualTo("COMPLETED");
+    assertThat(modelCalls(course)).isEqualTo(1);
+  }
+
+  @Test
   void anInvalidRequestOrCallerIsRejectedWithItsStableCode() throws Exception {
     UUID course = UUID.randomUUID();
     UUID id = UUID.randomUUID();
