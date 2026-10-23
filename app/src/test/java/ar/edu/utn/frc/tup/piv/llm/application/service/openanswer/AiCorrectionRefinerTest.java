@@ -227,7 +227,7 @@ class AiCorrectionRefinerTest {
     assertThat(springRefiner(budgets, consumption, false).refine(question(false), PARTIAL).outcome())
         .isEqualTo(AiOutcome.APPLIED);
     verifyNoInteractions(budgets, consumption);
-    assertThat(new OpenAnswerAiProperties(true, 0.85, 0.6, 0.8, Duration.ofSeconds(1), DEADLINE, JUDGE_MIN_TIME, null)
+    assertThat(new OpenAnswerAiProperties(true, Duration.ofSeconds(1), DEADLINE, JUDGE_MIN_TIME, null)
         .courseBudgetEnabled()).as("sin dato, apagado").isFalse();
   }
 
@@ -285,14 +285,14 @@ class AiCorrectionRefinerTest {
 
   private AiCorrectionRefiner refiner(boolean enabled) {
     return new AiCorrectionRefiner(modes, provider(judge),
-        new OpenAnswerAiProperties(enabled, 0.85, 0.6, 0.8, Duration.ofSeconds(1), DEADLINE,
+        new OpenAnswerAiProperties(enabled, Duration.ofSeconds(1), DEADLINE,
             JUDGE_MIN_TIME, null), budget, clock::get);
   }
 
   private AiCorrectionRefiner springRefiner(
       CourseBudgetPort budgets, AiConsumptionQueryPort consumption, boolean budgetEnabled) {
     return new AiCorrectionRefiner(modes, provider(judge),
-        new OpenAnswerAiProperties(true, 0.85, 0.6, 0.8, Duration.ofSeconds(1), DEADLINE,
+        new OpenAnswerAiProperties(true, Duration.ofSeconds(1), DEADLINE,
             JUDGE_MIN_TIME, new OpenAnswerAiProperties.CourseBudget(budgetEnabled)),
         budgets, consumption);
   }
