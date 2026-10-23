@@ -43,7 +43,7 @@ class GatewayPermissionSourceTest {
   }
 
   @Test
-  void loadsOrganizationPermissionsAndForwardsTrustedIdentityContext() {
+  void loadsOrganizationPermissionsIgnoringUnknownSnapshotFieldsAndForwardsTrustedIdentityContext() {
     setRequestContext();
     server
         .expect(requestTo("http://users/internal/authz/users/" + USER_ID + "/permissions"))
@@ -57,7 +57,7 @@ class GatewayPermissionSourceTest {
         .andRespond(
             withSuccess(
                 """
-                {"user_id":"%s","organization_id":"%s","version":4,
+                {"user_id":"%s","organization_id":"%s","organization_slug":"tup","version":4,
                  "permissions":["llm.rag.read","llm.rag.write"]}
                 """.formatted(USER_ID, ORGANIZATION_ID),
                 MediaType.APPLICATION_JSON));
