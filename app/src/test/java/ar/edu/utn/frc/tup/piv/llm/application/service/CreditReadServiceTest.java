@@ -4,8 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -24,6 +27,7 @@ import java.time.LocalDate;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataAccessResourceFailureException;
 
 /** No se expone información cuando fallan membresía, almacenamiento o auditoría obligatoria. */
@@ -59,10 +63,22 @@ class CreditReadServiceTest {
     var history = new CreditHistoryQuery(course, student, CreditHistoryQuery.View.MOVEMENTS, null, new CreditHistoryQuery.Page(null,
         20), new CreditHistoryQuery.References(null, null));
     var physical = new CreditCallQuery(period, Map.of(), null, 20);
+    assertThatThrownBy(() -> service.auditAdministrativePolicy(actor)).isInstanceOf(EconomicFailure.class);
     assertThatThrownBy(() -> service.administrative(account, period, actor)).isInstanceOf(EconomicFailure.class);
     assertThatThrownBy(() -> service.administrativeHistory(history, actor)).isInstanceOf(EconomicFailure.class);
     assertThatThrownBy(() -> service.administrativeCalls(physical, actor)).isInstanceOf(EconomicFailure.class);
     verifyNoInteractions(memberships);
+  }
+
+  @Test
+  void policyReadAuditsStableResourceAndIdentityWithoutReadingAccountsOrCourses() {
+    service.auditAdministrativePolicy(actor);
+    service.auditAdministrativePolicy(actor);
+    var resources = ArgumentCaptor.forClass(UUID.class);
+    verify(audit, times(2)).record(eq("AI_CREDIT_POLICY_VIEWED"), eq("ai-credit-policy"), resources.capture(),
+        eq(actor), eq("{\"policy_version\":\"CREDITS_V1\"}"));
+    assertThat(resources.getAllValues()).doesNotContainNull().containsOnly(resources.getValue());
+    verifyNoInteractions(queries, calls, memberships);
   }
 
   @Test

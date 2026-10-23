@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditLoggingPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditCallQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditQueryPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.CreditPresentationPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
@@ -20,6 +21,9 @@ import org.springframework.stereotype.Service;
 public final class CreditReadService {
   /** Recurso de auditoría del listado; no es identidad de usuario. */
   private static final UUID CALLS_RESOURCE = UUID.nameUUIDFromBytes("credit-physical-calls".getBytes(StandardCharsets.UTF_8));
+  /** Identidad estable de la política consultada, no de una cuenta o persona. */
+  private static final UUID POLICY_RESOURCE = UUID.nameUUIDFromBytes(
+      ("credit-policy:" + CreditPresentationPolicy.VERSION).getBytes(StandardCharsets.UTF_8));
   /** Lectura canónica. */
   private final CreditQueryPort queries;
   /** Lectura física. */
@@ -59,6 +63,13 @@ public final class CreditReadService {
     }
     students.require(query.course(), actor.delegatedUserId(), actor);
     return queries.history(query);
+  }
+
+  /** Audita antes de construir o exponer la política constante.
+   * @param actor autoridad ADMIN ya validada */
+  public void auditAdministrativePolicy(CallerIdentity actor) {
+    record("AI_CREDIT_POLICY_VIEWED", "ai-credit-policy", POLICY_RESOURCE, actor,
+        "{\"policy_version\":\"" + CreditPresentationPolicy.VERSION + "\"}");
   }
 
   /** @param account cuenta de lectura autorizada ADMIN

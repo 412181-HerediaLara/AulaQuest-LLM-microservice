@@ -40,7 +40,8 @@ public final class AdminCreditController {
   /** @return fórmula y política inmutable */
   @GetMapping("/credit-policy")
   public CreditResponses.AdminPolicy policy() {
-    authorization.requireConsumptionAdmin();
+    var actor = authorization.requireConsumptionAdmin();
+    service.auditAdministrativePolicy(actor);
     return CreditResponseMapper.administrativePolicy();
   }
 

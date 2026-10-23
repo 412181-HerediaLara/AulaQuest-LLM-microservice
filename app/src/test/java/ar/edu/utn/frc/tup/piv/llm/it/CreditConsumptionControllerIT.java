@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
@@ -161,6 +162,10 @@ class CreditConsumptionControllerIT extends AbstractIntegrationIT {
     assertThat(policy.path("version").asText()).isEqualTo("CREDITS_V1");
     assertThat(policy.path("factor").asText()).isEqualTo("100000");
     assertThat(policy.path("source_unit").asText()).isEqualTo("USD");
+    verify(audit).record(eq("AI_CREDIT_POLICY_VIEWED"), eq("ai-credit-policy"), any(), any(),
+        eq("{\"policy_version\":\"CREDITS_V1\"}"));
+    assertThat(jdbc.queryForObject("select count(*) from llm.audit_events where action='AI_CREDIT_POLICY_VIEWED'"
+        + " and resource_type='ai-credit-policy' and actor_user_id=?", Integer.class, TEACHER)).isPositive();
     var old = response(human(get("/api/llm/me/ai-economic-balance").param("course_cohort_id", course.toString()),
         student, "STUDENT"));
     assertThat(old.path("allocated_usd").asText()).isEqualTo("0.50000000");
@@ -169,6 +174,17 @@ class CreditConsumptionControllerIT extends AbstractIntegrationIT {
     var empty = response(asHumanAdmin(get(ADMIN + "/calls").param("course_cohort_id", course.toString())
         .param("model", "' OR 1=1 --")));
     assertThat(empty.path("items").size()).isZero();
+  }
+
+  @Test
+  void policyAuditFailureReturnsServiceUnavailableWithoutExposingPolicy() throws Exception {
+    doThrow(new DataAccessResourceFailureException("synthetic policy audit failure"))
+        .when(audit).record(eq("AI_CREDIT_POLICY_VIEWED"), anyString(), any(), any(), anyString());
+    var blocked = call(asHumanAdmin(get(ADMIN + "/credit-policy")));
+    assertThat(blocked.getStatus()).isEqualTo(503);
+    assertThat(json.readTree(blocked.getContentAsString()).has("code")).isTrue();
+    assertThat(blocked.getContentAsString()).doesNotContain("CREDITS_V1", "100000", "rounding",
+        "synthetic policy audit failure");
   }
 
   private void allocation(String value) {
@@ -180,16 +196,16 @@ class CreditConsumptionControllerIT extends AbstractIntegrationIT {
 
   @Test
   void administrativeM2mUsesExistingScopeAndEveryPersonalReadIsAudited() throws Exception {
-    for (String path : new String[] {"/credits", "/credits/history", "/calls"}) {
+    for (String path : new String[] {"/credits", "/credits/history", "/calls", "/credit-policy"}) {
       var request = get(ADMIN + path).param("course_cohort_id", course.toString());
-      if (!path.equals("/calls")) {
+      if (path.startsWith("/credits")) {
         request.param("student_id", student.toString());
       }
       response(request.header("X-Principal-Type", "service").header("X-Service-Id", "backoffice-service")
           .header("X-Service-Scopes", "llm.golden-set.manage").header("X-Delegated-User", TEACHER.toString())
           .header("X-Actor-Id", TEACHER.toString()).header("X-User-Roles", "ADMIN"));
     }
-    verify(audit, times(3)).record(anyString(), anyString(), any(), any(), anyString());
+    verify(audit, times(4)).record(anyString(), anyString(), any(), any(), anyString());
   }
 
   private void physical(String domain, UUID attributed, Integer input, Integer output) {
