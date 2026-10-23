@@ -327,9 +327,25 @@ class RagChatServiceAiDisabledTest {
   }
 
   @Test
-  void unknownConEmbeddingsLocalesSigueBloqueado() {
+  void unknownConEmbeddingsLocalesRespondeExtractivoSinModelo() {
     InProcessEmbeddings inProcess = mock(InProcessEmbeddings.class);
     when(inProcess.forCourse(cohort)).thenReturn(true);
+    RagChatService service = createService(new CourseAiGuard(
+        id -> CourseAiMode.UNKNOWN, id -> CalibrationPermission.DENIED, inProcess));
+    when(embeddings.embed(anyString(), any()))
+        .thenReturn(new EmbeddingResult(new float[768], InProcessEmbeddings.PROVIDER, "e5"));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(List.of(dockerChunk()));
+
+    RagChatService.Response response = service.responder(docker(), UUID.randomUUID(), actor);
+
+    assertThat(response.respuesta()).contains("Docker es un contenedor");
+    verify(models, never()).invokeWithActor(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void unknownConEmbeddingsExternosSigueBloqueado() {
+    InProcessEmbeddings inProcess = mock(InProcessEmbeddings.class);
+    when(inProcess.forCourse(cohort)).thenReturn(false);
     RagChatService service = createService(new CourseAiGuard(
         id -> CourseAiMode.UNKNOWN, id -> CalibrationPermission.DENIED, inProcess));
 
