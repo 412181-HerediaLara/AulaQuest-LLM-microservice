@@ -4,26 +4,19 @@ import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 // Camino con IA del corrector (llm.open-answer.ai.*), apagado por defecto.
-// Los umbrales son provisorios hasta calibrarlos con respuestas reales (H02 T2).
 // `//` y no Javadoc: Checkstyle exige @param por componente y PMD CommentSize
 // topa el Javadoc en 6 líneas para records con muchos componentes.
 // - enabled: si el camino con IA está encendido.
-// - acceptSimilarity / rejectSimilarity: umbrales para aceptar o rechazar sin
-//   el juez.
-// - judgeMinConfidence: confianza mínima del juez para decidir solo.
 // - timeout: espera máxima de cada intento al Gateway; no mayor que el plazo,
 //   que es el que manda sobre el total.
-// - deadline: plazo de todo el camino (similitud y juez), debajo del corte del
-//   API Gateway.
+// - deadline: plazo de todo el camino (modo del curso, bolsa y evaluación con
+//   la rúbrica), debajo del corte del API Gateway.
 // - judgeMinTime: lo mínimo (positivo) que tiene que quedar del plazo para
-//   llamar al juez.
+//   llamar al modelo.
 // - courseBudget: corte por bolsa agotada del curso (L7); sin dato, apagado.
 @ConfigurationProperties(prefix = "llm.open-answer.ai")
 public record OpenAnswerAiProperties(
     boolean enabled,
-    double acceptSimilarity,
-    double rejectSimilarity,
-    double judgeMinConfidence,
     Duration timeout,
     Duration deadline,
     Duration judgeMinTime,

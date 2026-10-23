@@ -6,12 +6,17 @@ eureka:
 
 # Los ITs comparten un único PostgreSQL Testcontainers, pero Spring crea contextos
 # distintos según sus mocks y propiedades. El pool por defecto (10 conexiones y
-# 10 idle) podía superar max_connections=100 al acumularse esos contextos.
+# 10 idle) podía superar max_connections=100 al acumularse esos contextos. Con
+# más de 25 contextos en caché, 4 por pool tampoco alcanza: idle-timeout (10 s,
+# el mínimo de Hikari) hace que un contexto sin uso suelte sus conexiones en vez
+# de retenerlas los 10 min del default.
 spring:
   datasource:
     hikari:
       maximum-pool-size: 4
       minimum-idle: 0
+      # Hikari lo lee en milisegundos, sin unidad.
+      idle-timeout: 10000
   # Al terminar la JVM de tests los contenedores bajan antes que los contextos cacheados: los
   # workers @Scheduled quedan esperando una conexión a un Postgres que ya no existe y el cierre
   # agotaba los 30 s por fase del default, hasta que surefire mataba el fork. 5 s alcanza para

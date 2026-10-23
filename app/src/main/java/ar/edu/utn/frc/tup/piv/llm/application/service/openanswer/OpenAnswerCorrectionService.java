@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.CorrectionCommandValidator.ValidCorrection;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedTextScreen;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiOutcome;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionPath;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionVerdict;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CoverageCorrector;
@@ -44,8 +45,9 @@ public class OpenAnswerCorrectionService {
   /** Versión de las reglas del camino sin IA. */
   static final String CORRECTOR_VERSION = "open-answer-no-ai-v1";
 
-  /** Versión del camino con IA: reglas, embeddings y juez. */
-  static final String AI_CORRECTOR_VERSION = "open-answer-ai-v1";
+  /** Versión del camino con IA: evaluación con la rúbrica del docente
+   * (registro 2026-10-23). La v1 era similitud por embeddings y juez. */
+  static final String AI_CORRECTOR_VERSION = "open-answer-ai-v2";
 
   /** Métrica de correcciones por camino, motivo y origen del material. */
   static final String CORRECTIONS = "llm.open_answer.corrections";
@@ -116,8 +118,12 @@ public class OpenAnswerCorrectionService {
     boolean completed = false;
     try {
       OpenAnswerCorrectionResult result = evaluate(command.courseCohortId(), valid);
-      idempotency.complete(OPERATION, owner, key, null, mapper.valueToTree(result));
-      completed = true;
+      // D7: una falla de la IA no queda fijada; el finally libera la clave y
+      // un reintento con la misma vuelve a intentar con IA.
+      if (result.aiOutcome() != AiOutcome.UNAVAILABLE) {
+        idempotency.complete(OPERATION, owner, key, null, mapper.valueToTree(result));
+        completed = true;
+      }
       record(result, caller.requestId());
       return result;
     } finally {
@@ -135,16 +141,16 @@ public class OpenAnswerCorrectionService {
     CorrectionVerdict verdict =
         CoverageCorrector.correct(valid.studentAnswer(), keyTerms, valid.tolerance());
     boolean suspect = TEXT_SCREEN.rejectionReason(valid.studentAnswer()).isPresent();
-    Optional<CorrectionVerdict> withAi = refiner.refine(
+    AiCorrectionRefiner.AiRefinement withAi = refiner.refine(
         new AiCorrectionRefiner.AiQuestion(courseCohortId, valid.questionStatement(),
-            reference.fragments(), valid.studentAnswer(), suspect),
+            valid.gradingInstructions(), reference.fragments(), valid.studentAnswer(), suspect),
         verdict);
-    if (withAi.isPresent()) {
-      return new OpenAnswerCorrectionResult(
-          withAi.get(), CorrectionPath.AI, reference.kind(), suspect, AI_CORRECTOR_VERSION);
+    if (withAi.outcome() == AiOutcome.APPLIED) {
+      return new OpenAnswerCorrectionResult(withAi.verdict(), CorrectionPath.AI, reference.kind(),
+          suspect, AI_CORRECTOR_VERSION, AiOutcome.APPLIED, withAi.evaluation());
     }
-    return new OpenAnswerCorrectionResult(
-        verdict, CorrectionPath.NO_AI, reference.kind(), suspect, CORRECTOR_VERSION);
+    return new OpenAnswerCorrectionResult(verdict, CorrectionPath.NO_AI, reference.kind(), suspect,
+        CORRECTOR_VERSION, withAi.outcome(), null);
   }
 
   // La misma clave con otro cuerpo es un error del llamador; con el pedido
@@ -187,17 +193,20 @@ public class OpenAnswerCorrectionService {
             "path", result.path().name(),
             "review_reason", result.verdict().reason().name(),
             "reference_kind", result.referenceKind().name(),
-            "suspect_answer", Boolean.toString(result.suspectAnswer()))
+            "suspect_answer", Boolean.toString(result.suspectAnswer()),
+            "ai_outcome", result.aiOutcome().name())
         .increment();
     if (LOG.isInfoEnabled()) {
+      // Nunca la justificación ni la rúbrica: son solo para el docente.
       LOG.info(
           "Corrección de pregunta abierta request_id={} path={} review_reason={} reference_kind={}"
-              + " suspect_answer={}",
+              + " suspect_answer={} ai_outcome={}",
           requestId,
           result.path(),
           result.verdict().reason(),
           result.referenceKind(),
-          result.suspectAnswer());
+          result.suspectAnswer(),
+          result.aiOutcome());
     }
   }
 }
