@@ -22,14 +22,14 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
 /** Modelos por función de un curso (ADR-027 §4): Tutor, Moderador, Evaluador,
- * Embeddings, Evaluador de prácticos y Copiloto de autoría. Sin personalizar,
- * rige la global. */
+ * Embeddings, Evaluador de prácticos, Copiloto de autoría y Corrector de
+ * preguntas abiertas. Sin personalizar, rige la global. */
 @Service
 public class CourseModelAssignmentService {
   /** Funciones que un curso puede personalizar; el Generador sigue global. */
   static final List<ModelFunction> COURSE_FUNCTIONS = List.of(ModelFunction.TUTOR, ModelFunction.MODERATOR,
       ModelFunction.EVALUATOR, ModelFunction.EMBEDDING, ModelFunction.PRACTICAL_GRADER,
-      ModelFunction.AUTHORING);
+      ModelFunction.AUTHORING, ModelFunction.OPEN_ANSWER_GRADER);
 
   /** Respaldos que admite el Tutor. */
   private static final int MAX_BACKUPS = 2;

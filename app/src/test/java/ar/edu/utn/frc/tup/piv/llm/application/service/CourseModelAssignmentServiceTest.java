@@ -140,6 +140,20 @@ class CourseModelAssignmentServiceTest {
         List.of(model, UUID.randomUUID()), ACTOR)).hasMessageContaining("Solo el tutor admite respaldos");
   }
 
+  // D6 (registro 2026-10-23): el corrector no se calibra acá, así que rige apenas se asigna.
+  @Test
+  void theOpenAnswerGraderRulesRightAwayWithoutBackups() {
+    UUID model = UUID.randomUUID();
+    when(courses.candidates(List.of(model))).thenReturn(List.of(chat(model, UUID.randomUUID(), null)));
+
+    var view = service.assign(COURSE, ModelFunction.OPEN_ANSWER_GRADER, List.of(model), ACTOR);
+
+    assertThat(view.activationState()).isEqualTo("ACTIVE");
+    verify(courses).replace(COURSE, "open_answer_grader", new Assignment(model, List.of(), "ACTIVE"), ACTOR);
+    assertThatThrownBy(() -> service.assign(COURSE, ModelFunction.OPEN_ANSWER_GRADER,
+        List.of(model, UUID.randomUUID()), ACTOR)).hasMessageContaining("Solo el tutor admite respaldos");
+  }
+
   @Test
   void theAuthoringCopilotRunsRightAwayWithoutBackups() {
     UUID model = UUID.randomUUID();
@@ -202,6 +216,21 @@ class CourseModelAssignmentServiceTest {
     when(courses.delete(COURSE, "practical_grader")).thenReturn(true);
 
     assertThat(withTrigger.reset(COURSE, ModelFunction.PRACTICAL_GRADER).source()).isEqualTo("GLOBAL");
+
+    verifyNoInteractions(recalibration);
+  }
+
+  // Cambiar o sacar el modelo del corrector no toca la calibración del evaluador del tutor.
+  @Test
+  void goingBackToTheGlobalOpenAnswerGraderDoesNotRecalibrate() {
+    var recalibration = mock(ar.edu.utn.frc.tup.piv.llm.application.worker.RecalibrationScheduler
+        .RecalibrationTrigger.class);
+    var withTrigger = new CourseModelAssignmentService(courses, global, providers, recalibration);
+    when(global.loadRuntime(any())).thenReturn(new ModelCandidateChainPort.RuntimeChain(
+        ModelFunction.OPEN_ANSWER_GRADER, true, List.of(candidate(0, UUID.randomUUID()))));
+    when(courses.delete(COURSE, "open_answer_grader")).thenReturn(true);
+
+    assertThat(withTrigger.reset(COURSE, ModelFunction.OPEN_ANSWER_GRADER).source()).isEqualTo("GLOBAL");
 
     verifyNoInteractions(recalibration);
   }
@@ -291,12 +320,13 @@ class CourseModelAssignmentServiceTest {
         .thenThrow(new org.springframework.dao.InvalidDataAccessApiUsageException("sin modelo"));
     when(global.loadRuntime(ModelFunction.PRACTICAL_GRADER)).thenThrow(new IllegalStateException("sin modelo"));
     when(global.loadRuntime(ModelFunction.AUTHORING)).thenThrow(new IllegalStateException("sin modelo"));
+    when(global.loadRuntime(ModelFunction.OPEN_ANSWER_GRADER)).thenThrow(new IllegalStateException("sin modelo"));
 
     var views = service.list(COURSE);
 
     assertThat(views).extracting(CourseModelAssignmentService.FunctionView::function).containsExactly(
         ModelFunction.TUTOR, ModelFunction.MODERATOR, ModelFunction.EVALUATOR, ModelFunction.EMBEDDING,
-        ModelFunction.PRACTICAL_GRADER, ModelFunction.AUTHORING);
+        ModelFunction.PRACTICAL_GRADER, ModelFunction.AUTHORING, ModelFunction.OPEN_ANSWER_GRADER);
     assertThat(views.get(0).source()).isEqualTo("GLOBAL");
     assertThat(views.get(0).backups()).containsExactly(globalBackup);
     assertThat(views.get(1).source()).isEqualTo("COURSE");
