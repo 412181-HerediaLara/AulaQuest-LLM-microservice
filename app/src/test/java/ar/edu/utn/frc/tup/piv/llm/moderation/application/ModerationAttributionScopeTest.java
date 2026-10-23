@@ -45,6 +45,10 @@ class ModerationAttributionScopeTest {
       seen.set(AiCallScope.current());
       return Optional.of(VERDICT);
     });
+    when(router.route(any(ClassificationRequest.class))).thenAnswer(call -> {
+      seen.set(AiCallScope.current());
+      return new RoundRobinModerationRouter.Routing(VERDICT, false);
+    });
   }
 
   @Test

@@ -146,6 +146,7 @@ class ModerationGatewayWiringTest {
     router.classify(REQUEST);
 
     assertThat(router.classify(REQUEST)).isEmpty();
+    assertThat(router.route(REQUEST).outOfService()).as("sin cuota la IA queda fuera de servicio").isTrue();
   }
 
   @Test
@@ -246,7 +247,9 @@ class ModerationGatewayWiringTest {
     var queue = factory.queue(classifier, 3000);
     chat.classify(REQUEST);
 
-    assertThatThrownBy(() -> chat.classify(REQUEST)).isInstanceOf(BudgetExceededException.class);
+    assertThatThrownBy(() -> chat.classify(REQUEST))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationQuotaExhaustedException.class)
+        .hasCauseInstanceOf(BudgetExceededException.class);
 
     assertThat(queue.classify(REQUEST).flagged()).isFalse();
     assertThat(budget.snapshot(ModelFunction.SOCIAL_MODERATION_QUEUE).calls()).isEqualTo(1);

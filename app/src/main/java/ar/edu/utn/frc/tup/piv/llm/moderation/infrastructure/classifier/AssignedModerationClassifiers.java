@@ -79,10 +79,17 @@ public class AssignedModerationClassifiers {
     return snapshot.get();
   }
 
-  /** Lee la asignación al arrancar. No pensado para extensión. */
+  /** Lee la asignación al arrancar. Un error acá no puede frenar el arranque de
+   * todo el servicio: rige la configuración y el refresco reintenta. No pensado
+   * para extensión. */
   @EventListener(ApplicationReadyEvent.class)
   public void loadAtStartup() {
-    refresh();
+    try {
+      refresh();
+    } catch (RuntimeException unexpected) {
+      LOG.warn("No se pudo leer la asignación de la moderación social al arrancar ({}); rige"
+          + " llm.moderation.classifiers", unexpected.getClass().getSimpleName());
+    }
   }
 
   /** Relee la asignación; si la base o el almacén de keys no responden
@@ -137,8 +144,9 @@ public class AssignedModerationClassifiers {
           deployment.id(), deployment.modelId());
       return Optional.empty();
     }
-    String apiKey = secrets.resolve(credential.get().secretHandle()).get(API_KEY);
     try {
+      // Una key que ya no está en el Vault (o ilegible) inutiliza solo este deployment.
+      String apiKey = secrets.resolve(credential.get().secretHandle()).get(API_KEY);
       String baseUrl = classifierBaseUrl(credential.get().configuration().get(BASE_URL));
       return Optional.of(classifier(kind.get(), baseUrl, apiKey, deployment.modelId()));
     } catch (IllegalStateException | IllegalArgumentException unusable) {
