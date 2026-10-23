@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderFundsEntry;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiProviderFundsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiProviderFundsPort.FundedKey;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.FundsAmount;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -70,6 +71,16 @@ public class AiCredentialFundsService {
    *     son de cada docente */
   public List<CredentialBalance> credentials(boolean includeNonAi) {
     return balances(KeyAccess.admin(), includeNonAi);
+  }
+
+  /** @param filter período del gasto y si cuenta el consumo de cursos sin IA
+   * @return cada key global y de curso con su saldo y lo que gastó en el
+   *     período; el saldo no depende del período */
+  public List<KeySpend> credentialsInPeriod(ConsumptionFilter filter) {
+    Map<UUID, BigDecimal> spent = queries.spentInPeriod(filter).byCredential();
+    return credentials(filter.includeNonAi()).stream()
+        .map(balance -> new KeySpend(balance, spent.getOrDefault(balance.credentialId(), zero())))
+        .toList();
   }
 
   /** @param access keys que se pueden ver
@@ -216,6 +227,10 @@ public class AiCredentialFundsService {
    * @param reason motivo
    * @param idempotencyKey clave de idempotencia */
   public record FundsChange(String amountUsd, String reason, UUID idempotencyKey) { }
+
+  /** @param balance saldo de la key
+   * @param periodSpentUsd lo que gastó la key en el período pedido */
+  public record KeySpend(CredentialBalance balance, BigDecimal periodSpentUsd) { }
 
   /** @param key key
    * @param funds saldo cargado y desde cuándo se cuenta el consumo

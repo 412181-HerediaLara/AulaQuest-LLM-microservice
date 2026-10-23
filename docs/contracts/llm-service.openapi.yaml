@@ -20,6 +20,9 @@ info:
     `ProviderBalance` pasa a ser la suma de sus keys globales y de curso, con `keys` y `without_key_usd`
     (consumo sin key, que no tiene saldo). `PUT /admin/consumption/providers/{provider_key}/funds` queda
     deprecado: se sigue guardando y auditando, pero el saldo que devuelve sale de las keys.
+    Gasto del período: `GET /admin/consumption/providers` y `GET /admin/consumption/credentials` aceptan `from` y
+    `to` (por defecto el mes en curso) y devuelven `period`; cada key trae `period_spent_usd` y cada proveedor la
+    suma de sus keys (`period_spent_usd`) y lo gastado sin key (`period_without_key_usd`). El saldo no cambia.
 
     ## Cambios de la 4.14.0
 
@@ -968,11 +971,11 @@ paths:
     get:
       tags: [AI consumption]
       summary: Approximate balance of each global and course key (task 10131)
-      description: 'Funds are kept per key. Since 4.15.0 consumption is the cost of the tokens of the calls of the key (ai_call_log.credential_id) since its last correction, and course keys are listed too; personal keys are not. ADMIN only.'
+      description: 'Funds are kept per key. Since 4.15.0 consumption is the cost of the tokens of the calls of the key (ai_call_log.credential_id) since its last correction, and course keys are listed too; personal keys are not. Each item also carries period_spent_usd, what the key spent between from and to (the current month by default), priced the same way; the balance does not depend on the period. ADMIN only.'
       operationId: listAiCredentialFunds
       security: [{gatewayUser: []}, {gatewayService: []}]
-      parameters: [{name: include_non_ai, in: query, required: false, schema: {type: string, enum: ['true', 'false']}}]
-      responses: {'200': {description: One item per global key, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialFundsPage'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+      parameters: [{$ref: '#/components/parameters/ConsumptionFrom'}, {$ref: '#/components/parameters/ConsumptionTo'}, {name: include_non_ai, in: query, required: false, schema: {type: string, enum: ['true', 'false']}}]
+      responses: {'200': {description: One item per global and course key, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialFundsPage'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/consumption/credentials/{credential_id}/funds:
     put:
       tags: [AI consumption]
@@ -2630,9 +2633,11 @@ paths:
         `without_key_usd` es el consumo registrado sin key, que no tiene saldo. Un proveedor sin keys no lleva saldo
         y aparece solo si tiene consumo sin key. `remaining_usd` = cargado - consumido y puede ser negativo. Hoy ningún proveedor se consulta en vivo: todo
         ítem es `DECLARED_ONLY` y `live_credit` es null. `last_funds_update` es null si nunca se declaró.
+        `period_spent_usd` es lo que gastaron sus keys entre `from` y `to` (por defecto el mes en curso) y
+        `period_without_key_usd` lo que gastó sin key en ese período; el saldo no depende del período.
       operationId: listAiConsumptionProviders
       security: [{gatewayUser: []}, {gatewayService: []}]
-      parameters: [{$ref: '#/components/parameters/IncludeNonAi'}]
+      parameters: [{$ref: '#/components/parameters/ConsumptionFrom'}, {$ref: '#/components/parameters/ConsumptionTo'}, {$ref: '#/components/parameters/IncludeNonAi'}]
       responses:
         '200': {description: Saldo por proveedor, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderBalanceList'}}}}
         '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
@@ -7013,10 +7018,11 @@ components:
         last_movement:
           oneOf: [{$ref: '#/components/schemas/KeyFundsMovement'}, {type: 'null'}]
         last_updated_at: {type: string, format: date-time, nullable: true, description: 'Same as last_movement.at; kept for compatibility'}
+        period_spent_usd: {type: string, description: 'What the key spent in the period asked for; only in GET /admin/consumption/credentials (4.15.0)'}
     CredentialFundsPage:
       type: object
-      required: [items]
-      properties: {items: {type: array, items: {$ref: '#/components/schemas/CredentialFundsItem'}}}
+      required: [period, items]
+      properties: {period: {$ref: '#/components/schemas/ConsumptionPeriod'}, items: {type: array, items: {$ref: '#/components/schemas/CredentialFundsItem'}}}
     CourseModelAssignmentPage:
       type: object
       required: [items]
@@ -7929,10 +7935,12 @@ components:
           properties: {by: {type: string, format: uuid}, at: {type: string, format: date-time}}
         keys: {type: integer, minimum: 0, description: 'Global and course keys summed (4.15.0)'}
         without_key_usd: {$ref: '#/components/schemas/UsdAmount', description: 'Consumption recorded without a key; it has no balance (4.15.0)'}
+        period_spent_usd: {$ref: '#/components/schemas/UsdAmount', description: 'What its keys spent in the period asked for; only in GET /admin/consumption/providers (4.15.0)'}
+        period_without_key_usd: {$ref: '#/components/schemas/UsdAmount', description: 'What it spent without a key in that period; only in the GET (4.15.0)'}
     ProviderBalanceList:
       type: object
-      required: [estimated, items]
-      properties: {estimated: {type: boolean, const: true}, items: {type: array, items: {$ref: '#/components/schemas/ProviderBalance'}}}
+      required: [estimated, period, items]
+      properties: {estimated: {type: boolean, const: true}, period: {$ref: '#/components/schemas/ConsumptionPeriod'}, items: {type: array, items: {$ref: '#/components/schemas/ProviderBalance'}}}
     ProviderFundsInput:
       type: object
       required: [amount_usd, reason]

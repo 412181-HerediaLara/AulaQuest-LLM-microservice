@@ -22,11 +22,13 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.KeyFundsMovement;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderFundsEntry;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderUsage;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort.PeriodSpend;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiProviderFundsPort.FundedKey;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiProviderFundsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EnabledModelDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService.CredentialBalance;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionAmountException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
@@ -35,6 +37,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
@@ -118,6 +121,30 @@ class AiProviderFundsServiceTest {
       assertThat(provider.keys().withoutKeyUsd()).isEqualByComparingTo("0.5");
       assertThat(provider.lastUpdate().createdBy()).isEqualTo(ADMIN);
     });
+  }
+
+  @Test
+  void inThePeriodAProviderAddsUpWhatItsKeysSpentAndKeepsWhatItSpentWithoutAKeyApart() {
+    var october = new ConsumptionFilter(LocalDate.parse("2026-10-01"), LocalDate.parse("2026-10-10"), false);
+    var production = key("openai-compatible", "Groq producción", "20.0000", "3.25");
+    var router = key("openai-compatible", "OpenRouter", "5.0000", "1.00");
+    var acme = key("acme", "Acme", null, "0");
+    when(credentialFunds.credentials(false)).thenReturn(List.of(production, router, acme));
+    when(queries.consumedWithoutCredential(false)).thenReturn(Map.of("openai-compatible", new BigDecimal("0.5")));
+    when(queries.spentInPeriod(october)).thenReturn(new PeriodSpend(
+        Map.of(production.credentialId(), new BigDecimal("1.20"), router.credentialId(), new BigDecimal("0.30")),
+        Map.of("openai-compatible", new BigDecimal("0.05"))));
+
+    var result = service.providersInPeriod(october);
+
+    assertThat(result).extracting(spend -> spend.balance().providerKey())
+        .containsExactly("acme", "openai-compatible");
+    assertThat(result.get(0).periodSpentUsd()).isEqualByComparingTo("0");
+    assertThat(result.get(0).periodWithoutKeyUsd()).isEqualByComparingTo("0");
+    assertThat(result.get(1).periodSpentUsd()).isEqualByComparingTo("1.50");
+    assertThat(result.get(1).periodWithoutKeyUsd()).isEqualByComparingTo("0.05");
+    assertThat(result.get(1).balance().consumedUsd()).isEqualByComparingTo("4.25");
+    verify(credentialFunds).credentials(false);
   }
 
   @Test

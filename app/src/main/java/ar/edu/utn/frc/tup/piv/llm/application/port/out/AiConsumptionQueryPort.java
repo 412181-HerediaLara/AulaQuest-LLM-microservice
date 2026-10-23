@@ -62,6 +62,12 @@ public interface AiConsumptionQueryPort {
    *     descuenta de ningún saldo */
   Map<String, BigDecimal> consumedWithoutCredential(boolean includeNonAi);
 
+  // Gasto del período (2026-10-23): lo que gastó cada key entre dos fechas, con
+  // la misma valorización de los tokens que el saldo.
+  /** @param filter período y si cuenta los cursos sin IA
+   * @return lo gastado por cada key y, aparte, lo gastado sin key */
+  PeriodSpend spentInPeriod(ConsumptionFilter filter);
+
   /** @param courseCohortId curso-cohorte
    * @param includeNonAi si cuenta el consumo cuando el curso no usa IA
    * @return el costo exacto acumulado de cada usuario del curso */
@@ -76,4 +82,11 @@ public interface AiConsumptionQueryPort {
    * @return una pagina de consumo por usuario y curso, de mayor a menor
    *     consumo, con el total de filas de la consulta */
   UserConsumptionPage users(UserQuery query);
+
+  /** @param byCredential gasto de cada key con llamadas, por id de key
+   * @param withoutCredential gasto de las llamadas sin key, por proveedor */
+  record PeriodSpend(Map<UUID, BigDecimal> byCredential, Map<String, BigDecimal> withoutCredential) {
+    /** Un período sin gasto. */
+    public static final PeriodSpend NONE = new PeriodSpend(Map.of(), Map.of());
+  }
 }

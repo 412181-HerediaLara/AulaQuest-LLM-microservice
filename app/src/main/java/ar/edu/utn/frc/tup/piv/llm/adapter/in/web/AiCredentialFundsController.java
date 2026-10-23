@@ -1,12 +1,15 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ConsumptionPeriodResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.CredentialFundsItem;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.CredentialSpendItem;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.FundsChanges;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ProviderFundsRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService.KeyAccess;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
+import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -36,20 +39,33 @@ public class AiCredentialFundsController {
   /** ADMIN. */
   private final GoldenSetAuthorization authorization;
 
+  /** Reloj UTC, para el período por defecto. */
+  private final Clock clock;
+
   /** @param fundsParam saldo y carga por key
-   * @param authorizationParam ADMIN */
-  public AiCredentialFundsController(AiCredentialFundsService fundsParam, GoldenSetAuthorization authorizationParam) {
+   * @param authorizationParam ADMIN
+   * @param clockParam reloj UTC */
+  public AiCredentialFundsController(AiCredentialFundsService fundsParam, GoldenSetAuthorization authorizationParam,
+      Clock clockParam) {
     this.funds = fundsParam;
     this.authorization = authorizationParam;
+    this.clock = clockParam;
   }
 
-  /** @param includeNonAi si cuenta el consumo de cursos sin IA; por defecto false
-   * @return el saldo de cada key global y de curso activa */
+  /** @param from primer dia del gasto, ISO-8601; por defecto el inicio del mes
+   * @param to ultimo dia del gasto, ISO-8601; por defecto hoy
+   * @param includeNonAi si cuenta el consumo de cursos sin IA; por defecto false
+   * @return el saldo de cada key global y de curso activa y lo que gastó en el
+   *     periodo; el saldo no depende del periodo */
   @GetMapping("/credentials")
-  public CredentialsResponse credentials(@RequestParam(name = "include_non_ai", required = false) String includeNonAi) {
+  public CredentialsResponse credentials(
+      @RequestParam(name = "from", required = false) String from,
+      @RequestParam(name = "to", required = false) String to,
+      @RequestParam(name = "include_non_ai", required = false) String includeNonAi) {
     authorization.requireConsumptionAdmin();
-    return new CredentialsResponse(funds.credentials(ConsumptionFilter.parseIncludeNonAi(includeNonAi)).stream()
-        .map(CredentialFundsItem::from).toList());
+    var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
+    return new CredentialsResponse(ConsumptionPeriodResponse.of(filter),
+        funds.credentialsInPeriod(filter).stream().map(CredentialSpendItem::from).toList());
   }
 
   /** Corregir saldo: fija el saldo actual de la key.
@@ -83,6 +99,7 @@ public class AiCredentialFundsController {
         funds.topUp(KeyAccess.admin(), credentialId, FundsChanges.of(body, idempotencyKey), actor));
   }
 
-  /** @param items una por key global o de curso */
-  public record CredentialsResponse(List<CredentialFundsItem> items) { }
+  /** @param period período del gasto
+   * @param items una por key global o de curso */
+  public record CredentialsResponse(ConsumptionPeriodResponse period, List<CredentialSpendItem> items) { }
 }

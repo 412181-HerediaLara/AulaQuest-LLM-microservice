@@ -18,16 +18,19 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.FundsMovement;
 import ar.edu.utn.frc.tup.piv.llm.application.model.KeyFundsMovement;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderFundsEntry;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort.PeriodSpend;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiProviderFundsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiProviderFundsPort.FundedKey;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService.CredentialBalance;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService.FundsChange;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService.KeyAccess;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
@@ -199,5 +202,24 @@ class AiCredentialFundsServiceTest {
 
     assertThat(service.credentials(false)).isEmpty();
     verify(queries, never()).consumedByCredentialSince(anyMap(), anyBoolean());
+  }
+
+  @Test
+  void eachKeyCarriesWhatItSpentInThePeriodApartFromItsBalance() {
+    var october = new ConsumptionFilter(LocalDate.parse("2026-10-01"), LocalDate.parse("2026-10-23"), false);
+    when(queries.consumedByCredentialSince(anyMap(), anyBoolean()))
+        .thenReturn(Map.of(GROQ_A.id(), new BigDecimal("9")));
+    when(queries.spentInPeriod(october)).thenReturn(new PeriodSpend(
+        Map.of(GROQ_A.id(), new BigDecimal("1.25"), PERSONAL.id(), new BigDecimal("4")),
+        Map.of("openai-compatible", new BigDecimal("0.5"))));
+
+    var keys = service.credentialsInPeriod(october);
+
+    assertThat(keys).extracting(spend -> spend.balance().displayName())
+        .containsExactly("Groq A", "Groq B", "Key del curso");
+    assertThat(keys.get(0).periodSpentUsd()).isEqualByComparingTo("1.25");
+    assertThat(keys.get(0).balance().consumedUsd()).isEqualByComparingTo("9");
+    assertThat(keys.get(1).periodSpentUsd()).isEqualByComparingTo("0");
+    assertThat(keys.get(2).periodSpentUsd()).isEqualByComparingTo("0");
   }
 }

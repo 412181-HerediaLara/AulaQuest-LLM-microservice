@@ -57,6 +57,9 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
   /** Columna del costo exacto en las agregaciones. */
   private static final String COST_USD = "cost_usd";
 
+  /** Columna del proveedor de cada llamada. */
+  private static final String PROVIDER = "provider";
+
   /** Rango en UTC, ambos extremos ya resueltos por el filtro. */
   private static final String IN_RANGE =
       " from llm.ai_call_log where occurred_at >= ? and occurred_at < ?";
@@ -118,7 +121,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
             + " order by cost_usd desc, provider, model",
         (rs, row) ->
             new ModelConsumption(
-                rs.getString("provider"),
+                rs.getString(PROVIDER),
                 rs.getString("model"),
                 totals(rs),
                 rs.getLong("errors"),
@@ -176,7 +179,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
         "select provider, coalesce(sum(cost_usd), 0) as cost_usd from llm.ai_call_log"
             + (includeNonAi ? "" : " where (course_ai_enabled is null or course_ai_enabled)")
             + " group by provider order by provider",
-        (rs, row) -> new ProviderUsage(rs.getString("provider"), rs.getBigDecimal(COST_USD)));
+        (rs, row) -> new ProviderUsage(rs.getString(PROVIDER), rs.getBigDecimal(COST_USD)));
   }
 
   /** {@inheritDoc} */
@@ -212,9 +215,32 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
         "select l.provider, coalesce(sum(" + TOKEN_COST + "), 0) as cost_usd from llm.ai_call_log l"
             + " where l.credential_id is null" + (includeNonAi ? "" : ONLY_AI) + " group by l.provider",
         rs -> {
-          consumed.put(rs.getString("provider"), rs.getBigDecimal(COST_USD));
+          consumed.put(rs.getString(PROVIDER), rs.getBigDecimal(COST_USD));
         });
     return consumed;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public PeriodSpend spentInPeriod(ConsumptionFilter filter) {
+    Map<UUID, BigDecimal> byCredential = new HashMap<>();
+    Map<String, BigDecimal> withoutCredential = new HashMap<>();
+    jdbc.query(
+        "select l.credential_id, l.provider, coalesce(sum(" + TOKEN_COST + "), 0) as cost_usd"
+            + " from llm.ai_call_log l where l.occurred_at >= ? and l.occurred_at < ?"
+            + (filter.includeNonAi() ? "" : ONLY_AI) + " group by l.credential_id, l.provider",
+        rs -> {
+          UUID credentialId = rs.getObject("credential_id", UUID.class);
+          BigDecimal cost = rs.getBigDecimal(COST_USD);
+          if (credentialId == null) {
+            withoutCredential.merge(rs.getString(PROVIDER), cost, BigDecimal::add);
+          } else {
+            byCredential.merge(credentialId, cost, BigDecimal::add);
+          }
+        },
+        Timestamp.from(filter.fromInstant()),
+        Timestamp.from(filter.toExclusiveInstant()));
+    return new PeriodSpend(byCredential, withoutCredential);
   }
 
   /** {@inheritDoc} */

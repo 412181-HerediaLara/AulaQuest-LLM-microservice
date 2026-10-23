@@ -8,8 +8,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.FundsBalance;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderBalance;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderFundsEntry;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort.PeriodSpend;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiProviderFundsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EnabledModelDeploymentPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.FundsAmount;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UnknownConsumptionProviderException;
@@ -19,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
@@ -82,8 +85,31 @@ public class AiProviderFundsService {
    * @return un item por proveedor con keys globales o de curso, o con consumo
    *     sin key; ordenados por clave */
   public List<ProviderBalance> providers(boolean includeNonAi) {
+    return aggregate(credentialFunds.credentials(includeNonAi), includeNonAi);
+  }
+
+  /** @param filter período del gasto y si cuenta el consumo de cursos sin IA
+   * @return el saldo de cada proveedor con lo que gastaron sus keys en el
+   *     período y lo que gastó sin key; el saldo no depende del período */
+  public List<ProviderSpend> providersInPeriod(ConsumptionFilter filter) {
+    var keys = credentialFunds.credentials(filter.includeNonAi());
+    PeriodSpend spent = queries.spentInPeriod(filter);
+    Map<String, BigDecimal> byProvider = new HashMap<>();
+    for (var key : keys) {
+      byProvider.merge(key.providerKey(),
+          spent.byCredential().getOrDefault(key.credentialId(), BigDecimal.ZERO), BigDecimal::add);
+    }
+    return aggregate(keys, filter.includeNonAi()).stream()
+        .map(provider -> new ProviderSpend(provider,
+            byProvider.getOrDefault(provider.providerKey(), zero()),
+            spent.withoutCredential().getOrDefault(provider.providerKey(), zero())))
+        .toList();
+  }
+
+  private List<ProviderBalance> aggregate(List<AiCredentialFundsService.CredentialBalance> keys,
+      boolean includeNonAi) {
     Map<String, ProviderTotals> totals = new TreeMap<>();
-    for (var key : credentialFunds.credentials(includeNonAi)) {
+    for (var key : keys) {
       totals.computeIfAbsent(key.providerKey(), ProviderTotals::forProvider).add(key);
     }
     queries.consumedWithoutCredential(includeNonAi).forEach((provider, cost) -> {
@@ -187,6 +213,12 @@ public class AiProviderFundsService {
       throw new IllegalStateException("SHA-256 no disponible", exception);
     }
   }
+
+  /** @param balance saldo del proveedor: la suma de sus keys
+   * @param periodSpentUsd lo que gastaron sus keys en el período
+   * @param periodWithoutKeyUsd lo que gastó sin key en el período */
+  public record ProviderSpend(ProviderBalance balance, BigDecimal periodSpentUsd,
+      BigDecimal periodWithoutKeyUsd) { }
 
   /** Suma de las keys de un proveedor. */
   private static final class ProviderTotals {

@@ -387,7 +387,9 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
     var sample = example("providers.json");
     assertThat(keys(list)).isEqualTo(keys(sample));
     assertThat(keys(item(list, "acme"))).isEqualTo(keys(sample.get("items").get(0)));
-    assertThat(keys(put)).isEqualTo(keys(sample.get("items").get(0)));
+    // El gasto del período (4.15.0) solo viene en el GET; la carga deprecada no lo trae.
+    assertThat(keys(put)).isEqualTo(keys(sample.get("items").get(0)).stream()
+        .filter(name -> !name.startsWith("period_")).toList());
     assertThat(keys(item(list, "acme").get("last_funds_update")))
         .isEqualTo(keys(sample.get("items").get(0).get("last_funds_update")));
     assertThat(keys(example("provider-funds-request.json"))).isEqualTo(keys(json.readTree(payload("1", "x"))));

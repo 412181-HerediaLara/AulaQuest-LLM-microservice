@@ -76,12 +76,16 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
   }
 
   private void call(UUID credential, String cost) {
+    callAt(credential, cost, Instant.now());
+  }
+
+  private void callAt(UUID credential, String cost, Instant at) {
     jdbc.update(
         "insert into llm.ai_call_log (occurred_at, function_key, provider, model, domain,"
             + " course_cohort_id, course_ai_enabled, input_tokens, output_tokens, cost_usd,"
             + " latency_ms, outcome, attempts, credential_id) values (?, 'TUTOR', 'fake', 'm1',"
             + " 'tutor', ?, true, 100, 40, ?, 1, 'OK', 1, ?)",
-        Timestamp.from(Instant.now()), COURSE, new BigDecimal(cost), credential);
+        Timestamp.from(at), COURSE, new BigDecimal(cost), credential);
   }
 
   private static MockHttpServletRequestBuilder admin(MockHttpServletRequestBuilder request) {
@@ -198,6 +202,55 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
 
     // 1000 tokens de entrada a 0,002 y 500 de salida a 0,004 por cada 1000: 0,004 USD.
     assertThat(item(body, global).get("consumed_usd").asText()).isEqualTo("0.0040");
+  }
+
+  @Test
+  @DisplayName("El gasto del período se cuenta por key y el proveedor suma el de sus keys")
+  void thePeriodSpendingIsCountedPerKeyAndAddedUpPerProvider() throws Exception {
+    UUID second = extraKey("GLOBAL", null);
+    try {
+      callAt(second, "1.00000000", Instant.parse("2020-02-28T23:59:00Z"));
+      callAt(second, "0.75000000", Instant.parse("2020-03-05T10:00:00Z"));
+      callAt(null, "0.25000000", Instant.parse("2020-03-31T23:00:00Z"));
+      callAt(null, "4.00000000", Instant.parse("2020-04-01T00:00:00Z"));
+
+      var credentials = body(mvc.perform(admin(get(CREDENTIALS).param("from", "2020-03-01").param("to", "2020-03-31")))
+          .andExpect(status().isOk()));
+      var providers = body(mvc.perform(admin(get("/api/llm/admin/consumption/providers")
+              .param("from", "2020-03-01").param("to", "2020-03-31")))
+          .andExpect(status().isOk()));
+
+      assertThat(credentials.get("period").get("from").asText()).isEqualTo("2020-03-01");
+      assertThat(credentials.get("period").get("to").asText()).isEqualTo("2020-03-31");
+      assertThat(item(credentials, second).get("period_spent_usd").asText()).isEqualTo("0.7500");
+      assertThat(item(credentials, second).get("consumed_usd").asText()).isEqualTo("1.7500");
+      assertThat(item(credentials, global).get("period_spent_usd").asText()).isEqualTo("0.0000");
+      JsonNode fake = null;
+      for (JsonNode provider : providers.get("items")) {
+        if ("fake".equals(provider.get("provider_key").asText())) {
+          fake = provider;
+        }
+      }
+      assertThat(providers.get("period").get("from").asText()).isEqualTo("2020-03-01");
+      assertThat(fake).isNotNull();
+      assertThat(fake.get("period_spent_usd").asText()).isEqualTo("0.7500");
+      assertThat(fake.get("period_without_key_usd").asText()).isEqualTo("0.2500");
+      assertThat(fake.get("without_key_usd").asText()).isEqualTo("13.2500");
+    } finally {
+      jdbc.update("delete from llm.ai_call_log where credential_id = ?", second);
+    }
+  }
+
+  @Test
+  @DisplayName("Sin fechas el gasto es del mes en curso; una fecha inválida es 422")
+  void withoutDatesTheSpendingIsOfTheCurrentMonth() throws Exception {
+    var credentials = body(mvc.perform(admin(get(CREDENTIALS))).andExpect(status().isOk()));
+
+    assertThat(credentials.get("period").get("from").asText()).endsWith("-01");
+    assertThat(item(credentials, global).get("period_spent_usd").asText()).isEqualTo("2.5000");
+    mvc.perform(admin(get(CREDENTIALS).param("from", "nope"))).andExpect(status().isUnprocessableEntity());
+    mvc.perform(admin(get("/api/llm/admin/consumption/providers").param("to", "2020-13-40")))
+        .andExpect(status().isUnprocessableEntity());
   }
 
   @Test
