@@ -32,7 +32,10 @@ Se hacen los dos en un mismo cambio porque un hueco de Cloze puede ser numérico
     Cada hueco cumple las mismas reglas que la pregunta de ese tipo (por ejemplo, exactamente 4 opciones),
     y en la generación los huecos de palabra y numéricos tienen que salir del fragmento;
   - puntos: los pone el servicio, no el modelo, con 1 por hueco. El docente los edita (número mayor que 0).
-    `total_points` no viaja: es la suma y se calcula al importar al banco;
+    `total_points` no viaja: es la suma y se calcula al importar al banco. Corrección del 2026-10-23 (revisión
+    del PR #282): la primera versión aceptaba `points` si el modelo lo mandaba. Ahora la generación y la
+    regeneración lo ignoran (`QuestionJsonReader.read`), y solo la edición del docente lo lee
+    (`QuestionJsonReader.readEdition`);
   - edición: el docente manda la lista completa de huecos y puede cambiar el tipo de uno. Un hueco nulo,
     un tipo inválido o puntos nulos responden 400.
 - Los errores de cada hueco llevan su número ("hueco 2: …") para que el modelo sepa cuál corregir al regenerar.

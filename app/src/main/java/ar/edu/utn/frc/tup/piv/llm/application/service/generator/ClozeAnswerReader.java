@@ -68,14 +68,16 @@ final class ClozeAnswerReader {
 
   /** @param root respuesta del modelo
    * @param errors errores acumulados
+   * @param teacherPoints si los puntos vienen del docente; si no, valen 1
    * @return el texto y los huecos leídos, válidos o no */
-  QuestionAnswer readCloze(JsonNode root, List<String> errors) {
+  QuestionAnswer readCloze(JsonNode root, List<String> errors, boolean teacherPoints) {
     JsonNode textNode = root.path("text");
     String text = textNode.isTextual() ? textNode.asText().trim() : "";
     // El texto de Cloze cumple el papel del enunciado: usa sus mismos límites.
     StructuredAnswerReader.checkText(text, limits.statement(), errors);
     List<QuestionAnswer.Blank> blanks = new ArrayList<>();
-    root.path("blanks").forEach(blank -> blanks.add(readBlank(blank, blanks.size() + 1, errors)));
+    root.path("blanks")
+        .forEach(blank -> blanks.add(readBlank(blank, blanks.size() + 1, errors, teacherPoints)));
     if (blanks.size() < MIN_BLANKS || blanks.size() > MAX_BLANKS) {
       errors.add("blanks debe tener entre %d y %d huecos".formatted(MIN_BLANKS, MAX_BLANKS));
     }
@@ -86,7 +88,8 @@ final class ClozeAnswerReader {
   }
 
   // Cada error lleva el número de hueco para que el modelo sepa cuál corregir.
-  private QuestionAnswer.Blank readBlank(JsonNode blank, int number, List<String> errors) {
+  private QuestionAnswer.Blank readBlank(
+      JsonNode blank, int number, List<String> errors, boolean teacherPoints) {
     List<String> blankErrors = new ArrayList<>();
     String type = blank.path(TYPE).isTextual() ? blank.path(TYPE).asText().trim() : "";
     QuestionAnswer answer =
@@ -99,12 +102,14 @@ final class ClozeAnswerReader {
             yield new QuestionAnswer.SingleWord("");
           }
         };
-    BigDecimal points = readPoints(blank.path("points"), blankErrors);
+    // El modelo no propone puntaje: si manda points se ignora y el hueco vale 1.
+    BigDecimal points =
+        teacherPoints ? readPoints(blank.path("points"), blankErrors) : BigDecimal.ONE;
     blankErrors.forEach(error -> errors.add("hueco " + number + ": " + error));
     return new QuestionAnswer.Blank(points, answer);
   }
 
-  // El modelo no propone puntaje: cada hueco vale 1 y el docente lo edita.
+  // Los puntos que pone el docente al editar; 1 si no los manda.
   private static BigDecimal readPoints(JsonNode points, List<String> errors) {
     if (points.isMissingNode()) {
       return BigDecimal.ONE;
