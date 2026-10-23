@@ -154,8 +154,8 @@ services:
       # Seed de demo del evaluador institucional (solo perfiles dev/test): siembra un Golden Set
       # marcado DEMO con referencias del propio modelo y, si no hay, el perfil institucional.
       LLM_DEMO_INSTITUTIONAL_CALIBRATION_ENABLED: "${LLM_DEMO_INSTITUTIONAL_CALIBRATION_ENABLED:-false}"
-      # TRANSITORIO: cohortes (coma, `*` = todas) tratadas como con IA sin consultar ai_enabled a Courses.
-      LLM_DEMO_FORCE_AI_COHORTS: "${LLM_DEMO_FORCE_AI_COHORTS:-}"
+      # Sin cohortes forzadas: el modo de IA de cada cohorte sale siempre de ai_enabled (Courses).
+      # Una demo que necesite forzarlo va en un entorno efímero y acotado, nunca en este compose.
       # Encendido, una calibración institucional aprobada reasigna EVALUATOR de toda la plataforma
       # al modelo calibrado. Apagado, la corrida solo verifica y activa el deployment. Encenderlo
       # solo donde se acordó (p. ej. servidor compartido donde Tema 05 prueba contra el bot).
@@ -175,18 +175,12 @@ services:
       # users-service vía Gateway: emisión del token M2M y directorio de destinatarios.
       LLM_USERS_BASE_URL: "${LLM_USERS_BASE_URL:-${GATEWAY_URL:-http://tpi-plataforma.tail767776.ts.net:8080}}"
       # Generador de evaluaciones (EP-11). Apagado por defecto: sin el flag no existen sus endpoints.
-      # Encendido exige un material: LLM_GENERATOR_MATERIAL_SOURCE=rag (material real del RAG) o, en modo
-      # prueba, LLM_GENERATOR_DEMO_MATERIAL_PATH. Productor (LLM_GENERATOR_JOBS_PRODUCER): simulated no genera
-      # preguntas; demo las arma con el modelo fake sobre material de prueba (exige perfil dev y fake
-      # habilitado, y MATERIAL_SOURCE vacío); real usa el modelo asignado y exige REQUIRE_MEMBERSHIP=true.
+      # Encendido exige un material: LLM_GENERATOR_MATERIAL_SOURCE=rag (material real del RAG).
+      # Productor (LLM_GENERATOR_JOBS_PRODUCER): simulated no genera preguntas; real usa el modelo
+      # asignado y exige REQUIRE_MEMBERSHIP=true. `demo` queda para un entorno efímero, no para este.
       LLM_GENERATOR_JOBS_ENABLED: "${LLM_GENERATOR_JOBS_ENABLED:-false}"
       LLM_GENERATOR_MATERIAL_SOURCE: "${LLM_GENERATOR_MATERIAL_SOURCE:-}"
       LLM_GENERATOR_JOBS_PRODUCER: "${LLM_GENERATOR_JOBS_PRODUCER:-simulated}"
-      # Modo prueba (producer=demo): material en memoria. PATH es la ruta dentro del contenedor
-      # (/etc/llm/generator-material.json, la del server) y FILE el archivo del host que se monta ahí en solo lectura.
-      # Sin FILE se monta /dev/null y el servicio arranca como siempre.
-      LLM_GENERATOR_DEMO_MATERIAL_PATH: "${LLM_GENERATOR_DEMO_MATERIAL_PATH:-}"
-      LLM_GENERATOR_DEMO_MATERIAL_ALL_COHORTS: "${LLM_GENERATOR_DEMO_MATERIAL_ALL_COHORTS:-false}"
       LLM_GENERATOR_JOBS_DAILY_QUOTA: "${LLM_GENERATOR_JOBS_DAILY_QUOTA:-3}"
       # true: el docente debe serlo de la cohorte según courses. false solo mientras el token de servicio falle.
       LLM_GENERATOR_REQUIRE_MEMBERSHIP: "${LLM_GENERATOR_REQUIRE_MEMBERSHIP:-true}"
@@ -265,8 +259,6 @@ services:
       - ./.vault/role_id:/vault/auth/role_id:ro
       - ./.vault/secret_id:/vault/auth/secret_id:ro
       - ./.vault/ca.pem:/vault/tls/ca.pem:ro
-      # Material del modo prueba del generador; por defecto /dev/null (no se usa).
-      - ${LLM_GENERATOR_DEMO_MATERIAL_FILE:-/dev/null}:/etc/llm/generator-material.json:ro
       # Modelo ONNX (no se versiona); solo lectura. Si ONNX está apagado, el directorio no se usa.
       - ${LLM_ONNX_MODEL_DIR:-./models/multilingual-e5-base}:/models/multilingual-e5-base:ro
       # Copias temporales del material hasta indexarlo; sobreviven a un reinicio del contenedor.

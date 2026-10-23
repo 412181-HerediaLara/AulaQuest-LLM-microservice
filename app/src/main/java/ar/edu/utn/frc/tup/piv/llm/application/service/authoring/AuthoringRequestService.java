@@ -7,6 +7,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedExce
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuthoringRequestStore;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringChangeSet;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.SnapshotFile;
@@ -27,20 +29,25 @@ public class AuthoringRequestService {
   private final ChangeSetJsonReader reader;
   /** Creation contract validator. */
   private final AuthoringRequestValidator validator;
+  /** Guarda de IA del curso; nunca {@code null} en producción. */
+  private final CourseAiGuard guard;
 
   /**
    * @param storeParam persistence and queue
    * @param hashesParam canonical hashes
    * @param readerParam ChangeSet reader
+   * @param guardParam guarda de IA del curso
    */
   public AuthoringRequestService(
       AuthoringRequestStore storeParam,
       AuthoringHashes hashesParam,
-      ChangeSetJsonReader readerParam) {
+      ChangeSetJsonReader readerParam,
+      CourseAiGuard guardParam) {
     this.store = storeParam;
     this.hashes = hashesParam;
     this.reader = readerParam;
     this.validator = new AuthoringRequestValidator(hashesParam);
+    this.guard = guardParam;
   }
 
   /** Creation data.
@@ -61,15 +68,12 @@ public class AuthoringRequestService {
    * @param created whether it was created now */
   public record Accepted(AuthoringRequest request, boolean created) { }
 
-  /**
-   * Accepts the request or returns the existing one when key and payload repeat.
-   * @param courseCohortId cohort from the path
+  /** @param courseCohortId cohort from the path
    * @param command creation data
    * @param idempotencyKey header key
    * @param actor delegated identity
-   * @return the request and whether it was created
+   * @return the request and whether it was created; el replay no consulta Courses
    */
-  @Transactional
   public Accepted request(
       UUID courseCohortId, Command command, String idempotencyKey, CallerIdentity actor) {
     UUID teacher = actor.delegatedUserId();
@@ -83,8 +87,12 @@ public class AuthoringRequestService {
             command.snapshot());
     var existing = store.findByKey(courseCohortId, teacher, idempotencyKey);
     if (existing.isPresent()) {
+      // Un reintento con la misma clave reproduce el pedido ya aceptado aunque
+      // el curso haya deshabilitado la IA mientras tanto.
       return replay(existing.get(), payloadSha256);
     }
+    // Sin IA no se encola ningún trabajo que después tenga que descubrirlo el worker.
+    guard.requireAi(courseCohortId, AiCallDomain.AUTHORING);
     var saved =
         store.saveIfAbsent(
             new AuthoringRequestStore.NewRequest(

@@ -794,10 +794,6 @@ llm:
     # deben habilitar una promoción global del evaluador fuera de un entorno de prueba.
     institutional-calibration:
       enabled: ${LLM_DEMO_INSTITUTIONAL_CALIBRATION_ENABLED:false}
-    # TRANSITORIO para demos: ids de cohorte (separados por coma, o `*` para todas) que se tratan como
-    # con IA sin consultar ai_enabled a Courses. Vacío (default) no fuerza ninguna; quitarlo cuando
-    # Courses lo informe.
-    force-ai-cohorts: ${LLM_DEMO_FORCE_AI_COHORTS:}
   notifications:
     # F5: habilitar solo tras acordar el directorio Gateway y el topic con Notificaciones.
     enabled: ${LLM_NOTIFICATIONS_ENABLED:false}

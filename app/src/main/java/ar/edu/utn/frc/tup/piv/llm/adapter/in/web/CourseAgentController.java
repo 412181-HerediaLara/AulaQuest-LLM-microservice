@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayUserSupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentEnablementPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentEnablementService;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
@@ -29,15 +30,19 @@ public class CourseAgentController {
   private final GoldenSetAuthorization authorization;
   /** Docente del curso. */
   private final CourseAuthorization courses;
+  /** Modo de IA de la cohorte, para calcular si el agente es efectivo. */
+  private final CourseAiGuard guard;
 
   /** @param enablementParam habilitación por curso
    * @param authorizationParam autorización base
-   * @param coursesParam autorización de docente del curso */
+   * @param coursesParam autorización de docente del curso
+   * @param guardParam modo de IA de la cohorte */
   public CourseAgentController(AgentEnablementService enablementParam, GoldenSetAuthorization authorizationParam,
-      CourseAuthorization coursesParam) {
+      CourseAuthorization coursesParam, CourseAiGuard guardParam) {
     this.enablement = enablementParam;
     this.authorization = authorizationParam;
     this.courses = coursesParam;
+    this.guard = guardParam;
   }
 
   /** @param courseId curso
@@ -46,7 +51,7 @@ public class CourseAgentController {
   public Setting get(@PathVariable UUID courseId) {
     GatewayUserSupport.requireHumanTeacherAccount();
     courses.requireCourseManager(courseId, authorization::require);
-    return view(enablement.setting(courseId));
+    return view(enablement.setting(courseId), courseId, guard);
   }
 
   /** @param courseId curso
@@ -56,19 +61,24 @@ public class CourseAgentController {
   public Setting put(@PathVariable UUID courseId, @Valid @RequestBody Change request) {
     GatewayUserSupport.requireHumanTeacherAccount();
     var actor = courses.requireCourseEditor(courseId, authorization::require);
-    return view(enablement.change(courseId, request.enabled(), actor.delegatedUserId()));
+    return view(enablement.change(courseId, request.enabled(), actor.delegatedUserId()), courseId, guard);
   }
 
-  private static Setting view(AgentEnablementPort.Setting setting) {
-    return new Setting(setting.enabled(), setting.updatedAt(), setting.updatedBy());
+  static Setting view(AgentEnablementPort.Setting setting, UUID courseId, CourseAiGuard guard) {
+    boolean effective = setting.enabled() && guard.allows(courseId);
+    String reason = effective ? null : (setting.enabled() ? "AI_DISABLED" : "AGENT_DISABLED");
+    return new Setting(setting.enabled(), effective, reason, setting.updatedAt(), setting.updatedBy());
   }
 
   /** @param enabled si el agente responde en el curso */
   public record Change(@NotNull Boolean enabled) { }
 
   /** @param enabled si el agente responde en el curso
+   * @param effective si además el curso tiene IA habilitada
+   * @param reason motivo por el que no es efectivo, o {@code null}
    * @param updatedAt último cambio, ausente si nunca se cambió
    * @param updatedBy quién lo cambió */
-  public record Setting(boolean enabled, @JsonProperty("updated_at") OffsetDateTime updatedAt,
+  public record Setting(boolean enabled, boolean effective, String reason,
+      @JsonProperty("updated_at") OffsetDateTime updatedAt,
       @JsonProperty("updated_by") String updatedBy) { }
 }

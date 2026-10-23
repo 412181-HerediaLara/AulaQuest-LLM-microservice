@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseBudgetGate;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
@@ -71,6 +72,8 @@ public class AuthoringChangeSetProducer {
   private final ObjectMapper mapper;
   /** Validated content hashes. */
   private final AuthoringHashes hashes;
+  /** Guarda de IA del curso; nunca {@code null} en producción. */
+  private final CourseAiGuard guard;
 
   /**
    * @param modelsParam AI Gateway invocation
@@ -78,18 +81,21 @@ public class AuthoringChangeSetProducer {
    * @param readerParam strict validator
    * @param mapperParam JSON serializer
    * @param hashesParam hashes
+   * @param guardParam guarda de IA del curso
    */
   public AuthoringChangeSetProducer(
       ModelInvocationService modelsParam,
       CourseBudgetGate budgetParam,
       ChangeSetJsonReader readerParam,
       ObjectMapper mapperParam,
-      AuthoringHashes hashesParam) {
+      AuthoringHashes hashesParam,
+      CourseAiGuard guardParam) {
     this.models = modelsParam;
     this.budget = budgetParam;
     this.reader = readerParam;
     this.mapper = mapperParam;
     this.hashes = hashesParam;
+    this.guard = guardParam;
   }
 
   // Validated ChangeSet and the deployment audit metadata.
@@ -107,6 +113,16 @@ public class AuthoringChangeSetProducer {
    * @return the validated ChangeSet
    */
   public Produced produce(AuthoringRequest request, Duration timeout) {
+    if (guard != null) {
+      // Revalidación en el worker: el curso pudo deshabilitar la IA mientras
+      // el pedido esperaba en la cola. No se llama al modelo ni se reintenta.
+      try {
+        guard.requireAi(request.courseCohortId(), AiCallDomain.AUTHORING);
+      } catch (CourseAiDisabledException disabled) {
+        throw new AuthoringFailureException(
+            AI_DISABLED, "This course does not use AI.", false, disabled);
+      }
+    }
     if (budget.exhausted(request.courseCohortId())) {
       throw new AuthoringFailureException(
           BUDGET_EXHAUSTED, "The course AI budget is exhausted", false);

@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.application;
 
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionCommand;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.FallbackVerdict;
@@ -17,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQ
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -53,6 +56,10 @@ class ModerationCandidateDecisionServiceTest {
 
     private ModerationDecisionCommand command(String candidate) {
         return new ModerationDecisionCommand("msg-1", "curso-42", new ModerationDecisionCommand.Sender("student", null), candidate, Map.of(), List.of());
+    }
+
+    private ModerationDecisionCommand command(UUID courseId, String candidate) {
+        return new ModerationDecisionCommand("msg-1", courseId.toString(), new ModerationDecisionCommand.Sender("student", null), candidate, Map.of(), List.of());
     }
 
     @Test
@@ -604,5 +611,38 @@ class ModerationCandidateDecisionServiceTest {
 
         assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.ALLOW);
         verify(fallback, never()).evaluate(any());
+    }
+
+    // Curso sin IA vs UNKNOWN: ambos deciden determinista, pero el motivo se audita distinto.
+
+    private ModerationCandidateDecisionService courseInMode(CourseAiMode mode) {
+        CourseAiGuard guard = mock(CourseAiGuard.class);
+        when(guard.modeOf(any())).thenReturn(mode);
+        when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
+        when(fallback.evaluate(any())).thenReturn(FallbackVerdict.NONE);
+        withNotices.setNoAiSupport(guard, new ModerationMetricsService(null, meters));
+        return withNotices;
+    }
+
+    @Test
+    void aCourseWithoutAiRecordsNoAiAsDegradationReason() {
+        var decision = courseInMode(CourseAiMode.NO_AI)
+                .decideCandidate(command(UUID.randomUUID(), "dejá de molestar"));
+
+        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.ALLOW);
+        assertThat(decision.getClassifierUsed()).isEqualTo("deterministic");
+        assertThat(decision.getDegradationReason()).isEqualTo("NO_AI");
+        verify(router, never()).route(any());
+    }
+
+    @Test
+    void anUnknownCourseKeepsTheDetectorsAndRecordsUnknownAsReason() {
+        var decision = courseInMode(CourseAiMode.UNKNOWN)
+                .decideCandidate(command(UUID.randomUUID(), "dejá de molestar"));
+
+        assertThat(decision.getDecision()).isEqualTo(ModerationDecisionEnum.ALLOW);
+        assertThat(decision.getClassifierUsed()).isEqualTo("deterministic");
+        assertThat(decision.getDegradationReason()).isEqualTo("UNKNOWN");
+        verify(router, never()).route(any());
     }
 }
