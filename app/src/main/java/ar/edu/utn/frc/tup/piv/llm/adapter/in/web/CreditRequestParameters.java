@@ -1,0 +1,111 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseConsumptionQuery;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CreditCallQuery;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CreditHistoryQuery;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
+import java.time.Clock;
+import java.time.temporal.ChronoUnit;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/** Parámetros tipados después de resolver identidad; no es prueba de autorización.
+ * @param values valores del wire */
+record CreditRequestParameters(Map<String, String> values) {
+  /** Tamaño de página predeterminado. */
+  private static final int DEFAULT_LIMIT = 20;
+  /** Campos de una consulta propia. */
+  private static final Set<String> SELF = Set.of("course_cohort_id", "from", "to");
+  /** Opciones de historia. */
+  private static final Set<String> HISTORY = Set.of("view", "cursor", "limit");
+  /** Filtros físicos. */
+  private static final Set<String> CALL_FILTERS = Set.of("course_cohort_id", "attributed_user_id", "financial_student_id",
+      "domain", "provider", "model", "deployment_id", "attempt_id", "operation_id");
+
+  // Copia defensiva del wire antes de validar.
+  CreditRequestParameters {
+    values = Map.copyOf(values);
+  }
+
+  void validate(boolean admin, boolean history) {
+    values.keySet().forEach(key -> {
+      if (!SELF.contains(key) && !(admin && "student_id".equals(key)) && !(history && HISTORY.contains(key))
+          && !(admin && history && ("attempt_id".equals(key) || "operation_id".equals(key)))) {
+        throw invalid(key);
+      }
+    });
+  }
+
+  UUID requiredUuid(String key) {
+    UUID value = optionalUuid(key);
+    if (value == null) {
+      throw invalid(key);
+    }
+    return value;
+  }
+
+  UUID optionalUuid(String key) {
+    String value = values.get(key);
+    if (value == null) {
+      return null;
+    }
+    try {
+      return UUID.fromString(value);
+    } catch (IllegalArgumentException malformed) {
+      throw new InvalidConsumptionParameterException(key, "UUID inválido", malformed);
+    }
+  }
+
+  ConsumptionFilter period(Clock clock, boolean optional) {
+    if (optional && !values.containsKey("from") && !values.containsKey("to")) {
+      return null;
+    }
+    var filter = ConsumptionFilter.parse(values.get("from"), values.get("to"), "true", clock);
+    if (ChronoUnit.DAYS.between(filter.from(), filter.to()) >= CourseConsumptionQuery.MAX_DAYS) {
+      throw invalid("from");
+    }
+    return filter;
+  }
+
+  CreditHistoryQuery history(UUID course, UUID student, boolean admin, Clock clock) {
+    CreditHistoryQuery.View view;
+    try {
+      view = CreditHistoryQuery.View.valueOf(values.getOrDefault("view", "MOVEMENTS").toUpperCase(Locale.ROOT));
+    } catch (IllegalArgumentException malformed) {
+      throw new InvalidConsumptionParameterException("view", "Vista inválida", malformed);
+    }
+    if (!admin && view == CreditHistoryQuery.View.EVENTS) {
+      throw invalid("view");
+    }
+    return new CreditHistoryQuery(course, student, view, period(clock, true), values.get("cursor"), limit(),
+        admin ? optionalUuid("attempt_id") : null, admin ? optionalUuid("operation_id") : null);
+  }
+
+  CreditCallQuery calls(Clock clock) {
+    var filters = new LinkedHashMap<String, String>();
+    values.forEach((key, value) -> {
+      if (CALL_FILTERS.contains(key)) {
+        filters.put(key, value);
+      } else if (!Set.of("from", "to", "cursor", "limit").contains(key)) {
+        throw invalid(key);
+      }
+    });
+    return new CreditCallQuery(period(clock, false), filters, values.get("cursor"), limit());
+  }
+
+  private int limit() {
+    try {
+      return values.containsKey("limit") ? Integer.parseInt(values.get("limit")) : DEFAULT_LIMIT;
+    } catch (NumberFormatException malformed) {
+      throw new InvalidConsumptionParameterException("limit", "Límite inválido", malformed);
+    }
+  }
+
+  private static InvalidConsumptionParameterException invalid(String field) {
+    return new InvalidConsumptionParameterException(field, "Parámetro inválido para esta consulta");
+  }
+}

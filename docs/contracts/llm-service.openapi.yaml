@@ -1,10 +1,16 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.13.1
+  version: 4.14.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.14.0
+
+    Lecturas STUDENT y ADMIN de Créditos CREDITS_V1, representación exacta del ledger USD existente.
+    Sin nuevas wallets ni cambios de admisión. Historial, reservas y evidencia física separados.
+    Los contratos monetarios previos y permisos PROFESSOR se conservan.
 
     ## Cambios de la 4.13.1
 
@@ -2808,6 +2814,144 @@ paths:
         '409': {description: 'La suma superaría el total (`budget_exceeded`, con `available_usd`) o `Idempotency-Key` reutilizada con otro contenido (`idempotency_conflict`)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
         '422': {description: 'Monto inválido (`invalid_amount`, con `minimum_usd` si es menor a lo consumido) o parámetro inválido (`invalid_parameter`, por ejemplo `student_ids` vacío)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /me/ai-consumption:
+    get:
+      tags: ["AI consumption"]
+      operationId: "getMyAiCredits"
+      summary: "Own credits and physical usage"
+      description: "Solo identidad propia humana o delegación M2M vigente del Tutor; Courses acredita inscripción activa. Sin student_id ni USD. Saldo actual independiente del período físico. No concede crédito. token statistics are not an economic balance."
+      security: [{"gatewayUser":[]},{"gatewayService":[]}]
+      parameters: [{"name":"course_cohort_id","in":"query","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"from","in":"query","required":false,"schema":{"type":"string","format":"date"},"description":"Día UTC inclusivo. Estadísticas: por defecto inicio del mes; historia sin fechas: todos los registros paginados."},{"name":"to","in":"query","required":false,"schema":{"type":"string","format":"date"},"description":"Día UTC inclusivo. Rango explícito máximo 366 días; por defecto hoy."}]
+      responses:
+        "200":
+          description: "Proyección de lectura, sin modificar cuentas ni enforcement"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudentCreditSummary"
+        "401":
+          $ref: "#/components/responses/ConsumptionUnauthorized"
+        "403":
+          $ref: "#/components/responses/ConsumptionProblem"
+        "422":
+          $ref: "#/components/responses/ConsumptionProblem"
+        "503":
+          $ref: "#/components/responses/ConsumptionProblem"
+  /me/ai-consumption/history:
+    get:
+      tags: ["AI consumption"]
+      operationId: "getMyAiCreditHistory"
+      summary: "Own credit postings or reservation states"
+      description: "Cuenta derivada del sujeto autenticado y matrícula activa. Reservas no son débitos. Liberación histórica no acreditable: null. MVCC por página; no snapshot congelado entre HTTP."
+      security: [{"gatewayUser":[]},{"gatewayService":[]}]
+      parameters: [{"name":"course_cohort_id","in":"query","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"view","in":"query","required":false,"schema":{"type":"string","enum":["MOVEMENTS","RESERVATIONS"],"default":"MOVEMENTS"}},{"name":"from","in":"query","required":false,"schema":{"type":"string","format":"date"},"description":"Día UTC inclusivo. Estadísticas: por defecto inicio del mes; historia sin fechas: todos los registros paginados."},{"name":"to","in":"query","required":false,"schema":{"type":"string","format":"date"},"description":"Día UTC inclusivo. Rango explícito máximo 366 días; por defecto hoy."},{"name":"cursor","in":"query","required":false,"schema":{"type":"string","maxLength":2048}},{"name":"limit","in":"query","required":false,"schema":{"type":"integer","default":20,"minimum":1,"maximum":100}}]
+      responses:
+        "200":
+          description: "Proyección de lectura, sin modificar cuentas ni enforcement"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudentCreditHistory"
+        "401":
+          $ref: "#/components/responses/ConsumptionUnauthorized"
+        "403":
+          $ref: "#/components/responses/ConsumptionProblem"
+        "422":
+          $ref: "#/components/responses/ConsumptionProblem"
+        "503":
+          $ref: "#/components/responses/ConsumptionProblem"
+  /admin/consumption/credit-policy:
+    get:
+      tags: ["AI consumption"]
+      operationId: "getAiCreditPolicy"
+      summary: "ADMIN credit conversion policy"
+      description: "requireConsumptionAdmin: ADMIN humano o M2M administrativo vigente. Política constante, no editable. Fecha de activación no inventada."
+      security: [{"gatewayUser":[]},{"gatewayService":[]}]
+      parameters: []
+      responses:
+        "200":
+          description: "Proyección de lectura, sin modificar cuentas ni enforcement"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCreditPolicy"
+        "401":
+          $ref: "#/components/responses/ConsumptionUnauthorized"
+        "403":
+          $ref: "#/components/responses/ConsumptionProblem"
+        "422":
+          $ref: "#/components/responses/ConsumptionProblem"
+        "503":
+          $ref: "#/components/responses/ConsumptionProblem"
+  /admin/consumption/credits:
+    get:
+      tags: ["AI consumption"]
+      operationId: "getStudentCreditsAsAdmin"
+      summary: "ADMIN credits backed by canonical USD"
+      description: "Consulta individual auditada y fail-closed. Sin nuevo listado global ni bypass del flag /admin/consumption/users. ADMIN no requiere membresía docente. Cuenta inexistente: UNINITIALIZED, sin crearla."
+      security: [{"gatewayUser":[]},{"gatewayService":[]}]
+      parameters: [{"name":"course_cohort_id","in":"query","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"student_id","in":"query","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"from","in":"query","required":false,"schema":{"type":"string","format":"date"},"description":"Día UTC inclusivo. Estadísticas: por defecto inicio del mes; historia sin fechas: todos los registros paginados."},{"name":"to","in":"query","required":false,"schema":{"type":"string","format":"date"},"description":"Día UTC inclusivo. Rango explícito máximo 366 días; por defecto hoy."}]
+      responses:
+        "200":
+          description: "Proyección de lectura, sin modificar cuentas ni enforcement"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCreditSummary"
+        "401":
+          $ref: "#/components/responses/ConsumptionUnauthorized"
+        "403":
+          $ref: "#/components/responses/ConsumptionProblem"
+        "422":
+          $ref: "#/components/responses/ConsumptionProblem"
+        "503":
+          $ref: "#/components/responses/ConsumptionProblem"
+  /admin/consumption/credits/history:
+    get:
+      tags: ["AI consumption"]
+      operationId: "getStudentCreditHistoryAsAdmin"
+      summary: "ADMIN economic postings, reservations and events"
+      description: "Auditoría obligatoria. La secuencia de asignaciones se resuelve antes del filtro temporal. Eventos y reservas no se suman como cargos. posted_delta es efecto antes de reservas."
+      security: [{"gatewayUser":[]},{"gatewayService":[]}]
+      parameters: [{"name":"course_cohort_id","in":"query","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"student_id","in":"query","required":true,"schema":{"type":"string","format":"uuid"}},{"name":"view","in":"query","required":false,"schema":{"type":"string","enum":["MOVEMENTS","RESERVATIONS","EVENTS"],"default":"MOVEMENTS"}},{"name":"from","in":"query","required":false,"schema":{"type":"string","format":"date"},"description":"Día UTC inclusivo. Estadísticas: por defecto inicio del mes; historia sin fechas: todos los registros paginados."},{"name":"to","in":"query","required":false,"schema":{"type":"string","format":"date"},"description":"Día UTC inclusivo. Rango explícito máximo 366 días; por defecto hoy."},{"name":"cursor","in":"query","required":false,"schema":{"type":"string","maxLength":2048}},{"name":"limit","in":"query","required":false,"schema":{"type":"integer","default":20,"minimum":1,"maximum":100}},{"name":"attempt_id","in":"query","required":false,"schema":{"type":"string","format":"uuid"}},{"name":"operation_id","in":"query","required":false,"schema":{"type":"string","format":"uuid"}}]
+      responses:
+        "200":
+          description: "Proyección de lectura, sin modificar cuentas ni enforcement"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCreditHistory"
+        "401":
+          $ref: "#/components/responses/ConsumptionUnauthorized"
+        "403":
+          $ref: "#/components/responses/ConsumptionProblem"
+        "422":
+          $ref: "#/components/responses/ConsumptionProblem"
+        "503":
+          $ref: "#/components/responses/ConsumptionProblem"
+  /admin/consumption/calls:
+    get:
+      tags: ["AI consumption"]
+      operationId: "getPersistedAiConsumptionCalls"
+      summary: "ADMIN durable physical calls and financial links"
+      description: "Hechos persistidos, distintos del buffer /admin/gateway/calls. Auditada. Snapshot de precio aplicado, no tarifa actual. CALCULATED no prueba aprobación de tarifa. financial_student_id filtra pagador del ledger, no user_id. Cargos FIXED no se reparten por intento. Límite por página; rangos explícitos hasta 366 días."
+      security: [{"gatewayUser":[]},{"gatewayService":[]}]
+      parameters: [{"name":"from","in":"query","required":false,"schema":{"type":"string","format":"date"},"description":"Día UTC inclusivo. Estadísticas: por defecto inicio del mes; historia sin fechas: todos los registros paginados."},{"name":"to","in":"query","required":false,"schema":{"type":"string","format":"date"},"description":"Día UTC inclusivo. Rango explícito máximo 366 días; por defecto hoy."},{"name":"course_cohort_id","in":"query","required":false,"schema":{"type":"string","format":"uuid"}},{"name":"attributed_user_id","in":"query","required":false,"schema":{"type":"string","format":"uuid"}},{"name":"financial_student_id","in":"query","required":false,"schema":{"type":"string","format":"uuid"}},{"name":"deployment_id","in":"query","required":false,"schema":{"type":"string","format":"uuid"}},{"name":"attempt_id","in":"query","required":false,"schema":{"type":"string","format":"uuid"}},{"name":"operation_id","in":"query","required":false,"schema":{"type":"string","format":"uuid"}},{"name":"domain","in":"query","required":false,"schema":{"type":"string","maxLength":200}},{"name":"provider","in":"query","required":false,"schema":{"type":"string","maxLength":200}},{"name":"model","in":"query","required":false,"schema":{"type":"string","maxLength":200}},{"name":"cursor","in":"query","required":false,"schema":{"type":"string","maxLength":2048}},{"name":"limit","in":"query","required":false,"schema":{"type":"integer","default":20,"minimum":1,"maximum":100}}]
+      responses:
+        "200":
+          description: "Proyección de lectura, sin modificar cuentas ni enforcement"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreditPhysicalCallPage"
+        "401":
+          $ref: "#/components/responses/ConsumptionUnauthorized"
+        "403":
+          $ref: "#/components/responses/ConsumptionProblem"
+        "422":
+          $ref: "#/components/responses/ConsumptionProblem"
+        "503":
+          $ref: "#/components/responses/ConsumptionProblem"
   /me/ai-budget:
     get:
       tags: [AI consumption]
@@ -4634,6 +4778,595 @@ components:
     RubricPackPage: {description: Página de packs modulares, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPackPage'}}}}
     ChallengePage: {description: Desafíos de la cohorte, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengePage'}}}}
   schemas:
+    CreditAmount:
+      type: "object"
+      additionalProperties: false
+      required: ["credits","exact_credits"]
+      properties:
+        credits:
+          type: "string"
+          pattern: "^-?[0-9]+$"
+        exact_credits:
+          type: "string"
+          pattern: "^-?[0-9]+\\.[0-9]{3}$"
+    AdminCreditAmount:
+      type: "object"
+      additionalProperties: false
+      required: ["usd","credits","exact_credits"]
+      properties:
+        usd:
+          type: "string"
+          pattern: "^-?[0-9]+\\.[0-9]{8}$"
+        credits:
+          type: "string"
+          pattern: "^-?[0-9]+$"
+        exact_credits:
+          type: "string"
+          pattern: "^-?[0-9]+\\.[0-9]{3}$"
+    CreditPolicy:
+      type: "object"
+      additionalProperties: false
+      required: ["unit","version","factor","exact_scale","rounding","explanation"]
+      properties:
+        unit:
+          type: "string"
+          const: "CREDITS"
+        version:
+          type: "string"
+          const: "CREDITS_V1"
+        factor:
+          type: "string"
+          const: "100000"
+        exact_scale:
+          type: "integer"
+          const: 3
+        rounding:
+          type: "object"
+          additionalProperties: false
+          required: ["available","amounts","debt"]
+          properties:
+            available:
+              type: "string"
+              const: "FLOOR"
+            amounts:
+              type: "string"
+              const: "DOWN"
+            debt:
+              type: "string"
+              const: "CEILING"
+        explanation:
+          type: "string"
+    AdminCreditPolicy:
+      type: "object"
+      additionalProperties: false
+      required: ["unit","version","factor","exact_scale","rounding","explanation","source_unit","target_unit","formula","editable","effective_from","historical_representation"]
+      properties:
+        unit:
+          type: "string"
+          const: "CREDITS"
+        version:
+          type: "string"
+          const: "CREDITS_V1"
+        factor:
+          type: "string"
+          const: "100000"
+        exact_scale:
+          type: "integer"
+          const: 3
+        rounding:
+          type: "object"
+          additionalProperties: false
+          required: ["available","amounts","debt"]
+          properties:
+            available:
+              type: "string"
+              const: "FLOOR"
+            amounts:
+              type: "string"
+              const: "DOWN"
+            debt:
+              type: "string"
+              const: "CEILING"
+        explanation:
+          type: "string"
+        source_unit:
+          type: "string"
+          const: "USD"
+        target_unit:
+          type: "string"
+          const: "CREDITS"
+        formula:
+          type: "string"
+        editable:
+          type: "boolean"
+          const: false
+        effective_from:
+          type: ["string","null"]
+          format: "date-time"
+        historical_representation:
+          type: "string"
+          const: "DERIVED_WITH_CREDITS_V1"
+    StudentCreditBalance:
+      type: "object"
+      additionalProperties: false
+      required: ["allocated","consumed","reserved","available","debt","commitment_shortfall"]
+      properties:
+        allocated:
+          $ref: "#/components/schemas/CreditAmount"
+        consumed:
+          $ref: "#/components/schemas/CreditAmount"
+        reserved:
+          $ref: "#/components/schemas/CreditAmount"
+        available:
+          $ref: "#/components/schemas/CreditAmount"
+        debt:
+          $ref: "#/components/schemas/CreditAmount"
+        commitment_shortfall:
+          $ref: "#/components/schemas/CreditAmount"
+    StudentCreditTotals:
+      type: "object"
+      additionalProperties: false
+      required: ["historical_consumption","settled_consumption","top_ups","settlement_adjustments"]
+      properties:
+        historical_consumption:
+          $ref: "#/components/schemas/CreditAmount"
+        settled_consumption:
+          $ref: "#/components/schemas/CreditAmount"
+        top_ups:
+          $ref: "#/components/schemas/CreditAmount"
+        settlement_adjustments:
+          oneOf: [{"$ref":"#/components/schemas/CreditAmount"},{"type":"null"}]
+    StudentCreditReservation:
+      type: "object"
+      additionalProperties: false
+      required: ["original","current_held","released_amount","closed_at","coverage"]
+      properties:
+        original:
+          $ref: "#/components/schemas/CreditAmount"
+        current_held:
+          $ref: "#/components/schemas/CreditAmount"
+        released_amount:
+          oneOf: [{"$ref":"#/components/schemas/CreditAmount"},{"type":"null"}]
+        closed_at:
+          type: ["string","null"]
+          format: "date-time"
+        coverage:
+          type: "string"
+    AdminCreditBalance:
+      type: "object"
+      additionalProperties: false
+      required: ["allocated","consumed","reserved","available","debt","commitment_shortfall"]
+      properties:
+        allocated:
+          $ref: "#/components/schemas/AdminCreditAmount"
+        consumed:
+          $ref: "#/components/schemas/AdminCreditAmount"
+        reserved:
+          $ref: "#/components/schemas/AdminCreditAmount"
+        available:
+          $ref: "#/components/schemas/AdminCreditAmount"
+        debt:
+          $ref: "#/components/schemas/AdminCreditAmount"
+        commitment_shortfall:
+          $ref: "#/components/schemas/AdminCreditAmount"
+    AdminCreditTotals:
+      type: "object"
+      additionalProperties: false
+      required: ["historical_consumption","settled_consumption","top_ups","settlement_adjustments"]
+      properties:
+        historical_consumption:
+          $ref: "#/components/schemas/AdminCreditAmount"
+        settled_consumption:
+          $ref: "#/components/schemas/AdminCreditAmount"
+        top_ups:
+          $ref: "#/components/schemas/AdminCreditAmount"
+        settlement_adjustments:
+          oneOf: [{"$ref":"#/components/schemas/AdminCreditAmount"},{"type":"null"}]
+    AdminCreditReservation:
+      type: "object"
+      additionalProperties: false
+      required: ["original","current_held","released_amount","closed_at","coverage"]
+      properties:
+        original:
+          $ref: "#/components/schemas/AdminCreditAmount"
+        current_held:
+          $ref: "#/components/schemas/AdminCreditAmount"
+        released_amount:
+          oneOf: [{"$ref":"#/components/schemas/AdminCreditAmount"},{"type":"null"}]
+        closed_at:
+          type: ["string","null"]
+          format: "date-time"
+        coverage:
+          type: "string"
+    CreditFinancialQuality:
+      type: "object"
+      additionalProperties: false
+      required: ["has_estimated_settlements","has_partial_settlements","pending_attempts","adjustment_breakdown_available","historical_coverage"]
+      properties:
+        has_estimated_settlements:
+          type: "boolean"
+        has_partial_settlements:
+          type: "boolean"
+        pending_attempts:
+          type: "integer"
+          format: "int64"
+          minimum: 0
+        adjustment_breakdown_available:
+          type: "boolean"
+        historical_coverage:
+          type: "string"
+    CreditAvailability:
+      type: "object"
+      additionalProperties: false
+      required: ["scope","budget_mode","initialization_status","status"]
+      properties:
+        scope:
+          type: "string"
+          const: "SYSTEM_PAID_ASSISTANCE"
+        budget_mode:
+          type: "string"
+          enum: ["OFF","OBSERVE","ENFORCE"]
+        initialization_status:
+          type: "string"
+          enum: ["UNINITIALIZED","PENDING_POOL","READY"]
+        status:
+          type: "string"
+          enum: ["NOT_ENFORCED","INITIALIZATION_REQUIRED","PENDING_COURSE_POOL","INSUFFICIENT_BUDGET","CHECK_ON_REQUEST"]
+    CreditPhysicalUsage:
+      type: "object"
+      additionalProperties: false
+      required: ["from","to","recorded_attempts","tokens_in","tokens_out","tokens_total","known_tokens_in","known_tokens_out","known_tokens_total","partial_attempts","unknown_attempts","pending_attempts","has_estimates","has_legacy_usage"]
+      properties:
+        from:
+          type: "string"
+          format: "date"
+        to:
+          type: "string"
+          format: "date"
+        recorded_attempts:
+          type: "integer"
+          format: "int64"
+          minimum: 0
+        tokens_in:
+          type: ["integer","null"]
+          format: "int64"
+          minimum: 0
+        tokens_out:
+          type: ["integer","null"]
+          format: "int64"
+          minimum: 0
+        tokens_total:
+          type: ["integer","null"]
+          format: "int64"
+          minimum: 0
+        known_tokens_in:
+          type: "integer"
+          format: "int64"
+          minimum: 0
+        known_tokens_out:
+          type: "integer"
+          format: "int64"
+          minimum: 0
+        known_tokens_total:
+          type: "integer"
+          format: "int64"
+          minimum: 0
+        partial_attempts:
+          type: "integer"
+          format: "int64"
+          minimum: 0
+        unknown_attempts:
+          type: "integer"
+          format: "int64"
+          minimum: 0
+        pending_attempts:
+          type: "integer"
+          format: "int64"
+          minimum: 0
+        has_estimates:
+          type: "boolean"
+        has_legacy_usage:
+          type: "boolean"
+    CreditAdministrativeOrigin:
+      type: "object"
+      additionalProperties: false
+      required: ["source","actor_id","related_operation_id","request_id","traceparent"]
+      properties:
+        source:
+          type: "string"
+        actor_id:
+          type: ["string","null"]
+          format: "uuid"
+        related_operation_id:
+          type: ["string","null"]
+          format: "uuid"
+        request_id:
+          type: ["string","null"]
+        traceparent:
+          type: ["string","null"]
+    StudentCreditSummary:
+      type: "object"
+      additionalProperties: false
+      required: ["course_cohort_id","as_of","policy","balance","recorded_totals","financial_quality","availability","physical_usage"]
+      properties:
+        course_cohort_id:
+          type: "string"
+          format: "uuid"
+        as_of:
+          type: "string"
+          format: "date-time"
+        policy:
+          $ref: "#/components/schemas/CreditPolicy"
+        balance:
+          $ref: "#/components/schemas/StudentCreditBalance"
+        recorded_totals:
+          $ref: "#/components/schemas/StudentCreditTotals"
+        financial_quality:
+          $ref: "#/components/schemas/CreditFinancialQuality"
+        availability:
+          $ref: "#/components/schemas/CreditAvailability"
+        physical_usage:
+          $ref: "#/components/schemas/CreditPhysicalUsage"
+    StudentCreditMovement:
+      type: "object"
+      additionalProperties: false
+      required: ["id","kind","occurred_at","direction","posted_delta","reservation","quality","late","related_attempt_id"]
+      properties:
+        id:
+          type: "string"
+        kind:
+          type: "string"
+        occurred_at:
+          type: "string"
+          format: "date-time"
+        direction:
+          type: "string"
+          enum: ["CREDIT","DEBIT","NONE","NOT_POSTED"]
+        posted_delta:
+          oneOf: [{"$ref":"#/components/schemas/CreditAmount"},{"type":"null"}]
+        reservation:
+          oneOf: [{"$ref":"#/components/schemas/StudentCreditReservation"},{"type":"null"}]
+        quality:
+          type: "string"
+        late:
+          type: "boolean"
+        related_attempt_id:
+          type: ["string","null"]
+          format: "uuid"
+    StudentCreditHistory:
+      type: "object"
+      additionalProperties: false
+      required: ["course_cohort_id","view","as_of","policy","items","coverage","next_cursor"]
+      properties:
+        course_cohort_id:
+          type: "string"
+          format: "uuid"
+        view:
+          type: "string"
+          enum: ["MOVEMENTS","RESERVATIONS"]
+        as_of:
+          type: "string"
+          format: "date-time"
+        policy:
+          $ref: "#/components/schemas/CreditPolicy"
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/StudentCreditMovement"
+        coverage:
+          type: "object"
+          additionalProperties:
+            type: "string"
+        next_cursor:
+          type: ["string","null"]
+    AdminCreditSummary:
+      type: "object"
+      additionalProperties: false
+      required: ["course_cohort_id","student_id","as_of","policy","balance","recorded_totals","financial_quality","availability","physical_usage"]
+      properties:
+        course_cohort_id:
+          type: "string"
+          format: "uuid"
+        student_id:
+          type: "string"
+          format: "uuid"
+        as_of:
+          type: "string"
+          format: "date-time"
+        policy:
+          $ref: "#/components/schemas/CreditPolicy"
+        balance:
+          $ref: "#/components/schemas/AdminCreditBalance"
+        recorded_totals:
+          $ref: "#/components/schemas/AdminCreditTotals"
+        financial_quality:
+          $ref: "#/components/schemas/CreditFinancialQuality"
+        availability:
+          $ref: "#/components/schemas/CreditAvailability"
+        physical_usage:
+          $ref: "#/components/schemas/CreditPhysicalUsage"
+    AdminCreditMovement:
+      type: "object"
+      additionalProperties: false
+      required: ["id","kind","occurred_at","direction","posted_delta","reservation","quality","late","related_attempt_id","origin"]
+      properties:
+        id:
+          type: "string"
+        kind:
+          type: "string"
+        occurred_at:
+          type: "string"
+          format: "date-time"
+        direction:
+          type: "string"
+          enum: ["CREDIT","DEBIT","NONE","NOT_POSTED"]
+        posted_delta:
+          oneOf: [{"$ref":"#/components/schemas/AdminCreditAmount"},{"type":"null"}]
+        reservation:
+          oneOf: [{"$ref":"#/components/schemas/AdminCreditReservation"},{"type":"null"}]
+        quality:
+          type: "string"
+        late:
+          type: "boolean"
+        related_attempt_id:
+          type: ["string","null"]
+          format: "uuid"
+        origin:
+          $ref: "#/components/schemas/CreditAdministrativeOrigin"
+    AdminCreditHistory:
+      type: "object"
+      additionalProperties: false
+      required: ["course_cohort_id","student_id","view","as_of","policy","items","coverage","next_cursor"]
+      properties:
+        course_cohort_id:
+          type: "string"
+          format: "uuid"
+        student_id:
+          type: "string"
+          format: "uuid"
+        view:
+          type: "string"
+          enum: ["MOVEMENTS","RESERVATIONS","EVENTS"]
+        as_of:
+          type: "string"
+          format: "date-time"
+        policy:
+          $ref: "#/components/schemas/CreditPolicy"
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/AdminCreditMovement"
+        coverage:
+          type: "object"
+          additionalProperties:
+            type: "string"
+        next_cursor:
+          type: ["string","null"]
+    CreditAppliedPrice:
+      type: "object"
+      additionalProperties: false
+      required: ["input_usd_per_1k","output_usd_per_1k","source","effective_from","effective_to","verification_status"]
+      properties:
+        input_usd_per_1k:
+          type: "string"
+        output_usd_per_1k:
+          type: "string"
+        source:
+          type: "string"
+        effective_from:
+          type: "string"
+          format: "date-time"
+        effective_to:
+          type: ["string","null"]
+          format: "date-time"
+        verification_status:
+          type: "string"
+          const: "NOT_RECORDED"
+    CreditCallUsage:
+      type: "object"
+      additionalProperties: false
+      required: ["input_tokens","output_tokens","quality"]
+      properties:
+        input_tokens:
+          type: ["integer","null"]
+          minimum: 0
+        output_tokens:
+          type: ["integer","null"]
+          minimum: 0
+        quality:
+          type: "string"
+    CreditPhysicalCost:
+      type: "object"
+      additionalProperties: false
+      required: ["usd","quality"]
+      properties:
+        usd:
+          type: ["string","null"]
+        quality:
+          type: "string"
+    CreditFinancialLink:
+      type: "object"
+      additionalProperties: false
+      required: ["status","settlement_mode","financial_student_id","posted_student_charge","settlement_count"]
+      properties:
+        status:
+          type: "string"
+          enum: ["UNLINKED","LOGICAL_ONLY","NON_STUDENT_ACCOUNT","LINKED"]
+        settlement_mode:
+          type: ["string","null"]
+        financial_student_id:
+          type: ["string","null"]
+          format: "uuid"
+        posted_student_charge:
+          oneOf: [{"$ref":"#/components/schemas/AdminCreditAmount"},{"type":"null"}]
+        settlement_count:
+          type: "integer"
+          format: "int64"
+          minimum: 0
+    CreditPhysicalCall:
+      type: "object"
+      additionalProperties: false
+      required: ["attempt_id","occurred_at","provider","model","deployment_id","attempt_sequence","domain","course_cohort_id","attributed_user_id","credential_scope","usage","applied_price","physical_cost","financial_link","origin","outcome","attempt_state"]
+      properties:
+        attempt_id:
+          type: "string"
+          format: "uuid"
+        occurred_at:
+          type: "string"
+          format: "date-time"
+        provider:
+          type: "string"
+        model:
+          type: "string"
+        deployment_id:
+          type: ["string","null"]
+          format: "uuid"
+        attempt_sequence:
+          type: ["integer","null"]
+        domain:
+          type: "string"
+        course_cohort_id:
+          type: ["string","null"]
+          format: "uuid"
+        attributed_user_id:
+          type: ["string","null"]
+          format: "uuid"
+        credential_scope:
+          type: ["string","null"]
+        usage:
+          $ref: "#/components/schemas/CreditCallUsage"
+        applied_price:
+          oneOf: [{"$ref":"#/components/schemas/CreditAppliedPrice"},{"type":"null"}]
+        physical_cost:
+          $ref: "#/components/schemas/CreditPhysicalCost"
+        financial_link:
+          $ref: "#/components/schemas/CreditFinancialLink"
+        origin:
+          $ref: "#/components/schemas/CreditAdministrativeOrigin"
+        outcome:
+          type: "string"
+        attempt_state:
+          type: "string"
+    CreditPhysicalCallPage:
+      type: "object"
+      additionalProperties: false
+      required: ["as_of","policy","items","coverage","next_cursor"]
+      properties:
+        as_of:
+          type: "string"
+          format: "date-time"
+        policy:
+          $ref: "#/components/schemas/CreditPolicy"
+        items:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/CreditPhysicalCall"
+        coverage:
+          type: "object"
+          additionalProperties:
+            type: "string"
+        next_cursor:
+          type: ["string","null"]
     AiDisabledProblem:
       type: object
       description: RFC 7807. El curso no usa IA (o no se pudo confirmar). No informa el motivo interno.

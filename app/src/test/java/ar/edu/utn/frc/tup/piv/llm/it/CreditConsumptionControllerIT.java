@@ -1,0 +1,213 @@
+package ar.edu.utn.frc.tup.piv.llm.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.util.UUID;
+import java.math.BigDecimal;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.server.ResponseStatusException;
+
+/** HTTP completo con PostgreSQL/Flyway y autoridad Courses simulada, no E2E desplegada. */
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+class CreditConsumptionControllerIT extends AbstractIntegrationIT {
+  private static final String OWN = "/api/llm/me/ai-consumption";
+  private static final String ADMIN = "/api/llm/admin/consumption";
+  private UUID course;
+  private UUID student;
+  @MockitoBean
+  private CourseMembershipPort memberships;
+  @MockitoSpyBean
+  private AuditRepository audit;
+
+  @BeforeEach
+  void creditFixture() {
+    course = UUID.randomUUID();
+    student = UUID.randomUUID();
+    when(memberships.membership(any(), any(), any())).thenAnswer(call ->
+        new CourseMembershipPort.Membership(course.equals(call.getArgument(0)) && student.equals(call.getArgument(1))
+            ? "STUDENT" : "OUTSIDER", "ACTIVE"));
+    jdbc.update("insert into llm.course_ai_budget(course_cohort_id,version,total_usd,created_by) values (?,1,10,?)", course, TEACHER);
+    allocation("0.5");
+  }
+
+  @Test
+  void humanStudentAndAdminShareCreditsButNeverShareMonetaryOrAdministrativeDto() throws Exception {
+    var mine = response(human(get(OWN).param("course_cohort_id", course.toString()), student, "STUDENT"));
+    assertThat(mine.path("balance").path("allocated").path("credits").asText()).isEqualTo("50000");
+    assertThat(mine.toString()).doesNotContain("usd", "student_id", "actor_id", "request_id", "source_unit");
+    var administrative = response(asHumanAdmin(get(ADMIN + "/credits").param("course_cohort_id", course.toString())
+        .param("student_id", student.toString())));
+    assertThat(administrative.path("balance").path("allocated").path("usd").asText()).isEqualTo("0.50000000");
+    assertThat(administrative.path("balance").path("allocated").path("exact_credits"))
+        .isEqualTo(mine.path("balance").path("allocated").path("exact_credits"));
+    assertThat(administrative.path("policy")).isEqualTo(mine.path("policy"));
+    response(human(get(OWN).param("course_cohort_id", course.toString()), student, "STUDENT"));
+    assertThat(jdbc.queryForObject("select count(*) from llm.gateway_economic_accounts where course_cohort_id=?",
+        Integer.class, course)).isZero();
+    assertThat(jdbc.queryForObject("select count(*) from llm.student_ai_allocation where course_cohort_id=?",
+        Integer.class, course)).isEqualTo(1);
+  }
+
+  @Test
+  void ownReadRejectsIdentityManipulationForeignCohortsAndAdministrativeViews() throws Exception {
+    assertThat(call(get(OWN).param("course_cohort_id", course.toString())).getStatus()).isIn(401, 403);
+    assertThat(call(human(get(OWN).param("course_cohort_id", course.toString()), UUID.randomUUID(), "STUDENT")).getStatus())
+        .isEqualTo(403);
+    assertThat(call(human(get(OWN).param("course_cohort_id", UUID.randomUUID().toString()), student, "STUDENT")).getStatus())
+        .isEqualTo(403);
+    assertThat(call(human(get(OWN).param("course_cohort_id", course.toString()).param("student_id", TEACHER.toString()),
+        student, "STUDENT")).getStatus()).isEqualTo(422);
+    assertThat(call(human(get(OWN + "/history").param("course_cohort_id", course.toString()).param("view", "EVENTS"),
+        student, "STUDENT")).getStatus()).isEqualTo(422);
+    for (String path : new String[] {"/credits", "/credits/history", "/credit-policy", "/calls"}) {
+      assertThat(call(human(get(ADMIN + path).param("course_cohort_id", course.toString()).param("student_id", student.toString()),
+          student, "STUDENT")).getStatus()).isEqualTo(403);
+      assertThat(call(human(get(ADMIN + path), TEACHER, "PROFESSOR")).getStatus()).isEqualTo(403);
+    }
+  }
+
+  @Test
+  void trustedM2mDelegationWorksButWrongServiceScopeOrMissingSubjectNeverReadsOtherData() throws Exception {
+    var valid = get(OWN).param("course_cohort_id", course.toString()).header("X-Principal-Type", "service")
+        .header("X-Service-Id", "practice-service").header("X-Service-Scopes", "llm.tutor.interact")
+        .header("X-Delegated-User", student.toString());
+    assertThat(call(valid).getStatus()).isEqualTo(200);
+    assertThat(call(get(OWN).param("course_cohort_id", course.toString()).header("X-Principal-Type", "service")
+        .header("X-Service-Id", "other-service").header("X-Service-Scopes", "llm.tutor.interact")
+        .header("X-Delegated-User", student.toString())).getStatus()).isIn(401, 403);
+    assertThat(call(get(OWN).param("course_cohort_id", course.toString()).header("X-Principal-Type", "service")
+        .header("X-Service-Id", "practice-service").header("X-Service-Scopes", "wrong.scope")
+        .header("X-Delegated-User", student.toString())).getStatus()).isIn(401, 403);
+    assertThat(call(get(OWN).param("course_cohort_id", course.toString()).header("X-Principal-Type", "service")
+        .header("X-Service-Id", "practice-service").header("X-Service-Scopes", "llm.tutor.interact")).getStatus()).isIn(401, 403);
+  }
+
+  @Test
+  void unknownUsageAndUnlinkedLegacyCostAreNotInventedAsFreeOrReported() throws Exception {
+    physical("tutor", student, 100, 50);
+    physical("tutor", student, null, null);
+    physical("moderation", student, 999, 999);
+    physical("tutor", UUID.randomUUID(), 999, 999);
+    var mine = response(human(get(OWN).param("course_cohort_id", course.toString()), student, "STUDENT"));
+    var usage = mine.path("physical_usage");
+    assertThat(usage.path("recorded_attempts").asLong()).isEqualTo(2);
+    assertThat(usage.path("tokens_total").isNull()).isTrue();
+    assertThat(usage.path("known_tokens_total").asLong()).isEqualTo(150);
+    assertThat(usage.path("unknown_attempts").asLong()).isEqualTo(1);
+    assertThat(usage.path("has_legacy_usage").asBoolean()).isTrue();
+    var calls = response(asHumanAdmin(get(ADMIN + "/calls").param("course_cohort_id", course.toString())
+        .param("attributed_user_id", student.toString()).param("domain", "tutor")));
+    assertThat(calls.path("items").size()).isEqualTo(2);
+    assertThat(calls.path("items").get(0).path("physical_cost").path("usd").isNull()).isTrue();
+    assertThat(calls.path("items").get(0).path("applied_price").isNull()).isTrue();
+    assertThat(calls.path("items").get(0).path("financial_link").path("status").asText()).isEqualTo("UNLINKED");
+  }
+
+  @Test
+  void paginationIsAccountBoundAndHistoricalAllocationDeltaIsNotTheAbsoluteTotal() throws Exception {
+    allocation("0.6");
+    allocation("0.7");
+    var first = response(human(get(OWN + "/history").param("course_cohort_id", course.toString()).param("limit", "1"),
+        student, "STUDENT"));
+    assertThat(first.path("items").get(0).path("posted_delta").path("credits").asText()).isEqualTo("10000");
+    String cursor = first.path("next_cursor").asText();
+    var next = response(human(get(OWN + "/history").param("course_cohort_id", course.toString())
+        .param("limit", "1").param("cursor", cursor), student, "STUDENT"));
+    assertThat(next.path("items").get(0).path("id")).isNotEqualTo(first.path("items").get(0).path("id"));
+    assertThat(call(human(get(OWN + "/history").param("course_cohort_id", course.toString())
+        .param("view", "RESERVATIONS").param("cursor", cursor), student, "STUDENT")).getStatus()).isEqualTo(422);
+    assertThat(call(human(get(OWN + "/history").param("course_cohort_id", course.toString()).param("limit", "101"),
+        student, "STUDENT")).getStatus()).isEqualTo(422);
+  }
+
+  @Test
+  void coursesAndAuditFailurePreventDisclosureAndErrorsUseCommonProblemContract() throws Exception {
+    when(memberships.membership(any(), any(), any())).thenThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE));
+    var unavailable = call(human(get(OWN).param("course_cohort_id", course.toString()), student, "STUDENT"));
+    assertThat(unavailable.getStatus()).isEqualTo(503);
+    assertThat(json.readTree(unavailable.getContentAsString()).has("code")).isTrue();
+    doThrow(new DataAccessResourceFailureException("synthetic audit failure"))
+        .when(audit).record(anyString(), anyString(), any(), any(), anyString());
+    var blocked = call(asHumanAdmin(get(ADMIN + "/credits").param("course_cohort_id", course.toString())
+        .param("student_id", student.toString())));
+    assertThat(blocked.getStatus()).isEqualTo(503);
+    assertThat(blocked.getContentAsString()).doesNotContain("50000", "allocated", "synthetic audit failure");
+  }
+
+  @Test
+  void policyValidationAndLegacyFinancialContractStayCompatible() throws Exception {
+    var policy = response(asHumanAdmin(get(ADMIN + "/credit-policy")));
+    assertThat(policy.path("version").asText()).isEqualTo("CREDITS_V1");
+    assertThat(policy.path("factor").asText()).isEqualTo("100000");
+    assertThat(policy.path("source_unit").asText()).isEqualTo("USD");
+    var old = response(human(get("/api/llm/me/ai-economic-balance").param("course_cohort_id", course.toString()),
+        student, "STUDENT"));
+    assertThat(old.path("allocated_usd").asText()).isEqualTo("0.50000000");
+    assertThat(call(human(get(OWN).param("course_cohort_id", course.toString()).param("from", "2020-01-01")
+        .param("to", "2026-01-01"), student, "STUDENT")).getStatus()).isEqualTo(422);
+    var empty = response(asHumanAdmin(get(ADMIN + "/calls").param("course_cohort_id", course.toString())
+        .param("model", "' OR 1=1 --")));
+    assertThat(empty.path("items").size()).isZero();
+  }
+
+  private void allocation(String value) {
+    jdbc.update("insert into llm.student_ai_allocation"
+        + "(course_cohort_id,student_id,allocated_usd,source,idempotency_key,created_by,created_at)"
+        + " values (?,?,?,'ADMIN_POOL',?,?,clock_timestamp())", course, student,
+        new BigDecimal(value), UUID.randomUUID(), TEACHER);
+  }
+
+  @Test
+  void administrativeM2mUsesExistingScopeAndEveryPersonalReadIsAudited() throws Exception {
+    for (String path : new String[] {"/credits", "/credits/history", "/calls"}) {
+      var request = get(ADMIN + path).param("course_cohort_id", course.toString());
+      if (!path.equals("/calls")) {
+        request.param("student_id", student.toString());
+      }
+      response(request.header("X-Principal-Type", "service").header("X-Service-Id", "backoffice-service")
+          .header("X-Service-Scopes", "llm.golden-set.manage").header("X-Delegated-User", TEACHER.toString())
+          .header("X-Actor-Id", TEACHER.toString()).header("X-User-Roles", "ADMIN"));
+    }
+    verify(audit, times(3)).record(anyString(), anyString(), any(), any(), anyString());
+  }
+
+  private void physical(String domain, UUID attributed, Integer input, Integer output) {
+    jdbc.update("insert into llm.ai_call_log(occurred_at,function_key,provider,model,domain,course_cohort_id,user_id,"
+        + "input_tokens,output_tokens,cost_usd,latency_ms,outcome,attempts)"
+        + " values (clock_timestamp(),'TUTOR','fake','fixture',?,?,?,?,?,null,1,'OK',1)",
+        domain, course, attributed, input, output);
+  }
+
+  private static MockHttpServletRequestBuilder human(MockHttpServletRequestBuilder request, UUID actor, String role) {
+    return GatewayHeaders.humanAs(actor, role).apply(request);
+  }
+
+  private MockHttpServletResponse call(MockHttpServletRequestBuilder request) throws Exception {
+    return mvc.perform(request).andReturn().getResponse();
+  }
+
+  private JsonNode response(MockHttpServletRequestBuilder request) throws Exception {
+    var result = call(request);
+    assertThat(result.getStatus()).as(result.getContentAsString()).isEqualTo(200);
+    return json.readTree(result.getContentAsString());
+  }
+}
