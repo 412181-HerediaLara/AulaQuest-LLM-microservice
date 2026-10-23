@@ -331,8 +331,11 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
     UUID id = UUID.randomUUID();
     String json = body(id, "Compila.").replace("\"max_output_tokens\":5,\"timeout_ms\":30000",
         "\"max_output_tokens\":4000,\"timeout_ms\":15000");
+    assertThat(json).contains("\"max_output_tokens\":4000");
 
     mvc.perform(create(course, id, json)).andExpect(status().isAccepted());
+    assertThat(jdbc.queryForObject("select (request_payload->>'max_output_tokens')::int from llm.inference_operations"
+        + " where inference_id = ?", Integer.class, id)).isEqualTo(5);
     worker.dispatch();
 
     assertThat(read(course, id).path("status").asText()).isEqualTo("COMPLETED");
