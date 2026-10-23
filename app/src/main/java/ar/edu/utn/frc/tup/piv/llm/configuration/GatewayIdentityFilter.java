@@ -5,15 +5,10 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.net.URI;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.lang.NonNull;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.GrantedAuthority;
@@ -158,7 +153,15 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
     return "on".equalsIgnoreCase(multiOrgMode)
         && TIPO_USER.equals(principalType)
         && (path.equals(privateApiPath) || path.startsWith(privateApiPath + "/"))
-        && !(path.equals(publicApiPath) || path.startsWith(publicApiPath + "/"));
+        && !(path.equals(publicApiPath) || path.startsWith(publicApiPath + "/"))
+        && !isPlatformRoute(path);
+  }
+
+  /** Global {@code /admin/**} routes are platform resources: they do not need an organization,
+   * unless they address a course ({@code /admin/courses/{id}/...}), which is organization-owned. */
+  private boolean isPlatformRoute(String path) {
+    String admin = privateApiPath + "/admin/";
+    return path.startsWith(admin) && !path.startsWith(admin + "courses/");
   }
 
   private boolean isUuid(String value) {
@@ -168,20 +171,7 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
 
   private void organizationContextNotFound(HttpServletRequest request, HttpServletResponse response)
       throws IOException {
-    Map<String, Object> problem = new LinkedHashMap<>();
-    problem.put("type", URI.create("about:blank"));
-    problem.put("title", "Recurso no disponible");
-    problem.put("status", HttpStatus.NOT_FOUND.value());
-    problem.put("detail", "El recurso solicitado no está disponible");
-    problem.put("error", "not_found");
-    problem.put("request_id", request.getHeader(IdentityHeaders.REQUEST_ID));
-    String traceparent = request.getHeader(IdentityHeaders.TRACEPARENT);
-    if (traceparent != null) {
-      problem.put(IdentityHeaders.TRACEPARENT, traceparent);
-    }
-    response.setStatus(HttpStatus.NOT_FOUND.value());
-    response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
-    objectMapper.writeValue(response.getOutputStream(), problem);
+    OrganizationNotFoundResponse.write(request, response, objectMapper);
   }
 
   /** Sets the multi-organization mode in focused filter tests.
