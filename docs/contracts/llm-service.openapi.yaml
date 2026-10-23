@@ -1,10 +1,23 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.11.0
+  version: 4.12.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.12.0 (aditivo)
+
+    `POST /v1/courses/{courseCohortId}/open-answer-corrections`: el camino con IA pasa a evaluar con la
+    rúbrica del docente (acuerdo LLM–Teóricos del 2026-10-23, `docs/registro/2026-10-23-g03-corrector-con-rubrica-del-docente.md`).
+    El pedido suma `grading_instructions` (rúbrica o instrucción del docente, de la versión de la pregunta
+    que vio el alumno) y `rubric_ref` (rúbrica predefinida de la que salió, solo informativo). La respuesta
+    suma `ai_outcome` (`APPLIED`, `NOT_APPLIED`, `UNAVAILABLE`), `score` (0 a 1), `justification` (solo
+    para el docente), `prompt_version` y `model`, y `review_reason` suma `RUBRIC_MET` y `RUBRIC_NOT_MET`.
+    Una respuesta con `ai_outcome: UNAVAILABLE` no se guarda bajo la `Idempotency-Key`: un reintento con
+    la misma clave vuelve a intentar con IA. `needs_review` sigue en `true` en el camino con rúbrica.
+    `SEMANTIC_MATCH`, `SEMANTIC_MISMATCH`, `JUDGED_CONFIDENT` y `JUDGED_LOW_CONFIDENCE` quedan solo por
+    compatibilidad con respuestas guardadas.
 
     ## Cambios de la 4.11.0 (aditivo)
 
@@ -1707,12 +1720,16 @@ paths:
         `NO_SUPPORT`. Nunca se busca con la respuesta del alumno, que es dato y nunca instrucción.
 
         Idempotencia por `Idempotency-Key` y servicio que llama: la misma clave con el mismo cuerpo devuelve la
-        respuesta guardada, aunque el material haya cambiado. Un pedido rechazado con `400` no reserva la clave.
+        respuesta guardada, aunque el material haya cambiado. Un pedido rechazado con `400` no reserva la clave,
+        y una respuesta con `ai_outcome: UNAVAILABLE` tampoco: un reintento con la misma clave vuelve a intentar.
 
-        Camino con IA (LLM-EP12-H02, apagado salvo `llm.open-answer.ai.enabled=true`): en un curso con IA, lo que
-        las reglas dejan en duda se compara por embeddings con el material; en la zona gris decide un modelo
-        juez. Una respuesta sospechosa de traer instrucciones no pasa a IA. Si la IA falla, queda el resultado
-        sin IA. La respuesta guardada por idempotencia evita volver a pagar el modelo ante un reintento.
+        Camino con IA (apagado salvo `llm.open-answer.ai.enabled=true`): en un curso con IA, un modelo generativo
+        evalúa la respuesta con la rúbrica del docente (`grading_instructions`), con el material de referencia
+        como contexto. La respuesta del alumno viaja como dato, separada del prompt base y de la rúbrica. Usa el
+        modelo asignado a `OPEN_ANSWER_GRADER` (curso, luego global, luego `EVALUATOR`). Una respuesta
+        sospechosa de traer instrucciones no pasa a IA (`ai_outcome: NOT_APPLIED`). Si la IA falla, queda el
+        resultado sin IA con `ai_outcome: UNAVAILABLE`, que Tema 04 nunca asienta sin el docente. El docente
+        confirma siempre (`needs_review: true`).
 
         Apagado salvo `llm.open-answer.enabled=true`: sin la propiedad la ruta no existe y responde `404`. Ver
         `docs/contracts/equipos/tema-04-corrector-preguntas-abiertas-propuesta.md`.
@@ -1749,6 +1766,7 @@ paths:
                 missing_terms: [intermedios]
                 suspect_answer: false
                 corrector_version: open-answer-no-ai-v1
+                ai_outcome: NOT_APPLIED
         '400':
           description: Pedido inválido, sin `Idempotency-Key` o con JSON roto. `violations` lista cada motivo sin repetir el texto recibido.
           content:
@@ -5883,6 +5901,15 @@ components:
         reference_answer: { type: string, maxLength: 2000, description: Respuesta modelo (criterion.rubric del ítem). Refuerza la referencia; no la reemplaza. }
         origin: { $ref: '#/components/schemas/OpenAnswerOrigin' }
         tolerance: { $ref: '#/components/schemas/OpenAnswerTolerance' }
+        grading_instructions: { type: string, maxLength: 4000, description: "Rúbrica o instrucción del docente (criterion.grading_instructions del ítem), de la versión de la pregunta que vio el alumno. Solo la usa el camino con IA. Sin ella se usa la rúbrica predefinida por defecto. Es criterio del docente, nunca llega al alumno." }
+        rubric_ref: { $ref: '#/components/schemas/OpenAnswerRubricRef' }
+    OpenAnswerRubricRef:
+      type: object
+      description: Rúbrica predefinida de la que salió grading_instructions. Solo informativa; el texto viaja siempre en grading_instructions.
+      required: [id, version]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 100 }
+        version: { type: integer, minimum: 1 }
     OpenAnswerOrigin:
       type: object
       description: Pregunta del generador de la que salió el ítem (HU84 de Tema 04). Solo para ítems importados del generador.
@@ -5903,15 +5930,20 @@ components:
       required: [correct, needs_review, review_reason, correction_path, reference_kind, matched_terms, missing_terms, suspect_answer, corrector_version]
       properties:
         correct: { type: boolean, description: La respuesta parece correcta. }
-        needs_review: { type: boolean, description: El docente tiene que revisarla. Siempre true, salvo con JUDGED_CONFIDENT en el camino con IA. }
-        review_reason: { type: string, enum: [FULL_COVERAGE, PARTIAL_COVERAGE, NO_COVERAGE, NO_SUPPORT, SEMANTIC_MATCH, SEMANTIC_MISMATCH, JUDGED_CONFIDENT, JUDGED_LOW_CONFIDENCE], description: Motivo de la revisión. Los cuatro últimos solo en el camino con IA. Un valor desconocido se trata como revisar. }
-        correction_path: { type: string, enum: [NO_AI, AI], description: Camino que la resolvió. AI solo en un curso con IA y con el camino encendido (LLM-EP12-H02). }
+        needs_review: { type: boolean, description: "El docente tiene que revisarla. Siempre true; solo una respuesta guardada antes de la 4.12.0 con JUDGED_CONFIDENT puede traer false." }
+        review_reason: { type: string, enum: [FULL_COVERAGE, PARTIAL_COVERAGE, NO_COVERAGE, NO_SUPPORT, RUBRIC_MET, RUBRIC_NOT_MET, SEMANTIC_MATCH, SEMANTIC_MISMATCH, JUDGED_CONFIDENT, JUDGED_LOW_CONFIDENCE], description: "Motivo de la revisión. Los cuatro primeros, del camino sin IA; RUBRIC_MET y RUBRIC_NOT_MET, del camino con rúbrica. SEMANTIC_* y JUDGED_* ya no se producen desde la 4.12.0: quedan por respuestas guardadas. Un valor desconocido se trata como revisar." }
+        correction_path: { type: string, enum: [NO_AI, AI], description: Camino que la resolvió. AI solo en un curso con IA, con el camino encendido y ai_outcome APPLIED. }
         reference_kind: { type: string, enum: [GENERATOR_SOURCE, STATEMENT_SEARCH, NONE], description: De dónde salió el material. }
         coverage: { type: number, minimum: 0, maximum: 1, description: Proporción de términos clave presentes. Ausente con NO_SUPPORT. }
         matched_terms: { type: array, items: { type: string }, description: Términos clave hallados, normalizados. Solo para el docente. }
         missing_terms: { type: array, items: { type: string }, description: Términos clave faltantes, normalizados. Solo para el docente. }
         suspect_answer: { type: boolean, description: La respuesta parece traer instrucciones dirigidas a un modelo. No cambia correct ni review_reason. }
         corrector_version: { type: string, description: Versión de las reglas aplicadas. }
+        ai_outcome: { type: string, enum: [APPLIED, NOT_APPLIED, UNAVAILABLE], description: "Qué pasó con la IA. APPLIED - corrigió con la rúbrica. NOT_APPLIED - no correspondía (curso sin IA, IA apagada o respuesta sospechosa). UNAVAILABLE - debía corregir y no pudo (proveedor, plazo, salida inválida, bolsa o cuota agotadas), sin decir cuál; no se guarda bajo la clave de idempotencia y nunca se asienta sin el docente. Un valor desconocido se trata como UNAVAILABLE. Ausente en respuestas guardadas antes de la 4.12.0." }
+        score: { type: number, minimum: 0, maximum: 1, description: Puntaje sugerido por la rúbrica, de 0 a 1. Solo con ai_outcome APPLIED. No es una nota. }
+        justification: { type: string, maxLength: 2000, description: "Por qué la rúbrica se cumple o no. Solo con ai_outcome APPLIED. Solo para el docente: nunca llega al alumno ni a los logs, y se muestra como texto." }
+        prompt_version: { type: string, description: Versión del prompt base de LLM que produjo el resultado. Solo con ai_outcome APPLIED. }
+        model: { type: string, description: Modelo que produjo el resultado. Solo con ai_outcome APPLIED. }
     OpenAnswerProblem:
       type: object
       description: RFC 7807 con las propiedades que agrega llm-service.
