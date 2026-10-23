@@ -18,7 +18,7 @@ pregunta. La dificultad no la pide el modelo: la fija el plan del parcial.
 | `ORDERING` | `orderedItems` | entre 3 y 8 elementos distintos, en el orden correcto |
 | `MISSING_WORD` | `text`, `gaps` (lista de `{options, correctIndex}`) | `text` con los mismos límites que el enunciado; entre 1 y 5 huecos; un `___` en `text` por hueco; entre 2 y N opciones distintas por hueco y un índice existente |
 | `NUMERIC` | `expectedValue`, `tolerance` (números JSON) | `tolerance` mayor o igual a 0; `expectedValue` tiene que aparecer en el fragmento (ver respaldo) |
-| `CLOZE` | `text`, `blanks` (lista de `{type, ...}`) | `text` con los mismos límites que el enunciado; entre 2 y 5 huecos; un `___` en `text` por hueco; cada hueco es `MULTIPLE_CHOICE` (`options`, `correctOptionIndex`), `SHORT_ANSWER` (`correctAnswer`) o `NUMERIC` (`expectedValue`, `tolerance`) y cumple las reglas de ese tipo; `points` opcional, mayor que 0 (1 si falta) |
+| `CLOZE` | `text`, `blanks` (lista de `{type, ...}`) | `text` con los mismos límites que el enunciado; entre 2 y 5 huecos; un `___` en `text` por hueco; cada hueco es `MULTIPLE_CHOICE` (`options`, `correctOptionIndex`), `SHORT_ANSWER` (`correctAnswer`) o `NUMERIC` (`expectedValue`, `tolerance`) y cumple las reglas de ese tipo; el modelo no propone `points`: si lo manda se ignora y cada hueco vale 1 (solo la edición del docente lo cambia, con un número mayor que 0) |
 
 Todos llevan `type` (debe coincidir con el lugar del plan) y `statement` (enunciado).
 

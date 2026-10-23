@@ -62,6 +62,21 @@ public final class QuestionJsonReader {
    * @param source fragmento del que salió la pregunta
    * @return pregunta validada con la dificultad del plan y su fuente */
   public GeneratedQuestion read(String json, PlanSlot slot, SourceFragment source) {
+    return readQuestion(json, slot, source, false);
+  }
+
+  /** Lee la pregunta editada por el docente con las mismas reglas; solo acá
+   * se respetan los puntos de cada hueco de Cloze.
+   * @param json pregunta editada
+   * @param slot tipo y dificultad de la pregunta
+   * @param source fragmento del que salió la pregunta
+   * @return pregunta validada con los puntos del docente */
+  public GeneratedQuestion readEdition(String json, PlanSlot slot, SourceFragment source) {
+    return readQuestion(json, slot, source, true);
+  }
+
+  private GeneratedQuestion readQuestion(
+      String json, PlanSlot slot, SourceFragment source, boolean teacherPoints) {
     JsonNode root = parse(json);
     List<String> errors = new ArrayList<>();
     if (!slot.type().name().equals(text(root, "type"))) {
@@ -79,7 +94,7 @@ public final class QuestionJsonReader {
           case ORDERING -> structured.readOrdering(root, errors);
           case MISSING_WORD -> structured.readMissingWord(root, errors);
           case NUMERIC -> ClozeAnswerReader.readNumeric(root, errors);
-          case CLOZE -> cloze.readCloze(root, errors);
+          case CLOZE -> cloze.readCloze(root, errors, teacherPoints);
         };
     if (!errors.isEmpty()) {
       throw new InvalidQuestionException(errors);

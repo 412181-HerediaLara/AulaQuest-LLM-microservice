@@ -51,6 +51,13 @@ class ClozeAnswerReaderTest {
         .errors();
   }
 
+  private List<String> editionErrorsOf(String json) {
+    return assertThrows(
+            InvalidQuestionException.class,
+            () -> reader.readEdition(json, new PlanSlot(QuestionType.CLOZE, Difficulty.MEDIUM), source))
+        .errors();
+  }
+
   @Test
   void readsANumericQuestionWithItsValueAndTolerance() {
     assertThat(read(numeric(",\"expectedValue\":3.5,\"tolerance\":0.1"), QuestionType.NUMERIC))
@@ -92,14 +99,34 @@ class ClozeAnswerReaderTest {
   }
 
   @Test
-  void keepsTheTeacherPoints() {
+  void anEditionKeepsTheTeacherPoints() {
+    var answer =
+        (QuestionAnswer.Cloze)
+            reader
+                .readEdition(
+                    cloze(CLOZE_TEXT, WORD_BLANK.replace("}", ",\"points\":2.5}") + "," + NUMERIC_BLANK),
+                    new PlanSlot(QuestionType.CLOZE, Difficulty.MEDIUM),
+                    source)
+                .answer();
+
+    assertThat(answer.blanks().get(0).points()).isEqualByComparingTo("2.5");
+    assertThat(answer.blanks().get(1).points()).isEqualByComparingTo("1");
+  }
+
+  @Test
+  void theModelDoesNotSetThePoints() {
     var answer =
         (QuestionAnswer.Cloze)
             read(
-                cloze(CLOZE_TEXT, WORD_BLANK.replace("}", ",\"points\":2.5}") + "," + NUMERIC_BLANK),
+                cloze(
+                    CLOZE_TEXT,
+                    WORD_BLANK.replace("}", ",\"points\":0.5}") + ","
+                        + NUMERIC_BLANK.replace("}", ",\"points\":\"diez\"}")),
                 QuestionType.CLOZE);
 
-    assertThat(answer.blanks().get(0).points()).isEqualByComparingTo("2.5");
+    assertThat(answer.blanks())
+        .extracting(QuestionAnswer.Blank::points)
+        .containsExactly(BigDecimal.ONE, BigDecimal.ONE);
   }
 
   @Test
@@ -144,14 +171,12 @@ class ClozeAnswerReaderTest {
   }
 
   @Test
-  void pointsMustBePositiveNumbers() {
+  void theTeacherPointsMustBePositiveNumbers() {
     assertThat(
-            errorsOf(cloze(CLOZE_TEXT, WORD_BLANK.replace("}", ",\"points\":0}") + "," + NUMERIC_BLANK),
-                QuestionType.CLOZE))
+            editionErrorsOf(cloze(CLOZE_TEXT, WORD_BLANK.replace("}", ",\"points\":0}") + "," + NUMERIC_BLANK)))
         .containsExactly("hueco 1: points debe ser un número mayor que 0");
     assertThat(
-            errorsOf(cloze(CLOZE_TEXT, WORD_BLANK + "," + NUMERIC_BLANK.replace("}", ",\"points\":null}")),
-                QuestionType.CLOZE))
+            editionErrorsOf(cloze(CLOZE_TEXT, WORD_BLANK + "," + NUMERIC_BLANK.replace("}", ",\"points\":null}"))))
         .containsExactly("hueco 2: points debe ser un número mayor que 0");
   }
 }
