@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.SnapshotFile;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Duration;
 import java.util.Locale;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -105,7 +106,7 @@ public class AuthoringChangeSetProducer {
    * @param timeout invocation limit
    * @return the validated ChangeSet
    */
-  public Produced produce(AuthoringRequest request, java.time.Duration timeout) {
+  public Produced produce(AuthoringRequest request, Duration timeout) {
     if (budget.exhausted(request.courseCohortId())) {
       throw new AuthoringFailureException(
           BUDGET_EXHAUSTED, "The course AI budget is exhausted", false);

@@ -30,7 +30,7 @@ Todo pasa por el API Gateway. LLM no expone puertos directos.
 | Header | Obligatorio | Regla |
 |---|---|---|
 | `Authorization: Bearer <jwt>` | sí | Token M2M con `aud=llm-service`. |
-| `X-Service-Id` | sí (Gateway) | Debe ser `practical-challenge-service`. El Gateway lo inyecta; el cliente no lo falsifica. |
+| `X-Service-Id` | sí (Gateway) | Debe pertenecer a la lista confiable `llm.authoring.trusted-service`; por defecto `practical-challenge-service`. El Gateway lo inyecta; el cliente no lo falsifica. |
 | `X-Service-Scopes` | sí (Gateway) | Debe incluir el scope literal `llm.generator.manage`. |
 | `X-Delegated-User` | sí | UUID del profesor que originó la operación. Ausente o malformado: `401`/`403`. |
 | `X-Request-Id` | sí, en los tres endpoints | Correlación no vacía; se conserva en logs y en el pedido durable. Ausente o vacío: `400`. |
@@ -38,10 +38,11 @@ Todo pasa por el API Gateway. LLM no expone puertos directos.
 | `Idempotency-Key` | sí en `POST` | String no vacío; Prácticos usa UUID. Único por `(course_cohort_id, requested_by, idempotency_key)`. |
 | `Content-Type` | sí en `POST` | `application/json`. |
 
-`practical-challenge-service` está siempre en la lista de servicios confiables de este flujo;
-`llm.authoring.trusted-service` puede sumar otros servicios separados por coma. El scope requerido es
-`llm.authoring.required-scope`, por defecto `llm.generator.manage`. Un servicio no confiable, un
-scope ausente o un delegado inválido se rechazan antes de crear el pedido.
+`llm.authoring.trusted-service` define la lista de servicios confiables separados por coma y su
+default es `practical-challenge-service`. Un valor explícito **reemplaza** ese default: puede
+restringir o ampliar la lista. El scope requerido es `llm.authoring.required-scope`, por defecto
+`llm.generator.manage`. Un servicio no confiable, un scope ausente o un delegado inválido se rechazan
+antes de crear el pedido.
 
 ## 3. Endpoints
 
@@ -77,10 +78,10 @@ otro docente delegado responde `404` sin revelar si existe.
 | Campo | Obligatorio | Regla |
 |---|---|---|
 | `challenge_id` | sí | UUID del desafío. Debe coincidir con el pedido persistido que Prácticos envió. |
-| `base_revision` | sí | Revisión del repositorio vista por Prácticos (`versionCommitSha`). No vacía. |
+| `base_revision` | sí | Revisión del repositorio vista por Prácticos (`versionCommitSha`). No vacía; máximo 200 caracteres. |
 | `snapshot_sha256` | sí | SHA-256 hexadecimal en minúsculas del manifiesto canónico (sección 8). |
 | `instruction` | sí | Texto no vacío; máximo 4000 caracteres. Es dato del docente, nunca instrucción de sistema. |
-| `snapshot` | sí | Lista de archivos; puede estar vacía. Cada elemento tiene `path`, `content` y `sha256`. |
+| `snapshot` | sí | Lista de archivos; puede estar vacía. Máximo 100 archivos y 262144 bytes UTF-8 sumando el `content` de todos. Cada elemento tiene `path`, `content` y `sha256`. |
 | `path` | sí | Relativo, normalizado, sin `..`, sin ruta absoluta y sin segmento `.git`. |
 | `content` | sí | Contenido UTF-8 completo del archivo. |
 | `sha256` | sí | SHA-256 hexadecimal en minúsculas del `content`. |
@@ -96,6 +97,7 @@ No se aceptan paths repetidos en el snapshot. `pom.xml` está permitido. `.git` 
 | Replay idéntico (misma clave y mismo cuerpo) | `200 OK` con el mismo `id` y el estado actual; no se crea otro trabajo. |
 | Misma clave con cuerpo distinto | `422` `idempotency_key_reused`. |
 | Cuerpo inválido, campo desconocido, snapshot o hash inconsistente | `400` `validation_error` con `violations`. |
+| Snapshot con más de 100 archivos o más de 262144 bytes UTF-8 sumados | `400` `validation_error` con `violations`. |
 | `Idempotency-Key` ausente o vacío | `400` `validation_error`. |
 | Identidad, servicio, scope o delegado inválidos | `401`/`403` `forbidden`. |
 
@@ -157,8 +159,10 @@ respuesta del modelo no cumple, el pedido termina `FAILED` y no se publica Chang
   huella canónica: la misma clave con otro cuerpo responde `422`, no crea otro pedido.
 - Prácticos no debe crear otra operación local ante un timeout: reintenta el `POST` con la misma
   `Idempotency-Key`, el mismo `X-Request-Id` y el mismo cuerpo.
-- LLM admite como máximo tres trabajos `GENERATING` por cohorte. Un pedido que excede el límite sigue
-  `PENDING` con nuevo `next_attempt_at`; no consume intento, no falla y no bloquea a otras cohortes.
+- LLM admite como máximo tres trabajos `GENERATING` por cohorte. El claim omite las cohortes saturadas
+  sin consumir intento, sin mutar masivamente `next_attempt_at` y sin bloquear a otras cohortes; el
+  pedido sigue `PENDING`. Si el advisory lock de una cohorte está ocupado, esa cohorte se omite en la
+  invocación y el claim puede tomar otro pedido sin reelegir la misma fila.
 - No hay SSE: el consumidor consulta el estado a su ritmo. Prácticos decide la cadencia del polling.
 
 ## 8. Manifiesto canónico (`snapshot_sha256`)

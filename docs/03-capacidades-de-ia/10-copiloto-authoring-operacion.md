@@ -49,6 +49,9 @@ llm:
 | `retry-backoff-max` | `LLM_AUTHORING_RETRY_BACKOFF_MAX` | `PT30S` | Tope del backoff. |
 | `retry-jitter` | `LLM_AUTHORING_RETRY_JITTER` | `true` | Suma jitter aleatorio acotado al backoff. |
 
+El nombre `max-retries` se conserva por compatibilidad hacia atrás: su valor sigue siendo la cantidad
+**total** de intentos (inicial incluido), no reintentos adicionales.
+
 La función de modelo es `AUTHORING`; se resuelve por cohorte en
 `llm.course_function_model_config` y, si no hay override, por el deployment global. No reutiliza
 semánticamente `GENERATOR`: preguntas teóricas y ChangeSets son flujos distintos. Para acotar el
@@ -69,8 +72,10 @@ más pequeños o menos operaciones. No existe un tope artificial de 512 tokens p
   recuperar; dos workers no ejecutan el mismo pedido a la vez.
 - La admisión por cohorte se serializa con un advisory lock transaccional de PostgreSQL y se vuelve
   a contar dentro de esa transacción; dos claimers concurrentes no pueden ambos leer “dos de tres”.
-  Si hay `>= max-concurrent-jobs-per-cohort`, el pedido sigue `PENDING` con nuevo `next_attempt_at`:
-  no consume intento, no falla y no bloquea a otras cohortes.
+  El claim omite las cohortes saturadas (`>= max-concurrent-jobs-per-cohort`) sin consumir intento,
+  sin mutar masivamente `next_attempt_at` y sin bloquear a otras cohortes; el pedido sigue `PENDING`.
+- Si el advisory lock de una cohorte está ocupado, esa cohorte se excluye en la invocación y el claim
+  puede tomar otro pedido, sin reelegir la misma fila.
 - La llamada al modelo ocurre **fuera** de la transacción que toma el claim.
 - `operation-timeout` acota cada invocación; `lease_until` acota la exclusión entre workers. Son
   conceptos distintos y no se sustituyen entre sí.
@@ -126,6 +131,12 @@ stacktraces, prompts ni respuestas crudas del proveedor.
 | Prácticos | `app.authoring.max-pending-proposals-per-teacher-challenge` | `1` | Tope de propuestas pendientes por docente y desafío. |
 | LLM | — | — | El estado durable admite `EXPIRED`, pero en LLM está **dormido**: `authoring_requests` no tiene TTL ni columna de expiración y ninguna transición lo alcanza. La TTL efectiva la gobierna Prácticos. No se inventa una TTL ni una migración en este corte. |
 
+**Retención — recomendación, todavía NO aplicada:** se recomienda una tarea de limpieza de
+seguimiento que borre `snapshot`, `instruction` y el ChangeSet generado **7 días después** del estado
+terminal del pedido. En este corte no hay borrado, job ni DDL: la retención de LLM sigue **sin
+implementar y sin ejecutarse**. La tarea de seguimiento debe fijar la fecha de corte, el estado
+terminal de referencia (`READY`/`FAILED`/`EXPIRED`) y el registro de auditoría del borrado.
+
 El front hace polling cada 2 s sólo mientras el estado local sea `PENDING_DISPATCH`, `ACCEPTED` o
 `GENERATING`; se detiene en un estado terminal, pausa cuando la pestaña no está visible y respeta
 `Retry-After` ante `429`. No hay SSE ni streaming.
@@ -138,8 +149,9 @@ El front hace polling cada 2 s sólo mientras el estado local sea `PENDING_DISPA
 | `app.authoring.repository-path-policy` | Prácticos | `ALL_REPOSITORY_EXCEPT_GIT`: todo el repo salvo `.git` y sus hijos. |
 | `authoring.require-base-revision` | Prácticos | `true`: sin `versionCommitSha` no se crea la operación. |
 | `instruction` | LLM | Máximo 4000 caracteres; no vacía. |
+| `base_revision` | LLM | Máximo 200 caracteres (columna `VARCHAR(200)` de V178); no vacía. |
 | `path` de operación | LLM | Máximo 1000 caracteres; relativo, normalizado y sin `.git`. |
-| `snapshot` | LLM | Puede estar vacío; si trae archivos, no repite paths y el `sha256` debe coincidir con `content`. |
+| `snapshot` | LLM | Puede estar vacío. Máximo 100 archivos y 262144 bytes UTF-8 sumando el `content` de todos; sin paths repetidos y con `sha256` coincidente. Excederlo responde `400 validation_error`. |
 
 LLM valida schema, contexto, rutas, operaciones y hashes. Prácticos vuelve a validar todos sus
 límites antes de crear la propuesta y antes de aceptar.

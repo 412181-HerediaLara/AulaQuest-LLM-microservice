@@ -151,6 +151,27 @@ class ChangeSetJsonReaderTest {
   }
 
   @Test
+  void rejectsAnEmptyOrNullResponse() {
+    for (String raw : List.of("", "   ", "null")) {
+      assertThatThrownBy(() -> reader.read(raw, stored))
+          .as("raw response [%s]", raw)
+          .isInstanceOf(InvalidAuthoringChangeSetException.class);
+    }
+  }
+
+  @Test
+  void rejectsAnUnsupportedSchemaVersionAndAMissingSummary() {
+    String wrongVersion = payload("[]").replace("\"schema_version\":1", "\"schema_version\":2");
+    assertThatThrownBy(() -> reader.read(wrongVersion, stored))
+        .isInstanceOf(InvalidAuthoringChangeSetException.class);
+
+    String noSummary =
+        payload("[]").replace("\"summary\":\"Agrega validaciones\",", "\"summary\":\"\",");
+    assertThatThrownBy(() -> reader.read(noSummary, stored))
+        .isInstanceOf(InvalidAuthoringChangeSetException.class);
+  }
+
+  @Test
   void rejectsGitTraversalAndAbsolutePaths() {
     for (String path : List.of(".git/config", "../x", "/etc/passwd", "src/../x")) {
       String json = payload(

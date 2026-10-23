@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.AuthoringHashes;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.PracticalChangeSetJobRunner;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.ChangeSetJsonReader;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringChangeSet;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringFailureException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringOperation;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringOperationKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringRequest;
@@ -99,6 +100,39 @@ class AuthoringWorkflowIT extends AbstractIntegrationIT {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.request_id").value(requestId.toString()))
         .andExpect(jsonPath("$.operations[0].path").value("README.md"));
+  }
+
+  @Test
+  void persistsAFailedRequestAndExposesTheSafeFailure() throws Exception {
+    UUID cohort = UUID.randomUUID();
+    cohorts.add(cohort);
+    UUID challenge = UUID.randomUUID();
+    String key = UUID.randomUUID().toString();
+    SnapshotFile file = new SnapshotFile("README.md", "# Hola\n", hashes.sha256("# Hola\n"));
+    String body = body(challenge, hashes.manifestSha256(List.of(file)), file);
+    String base = "/api/llm/v1/courses/" + cohort + "/practical-change-set-requests";
+
+    String created = mvc.perform(asService(post(base)).header("Idempotency-Key", key).content(body))
+        .andExpect(status().isAccepted())
+        .andReturn().getResponse().getContentAsString();
+    UUID requestId = UUID.fromString(json.readTree(created).get("id").asText());
+
+    when(producer.produce(any(), any()))
+        .thenThrow(new AuthoringFailureException("PROVIDER_REJECTED", "safe detail", false));
+    for (int i = 0; i < 10; i++) {
+      if (!runner.runNext()) {
+        break;
+      }
+    }
+
+    mvc.perform(asService(get(base + "/" + requestId)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.status").value("FAILED"))
+        .andExpect(jsonPath("$.failure_code").value("PROVIDER_REJECTED"));
+    mvc.perform(asService(get(base + "/" + requestId + "/change-set")))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.error").value("authoring_failed"))
+        .andExpect(jsonPath("$.failure_code").value("PROVIDER_REJECTED"));
   }
 
   @Test

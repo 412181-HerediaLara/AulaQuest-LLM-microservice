@@ -121,6 +121,40 @@ class PracticalChangeSetJobRunnerTest {
   }
 
   @Test
+  void aJobClaimedBeyondTheMaximumAttemptsFailsWithoutCallingTheProvider() {
+    var request = request(4);
+    when(store.claimNext(any(), eq(3), eq(3))).thenReturn(Optional.of(request));
+    when(store.fail(any(), anyInt(), any(), any())).thenReturn(true);
+
+    new PracticalChangeSetJobRunner(store, producer, properties, random).runNext();
+
+    verify(store).fail(eq(id), eq(4), eq("ATTEMPTS_EXHAUSTED"), any());
+    verify(producer, never()).produce(any(), any());
+  }
+
+  @Test
+  void anUnexpectedErrorFailsTheJobWithTheGenericCode() {
+    var request = request(1);
+    when(store.claimNext(any(), eq(3), eq(3))).thenReturn(Optional.of(request));
+    when(producer.produce(eq(request), any())).thenThrow(new IllegalStateException("boom"));
+    when(store.fail(any(), anyInt(), any(), any())).thenReturn(true);
+
+    new PracticalChangeSetJobRunner(store, producer, properties, random).runNext();
+
+    verify(store).fail(eq(id), eq(1), eq("AUTHORING_FAILED"), any());
+    verify(store, never()).retryLater(any(), anyInt(), any(), any(), any());
+  }
+
+  @Test
+  void backoffWithoutJitterIsTheBoundedDelay() {
+    properties.setRetryJitter(false);
+    var runner = new PracticalChangeSetJobRunner(store, producer, properties, random);
+
+    assertThat(runner.delayAfter(2)).isEqualTo(Duration.ofSeconds(2));
+    assertThat(runner.delayAfter(10)).isEqualTo(Duration.ofSeconds(4));
+  }
+
+  @Test
   void backoffGrowsAndNeverExceedsTheConfiguredMaximum() {
     var runner = new PracticalChangeSetJobRunner(store, producer, properties, random);
 

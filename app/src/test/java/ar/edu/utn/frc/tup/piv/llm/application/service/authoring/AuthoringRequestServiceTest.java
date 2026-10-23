@@ -166,6 +166,66 @@ class AuthoringRequestServiceTest {
     verify(store, never()).findChangeSet(any());
   }
 
+  @Test
+  void returnsTheOwnedRequestStatus() {
+    UUID id = UUID.randomUUID();
+    AuthoringRequest generating = request(id, "p", AuthoringStatus.GENERATING, null);
+    when(store.find(cohort, teacher, id)).thenReturn(Optional.of(generating));
+
+    assertThat(service.status(cohort, id, actor).status()).isEqualTo(AuthoringStatus.GENERATING);
+  }
+
+  @Test
+  void replaysWhenAConcurrentInsertWinsTheRace() {
+    String payload =
+        hashes.payloadSha256(
+            challenge, "base-1", command.snapshotSha256(), "Agregá validaciones", List.of(file));
+    when(store.findByKey(cohort, teacher, "key")).thenReturn(Optional.empty());
+    when(store.saveIfAbsent(any()))
+        .thenReturn(
+            new AuthoringRequestStore.Saved(
+                request(payload, AuthoringStatus.PENDING, null), payload, false));
+
+    var accepted = service.request(cohort, command, "key", actor);
+
+    assertThat(accepted.created()).isFalse();
+  }
+
+  @Test
+  void rejectsWhenAConcurrentInsertStoredAnotherPayload() {
+    when(store.findByKey(cohort, teacher, "key")).thenReturn(Optional.empty());
+    when(store.saveIfAbsent(any()))
+        .thenReturn(
+            new AuthoringRequestStore.Saved(
+                request("other", AuthoringStatus.PENDING, null), "other", false));
+
+    assertThatThrownBy(() -> service.request(cohort, command, "key", actor))
+        .isInstanceOf(IdempotencyKeyReusedException.class);
+  }
+
+  @Test
+  void aReadyRequestWithoutAStoredChangeSetIsAnInvariantViolation() {
+    UUID id = UUID.randomUUID();
+    when(store.find(cohort, teacher, id))
+        .thenReturn(Optional.of(request(id, "p", AuthoringStatus.READY, null)));
+    when(store.findChangeSet(id)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.changeSet(cohort, id, actor))
+        .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void aFailedRequestWithoutACodeFallsBackToTheGenericCode() {
+    UUID id = UUID.randomUUID();
+    when(store.find(cohort, teacher, id))
+        .thenReturn(Optional.of(request(id, "p", AuthoringStatus.FAILED, null)));
+
+    assertThatThrownBy(() -> service.changeSet(cohort, id, actor))
+        .isInstanceOfSatisfying(
+            AuthoringFailedException.class,
+            failure -> assertThat(failure.code()).isEqualTo("AUTHORING_FAILED"));
+  }
+
   private AuthoringRequest request(String payload, AuthoringStatus status, AuthoringFailure failure) {
     return request(UUID.randomUUID(), payload, status, failure);
   }

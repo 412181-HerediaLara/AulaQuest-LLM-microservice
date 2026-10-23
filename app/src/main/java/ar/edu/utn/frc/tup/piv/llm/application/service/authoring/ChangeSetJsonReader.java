@@ -93,7 +93,7 @@ public class ChangeSetJsonReader {
     try {
       return mapper.writeValueAsString(payload);
     } catch (JsonProcessingException exception) {
-      throw new IllegalStateException("No se pudo serializar el ChangeSet", exception);
+      throw new IllegalStateException("Could not serialize the ChangeSet", exception);
     }
   }
 

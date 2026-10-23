@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.AuthoringExpiredExceptio
 import ar.edu.utn.frc.tup.piv.llm.application.exception.AuthoringFailedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.AuthoringNotReadyException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.AuthoringRequestService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayIdentityFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringChangeSet;
@@ -131,6 +132,23 @@ class AuthoringRequestControllerTest {
   }
 
   @Test
+  void anUnknownOrForeignRequestIs404() throws Exception {
+    UUID id = UUID.randomUUID();
+    when(service.status(eq(cohort), eq(id), any()))
+        .thenThrow(new ResourceNotFoundException("The ChangeSet request does not exist"));
+    when(service.changeSet(eq(cohort), eq(id), any()))
+        .thenThrow(new ResourceNotFoundException("The ChangeSet request does not exist"));
+
+    mvc.perform(asService(get(base + "/" + id)))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("NOT_FOUND"))
+        .andExpect(jsonPath("$.error").value("not_found"));
+    mvc.perform(asService(get(base + "/" + id + "/change-set")))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.error").value("not_found"));
+  }
+
+  @Test
   void changeSetMapsReadyAndTheStableErrorCodes() throws Exception {
     UUID id = UUID.randomUUID();
     when(service.changeSet(eq(cohort), eq(id), any()))
@@ -215,6 +233,34 @@ class AuthoringRequestControllerTest {
     mvc.perform(asService(get(base + "/" + id + "/change-set"), "req-1", "bad"))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.error").value("validation_error"));
+    verifyNoInteractions(service);
+  }
+
+  @Test
+  void absentCorrelationHeadersAreRejected() throws Exception {
+    UUID id = UUID.randomUUID();
+    for (String path : List.of(base + "/" + id, base + "/" + id + "/change-set")) {
+      MockHttpServletRequestBuilder withoutRequestId =
+          get(path)
+              .header("X-Principal-Type", "service")
+              .header("X-Service-Id", SERVICE)
+              .header("X-Service-Scopes", SCOPE)
+              .header("X-Delegated-User", teacher.toString());
+      mvc.perform(withoutRequestId)
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.error").value("validation_error"));
+
+      MockHttpServletRequestBuilder withoutTrace =
+          get(path)
+              .header("X-Principal-Type", "service")
+              .header("X-Service-Id", SERVICE)
+              .header("X-Service-Scopes", SCOPE)
+              .header("X-Delegated-User", teacher.toString())
+              .header("X-Request-Id", "req-1");
+      mvc.perform(withoutTrace)
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.error").value("validation_error"));
+    }
     verifyNoInteractions(service);
   }
 

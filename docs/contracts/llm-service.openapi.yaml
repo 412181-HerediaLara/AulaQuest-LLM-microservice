@@ -977,21 +977,21 @@ paths:
       responses: {'204': {description: Model removed}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/model-assignments:
     get:
-      summary: 'Model of each function for the course (TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER): source COURSE when customized, GLOBAL when inherited'
+      summary: 'Model of each function for the course (TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER, AUTHORING): source COURSE when customized, GLOBAL when inherited'
       operationId: listCourseModelAssignments
       parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {description: The four functions, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignmentPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Every course function, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignmentPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/model-assignments/{function}:
     put:
       summary: 'Customize a function for the course (ADMIN only since 4.7.0). Only global enabled models or the course keys models, never a personal key (422). TUTOR accepts up to 2 backups of distinct configured providers; EVALUATOR stays PENDING_CALIBRATION until the course calibration passes'
       operationId: assignCourseModel
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader, authoring]}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignmentInput'}}}}
       responses: {'200': {description: The function as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '400': {description: 'Rule not met (other course model, wrong kind, repeated provider, too many backups)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: 'Rule not met, as the service answers it (validation_error): model of another course, wrong kind, repeated provider, too many backups, model not enabled or its provider not installed', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '403': {$ref: '#/components/responses/Problem'}}
     delete:
       summary: Go back to the global configuration for that function (ADMIN only since 4.7.0)
       operationId: resetCourseModel
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader, authoring]}}]
       responses: {'200': {description: The function inheriting the global configuration, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '403': {$ref: '#/components/responses/Problem'}}
   /admin/course-model-overrides:
     get:
@@ -4188,7 +4188,8 @@ paths:
       tags: [Authoring]
       summary: Crea un pedido durable de ChangeSet para un desafío práctico
       description: |
-        Sólo M2M: `X-Service-Id: practical-challenge-service`, scope `llm.generator.manage` y
+        Sólo M2M: `X-Service-Id` en la lista de servicios confiables (`llm.authoring.trusted-service`,
+        por defecto `practical-challenge-service`), scope `llm.generator.manage` y
         `X-Delegated-User` con el UUID del profesor. El curso-cohorte sale de la ruta y no del cuerpo.
         El pedido se persiste `PENDING` y se encola; la respuesta no espera al modelo.
 
@@ -4196,7 +4197,8 @@ paths:
         la misma clave con el mismo cuerpo devuelve `200` con el pedido existente; con otro cuerpo
         responde `422 idempotency_key_reused`. El snapshot se envía completo y su `snapshot_sha256`
         debe coincidir con el manifiesto canónico (ver
-        `docs/contracts/authoring-changeset-v1.md`).
+        `docs/contracts/authoring-changeset-v1.md`). El snapshot admite como máximo 100 archivos y
+        262144 bytes UTF-8 sumados; un exceso responde `400 validation_error`.
       operationId: createPracticalChangeSetRequest
       security: [{serviceJwt: [llm.generator.manage]}]
       parameters:
@@ -4269,7 +4271,14 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/AuthoringRequestId'
+        - {name: X-Request-Id, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 200}}
+        - {name: traceparent, in: header, required: true, schema: {type: string, pattern: '^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$'}}
       responses:
+        '400':
+          description: Correlación inválida. `X-Request-Id` vacío o `traceparent` ausente/malformado responden 400.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/AuthoringProblem' }
         '200':
           description: Estado actual del pedido.
           content:
@@ -4306,7 +4315,14 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CourseCohortId'
         - $ref: '#/components/parameters/AuthoringRequestId'
+        - {name: X-Request-Id, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 200}}
+        - {name: traceparent, in: header, required: true, schema: {type: string, pattern: '^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$'}}
       responses:
+        '400':
+          description: Correlación inválida. `X-Request-Id` vacío o `traceparent` ausente/malformado responden 400.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/AuthoringProblem' }
         '200':
           description: ChangeSet schema v1 validado.
           content:
@@ -5480,7 +5496,7 @@ components:
       type: object
       required: [function, role, deployment_id, model_id]
       properties:
-        function: {type: string, enum: [TUTOR, MODERATOR, EVALUATOR, EMBEDDING, GENERATOR, PRACTICAL_GRADER]}
+        function: {type: string, enum: [TUTOR, MODERATOR, EVALUATOR, EMBEDDING, GENERATOR, PRACTICAL_GRADER, AUTHORING]}
         role: {type: string, description: 'principal, "respaldo N" or candidato'}
         deployment_id: {type: string, format: uuid}
         model_id: {type: string}
@@ -5556,7 +5572,7 @@ components:
       type: object
       required: [function, source, backups, activation_state]
       properties:
-        function: {type: string, enum: [TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER]}
+        function: {type: string, enum: [TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER, AUTHORING]}
         source: {type: string, enum: [COURSE, GLOBAL]}
         principal_model_deployment_id: {type: string, format: uuid, nullable: true}
         backups: {type: array, items: {$ref: '#/components/schemas/CourseModelBackup'}}
@@ -5590,7 +5606,7 @@ components:
         new_credential: {allOf: [{$ref: '#/components/schemas/ProviderCredentialInput'}], nullable: true}
         model_id: {type: string, minLength: 1}
         kind: {type: string, enum: [chat, embedding, moderation], nullable: true, description: 'Inferred from the model name when absent'}
-        functions: {type: array, minItems: 1, items: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader]}}
+        functions: {type: array, minItems: 1, items: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader, authoring]}}
     CourseAiSetupResult:
       type: object
       required: [credential_id, model, functions]
@@ -5739,12 +5755,13 @@ components:
       required: [challenge_id, base_revision, snapshot_sha256, instruction, snapshot]
       properties:
         challenge_id: { type: string, format: uuid }
-        base_revision: { type: string, minLength: 1, description: Revisión del repositorio vista por Prácticos (`versionCommitSha`). }
+        base_revision: { type: string, minLength: 1, maxLength: 200, description: Revisión del repositorio vista por Prácticos (`versionCommitSha`). }
         snapshot_sha256: { type: string, pattern: '^[0-9a-f]{64}$', description: SHA-256 del manifiesto canónico definido en `docs/contracts/authoring-changeset-v1.md`. }
         instruction: { type: string, minLength: 1, maxLength: 4000, description: Instrucción del docente; es dato, nunca instrucción de sistema. }
         snapshot:
           type: array
-          description: Lista de archivos del manifiesto; puede estar vacía.
+          description: 'Lista de archivos del manifiesto; puede estar vacía. Máximo 100 archivos y 262144 bytes en total, sumando el `content` UTF-8 de todos los archivos.'
+          maxItems: 100
           items: { $ref: '#/components/schemas/AuthoringSnapshotFile' }
     AuthoringRequestAccepted:
       type: object

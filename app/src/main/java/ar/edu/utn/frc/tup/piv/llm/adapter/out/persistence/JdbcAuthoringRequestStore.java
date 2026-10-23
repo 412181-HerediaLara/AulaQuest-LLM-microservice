@@ -13,8 +13,12 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -153,14 +157,16 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
   @Transactional
   public Optional<AuthoringRequest> claimNext(
       Duration lease, int maxConcurrentPerCohort, int maxAttempts) {
-    deferOverCapacity(maxConcurrentPerCohort);
+    Set<UUID> busyCohorts = new HashSet<>();
     for (int tryNumber = 0; tryNumber < MAX_ADMISSION_TRIES; tryNumber++) {
-      Optional<Candidate> candidate = findCandidate(maxAttempts, maxConcurrentPerCohort);
+      Optional<Candidate> candidate =
+          findCandidate(maxAttempts, maxConcurrentPerCohort, busyCohorts);
       if (candidate.isEmpty()) {
         return Optional.empty();
       }
       Candidate next = candidate.get();
       if (!tryAdvisoryLock(next.courseCohortId())) {
+        busyCohorts.add(next.courseCohortId());
         deferIfPending(next);
         continue;
       }
@@ -288,22 +294,12 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
         .findFirst();
   }
 
-  // Pending rows in an already saturated cohort wait without consuming attempts.
-  private void deferOverCapacity(int maxConcurrentPerCohort) {
-    jdbc.update(
-        """
-        update llm.authoring_requests c
-        set next_attempt_at = now() + make_interval(secs => ?), updated_at = now()
-        where c.status = 'PENDING' and c.next_attempt_at <= now()
-          and (select count(*) from llm.authoring_requests g
-               where g.course_cohort_id = c.course_cohort_id
-                 and g.status = 'GENERATING' and g.lease_until > now()) >= ?
-        """,
-        ADMISSION_DEFER_SECONDS,
-        maxConcurrentPerCohort);
-  }
-
-  private Optional<Candidate> findCandidate(int maxAttempts, int maxConcurrentPerCohort) {
+  private Optional<Candidate> findCandidate(
+      int maxAttempts, int maxConcurrentPerCohort, Set<UUID> excludedCohorts) {
+    List<Object> args = new ArrayList<>();
+    args.add(maxAttempts);
+    args.add(maxConcurrentPerCohort);
+    String excluded = excludedCohortsClause(excludedCohorts, args);
     return jdbc
         .query(
             """
@@ -315,15 +311,28 @@ public class JdbcAuthoringRequestStore implements AuthoringRequestStore {
               and (select count(*) from llm.authoring_requests g
                    where g.course_cohort_id = c.course_cohort_id
                      and g.status = 'GENERATING' and g.lease_until > now()) < ?
+            """
+                + excluded
+                + """
             order by c.created_at
             for update skip locked
             limit 1
             """,
             candidates,
-            maxAttempts,
-            maxConcurrentPerCohort)
+            args.toArray())
         .stream()
         .findFirst();
+  }
+
+  // Excluded cohorts prevent retrying the same locked row.
+  private static String excludedCohortsClause(Set<UUID> cohorts, List<Object> args) {
+    if (cohorts.isEmpty()) {
+      return "";
+    }
+    args.addAll(cohorts);
+    return "  and c.course_cohort_id not in ("
+        + String.join(", ", Collections.nCopies(cohorts.size(), "?"))
+        + ")\n";
   }
 
   private boolean tryAdvisoryLock(UUID courseCohortId) {

@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringOperationKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.SnapshotFile;
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -98,6 +99,71 @@ class AuthoringRequestStoreIT extends AbstractIntegrationIT {
     var other = store.claimNext(Duration.ofMinutes(1), 3, MAX_ATTEMPTS);
     assertThat(other).isPresent();
     assertThat(other.orElseThrow().courseCohortId()).isEqualTo(otherCohort);
+  }
+
+  @Test
+  void claimingAnotherCohortDoesNotRewriteASaturatedCohortsPendingRow() {
+    UUID saturated = UUID.randomUUID();
+    UUID teacher = UUID.randomUUID();
+    UUID challenge = UUID.randomUUID();
+    var active = store.saveIfAbsent(
+        newRequest(saturated, teacher, challenge, "active", "payload-a")).request();
+    jdbc.update(
+        "update llm.authoring_requests set status = 'GENERATING', attempt_count = 1,"
+            + " lease_until = now() + interval '1 hour' where id = ?",
+        active.id());
+    var waiting = store.saveIfAbsent(
+        newRequest(saturated, teacher, challenge, "waiting", "payload-w")).request();
+    jdbc.update(
+        "update llm.authoring_requests set next_attempt_at = now() - interval '1 hour'"
+            + " where id = ?",
+        waiting.id());
+    OffsetDateTime before = jdbc.queryForObject(
+        "select next_attempt_at from llm.authoring_requests where id = ?",
+        OffsetDateTime.class, waiting.id());
+
+    UUID other = UUID.randomUUID();
+    store.saveIfAbsent(newRequest(other, teacher, challenge, "other", "payload-o"));
+    var claimed = store.claimNext(Duration.ofMinutes(1), 1, MAX_ATTEMPTS);
+
+    assertThat(claimed).isPresent();
+    assertThat(claimed.orElseThrow().courseCohortId()).isEqualTo(other);
+    assertThat(jdbc.queryForObject(
+        "select next_attempt_at from llm.authoring_requests where id = ?",
+        OffsetDateTime.class, waiting.id())).isEqualTo(before);
+  }
+
+  @Test
+  void aBusyCohortLockDoesNotStarveAnotherCohort() throws Exception {
+    UUID busy = UUID.randomUUID();
+    UUID teacher = UUID.randomUUID();
+    UUID challenge = UUID.randomUUID();
+    var expired = store.saveIfAbsent(
+        newRequest(busy, teacher, challenge, "busy", "payload-b")).request();
+    jdbc.update(
+        "update llm.authoring_requests set status = 'GENERATING', attempt_count = 1,"
+            + " lease_until = now() - interval '1 second',"
+            + " created_at = now() - interval '2 minutes' where id = ?",
+        expired.id());
+    UUID free = UUID.randomUUID();
+    store.saveIfAbsent(newRequest(free, teacher, challenge, "free", "payload-f"));
+
+    try (var blocker = jdbc.getDataSource().getConnection()) {
+      blocker.setAutoCommit(false);
+      try (var lock = blocker.prepareStatement(
+          "select pg_advisory_xact_lock(hashtextextended(?, 0))")) {
+        lock.setString(1, busy.toString());
+        lock.execute();
+      }
+      try {
+        var claimed = store.claimNext(Duration.ofMinutes(1), 3, MAX_ATTEMPTS);
+
+        assertThat(claimed).isPresent();
+        assertThat(claimed.orElseThrow().courseCohortId()).isEqualTo(free);
+      } finally {
+        blocker.rollback();
+      }
+    }
   }
 
   @Test

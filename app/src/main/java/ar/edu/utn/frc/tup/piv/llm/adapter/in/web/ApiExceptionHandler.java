@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.QualityReportResponse;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.AuthoringExpiredException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.AuthoringFailedException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.AuthoringNotReadyException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationActivationConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationBudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationCancellationUnsupportedException;
@@ -30,6 +33,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringRequestException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotEditableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotReadyException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftVersionInReviewException;
@@ -364,9 +368,9 @@ public final class ApiExceptionHandler {
    * @param request current HTTP request.
    * @return RFC 7807 problem with status 400. */
   @ExceptionHandler(
-      ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringRequestException.class)
+      InvalidAuthoringRequestException.class)
   ProblemDetail invalidAuthoringRequest(
-      ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringRequestException exception,
+      InvalidAuthoringRequestException exception,
       HttpServletRequest request) {
     ProblemDetail p =
         problem(
@@ -384,9 +388,9 @@ public final class ApiExceptionHandler {
    * @param request current HTTP request.
    * @return RFC 7807 problem with status 409. */
   @ExceptionHandler(
-      ar.edu.utn.frc.tup.piv.llm.application.exception.AuthoringNotReadyException.class)
+      AuthoringNotReadyException.class)
   ProblemDetail authoringNotReady(
-      ar.edu.utn.frc.tup.piv.llm.application.exception.AuthoringNotReadyException exception,
+      AuthoringNotReadyException exception,
       HttpServletRequest request) {
     ProblemDetail p =
         problem(
@@ -403,9 +407,9 @@ public final class ApiExceptionHandler {
    * @param request current HTTP request.
    * @return RFC 7807 problem with status 410. */
   @ExceptionHandler(
-      ar.edu.utn.frc.tup.piv.llm.application.exception.AuthoringExpiredException.class)
+      AuthoringExpiredException.class)
   ProblemDetail authoringExpired(
-      ar.edu.utn.frc.tup.piv.llm.application.exception.AuthoringExpiredException exception,
+      AuthoringExpiredException exception,
       HttpServletRequest request) {
     ProblemDetail p =
         problem(
@@ -422,9 +426,9 @@ public final class ApiExceptionHandler {
    * @param request current HTTP request.
    * @return RFC 7807 problem with status 409. */
   @ExceptionHandler(
-      ar.edu.utn.frc.tup.piv.llm.application.exception.AuthoringFailedException.class)
+      AuthoringFailedException.class)
   ProblemDetail authoringFailed(
-      ar.edu.utn.frc.tup.piv.llm.application.exception.AuthoringFailedException exception,
+      AuthoringFailedException exception,
       HttpServletRequest request) {
     ProblemDetail p =
         problem(
