@@ -1,7 +1,7 @@
 # Curso sin IA: gates del copiloto, RAG con UNKNOWN y moderación (2026-10-23)
 
 **Fecha:** 2026-10-23 · **Problema:** `prob-curso-sin-ia-gates` · **Feature:**
-`fix/curso-sin-ia-gates` · **Contratos:** aditivo (OpenAPI 4.13.1 → 4.13.2) ·
+`fix/curso-sin-ia-gates` · **Contratos:** aditivo (OpenAPI 4.16.0 → 4.17.0) ·
 **Migraciones:** ninguna
 
 ## 1. Motivo
@@ -46,8 +46,10 @@ agregar un 409 que rompería el diseño del corrector.
 ## 4. Evidencia
 
 - `CourseAiGuardTest`, `CourseAiGuardRagTest`, `RagChatServiceAiDisabledTest`.
-- `AuthoringRequestServiceTest`, `AuthoringChangeSetProducerTest`.
-- `ModerationCandidateDecisionServiceTest`.
+- `AuthoringRequestServiceTest`, `AuthoringChangeSetProducerTest`,
+  `AuthoringCourseAiGateIT` (Postgres: 409 sin fila).
+- `ModerationCandidateDecisionServiceTest`,
+  `ModerationDecisionRepositoryIT` (Postgres: `degradation_reason` persistido).
 - `CourseAgentControllerTest`.
 
 ## 5. Pendiente
