@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.RecalibrationScheduler;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -239,8 +240,11 @@ public class CourseModelAssignmentService {
       var chain = globalChains.loadRuntime(function);
       var ids = chain.candidates().stream().map(c -> c.deployment().id()).toList();
       return new FunctionView(function, "GLOBAL", ids.getFirst(), ids.subList(1, ids.size()), ACTIVE);
-    } catch (IllegalStateException | DataAccessException unassigned) {
-      // El @Repository traduce "sin modelo asignado" a DataAccessException.
+    } catch (FunctionModelNotAssignedException | IllegalStateException | DataAccessException unassigned) {
+      // FunctionModelNotAssignedException es el estado de configuración;
+      // IllegalStateException queda por adaptadores sin migrar.
+      // DataAccessException se mantiene a propósito: una caída real de
+      // base sigue mostrándose como "sin modelo" (deuda fuera de alcance).
       return new FunctionView(function, "GLOBAL", null, List.of(), ACTIVE);
     }
   }

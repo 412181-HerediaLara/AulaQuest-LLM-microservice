@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.R
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Credential;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ProviderConfig;
@@ -47,6 +48,16 @@ class AssignedModerationClassifiersTest {
         .thenThrow(new IllegalStateException("La función no tiene modelo asignado"));
 
     assigned.loadAtStartup();
+
+    assertThat(assigned.current()).isEmpty();
+  }
+
+  @Test
+  void theUnassignedExceptionFromTheRepositoryReturnsToTheConfiguration() {
+    when(chains.loadRuntime(ModelFunction.SOCIAL_MODERATION))
+        .thenThrow(new FunctionModelNotAssignedException(ModelFunction.SOCIAL_MODERATION));
+
+    assigned.refresh();
 
     assertThat(assigned.current()).isEmpty();
   }
