@@ -13,10 +13,12 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.RoutingSecretStore;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialAdminRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialAdminPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Credential;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialIdentity;
@@ -25,6 +27,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Cr
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialInUseException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelLimitException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelNotRegistrableException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretSlot;
@@ -63,6 +66,10 @@ class ProviderCredentialAdminServiceTest {
   @BeforeEach
   void setUp() {
     service = service(List.of());
+    // Sin lista fija salvo en los tests que la prueban.
+    when(registry.required(any())).thenReturn(adapter);
+    when(adapter.isRegistrable(any(), any())).thenReturn(true);
+    when(adapter.registersEmbeddings(any())).thenReturn(true);
   }
 
   private ProviderCredentialAdminService service(List<String> allowedModels) {
@@ -166,7 +173,7 @@ class ProviderCredentialAdminServiceTest {
   @Test
   void onlyActiveGlobalProvidersCanBeManagedHere() {
     stored("anthropic", Map.of(), "DISABLED", null);
-    assertThatThrownBy(() -> service.remove(null, ID)).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> service.remove(null, ID)).isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_CREDENTIAL_NOT_ACTIVE:409"));
     assertThatThrownBy(() -> service.testConnection(null, ID)).isInstanceOf(ResourceNotFoundException.class);
 
     stored("anthropic", Map.of(), "ACTIVE", UUID.randomUUID());
@@ -190,8 +197,25 @@ class ProviderCredentialAdminServiceTest {
     assertThat(result.latencyMs()).isNotNegative();
     assertThat(result.models()).extracting(ProviderCredentialAdminService.DiscoveredModel::kind)
         .containsExactly("chat", "embedding");
+    assertThat(result.models()).allSatisfy(m -> assertThat(m.recommendedFor()).isEmpty());
     verify(secrets, never()).store(any(), any());
     verify(repository, never()).create(any(ProviderCredentialPort.StoredCredential.class), any());
+  }
+
+  @Test
+  void testingAConnectionMarksTheModelRecommendedForEachFunction() {
+    when(registry.required("openai-compatible")).thenReturn(adapter);
+    when(adapter.descriptor()).thenReturn(new ProviderDescriptor("openai-compatible", "OpenAI compatible", "1",
+        List.of(new CredentialField("apiKey", "API key", true, true, null)), CAPS));
+    when(adapter.discoverModels(any())).thenReturn(List.of(
+        new ModelDescriptor("openai/gpt-oss-120b", "openai/gpt-oss-120b", null, CAPS, Map.of()),
+        new ModelDescriptor("qwen/qwen3.8-27b", "qwen/qwen3.8-27b", null, CAPS, Map.of()),
+        new ModelDescriptor("meta-llama/llama-3.3-70b-instruct", "Llama", null, CAPS, Map.of())));
+
+    var result = service.testConnection("openai-compatible", Map.of(), Map.of("apiKey", "synthetic-key"));
+
+    assertThat(result.models()).extracting(ProviderCredentialAdminService.DiscoveredModel::recommendedFor)
+        .containsExactly(List.of("tutor", "generator"), List.of("evaluator"), List.of());
   }
 
   @Test
@@ -364,8 +388,55 @@ class ProviderCredentialAdminServiceTest {
     var restricted = service(List.of("claude-haiku-5-5"));
 
     assertThatThrownBy(() -> restricted.registerModel(null, ID, "claude-sonnet-5-5", null))
-        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("claude-sonnet-5-5");
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_MODEL_NOT_ENABLED:422")).hasMessageContaining("claude-sonnet-5-5");
     assertThat(restricted.registerModel(null, ID, "claude-opus-5-5", null).id()).isEqualTo(legacy.id());
+    verify(admin, never()).register(any(), any(), any(), any());
+  }
+
+  @Test
+  void aChatModelOutsideTheProviderListIsNotRegistered() {
+    stored("openai-compatible", Map.of("baseUrl", "https://openrouter.ai/api/v1"), "ACTIVE", null);
+    when(admin.liveModels(ID)).thenReturn(List.of());
+    when(adapter.isRegistrable(any(), eq("anthropic/claude-opus-4.6"))).thenReturn(false);
+
+    assertThatThrownBy(() -> service.registerModel(null, ID, "anthropic/claude-opus-4.6", null))
+        .isInstanceOf(ModelNotRegistrableException.class)
+        .hasMessageContaining("anthropic/claude-opus-4.6 no está disponible");
+    verify(admin, never()).register(any(), any(), any(), any());
+  }
+
+  @Test
+  void embeddingsSkipTheProviderList() {
+    stored("openai-compatible", Map.of("baseUrl", "http://localhost:11434/v1"), "ACTIVE", null);
+    when(admin.liveModels(ID)).thenReturn(List.of());
+    when(adapter.isRegistrable(any(), any())).thenReturn(false);
+    when(admin.register(ID, "openai-compatible", "nomic-embed-text", "embedding"))
+        .thenReturn(new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "nomic-embed-text", "embedding"));
+
+    assertThat(service.registerModel(null, ID, "nomic-embed-text", "embedding").kind()).isEqualTo("embedding");
+  }
+
+  @Test
+  void aModerationOnlyKeyDoesNotRegisterEmbeddings() {
+    stored("openai-compatible", Map.of("baseUrl", "https://api.openai.com/v1"), "ACTIVE", null);
+    when(admin.liveModels(ID)).thenReturn(List.of());
+    when(adapter.registersEmbeddings(any())).thenReturn(false);
+
+    assertThatThrownBy(() -> service.registerModel(null, ID, "text-embedding-3-small", "embedding"))
+        .isInstanceOf(ModelNotRegistrableException.class)
+        .hasMessageContaining("text-embedding-3-small no está disponible");
+    verify(admin, never()).register(any(), any(), any(), any());
+  }
+
+  @Test
+  void askingForEmbeddingDoesNotSkipTheListForAChatModel() {
+    stored("openai-compatible", Map.of("baseUrl", "https://openrouter.ai/api/v1"), "ACTIVE", null);
+    when(admin.liveModels(ID)).thenReturn(List.of());
+    when(adapter.isRegistrable(any(), eq("meta-llama/llama-3.3-70b-instruct"))).thenReturn(false);
+
+    assertThatThrownBy(() -> service.registerModel(null, ID, "meta-llama/llama-3.3-70b-instruct", "embedding"))
+        .isInstanceOf(ModelNotRegistrableException.class)
+        .hasMessageContaining("no está disponible");
     verify(admin, never()).register(any(), any(), any(), any());
   }
 
@@ -416,7 +487,48 @@ class ProviderCredentialAdminServiceTest {
     assertThat(ProviderCredentialAdminService.kindOf("llama-3.3-70b-versatile", null)).isEqualTo("chat");
     assertThat(ProviderCredentialAdminService.kindOf("modelo-propio", "EMBEDDING")).isEqualTo("embedding");
     assertThatThrownBy(() -> ProviderCredentialAdminService.kindOf("x", "imagen"))
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("VALIDATION_ERROR:422"));
+  }
+
+  @Test
+  void aModerationClassifierIsRegisteredAsModeration() {
+    assertThat(ProviderCredentialAdminService.kindOf("openai/gpt-oss-safeguard-20b", null)).isEqualTo("moderation");
+    assertThat(ProviderCredentialAdminService.kindOf("omni-moderation-latest", " Moderation ")).isEqualTo("moderation");
+    assertThatThrownBy(() -> ProviderCredentialAdminService.kindOf("openai/gpt-oss-20b", "moderation"))
+        .isInstanceOf(ModelNotRegistrableException.class)
+        .hasMessageContaining("no es un clasificador de moderación");
+    assertThatThrownBy(() -> ProviderCredentialAdminService.kindOf("openai/gpt-oss-safeguard-20b", "chat"))
+        .isInstanceOf(ModelNotRegistrableException.class)
+        .hasMessageContaining("es un clasificador de moderación");
+  }
+
+  @Test
+  void theSafeguardIsRegisteredFromTheProviderListAsModeration() {
+    stored("openai-compatible", Map.of("baseUrl", "https://api.groq.com/openai/v1"), "ACTIVE", null);
+    when(admin.liveModels(ID)).thenReturn(List.of());
+    when(adapter.isRegistrable(any(), eq("openai/gpt-oss-safeguard-20b"))).thenReturn(true);
+    when(admin.register(ID, "openai-compatible", "openai/gpt-oss-safeguard-20b", "moderation"))
+        .thenReturn(new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "openai/gpt-oss-safeguard-20b",
+            "moderation"));
+
+    assertThat(service.registerModel(null, ID, "openai/gpt-oss-safeguard-20b", null).kind()).isEqualTo("moderation");
+  }
+
+  @Test
+  void aConnectionTestOffersBothModerationClassifiersAsRecommended() {
+    when(registry.required("openai-compatible")).thenReturn(adapter);
+    when(adapter.descriptor()).thenReturn(new ProviderDescriptor("openai-compatible", "OpenAI compatible", "1",
+        List.of(new CredentialField("apiKey", "API key", true, true, null)), CAPS));
+    when(adapter.discoverModels(any())).thenReturn(List.of(
+        new ModelDescriptor("omni-moderation-latest", "omni-moderation-latest", null, CAPS, Map.of()),
+        new ModelDescriptor("openai/gpt-oss-safeguard-20b", "safeguard", null, CAPS, Map.of())));
+
+    var result = service.testConnection("openai-compatible", Map.of(), Map.of("apiKey", "synthetic-key"));
+
+    assertThat(result.models()).allSatisfy(m -> {
+      assertThat(m.kind()).isEqualTo("moderation");
+      assertThat(m.recommendedFor()).containsExactly("social_moderation");
+    });
   }
 
   @Test

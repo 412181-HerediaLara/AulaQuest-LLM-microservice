@@ -10,6 +10,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -71,7 +73,7 @@ class IdempotencyRepositoryTest {
 
     assertThatThrownBy(
             () -> repository.replay("create-calibration", actor(), UUID.randomUUID(), "hash"))
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_IDEMPOTENCY_KEY_REUSED:422"));
   }
 
   @Test
@@ -89,7 +91,7 @@ class IdempotencyRepositoryTest {
 
     assertThatThrownBy(
             () -> repository.replay("create-calibration", actor(), UUID.randomUUID(), "hash"))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_REQUEST_IN_PROGRESS:409"))
         .hasMessage("La solicitud original sigue en curso");
   }
 

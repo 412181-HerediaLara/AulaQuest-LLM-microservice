@@ -52,4 +52,16 @@ class GatewayBudgetFunctionsTest {
     assertThatCode(() -> budget.check(ModelFunction.EVALUATOR)).doesNotThrowAnyException();
     assertThat(budget.snapshot(ModelFunction.EVALUATOR).calls()).isZero();
   }
+
+  @Test
+  void thePracticalGraderDoesNotSpendTheTutorEvaluatorBudget() {
+    GatewayBudget budget = new GatewayBudget();
+    budget.setLimit(ModelFunction.PRACTICAL_GRADER, new GatewayBudget.Limit(1, BigDecimal.TEN));
+
+    budget.record(ModelFunction.PRACTICAL_GRADER, BigDecimal.ONE);
+
+    assertThatThrownBy(() -> budget.check(ModelFunction.PRACTICAL_GRADER))
+        .isInstanceOf(BudgetExceededException.class);
+    assertThatCode(() -> budget.check(ModelFunction.EVALUATOR)).doesNotThrowAnyException();
+  }
 }

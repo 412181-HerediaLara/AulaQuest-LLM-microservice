@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
@@ -107,6 +108,18 @@ class RagErrorClassifierTest {
     // iban al default y el material terminaba en DLQ en el primer intento.
     assertThat(classifier.isTransient(new ProviderUnavailableException("HTTP 503"))).isTrue();
     assertThat(classifier.isTransient(new ModelTimeoutException("se agotó el plazo"))).isTrue();
+  }
+
+  @Test
+  void aModelUnavailableFailureKeepsTheClassificationOfTheIllegalStateItReplaces() {
+    // Un despliegue o una credencial que desapareció no se arregla reintentando,
+    // igual que antes de tiparlo; y si trae la causa del proveedor, manda esa.
+    assertThat(classifier.isTransient(new ModelUnavailableException("sin credencial activa")))
+        .isFalse();
+    assertThat(
+            classifier.isTransient(
+                new ModelUnavailableException("fallo", new SocketTimeoutException("lento"))))
+        .isTrue();
   }
 
   @Test

@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import static ar.edu.utn.frc.tup.piv.llm.domain.generator.GeneratorFixtures.fragment;
 import static ar.edu.utn.frc.tup.piv.llm.domain.generator.GeneratorFixtures.reviewedQuestion;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -24,6 +25,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.generator.DraftReviewServi
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayIdentityFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotEditableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftNotReadyException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.DraftStatus;
@@ -32,6 +34,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidGenerationRequestExcep
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.InvalidQuestionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ModelUsage;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.PendingQuestionsException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionAnswer;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.RegenerationLimitReachedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.RetiredSourcesException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewDraft;
@@ -43,13 +46,13 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Contrato HTTP de la revisión del borrador tal como llega por el API Gateway. */
 class GenerationDraftControllerTest {
@@ -137,7 +140,10 @@ class GenerationDraftControllerTest {
   }
 
   private static void failTeacher(CourseAuthorization courses, HttpStatus status) {
-    doThrow(new ResponseStatusException(status, "no")).when(courses).requireGenerationTeacher(any(), any());
+    // El nombre de HttpStatus (FORBIDDEN, SERVICE_UNAVAILABLE) coincide con el del catálogo.
+    doThrow(LlmErrorCode.valueOf(status.name()).exception("no"))
+        .when(courses)
+        .requireGenerationTeacher(any(), any());
   }
 
   @Test
@@ -248,6 +254,112 @@ class GenerationDraftControllerTest {
         .andExpect(jsonPath("$.review_status").value("PENDING"))
         .andExpect(jsonPath("$.options.length()").value(3))
         .andExpect(jsonPath("$.correct_option_index").value(0));
+  }
+
+  private static ReviewedQuestion structured(int position, QuestionAnswer answer) {
+    return new ReviewedQuestion(
+        UUID.randomUUID(),
+        position,
+        answer.type(),
+        Difficulty.MEDIUM,
+        "Consigna " + position,
+        answer,
+        ReviewStatus.PENDING,
+        false,
+        0,
+        List.of(),
+        fragment(UUID.randomUUID(), "a.pdf", 1, position, "Una pila sigue la política LIFO."));
+  }
+
+  @Test
+  void getReturnsTheMatchingOrderingAndMissingWordFieldsInSnakeCase() throws Exception {
+    var matching =
+        structured(
+            1,
+            new QuestionAnswer.Matching(
+                List.of(new QuestionAnswer.Pair("Pila", "LIFO"), new QuestionAnswer.Pair("Cola", "FIFO"))));
+    var ordering = structured(2, new QuestionAnswer.Ordering(List.of("Uno", "Dos", "Tres")));
+    var missing =
+        structured(
+            3,
+            new QuestionAnswer.MissingWord(
+                "Una pila apila y ___.", List.of(new QuestionAnswer.Gap(List.of("desapila", "encola"), 0))));
+    when(service.getDraft(eq(course), eq(requestId), any()))
+        .thenReturn(draftWith(List.of(matching, ordering, missing)));
+
+    mvc.perform(asTeacher(get(base)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.questions[0].type").value("MATCHING"))
+        .andExpect(jsonPath("$.questions[0].pairs[1].left").value("Cola"))
+        .andExpect(jsonPath("$.questions[0].pairs[1].right").value("FIFO"))
+        .andExpect(jsonPath("$.questions[1].type").value("ORDERING"))
+        .andExpect(jsonPath("$.questions[1].ordered_items[2]").value("Tres"))
+        .andExpect(jsonPath("$.questions[2].type").value("MISSING_WORD"))
+        .andExpect(jsonPath("$.questions[2].text").value("Una pila apila y ___."))
+        .andExpect(jsonPath("$.questions[2].gaps[0].options[1]").value("encola"))
+        .andExpect(jsonPath("$.questions[2].gaps[0].correct_index").value(0));
+  }
+
+  @Test
+  void editPassesTheStructuredFieldsToTheService() throws Exception {
+    when(service.editQuestion(eq(course), eq(requestId), any(), any(), any())).thenReturn(question());
+    String body =
+        """
+        {"statement":"Consigna","pairs":[{"left":"Pila","right":"LIFO"}],"ordered_items":["a","b","c"],
+         "text":"x ___","gaps":[{"options":["a","b"],"correct_index":1},{"options":["c","d"]}]}
+        """;
+
+    mvc.perform(asTeacher(patch(base + "/questions/" + questionId)).content(body))
+        .andExpect(status().isOk());
+
+    ArgumentCaptor<DraftReviewService.EditCommand> command =
+        ArgumentCaptor.forClass(DraftReviewService.EditCommand.class);
+    verify(service).editQuestion(eq(course), eq(requestId), eq(questionId), command.capture(), any());
+    DraftReviewService.StructuredEdit edit = command.getValue().structured();
+    assertThat(edit.pairs())
+        .containsExactly(new QuestionAnswer.Pair("Pila", "LIFO"));
+    assertThat(edit.orderedItems()).containsExactly("a", "b", "c");
+    assertThat(edit.text()).isEqualTo("x ___");
+    assertThat(edit.gaps())
+        .containsExactly(
+            new QuestionAnswer.Gap(List.of("a", "b"), 1), new QuestionAnswer.Gap(List.of("c", "d"), -1));
+  }
+
+  @Test
+  void nullElementsAreMappedToEmptyValuesSoTheValidationCanRejectThem() throws Exception {
+    when(service.editQuestion(eq(course), eq(requestId), any(), any(), any())).thenReturn(question());
+    String body =
+        """
+        {"statement":"Consigna","pairs":[null,{"left":"Pila","right":"LIFO"}],
+         "gaps":[null,{"options":[null,"b"],"correct_index":0}]}
+        """;
+
+    mvc.perform(asTeacher(patch(base + "/questions/" + questionId)).content(body))
+        .andExpect(status().isOk());
+
+    ArgumentCaptor<DraftReviewService.EditCommand> command =
+        ArgumentCaptor.forClass(DraftReviewService.EditCommand.class);
+    verify(service).editQuestion(eq(course), eq(requestId), eq(questionId), command.capture(), any());
+    DraftReviewService.StructuredEdit edit = command.getValue().structured();
+    assertThat(edit.pairs())
+        .containsExactly(new QuestionAnswer.Pair("", ""), new QuestionAnswer.Pair("Pila", "LIFO"));
+    assertThat(edit.gaps())
+        .containsExactly(
+            new QuestionAnswer.Gap(List.of(), -1), new QuestionAnswer.Gap(List.of("", "b"), 0));
+  }
+
+  @Test
+  void anEditWithoutStructuredFieldsLeavesThemEmpty() throws Exception {
+    when(service.editQuestion(eq(course), eq(requestId), any(), any(), any())).thenReturn(question());
+
+    mvc.perform(asTeacher(patch(base + "/questions/" + questionId)).content(EDIT_BODY))
+        .andExpect(status().isOk());
+
+    ArgumentCaptor<DraftReviewService.EditCommand> command =
+        ArgumentCaptor.forClass(DraftReviewService.EditCommand.class);
+    verify(service).editQuestion(eq(course), eq(requestId), eq(questionId), command.capture(), any());
+    assertThat(command.getValue().structured().pairs()).isNull();
+    assertThat(command.getValue().structured().gaps()).isNull();
   }
 
   @Test

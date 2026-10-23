@@ -15,7 +15,7 @@ import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 class EvaluationAppealControllerTest {
   private final EvaluationAppealService appeals = mock(EvaluationAppealService.class);
@@ -46,8 +46,11 @@ class EvaluationAppealControllerTest {
     when(authorization.require()).thenReturn(new CallerIdentity("practice-service", null, "r", "t"));
 
     assertThatThrownBy(() -> controller.appeal(attemptId, new AppealRequest("x")))
-        .isInstanceOfSatisfying(ResponseStatusException.class,
-            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED));
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> {
+              assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.UNAUTHORIZED);
+              assertThat(e.code()).isEqualTo("LLM_DELEGATED_IDENTITY_INVALID");
+            });
     verifyNoInteractions(appeals);
   }
 }

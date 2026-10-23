@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ApiExceptionHandler;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationCandidateDecisionUseCase;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationDecisionUseCase;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,7 @@ class ModerationAuthorizationConfigurationTest {
         var controller = new ModerationDecisionController(
                 authorization, mock(ModerationCandidateDecisionUseCase.class), mock(ModerationDecisionUseCase.class));
         return MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new ApiExceptionHandler())
                 .addMappedInterceptors(new String[] {DECISIONS + "/**"},
                         new ModerationAuthorizationConfiguration.ScopeInterceptor(authorization))
                 .build();

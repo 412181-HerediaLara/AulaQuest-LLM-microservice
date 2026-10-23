@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.CredentialSummaryResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -138,7 +139,7 @@ public class ProviderCredentialAdminController {
 
   private static ConnectionTestResponse response(ProviderCredentialAdminService.ConnectionResult result) {
     return new ConnectionTestResponse(result.latencyMs(), result.models().stream()
-        .map(m -> new DiscoveredModel(m.modelId(), m.displayName(), m.kind())).toList());
+        .map(m -> new DiscoveredModel(m.modelId(), m.displayName(), m.kind(), m.recommendedFor())).toList());
   }
 
   /** @param displayName nombre nuevo, o nulo para conservarlo
@@ -157,7 +158,7 @@ public class ProviderCredentialAdminController {
       Map<String, String> secrets) { }
 
   /** @param modelId modelo del proveedor
-   * @param kind {@code chat} o {@code embedding}; nulo lo infiere del nombre */
+   * @param kind chat, embedding o moderation; nulo lo infiere del nombre */
   public record RegisterModel(@NotBlank @JsonProperty("model_id") String modelId, String kind) { }
 
   /** @param latencyMs cuánto tardó el proveedor
@@ -166,9 +167,12 @@ public class ProviderCredentialAdminController {
 
   /** @param modelId modelo del proveedor
    * @param displayName nombre visible
-   * @param kind {@code chat} o {@code embedding} */
+   * @param kind {@code chat}, {@code embedding} o {@code moderation}
+   * @param recommendedFor funciones para las que es el recomendado; se omite
+   *     si ninguna */
   public record DiscoveredModel(
-      @JsonProperty("model_id") String modelId, @JsonProperty("display_name") String displayName, String kind) { }
+      @JsonProperty("model_id") String modelId, @JsonProperty("display_name") String displayName, String kind,
+      @JsonProperty("recommended_for") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> recommendedFor) { }
 
   /** @param store {@code VAULT} o {@code LOCAL}
    * @param reachable si responde */

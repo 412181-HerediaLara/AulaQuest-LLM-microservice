@@ -103,7 +103,10 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
                         .content("{\"min_score\":0.5,\"top_k\":2,\"min_chunks\":3}"))
                 .andExpect(status().isUnprocessableEntity()));
 
-    assertThat(problem.get("detail").asText()).contains("minChunks");
+    assertThat(problem.get("code").asText()).isEqualTo("VALIDATION_ERROR");
+    assertThat(problem.get("errors").get(0).get("field").asText()).isEqualTo("min_chunks");
+    assertThat(problem.get("errors").get(0).get("code").asText())
+        .isEqualTo("VALIDATION_OUT_OF_RANGE");
     assertThat(settings.current().minChunks()).isEqualTo(1);
   }
 

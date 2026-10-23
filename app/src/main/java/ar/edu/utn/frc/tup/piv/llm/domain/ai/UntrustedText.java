@@ -20,6 +20,12 @@ public final class UntrustedText {
   public static final String TRANSCRIPT_TAG = "transcripcion";
   /** Etiqueta que envuelve el material del curso que recibe el tutor. */
   public static final String MATERIAL_TAG = "material_curso";
+  /** Etiqueta del enunciado del desafío en el asistente del evaluador. */
+  public static final String STATEMENT_TAG = "enunciado";
+  /** Etiqueta del prompt que escribe el docente en el asistente del evaluador. */
+  public static final String TEACHER_PROMPT_TAG = "prompt_docente";
+  /** Etiqueta de la rúbrica en el asistente del evaluador. */
+  public static final String RUBRIC_TAG = "rubrica";
 
   /** Coincide con la apertura o cierre de cualquiera de nuestras propias
    * etiquetas. */
@@ -35,6 +41,12 @@ public final class UntrustedText {
               + TRANSCRIPT_TAG
               + "|"
               + MATERIAL_TAG
+              + "|"
+              + STATEMENT_TAG
+              + "|"
+              + TEACHER_PROMPT_TAG
+              + "|"
+              + RUBRIC_TAG
               + ")\\b)",
           Pattern.CASE_INSENSITIVE);
 

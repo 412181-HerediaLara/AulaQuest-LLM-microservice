@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.TutorIntent;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
@@ -124,6 +125,9 @@ class TutorIntentClassifierTest {
             TutorIntentClassifier.Failure.UNAVAILABLE),
         Arguments.of(
             new IllegalStateException("La función moderator no tiene modelo asignado"),
+            TutorIntentClassifier.Failure.ERROR),
+        Arguments.of(
+            new ModelUnavailableException("deployment sin credencial activa"),
             TutorIntentClassifier.Failure.ERROR),
         Arguments.of(
             new UnsupportedOperationException("sin schema"), TutorIntentClassifier.Failure.ERROR));

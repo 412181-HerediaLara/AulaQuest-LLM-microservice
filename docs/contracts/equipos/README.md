@@ -41,6 +41,7 @@ lugar y se registre en [`registro/`](../../registro/README.md).
 | [`tema-11-chat.md`](tema-11-chat.md) | Tema 11 — Chat | Invocación del tutor desde chats de alumnos y moderación. |
 | [`tema-12-backoffice-admin.md`](tema-12-backoffice-admin.md) | Tema 12 — Backoffice / ADMIN | Calibración, golden set, rúbricas editables y operaciones administrativas. |
 | [`llm-service-contrato-para-desafios-practicos.md`](llm-service-contrato-para-desafios-practicos.md) | Tema 05 — Desafíos Prácticos | Contrato detallado adicional citado desde [`../skillhub/README.md`](../skillhub/README.md). |
+| [`llm-service-contrato-authoring-practicos.md`](llm-service-contrato-authoring-practicos.md) | Tema 05 — Desafíos Prácticos | Copiloto de autoría: pedido durable de ChangeSet, estado, errores y límites. |
 | [`tema-05-skill-integrar-llm-service/SKILL.md`](tema-05-skill-integrar-llm-service/SKILL.md) | Tema 05 — Skill de integración | Skill ejecutable para integrar `llm-service` desde Tema 05. |
 
 ## Fuente y actualización

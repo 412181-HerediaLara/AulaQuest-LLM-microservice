@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ActiveEvaluatorSkill;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationEvaluatorSkill;
 import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluatorSkillDirective;
@@ -18,6 +20,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -36,6 +39,12 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
 
   /** Visibilidad pública predeterminada. */
   private static final String VISIBILITY_PUBLIC = "PUBLIC";
+
+  /** Estado HTTP histórico de las fallas de clonación por entrada inválida. */
+  private static final int HTTP_UNPROCESSABLE = 422;
+
+  /** Estado HTTP histórico de la clonación sin versión de origen. */
+  private static final int HTTP_CONFLICT = 409;
 
   /** Columna skill_key compartida en mapeos JDBC. */
   private static final String COLUMN_SKILL_KEY = "skill_key";
@@ -322,13 +331,21 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
   @Transactional
   public EvaluatorSkill cloneSkill(String originKey, String targetKey, String targetName, UUID targetAuthorId) {
     EvaluatorSkill origin = findByKey(originKey)
-        .orElseThrow(() -> new IllegalArgumentException("La skill origen '" + originKey + "' no existe"));
+        .orElseThrow(() -> legacyUnprocessable(
+            CatalogCodes.LLM_SKILL_ORIGIN_NOT_FOUND,
+            "La skill origen '" + originKey + "' no existe",
+            Map.of("originKey", originKey)));
     if (!VISIBILITY_PUBLIC.equals(origin.visibility())) {
-      throw new IllegalArgumentException(
-          "Sólo se pueden clonar skills públicas; '" + originKey + "' es " + origin.visibility());
+      throw legacyUnprocessable(
+          CatalogCodes.LLM_SKILL_SOURCE_NOT_PUBLIC,
+          "Sólo se pueden clonar skills públicas; '" + originKey + "' es " + origin.visibility(),
+          Map.of("originKey", originKey, "visibility", origin.visibility()));
     }
     if (findByKey(targetKey).isPresent()) {
-      throw new IllegalArgumentException("La clave de skill '" + targetKey + "' ya está en uso");
+      throw legacyUnprocessable(
+          CatalogCodes.LLM_SKILL_TARGET_ALREADY_EXISTS,
+          "La clave de skill '" + targetKey + "' ya está en uso",
+          Map.of("targetKey", targetKey));
     }
 
     var sanitized = sanitizer.sanitize(origin.systemInstruction());
@@ -355,7 +372,10 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
         + "join llm.evaluator_skill_versions v on v.artifact_id=a.artifact_id "
         + "where a.skill_key=? order by v.version_number desc,v.skill_version_id desc limit 1",
         (rs, row) -> rs.getObject("skill_version_id", UUID.class), originKey).stream()
-        .findFirst().orElseThrow(() -> new IllegalStateException("SKILL_SOURCE_VERSION_NOT_FOUND"));
+        .findFirst().orElseThrow(() -> new CodedException(
+            CatalogCodes.SKILL_VERSION_NOT_FOUND,
+            "SKILL_SOURCE_VERSION_NOT_FOUND",
+            Map.of("skillKey", originKey)).withHttpStatus(HTTP_CONFLICT));
     UUID targetArtifactId = UUID.randomUUID();
     jdbc.update("insert into llm.evaluator_skill_artifacts (artifact_id,skill_key,artifact_type) "
         + "values (?,?,'MARKDOWN')", targetArtifactId, targetKey);
@@ -648,6 +668,11 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
         pub != null ? pub.toInstant() : null,
         contentHash,
         rs.getInt("execution_order"));
+  }
+
+  private static CodedException legacyUnprocessable(
+      String code, String detail, Map<String, Object> params) {
+    return new CodedException(code, detail, params).withHttpStatus(HTTP_UNPROCESSABLE);
   }
 
   /** Calcula el hash SHA-256 en formato hexadecimal de un texto.

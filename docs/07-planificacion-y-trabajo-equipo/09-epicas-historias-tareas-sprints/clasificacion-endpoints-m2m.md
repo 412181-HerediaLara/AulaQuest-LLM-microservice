@@ -347,3 +347,15 @@ Verificación documental de este cambio:
 | Cobertura de endpoints de esta tabla | **193 / 193** operaciones de método; 233 anotaciones en total (193 + 40 de clase) |
 
 No se modificó código, tests, esquema ni contratos OpenAPI/AsyncAPI.
+
+## 10. Adenda 2026-10-22 — Copiloto de autoría (LLM ↔ Prácticos)
+
+Las tres operaciones nuevas son M2M: principal de servicio confiable
+`practical-challenge-service`, scope literal `llm.generator.manage` y delegado docente obligatorio.
+El inventario autoritativo del test de identidad se actualiza a 296 operaciones descubiertas.
+
+| # | Método | Ruta completa | Controller / mapping | Clase | Autorización efectiva y códigos 401/403 | Evidencia |
+|---:|---|---|---|---|---|---|
+| 194 | POST | `/api/llm/v1/courses/{courseCohortId}/practical-change-set-requests` | `AuthoringRequestController` L62 | **B** | servicio confiable + scope `llm.generator.manage` + delegado docente (`AuthoringGatewayAuthorization`); 401/403 sin identidad o scope | `adapter/in/web/AuthoringRequestController.java:62` · guard `adapter/in/web/security/AuthoringGatewayAuthorization.java:52` |
+| 195 | GET | `/api/llm/v1/courses/{courseCohortId}/practical-change-set-requests/{requestId}` | `AuthoringRequestController` L110 | **B** | servicio confiable + scope `llm.generator.manage` + delegado docente; 401/403 sin identidad o scope | `adapter/in/web/AuthoringRequestController.java:110` · guard `adapter/in/web/security/AuthoringGatewayAuthorization.java:52` |
+| 196 | GET | `/api/llm/v1/courses/{courseCohortId}/practical-change-set-requests/{requestId}/change-set` | `AuthoringRequestController` L122 | **B** | servicio confiable + scope `llm.generator.manage` + delegado docente; 401/403 sin identidad o scope | `adapter/in/web/AuthoringRequestController.java:122` · guard `adapter/in/web/security/AuthoringGatewayAuthorization.java:52` |

@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.CalibrationActivationController.ActivationInput;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.CalibrationRunController.Request;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.CourseGoldenSetController.CreateGoldenSetDraft;
@@ -249,7 +250,9 @@ class AdminControllersCoverageTest {
     when(runs.profile()).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> controller.profile())
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED:409"))
         .hasMessageContaining("No hay perfil institucional");
   }
 
@@ -303,7 +306,9 @@ class AdminControllersCoverageTest {
     when(runs.profile()).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> controller.create(UUID.randomUUID()))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED:409"))
         .hasMessageContaining("Configure el perfil institucional");
   }
 
@@ -317,7 +322,9 @@ class AdminControllersCoverageTest {
     when(deployments.calibrationTarget()).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> controller.create(UUID.randomUUID()))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_CALIBRATION_TARGET_NOT_SELECTED:409"))
         .hasMessageContaining("modelo candidato");
   }
 

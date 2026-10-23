@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -12,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseModelAssignmentService;
@@ -24,6 +26,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 /** ADR-027 F5/F6: las rutas de curso exigen ser docente del curso (o ADMIN) y pasan el curso. */
 class CourseControllersTest {
@@ -45,7 +48,8 @@ class CourseControllersTest {
   @BeforeEach
   void setUp() {
     when(courses.requireCourseManager(eq(COURSE), any())).thenReturn(CallerIdentity.ofUser(ACTOR, "req", "tp"));
-    when(courses.requireCourseEditor(eq(COURSE), any())).thenReturn(CallerIdentity.ofUser(ACTOR, "req", "tp"));
+    // Decisión del 2026-10-21: cambiar la IA del sistema de un curso es solo de un ADMIN.
+    when(courses.requireCourseAiAdmin(eq(COURSE), any())).thenReturn(CallerIdentity.ofUser(ACTOR, "req", "tp"));
   }
 
   private static ProviderCredentialAdminService.CredentialView view() {
@@ -87,7 +91,7 @@ class CourseControllersTest {
     verify(admin).removeModel(COURSE, ID);
     // Leer pide docente del curso; crear, editar, rotar, probar, registrar y quitar piden escritura.
     verify(courses, org.mockito.Mockito.times(1)).requireCourseManager(eq(COURSE), any());
-    verify(courses, org.mockito.Mockito.times(8)).requireCourseEditor(eq(COURSE), any());
+    verify(courses, org.mockito.Mockito.times(8)).requireCourseAiAdmin(eq(COURSE), any());
   }
 
   @Test
@@ -112,15 +116,43 @@ class CourseControllersTest {
     assertThat(models.list(COURSE).items()).hasSize(1);
     assertThat(models.overrides().items().getFirst().courseCohortId()).isEqualTo(COURSE);
     verify(courses, org.mockito.Mockito.times(1)).requireCourseManager(eq(COURSE), any());
-    verify(courses, org.mockito.Mockito.times(2)).requireCourseEditor(eq(COURSE), any());
-    assertThatThrownBy(() -> models.reset(COURSE, "imagenes")).isInstanceOf(IllegalArgumentException.class);
+    verify(courses, org.mockito.Mockito.times(2)).requireCourseAiAdmin(eq(COURSE), any());
+    assertThatThrownBy(() -> models.reset(COURSE, "imagenes")).isInstanceOf(CodedException.class)
+        .hasMessage("Función desconocida: imagenes").hasCauseInstanceOf(IllegalArgumentException.class)
+        .satisfies(error -> assertUnknownFunction(error, "function"));
+  }
+
+  @Test
+  void repeatedBackupPrioritiesAreAFieldValidationError() {
+    var request = new CourseModelAssignmentController.AssignmentRequest(UUID.randomUUID(), List.of(
+        new CourseModelAssignmentController.Backup(UUID.randomUUID(), 1),
+        new CourseModelAssignmentController.Backup(UUID.randomUUID(), 1)));
+
+    assertThatThrownBy(() -> models.assign(COURSE, "tutor", request))
+        .hasMessage("Las prioridades de respaldo no pueden repetirse")
+        .satisfies(error -> assertThat(assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY).errors())
+            .containsExactly(Map.of("field", "backups", "code", "VALIDATION_DUPLICATE", "params", Map.of())));
+  }
+
+  @Test
+  void theSetupBodyNamesItsFunctionsFieldWhenAFunctionIsUnknown() {
+    assertThatThrownBy(() -> CourseModelAssignmentController.parse("imagenes", "functions"))
+        .satisfies(error -> assertUnknownFunction(error, "functions"));
+  }
+
+  private static void assertUnknownFunction(Throwable error, String field) {
+    var coded = assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(coded.errors()).containsExactly(Map.of("field", field, "code", "VALIDATION_INVALID_VALUE",
+        "params", Map.of("allowed", List.of("TUTOR", "EVALUATOR", "MODERATOR", "GENERATOR", "AUTHORING", "EMBEDDING",
+            "SOCIAL_MODERATION", "PRACTICAL_GRADER"))));
   }
 
   @Test
   void socialModerationFunctionsAreNotAssignableToACourse() {
     for (String function : List.of("social_moderation", "SOCIAL_MODERATION_QUEUE", "social_moderation_batch")) {
       assertThatThrownBy(() -> models.reset(COURSE, function))
-          .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Función desconocida");
+          .isInstanceOf(CodedException.class).hasMessageContaining("Función desconocida")
+          .satisfies(error -> assertUnknownFunction(error, "function"));
     }
     org.mockito.Mockito.verify(assignments, org.mockito.Mockito.never())
         .reset(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
@@ -137,6 +169,6 @@ class CourseControllersTest {
     assertThat(status.store()).isEqualTo("VAULT");
     assertThat(status.reachable()).isFalse();
     verify(courses, org.mockito.Mockito.times(2)).requireCourseManager(eq(COURSE), any());
-    verify(courses, org.mockito.Mockito.never()).requireCourseEditor(any(), any());
+    verify(courses, org.mockito.Mockito.never()).requireCourseAiAdmin(any(), any());
   }
 }

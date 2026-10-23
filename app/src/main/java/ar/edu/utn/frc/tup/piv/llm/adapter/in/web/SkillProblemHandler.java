@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillManagementService;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillContentRejected;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillMarkdownSanitizer;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillStateMachine;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -15,7 +17,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 /** RFC 7807 mapping for the versioned skill surface. */
 @RestControllerAdvice(assignableTypes = VersionedSkillsController.class)
-@Order(org.springframework.core.Ordered.HIGHEST_PRECEDENCE)
+@Order(Ordered.HIGHEST_PRECEDENCE)
 public final class SkillProblemHandler {
   /** Creates the RFC 7807 handler. */
   @Autowired
@@ -115,6 +117,18 @@ public final class SkillProblemHandler {
     return problem(status, code, null, request);
   }
 
+  /** Misma respuesta que para el estado equivalente de una excepción de estado.
+   * @param exception falla codificada de autorización o de dependencia
+   * @param request current request
+   * @return RFC 7807 problem */
+  @ExceptionHandler(CodedException.class)
+  ProblemDetail coded(CodedException exception, HttpServletRequest request) {
+    HttpStatus status = LlmErrorCode.statusOf(exception);
+    String code = status.is5xxServerError() ? "SKILL_DEPENDENCY_FAILURE"
+        : status == HttpStatus.FORBIDDEN ? "SKILL_FORBIDDEN" : "SKILL_REQUEST_INVALID";
+    return problem(status, code, null, request);
+  }
+
   private ProblemDetail problem(HttpStatus status, String code, String rule,
       HttpServletRequest request) {
     ProblemDetail detail = ProblemDetail.forStatus(status);
@@ -125,6 +139,6 @@ public final class SkillProblemHandler {
       detail.setProperty("rule", rule);
     }
     detail.setProperty("requestId", request.getHeader("X-Request-Id"));
-    return detail;
+    return ProblemDetailsFactory.decorate(detail, code);
   }
 }

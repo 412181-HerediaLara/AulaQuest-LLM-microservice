@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailureP
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Signal;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import java.time.Duration;
 import java.util.Locale;
@@ -115,7 +116,7 @@ final class TutorGatewayExecution {
 
   private RuntimeException cancelled(Spec<?> spec, RuntimeException failure,
       InterruptedException interrupted) {
-    var result = new IllegalStateException(spec.failureMessage() + " (interrumpida)", failure);
+    var result = new ModelUnavailableException(spec.failureMessage() + " (interrumpida)", failure);
     result.addSuppressed(interrupted);
     return result;
   }
@@ -134,7 +135,7 @@ final class TutorGatewayExecution {
         new GatewayExecutor.Endpoint(provider, spec.credentialId()), spec.function(), System.nanoTime(),
         new AtomicBoolean(), spec.attribution());
     if (Thread.currentThread().isInterrupted()) {
-      var cancelled = new IllegalStateException(spec.failureMessage() + " (interrumpida)", new InterruptedException());
+      var cancelled = new ModelUnavailableException(spec.failureMessage() + " (interrumpida)", new InterruptedException());
       executor.recordOutcome(ctx, spec.model(), 0, Outcome.PROVIDER_ERROR, spec.inputTokens(), 0, 0);
       observer.accept(observe(cancelled, 0));
       throw cancelled;
@@ -201,7 +202,7 @@ final class TutorGatewayExecution {
     return switch (failure) {
       case Timeout ignored -> spec.timeoutFactory().apply(spec.timeoutMessage());
       case NonTransient definitive -> definitive.getCause();
-      case Transient ignored -> new IllegalStateException(spec.failureMessage(), failure);
+      case Transient ignored -> new ModelUnavailableException(spec.failureMessage(), failure);
       default -> failure;
     };
   }

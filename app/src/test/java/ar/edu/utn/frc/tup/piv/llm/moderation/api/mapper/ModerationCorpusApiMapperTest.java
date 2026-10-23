@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api.mapper;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -13,7 +14,7 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 /** MOD-H09 (H09-T09): traducción entre el cable (LOW/MEDIUM/HIGH, snake_case) y el dominio. */
 class ModerationCorpusApiMapperTest {
@@ -26,12 +27,18 @@ class ModerationCorpusApiMapperTest {
     assertThat(ModerationCorpusApiMapper.dataset("GOLDEN")).isEqualTo(CorpusDataset.GOLDEN);
     assertThatThrownBy(() -> ModerationCorpusApiMapper.severity("BAJA"))
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+            CodedException.class,
+            e -> {
+              assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST);
+              assertThat(e.code()).isEqualTo("VALIDATION_ERROR");
+              assertThat(e.errors()).singleElement().satisfies(error ->
+                  assertThat(error).containsEntry("field", "severity")
+                      .containsEntry("code", "VALIDATION_INVALID_VALUE"));
+            });
     assertThatThrownBy(() -> ModerationCorpusApiMapper.dataset("calibration"))
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+            CodedException.class,
+            e -> assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.BAD_REQUEST));
   }
 
   @Test

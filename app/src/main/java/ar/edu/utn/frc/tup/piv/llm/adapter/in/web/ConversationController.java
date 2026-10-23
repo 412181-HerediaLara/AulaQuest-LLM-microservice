@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.tutor.ConversationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.tutor.MessageResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TutorGatewayAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService.ConversationIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
@@ -21,7 +22,6 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 /** `POST/GET /api/llm/tutor/conversations` y `GET /{id}/messages` —
  * `docs/contracts/llm-service-v1.openapi.yaml`. El CRUD que
@@ -65,7 +65,7 @@ public class ConversationController {
     UUID effectiveLearnerId =
         actor.delegatedUserId() != null ? actor.delegatedUserId() : body.learnerId();
     if (effectiveLearnerId == null) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, LEARNER_ID_REQUIRED);
+      throw learnerIdRequired();
     }
     Conversation conversation =
         service.create(
@@ -93,7 +93,7 @@ public class ConversationController {
     UUID effectiveLearnerId =
         actor.delegatedUserId() != null ? actor.delegatedUserId() : learnerId;
     if (effectiveLearnerId == null) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, LEARNER_ID_REQUIRED);
+      throw learnerIdRequired();
     }
     return ConversationResponse.from(service.list(effectiveLearnerId, courseCohortId, challengeId));
   }
@@ -117,7 +117,7 @@ public class ConversationController {
     UUID effectiveLearnerId =
         actor.delegatedUserId() != null ? actor.delegatedUserId() : learnerId;
     if (effectiveLearnerId == null) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, LEARNER_ID_REQUIRED);
+      throw learnerIdRequired();
     }
     if (isTeacher) {
       return MessageResponse.from(service.messages(id, effectiveLearnerId, teacherCourseIds, true));
@@ -144,7 +144,7 @@ public class ConversationController {
     UUID effectiveLearnerId =
         actor.delegatedUserId() != null ? actor.delegatedUserId() : targetLearnerId;
     if (effectiveLearnerId == null) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, LEARNER_ID_REQUIRED);
+      throw learnerIdRequired();
     }
     Message message =
         service.appendMessage(
@@ -186,5 +186,9 @@ public class ConversationController {
     public AppendMessageRequest(String texto, UUID alumnoId) {
       this(texto, alumnoId, null);
     }
+  }
+
+  private static CodedException learnerIdRequired() {
+    return ProblemDetailsFactory.requiredField(LEARNER_ID_REQUIRED, "learnerId");
   }
 }

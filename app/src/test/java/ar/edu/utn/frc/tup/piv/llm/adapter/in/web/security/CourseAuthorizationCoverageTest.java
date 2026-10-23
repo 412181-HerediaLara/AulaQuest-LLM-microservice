@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -14,7 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 class CourseAuthorizationCoverageTest {
 
@@ -106,10 +107,10 @@ class CourseAuthorizationCoverageTest {
 
     assertThatThrownBy(() -> authorization.requireCourseMutation(courseId, actor))
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
+            CodedException.class,
             exception -> {
-              assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-              assertThat(exception.getReason())
+              assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.FORBIDDEN);
+              assertThat(exception.getMessage())
                   .isEqualTo("El actor no tiene permisos de escritura en este curso");
             });
     assertForbidden(() -> authorization.requireCourseMutation(courseId, actor));
@@ -139,7 +140,7 @@ class CourseAuthorizationCoverageTest {
       org.assertj.core.api.ThrowableAssert.ThrowingCallable callable) {
     assertThatThrownBy(callable)
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+            CodedException.class,
+            exception -> assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.FORBIDDEN));
   }
 }

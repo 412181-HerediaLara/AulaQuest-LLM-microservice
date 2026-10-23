@@ -92,6 +92,24 @@ llm:
     # con ":free", solo la gratuita. Vacío ofrece el catálogo entero del proveedor.
     discovery:
       allowed-models: ${LLM_PROVIDERS_DISCOVERY_ALLOWED_MODELS:}
+    # Worker que certifica la ventana de contexto de cada deployment desde el catálogo /models del
+    # proveedor (calibración por draft). Sin snapshot certificado, el POST de calibración responde
+    # 409 accionable. El proveedor es la fuente de verdad: no hay límites hardcodeados.
+    capability-refresh:
+      enabled: ${LLM_PROVIDER_CAPABILITY_REFRESH_ENABLED:true}
+      initial-delay-ms: ${LLM_PROVIDER_CAPABILITY_REFRESH_INITIAL_DELAY_MS:30000}
+      interval-ms: ${LLM_PROVIDER_CAPABILITY_REFRESH_INTERVAL_MS:300000}
+      batch-size: ${LLM_PROVIDER_CAPABILITY_REFRESH_BATCH_SIZE:5}
+      failure-backoff-ms: ${LLM_PROVIDER_CAPABILITY_REFRESH_FAILURE_BACKOFF_MS:1800000}
+      # Un snapshot más viejo que esto se vuelve a certificar: un alias del proveedor puede cambiar su
+      # ventana de contexto y el límite no debe quedar desactualizado.
+      refresh-after-ms: ${LLM_PROVIDER_CAPABILITY_REFRESH_REFRESH_AFTER_MS:86400000}
+  # Key personal del docente (decisión del 2026-10-21): solo para su generador y el tutor del curso.
+  personal-keys:
+    # Al arrancar, pasa a la key del sistema las asignaciones de curso que apuntan a una key personal.
+    # Es idempotente; false la apaga.
+    cleanup-overrides:
+      enabled: ${LLM_PERSONAL_KEYS_CLEANUP_ENABLED:true}
   # Red de seguridad por curso: corta antes del proveedor si el curso no usa IA.
   course-ai:
     enforce: ${LLM_COURSE_AI_ENFORCE:true}
@@ -160,6 +178,17 @@ llm:
       max-running: ${LLM_GENERATOR_JOBS_MAX_RUNNING:10m}
       poll-delay-ms: ${LLM_GENERATOR_JOBS_POLL_DELAY_MS:2000}
       simulated-delay: ${LLM_GENERATOR_JOBS_SIMULATED_DELAY:0s}
+  # Practical challenge authoring copilot: durable queue, per-cohort concurrency,
+  # operation timeout and job retries (three total attempts).
+  authoring:
+    # ChangeSets carry complete files: the 512 default would truncate real sources.
+    max-output-tokens: ${LLM_AUTHORING_MAX_OUTPUT_TOKENS:8192}
+    max-concurrent-jobs-per-cohort: ${LLM_AUTHORING_MAX_CONCURRENT_JOBS_PER_COHORT:3}
+    operation-timeout: ${LLM_AUTHORING_OPERATION_TIMEOUT:PT2M}
+    max-retries: ${LLM_AUTHORING_MAX_RETRIES:3}
+    retry-backoff-base: ${LLM_AUTHORING_RETRY_BACKOFF_BASE:PT1S}
+    retry-backoff-max: ${LLM_AUTHORING_RETRY_BACKOFF_MAX:PT30S}
+    retry-jitter: ${LLM_AUTHORING_RETRY_JITTER:true}
   gateway:
     # Presupuesto financiero: todo apagado por defecto. Bindings de precios en configuración
     # externa autorizada; nunca se precargan tarifas, UUID de alumnos ni aperturas productivas.
@@ -322,6 +351,11 @@ llm:
     # y SCORE_CALCULATED sigue saliendo con las 5 claves institucionales.
     modular-rubrics:
       enabled: ${LLM_EVALUATION_MODULAR_RUBRICS_ENABLED:false}
+    # Asistente del evaluador del tutor: prompt detallado a partir del prompt del docente y la
+    # rúbrica 1..N, y golden set asistido con notas sugeridas por la IA. Apagado: sin rutas ni worker.
+    detailed-prompt:
+      enabled: ${LLM_EVALUATION_DETAILED_PROMPT_ENABLED:false}
+      poll-delay-ms: ${LLM_EVALUATION_DETAILED_PROMPT_POLL_DELAY_MS:2000}
     # La rúbrica sale de la calibración vigente (del desafío o, si no hay, del curso) y no de
     # rubric-version-id. Sin calibración no hay rúbrica por defecto: el intento se difiere
     # (RUBRIC_UNAVAILABLE) y deferred-retry lo retoma. Apagado: se usa rubric-version-id.
@@ -340,6 +374,29 @@ llm:
       enabled: ${LLM_EVALUATION_SKILLS_ENABLED:false}
       max-chars-per-skill: ${LLM_EVALUATION_SKILLS_MAX_CHARS_PER_SKILL:500}
       max-total-chars: ${LLM_EVALUATION_SKILLS_MAX_TOTAL_CHARS:2000}
+  # Inferencia para Desafíos Prácticos (contrato 0.2.0, purpose PRACTICAL_GRADER). Apagado: sin
+  # rutas, beans ni worker (404). Plazos, topes y cotas son configuración, no contrato.
+  inference:
+    practical:
+      enabled: ${LLM_INFERENCE_PRACTICAL_ENABLED:false}
+      trusted-service: ${LLM_INFERENCE_PRACTICAL_TRUSTED_SERVICE:practical-challenge-service}
+      required-scope: ${LLM_INFERENCE_PRACTICAL_REQUIRED_SCOPE:llm.inference.invoke}
+      # Practical: 4 MiB de archivos y 512 KiB de fuente por pedido; se suma margen por el JSON.
+      max-request-bytes: ${LLM_INFERENCE_PRACTICAL_MAX_REQUEST_BYTES:4718592}
+      max-timeout: ${LLM_INFERENCE_PRACTICAL_MAX_TIMEOUT:PT60S}
+      dispatch-lease: ${LLM_INFERENCE_PRACTICAL_DISPATCH_LEASE:PT5M}
+      poll-delay-ms: ${LLM_INFERENCE_PRACTICAL_POLL_DELAY_MS:1000}
+      reconcile-delay-ms: ${LLM_INFERENCE_PRACTICAL_RECONCILE_DELAY_MS:30000}
+      retry-backoff: ${LLM_INFERENCE_PRACTICAL_RETRY_BACKOFF:PT60S}
+      batch-size: ${LLM_INFERENCE_PRACTICAL_BATCH_SIZE:10}
+      retention:
+        output: ${LLM_INFERENCE_PRACTICAL_RETENTION_OUTPUT:P30D}
+        # Plazo máximo entre el estado terminal y la corrección definitiva: lo informa Practical.
+        correction-window: ${LLM_INFERENCE_PRACTICAL_RETENTION_CORRECTION_WINDOW:P0D}
+        idempotency: ${LLM_INFERENCE_PRACTICAL_RETENTION_IDEMPOTENCY:P365D}
+      budget:
+        course-cap-usd: ${LLM_INFERENCE_PRACTICAL_BUDGET_COURSE_CAP_USD:5}
+        window: ${LLM_INFERENCE_PRACTICAL_BUDGET_WINDOW:P30D}
   agent:
     # LLM-S18-H02 #4060: el sender_role se contrasta con X-Delegated-User/X-User-Roles. En false
     # solo se loguea la discrepancia, hasta que la adenda con chat-service (#4048) confirme
@@ -588,6 +645,11 @@ llm:
       api-key: ${LLM_MODERATION_CONTEXTUAL_API_KEY:}
       model: ${LLM_MODERATION_CONTEXTUAL_MODEL:omni-moderation-latest}
       timeout-ms: 300
+    # Asignación de la moderación social (función social_moderation, Modelos LLM): con el AI Gateway, si hay
+    # una, sus modelos reemplazan a los de classifiers (abajo); el principal decide y el respaldo responde si
+    # falla. Cada instancia la relee cada refresh-delay-ms. Sin asignación rigen classifiers.
+    assignment:
+      refresh-delay-ms: ${LLM_MODERATION_ASSIGNMENT_REFRESH_DELAY_MS:30000}
     # EP-08 / H04-02: moderation classifiers. Keys only from the environment, never in code or logs.
     classifiers:
       omni:

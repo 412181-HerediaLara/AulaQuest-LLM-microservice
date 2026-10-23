@@ -1,10 +1,14 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ChallengeRubricOverlayPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.RubricValidator;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,6 +18,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class ChallengeRubricOverlayService {
   /** Tipo de rúbrica que identifica un overlay modular por desafío. */
   public static final String OVERLAY_KIND = "MODULAR_CUSTOM";
+  /** Tipo de recurso que se informa en los conflictos del overlay. */
+  private static final String RESOURCE_TYPE = "overlay";
 
   /** Repositorio de versiones de rúbrica, incluyendo los overlays. */
   private final ChallengeRubricOverlayPort rubrics;
@@ -95,15 +101,21 @@ public class ChallengeRubricOverlayService {
     UUID baselineVersionId = request.baselineVersionId();
     CallerIdentity actor = request.actor();
     if (name == null || name.isBlank()) {
-      throw new IllegalArgumentException("El nombre del overlay es obligatorio");
+      throw CatalogCodes.unprocessable(
+          "El nombre del overlay es obligatorio", "name", CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
     // Verificar que el baseline existe y está publicado
     var baseline =
         rubrics
             .find(courseId, baselineVersionId)
-            .orElseThrow(() -> new IllegalArgumentException("La rúbrica base del curso no existe"));
+            .orElseThrow(
+                () ->
+                    new CodedException(
+                        CatalogCodes.LLM_BASELINE_RUBRIC_NOT_FOUND,
+                        "La rúbrica base del curso no existe"));
     if (!"PUBLISHED".equals(baseline.state())) {
-      throw new IllegalArgumentException("La rúbrica base debe estar publicada");
+      throw new CodedException(
+          CatalogCodes.LLM_BASELINE_RUBRIC_NOT_PUBLISHED, "La rúbrica base debe estar publicada");
     }
     var created =
         rubrics
@@ -144,21 +156,25 @@ public class ChallengeRubricOverlayService {
    * @param challengeId id del desafío
    * @param versionId id de la versión de overlay a publicar
    * @param actor docente que publica
-   * @throws IllegalStateException si no tiene dimensiones custom o si fue */
+   * @throws CodedException si no tiene dimensiones custom o si fue */
   @Transactional
   public void publish(UUID courseId, UUID challengeId, UUID versionId, CallerIdentity actor) {
     var version = get(courseId, challengeId, versionId);
     if (version.customDimensions().isEmpty()) {
-      throw new IllegalStateException(
+      throw new CodedException(
+          CatalogCodes.LLM_OVERLAY_NO_CUSTOM_DIMENSIONS,
           "El overlay debe tener al menos una dimensión custom para publicarse");
     }
     // El overlay es el conjunto efectivo completo: sus dimensiones deben sumar 100.
-    RubricValidator.validateModularRubric(
+    RubricRules.validateModularRubric(
         version.customDimensions().stream()
             .map(d -> new RubricValidator.DimensionCustomDefinition(d.key(), d.weight()))
             .toList());
     if (!rubrics.publishChallengeDraft(courseId, challengeId, versionId)) {
-      throw new IllegalStateException("El overlay fue modificado mientras se publicaba");
+      throw CatalogCodes.resourceConflict(
+          CatalogCodes.LLM_RESOURCE_MODIFIED_DURING_PUBLISH,
+          "El overlay fue modificado mientras se publicaba",
+          RESOURCE_TYPE);
     }
   }
 
@@ -167,7 +183,7 @@ public class ChallengeRubricOverlayService {
    * @param publishedVersionId versión de overlay ya publicada a partir
    * @param actor docente que crea la nueva versión
    * @return el nuevo borrador de overlay
-   * @throws IllegalStateException si {@code publishedVersionId} no está */
+   * @throws CodedException si {@code publishedVersionId} no está */
   @Transactional
   public ChallengeOverlayVersion createNextVersion(
       UUID courseId, UUID challengeId, UUID publishedVersionId, CallerIdentity actor) {
@@ -177,8 +193,10 @@ public class ChallengeRubricOverlayService {
         .map(this::toOverlayVersion)
         .orElseThrow(
             () ->
-                new IllegalStateException(
-                    "Solo una versión publicada del overlay puede originar una nueva versión"));
+                CatalogCodes.resourceConflict(
+                    CatalogCodes.LLM_VERSION_SOURCE_NOT_PUBLISHED,
+                    "Solo una versión publicada del overlay puede originar una nueva versión",
+                    RESOURCE_TYPE));
   }
 
   /** @param courseId id del curso/cohorte
@@ -193,13 +211,17 @@ public class ChallengeRubricOverlayService {
   }
 
   private void validate(OverlayInput input) {
-    if (input == null
-        || input.name() == null
-        || input.name().isBlank()
-        || input.customDimensions() == null
-        || input.customDimensions().isEmpty()) {
-      throw new IllegalArgumentException(
-          "El overlay debe incluir nombre y al menos una dimensión custom");
+    var errors = new ArrayList<Map<String, Object>>();
+    if (input == null || input.name() == null || input.name().isBlank()) {
+      errors.add(CatalogCodes.fieldError("name", CatalogCodes.VALIDATION_REQUIRED, Map.of()));
+    }
+    if (input == null || input.customDimensions() == null || input.customDimensions().isEmpty()) {
+      errors.add(
+          CatalogCodes.fieldError("dimensions", CatalogCodes.VALIDATION_REQUIRED, Map.of("min", 1)));
+    }
+    if (!errors.isEmpty()) {
+      throw CatalogCodes.unprocessable(
+          "El overlay debe incluir nombre y al menos una dimensión custom", errors);
     }
     for (var dimension : input.customDimensions()) {
       if (dimension == null
@@ -209,12 +231,16 @@ public class ChallengeRubricOverlayService {
           || dimension.label().isBlank()
           || dimension.criterion() == null
           || dimension.criterion().isBlank()) {
-        throw new IllegalArgumentException(
-            "Cada dimensión custom debe incluir clave, título y criterio");
+        throw new CodedException(
+            CatalogCodes.LLM_RUBRIC_DIMENSIONS_INVALID,
+            "Cada dimensión custom debe incluir clave, título y criterio",
+            dimension == null || dimension.key() == null || dimension.key().isBlank()
+                ? Map.of()
+                : Map.of("dimensionKey", dimension.key()));
       }
     }
     // El overlay es el conjunto efectivo completo: sus dimensiones suman 100.
-    RubricValidator.validateModularRubric(
+    RubricRules.validateModularRubric(
         input.customDimensions().stream()
             .map(d -> new RubricValidator.DimensionCustomDefinition(d.key().trim(), d.weight()))
             .toList());

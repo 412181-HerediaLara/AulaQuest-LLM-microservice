@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -13,7 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 class HumanPrincipalSupportTest {
 
@@ -81,8 +82,8 @@ class HumanPrincipalSupportTest {
   @Test
   void requireUserWithRole_withoutAuthentication_is401() {
     assertThatThrownBy(() -> HumanPrincipalSupport.requireUserWithRole("ADMIN"))
-        .isInstanceOfSatisfying(ResponseStatusException.class,
-            e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED));
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.UNAUTHORIZED));
   }
 
   @Test
@@ -90,9 +91,9 @@ class HumanPrincipalSupportTest {
     authenticate("admin-service", null, List.of(), "llm.golden-set.manage");
 
     assertThatThrownBy(() -> HumanPrincipalSupport.requireUserWithRole("ADMIN"))
-        .isInstanceOfSatisfying(ResponseStatusException.class, e -> {
-          assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-          assertThat(e.getReason()).isEqualTo("Identidad delegada ausente");
+        .isInstanceOfSatisfying(CodedException.class, e -> {
+          assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.FORBIDDEN);
+          assertThat(e.getMessage()).isEqualTo("Identidad delegada ausente");
         });
   }
 
@@ -101,8 +102,8 @@ class HumanPrincipalSupportTest {
     authenticate("admin-service", user.toString(), List.of("ADMIN"), "llm.golden-set.manage");
 
     assertThatThrownBy(HumanPrincipalSupport::requireUser)
-        .isInstanceOfSatisfying(ResponseStatusException.class,
-            e -> assertThat(e.getReason()).isEqualTo("Identidad delegada ausente"));
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.getMessage()).isEqualTo("Identidad delegada ausente"));
   }
 
   @Test
@@ -110,9 +111,9 @@ class HumanPrincipalSupportTest {
     authenticate(user.toString(), user.toString(), List.of("STUDENT"), "ROLE_STUDENT");
 
     assertThatThrownBy(() -> HumanPrincipalSupport.requireUserWithRole("ADMIN"))
-        .isInstanceOfSatisfying(ResponseStatusException.class, e -> {
-          assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-          assertThat(e.getReason()).isEqualTo("Rol requerido ausente");
+        .isInstanceOfSatisfying(CodedException.class, e -> {
+          assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.FORBIDDEN);
+          assertThat(e.getMessage()).isEqualTo("Rol requerido ausente");
         });
   }
 
@@ -121,24 +122,24 @@ class HumanPrincipalSupportTest {
     authenticate("not-a-uuid", "not-a-uuid", List.of("ADMIN"), "ROLE_ADMIN");
 
     assertThatThrownBy(HumanPrincipalSupport::requireUser)
-        .isInstanceOfSatisfying(ResponseStatusException.class,
-            e -> assertThat(e.getReason()).isEqualTo("Identidad delegada inválida"));
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.getMessage()).isEqualTo("Identidad delegada inválida"));
   }
 
   @Test
   void requireUser_rejectsBlankAndUnmatchedDelegatedIds() {
     authenticate(user.toString(), "   ", List.of("ADMIN"), "ROLE_ADMIN");
     assertThatThrownBy(HumanPrincipalSupport::requireUser)
-        .isInstanceOfSatisfying(ResponseStatusException.class, e -> {
-          assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-          assertThat(e.getReason()).isEqualTo("Identidad delegada ausente");
+        .isInstanceOfSatisfying(CodedException.class, e -> {
+          assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.FORBIDDEN);
+          assertThat(e.getMessage()).isEqualTo("Identidad delegada ausente");
         });
 
     authenticate(user.toString(), UUID.randomUUID().toString(), List.of("ADMIN"), "ROLE_ADMIN");
     assertThatThrownBy(HumanPrincipalSupport::requireUser)
-        .isInstanceOfSatisfying(ResponseStatusException.class, e -> {
-          assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-          assertThat(e.getReason()).isEqualTo("Identidad delegada ausente");
+        .isInstanceOfSatisfying(CodedException.class, e -> {
+          assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.FORBIDDEN);
+          assertThat(e.getMessage()).isEqualTo("Identidad delegada ausente");
         });
   }
 

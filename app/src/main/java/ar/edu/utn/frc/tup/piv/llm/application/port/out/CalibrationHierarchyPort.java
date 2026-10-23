@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CourseBaseline;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.ChallengeOverlay;
+import java.util.Map;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import java.util.Optional;
 import java.util.UUID;
@@ -25,7 +27,7 @@ public interface CalibrationHierarchyPort {
    * @return never returns
    */
   default ChallengeOverlay saveOverlay(ChallengeOverlay overlay) {
-    throw new IllegalStateException("CALIBRATION_CALLER_NOT_FOUND");
+    throw CatalogCodes.calibrationConflict(CatalogCodes.CALIBRATION_CALLER_NOT_FOUND, Map.of());
   }
   /** @param courseId course partition
    * @param runId run identifier

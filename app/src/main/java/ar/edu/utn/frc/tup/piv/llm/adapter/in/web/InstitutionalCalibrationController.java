@@ -52,14 +52,16 @@ public class InstitutionalCalibrationController {
   /** Obtiene el perfil de calibración institucional configurado (rúbrica y
    * golden set vigentes).
    * @return el perfil configurado.
-   * @throws IllegalStateException si no hay perfil institucional */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     si no hay perfil institucional (409) */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
   @GetMapping("/profile")
   public InstitutionalProfileResponse profile() {
     authorization.requireHumanAdminOrInstitutionalManager();
     return toProfileResponse(
         runs.profile()
-            .orElseThrow(() -> new IllegalStateException("No hay perfil institucional configurado")));
+            .orElseThrow(() -> LlmErrorCode.LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED.exception(
+                "No hay perfil institucional configurado")));
   }
 
   /** Configura el perfil de calibración institucional (rúbrica y golden set a
@@ -86,7 +88,8 @@ public class InstitutionalCalibrationController {
    * modelo candidato configurados.
    * @param key clave de idempotencia para evitar corridas duplicadas.
    * @return 202 Accepted con la corrida encolada.
-   * @throws IllegalStateException si no hay perfil institucional */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     si no hay perfil institucional (409) */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.write")
   @PostMapping("/runs")
   public ResponseEntity<CalibrationRunResponse> create(
@@ -96,13 +99,15 @@ public class InstitutionalCalibrationController {
         runs.profile()
             .orElseThrow(
                 () ->
-                    new IllegalStateException(
+                    LlmErrorCode.LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED.exception(
                         "Configure el perfil institucional antes de calibrar"));
     var target =
         deployments
             .calibrationTarget()
             .orElseThrow(
-                () -> new IllegalStateException("Seleccione un modelo candidato para calibrar"));
+                () ->
+                    LlmErrorCode.LLM_CALIBRATION_TARGET_NOT_SELECTED.exception(
+                        "Seleccione un modelo candidato para calibrar"));
     return ResponseEntity.accepted()
         .body(
             toRunResponse(

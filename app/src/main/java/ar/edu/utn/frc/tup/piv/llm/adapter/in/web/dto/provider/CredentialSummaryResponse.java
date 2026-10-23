@@ -22,7 +22,7 @@ public record CredentialSummaryResponse(
 
   /** @param id modelo registrado
    * @param modelId modelo del proveedor
-   * @param kind {@code chat} o {@code embedding} */
+   * @param kind {@code chat}, {@code embedding} o {@code moderation} */
   public record Model(UUID id, @JsonProperty("model_id") String modelId, String kind) { }
 
   /** @param function función, por ejemplo {@code TUTOR}

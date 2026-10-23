@@ -125,7 +125,7 @@ public class RagReindexService {
     for (Map.Entry<UUID, List<PendingChunk>> entry : byCourse.entrySet()) {
       UUID course = entry.getKey();
       List<PendingChunk> chunks = entry.getValue();
-      if (course != null && guard != null && !guard.allows(course)) {
+      if (course != null && guard != null && !guard.allowsRag(course)) {
         nonAiCohorts.put(course, now.plus(NON_AI_COHORT_TTL));
         LOG.debug("Reindexado RAG: cohorte sin IA excluida temporalmente [cohorte={}]", course);
         continue;

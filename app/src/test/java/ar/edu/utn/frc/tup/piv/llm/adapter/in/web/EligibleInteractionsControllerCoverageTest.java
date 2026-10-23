@@ -19,7 +19,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 class EligibleInteractionsControllerCoverageTest {
   private final HttpHeaders headers = new HttpHeaders();
@@ -95,7 +95,11 @@ class EligibleInteractionsControllerCoverageTest {
 
     assertThatThrownBy(() -> controller.preview(courseId, interactionId))
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            exception -> assertThat(exception.getStatusCode().value()).isEqualTo(404));
+            CodedException.class,
+            exception -> {
+              assertThat(LlmErrorCode.statusOf(exception).value()).isEqualTo(404);
+              assertThat(exception.code()).isEqualTo("LLM_ELIGIBLE_INTERACTION_NOT_FOUND");
+              assertThat(exception.params()).containsEntry("interactionId", interactionId.toString());
+            });
   }
 }

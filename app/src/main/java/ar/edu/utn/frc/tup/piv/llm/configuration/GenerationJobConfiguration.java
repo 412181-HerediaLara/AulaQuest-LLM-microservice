@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentReposit
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GeneratorMaterialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.QuestionModelPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.FragmentSelectionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationJobProperties;
@@ -86,6 +87,7 @@ public class GenerationJobConfiguration {
    * @param deployments despliegues de modelo
    * @param adapter puerto runtime del proveedor
    * @param executor decorador común del AI Gateway
+   * @param personalKeys key personal que el docente activó para el generador
    * @return modelo del generador por el AI Gateway, solo con el productor real */
   @Bean
   @ConditionalOnProperty(prefix = JOBS_PREFIX, name = PRODUCER_PROPERTY, havingValue = PRODUCER_REAL)
@@ -93,8 +95,9 @@ public class GenerationJobConfiguration {
       FunctionModelConfigRepository configs,
       ModelDeploymentRepository deployments,
       ModelInvocationPort adapter,
-      GatewayExecutor executor) {
-    return new GatewayQuestionModel(configs, deployments, adapter, executor);
+      GatewayExecutor executor,
+      PersonalKeyRouting personalKeys) {
+    return new GatewayQuestionModel(configs, deployments, adapter, executor).withPersonalKeys(personalKeys);
   }
 
   /** @param mapper lector JSON

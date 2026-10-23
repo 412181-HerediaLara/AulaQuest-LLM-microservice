@@ -6,7 +6,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort;
@@ -24,7 +26,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 class CalibrationResourceAuthorizationTest {
 
@@ -96,12 +97,12 @@ class CalibrationResourceAuthorizationTest {
 
   @Test
   void requireCourseTeacher_whenCoursesThrows503_propagates503() {
-    org.mockito.Mockito.doThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "COURSES_DOWN"))
+    org.mockito.Mockito.doThrow(LlmErrorCode.SERVICE_UNAVAILABLE.exception("COURSES_DOWN"))
         .when(courses).requireCourseTeacher(courseId, ownerCaller);
 
     assertThatThrownBy(() -> authorization.requireCourseTeacher(courseId, ownerCaller))
-        .isInstanceOf(ResponseStatusException.class)
-        .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+        .isInstanceOf(CodedException.class)
+        .satisfies(ex -> assertThat(LlmErrorCode.statusOf((CodedException) ex)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
   }
 
   @Test
@@ -160,12 +161,12 @@ class CalibrationResourceAuthorizationTest {
   void requireDraftOwner_whenCoursesThrows503_propagates503() {
     CalibrationDraft draft = createDraft(courseId, ownerId);
     when(drafts.findById(draftId)).thenReturn(Optional.of(draft));
-    org.mockito.Mockito.doThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "COURSES_DOWN"))
+    org.mockito.Mockito.doThrow(LlmErrorCode.SERVICE_UNAVAILABLE.exception("COURSES_DOWN"))
         .when(courses).requireCourseTeacher(courseId, ownerCaller);
 
     assertThatThrownBy(() -> authorization.requireDraftOwner(courseId, draftId, ownerCaller))
-        .isInstanceOf(ResponseStatusException.class)
-        .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+        .isInstanceOf(CodedException.class)
+        .satisfies(ex -> assertThat(LlmErrorCode.statusOf((CodedException) ex)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
   }
 
   @Test
@@ -174,13 +175,14 @@ class CalibrationResourceAuthorizationTest {
     when(drafts.findById(draftId)).thenReturn(Optional.of(draft));
 
     assertThatThrownBy(() -> authorization.requireDraftOwner(courseId, draftId, null))
-        .isInstanceOf(ResponseStatusException.class)
-        .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+        .isInstanceOf(CodedException.class)
+        .satisfies(ex -> assertThat(LlmErrorCode.statusOf((CodedException) ex)).isEqualTo(HttpStatus.FORBIDDEN))
+        .satisfies(ex -> assertThat(((CodedException) ex).code()).isEqualTo("LLM_DELEGATED_IDENTITY_INVALID"));
 
     CallerIdentity missingUser = new CallerIdentity("gateway", null, "req", "trace");
     assertThatThrownBy(() -> authorization.requireDraftOwner(courseId, draftId, missingUser))
-        .isInstanceOf(ResponseStatusException.class)
-        .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+        .isInstanceOf(CodedException.class)
+        .satisfies(ex -> assertThat(LlmErrorCode.statusOf((CodedException) ex)).isEqualTo(HttpStatus.FORBIDDEN));
   }
 
   @Test
@@ -196,17 +198,17 @@ class CalibrationResourceAuthorizationTest {
     when(admins.isAdmin(strangerId, strangerCaller)).thenReturn(false);
 
     assertThatThrownBy(() -> authorization.requireAdmin(strangerCaller))
-        .isInstanceOf(ResponseStatusException.class)
-        .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+        .isInstanceOf(CodedException.class)
+        .satisfies(ex -> assertThat(LlmErrorCode.statusOf((CodedException) ex)).isEqualTo(HttpStatus.FORBIDDEN));
   }
 
   @Test
   void requireAdmin_whenAdminsThrows503_propagates503() {
     when(admins.isAdmin(ownerId, ownerCaller))
-        .thenThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "USERS_DOWN"));
+        .thenThrow(LlmErrorCode.SERVICE_UNAVAILABLE.exception("USERS_DOWN"));
 
     assertThatThrownBy(() -> authorization.requireAdmin(ownerCaller))
-        .isInstanceOf(ResponseStatusException.class)
-        .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+        .isInstanceOf(CodedException.class)
+        .satisfies(ex -> assertThat(LlmErrorCode.statusOf((CodedException) ex)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
   }
 }

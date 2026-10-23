@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore.DraftApproval;
@@ -190,6 +191,86 @@ class JdbcGenerationDraftStoreIT extends AbstractGenerationIT {
 
     assertThat(found.questions()).singleElement().extracting(ReviewedQuestion::type)
         .isEqualTo(QuestionType.OPEN_ANSWER);
+  }
+
+  @Test
+  @DisplayName("emparejar, ordenar y completar se guardan y se leen sin perder la estructura")
+  void savesAndReadsTheStructuredQuestionTypes() {
+    UUID reqId = insertReadyRequest(UUID.randomUUID());
+    SourceFragment src = GeneratorFixtures.fragment(UUID.randomUUID(), "doc1.pdf", 1, 0, "Texto");
+    QuestionAnswer matching =
+        new QuestionAnswer.Matching(
+            List.of(new QuestionAnswer.Pair("Pila", "LIFO"), new QuestionAnswer.Pair("Cola", "FIFO")));
+    QuestionAnswer ordering = new QuestionAnswer.Ordering(List.of("Calcular", "Ubicar", "Agregar"));
+    QuestionAnswer missing =
+        new QuestionAnswer.MissingWord(
+            "Una pila apila y ___ elementos.",
+            List.of(new QuestionAnswer.Gap(List.of("desapila", "encola", "ordena"), 0)));
+    List<ReviewedQuestion> questions =
+        List.of(
+            structured(1, matching, src), structured(2, ordering, src), structured(3, missing, src));
+    draftStore.saveInitialDraftIfAbsent(
+        ReviewDraft.initial(
+            UUID.randomUUID(),
+            reqId,
+            COHORT,
+            TEACHER,
+            new ModelUsage("groq", "llama-3.3-70b", "v1", 100L, 50L, 2),
+            questions,
+            Instant.now()));
+
+    ReviewDraft found = draftStore.findLatest(COHORT, reqId).orElseThrow();
+
+    assertThat(found.questions())
+        .extracting(ReviewedQuestion::type)
+        .containsExactly(QuestionType.MATCHING, QuestionType.ORDERING, QuestionType.MISSING_WORD);
+    assertThat(found.questions())
+        .extracting(ReviewedQuestion::answer)
+        .containsExactly(matching, ordering, missing);
+  }
+
+  @Test
+  @DisplayName("una respuesta de completar guardada sin el índice correcto falla en vez de asumir la opción 0")
+  void anIncompleteStructuredAnswerFailsInsteadOfDefaulting() {
+    UUID reqId = insertReadyRequest(UUID.randomUUID());
+    SourceFragment src = GeneratorFixtures.fragment(UUID.randomUUID(), "doc1.pdf", 1, 0, "Texto");
+    QuestionAnswer missing =
+        new QuestionAnswer.MissingWord(
+            "Una pila apila y ___.", List.of(new QuestionAnswer.Gap(List.of("desapila", "encola"), 0)));
+    ReviewDraft draft =
+        ReviewDraft.initial(
+            UUID.randomUUID(),
+            reqId,
+            COHORT,
+            TEACHER,
+            new ModelUsage("groq", "llama-3.3-70b", "v1", 100L, 50L, 2),
+            List.of(structured(1, missing, src)),
+            Instant.now());
+    draftStore.saveInitialDraftIfAbsent(draft);
+    jdbc.update(
+        "update llm.generation_draft_questions set answer = cast(? as jsonb) where draft_id = ?",
+        "{\"text\":\"Una pila apila y ___.\",\"gaps\":[{\"options\":[\"desapila\",\"encola\"]}]}",
+        draft.id());
+
+    // El @Repository traduce la falla a una excepción de acceso a datos de Spring.
+    assertThatThrownBy(() -> draftStore.findLatest(COHORT, reqId))
+        .hasRootCauseInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("correct_index");
+  }
+
+  private static ReviewedQuestion structured(int position, QuestionAnswer answer, SourceFragment src) {
+    return new ReviewedQuestion(
+        UUID.randomUUID(),
+        position,
+        answer.type(),
+        Difficulty.MEDIUM,
+        "Consigna " + position,
+        answer,
+        ReviewStatus.PENDING,
+        false,
+        0,
+        List.of(),
+        src);
   }
 
   @Test

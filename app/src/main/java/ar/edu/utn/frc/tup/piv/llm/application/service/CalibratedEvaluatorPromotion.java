@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort;
@@ -115,7 +116,9 @@ public class CalibratedEvaluatorPromotion {
 
   private void auditFailure(UUID deploymentId, UUID runId, RuntimeException failure) {
     try {
-      recordAudit(PROMOTION_FAILED_ACTION, deploymentId, runId, failure.getClass().getSimpleName());
+      String reason = failure instanceof CodedException coded
+          ? coded.code() : failure.getClass().getSimpleName();
+      recordAudit(PROMOTION_FAILED_ACTION, deploymentId, runId, reason);
     } catch (RuntimeException auditFailure) {
       LOG.error("No se pudo auditar el fallo de reasignación de EVALUATOR de la corrida {}", runId,
           auditFailure);

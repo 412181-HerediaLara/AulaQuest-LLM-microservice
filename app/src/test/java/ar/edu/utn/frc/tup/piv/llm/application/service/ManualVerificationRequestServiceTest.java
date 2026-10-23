@@ -7,6 +7,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationVerification;
 import java.time.Clock;
@@ -15,6 +17,7 @@ import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 class ManualVerificationRequestServiceTest {
   private static final Instant NOW = Instant.parse("2026-10-07T12:00:00Z");
@@ -62,7 +65,8 @@ class ManualVerificationRequestServiceTest {
     assertThatThrownBy(() -> service.request(new ManualVerificationRequestService.ManualRequest(
         course, UUID.randomUUID(), UUID.randomUUID(), "reason",
         new VerificationPolicyService.RequestContext("req", null))))
-        .isInstanceOf(IllegalStateException.class).hasMessage("VERIFICATION_ALREADY_OPEN");
+        .isInstanceOfSatisfying(CodedException.class,
+        error -> assertCoded(error, "VERIFICATION_ALREADY_OPEN", HttpStatus.CONFLICT));
   }
 
   @Test
@@ -71,6 +75,42 @@ class ManualVerificationRequestServiceTest {
     assertThatThrownBy(() -> service.request(new ManualVerificationRequestService.ManualRequest(
         UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "reason",
         new VerificationPolicyService.RequestContext("req", null))))
-        .isInstanceOf(IllegalStateException.class).hasMessage("CALIBRATED_PROVIDER_UNAVAILABLE");
+        .isInstanceOfSatisfying(CodedException.class,
+        error -> assertCoded(error, "CALIBRATED_PROVIDER_UNAVAILABLE", HttpStatus.CONFLICT));
+  }
+
+  @Test
+  void rejectsABlankReasonWithTheCourseAsParam() {
+    UUID course = UUID.randomUUID();
+
+    assertThatThrownBy(() -> service.request(new ManualVerificationRequestService.ManualRequest(
+        course, UUID.randomUUID(), UUID.randomUUID(), "  ",
+        new VerificationPolicyService.RequestContext("req", null))))
+        .isInstanceOfSatisfying(CodedException.class, error -> {
+          assertCoded(error, "MANUAL_VERIFICATION_REASON_REQUIRED", HttpStatus.BAD_REQUEST);
+          assertThat(error.params()).containsEntry("courseCohortId", course);
+        });
+  }
+
+  @Test
+  void rejectsAnActivationThatIsNoLongerTheActiveOne() {
+    UUID course = UUID.randomUUID();
+    UUID expected = UUID.randomUUID();
+    when(repository.findActiveActivation(course)).thenReturn(Optional.of(
+        new VerificationRepository.ActiveActivation(UUID.randomUUID(), UUID.randomUUID())));
+
+    assertThatThrownBy(() -> service.requestForActivation(
+        new ManualVerificationRequestService.ManualRequest(course, UUID.randomUUID(),
+            UUID.randomUUID(), "reason", new VerificationPolicyService.RequestContext("req", null)),
+        expected))
+        .isInstanceOfSatisfying(CodedException.class, error -> {
+          assertCoded(error, "CALIBRATION_ACTIVATION_NOT_ACTIVE", HttpStatus.CONFLICT);
+          assertThat(error.params()).containsEntry("activationId", expected);
+        });
+  }
+
+  private static void assertCoded(CodedException error, String code, HttpStatus status) {
+    assertThat(error.code()).isEqualTo(code);
+    assertThat(LlmErrorCode.statusOf(error)).isEqualTo(status);
   }
 }

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -22,7 +23,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 /** ADR-027 §7: el front llama por el Gateway con la sesión del usuario, sin backoffice-service. */
 class AdminUserAuthorizationTest {
@@ -69,7 +70,7 @@ class AdminUserAuthorizationTest {
   private static void assertStatus(Runnable call, HttpStatus status) {
     assertThatThrownBy(call::run)
         .isInstanceOfSatisfying(
-            ResponseStatusException.class, e -> assertThat(e.getStatusCode()).isEqualTo(status));
+            CodedException.class, e -> assertThat(LlmErrorCode.statusOf(e)).isEqualTo(status));
   }
 
   @Test
@@ -338,5 +339,32 @@ class AdminUserAuthorizationTest {
     when(memberships.membership(COURSE, delegated, serviceIdentity))
         .thenReturn(new Membership("PROFESSOR_READ_ONLY", "ACTIVE", true, false));
     CourseMembershipFixtures.assertWriteForbidden(() -> courses.requireCourseEditor(COURSE, () -> serviceIdentity));
+  }
+
+  // Decisión del 2026-10-21: los modelos y las keys del sistema de un curso los cambia solo un ADMIN.
+  @Test
+  void onlyAnAdminUserChangesThePlatformAiOfACourse() {
+    CourseMembershipPort memberships = mock(CourseMembershipPort.class);
+    var courses = new CourseAuthorization(memberships, true);
+    UUID teacher = user("PROFESSOR");
+    when(memberships.membership(eq(COURSE), eq(teacher), any()))
+        .thenReturn(new Membership("PROFESSOR", "ACTIVE", true, true));
+
+    assertStatus(() -> courses.requireCourseAiAdmin(COURSE, () -> null), HttpStatus.FORBIDDEN);
+
+    UUID admin = user("ADMIN");
+    assertThat(courses.requireCourseAiAdmin(COURSE, () -> null).delegatedUserId()).isEqualTo(admin);
+  }
+
+  @Test
+  void aServiceKeepsItsDelegatedTeacherRuleForThePlatformAiOfACourse() {
+    CourseMembershipPort memberships = mock(CourseMembershipPort.class);
+    var courses = new CourseAuthorization(memberships, true);
+    UUID delegated = delegatingService();
+    var serviceIdentity = new CallerIdentity(SERVICE, delegated, "req-s", "tp-s");
+    when(memberships.membership(COURSE, delegated, serviceIdentity))
+        .thenReturn(new Membership("PROFESSOR", "ACTIVE", true, true));
+
+    assertThat(courses.requireCourseAiAdmin(COURSE, () -> serviceIdentity)).isSameAs(serviceIdentity);
   }
 }

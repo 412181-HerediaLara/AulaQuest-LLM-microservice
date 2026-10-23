@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.gateway.GatewayBudgetSnapshotResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.gateway.GatewayCallRecordResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.gateway.GatewayUsageSummaryResponse;
@@ -14,6 +15,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -31,7 +33,6 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Observabilidad del AI Gateway (EP-02): consumo, latencia, errores y
  * presupuesto por función. Los datos son en memoria (ver {@link
@@ -132,7 +133,7 @@ public class GatewayUsageController {
       @RequestHeader("traceparent") String traceparent) {
     var actor = authorization.requireHumanAdmin();
     if (actor.delegatedUserId() == null) {
-      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Identidad ADMIN requerida");
+      throw LlmErrorCode.UNAUTHENTICATED.exception("Identidad ADMIN requerida");
     }
     try {
       var limits = new GatewayBudgetPort.BudgetPolicyLimits(request.maxCalls(), request.maxTokens(),
@@ -142,7 +143,13 @@ public class GatewayUsageController {
           new GatewayBudgetPort.BudgetPolicyTrace(requestId, traceparent));
       return BudgetPolicyResponse.from(budgetRepository.savePolicy(change));
     } catch (IllegalArgumentException invalid) {
-      throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "Política de cuota inválida", invalid);
+      throw new CodedException(
+          LlmErrorCode.VALIDATION_ERROR.code(),
+          "Política de cuota inválida",
+          Map.of(),
+          List.of(),
+          invalid)
+          .withHttpStatus(HttpStatus.UNPROCESSABLE_ENTITY.value());
     }
   }
 

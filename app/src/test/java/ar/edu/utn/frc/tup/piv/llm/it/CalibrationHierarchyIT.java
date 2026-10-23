@@ -12,6 +12,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationRejectedException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationHierarchyService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationMetricsService;
@@ -62,7 +64,7 @@ class CalibrationHierarchyIT extends AbstractIntegrationIT {
     reset(challenges);
     when(identity.requireHumanTeacher()).thenReturn(actor);
     when(challenges.create(any(), any(), any(), any())).thenThrow(
-        new IllegalArgumentException("CALIBRATION_PROFILE_INVALID"));
+        new CalibrationRejectedException("CALIBRATION_OVERLAY_INVALID", "El overlay no es válido"));
     mvc.perform(asHumanTeacher(post("/api/llm/courses/{course}/challenge-calibrations", course), course)
             .header("X-Request-Id", "req-invalid")
             .contentType("application/json")
@@ -75,7 +77,7 @@ class CalibrationHierarchyIT extends AbstractIntegrationIT {
     when(challenges.update(any(), any(), any(), any())).thenReturn(overlay);
     when(rebase.rebase(any(), any(), any(), anyLong(), any())).thenReturn(overlay);
     when(hierarchy.overlay(course, challenge)).thenReturn(overlay);
-    doThrow(new IllegalStateException("CALIBRATION_DEPENDENCY_FAILURE"))
+    doThrow(CatalogCodes.unavailable("Dependencia de calibración no disponible", "courses", null))
         .when(challenges).update(any(), any(), any(), any());
 
     mvc.perform(asHumanTeacher(put("/api/llm/courses/{course}/challenge-calibrations/{challenge}/draft", course,

@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort;
 import java.time.Duration;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Procesa una mención una sola vez por {@code message_id} (#6686) sin
  * retener conexiones: reserva la fila, procesa y la completa; un pedido
@@ -65,9 +67,9 @@ final class MentionIdempotency {
         return replay.responseFor(recorded.get(), request).or(process);
       }
       if (System.nanoTime() > deadline) {
-        throw new ResponseStatusException(HttpStatus.CONFLICT, IN_PROGRESS_MESSAGE);
+        throw inProgress(request, null);
       }
-      pause();
+      pause(request);
     }
     return processClaimed(request, process);
   }
@@ -85,12 +87,21 @@ final class MentionIdempotency {
     }
   }
 
-  private void pause() {
+  private void pause(AgentMentionService.Request request) {
     try {
       Thread.sleep(pollInterval.toMillis());
     } catch (InterruptedException interrupted) {
       Thread.currentThread().interrupt();
-      throw new ResponseStatusException(HttpStatus.CONFLICT, IN_PROGRESS_MESSAGE, interrupted);
+      throw inProgress(request, interrupted);
     }
+  }
+
+  private static CodedException inProgress(AgentMentionService.Request request, Throwable cause) {
+    return new CodedException(
+        CatalogCodes.LLM_AGENT_MENTION_IN_PROGRESS,
+        IN_PROGRESS_MESSAGE,
+        Map.of("messageId", String.valueOf(request.messageId())),
+        List.of(),
+        cause);
   }
 }

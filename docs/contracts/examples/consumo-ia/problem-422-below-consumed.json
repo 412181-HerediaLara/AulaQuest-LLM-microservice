@@ -5,5 +5,10 @@
   "detail": "El monto asignado no puede ser menor a lo que el alumno ya consumió.",
   "instance": "/api/llm/courses/c0a80101-0000-4000-8000-000000000001/ai-budget/students/a41f7c33-92d0-4a6b-8c1e-3b5d7f9e2a64",
   "error": "invalid_amount",
-  "minimum_usd": "0.9000"
+  "minimum_usd": "0.9000",
+  "code": "LLM_AMOUNT_BELOW_MINIMUM",
+  "params": { "minimumUsd": "0.9000" },
+  "errors": [],
+  "request_id": "req-1",
+  "timestamp": "2026-10-12T15:04:05Z"
 }

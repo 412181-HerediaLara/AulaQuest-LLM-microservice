@@ -124,4 +124,21 @@ class ProviderEndpointGuardTest {
     verify(real).stream(material, invocation, onDelta);
     verify(real).embed(material, request);
   }
+
+  @Test
+  void theRegistrationRulesComeFromTheRealAdapter() {
+    AiProviderAdapter real = mock(AiProviderAdapter.class);
+    var descriptor = new ProviderDescriptor("openai-compatible", "OpenAI compatible", "1", List.of(),
+        mock(ProviderCapabilities.class));
+    when(real.descriptor()).thenReturn(descriptor);
+    var openAi = Map.of("baseUrl", "https://api.openai.com/v1");
+    when(real.isRegistrable(openAi, "omni-moderation-latest")).thenReturn(true);
+    when(real.registersEmbeddings(openAi)).thenReturn(false);
+    var guarded = new ProviderRegistry(List.of(real), ProviderEndpointGuard.strict()).required("openai-compatible");
+
+    assertThat(guarded.isRegistrable(openAi, "omni-moderation-latest")).isTrue();
+    assertThat(guarded.isRegistrable(openAi, "gpt-4o-mini")).isFalse();
+    assertThat(guarded.registersEmbeddings(openAi)).isFalse();
+    verify(real).registersEmbeddings(openAi);
+  }
 }

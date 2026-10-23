@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.http;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ChallengeListPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseServiceTokenProvider;
@@ -10,12 +11,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Pide a Desafíos, por M2M y vía Gateway, los desafíos de una cohorte. */
 @Component
@@ -74,7 +73,7 @@ public class GatewayChallengeListClient implements ChallengeListPort {
           .retrieve()
           .body(new ParameterizedTypeReference<>() { });
     } catch (RuntimeException exception) {
-      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, CHALLENGES_UNAVAILABLE, exception);
+      throw CatalogCodes.unavailable(CHALLENGES_UNAVAILABLE, "challenges", exception);
     }
     if (response == null) {
       return List.of();

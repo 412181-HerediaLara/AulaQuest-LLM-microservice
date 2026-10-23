@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.openanswer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -11,6 +12,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.RequestInProgressException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -128,7 +131,7 @@ class OpenAnswerCorrectionServiceTest {
   @Test
   void theSameKeyWithAnotherBodyIsReused() {
     when(idempotency.replay(anyString(), any(), any(), anyString()))
-        .thenThrow(new IllegalArgumentException("otro payload"));
+        .thenThrow(new CodedException(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED, "otro payload"));
 
     assertThatExceptionOfType(IdempotencyKeyReusedException.class)
         .isThrownBy(() -> service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER));
@@ -137,29 +140,40 @@ class OpenAnswerCorrectionServiceTest {
   @Test
   void theSameKeyWhileRunningIsInProgress() {
     when(idempotency.replay(anyString(), any(), any(), anyString()))
-        .thenThrow(new IllegalStateException("en curso"));
+        .thenThrow(new CodedException(CatalogCodes.LLM_REQUEST_IN_PROGRESS, "en curso"));
 
     assertThatExceptionOfType(RequestInProgressException.class)
         .isThrownBy(() -> service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER));
   }
 
-  // En la aplicación real el repositorio está detrás del traductor de excepciones de Spring.
+  // Un CodedException no lo traduce el @Repository de Spring: llega tal cual y queda como causa.
   @Test
-  void aTranslatedReuseIsStillReused() {
-    when(idempotency.replay(anyString(), any(), any(), anyString())).thenThrow(
-        new InvalidDataAccessApiUsageException("otro payload", new IllegalArgumentException()));
+  void theCodedReuseIsKeptAsTheCauseOfTheReuse() {
+    var coded = new CodedException(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED, "otro payload");
+    when(idempotency.replay(anyString(), any(), any(), anyString())).thenThrow(coded);
 
     assertThatExceptionOfType(IdempotencyKeyReusedException.class)
-        .isThrownBy(() -> service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER));
+        .isThrownBy(() -> service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER))
+        .withCause(coded);
   }
 
   @Test
-  void aTranslatedInProgressIsStillInProgress() {
-    when(idempotency.replay(anyString(), any(), any(), anyString())).thenThrow(
-        new InvalidDataAccessApiUsageException("en curso", new IllegalStateException()));
+  void theCodedInProgressIsKeptAsTheCauseOfTheInProgress() {
+    var coded = new CodedException(CatalogCodes.LLM_REQUEST_IN_PROGRESS, "en curso");
+    when(idempotency.replay(anyString(), any(), any(), anyString())).thenThrow(coded);
 
     assertThatExceptionOfType(RequestInProgressException.class)
-        .isThrownBy(() -> service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER));
+        .isThrownBy(() -> service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER))
+        .withCause(coded);
+  }
+
+  @Test
+  void anotherCodedFailureIsNotAConflict() {
+    var failure = new CodedException(CatalogCodes.FORBIDDEN, "sin permiso");
+    when(idempotency.replay(anyString(), any(), any(), anyString())).thenThrow(failure);
+
+    assertThatThrownBy(() -> service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER))
+        .isSameAs(failure);
   }
 
   @Test

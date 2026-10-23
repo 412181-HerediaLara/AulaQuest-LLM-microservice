@@ -5,6 +5,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationDraftServic
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationResourceAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft;
@@ -191,15 +194,13 @@ public class CalibrationDraftController {
       @RequestHeader(value = HEADER_TRACEPARENT, required = false) String traceparent) {
     CallerContext.requireMutationHeaders(idempotencyKey, requestId);
     if (file == null || file.isEmpty()) {
-      throw new org.springframework.web.server.ResponseStatusException(
-          HttpStatus.BAD_REQUEST, "SKILL_CONTENT_REJECTED");
+      throw LlmErrorCode.SKILL_CONTENT_REJECTED.exception("SKILL_CONTENT_REJECTED");
     }
     String markdown;
     try {
       markdown = new String(file.getBytes(), java.nio.charset.StandardCharsets.UTF_8);
     } catch (java.io.IOException exception) {
-      throw new org.springframework.web.server.ResponseStatusException(
-          HttpStatus.BAD_REQUEST, "SKILL_CONTENT_REJECTED", exception);
+      throw LlmErrorCode.SKILL_CONTENT_REJECTED.exception("SKILL_CONTENT_REJECTED", exception);
     }
     var actor = CallerContext.withCorrelation(requireMutationActor(courseId), requestId, traceparent);
     var result = drafts.uploadSkill(new CalibrationDraftService.DraftSkillUploadCommand(
@@ -278,7 +279,7 @@ public class CalibrationDraftController {
       @JsonProperty("rubric_version_id") UUID rubricVersionId,
       @JsonProperty("golden_set_version_id") UUID goldenSetVersionId,
       @JsonProperty(JSON_CHALLENGE_ID) UUID challengeId,
-      @JsonProperty("skill_version_ids") java.util.List<UUID> skillVersionIds) {
+      @JsonProperty("skill_version_ids") List<UUID> skillVersionIds) {
     private ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection toPort() {
       return new ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection(
           rubricVersionId, goldenSetVersionId, challengeId, skillVersionIds);
@@ -313,7 +314,7 @@ public class CalibrationDraftController {
       @JsonProperty("rubric_version_id") UUID rubricVersionId,
       @JsonProperty("golden_set_version_id") UUID goldenSetVersionId,
       @JsonProperty(JSON_CHALLENGE_ID) UUID challengeId,
-      @JsonProperty("skill_version_ids") java.util.List<UUID> skillVersionIds) {
+      @JsonProperty("skill_version_ids") List<UUID> skillVersionIds) {
     private static DraftResourcesResponse from(
         ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection selection) {
       return new DraftResourcesResponse(selection.rubricVersionId(), selection.goldenSetVersionId(),
@@ -331,10 +332,23 @@ public class CalibrationDraftController {
 
   /** Helper utilities for caller identity and mutation header validation. */
   private static final class CallerContext {
+    private static List<Map<String, Object>> missingHeaders(String idempotencyKey, String requestId) {
+      List<Map<String, Object>> errors = new ArrayList<>();
+      if (idempotencyKey == null || idempotencyKey.isBlank()) {
+        errors.add(
+            ProblemDetailsFactory.validationError(
+                HEADER_IDEMPOTENCY_KEY, LlmErrorCode.VALIDATION_REQUIRED));
+      }
+      if (requestId == null || requestId.isBlank()) {
+        errors.add(
+            ProblemDetailsFactory.validationError(HEADER_REQUEST_ID, LlmErrorCode.VALIDATION_REQUIRED));
+      }
+      return errors;
+    }
+
     private static void requireMutationHeaders(String idempotencyKey, String requestId) {
       if (idempotencyKey == null || idempotencyKey.isBlank() || requestId == null || requestId.isBlank()) {
-        throw new org.springframework.web.server.ResponseStatusException(
-            HttpStatus.BAD_REQUEST, "DRAFT_REQUEST_INVALID");
+        throw ProblemDetailsFactory.invalidFields("DRAFT_REQUEST_INVALID", missingHeaders(idempotencyKey, requestId));
       }
     }
 

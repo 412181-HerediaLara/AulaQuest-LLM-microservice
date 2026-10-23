@@ -6,14 +6,13 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RagGatewayAuthorizatio
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialVersionQueryService;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
-import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Versiones de un material para la UI docente (#3987). */
 @RestController
@@ -51,8 +50,13 @@ public class RagMaterialVersionController {
       @RequestParam("course_cohort_id") UUID courseCohortId) {
     CallerIdentity actor = authorization.require();
     if (contentId.isBlank() || contentId.length() > CONTENT_ID_MAX_LENGTH) {
-      throw new ResponseStatusException(
-          HttpStatus.BAD_REQUEST, "content_id debe tener entre 1 y 255 caracteres");
+      throw ProblemDetailsFactory.invalidFields(
+          "content_id debe tener entre 1 y 255 caracteres",
+          List.of(
+              ProblemDetailsFactory.validationError(
+                  "content_id",
+                  LlmErrorCode.VALIDATION_OUT_OF_RANGE,
+                  Map.of("min", 1, "max", CONTENT_ID_MAX_LENGTH))));
     }
     courseAuthorization.requireCourseTeacher(courseCohortId, actor);
     return versions.listVersions(courseCohortId, contentId).stream()

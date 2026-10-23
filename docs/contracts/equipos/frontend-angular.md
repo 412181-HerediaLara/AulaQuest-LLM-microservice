@@ -144,6 +144,10 @@ que el formulario no asume OpenAI:
 | `gemini` | `{}` | `{"apiKey": "AIza…"}` | URL fija; tiene modelos de embeddings |
 | `onnx-local` | — | — | Viene instalado y no necesita clave (`mask`: "No necesita clave") |
 
+Con `baseUrl` en `api.openai.com`, `openai-compatible` queda solo para la moderación del chat: "Probar
+conexión" ofrece únicamente `omni-moderation-latest`, y registrar un modelo de chat o de embeddings
+responde 400 `validation_error` con `field: model_id`. Los modelos ya registrados siguen funcionando.
+
 **Flujo "Agregar proveedor" de la maqueta:**
 1. `connection-test`. Si da 422, se muestra el error y no se guarda nada.
 2. `POST provider-credentials`.

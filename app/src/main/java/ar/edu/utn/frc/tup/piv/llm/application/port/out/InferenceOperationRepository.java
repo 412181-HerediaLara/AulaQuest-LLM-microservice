@@ -1,0 +1,60 @@
+package ar.edu.utn.frc.tup.piv.llm.application.port.out;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceCorrelation;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceTimeline;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+
+/** Operaciones de inferencia guardadas. */
+public interface InferenceOperationRepository {
+
+  /** @param key identidad
+   * @return la operación, si existe */
+  Optional<InferenceOperation> find(InferenceKey key);
+
+  /** @param key identidad
+   * @return las fechas de la operación, si existe */
+  Optional<InferenceTimeline> timeline(InferenceKey key);
+
+  /** @param key identidad
+   * @return la correlación guardada, si la operación existe */
+  Optional<InferenceCorrelation> correlation(InferenceKey key);
+
+  /** @param operation operación nueva
+   * @return si se guardó (false si ya había una con esa identidad) */
+  boolean insert(InferenceOperation operation);
+
+  /** Reemplaza solo si la guardada sigue en el estado de {@code current}.
+   * @param current operación leída
+   * @param next operación nueva
+   * @return si se reemplazó */
+  boolean replace(InferenceOperation current, InferenceOperation next);
+
+  /** Toma operaciones ACCEPTED o WAITING cuyo turno llegó, con
+   * {@code FOR UPDATE SKIP LOCKED}, y les fija un turno nuevo.
+   * @param limit máximo a tomar
+   * @param backoff espera hasta el próximo turno de cada una
+   * @return las operaciones tomadas */
+  List<InferenceKey> claimRunnable(int limit, Duration backoff);
+
+  /** Toma operaciones OUTCOME_UNKNOWN, o DISPATCHED cuyo plazo venció, para
+   * reconciliarlas; nunca para reenviarlas.
+   * @param limit máximo a tomar
+   * @param backoff espera hasta el próximo turno de cada una
+   * @return las operaciones tomadas */
+  List<InferenceKey> claimUnresolved(int limit, Duration backoff);
+
+  /** Adelanta el turno de una operación en espera (el llamador reintentó).
+   * @param key identidad */
+  void wake(InferenceKey key);
+
+  /** Borra la salida de las operaciones cuya retención venció y las marcas de
+   * idempotencia de más de un año.
+   * @param now momento de la purga
+   * @return cuántas salidas se borraron */
+  int purge(Instant now);
+}

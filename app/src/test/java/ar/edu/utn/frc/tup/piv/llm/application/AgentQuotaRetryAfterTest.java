@@ -12,6 +12,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
@@ -61,7 +62,7 @@ class AgentQuotaRetryAfterTest {
 
     assertThat(ex.getRetryAfterSeconds()).isEqualTo(30L);
     assertThat(ex.getFunctionKey()).isEqualTo(QuotaRegistry.FUNCTION_AGENT);
-    assertThat(ex.getReason())
+    assertThat(ex.getMessage())
         .isEqualTo("Agotaste las consultas diarias del agente. Podés reintentar en 30 segundos.");
   }
 
@@ -114,7 +115,7 @@ class AgentQuotaRetryAfterTest {
         .isInstanceOfSatisfying(
             QuotaExceededException.class,
             ex -> {
-              assertThat(ex.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
+              assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
               assertThat(ex.getRetryAfterSeconds()).isEqualTo(43_200L);
             });
     verify(modelInvocationService, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());

@@ -2,10 +2,12 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelAssignmentService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.List;
@@ -73,19 +75,20 @@ public class ModelAssignmentController {
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
     var actor = authorize();
     if (body.modelDeploymentId() == null) {
-      throw new IllegalArgumentException("modelDeploymentId es obligatorio");
+      throw CatalogCodes.unprocessable("modelDeploymentId es obligatorio", "model_deployment_id",
+          CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
     assignments.replaceSingle(parse(function), body.modelDeploymentId(), actor);
     return body;
   }
 
   /** @param function valor de la ruta de función
-   * @return configuración de candidatos TUTOR */
+   * @return configuración de candidatos de TUTOR o de la moderación social */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider-credential.read")
   @GetMapping("/{function}/candidates")
   public CandidateResponse candidates(@PathVariable String function) {
     authorize();
-    ModelFunction parsed = tutorOnly(parse(function));
+    ModelFunction parsed = withCandidates(parse(function));
     var chain = assignments.load(parsed);
     var principal = chain.candidates().getFirst();
     return new CandidateResponse(parsed.name(), chain.enabled(), principal.deployment().id(),
@@ -96,13 +99,13 @@ public class ModelAssignmentController {
   /** @param function valor de la ruta de función
    * @param body cadena de candidatos
    * @param idempotencyKey clave de la solicitud
-   * @return configuración de candidatos TUTOR persistida */
+   * @return configuración de candidatos persistida */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider-credential.write")
   @PutMapping("/{function}/candidates")
   public CandidateResponse putCandidates(@PathVariable String function, @Valid @RequestBody CandidatePutRequest body,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
     var actor = authorize();
-    ModelFunction parsed = tutorOnly(parse(function));
+    ModelFunction parsed = withCandidates(parse(function));
     var result = assignments.replaceCandidates(parsed, body.principalModelDeploymentId(),
         body.backups().stream().map(value -> new ModelAssignmentService.Backup(value.modelDeploymentId(),
             value.priority())).toList(), actor);
@@ -118,9 +121,11 @@ public class ModelAssignmentController {
         trustedService, requiredScope, adminDelegatingServices);
   }
 
-  private static ModelFunction tutorOnly(ModelFunction function) {
-    if (function != ModelFunction.TUTOR) {
-      throw new IllegalArgumentException("La cadena de candidatos solo está disponible para TUTOR");
+  private static ModelFunction withCandidates(ModelFunction function) {
+    if (function != ModelFunction.TUTOR && function != ModelFunction.SOCIAL_MODERATION) {
+      throw LlmErrorCode.LLM_CHAIN_FUNCTION_NOT_SUPPORTED.exception(
+          "La cadena de candidatos solo está disponible para TUTOR y SOCIAL_MODERATION",
+          Map.of("function", function.name()));
     }
     return function;
   }
@@ -131,7 +136,7 @@ public class ModelAssignmentController {
         .filter(ModelFunction::assignable)
         .filter(function -> function.name().equals(normalized))
         .findFirst()
-        .orElseThrow(() -> new IllegalArgumentException("Función desconocida: " + raw));
+        .orElseThrow(() -> CourseModelAssignmentController.unknownFunction(raw, "function", null));
   }
 
   public record Assignment(@JsonProperty("model_deployment_id") UUID modelDeploymentId) { }

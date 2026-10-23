@@ -47,7 +47,9 @@ public final class CalibrationVerificationWorker {
   }
 
   /** Claims one queued or due retry window. */
-  @Scheduled(fixedDelayString = "${llm.calibrations.verification-poll-ms:5000}")
+  @Scheduled(
+      initialDelayString = "${llm.calibrations.verification-initial-delay-ms:0}",
+      fixedDelayString = "${llm.calibrations.verification-poll-ms:5000}")
   public void poll() {
     repository.scheduleDuePolicies(clock.instant());
     runOne();

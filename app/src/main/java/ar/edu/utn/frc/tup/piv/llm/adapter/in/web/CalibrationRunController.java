@@ -20,7 +20,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -28,7 +27,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Endpoints de consulta y disparo de corridas de calibración del curso. */
 @RestController
@@ -197,7 +195,8 @@ public class CalibrationRunController {
       @RequestHeader(value = "traceparent", required = false) String traceparent) {
     authorizeHumanMutation(courseId);
     service.get(courseId, runId);
-    throw new ResponseStatusException(HttpStatus.CONFLICT, "CALIBRATION_CANCELLATION_UNSUPPORTED");
+    throw LlmErrorCode.CALIBRATION_CANCELLATION_UNSUPPORTED.exception(
+        "CALIBRATION_CANCELLATION_UNSUPPORTED");
   }
 
 

@@ -100,6 +100,19 @@ class RagSupportPolicyControllerTest {
   }
 
   @Test
+  void putWithAnOutOfRangePolicyIsUnprocessableWithTheOffendingFields() throws Exception {
+    mvc.perform(
+            put(URL)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"min_score\":1.5,\"top_k\":0,\"min_chunks\":3}"))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+        .andExpect(jsonPath("$.errors[?(@.field=='min_score')].code").value("VALIDATION_OUT_OF_RANGE"))
+        .andExpect(jsonPath("$.errors[?(@.field=='top_k')].code").value("VALIDATION_OUT_OF_RANGE"))
+        .andExpect(jsonPath("$.errors[?(@.field=='min_chunks')].code").value("VALIDATION_OUT_OF_RANGE"));
+  }
+
+  @Test
   void aServiceFailureIsAnsweredAsAControlledProblem() throws Exception {
     when(policies.replace(any(), any(), any()))
         .thenThrow(

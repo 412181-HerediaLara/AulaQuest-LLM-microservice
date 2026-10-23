@@ -5,17 +5,21 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentReposit
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.QuestionModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.PersonalKeyFailureException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionModelFailureException;
 import java.time.Duration;
 import java.util.Locale;
+import java.util.UUID;
 
 /**
  * Llama al modelo de la función generador por el AI Gateway, sin tocarlo.
@@ -45,6 +49,8 @@ public final class GatewayQuestionModel implements QuestionModelPort {
   private final GatewayExecutor executor;
   /** Espera máxima por llamada. */
   private final Duration timeout;
+  /** Key personal del docente que pide; sin ella, siempre la asignación global. */
+  private PersonalKeyRouting personalKeys;
 
   /**
    * Crea el adaptador con la espera máxima por defecto.
@@ -92,6 +98,17 @@ public final class GatewayQuestionModel implements QuestionModelPort {
    */
   @Override
   public ModelInvocationResult ask(String systemPrompt, String userPrompt) {
+    // Decisión del 2026-10-21: si el docente que pidió la generación activó su
+    // key personal en el curso, sale con esa; si falla, error explicado, sin
+    // caer a la del sistema.
+    var personal = personalKeys == null ? null : personalKeys.generator(AiCallScope.current()).orElse(null);
+    if (personal != null) {
+      try {
+        return run(personal.deployment(), personal.credentialId(), systemPrompt, userPrompt);
+      } catch (RuntimeException e) {
+        throw new PersonalKeyFailureException(e);
+      }
+    }
     var config =
         configs
             .find(ModelFunction.GENERATOR)
@@ -104,6 +121,25 @@ public final class GatewayQuestionModel implements QuestionModelPort {
             .byId(config.modelDeploymentId())
             .orElseThrow(
                 () -> new IllegalStateException("El despliegue asignado a generator ya no existe"));
+    try {
+      return run(deployment, null, systemPrompt, userPrompt);
+    } catch (IllegalStateException e) {
+      if (PROVIDER_FAILURE_MESSAGE.equals(e.getMessage())) {
+        throw new QuestionModelFailureException(PROVIDER_FAILURE_MESSAGE, e);
+      }
+      throw e;
+    }
+  }
+
+  /** @param personalKeysParam activaciones de la key personal del docente
+   * @return este mismo adaptador, que la consulta antes de la asignación global */
+  public GatewayQuestionModel withPersonalKeys(PersonalKeyRouting personalKeysParam) {
+    this.personalKeys = personalKeysParam;
+    return this;
+  }
+
+  private ModelInvocationResult run(
+      ModelDeploymentSummary deployment, UUID credentialId, String systemPrompt, String userPrompt) {
     var invocation =
         new ResolvedModelInvocation(
             new ModelInvocationRequest(
@@ -116,7 +152,8 @@ public final class GatewayQuestionModel implements QuestionModelPort {
             new GatewayExecutor.Target(
                 ModelFunction.GENERATOR,
                 deployment.provider() == null ? "" : deployment.provider().toLowerCase(Locale.ROOT),
-                deployment.modelId()),
+                deployment.modelId(),
+                credentialId),
             new GatewayExecutor.Execution<>(
                 estimatedIn,
                 timeout,
@@ -136,14 +173,7 @@ public final class GatewayQuestionModel implements QuestionModelPort {
                 ModelTimeoutException::new,
                 true),
             AiCallScope.current());
-    try {
-      return executor.run(spec);
-    } catch (IllegalStateException e) {
-      if (PROVIDER_FAILURE_MESSAGE.equals(e.getMessage())) {
-        throw new QuestionModelFailureException(PROVIDER_FAILURE_MESSAGE, e);
-      }
-      throw e;
-    }
+    return executor.run(spec);
   }
 
   /** El contenido de cada pregunta lo valida el generador; acá solo se exige texto.

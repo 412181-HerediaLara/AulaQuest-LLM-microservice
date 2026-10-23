@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /** Aplica {@link ProviderEndpointGuard} antes de cada operación del adapter.
@@ -70,5 +71,15 @@ final class EndpointGuardedProviderAdapter implements AiProviderAdapter {
   @Override
   public ProviderCapabilities capabilitiesFor(String modelId) {
     return delegate.capabilitiesFor(modelId);
+  }
+
+  @Override
+  public boolean isRegistrable(Map<String, String> configuration, String modelId) {
+    return delegate.isRegistrable(configuration, modelId);
+  }
+
+  @Override
+  public boolean registersEmbeddings(Map<String, String> configuration) {
+    return delegate.registersEmbeddings(configuration);
   }
 }

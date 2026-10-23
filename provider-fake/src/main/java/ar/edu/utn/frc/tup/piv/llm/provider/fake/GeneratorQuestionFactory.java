@@ -51,6 +51,24 @@ final class GeneratorQuestionFactory {
   /** Tipo de desarrollo, igual que en {@code QuestionType}. */
   private static final String TYPE_OPEN_ANSWER = "OPEN_ANSWER";
 
+  /** Tipo emparejar, igual que en {@code QuestionType}. */
+  private static final String TYPE_MATCHING = "MATCHING";
+
+  /** Tipo ordenar, igual que en {@code QuestionType}. */
+  private static final String TYPE_ORDERING = "ORDERING";
+
+  /** Tipo completar huecos, igual que en {@code QuestionType}. */
+  private static final String TYPE_MISSING_WORD = "MISSING_WORD";
+
+  /** Marcador de hueco, igual que en {@code QuestionJsonReader}. */
+  private static final String GAP_MARKER = "___";
+
+  /** Elementos fake de emparejar u ordenar, dentro de los topes del generador. */
+  private static final int LIST_ITEMS = 3;
+
+  /** Opciones fake de cada hueco. */
+  private static final int GAP_OPTIONS = 3;
+
   /** Largo máximo del enunciado fake, bajo el tope por defecto de 500. */
   private static final int STATEMENT_MAX_CHARS = 480;
 
@@ -95,6 +113,9 @@ final class GeneratorQuestionFactory {
           body.put("correctAnswer", sequence % PARITY == 0);
       case TYPE_SHORT_ANSWER -> body.put("correctAnswer", singleWord(fragment, sequence));
       case TYPE_OPEN_ANSWER -> body.put("expectedAnswer", essayAnswer(fragment, sequence));
+      case TYPE_MATCHING -> body.put("pairs", pairs(fragment, sequence));
+      case TYPE_ORDERING -> body.put("orderedItems", window(wordPool(fragment), sequence, LIST_ITEMS));
+      case TYPE_MISSING_WORD -> putMissingWord(body, fragment, sequence);
       default ->
           throw new ProviderException(
               "UNKNOWN_QUESTION_TYPE", "Tipo de pregunta no soportado: " + type);
@@ -163,6 +184,46 @@ final class GeneratorQuestionFactory {
       options.add(pool.get((offset + index) % pool.size()));
     }
     return options;
+  }
+
+  /** Empareja palabras del fragmento con la oración donde aparecen.
+   * @param fragment texto fuente.
+   * @param sequence número de invocación.
+   * @return pares distintos de palabra y oración. */
+  private static List<Map<String, String>> pairs(String fragment, long sequence) {
+    List<String> words = window(wordPool(fragment), sequence, LIST_ITEMS);
+    List<Map<String, String>> pairs = new ArrayList<>(words.size());
+    for (int index = 0; index < words.size(); index++) {
+      pairs.add(Map.of("left", words.get(index), "right", "Definición " + (index + 1) + " de " + words.get(index)));
+    }
+    return pairs;
+  }
+
+  /** Arma un texto con un hueco y las opciones, tomadas del fragmento.
+   * @param body pregunta en construcción.
+   * @param fragment texto fuente.
+   * @param sequence número de invocación. */
+  private static void putMissingWord(Map<String, Object> body, String fragment, long sequence) {
+    List<String> options = window(wordPool(fragment), sequence, GAP_OPTIONS);
+    body.put("text", "Completá la palabra que falta: " + GAP_MARKER + ".");
+    body.put("gaps", List.of(Map.of("options", options, "correctIndex", 0)));
+  }
+
+  /** @param pool palabras distintas.
+   * @param sequence número de invocación.
+   * @param count cantidad pedida.
+   * @return {@code count} palabras consecutivas; falla si el fragmento no alcanza. */
+  private static List<String> window(List<String> pool, long sequence, int count) {
+    if (pool.size() < count) {
+      throw new ProviderException(
+          "GENERATOR_FRAGMENT_TOO_SHORT", "El fragmento no alcanza para " + count + " elementos");
+    }
+    int offset = Math.floorMod(sequence, pool.size());
+    List<String> values = new ArrayList<>(count);
+    for (int index = 0; index < count; index++) {
+      values.add(pool.get((offset + index) % pool.size()));
+    }
+    return values;
   }
 
   /** @param fragment texto fuente.

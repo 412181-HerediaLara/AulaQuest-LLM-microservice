@@ -44,7 +44,7 @@ class ReviewDraftTest {
     ReviewDraft draft = GeneratorFixtures.reviewDraft(requestId, cohortId, teacherId, List.of(q1, q2));
 
     assertThatThrownBy(() -> draft.approve(teacherId, Instant.now(), Set.of(documentId), false))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOf(NoApprovedQuestionsException.class)
         .hasMessageContaining("al menos una pregunta aprobada");
   }
 

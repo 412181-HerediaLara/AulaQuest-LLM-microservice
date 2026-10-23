@@ -3,13 +3,13 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.evaluation.AttemptEvaluationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.EvaluationReadAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.LearnerEvaluationQueryService;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 /** El alumno consulta la nota de su intento: transcripción, desglose y
  * justificación por dimensión (US #4423). */
@@ -35,17 +35,22 @@ public class AttemptEvaluationController {
 
   /** @param attemptId intento consultado
    * @return la nota del intento del alumno que consulta
-   * @throws ResponseStatusException 401 sin alumno, 404 si no existe o es ajeno */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     401 sin alumno, 404 si no existe o es ajeno */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.evaluation.read")
   @GetMapping("/{attemptId}/evaluation")
   public AttemptEvaluationResponse evaluation(@PathVariable UUID attemptId) {
     UUID learnerId = authorization.require().delegatedUserId();
     if (learnerId == null) {
-      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Falta el alumno delegado");
+      throw LlmErrorCode.LLM_DELEGATED_IDENTITY_INVALID.exceptionWithStatus(
+          HttpStatus.UNAUTHORIZED, "Falta el alumno delegado");
     }
     return evaluations
         .findForLearner(attemptId, learnerId)
         .map(AttemptEvaluationResponse::from)
-        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
+        .orElseThrow(
+            () ->
+                LlmErrorCode.LLM_EVALUATION_NOT_FOUND.exception(
+                    NOT_FOUND, Map.of("attemptId", attemptId.toString())));
   }
 }

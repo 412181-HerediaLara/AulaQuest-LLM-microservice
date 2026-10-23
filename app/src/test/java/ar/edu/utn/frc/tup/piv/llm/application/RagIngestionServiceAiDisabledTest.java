@@ -15,11 +15,13 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.InProcessEmbeddings;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PageClassificationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQualityService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
@@ -216,5 +218,49 @@ class RagIngestionServiceAiDisabledTest {
         .isInstanceOf(CourseAiDisabledException.class);
 
     verify(embeddings, never()).embed(anyString(), any());
+  }
+
+  @Test
+  void indexDiagramSinIaConEmbeddingsLocalesIndexa() {
+    InProcessEmbeddings inProcess = mock(InProcessEmbeddings.class);
+    when(inProcess.forCourse(cohort)).thenReturn(true);
+    RagIngestionService service = buildService(
+        new CourseAiGuard(id -> CourseAiMode.NO_AI, id -> CalibrationPermission.DENIED, inProcess));
+
+    UUID docId = UUID.randomUUID();
+    RagDocument doc =
+        new RagDocument(
+            new RagDocument.Identity(docId, cohort, OffsetDateTime.now()),
+            new RagDocument.Metadata("doc.pdf", 100, 1, 1, "p"),
+            new RagDocument.Lifecycle(true));
+    when(documents.findById(docId)).thenReturn(Optional.of(doc));
+    when(embeddings.embed(anyString(), any()))
+        .thenReturn(new EmbeddingResult(new float[768], InProcessEmbeddings.PROVIDER, "e5"));
+
+    service.indexDiagram(docId, DiagramDecodeResult.vacio(1));
+
+    verify(embeddings).embed(anyString(), any());
+    verify(vectorStore).addChunk(any(), any());
+  }
+
+  @Test
+  void uploadSinIaConEmbeddingsLocalesIndexa() throws Exception {
+    InProcessEmbeddings inProcess = mock(InProcessEmbeddings.class);
+    when(inProcess.forCourse(cohort)).thenReturn(true);
+    RagIngestionService service = buildService(
+        new CourseAiGuard(id -> CourseAiMode.NO_AI, id -> CalibrationPermission.DENIED, inProcess));
+    String pageText =
+        "Texto de prueba suficientemente largo para superar el umbral de fragmentación de "
+            + "TextChunker sin descartarlo por ser demasiado corto y permitir indexado completo.";
+    when(textExtractor.extractTextWithPages(any()))
+        .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, pageText)), pageText));
+    when(embeddings.embedBatch(anyList(), any()))
+        .thenReturn(List.of(new EmbeddingResult(new float[768], InProcessEmbeddings.PROVIDER, "e5")));
+
+    RagDocument result =
+        service.upload(cohort, "doc.pdf", fakePdf("contenido"), UUID.randomUUID(), actor);
+
+    assertThat(result.courseCohortId()).isEqualTo(cohort);
+    verify(embeddings).embedBatch(anyList(), any());
   }
 }

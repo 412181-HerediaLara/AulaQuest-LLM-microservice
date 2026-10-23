@@ -1,16 +1,17 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.TeacherEvaluationDetail;
 import ar.edu.utn.frc.tup.piv.llm.application.model.TeacherEvaluationPage;
 import ar.edu.utn.frc.tup.piv.llm.application.model.TeacherEvaluationState;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherEvaluationQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherEvaluationQueryPort.Criteria;
 import java.util.Arrays;
+import java.util.Map;
 import java.util.UUID;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Lectura docente de evaluaciones de un curso (US #4998). */
 @Service
@@ -64,7 +65,12 @@ public class TeacherEvaluationQueryService {
     requirePage(page, size);
     return queries
         .detail(courseId, attemptId, page, size)
-        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
+        .orElseThrow(
+            () ->
+                new CodedException(
+                    CatalogCodes.LLM_EVALUATION_NOT_FOUND,
+                    NOT_FOUND,
+                    Map.of("attemptId", attemptId.toString())));
   }
 
   /** @param state estado pedido, o {@code null}
@@ -74,16 +80,28 @@ public class TeacherEvaluationQueryService {
 
   private static void requirePage(int page, int size) {
     if (page < 0) {
-      throw badRequest("page debe ser mayor o igual a 0");
+      throw CatalogCodes.invalid(
+          "page debe ser mayor o igual a 0",
+          "page",
+          CatalogCodes.VALIDATION_OUT_OF_RANGE,
+          Map.of("min", 0));
     }
     if (size < 1 || size > MAX_SIZE) {
-      throw badRequest("size debe estar entre 1 y " + MAX_SIZE);
+      throw CatalogCodes.invalid(
+          "size debe estar entre 1 y " + MAX_SIZE,
+          "size",
+          CatalogCodes.VALIDATION_OUT_OF_RANGE,
+          Map.of("min", 1, "max", MAX_SIZE));
     }
   }
 
   private static void requireScore(Integer score, String name) {
     if (score != null && (score < 0 || score > MAX_SCORE)) {
-      throw badRequest(name + " debe estar entre 0 y " + MAX_SCORE);
+      throw CatalogCodes.invalid(
+          name + " debe estar entre 0 y " + MAX_SCORE,
+          name,
+          CatalogCodes.VALIDATION_OUT_OF_RANGE,
+          Map.of("min", 0, "max", MAX_SCORE));
     }
   }
 
@@ -100,7 +118,7 @@ public class TeacherEvaluationQueryService {
                     "state debe ser uno de " + Arrays.toString(TeacherEvaluationState.values())));
   }
 
-  private static ResponseStatusException badRequest(String reason) {
-    return new ResponseStatusException(HttpStatus.BAD_REQUEST, reason);
+  private static CodedException badRequest(String reason) {
+    return CatalogCodes.invalid(reason);
   }
 }

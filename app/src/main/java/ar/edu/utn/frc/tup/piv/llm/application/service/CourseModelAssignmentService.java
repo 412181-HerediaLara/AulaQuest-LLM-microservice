@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort.Assignment;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort.Candidate;
@@ -19,16 +21,30 @@ import java.util.stream.Collectors;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
-/** Modelos por función de un curso (ADR-027 §4): Tutor, Moderador, Evaluador y
- * Embeddings. Sin personalizar, el curso usa la configuración global. */
+/** Modelos por función de un curso (ADR-027 §4): Tutor, Moderador, Evaluador,
+ * Embeddings, Evaluador de prácticos y Copiloto de autoría. Sin personalizar,
+ * rige la global. */
 @Service
 public class CourseModelAssignmentService {
   /** Funciones que un curso puede personalizar; el Generador sigue global. */
-  static final List<ModelFunction> COURSE_FUNCTIONS =
-      List.of(ModelFunction.TUTOR, ModelFunction.MODERATOR, ModelFunction.EVALUATOR, ModelFunction.EMBEDDING);
+  static final List<ModelFunction> COURSE_FUNCTIONS = List.of(ModelFunction.TUTOR, ModelFunction.MODERATOR,
+      ModelFunction.EVALUATOR, ModelFunction.EMBEDDING, ModelFunction.PRACTICAL_GRADER,
+      ModelFunction.AUTHORING);
 
   /** Respaldos que admite el Tutor. */
   private static final int MAX_BACKUPS = 2;
+
+  /** Param con el modelo que originó la falla. */
+  private static final String DEPLOYMENT_ID = "deploymentId";
+
+  /** Param con la función afectada. */
+  private static final String FUNCTION = "function";
+
+  /** Tipo de los modelos de embeddings. */
+  private static final String EMBEDDING_KIND = "embedding";
+
+  /** Campo del pedido con el modelo principal. */
+  private static final String PRINCIPAL_FIELD = "principal_model_deployment_id";
 
   /** Estado de una asignación que ya rige. */
   private static final String ACTIVE = "ACTIVE";
@@ -70,7 +86,7 @@ public class CourseModelAssignmentService {
   }
 
   /** @param course curso
-   * @return las cuatro funciones con el modelo que rige y si es del curso o global */
+   * @return cada función con el modelo que rige y si es del curso o global */
   public List<FunctionView> list(UUID course) {
     List<FunctionView> views = new ArrayList<>();
     for (ModelFunction function : COURSE_FUNCTIONS) {
@@ -82,7 +98,7 @@ public class CourseModelAssignmentService {
     return views;
   }
 
-  /** Personaliza la función; el Evaluador queda pendiente de calibración.
+  /** Personaliza la función; solo el Evaluador espera la calibración.
    * @param course curso
    * @param function función a personalizar
    * @param requested principal primero y después los respaldos (solo Tutor)
@@ -90,7 +106,7 @@ public class CourseModelAssignmentService {
    * @return la función como queda */
   public FunctionView assign(UUID course, ModelFunction function, List<UUID> requested, UUID actor) {
     if (requested == null || requested.isEmpty()) {
-      throw new IllegalArgumentException("Elegí un modelo principal");
+      throw principalRequired();
     }
     UUID principal = requested.getFirst();
     List<UUID> chain = validateShape(function, principal, requested.subList(1, requested.size()));
@@ -100,12 +116,14 @@ public class CourseModelAssignmentService {
     for (UUID id : chain) {
       Candidate candidate = found.get(id);
       if (candidate == null) {
-        throw new IllegalArgumentException("El modelo no existe");
+        throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_NOT_FOUND, "El modelo no existe",
+            Map.of(DEPLOYMENT_ID, id));
       }
       validateCandidate(course, function, candidate);
-      requireOwnKey(candidate, actor);
+      requireSystemKey(candidate);
       if (!credentials.add(candidate.credentialId())) {
-        throw new IllegalArgumentException("Los candidatos TUTOR deben usar providers distintos");
+        throw new CodedException(CatalogCodes.LLM_CHAIN_PROVIDERS_NOT_DISTINCT,
+            "Los candidatos TUTOR deben usar providers distintos");
       }
     }
     String state = function == ModelFunction.EVALUATOR ? "PENDING_CALIBRATION" : ACTIVE;
@@ -141,54 +159,78 @@ public class CourseModelAssignmentService {
   private static List<UUID> validateShape(ModelFunction function, UUID principal, List<UUID> backups) {
     requireCourseFunction(function);
     if (principal == null) {
-      throw new IllegalArgumentException("Elegí un modelo principal");
+      throw principalRequired();
     }
     if (function != ModelFunction.TUTOR && !backups.isEmpty()) {
-      throw new IllegalArgumentException("Solo el tutor admite respaldos");
+      throw new CodedException(CatalogCodes.LLM_CHAIN_FUNCTION_NOT_SUPPORTED, "Solo el tutor admite respaldos",
+          Map.of(FUNCTION, function.name()));
     }
     if (backups.size() > MAX_BACKUPS || backups.stream().anyMatch(Objects::isNull)) {
-      throw new IllegalArgumentException("El tutor admite hasta 2 respaldos");
+      throw new CodedException(CatalogCodes.LLM_CHAIN_SIZE_INVALID, "El tutor admite hasta 2 respaldos",
+          Map.of("max", MAX_BACKUPS));
     }
     List<UUID> chain = new ArrayList<>();
     chain.add(principal);
     chain.addAll(backups);
     if (new HashSet<>(chain).size() != chain.size()) {
-      throw new IllegalArgumentException("El principal y los respaldos tienen que ser modelos distintos");
+      throw new CodedException(CatalogCodes.LLM_CHAIN_DUPLICATE,
+          "El principal y los respaldos tienen que ser modelos distintos");
     }
     return chain;
   }
 
   private void validateCandidate(UUID course, ModelFunction function, Candidate candidate) {
     if (!candidate.usable()) {
-      throw new IllegalArgumentException("El modelo no está habilitado");
+      throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_DISABLED, "El modelo no está habilitado",
+          Map.of(DEPLOYMENT_ID, candidate.id()));
     }
     if (!providers.isInstalled(candidate.providerKey())) {
-      throw new IllegalArgumentException("El proveedor del modelo no está instalado");
+      throw new CodedException(CatalogCodes.LLM_PROVIDER_NOT_INSTALLED,
+          "El proveedor del modelo no está instalado", Map.of("providerKey", candidate.providerKey()));
     }
     if (candidate.courseCohortId() != null && !candidate.courseCohortId().equals(course)) {
-      throw new IllegalArgumentException("El modelo es de otro curso");
+      throw foreignScope("El modelo es de otro curso", candidate);
     }
-    boolean embedding = "embedding".equals(candidate.kind());
+    boolean embedding = EMBEDDING_KIND.equals(candidate.kind());
     if (function == ModelFunction.EMBEDDING && !embedding) {
-      throw new IllegalArgumentException("Embeddings solo admite modelos de embeddings");
+      throw kindMismatch("Embeddings solo admite modelos de embeddings", function, EMBEDDING_KIND);
     }
-    if (function != ModelFunction.EMBEDDING && embedding) {
-      throw new IllegalArgumentException("Esta función necesita un modelo de chat");
+    // Un clasificador de moderación no responde como chat.
+    if (function != ModelFunction.EMBEDDING && (embedding || "moderation".equals(candidate.kind()))) {
+      throw kindMismatch("Esta función necesita un modelo de chat", function, "chat");
     }
   }
 
-  // HU 10110: cada docente maneja solo sus keys; la de otro docente no se puede
-  // asignar, aunque sea del mismo curso. El dueño ya pasó como docente activo
-  // del curso para poder asignar.
-  private static void requireOwnKey(Candidate candidate, UUID actor) {
-    if (candidate.ownerUserId() != null && !candidate.ownerUserId().equals(actor)) {
-      throw new IllegalArgumentException("El modelo usa la key de otro docente");
+  // Decisión del 2026-10-21: las funciones del curso (tutor, moderador,
+  // evaluador, embeddings) usan la key del sistema. La key personal del docente
+  // se activa aparte, en /personal-keys, y solo para el generador y el tutor.
+  private static void requireSystemKey(Candidate candidate) {
+    if (candidate.ownerUserId() != null) {
+      throw new CodedException(CatalogCodes.LLM_PERSONAL_KEY_NOT_ALLOWED,
+          "Las funciones del curso usan la IA de la plataforma: la key personal"
+              + " se activa en \"Tu key en este curso\"");
     }
+  }
+
+  private static CodedException foreignScope(String detail, Candidate candidate) {
+    return new CodedException(CatalogCodes.LLM_DEPLOYMENT_FOREIGN_SCOPE, detail,
+        Map.of(DEPLOYMENT_ID, candidate.id()));
+  }
+
+  private static CodedException kindMismatch(String detail, ModelFunction function, String expectedKind) {
+    return new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH, detail,
+        Map.of(FUNCTION, function.name(), "expectedKind", expectedKind));
+  }
+
+  private static CodedException principalRequired() {
+    return CatalogCodes.unprocessable("Elegí un modelo principal", PRINCIPAL_FIELD,
+        CatalogCodes.VALIDATION_REQUIRED, Map.of());
   }
 
   private static void requireCourseFunction(ModelFunction function) {
     if (!COURSE_FUNCTIONS.contains(function)) {
-      throw new IllegalArgumentException("Esa función no se puede personalizar por curso");
+      throw new CodedException(CatalogCodes.LLM_FUNCTION_NOT_CUSTOMIZABLE,
+          "Esa función no se puede personalizar por curso", Map.of(FUNCTION, function.name()));
     }
   }
 

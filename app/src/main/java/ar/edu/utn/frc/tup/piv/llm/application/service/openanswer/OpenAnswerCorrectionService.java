@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.openanswer;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.RequestInProgressException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -24,7 +26,6 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.stereotype.Service;
 
 /**
@@ -151,17 +152,12 @@ public class OpenAnswerCorrectionService {
   private Optional<JsonNode> reserve(CallerIdentity owner, UUID key, String fingerprint) {
     try {
       return idempotency.replay(OPERATION, owner, key, fingerprint);
-    } catch (IllegalArgumentException exception) {
-      throw new IdempotencyKeyReusedException(exception);
-    } catch (IllegalStateException exception) {
-      throw new RequestInProgressException(exception);
-    } catch (InvalidDataAccessApiUsageException exception) {
-      // Spring traduce las dos anteriores al salir del repositorio (mismo
-      // criterio que FundsBookkeeping); cualquier otra causa es un error real.
-      if (exception.getCause() instanceof IllegalArgumentException) {
+    } catch (CodedException exception) {
+      // Cualquier otra falla codificada es un error real y sigue su camino.
+      if (CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED.equals(exception.code())) {
         throw new IdempotencyKeyReusedException(exception);
       }
-      if (exception.getCause() instanceof IllegalStateException) {
+      if (CatalogCodes.LLM_REQUEST_IN_PROGRESS.equals(exception.code())) {
         throw new RequestInProgressException(exception);
       }
       throw exception;
