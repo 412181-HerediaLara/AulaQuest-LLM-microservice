@@ -66,4 +66,12 @@ public interface AiProviderAdapter {
   default boolean isRegistrable(Map<String, String> configuration, String modelId) {
     return true;
   }
+
+  /** Por defecto una credencial puede registrar modelos de embeddings; los
+   * adapters con hosts reservados a otro uso los rechazan.
+   * @param configuration configuración de la credencial, sin secretos
+   * @return {@code true} si la credencial puede registrar embeddings */
+  default boolean registersEmbeddings(Map<String, String> configuration) {
+    return true;
+  }
 }
