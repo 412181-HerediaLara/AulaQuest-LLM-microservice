@@ -17,7 +17,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** Upgrades real PostgreSQL databases from V169 and a populated V177 to head (V180). */
+/** Upgrades real PostgreSQL databases from V169 and a populated V177 to head (V181). */
 class FlywayUpgradePostgresTest {
 
   @Test
@@ -38,7 +38,7 @@ class FlywayUpgradePostgresTest {
 
       Flyway head = flyway(postgres, null);
       head.migrate();
-      assertThat(head.info().current().getVersion().toString()).isEqualTo("180");
+      assertThat(head.info().current().getVersion().toString()).isEqualTo("181");
 
       try (Connection connection = connection(postgres);
           Statement statement = connection.createStatement()) {
@@ -90,17 +90,17 @@ class FlywayUpgradePostgresTest {
       }
 
       Flyway head = flyway(postgres, null);
-      assertThat(head.migrate().migrationsExecuted).isEqualTo(3);
+      assertThat(head.migrate().migrationsExecuted).isEqualTo(4);
       head.validate();
-      assertThat(head.info().current().getVersion().toString()).isEqualTo("180");
+      assertThat(head.info().current().getVersion().toString()).isEqualTo("181");
 
       List<Map<String, Object>> migratedHistory = jdbc.queryForList(
           "select installed_rank, version, description, script, checksum, success"
               + " from llm.flyway_schema_history order by installed_rank");
-      assertThat(migratedHistory).hasSize(history.size() + 3);
+      assertThat(migratedHistory).hasSize(history.size() + 4);
       assertThat(migratedHistory.subList(0, history.size())).isEqualTo(history);
       assertThat(migratedHistory.get(migratedHistory.size() - 1))
-          .containsEntry("version", "180")
+          .containsEntry("version", "181")
           .containsEntry("success", true);
       assertThat(practicalGraderGlobalFunctions(jdbc)).isEqualTo(globalFunctions);
       assertThat(practicalGraderCourseFunctions(jdbc, cohort)).isEqualTo(courseFunctions);

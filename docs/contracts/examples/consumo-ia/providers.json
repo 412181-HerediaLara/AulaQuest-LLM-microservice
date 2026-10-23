@@ -7,6 +7,8 @@
       "funded_usd": "20.0000",
       "consumed_usd": "3.2500",
       "remaining_usd": "16.7500",
+      "keys": 1,
+      "without_key_usd": "0.0000",
       "live_status": "LIVE",
       "live_credit": {
         "remaining_usd": "16.4000",
@@ -23,6 +25,8 @@
       "funded_usd": "40.0000",
       "consumed_usd": "15.0000",
       "remaining_usd": "25.0000",
+      "keys": 2,
+      "without_key_usd": "0.4200",
       "live_status": "DECLARED_ONLY",
       "live_credit": null,
       "last_funds_update": {

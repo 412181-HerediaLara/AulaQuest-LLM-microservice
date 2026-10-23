@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
+import ar.edu.utn.frc.tup.piv.llm.application.model.FundsMovement;
+import ar.edu.utn.frc.tup.piv.llm.application.model.KeyFundsMovement;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderFundsEntry;
 import java.util.List;
 import java.util.Map;
@@ -19,20 +21,31 @@ public interface AiProviderFundsPort {
    * @return su carga mas reciente, o vacio si nunca se declaro */
   Optional<ProviderFundsEntry> latest(String providerKey);
 
-  /** Tarea 10131: con varias keys del mismo proveedor, los fondos van por key.
-   * @param entry carga de fondos a agregar
-   * @param credentialId key global a la que corresponde */
-  void appendForCredential(ProviderFundsEntry entry, UUID credentialId);
+  /** Saldo aproximado por key (V181): agrega un movimiento del saldo de una key.
+   * @param entry monto, motivo, autor e instante
+   * @param credentialId key a la que corresponde
+   * @param movement corrección o recarga */
+  void appendMovement(ProviderFundsEntry entry, UUID credentialId, FundsMovement movement);
 
-  /** @return la carga mas reciente de cada key global, por id de key */
-  Map<UUID, ProviderFundsEntry> latestByCredential();
+  /** @return los movimientos de cada key con alguno, del más viejo al más nuevo */
+  Map<UUID, List<KeyFundsMovement>> movementsByCredential();
 
-  /** @return las keys globales activas (las que paga la plataforma), de la más
-   * vieja a la más nueva */
-  List<GlobalKey> globalKeys();
+  /** @return las keys activas de los tres ámbitos, de la más vieja a la más nueva */
+  List<FundedKey> keys();
 
   /** @param id key
    * @param providerKey protocolo
-   * @param displayName nombre visible */
-  record GlobalKey(UUID id, String providerKey, String displayName) { }
+   * @param displayName nombre visible
+   * @param scope {@code GLOBAL}, {@code COURSE} o {@code USER}
+   * @param courseCohortId curso de una key de curso, o {@code null}
+   * @param ownerUserId docente de una key personal, o {@code null} */
+  record FundedKey(UUID id, String providerKey, String displayName, String scope, UUID courseCohortId,
+      UUID ownerUserId) {
+    /** Ámbito de las keys que paga la plataforma. */
+    public static final String GLOBAL = "GLOBAL";
+    /** Ámbito de las keys de un curso. */
+    public static final String COURSE = "COURSE";
+    /** Ámbito de las keys personales de un docente. */
+    public static final String USER = "USER";
+  }
 }

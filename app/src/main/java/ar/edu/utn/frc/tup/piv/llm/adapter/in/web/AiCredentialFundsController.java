@@ -1,31 +1,35 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ConsumptionFormat;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.CredentialFundsItem;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.FundsChanges;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ProviderFundsRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService.KeyAccess;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
-import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
-import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.annotation.JsonUnwrapped;
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Fondos por key global (tarea 10131): cuánto se aportó a cada cuenta de
- * proveedor que paga la plataforma y cuánto se consumió con ella. Convive con
- * el saldo por proveedor. Solo ADMIN. */
+/** Saldo aproximado por key en "Consumo de IA" (2026-10-23): las keys
+ * globales y las de curso, con lo cargado, lo consumido según sus tokens y lo
+ * que queda. Las personales no: son de cada docente. Solo ADMIN. */
 @RestController
 @RequestMapping("${app.api.private-path}/admin/consumption")
 public class AiCredentialFundsController {
+  /** Header de idempotencia de las cargas. */
+  private static final String IDEMPOTENCY_KEY = "Idempotency-Key";
+
   /** Saldo y carga por key. */
   private final AiCredentialFundsService funds;
 
@@ -40,64 +44,45 @@ public class AiCredentialFundsController {
   }
 
   /** @param includeNonAi si cuenta el consumo de cursos sin IA; por defecto false
-   * @return el saldo de cada key global activa */
+   * @return el saldo de cada key global y de curso activa */
   @GetMapping("/credentials")
   public CredentialsResponse credentials(@RequestParam(name = "include_non_ai", required = false) String includeNonAi) {
     authorization.requireConsumptionAdmin();
     return new CredentialsResponse(funds.credentials(ConsumptionFilter.parseIncludeNonAi(includeNonAi)).stream()
-        .map(CredentialItem::from).toList());
+        .map(CredentialFundsItem::from).toList());
   }
 
-  /** @param credentialId key global
+  /** Corregir saldo: fija el saldo actual de la key.
+   * @param credentialId key global o de curso
    * @param idempotencyKey UUID que identifica el pedido; obligatorio
-   * @param body monto vigente y motivo
-   * @return el saldo de la key tras la carga */
+   * @param body saldo actual y motivo
+   * @return el saldo de la key tras la corrección */
   @PutMapping("/credentials/{credential_id}/funds")
-  public CredentialItem declare(
+  public CredentialFundsItem declare(
       @PathVariable("credential_id") UUID credentialId,
-      @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
-      @RequestBody ProviderFundsRequest body) {
+      @RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
+      @RequestBody(required = false) ProviderFundsRequest body) {
     var actor = authorization.requireConsumptionAdmin();
-    return CredentialItem.from(funds.declare(credentialId, body.amountUsd(), body.reason(), key(idempotencyKey), actor));
+    return CredentialFundsItem.from(
+        funds.correct(KeyAccess.admin(), credentialId, FundsChanges.of(body, idempotencyKey), actor));
   }
 
-  private static UUID key(String text) {
-    try {
-      return UUID.fromString(text == null ? "" : text.trim());
-    } catch (IllegalArgumentException exception) {
-      throw new InvalidConsumptionParameterException(
-          "Idempotency-Key", "Idempotency-Key es obligatoria y debe ser un UUID", exception);
-    }
+  /** Agregar saldo: suma una recarga al saldo de la key.
+   * @param credentialId key global o de curso
+   * @param idempotencyKey UUID que identifica el pedido; obligatorio
+   * @param body monto recargado y motivo
+   * @return el saldo de la key tras la recarga */
+  @PostMapping("/credentials/{credential_id}/funds/top-ups")
+  @ResponseStatus(HttpStatus.CREATED)
+  public CredentialFundsItem topUp(
+      @PathVariable("credential_id") UUID credentialId,
+      @RequestHeader(name = IDEMPOTENCY_KEY, required = false) String idempotencyKey,
+      @RequestBody(required = false) ProviderFundsRequest body) {
+    var actor = authorization.requireConsumptionAdmin();
+    return CredentialFundsItem.from(
+        funds.topUp(KeyAccess.admin(), credentialId, FundsChanges.of(body, idempotencyKey), actor));
   }
 
-  /** @param items una por key global */
-  public record CredentialsResponse(List<CredentialItem> items) { }
-
-  /** @param fundedUsd total aportado vigente
-   * @param consumedUsd consumido con esa key
-   * @param remainingUsd lo que queda */
-  public record Amounts(
-      @JsonProperty("funded_usd") String fundedUsd,
-      @JsonProperty("consumed_usd") String consumedUsd,
-      @JsonProperty("remaining_usd") String remainingUsd) { }
-
-  /** @param credentialId key global
-   * @param providerKey protocolo
-   * @param displayName nombre visible
-   * @param amounts aportado, consumido y lo que queda (en el JSON, al mismo nivel)
-   * @param lastUpdatedAt última carga, o nulo */
-  public record CredentialItem(
-      @JsonProperty("credential_id") UUID credentialId,
-      @JsonProperty("provider_key") String providerKey,
-      @JsonProperty("display_name") String displayName,
-      @JsonUnwrapped Amounts amounts,
-      @JsonProperty("last_updated_at") Instant lastUpdatedAt) {
-
-    static CredentialItem from(AiCredentialFundsService.CredentialBalance balance) {
-      return new CredentialItem(balance.credentialId(), balance.providerKey(), balance.displayName(),
-          new Amounts(ConsumptionFormat.usd(balance.fundedUsd()), ConsumptionFormat.usd(balance.consumedUsd()),
-              ConsumptionFormat.usd(balance.remainingUsd())),
-          balance.lastUpdate() == null ? null : balance.lastUpdate().createdAt());
-    }
-  }
+  /** @param items una por key global o de curso */
+  public record CredentialsResponse(List<CredentialFundsItem> items) { }
 }

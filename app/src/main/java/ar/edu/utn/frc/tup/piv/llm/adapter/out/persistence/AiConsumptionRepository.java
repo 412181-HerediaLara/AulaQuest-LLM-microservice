@@ -14,11 +14,14 @@ import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.TimeseriesQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery;
 import java.math.BigDecimal;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -61,6 +64,17 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
   /** Deja fuera los cursos sin IA; el consumo sin curso no se filtra. */
   private static final String ONLY_AI =
       " and (course_ai_enabled is null or course_ai_enabled)";
+
+  /** Costo de una llamada {@code l} según sus tokens: el que se guardó o, si se
+   * guardó en cero porque el modelo no tenía precio, el precio vigente en ese
+   * momento o el primero que se cargó después. */
+  private static final String TOKEN_COST =
+      "case when l.cost_usd > 0 or l.input_tokens + l.output_tokens = 0 then l.cost_usd"
+          + " else coalesce((select (l.input_tokens * p.usd_per_1k_input + l.output_tokens * p.usd_per_1k_output)"
+          + " / 1000 from llm.ai_model_price p where p.provider = l.provider and p.model = l.model"
+          + " order by case when p.effective_from <= l.occurred_at then 0 else 1 end,"
+          + " case when p.effective_from <= l.occurred_at then p.effective_from end desc nulls last,"
+          + " p.effective_from limit 1), 0) end";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -167,13 +181,38 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
 
   /** {@inheritDoc} */
   @Override
-  public Map<UUID, BigDecimal> consumedByCredential(boolean includeNonAi) {
+  public Map<UUID, BigDecimal> consumedByCredentialSince(Map<UUID, Instant> since, boolean includeNonAi) {
+    UUID[] ids = since.keySet().toArray(UUID[]::new);
+    Timestamp[] starts = Arrays.stream(ids).map(id -> Timestamp.from(since.get(id))).toArray(Timestamp[]::new);
     Map<UUID, BigDecimal> consumed = new HashMap<>();
     jdbc.query(
-        "select credential_id, coalesce(sum(cost_usd), 0) as cost_usd from llm.ai_call_log"
-            + " where credential_id is not null" + (includeNonAi ? "" : ONLY_AI) + " group by credential_id",
+        connection -> {
+          PreparedStatement statement = connection.prepareStatement(
+              "with since(credential_id, since) as (select * from unnest(?::uuid[], ?::timestamptz[]))"
+                  + " select l.credential_id, coalesce(sum(" + TOKEN_COST + "), 0) as cost_usd"
+                  + " from llm.ai_call_log l left join since s on s.credential_id = l.credential_id"
+                  + " where l.credential_id is not null"
+                  + " and l.occurred_at >= coalesce(s.since, '-infinity'::timestamptz)"
+                  + (includeNonAi ? "" : ONLY_AI) + " group by l.credential_id");
+          statement.setArray(1, connection.createArrayOf("uuid", ids));
+          statement.setArray(2, connection.createArrayOf("timestamptz", starts));
+          return statement;
+        },
         rs -> {
           consumed.put(rs.getObject("credential_id", UUID.class), rs.getBigDecimal(COST_USD));
+        });
+    return consumed;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Map<String, BigDecimal> consumedWithoutCredential(boolean includeNonAi) {
+    Map<String, BigDecimal> consumed = new HashMap<>();
+    jdbc.query(
+        "select l.provider, coalesce(sum(" + TOKEN_COST + "), 0) as cost_usd from llm.ai_call_log l"
+            + " where l.credential_id is null" + (includeNonAi ? "" : ONLY_AI) + " group by l.provider",
+        rs -> {
+          consumed.put(rs.getString("provider"), rs.getBigDecimal(COST_USD));
         });
     return consumed;
   }

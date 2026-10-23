@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.TimeseriesQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.UserQuery;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -48,11 +49,18 @@ public interface AiConsumptionQueryPort {
    *     clave de proveedor; no depende de un rango de fechas */
   List<ProviderUsage> consumedByProvider(boolean includeNonAi);
 
-  /** Tarea 10131: el consumo de cada key, desde que el Gateway registra la key
-   * de cada llamada.
+  // Saldo aproximado por key: costo de los tokens de cada llamada desde la
+  // última corrección. Una llamada guardada sin costo porque el modelo no
+  // tenía precio se estima con el primer precio que se cargó para ese modelo.
+  /** @param since desde cuándo cuenta cada key; una key ausente cuenta todo
    * @param includeNonAi si cuenta el consumo de cursos sin IA
-   * @return el consumo acumulado de cada key con llamadas, por id de key */
-  Map<UUID, BigDecimal> consumedByCredential(boolean includeNonAi);
+   * @return el consumo de cada key con llamadas, por id de key */
+  Map<UUID, BigDecimal> consumedByCredentialSince(Map<UUID, Instant> since, boolean includeNonAi);
+
+  /** @param includeNonAi si cuenta el consumo de cursos sin IA
+   * @return el consumo de las llamadas sin key registrada, por proveedor; no
+   *     descuenta de ningún saldo */
+  Map<String, BigDecimal> consumedWithoutCredential(boolean includeNonAi);
 
   /** @param courseCohortId curso-cohorte
    * @param includeNonAi si cuenta el consumo cuando el curso no usa IA

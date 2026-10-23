@@ -382,7 +382,8 @@ class ProviderCredentialControllerCoverageTest {
                 h.adminService()),
             h.auth(),
             h.events(),
-            executor);
+            executor,
+            null);
 
     assertThatThrownBy(() -> controller.testModel(id, new CreateDeployment("model-1", 1)))
         .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException.class);

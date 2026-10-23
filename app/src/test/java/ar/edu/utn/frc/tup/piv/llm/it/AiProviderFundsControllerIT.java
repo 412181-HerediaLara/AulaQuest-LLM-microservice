@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AiProviderFundsRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.model.FundsMovement;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderFundsEntry;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.math.BigDecimal;
@@ -109,7 +110,7 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
-  @DisplayName("La migracion de fondos aplica: la tabla de fondos y el indice por proveedor existen")
+  @DisplayName("La migracion de fondos aplica: la tabla de fondos, sus movimientos y los indices existen")
   void migrationCreatesTheFundsTableAndTheProviderIndex() {
     var columns =
         jdbc.queryForList(
@@ -123,8 +124,10 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
             "select success from llm.flyway_schema_history where version = '83'", Boolean.class);
 
     assertThat(columns)
-        .containsExactly("amount_usd", "created_at", "created_by", "credential_id", "id", "provider_key", "reason");
-    assertThat(indexes).contains("ai_provider_funds_latest_idx", "ai_call_log_provider_time_idx");
+        .containsExactly(
+            "amount_usd", "created_at", "created_by", "credential_id", "id", "movement", "provider_key", "reason");
+    assertThat(indexes).contains("ai_provider_funds_latest_idx", "ai_call_log_provider_time_idx",
+        "ai_provider_funds_credential_movement_idx", "ai_call_log_credential_time_idx");
     assertThat(version).isTrue();
   }
 
@@ -157,25 +160,59 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
     assertThat(fundsRepository.latest("nadie")).isEmpty();
   }
 
+  private final List<UUID> createdKeys = new ArrayList<>();
+
+  @org.junit.jupiter.api.AfterEach
+  void dropKeys() {
+    for (UUID key : createdKeys) {
+      jdbc.update("delete from llm.ai_call_log where credential_id = ?", key);
+      jdbc.update("delete from llm.ai_provider_funds where credential_id = ?", key);
+      jdbc.update("delete from llm.provider_credentials where id = ?", key);
+    }
+  }
+
+  /** Una key global del proveedor con un saldo cargado hace una hora y un consumo de ahora. */
+  private UUID fundedKey(String provider, String funded, UUID course, boolean aiEnabled, String cost) {
+    UUID id = UUID.randomUUID();
+    createdKeys.add(id);
+    jdbc.update(
+        "insert into llm.provider_credentials (id, provider_key, display_name, public_configuration,"
+            + " secret_mask, created_by_user_id, state, scope, secret_source, secret_ref,"
+            + " secret_version) values (?, ?, ?, '{}'::jsonb, 'No necesita clave',"
+            + " ?, 'ACTIVE', 'GLOBAL'::llm.provider_credential_scope, 'VAULT', ?, 1)",
+        id, provider, "Key " + id, TEACHER, "tpi/g03/llm-providers/it/" + id);
+    fundsRepository.appendMovement(
+        entry(provider, funded, Instant.now().minusSeconds(3600).toString()), id, FundsMovement.SET);
+    jdbc.update(
+        "insert into llm.ai_call_log (occurred_at, function_key, provider, model, domain,"
+            + " course_cohort_id, course_ai_enabled, input_tokens, output_tokens, cost_usd,"
+            + " latency_ms, outcome, attempts, credential_id) values (?, 'TUTOR', ?, 'm1', 'tutor', ?, ?,"
+            + " 100, 40, ?, 1, 'OK', 1, ?)",
+        Timestamp.from(Instant.now()), provider, course, aiEnabled, new BigDecimal(cost), id);
+    return id;
+  }
+
   private ProviderFundsEntry entry(String provider, String amount, String at) {
     return new ProviderFundsEntry(
         UUID.randomUUID(), provider, new BigDecimal(amount), "test", TEACHER, Instant.parse(at));
   }
 
   @Test
-  @DisplayName("Escenario: 20 aportados y 3,25 consumidos dan 16,75; el proveedor sin uso no aparece")
-  void balanceIsDeclaredMinusConsumedAndSilentProvidersAreOmitted() throws Exception {
-    fundsRepository.append(entry("acme", "20.0000", "2026-10-01T09:00:00Z"));
+  @DisplayName("El saldo es la suma de sus keys; lo cargado por proveedor ya no cuenta y lo gastado sin key va aparte")
+  void theBalanceAddsUpTheKeysAndTheConsumptionWithoutAKeyIsShownApart() throws Exception {
+    fundsRepository.append(entry("acme", "99.0000", "2026-10-01T09:00:00Z"));
     fundsRepository.append(entry("silent", "99.0000", "2026-10-01T09:00:00Z"));
+    fundedKey("acme", "20.0000", COURSE, true, "3.25000000");
 
     var body = body(mvc.perform(admin(get(PROVIDERS))).andExpect(status().isOk()));
 
     assertThat(body.get("estimated").asBoolean()).isTrue();
-    assertThat(body.get("items")).hasSize(1);
     var acme = item(body, "acme");
     assertThat(acme.get("funded_usd").asText()).isEqualTo("20.0000");
     assertThat(acme.get("consumed_usd").asText()).isEqualTo("3.2500");
     assertThat(acme.get("remaining_usd").asText()).isEqualTo("16.7500");
+    assertThat(acme.get("keys").asInt()).isEqualTo(1);
+    assertThat(acme.get("without_key_usd").asText()).isEqualTo("3.2500");
     assertThat(acme.get("live_status").asText()).isEqualTo("DECLARED_ONLY");
     assertThat(acme.has("live_credit")).isTrue();
     assertThat(acme.get("live_credit").isNull()).isTrue();
@@ -184,13 +221,15 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
-  @DisplayName("Un proveedor sin fondos declarados trae cero, saldo negativo y ultima carga nula")
-  void aProviderNeverFundedShowsZeroAndANullLastUpdate() throws Exception {
+  @DisplayName("Un proveedor sin keys no tiene saldo: muestra cero, su consumo sin key y ultima carga nula")
+  void aProviderWithoutKeysShowsZeroAndWhatItSpentWithoutAKey() throws Exception {
     var body = body(mvc.perform(admin(get(PROVIDERS))).andExpect(status().isOk()));
 
     var acme = item(body, "acme");
     assertThat(acme.get("funded_usd").asText()).isEqualTo("0.0000");
-    assertThat(acme.get("remaining_usd").asText()).isEqualTo("-3.2500");
+    assertThat(acme.get("remaining_usd").asText()).isEqualTo("0.0000");
+    assertThat(acme.get("keys").asInt()).isZero();
+    assertThat(acme.get("without_key_usd").asText()).isEqualTo("3.2500");
     assertThat(acme.has("last_funds_update")).isTrue();
     assertThat(acme.get("last_funds_update").isNull()).isTrue();
   }
@@ -203,7 +242,7 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
         body(mvc.perform(admin(get(PROVIDERS).param("include_non_ai", "true"))).andExpect(status().isOk()));
 
     assertThat(item(byDefault, "groq")).isNull();
-    assertThat(item(all, "groq").get("consumed_usd").asText()).isEqualTo("15.0000");
+    assertThat(item(all, "groq").get("without_key_usd").asText()).isEqualTo("15.0000");
   }
 
   @Test
@@ -216,10 +255,10 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
             mvc.perform(declare(PROVIDERS + "/acme/funds", key, "20", "recarga de octubre"))
                 .andExpect(status().isOk()));
 
+    // La carga por proveedor se guarda por compatibilidad, pero el saldo sale de sus keys (no tiene).
     assertThat(body.get("provider_key").asText()).isEqualTo("acme");
-    assertThat(body.get("funded_usd").asText()).isEqualTo("20.0000");
-    assertThat(body.get("remaining_usd").asText()).isEqualTo("16.7500");
-    assertThat(body.get("last_funds_update").get("by").asText()).isEqualTo(TEACHER.toString());
+    assertThat(body.get("funded_usd").asText()).isEqualTo("0.0000");
+    assertThat(body.get("without_key_usd").asText()).isEqualTo("3.2500");
     assertThat(fundsRows()).isEqualTo(1);
     var audit =
         jdbc.queryForMap(
@@ -340,7 +379,7 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
   @Test
   @DisplayName("La forma de /providers y del PUT coincide con el ejemplo del contrato")
   void theShapeMatchesTheContractExample() throws Exception {
-    fundsRepository.append(entry("acme", "20.0000", "2026-10-01T09:00:00Z"));
+    fundedKey("acme", "20.0000", COURSE, true, "3.25000000");
     var list = body(mvc.perform(admin(get(PROVIDERS))).andExpect(status().isOk()));
     var put =
         body(mvc.perform(declare(GROQ_FUNDS, UUID.randomUUID().toString(), "40", "alta")).andExpect(status().isOk()));
@@ -355,10 +394,10 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
-  @DisplayName("summary.balance es la suma de los proveedores y coincide con el ejemplo")
-  void theSummaryBalanceAddsUpTheProviders() throws Exception {
-    fundsRepository.append(entry("acme", "20.0000", "2026-10-01T09:00:00Z"));
-    fundsRepository.append(entry("groq", "40.0000", "2026-10-01T09:00:00Z"));
+  @DisplayName("summary.balance es la suma de las keys y coincide con el ejemplo")
+  void theSummaryBalanceAddsUpTheKeys() throws Exception {
+    fundedKey("acme", "20.0000", COURSE, true, "3.25000000");
+    fundedKey("groq", "40.0000", COURSE_NO_AI, false, "15.00000000");
 
     var summary = body(mvc.perform(admin(get(SUMMARY).param("include_non_ai", "true"))).andExpect(status().isOk()));
     var defaults = body(mvc.perform(admin(get(SUMMARY))).andExpect(status().isOk()));
@@ -367,7 +406,8 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
     assertThat(balance.get("funded_usd").asText()).isEqualTo("60.0000");
     assertThat(balance.get("consumed_usd").asText()).isEqualTo("18.2500");
     assertThat(balance.get("remaining_usd").asText()).isEqualTo("41.7500");
-    assertThat(defaults.get("balance").get("funded_usd").asText()).isEqualTo("20.0000");
+    // Lo cargado no depende del filtro; lo consumido en el curso sin IA sí.
+    assertThat(defaults.get("balance").get("funded_usd").asText()).isEqualTo("60.0000");
     assertThat(defaults.get("balance").get("consumed_usd").asText()).isEqualTo("3.2500");
     assertThat(keys(balance)).isEqualTo(keys(example("summary.json").get("balance")));
   }
