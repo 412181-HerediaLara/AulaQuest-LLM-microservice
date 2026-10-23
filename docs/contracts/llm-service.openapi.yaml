@@ -1,10 +1,17 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.13.1
+  version: 4.13.2
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.13.2 (aditivo)
+
+    `GET /courses/{courseId}/agent` distingue la preferencia del docente (`enabled`) de si el agente
+    realmente responde (`effective`), porque un curso sin IA lo mantiene apagado aunque la preferencia
+    siga encendida. `reason` explica el motivo (`AI_DISABLED` o `AGENT_DISABLED`). Sin cambios de rutas
+    ni de errores; un consumidor que ignora los campos nuevos sigue funcionando.
 
     ## Cambios de la 4.13.1
 
@@ -6496,9 +6503,11 @@ components:
         enabled: {type: boolean}
     CourseAgentSetting:
       type: object
-      required: [enabled]
+      required: [enabled, effective]
       properties:
         enabled: {type: boolean, description: 'Whether the agent answers in the course'}
+        effective: {type: boolean, description: 'Whether the agent actually answers: enabled and the course has AI'}
+        reason: {type: string, nullable: true, description: 'Why it is not effective: AI_DISABLED or AGENT_DISABLED; null when effective'}
         updated_at: {type: string, format: date-time, description: 'Last change; absent if never changed'}
         updated_by: {type: string, description: 'Who changed it'}
     PersonalKeyActivationInput:
