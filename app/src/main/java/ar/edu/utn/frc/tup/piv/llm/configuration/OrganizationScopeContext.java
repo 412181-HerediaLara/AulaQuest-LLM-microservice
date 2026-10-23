@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.configuration;
 
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.RequestAttributes;
@@ -18,6 +20,10 @@ public class OrganizationScopeContext {
 
   /** Gateway principal type for a person-bound request. */
   private static final String USER_PRINCIPAL = "user";
+  /** Gateway principal type for a service-to-service caller. */
+  private static final String SERVICE_PRINCIPAL = "service";
+  /** Query parameter a service principal uses to assert its organization. */
+  public static final String ORGANIZATION_PARAM = "organization_id";
   /** Request attribute used to retain the organization derived from a resource row. */
   private static final String ORGANIZATION_ATTRIBUTE =
       OrganizationScopeContext.class.getName() + ".organizationId";
@@ -26,11 +32,60 @@ public class OrganizationScopeContext {
   private final ThreadLocal<ScopeState> currentScope = new ThreadLocal<>();
   /** Whether private requests require an explicit or row-derived organization. */
   private volatile boolean multiOrgEnabled;
+  /** Organization assumed for a service caller that states none and owns no course; null = none. */
+  private final UUID serviceDefaultOrganization;
 
-  /** Creates the scope using the configured mode.
+  /** Creates the scope using the configured mode and no service default.
    * @param mode configured multi-organization mode */
-  public OrganizationScopeContext(@Value("${multi-org.mode:off}") String mode) {
+  public OrganizationScopeContext(String mode) {
+    this(mode, "");
+  }
+
+  /** Creates the scope using the configured mode and service default.
+   * @param mode configured multi-organization mode
+   * @param serviceDefault organization UUID assumed for service callers that neither send
+   *     {@code organization_id} nor target a course owned by an organization; blank disables it */
+  @Autowired
+  public OrganizationScopeContext(
+      @Value("${multi-org.mode:off}") String mode,
+      @Value("${multi-org.service-default-organization:}") String serviceDefault) {
     multiOrgEnabled = "on".equalsIgnoreCase(mode);
+    serviceDefaultOrganization = parseUuid(serviceDefault);
+  }
+
+  /** Tells whether organization scoping is enforced.
+   * @return true when the multi-organization mode is on */
+  public boolean isMultiOrgEnabled() {
+    return multiOrgEnabled;
+  }
+
+  /**
+   * Returns the organization the caller asserted: the Gateway header for a person, the
+   * {@code organization_id} query parameter for a service principal. Never falls back.
+   *
+   * @param request current request
+   * @return the asserted organization, or empty when none or malformed
+   */
+  public Optional<UUID> assertedOrganization(HttpServletRequest request) {
+    String type = request.getHeader(IdentityHeaders.PRINCIPAL_TYPE);
+    if (SERVICE_PRINCIPAL.equals(type)) {
+      return Optional.ofNullable(parseUuid(request.getParameter(ORGANIZATION_PARAM)));
+    }
+    return Optional.ofNullable(
+        organizationFromGateway(type, request.getHeader(IdentityHeaders.ORGANIZATION_ID)));
+  }
+
+  /**
+   * Pins the organization derived by the course gate on the current request.
+   *
+   * @param organizationId organization owning the targeted course
+   */
+  public void bindRequestOrganization(UUID organizationId) {
+    RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
+    if (attributes != null) {
+      attributes.setAttribute(
+          ORGANIZATION_ATTRIBUTE, organizationId, RequestAttributes.SCOPE_REQUEST);
+    }
   }
 
   /** Binds the Gateway identity to the current thread for one request.
@@ -53,6 +108,22 @@ public class OrganizationScopeContext {
     if (!multiOrgEnabled) {
       return Optional.of(TUP_ORGANIZATION_ID);
     }
+    Optional<UUID> explicit = explicitOrganizationId();
+    if (explicit.isPresent()) {
+      return explicit;
+    }
+    if (serviceDefaultOrganization != null && isServiceRequest()) {
+      return Optional.of(serviceDefaultOrganization);
+    }
+    return Optional.empty();
+  }
+
+  private boolean isServiceRequest() {
+    return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs
+        && SERVICE_PRINCIPAL.equals(attrs.getRequest().getHeader(IdentityHeaders.PRINCIPAL_TYPE));
+  }
+
+  private Optional<UUID> explicitOrganizationId() {
     ScopeState scope = currentScope.get();
     if (scope != null) {
       return Optional.ofNullable(scope.organizationId());
@@ -65,11 +136,9 @@ public class OrganizationScopeContext {
         return Optional.of(organizationId);
       }
       if (attributes instanceof ServletRequestAttributes servletAttributes) {
-        UUID organizationId = organizationFromGateway(
-            servletAttributes.getRequest().getHeader(IdentityHeaders.PRINCIPAL_TYPE),
-            servletAttributes.getRequest().getHeader(IdentityHeaders.ORGANIZATION_ID));
-        if (organizationId != null) {
-          return Optional.of(organizationId);
+        Optional<UUID> asserted = assertedOrganization(servletAttributes.getRequest());
+        if (asserted.isPresent()) {
+          return asserted;
         }
       }
     }
@@ -97,7 +166,7 @@ public class OrganizationScopeContext {
     if (organizationId == null) {
       throw new OrganizationScopeUnavailableException();
     }
-    Optional<UUID> requestOrganization = organizationId();
+    Optional<UUID> requestOrganization = explicitOrganizationId();
     if (requestOrganization.isPresent() && !requestOrganization.get().equals(organizationId)) {
       throw new OrganizationScopeUnavailableException();
     }
@@ -123,11 +192,15 @@ public class OrganizationScopeContext {
   }
 
   private UUID organizationFromGateway(String principalType, String organizationHeader) {
-    if (!USER_PRINCIPAL.equals(principalType) || organizationHeader == null) {
+    return USER_PRINCIPAL.equals(principalType) ? parseUuid(organizationHeader) : null;
+  }
+
+  private static UUID parseUuid(String value) {
+    if (value == null || value.isBlank()) {
       return null;
     }
     try {
-      return UUID.fromString(organizationHeader);
+      return UUID.fromString(value.trim());
     } catch (IllegalArgumentException exception) {
       return null;
     }

@@ -110,6 +110,71 @@ class GatewayIdentityOrganizationContextTest {
     }
   }
 
+  @Test
+  void globalAdminRoutesStayPlatformLevelAndDoNotNeedAnOrganization()
+      throws ServletException, IOException {
+    var filter = new GatewayIdentityFilter();
+    filter.setMultiOrgMode("on");
+    var platform = userRequest("/api/llm/admin/consumption");
+    var chain = new MockFilterChain();
+
+    filter.doFilter(platform, new MockHttpServletResponse(), chain);
+
+    assertThat(chain.getRequest()).isSameAs(platform);
+  }
+
+  @Test
+  void courseAdminRoutesStillNeedAnOrganization() throws ServletException, IOException {
+    var filter = new GatewayIdentityFilter();
+    filter.setMultiOrgMode("on");
+    var response = new MockHttpServletResponse();
+
+    filter.doFilter(
+        userRequest("/api/llm/admin/courses/" + UUID.randomUUID() + "/ai-budget"),
+        response,
+        new MockFilterChain());
+
+    assertThat(response.getStatus()).isEqualTo(404);
+  }
+
+  @Test
+  void serviceCallersAreNotRequiredToCarryAnOrganizationHeader()
+      throws ServletException, IOException {
+    var filter = new GatewayIdentityFilter();
+    filter.setMultiOrgMode("on");
+    var request = new MockHttpServletRequest("GET", "/api/llm/courses");
+    request.addHeader(IdentityHeaders.PRINCIPAL_TYPE, "service");
+    request.addHeader(IdentityHeaders.SERVICE_ID, "course-service");
+    var chain = new MockFilterChain();
+
+    filter.doFilter(request, new MockHttpServletResponse(), chain);
+
+    assertThat(chain.getRequest()).isSameAs(request);
+  }
+
+  @Test
+  void serviceCallerAssertsItsOrganizationWithTheQueryParameter() {
+    var organizationScope = new OrganizationScopeContext("on");
+    var request = new MockHttpServletRequest("GET", "/api/llm/courses");
+    request.addHeader(IdentityHeaders.PRINCIPAL_TYPE, "service");
+    request.addHeader(IdentityHeaders.ORGANIZATION_ID, UUID.randomUUID().toString());
+    request.setParameter("organization_id", ORGANIZATION_ID);
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+
+    assertThat(organizationScope.requireOrganizationId())
+        .isEqualTo(UUID.fromString(ORGANIZATION_ID));
+  }
+
+  @Test
+  void personCannotAssertAnOrganizationWithTheQueryParameter() {
+    var organizationScope = new OrganizationScopeContext("on", ORGANIZATION_ID);
+    var request = userRequest("/api/llm/courses");
+    request.setParameter("organization_id", ORGANIZATION_ID);
+    RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+
+    assertThat(organizationScope.organizationId()).isEmpty();
+  }
+
   private MockHttpServletRequest userRequest(String path) {
     var request = new MockHttpServletRequest("GET", path);
     request.addHeader(IdentityHeaders.PRINCIPAL_TYPE, "user");
