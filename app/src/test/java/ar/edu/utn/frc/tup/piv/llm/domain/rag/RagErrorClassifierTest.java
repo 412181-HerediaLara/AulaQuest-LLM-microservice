@@ -123,6 +123,20 @@ class RagErrorClassifierTest {
   }
 
   @Test
+  void anInProcessEngineFailureIsSaturationAndThereforeTransient() {
+    // El adaptador ONNX local tipifica el fallo del motor como PROVIDER_FAILURE:
+    // una caída en proceso es saturación recuperable, no un material inválido.
+    var engineFailure =
+        new ProviderException(
+            "PROVIDER_INVOCATION_FAILED",
+            "El modelo ONNX local no pudo vectorizar",
+            new IllegalStateException("ort"),
+            ProviderFailure.of(ProviderFailureCategory.PROVIDER_FAILURE));
+
+    assertThat(classifier.isTransient(engineFailure)).isTrue();
+  }
+
+  @Test
   void anExhaustedBudgetIsPermanentBecauseItOnlyResetsTheNextDay() {
     // El presupuesto de GatewayBudget es diario: los cuatro intentos caben en
     // minutos, así que reintentar no puede cambiar el resultado.

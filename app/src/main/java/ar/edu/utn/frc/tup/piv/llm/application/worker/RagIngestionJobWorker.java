@@ -511,6 +511,17 @@ public class RagIngestionJobWorker {
     }
     int attempts = job.attempts() + 1;
     String errorCode = failureClassifier.lastErrorCode(failure);
+    if (failureClassifier.isCourseAiDisabled(failure)) {
+      // La cohorte dejó de poder vectorizar en medio del indexado: es un cambio
+      // de configuración, no un fallo del material. Se difiere igual que un
+      // material recibido sin IA y se reanuda si la cohorte vuelve a tenerla;
+      // pasadas 24 h expira con STAGING_EXPIRED. Descartarlo sería perder
+      // material válido por un cambio de modo.
+      LOG.info(
+          "Ingesta RAG: la cohorte perdió la IA durante el indexado, se difiere [jobId={}]",
+          job.id());
+      return failures.deferAndReport(job);
+    }
     if (RagJobFailureClassifier.isTranscriptBlocked(failure)) {
       metrics.recordVideoTranscriptBlocked();
     }

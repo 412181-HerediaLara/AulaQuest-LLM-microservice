@@ -43,6 +43,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -135,6 +136,26 @@ class RagChatServiceBranchesTest {
     assertThat(r.mensajeValidacion()).isNull();
     verify(messages, never()).save(any());
     verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class));
+  }
+
+  @Test
+  void providerFailureYieldsUnavailableInsteadOfAnError() {
+    UUID id = UUID.randomUUID();
+    activeDocs(doc(id, "a.pdf"));
+    when(embeddings.embed(anyString(), any()))
+        .thenThrow(
+            new ProviderException(
+                "PROVIDER_INVOCATION_FAILED",
+                "safe",
+                null,
+                ProviderFailure.of(ProviderFailureCategory.PROVIDER_FAILURE)));
+
+    var r = service.responder(req(List.of(id), UUID.randomUUID()), UUID.randomUUID(), actor());
+
+    assertThat(r.estado()).isEqualTo("UNAVAILABLE");
+    verify(messages, never()).save(any());
+    verify(models, never())
+        .invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class));
   }
 
   @Test

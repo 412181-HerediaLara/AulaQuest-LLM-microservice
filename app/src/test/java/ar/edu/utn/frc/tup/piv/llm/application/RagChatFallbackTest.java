@@ -35,6 +35,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -126,6 +129,30 @@ class RagChatFallbackTest {
   @Test
   void embeddingFailureFallsBackToLexicalExtractiveAnswer() {
     when(embeddings.embed(anyString(), any())).thenThrow(new EmbeddingTimeoutException("t"));
+    when(lexicalSearch.searchTopK(any(), anyList(), anyString(), anyInt()))
+        .thenReturn(List.of(chunk("evidencia léxica uno", 0.80), chunk("evidencia léxica dos", 0.60)));
+
+    var response = ask("¿cómo se balancea un árbol AVL?");
+
+    assertThat(response.estado()).isEqualTo("OK");
+    assertThat(response.tokensGastados()).isZero();
+    assertThat(response.respuesta()).contains("evidencia léxica uno");
+    assertThat(response.fuentes()).hasSize(2);
+    verify(models, never())
+        .invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class));
+  }
+
+  @Test
+  void providerFailureFallsBackToLexicalExtractiveAnswer() {
+    // Una caída del proveedor (incluido onnx-local) no puede devolver 503:
+    // degrada por el camino léxico como un timeout.
+    when(embeddings.embed(anyString(), any()))
+        .thenThrow(
+            new ProviderException(
+                "PROVIDER_INVOCATION_FAILED",
+                "safe",
+                null,
+                ProviderFailure.of(ProviderFailureCategory.PROVIDER_FAILURE)));
     when(lexicalSearch.searchTopK(any(), anyList(), anyString(), anyInt()))
         .thenReturn(List.of(chunk("evidencia léxica uno", 0.80), chunk("evidencia léxica dos", 0.60)));
 

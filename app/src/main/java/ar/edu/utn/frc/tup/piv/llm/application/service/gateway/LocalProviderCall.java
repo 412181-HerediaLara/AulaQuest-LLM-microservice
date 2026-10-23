@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderKeys;
+import java.util.Locale;
 import java.util.function.Supplier;
 
 /** Marca las llamadas a un proveedor en proceso (ONNX local) para que no
@@ -25,7 +26,7 @@ final class LocalProviderCall {
    * @param <T> tipo del resultado
    * @return lo que devuelve la ejecución */
   static <T> T with(String provider, Supplier<T> body) {
-    if (!ProviderKeys.ONNX_LOCAL.equals(provider)) {
+    if (!isInProcess(provider)) {
       return body.get();
     }
     boolean previous = CURRENT.get();
@@ -35,5 +36,15 @@ final class LocalProviderCall {
     } finally {
       CURRENT.set(previous);
     }
+  }
+
+  // La clave llega del despliegue y no siempre con el case canonical. Igual
+  // criterio que ProviderRegistry: sin normalizar, "ONNX-LOCAL" consumiría el
+  // tope diario de una llamada que no cuesta nada.
+  /** @param provider clave del proveedor resuelta por el Gateway
+   * @return {@code true} si la llamada corre en proceso */
+  private static boolean isInProcess(String provider) {
+    return provider != null
+        && ProviderKeys.ONNX_LOCAL.equals(provider.strip().toLowerCase(Locale.ROOT));
   }
 }

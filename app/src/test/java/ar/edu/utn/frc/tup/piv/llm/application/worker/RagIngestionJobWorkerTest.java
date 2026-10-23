@@ -15,8 +15,11 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
@@ -108,22 +111,40 @@ class RagIngestionJobWorkerTest {
 
   private RagIngestionJobWorker newWorker(boolean videoEnabled, List<Duration> backoff) {
     return new RagIngestionJobWorker(
-        new RagIngestionJobWorker.Dependencies(
-            jobs,
-            ingestion,
-            new RagIngestionJobWorker.Extractors(
-                urlExtraction,
-                new RagIngestionJobWorker.Extractors.Downloads(
-                    courseContent, objectDownload, staging),
-                videoTranscript,
-                new RagIngestionJobWorker.Extractors.Documents(
-                    documentExtraction, diagramDetection, ocr)),
-            failures,
-            new RagMetrics()),
-        new RagIngestionJobWorker.Options(
-            videoEnabled, 25L * 1024 * 1024, clock, backoff, Duration.ofSeconds(30)),
+        dependencies(),
+        options(videoEnabled, backoff),
         Duration.ofMinutes(15),
         4);
+  }
+
+  /** @return el worker con la guarda de IA inyectada, para probar el diferimiento */
+  private RagIngestionJobWorker newWorkerWithGuard(CourseAiGuard guard) {
+    return new RagIngestionJobWorker(
+        dependencies(),
+        options(true, BACKOFF),
+        guard,
+        Duration.ofMinutes(15),
+        4);
+  }
+
+  private RagIngestionJobWorker.Dependencies dependencies() {
+    return new RagIngestionJobWorker.Dependencies(
+        jobs,
+        ingestion,
+        new RagIngestionJobWorker.Extractors(
+            urlExtraction,
+            new RagIngestionJobWorker.Extractors.Downloads(
+                courseContent, objectDownload, staging),
+            videoTranscript,
+            new RagIngestionJobWorker.Extractors.Documents(
+                documentExtraction, diagramDetection, ocr)),
+        failures,
+        new RagMetrics());
+  }
+
+  private RagIngestionJobWorker.Options options(boolean videoEnabled, List<Duration> backoff) {
+    return new RagIngestionJobWorker.Options(
+        videoEnabled, 25L * 1024 * 1024, clock, backoff, Duration.ofSeconds(30));
   }
 
   @Test
@@ -231,6 +252,30 @@ class RagIngestionJobWorkerTest {
 
     verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
     verify(failures, never()).reportFailed(any(), anyInt(), any(), any());
+  }
+
+  @Test
+  void aCourseThatLosesAiMidJobIsDeferredInsteadOfDiscarded() {
+    // S05/S06: la cohorte cambió de modo mientras se indexaba. Es configuración,
+    // no un fallo del material: se difiere como un material recibido sin IA.
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    CourseAiGuard guard = mock(CourseAiGuard.class);
+    when(guard.allowsRag(cohort)).thenReturn(true);
+    worker = newWorkerWithGuard(guard);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto");
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenThrow(new CourseAiDisabledException(cohort, AiCallDomain.RAG));
+    when(failures.deferAndReport(job)).thenReturn(true);
+
+    worker.processNext();
+
+    verify(failures).deferAndReport(job);
+    verify(failures, never()).discardAndReport(any(), anyInt(), any(), any());
+    verify(failures, never()).reportFailed(any(), anyInt(), any(), any());
+    verify(jobs, never()).requeue(any(), anyInt(), any(), any());
+    // La copia del staging se conserva: el trabajo se reanuda.
+    verify(staging, never()).delete(any());
   }
 
   @Test

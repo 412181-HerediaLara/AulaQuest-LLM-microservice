@@ -120,6 +120,74 @@ class EmbeddingInvocationServiceTest {
   }
 
   @Test
+  void rejectsAVectorWithNonFiniteComponents() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    float[] vector = new float[768];
+    vector[7] = Float.NaN;
+    when(adapter.embed(any()))
+        .thenReturn(new EmbeddingResult(vector, "fake", "fake-embedding-768"));
+    var service = new EmbeddingInvocationService(configs, deployments, adapter);
+
+    assertThatThrownBy(() -> service.embed("hola", Duration.ofSeconds(1)))
+        .isInstanceOf(InvalidEmbeddingException.class);
+  }
+
+  @Test
+  void embedBatchRejectsANonFiniteVector() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    float[] vector = new float[768];
+    vector[0] = Float.POSITIVE_INFINITY;
+    when(adapter.embedBatch(any()))
+        .thenReturn(List.of(new EmbeddingResult(vector, "fake", "fake-embedding-768")));
+    var service = new EmbeddingInvocationService(configs, deployments, adapter);
+
+    assertThatThrownBy(
+            () -> service.embedBatch(List.of("a"), Duration.ofSeconds(1)))
+        .isInstanceOf(InvalidEmbeddingException.class);
+  }
+
+  @Test
+  void everyBatchSizeAndTextLengthKeepsOneVectorPerText() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    when(adapter.embedBatch(any()))
+        .thenAnswer(
+            invocation -> {
+              List<String> texts = invocation.getArgument(0);
+              List<EmbeddingResult> results = new ArrayList<>();
+              for (int i = 0; i < texts.size(); i++) {
+                results.add(new EmbeddingResult(new float[768], "fake", "fake-embedding-768"));
+              }
+              return results;
+            });
+    var service =
+        new EmbeddingInvocationService(configs, deployments, adapter);
+    int[] lengths = {0, 1, 510, 511, 5000};
+
+    for (int size : new int[] {0, 1, 16, 17, 1000}) {
+      List<String> texts = new ArrayList<>();
+      for (int i = 0; i < size; i++) {
+        texts.add("x".repeat(lengths[i % lengths.length]));
+      }
+
+      var results = service.embedBatch(texts, Duration.ofSeconds(5));
+
+      assertThat(results).hasSize(size);
+    }
+  }
+
+  @Test
   void embedBatchToleratesIndividualNullVectors() {
     var configs = mock(FunctionModelAssignmentPort.class);
     var deployments = mock(ModelDeploymentRepository.class);

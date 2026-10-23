@@ -265,20 +265,22 @@ public class EmbeddingInvocationService {
 
   /** Un vector nulo o vacío dentro del lote es un chunk que no se pudo
    * vectorizar (se tolera, ver {@link #embedBatch}); uno de otra dimensión es
-   * un modelo mal configurado y corta todo el lote antes de persistirlo.
+   * un modelo mal configurado y corta todo el lote antes de persistirlo, igual
+   * que uno con componentes no finitos.
    * @param batch resultados de vectorización que se validan antes de persistir */
   private void validateBatch(List<EmbeddingResult> batch) {
     for (EmbeddingResult result : batch) {
-      if (result != null
-          && result.vector() != null
-          && result.vector().length > 0
-          && result.vector().length != EXPECTED_DIMENSIONS) {
+      if (result == null || result.vector() == null || result.vector().length == 0) {
+        continue;
+      }
+      if (result.vector().length != EXPECTED_DIMENSIONS) {
         throw new InvalidEmbeddingException(
             "Un vector del lote tiene "
                 + result.vector().length
                 + " dimensiones, se esperaban "
                 + EXPECTED_DIMENSIONS);
       }
+      requireFinite(result);
     }
   }
 
@@ -300,6 +302,20 @@ public class EmbeddingInvocationService {
               + result.vector().length
               + " dimensiones, se esperaban "
               + EXPECTED_DIMENSIONS);
+    }
+    requireFinite(result);
+  }
+
+  // Un NaN o un Infinito entra a pgvector y contamina la búsqueda por similitud
+  // sin error visible: se rechaza como vector inválido (queda FAILED
+  // reintentable y el chunk vuelve a la cola de reindexado).
+  /** @param result resultado ya validado en dimensión */
+  private static void requireFinite(EmbeddingResult result) {
+    for (float value : result.vector()) {
+      if (!Float.isFinite(value)) {
+        throw new InvalidEmbeddingException(
+            "El vector contiene componentes no finitos (NaN o infinito)");
+      }
     }
   }
 }

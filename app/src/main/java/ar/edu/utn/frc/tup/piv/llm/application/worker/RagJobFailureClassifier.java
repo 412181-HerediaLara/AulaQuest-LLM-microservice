@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
@@ -111,6 +112,18 @@ final class RagJobFailureClassifier {
       }
     }
     return RagIngestionJobWorker.RETRIES_EXHAUSTED;
+  }
+
+  /** @param failure fallo capturado al procesar el trabajo
+   * @return {@code true} si la cohorte dejó de poder vectorizar durante el job
+   *     (cambio de modo IA), que se difiere en lugar de descartarse */
+  static boolean isCourseAiDisabled(RuntimeException failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof CourseAiDisabledException) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** @param failure fallo capturado al procesar el trabajo

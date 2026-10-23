@@ -358,9 +358,11 @@ public class RagChatService {
       queryEmbedding = AiCallScope.with(
           RagChatInvocation.attribution(request.courseCohortId()),
           () -> embeddings.embed(request.pregunta(), embeddingTimeout));
-    } catch (EmbeddingTimeoutException | InvalidEmbeddingException exception) {
+    } catch (EmbeddingTimeoutException | InvalidEmbeddingException | ProviderException exception) {
       // LLM-EP09-H10 (T12): ante un fallo del proveedor de embeddings se reintenta
       // por el camino léxico si el fallback está habilitado (mismo contrato).
+      // ProviderException incluido: una caída del proveedor (incluido onnx-local)
+      // degrada a léxico; nunca se responde 503 por los embeddings.
       if (modalitySelector.fallbackEnabled()) {
         LOG.warn(
             "Chat RAG degradado a recuperación léxica (embeddings no disponibles)"
@@ -406,6 +408,7 @@ public class RagChatService {
     } catch (EmbeddingTimeoutException
         | InvalidEmbeddingException
         | ProviderUnavailableException
+        | ProviderException
         | BudgetExceededException
         | CourseAiDisabledException
         | IllegalStateException exception) {
