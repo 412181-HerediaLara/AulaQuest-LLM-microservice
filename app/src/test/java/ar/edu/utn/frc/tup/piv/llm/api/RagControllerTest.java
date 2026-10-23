@@ -479,7 +479,7 @@ class RagControllerTest {
     assertThat(response).isEqualTo(RagChatResponse.from(expected));
     var order = Mockito.inOrder(authorization, courses, chat);
     order.verify(authorization).require();
-    order.verify(courses).requireCourseTeacher(body.courseCohortId(), actor);
+    order.verify(courses).requireRagParticipant(body.courseCohortId(), body.learnerId(), actor);
     order
         .verify(chat)
         .responder(

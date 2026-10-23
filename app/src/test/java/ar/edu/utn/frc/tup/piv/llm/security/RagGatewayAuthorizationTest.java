@@ -149,4 +149,23 @@ class RagGatewayAuthorizationTest {
               assertThat(rse.getMessage()).isEqualTo("Identidad delegada inválida");
             });
   }
+
+  @Test
+  void learnerRequiresAnExplicitMatchingDelegationNotAnIdentityFromTheBody() {
+    UUID learner = UUID.randomUUID();
+    authenticate(TRUSTED_SERVICE, REQUIRED_SCOPE, null);
+    assertThatThrownBy(() -> authorization.requireLearner(learner)).isInstanceOf(CodedException.class);
+    authenticate(TRUSTED_SERVICE, REQUIRED_SCOPE, UUID.randomUUID().toString());
+    assertThatThrownBy(() -> authorization.requireLearner(learner)).isInstanceOf(CodedException.class);
+    authenticate(TRUSTED_SERVICE, REQUIRED_SCOPE, learner.toString());
+    assertThat(authorization.requireLearner(learner).delegatedUserId()).isEqualTo(learner);
+    assertThatThrownBy(() -> authorization.requireLearner(null)).isInstanceOf(CodedException.class);
+  }
+
+  @Test
+  void studentChatDoesNotInheritTheWorkbenchBypass() {
+    UUID learner = UUID.randomUUID();
+    authenticateAsWorkbench(learner);
+    assertThatThrownBy(() -> authorization.requireLearner(learner)).isInstanceOf(CodedException.class);
+  }
 }

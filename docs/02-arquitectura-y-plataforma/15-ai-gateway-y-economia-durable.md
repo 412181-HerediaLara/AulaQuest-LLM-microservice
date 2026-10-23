@@ -1,6 +1,8 @@
 # 15 — AI Gateway interno y economía durable
 
-Estado: ampliación multidominio sobre develop `9765fe851`, con #252 integrada.
+Estado: cierre de integración reconciliado con develop `c3ccc049b`, incluidas #274, #276 y #282,
+sobre las garantías de #230, #252, #257 y #265.
+Las correcciones de esta rama no constituyen un despliegue ni una E2E acreditada.
 Las evidencias previas de #211 son históricas y no acreditan este incremento; ver la matriz vigente.
 La infraestructura económica existe y sus flags están apagados. Este documento no aprueba
 una activación general ni un acuerdo F5/F7. Las políticas de pagador aprobadas por Facu
@@ -22,7 +24,7 @@ no utilizado. Los detalles de saldo, locks, inicialización, migración V165 y a
 OBSERVE → ENFORCE están en el [estado económico y runbook](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-02/economia-durable.md).
 Las secciones históricas de tarifa fija no deben interpretarse como política del nuevo modo.
 
-**Ampliación multidominio 2026-10-21 (rama, no despliegue):** `MultidomainBudgetGate`
+**Ampliación multidominio 2026-10-21 (integrada en #257; despliegue no acreditado):** `MultidomainBudgetGate`
 reutiliza PROVIDER_COST con namespaces independientes para RAG y agente. La cuenta es la
 misma del alumno/cohorte; las operaciones hijas y los intentos no comparten identidad física.
 Nuevos flujos requieren `LLM_GATEWAY_ECONOMY_MULTIDOMAIN_FLOWS` explícito, vacío por defecto,
@@ -32,8 +34,22 @@ El agente verifica delegación e inscripción antes del replay y reserva antes d
 V166 conserva las menciones históricas sin fingerprint: en enforcement no son evidencia
 suficiente para repetir una respuesta; un token de procesamiento impide que otro worker la
 finalice. RAG verifica propietario antes del historial/replay y evita caché conversacional
-compartida. Su núcleo económico no habilita el guard HTTP estudiantil pendiente de #230:
-sin integración/coordinación compatible, RAG_CHAT debe permanecer desactivado.
+compartida. La corrección 4.13.1 conecta el guard HTTP estudiantil existente: solo servicio
+M2M confiable, scope y delegado explícito coincidente con learner_id, más inscripción activa
+en Courses. El docente conserva su acceso y no imputa al alumno del body. No habilita acceso
+humano estudiantil general ni modifica permisos ADMIN. RAG_CHAT continúa opt-in y OFF por defecto.
+
+**Composición local/personal (cierre 2026-10-22):** el SPI declara si el modelo efectivo
+es cómputo no facturable en proceso; el valor por defecto es false. Solo ONNX con motor
+OnnxTextEmbedder y modelo cargado coincidente lo acredita. Un transporte remoto, una URL
+local o la falta de precio no lo hacen. Esos embeddings conservan su hecho físico sin
+crear retenciones financieras ni tarifas ficticias; los demás despachos exigen bindings.
+
+Tutor anticipa la activación personal únicamente para no reservar la respuesta del sistema
+que quizá no se ejecute. Clasificador/retrieval del sistema conservan sus reservas. M1
+revalida la activación personal al despachar y el fallback obtiene capacidad adicional
+atómicamente del mismo ledger. USER queda fuera del débito del alumno conforme a #265.
+Esto no convierte el tope personal observado en una reserva concurrente garantizada.
 
 La elegibilidad filtra la cadena administrativa por cotización específica, revisión activa,
 suspensión económica y capacidad. La vista de capacidad no autoriza gasto: begin/authorize

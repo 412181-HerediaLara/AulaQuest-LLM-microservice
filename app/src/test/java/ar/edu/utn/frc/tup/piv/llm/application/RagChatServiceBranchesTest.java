@@ -346,7 +346,8 @@ class RagChatServiceBranchesTest {
     when(models.invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
         .thenReturn(new ModelInvocationResult("resp", "p", "m"));
 
-    var r = service.responder(req(List.of(a), convId), UUID.randomUUID(), actor());
+    var ownRequest = new RagChatService.Request(cohort, existing.learnerId(), List.of(a), Q, convId);
+    var r = service.responder(ownRequest, UUID.randomUUID(), actor());
 
     assertThat(r.conversacionId()).isEqualTo(convId);
     verify(conversations, never()).save(any());
