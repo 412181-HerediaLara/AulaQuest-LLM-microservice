@@ -88,12 +88,7 @@ final class StructuredAnswerReader {
   QuestionAnswer readMissingWord(JsonNode root, List<String> errors) {
     String gapText = text(root, "text");
     // El texto de completar cumple el papel del enunciado: usa sus mismos límites.
-    int length = gapText.length();
-    if (length < limits.statement().min() || length > limits.statement().max()) {
-      errors.add(
-          "text debe tener entre %d y %d caracteres"
-              .formatted(limits.statement().min(), limits.statement().max()));
-    }
+    checkText(gapText, limits.statement(), errors);
     List<QuestionAnswer.Gap> gaps = new ArrayList<>();
     root.path("gaps").forEach(gap -> gaps.add(readGap(gap, errors)));
     if (gaps.isEmpty() || gaps.size() > MAX_GAPS) {
@@ -146,7 +141,19 @@ final class StructuredAnswerReader {
     return values.stream().anyMatch(value -> !distinct.add(value.toLowerCase(Locale.ROOT)));
   }
 
-  private static int markerCount(String value) {
+  /** @param value texto con huecos, ya recortado
+   * @param range largo admitido
+   * @param errors errores acumulados */
+  static void checkText(String value, GeneratorLimits.LengthRange range, List<String> errors) {
+    int length = value.length();
+    if (length < range.min() || length > range.max()) {
+      errors.add("text debe tener entre %d y %d caracteres".formatted(range.min(), range.max()));
+    }
+  }
+
+  /** @param value texto con huecos
+   * @return cantidad de marcadores de hueco */
+  static int markerCount(String value) {
     int count = 0;
     int from = value.indexOf(GAP_MARKER);
     while (from >= 0) {

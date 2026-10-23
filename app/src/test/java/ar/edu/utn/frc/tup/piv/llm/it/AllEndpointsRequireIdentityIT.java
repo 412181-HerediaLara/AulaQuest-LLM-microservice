@@ -85,7 +85,9 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // + 5 rutas de autoría del evaluador incorporadas desde develop (borradores del prompt de evaluación,
   //   prompt detallado de la rúbrica y propuestas del golden set sintético).
   // + 2 rutas del switch del agente por curso (GET y PUT /courses/{courseId}/agent).
-  private static final int INVENTARIO_ESPERADO = 301;
+  // + 3 rutas de Authoring: POST /v1/courses/{courseCohortId}/practical-change-set-requests
+  //   y sus GET de estado y ChangeSet, con autorización M2M de Prácticos.
+  private static final int INVENTARIO_ESPERADO = 304;
   private static final int TOLERANCIA_INVENTARIO = 3;
   private static final String PAQUETE_SERVICIO = "ar.edu.utn.frc.tup.piv.llm";
   private static final Pattern VARIABLE_DE_RUTA = Pattern.compile("\\{[^}]+}");

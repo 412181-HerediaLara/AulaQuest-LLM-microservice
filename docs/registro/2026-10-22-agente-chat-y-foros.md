@@ -1,7 +1,7 @@
 # El @agente en el canal del curso y en los foros (2026-10-22)
 
 **Fecha:** 2026-10-22 · **Feature:** `feature/agente-chat-foros-rag` · **Contratos:** aditivo (OpenAPI
-4.10.0 → 4.11.0, AsyncAPI 9.10.1 → 9.11.1) · **Migraciones:** V179 (`agent_mentions`) y V180
+4.12.0 → 4.13.0, AsyncAPI 9.10.1 → 9.11.1) · **Migraciones:** V179 (`agent_mentions`) y V180
 (`rag_material_sections`), aprobadas
 
 ---

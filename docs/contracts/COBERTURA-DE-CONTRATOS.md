@@ -68,7 +68,7 @@ POST   /api/llm/v1/agent/mentions
 > control del llamador está en modo observación (`LLM_AGENT_ENFORCE_GATEWAY_IDENTITY=false`): documentarlo
 > como `gatewayService` prometería una protección que no se aplica.
 >
-> Las rutas `GET`/`PUT /api/llm/courses/{courseId}/agent` (OpenAPI 4.11.0) están documentadas en el
+> Las rutas `GET`/`PUT /api/llm/courses/{courseId}/agent` (OpenAPI 4.13.0) están documentadas en el
 > contrato principal; no forman parte de esta clasificación de rutas sin documentar.
 
 ### Grupo C — Internas / diagnóstico, sin contrato público por diseño (8 rutas)

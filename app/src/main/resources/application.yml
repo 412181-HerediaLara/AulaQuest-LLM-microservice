@@ -178,6 +178,17 @@ llm:
       max-running: ${LLM_GENERATOR_JOBS_MAX_RUNNING:10m}
       poll-delay-ms: ${LLM_GENERATOR_JOBS_POLL_DELAY_MS:2000}
       simulated-delay: ${LLM_GENERATOR_JOBS_SIMULATED_DELAY:0s}
+  # Practical challenge authoring copilot: durable queue, per-cohort concurrency,
+  # operation timeout and job retries (three total attempts).
+  authoring:
+    # ChangeSets carry complete files: the 512 default would truncate real sources.
+    max-output-tokens: ${LLM_AUTHORING_MAX_OUTPUT_TOKENS:8192}
+    max-concurrent-jobs-per-cohort: ${LLM_AUTHORING_MAX_CONCURRENT_JOBS_PER_COHORT:3}
+    operation-timeout: ${LLM_AUTHORING_OPERATION_TIMEOUT:PT2M}
+    max-retries: ${LLM_AUTHORING_MAX_RETRIES:3}
+    retry-backoff-base: ${LLM_AUTHORING_RETRY_BACKOFF_BASE:PT1S}
+    retry-backoff-max: ${LLM_AUTHORING_RETRY_BACKOFF_MAX:PT30S}
+    retry-jitter: ${LLM_AUTHORING_RETRY_JITTER:true}
   gateway:
     # Presupuesto financiero: todo apagado por defecto. Bindings de precios en configuración
     # externa autorizada; nunca se precargan tarifas, UUID de alumnos ni aperturas productivas.

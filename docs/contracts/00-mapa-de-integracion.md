@@ -30,6 +30,7 @@ Los schemas exactos vivirán en `contracts/`. Este documento no los duplica.
 | `practice-service` | hacia Tema 07 | Kafka | Informar que una práctica fue publicada para asignarle la calibración activa de su cohorte. | Solicitado: ver INT-000. |
 | `practice-service` | hacia Tema 07 | Kafka | Informar el inicio del primer intento para inmovilizar la calibración asignada. | Solicitado: ver INT-001. |
 | `practice-service` | hacia Tema 07 | HTTP | Invocar tutor con contexto pedagógico validado. | Propuesto: schema y tratamiento seguro en OpenAPI; requiere aprobación de Practice. |
+| `practical-challenge-service` | hacia Tema 07 | HTTP | Pedir un ChangeSet de archivos para autoría de un desafío, consultar su estado y obtenerlo. | Implementado en LLM; integración de punta a punta pendiente de Cursos y del alta M2M. |
 | `practice-service` | hacia Tema 07 | Kafka | Publicar el cierre de un intento para disparar su evaluación. | Bloqueado: falta schema completo de `ATTEMPT_CLOSED`. |
 | Tema 07 | hacia `practice-service` | Kafka | Publicar score calculado o evaluación diferida; Practice reenvía el resultado a Challenges. | Propuesto: schema en AsyncAPI; requiere aprobación de Practice. |
 | `courses-service` | hacia Tema 07 | HTTP | Consultar calibración activa y evaluaciones pendientes antes de activar/cerrar una cohorte. | Propuesto: schema en OpenAPI; requiere aprobación de Courses. |

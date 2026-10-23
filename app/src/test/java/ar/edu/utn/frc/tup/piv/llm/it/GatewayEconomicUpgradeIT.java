@@ -22,15 +22,15 @@ import org.testcontainers.utility.DockerImageName;
 class GatewayEconomicUpgradeIT {
   @ParameterizedTest
   @CsvSource({
-      "152,153;154;156;157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;179;180",
-      "154,156;157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;179;180",
-      "156,157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;179;180",
-      "161,163;164;165;166;167;169;170;171;172;175;176;177;179;180",
-      "163,164;165;166;167;169;170;171;172;175;176;177;179;180",
-      "164,165;166;167;169;170;171;172;175;176;177;179;180",
-      "165,166;167;169;170;171;172;175;176;177;179;180",
+      "152,153;154;156;157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180",
+      "154,156;157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180",
+      "156,157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180",
+      "161,163;164;165;166;167;169;170;171;172;175;176;177;178;179;180",
+      "163,164;165;166;167;169;170;171;172;175;176;177;178;179;180",
+      "164,165;166;167;169;170;171;172;175;176;177;178;179;180",
+      "165,166;167;169;170;171;172;175;176;177;178;179;180",
       // Base que aplicó V175 (PR #265) antes de que V176/V177 existieran: prod en el server 2.
-      "175,176;177;179;180"})
+      "175,176;177;178;179;180"})
   void upgradeFromIntegratedBaselinesPreservesHistoryAndAddsProviderCostMode(String baselineVersion, String expectedVersions) {
     try (var database = new PostgreSQLContainer<>(DockerImageName.parse("pgvector/pgvector:pg16")
         .asCompatibleSubstituteFor("postgres"))) {
@@ -148,13 +148,14 @@ class GatewayEconomicUpgradeIT {
           .schemas("llm").defaultSchema("llm").load();
       // V146-V148 (economía durable), V149-V152 (keys por curso, #205), V153-V154 (auditoría RAG EP-09),
       // V156 (origen rules del tutor sin IA, #209), V157 (capacidad de request_id), V158-V160 (dedup RAG)
-      // V161 (prioridad de re-moderación), V163 (DEFERRED_NO_AI), V164 (metadata RAG), V165 (costo por intento)
-      // V169 (moderación social asignable), V170 (función PRACTICAL_GRADER), V171 (trabajos del asistente)
-      // V172 (prompt detallado aprobado), V175 (activación de la key personal por curso), V176 (operaciones de inferencia)
-      // V177 (bolsa del práctico), V179 (lugar de la mención del agente) y V180 (sección del material).
+      // V161 (prioridad de re-moderación), V163 (DEFERRED_NO_AI), V164 (metadata RAG), V165 (costo por intento),
+      // V169 (moderación social asignable), V170 (función PRACTICAL_GRADER), V171 (trabajos del asistente),
+      // V172 (prompt detallado aprobado), V175 (activación de la key personal por curso),
+      // V176 (operaciones de inferencia), V177 (bolsa del práctico), V178 (authoring durable),
+      // V179 (lugar de la mención del agente) y V180 (sección del material).
       List<String> expectedVersions = List.of("146", "147", "148", "149", "150", "151", "152", "153", "154",
           "156", "157", "158", "159", "160", "161", "163", "164", "165", "166", "167", "169", "170", "171", "172",
-          "175", "176", "177", "179", "180");
+          "175", "176", "177", "178", "179", "180");
       assertEquals(expectedVersions, Arrays.stream(combined.info().pending()).map(info -> info.getVersion().toString()).toList());
       assertEquals(expectedVersions.size(), combined.migrate().migrationsExecuted);
       combined.validate();

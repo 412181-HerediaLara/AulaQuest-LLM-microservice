@@ -85,7 +85,8 @@ class GenerationRequestParametersTest {
     assertThat(names(parameters.get("type_percent"))).containsExactlyElementsOf(expected);
     assertThat(expected)
         .containsExactly(
-            "multiple_choice", "true_false", "short_answer", "open_answer", "matching", "ordering", "missing_word");
+            "multiple_choice", "true_false", "short_answer", "open_answer", "matching", "ordering", "missing_word",
+            "numeric", "cloze");
     expected.forEach(key -> assertThat(parameters.get("type_percent").get(key).asInt()).isEqualTo(25));
   }
 
@@ -117,7 +118,8 @@ class GenerationRequestParametersTest {
 
     assertThat(names(parameters.get("type_percent")))
         .containsExactly(
-            "multiple_choice", "true_false", "short_answer", "open_answer", "matching", "ordering", "missing_word");
+            "multiple_choice", "true_false", "short_answer", "open_answer", "matching", "ordering", "missing_word",
+            "numeric", "cloze");
     assertThat(names(parameters.get("difficulty_percent"))).containsExactly("easy", "medium", "hard");
   }
 

@@ -4,10 +4,10 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.UUID;
 
 /** Cita de documento y página de los fragmentos RAG (LLM-S18-H01 · T1).
- * @param documentId documento fuente (4.11.0); falta en réplicas viejas
+ * @param documentId documento fuente (4.13.0); falta en réplicas viejas
  * @param documentName nombre del documento fuente.
  * @param pageNumber número de página dentro del documento.
- * @param chunkIndex fragmento dentro del documento (4.11.0).
+ * @param chunkIndex fragmento dentro del documento (4.13.0).
  * @param excerpt fragmento de texto citado. */
 public record MentionCitationDto(
     @JsonProperty("document_id") UUID documentId,

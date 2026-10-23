@@ -26,7 +26,9 @@ Fecha: 2026-10-22. Todo queda detrás de `llm.evaluation.detailed-prompt.enabled
    coincide exactamente con el del borrador, el origen queda `GENERATED`; en cualquier otro caso, `EDITED`.
 5. **Uso.** Al publicarse la versión, el prompt aprobado queda congelado con ella (trigger
    `rubric_version_v2_immutable`). La calibración lo usa como `INSTRUCCIONES DOCENTE`. Si no hay prompt
-   aprobado, usa el `user_prompt` crudo.
+   aprobado, usa el `user_prompt` crudo. La evaluación real de intentos suma la misma sección con el prompt
+   aprobado de la versión que aplica. Sin prompt aprobado, su prompt no cambia: no usa el `user_prompt`
+   ([registro](../../registro/2026-10-22-g03-evaluador-usa-prompt-detallado.md)).
 
 ## Reglas
 

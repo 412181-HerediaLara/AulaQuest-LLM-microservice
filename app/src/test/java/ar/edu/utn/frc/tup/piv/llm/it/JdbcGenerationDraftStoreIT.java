@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.SourceFragment;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -227,6 +228,39 @@ class JdbcGenerationDraftStoreIT extends AbstractGenerationIT {
     assertThat(found.questions())
         .extracting(ReviewedQuestion::answer)
         .containsExactly(matching, ordering, missing);
+  }
+
+  @Test
+  @DisplayName("numérica y Cloze se guardan y se leen con sus números y sus huecos")
+  void savesAndReadsNumericAndClozeQuestions() {
+    UUID reqId = insertReadyRequest(UUID.randomUUID());
+    SourceFragment src = GeneratorFixtures.fragment(UUID.randomUUID(), "doc1.pdf", 1, 0, "Texto");
+    QuestionAnswer numeric = new QuestionAnswer.Numeric(new BigDecimal("443"), new BigDecimal("0.5"));
+    QuestionAnswer cloze =
+        new QuestionAnswer.Cloze(
+            "Se ___ al superar ___; usa ___.",
+            List.of(
+                new QuestionAnswer.Blank(BigDecimal.ONE, new QuestionAnswer.SingleWord("redimensiona")),
+                new QuestionAnswer.Blank(
+                    new BigDecimal("2.5"), new QuestionAnswer.Numeric(new BigDecimal("0.75"), BigDecimal.ZERO)),
+                new QuestionAnswer.Blank(
+                    BigDecimal.ONE, new QuestionAnswer.Choice(List.of("a", "b", "c", "d"), 2))));
+    draftStore.saveInitialDraftIfAbsent(
+        ReviewDraft.initial(
+            UUID.randomUUID(),
+            reqId,
+            COHORT,
+            TEACHER,
+            new ModelUsage("groq", "llama-3.3-70b", "v1", 100L, 50L, 2),
+            List.of(structured(1, numeric, src), structured(2, cloze, src)),
+            Instant.now()));
+
+    ReviewDraft found = draftStore.findLatest(COHORT, reqId).orElseThrow();
+
+    assertThat(found.questions())
+        .extracting(ReviewedQuestion::type)
+        .containsExactly(QuestionType.NUMERIC, QuestionType.CLOZE);
+    assertThat(found.questions()).extracting(ReviewedQuestion::answer).containsExactly(numeric, cloze);
   }
 
   @Test

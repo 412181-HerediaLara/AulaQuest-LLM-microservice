@@ -26,7 +26,7 @@ tipo en `QuestionType` y no se actualiza el ejemplo, la prueba falla.
   "contract_version": "1.0-EJEMPLO",
   "evaluation_id": "b1e2c3d4-0100-4a00-8000-000000000100",
   "course_cohort_id": "b1e2c3d4-0003-4a00-8000-000000000003",
-  "generation": { "prompt_version": "generator-theory-v2", "model": "fake-gen-v1" },
+  "generation": { "prompt_version": "generator-theory-v3", "model": "fake-gen-v1" },
   "questions": [ "...ver sección 3..." ]
 }
 ```
@@ -53,6 +53,8 @@ Campos comunes: `question_id`, `type`, `statement` (10 a 500 caracteres), `diffi
 | `MATCHING` | `pairs` (lista de `{ left, right }`) | entre 2 y 8 pares; los elementos de cada lado, distintos entre sí |
 | `ORDERING` | `ordered_items` | entre 3 y 8 elementos distintos, en el orden correcto |
 | `MISSING_WORD` | `text`, `gaps` (lista de `{ options, correct_index }`) | un `___` en `text` por hueco; entre 1 y 5 huecos; entre 2 y 4 opciones distintas por hueco |
+| `NUMERIC` | `expected_value`, `tolerance` (números) | `tolerance` mayor o igual a 0; `expected_value` tiene que aparecer en `source.text` (con coma o punto decimal) |
+| `CLOZE` | `text`, `blanks` (lista de `{ type, points, ... }`) | un `___` en `text` por hueco; entre 2 y 5 huecos; cada hueco es `MULTIPLE_CHOICE`, `SHORT_ANSWER` o `NUMERIC`, con los campos y las reglas de ese tipo; `points` mayor que 0 (1 por defecto) |
 
 `source` lleva `document_id`, `document_name`, `page_number`, `chunk_index` y `text` (copia del
 fragmento usado, que es lo que ve el docente al revisar).
@@ -60,14 +62,14 @@ fragmento usado, que es lo que ve el docente al revisar).
 Los límites son configurables en el servicio (`llm.generator.*`); los valores de arriba son los
 predeterminados.
 
-## 3. Ejemplo completo (los siete tipos)
+## 3. Ejemplo completo (los nueve tipos)
 
 ```json
 {
   "contract_version": "1.0-EJEMPLO",
   "evaluation_id": "b1e2c3d4-0100-4a00-8000-000000000100",
   "course_cohort_id": "b1e2c3d4-0003-4a00-8000-000000000003",
-  "generation": { "prompt_version": "generator-theory-v2", "model": "fake-gen-v1" },
+  "generation": { "prompt_version": "generator-theory-v3", "model": "fake-gen-v1" },
   "questions": [
     {
       "question_id": "b1e2c3d4-0101-4a00-8000-000000000101",
@@ -135,6 +137,28 @@ predeterminados.
       "text": "Las operaciones básicas de una pila son apilar y ___.",
       "gaps": [{ "options": ["desapilar", "encolar", "ordenar"], "correct_index": 0 }],
       "difficulty": "EASY",
+      "source": { "...": "mismo formato que arriba" }
+    },
+    {
+      "question_id": "b1e2c3d4-0108-4a00-8000-000000000108",
+      "type": "NUMERIC",
+      "statement": "¿Cuántos hijos tiene como máximo cada nodo de un árbol binario?",
+      "expected_value": 2,
+      "tolerance": 0,
+      "difficulty": "EASY",
+      "source": { "...": "mismo formato que arriba" }
+    },
+    {
+      "question_id": "b1e2c3d4-0109-4a00-8000-000000000109",
+      "type": "CLOZE",
+      "statement": "Completá el texto sobre tablas hash.",
+      "text": "Una tabla hash se ___ cuando el factor de carga supera ___; para resolver colisiones puede usar ___.",
+      "blanks": [
+        { "type": "SHORT_ANSWER", "points": 1, "correct_answer": "redimensiona" },
+        { "type": "NUMERIC", "points": 1, "expected_value": 0.75, "tolerance": 0 },
+        { "type": "MULTIPLE_CHOICE", "points": 1, "options": ["encadenamiento", "recursión", "ordenamiento", "herencia"], "correct_option_index": 0 }
+      ],
+      "difficulty": "MEDIUM",
       "source": { "...": "mismo formato que arriba" }
     }
   ]

@@ -39,6 +39,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -143,19 +144,74 @@ public class DraftReviewService {
     }
   }
 
-  /** Campos editables de emparejar, ordenar y completar.
-   * @param pairs pares de emparejar
+  /** @param pairs pares de emparejar
    * @param orderedItems elementos de ordenar, en el orden correcto
-   * @param text texto de completar, con un marcador por hueco
-   * @param gaps huecos de completar */
+   * @param text texto de completar o de Cloze, con un marcador por hueco
+   * @param gaps huecos de completar
+   * @param numeric valor y margen de la numérica
+   * @param blanks huecos de Cloze */
   public record StructuredEdit(
       List<QuestionAnswer.Pair> pairs,
       List<String> orderedItems,
       String text,
-      List<QuestionAnswer.Gap> gaps) {
+      List<QuestionAnswer.Gap> gaps,
+      NumericEdit numeric,
+      List<BlankEdit> blanks) {
 
     /** Sin campos estructurados. */
     public static final StructuredEdit NONE = new StructuredEdit(null, null, null, null);
+
+    /** Edición de emparejar, ordenar y completar, sin numérica ni Cloze.
+     * @param pairsParam pares de emparejar
+     * @param orderedItemsParam elementos de ordenar
+     * @param textParam texto de completar
+     * @param gapsParam huecos de completar */
+    public StructuredEdit(
+        List<QuestionAnswer.Pair> pairsParam,
+        List<String> orderedItemsParam,
+        String textParam,
+        List<QuestionAnswer.Gap> gapsParam) {
+      this(pairsParam, orderedItemsParam, textParam, gapsParam, null, null);
+    }
+  }
+
+  /** Valor y margen de una numérica; los nulos los rechaza el lector.
+   * @param expectedValue valor esperado
+   * @param tolerance margen aceptado */
+  public record NumericEdit(BigDecimal expectedValue, BigDecimal tolerance) {
+
+    // Mismas claves que pide el prompt; un nulo viaja como null.
+    void putInto(Map<String, Object> model) {
+      model.put("expectedValue", expectedValue);
+      model.put("tolerance", tolerance);
+    }
+  }
+
+  /** @param type tipo del hueco, en texto: uno inválido responde 400
+   * @param points puntaje del hueco
+   * @param options opciones, si es de opción múltiple
+   * @param correctOptionIndex opción correcta, si es de opción múltiple
+   * @param expectedAnswer palabra, si es de una palabra
+   * @param numeric valor y margen, si es numérico */
+  public record BlankEdit(
+      String type,
+      BigDecimal points,
+      List<String> options,
+      Integer correctOptionIndex,
+      String expectedAnswer,
+      NumericEdit numeric) {
+
+    // El hueco con las claves que pide el prompt; el lector valida según el tipo.
+    Map<String, Object> model() {
+      Map<String, Object> model = new LinkedHashMap<>();
+      model.put("type", type);
+      model.put("points", points);
+      model.put("options", options);
+      model.put("correctOptionIndex", correctOptionIndex);
+      model.put("correctAnswer", expectedAnswer);
+      (numeric == null ? new NumericEdit(null, null) : numeric).putInto(model);
+      return model;
+    }
   }
 
   /**
@@ -488,6 +544,14 @@ public class DraftReviewService {
         model.put("text", structured(command).text());
         model.put("gaps", gapsModel(structured(command).gaps()));
       }
+      case NUMERIC -> {
+        NumericEdit numeric = structured(command).numeric();
+        (numeric == null ? new NumericEdit(null, null) : numeric).putInto(model);
+      }
+      case CLOZE -> {
+        model.put("text", structured(command).text());
+        model.put("blanks", blanksModel(structured(command).blanks()));
+      }
       default -> throw new IllegalStateException("Tipo de pregunta desconocido: " + type);
     }
     try {
@@ -513,6 +577,16 @@ public class DraftReviewService {
     }
     return gaps.stream()
         .map(gap -> Map.<String, Object>of("options", gap.options(), "correctIndex", gap.correctIndex()))
+        .toList();
+  }
+
+  // Un hueco nulo queda vacío y el lector lo rechaza por su tipo.
+  private static List<Map<String, Object>> blanksModel(List<BlankEdit> blanks) {
+    if (blanks == null) {
+      return List.of();
+    }
+    return blanks.stream()
+        .map(blank -> blank == null ? Map.<String, Object>of() : blank.model())
         .toList();
   }
 

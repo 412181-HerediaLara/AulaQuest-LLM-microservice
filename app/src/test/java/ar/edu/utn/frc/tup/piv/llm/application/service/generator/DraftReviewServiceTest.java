@@ -50,10 +50,12 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.SourceFragment;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -408,6 +410,103 @@ class DraftReviewServiceTest {
         .isInstanceOf(InvalidQuestionException.class)
         .hasMessageContaining("cada hueco debe tener entre")
         .hasMessageContaining("cada opción de un hueco");
+    verify(store, never()).updateQuestion(any(), any(), any());
+  }
+
+  private static final DraftReviewService.NumericEdit NO_NUMBER = new DraftReviewService.NumericEdit(null, null);
+
+  private static final QuestionAnswer.Cloze CLOZE =
+      new QuestionAnswer.Cloze(
+          "Una pila ___ y una cola ___.",
+          List.of(
+              new QuestionAnswer.Blank(BigDecimal.ONE, new QuestionAnswer.SingleWord("apila")),
+              new QuestionAnswer.Blank(BigDecimal.ONE, new QuestionAnswer.SingleWord("encola"))));
+
+  private static DraftReviewService.StructuredEdit numericEdit(BigDecimal value, BigDecimal tolerance) {
+    return new DraftReviewService.StructuredEdit(
+        null, null, null, null, new DraftReviewService.NumericEdit(value, tolerance), null);
+  }
+
+  private static DraftReviewService.StructuredEdit clozeEdit(
+      String text, List<DraftReviewService.BlankEdit> blanks) {
+    return new DraftReviewService.StructuredEdit(null, null, text, null, null, blanks);
+  }
+
+  private void assertRejected(
+      ReviewedQuestion question, DraftReviewService.StructuredEdit structured, String error) {
+    lockReturns(draft(question));
+    assertThatThrownBy(
+            () ->
+                service.editQuestion(
+                    cohort,
+                    requestId,
+                    question.id(),
+                    new DraftReviewService.EditCommand(LONG_STATEMENT, null, null, null, null, structured),
+                    actor))
+        .isInstanceOf(InvalidQuestionException.class)
+        .hasMessageContaining(error);
+  }
+
+  @Test
+  void editsNumericAndClozeThroughTheSameValidation() {
+    var numeric =
+        editStructured(
+            structuredQuestion(new QuestionAnswer.Numeric(BigDecimal.TEN, BigDecimal.ZERO)),
+            numericEdit(new BigDecimal("3.5"), new BigDecimal("0.5")));
+    assertThat(numeric.answer())
+        .isEqualTo(new QuestionAnswer.Numeric(new BigDecimal("3.5"), new BigDecimal("0.5")));
+
+    var cloze =
+        editStructured(
+            structuredQuestion(CLOZE),
+            clozeEdit(
+                "Se ___ al superar ___; usa ___.",
+                List.of(
+                    new DraftReviewService.BlankEdit("SHORT_ANSWER", new BigDecimal("2"), null, null, "pila", null),
+                    new DraftReviewService.BlankEdit(
+                        "NUMERIC", BigDecimal.ONE, null, null, null,
+                        new DraftReviewService.NumericEdit(new BigDecimal("0.75"), BigDecimal.ZERO)),
+                    new DraftReviewService.BlankEdit(
+                        "MULTIPLE_CHOICE", new BigDecimal("0.5"), List.of("a", "b", "c", "d"), 3, null, NO_NUMBER))));
+    assertThat(cloze.answer())
+        .isEqualTo(
+            new QuestionAnswer.Cloze(
+                "Se ___ al superar ___; usa ___.",
+                List.of(
+                    new QuestionAnswer.Blank(new BigDecimal("2"), new QuestionAnswer.SingleWord("pila")),
+                    new QuestionAnswer.Blank(
+                        BigDecimal.ONE, new QuestionAnswer.Numeric(new BigDecimal("0.75"), BigDecimal.ZERO)),
+                    new QuestionAnswer.Blank(
+                        new BigDecimal("0.5"), new QuestionAnswer.Choice(List.of("a", "b", "c", "d"), 3)))));
+    assertThat(cloze.edited()).isTrue();
+  }
+
+  @Test
+  void anInvalidNumericOrClozeEditIsRejectedAndNothingIsSaved() {
+    var numeric = structuredQuestion(new QuestionAnswer.Numeric(BigDecimal.TEN, BigDecimal.ZERO));
+    assertRejected(numeric, DraftReviewService.StructuredEdit.NONE, "expectedValue debe ser un número");
+    assertRejected(numeric, numericEdit(BigDecimal.ONE, new BigDecimal("-1")), "tolerance debe ser");
+
+    var cloze = structuredQuestion(CLOZE);
+    assertRejected(cloze, DraftReviewService.StructuredEdit.NONE, "blanks debe tener entre 2 y 5 huecos");
+    var word = new DraftReviewService.BlankEdit("SHORT_ANSWER", BigDecimal.ONE, null, null, "pila", null);
+    assertRejected(
+        cloze,
+        clozeEdit("Una pila ___ y una cola ___.", Arrays.asList(word, null)),
+        "hueco 2: type debe ser");
+    assertRejected(
+        cloze,
+        clozeEdit(
+            "Una pila ___ y una cola ___.",
+            List.of(word, new DraftReviewService.BlankEdit("SHORT_ANSWER", null, null, null, "cola", null))),
+        "hueco 2: points debe ser un número mayor que 0");
+    assertRejected(
+        cloze,
+        clozeEdit(
+            "Una pila ___ y una cola ___.",
+            List.of(word, new DraftReviewService.BlankEdit("NUMERIC", BigDecimal.ONE, null, null, null, null))),
+        "hueco 2: expectedValue debe ser un número");
+    assertRejected(cloze, clozeEdit("Sin huecos en este texto.", List.of(word, word)), "text debe tener un ___");
     verify(store, never()).updateQuestion(any(), any(), any());
   }
 
