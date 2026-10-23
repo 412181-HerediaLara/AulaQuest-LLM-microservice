@@ -53,8 +53,9 @@ class CalibrationRebaseExpirationIT extends AbstractIntegrationIT {
     assertThat(result.state()).isEqualTo("REVIEW_REQUIRED");
     verify(hierarchy).saveOverlay(org.mockito.ArgumentMatchers.any(), eq(caller));
     assertThatThrownBy(() -> new CalibrationRebaseService(hierarchy).rebase(course, challenge,
-        nextBaseline, 1, caller)).isInstanceOf(IllegalStateException.class)
-        .hasMessage("CALIBRATION_REBASE_CONFLICT");
+        nextBaseline, 1, caller))
+        .isInstanceOfSatisfying(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class,
+            error -> assertThat(error.code()).isEqualTo("CALIBRATION_REBASE_CONFLICT"));
   }
 
   @Test

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -17,7 +18,7 @@ import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 /** Un request con principal de servicio y un {@code X-User-Id} forjado: el filtro
  * ignora ese header porque solo un principal {@code user} lo usa. El actor no
@@ -104,10 +105,10 @@ class ForgedUserIdOnServicePrincipalTest {
 
     assertThatThrownBy(() -> rag.requireLearner(null))
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
+            CodedException.class,
             e -> {
-              assertThat(e.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-              assertThat(e.getReason()).isEqualTo("Identidad delegada ausente");
+              assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.FORBIDDEN);
+              assertThat(e.getMessage()).isEqualTo("Identidad delegada ausente");
             });
     assertThat(SecurityContextHolder.getContext().getAuthentication().getName())
         .isEqualTo(SERVICE);

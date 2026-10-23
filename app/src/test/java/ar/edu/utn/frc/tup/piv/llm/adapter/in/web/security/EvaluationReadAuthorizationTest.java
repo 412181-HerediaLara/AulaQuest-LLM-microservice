@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -14,7 +15,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 class EvaluationReadAuthorizationTest {
 
@@ -103,7 +104,7 @@ class EvaluationReadAuthorizationTest {
 
   private static void assertStatus(Runnable call, HttpStatus expected) {
     assertThatThrownBy(call::run)
-        .isInstanceOfSatisfying(ResponseStatusException.class,
-            e -> assertThat(e.getStatusCode()).isEqualTo(expected));
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(LlmErrorCode.statusOf(e)).isEqualTo(expected));
   }
 }

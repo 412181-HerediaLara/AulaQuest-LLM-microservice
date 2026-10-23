@@ -16,29 +16,30 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class CourseAiSetupController {
   /** Lo que recibe el cliente viejo. */
-  static final String DEPRECATED = "El paso único ya no existe: las funciones del curso usan la IA de la plataforma"
+  static final String DEPRECATED = "El paso Ãºnico ya no existe: las funciones del curso usan la IA de la plataforma"
       + " y tu key personal se activa en \"Tu key en este curso\"";
 
-  /** Autorización base. */
+  /** AutorizaciÃ³n base. */
   private final GoldenSetAuthorization authorization;
 
   /** Docente activo del curso. */
   private final CourseAuthorization courses;
 
-  /** @param authorizationParam autorización base
-   * @param coursesParam autorización de docente del curso */
+  /** @param authorizationParam autorizaciÃ³n base
+   * @param coursesParam autorizaciÃ³n de docente del curso */
   public CourseAiSetupController(GoldenSetAuthorization authorizationParam, CourseAuthorization coursesParam) {
     this.authorization = authorizationParam;
     this.courses = coursesParam;
   }
 
   /** @param courseId curso
-   * @throws IllegalArgumentException siempre (422), después de autorizar */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     siempre (422), despuÃ©s de autorizar */
   @Deprecated(since = "4.7.0")
   @PostMapping("${app.api.private-path}/courses/{courseId}/ai-setup")
   public void apply(@PathVariable UUID courseId) {
     GatewayUserSupport.requireHumanTeacherAccount();
     courses.requireCourseManager(courseId, authorization::require);
-    throw new IllegalArgumentException(DEPRECATED);
+    throw LlmErrorCode.LLM_AI_SETUP_DEPRECATED.exception(DEPRECATED);
   }
 }

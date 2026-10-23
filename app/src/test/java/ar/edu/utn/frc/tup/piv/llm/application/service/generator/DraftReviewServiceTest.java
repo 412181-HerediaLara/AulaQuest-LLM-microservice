@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GeneratorMaterialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.QuestionModelPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
@@ -62,6 +63,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpStatus;
 import org.springframework.transaction.support.TransactionOperations;
 
 /** Editar, descartar y regenerar una pregunta del borrador sin tocar las demás. */
@@ -628,7 +630,9 @@ class DraftReviewServiceTest {
     lockReturns(draft);
 
     assertThatThrownBy(() -> service.approve(cohort, requestId, false, actor))
-        .isInstanceOf(IllegalStateException.class);
+        .satisfies(error -> CodedAssertions.assertCoded(
+            error, "LLM_DRAFT_NO_APPROVED_QUESTIONS", HttpStatus.CONFLICT))
+        .hasMessage("Debe haber al menos una pregunta aprobada");
     verify(store, never()).markApproved(any(), any(), any());
   }
 

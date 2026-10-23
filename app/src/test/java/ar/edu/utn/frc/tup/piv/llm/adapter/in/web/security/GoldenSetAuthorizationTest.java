@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -14,7 +15,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 class GoldenSetAuthorizationTest {
 
@@ -237,15 +238,15 @@ class GoldenSetAuthorizationTest {
       org.assertj.core.api.ThrowableAssert.ThrowingCallable callable) {
     assertThatThrownBy(callable)
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED));
+            CodedException.class,
+            exception -> assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.UNAUTHORIZED));
   }
 
   private static void assertForbidden(
       org.assertj.core.api.ThrowableAssert.ThrowingCallable callable) {
     assertThatThrownBy(callable)
         .isInstanceOfSatisfying(
-            ResponseStatusException.class,
-            exception -> assertThat(exception.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
+            CodedException.class,
+            exception -> assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.FORBIDDEN));
   }
 }

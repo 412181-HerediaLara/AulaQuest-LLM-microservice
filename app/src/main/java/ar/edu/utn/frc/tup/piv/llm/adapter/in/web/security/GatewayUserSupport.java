@@ -1,14 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Usuario que llama por el Gateway con su propia sesión (ADR-027 §7). */
 public final class GatewayUserSupport {
@@ -45,15 +44,16 @@ public final class GatewayUserSupport {
    * (PROFESSOR, GESTOR, TEACHER o DOCENTE) tiene keys propias. Un servicio no
    * puede tenerlas.
    * @return el docente que llama
-   * @throws ResponseStatusException 401 sin usuario, 403 si no es docente */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     401 sin usuario, 403 si no es docente */
   public static CallerIdentity requireHumanTeacherAccount() {
     CallerIdentity user = gatewayUser().orElseThrow(
-        () -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Requiere un usuario"));
+        () -> LlmErrorCode.UNAUTHENTICATED.exception("Requiere un usuario"));
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
     boolean teacher = GatewayIdentitySupport.detailsOf(auth).userRoles().stream()
         .anyMatch(role -> GatewayIdentitySupport.isTeacherRole(role) || "GESTOR".equalsIgnoreCase(role.trim()));
     if (!teacher) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Requiere rol de docente");
+      throw LlmErrorCode.FORBIDDEN.exception("Requiere rol de docente");
     }
     return user;
   }
@@ -61,14 +61,15 @@ public final class GatewayUserSupport {
   /** Usuario: exige ADMIN. Servicio: aplica la regla que ya tenía.
    * @param serviceRule autorización vigente para servicios
    * @return el usuario ADMIN o la identidad que resuelva la regla
-   * @throws ResponseStatusException 403 si el usuario no es ADMIN */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     403 si el usuario no es ADMIN */
   public static CallerIdentity requireAdminUserOr(Supplier<CallerIdentity> serviceRule) {
     Optional<CallerIdentity> user = gatewayUser();
     if (user.isEmpty()) {
       return serviceRule.get();
     }
     if (!callerIsAdmin()) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Requiere rol ADMIN");
+      throw LlmErrorCode.FORBIDDEN.exception("Requiere rol ADMIN");
     }
     return user.get();
   }

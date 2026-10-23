@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertFieldRequired;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -10,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseGoldenSetRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
@@ -19,10 +22,12 @@ import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetDetail;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
 
 class CourseGoldenSetServiceCoverageTest {
   private final ObjectMapper mapper = new ObjectMapper();
@@ -51,11 +56,42 @@ class CourseGoldenSetServiceCoverageTest {
     var service = new CourseGoldenSetService(repository);
     UUID course = UUID.randomUUID(), version = UUID.randomUUID();
     assertThatThrownBy(() -> service.getDetails(course, List.of()))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertVersionIdsOutOfRange(error))
+        .hasMessage("versionIds debe contener entre 1 y 100 versiones");
+    var tooMany = java.util.stream.Stream.generate(UUID::randomUUID).limit(101).toList();
+    assertThatThrownBy(() -> service.getDetails(course, tooMany))
+        .satisfies(error -> assertVersionIdsOutOfRange(error));
+    assertThatThrownBy(() -> service.getDetails(course, null))
+        .satisfies(error -> assertVersionIdsOutOfRange(error));
     var draft = new GoldenSetDetail(version, UUID.randomUUID(), "A", 1, "DRAFT", null, List.of());
     when(repository.findDetails(course, List.of(version))).thenReturn(List.of(draft));
     assertThatThrownBy(() -> service.getDetails(course, List.of(version)))
-        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
+  }
+
+  @Test
+  void rejectsDuplicatedVersionIds() {
+    var service = new CourseGoldenSetService(mock(CourseGoldenSetRepository.class));
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID();
+    assertThatThrownBy(() -> service.getDetails(course, List.of(version, version)))
+        .satisfies(
+            error -> {
+              assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY);
+              assertThat(((CodedException) error).errors())
+                  .containsExactly(
+                      Map.of("field", "versionIds", "code", "VALIDATION_DUPLICATE", "params", Map.of()));
+            })
+        .hasMessage("versionIds no debe contener valores duplicados");
+  }
+
+  private static void assertVersionIdsOutOfRange(Throwable error) {
+    assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(((CodedException) error).errors())
+        .containsExactly(
+            Map.of(
+                "field", "versionIds",
+                "code", "VALIDATION_OUT_OF_RANGE",
+                "params", Map.of("min", 1, "max", 100)));
   }
 
   @Test
@@ -66,8 +102,9 @@ class CourseGoldenSetServiceCoverageTest {
     when(repository.copyPublishedPlatformVersion(course, base, actor.delegatedUserId()))
         .thenThrow(new DuplicateKeyException("dup"));
     assertThatThrownBy(() -> service.copyFromPublishedBase(course, base, actor))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("El curso ya posee un Golden Set");
+        .satisfies(error -> assertCoded(error, "LLM_GOLDEN_SET_ALREADY_EXISTS", HttpStatus.CONFLICT))
+        .hasMessage("El curso ya posee un Golden Set")
+        .hasCauseInstanceOf(DuplicateKeyException.class);
   }
 
   @Test
@@ -92,7 +129,8 @@ class CourseGoldenSetServiceCoverageTest {
     when(repository.copyPublishedPlatformVersion(course, base, actor.delegatedUserId()))
         .thenReturn(Optional.empty());
     assertThatThrownBy(() -> service.copyFromPublishedBase(course, base, actor))
-        .isInstanceOf(IllegalStateException.class)
+        .satisfies(
+            error -> assertCoded(error, "LLM_GOLDEN_SET_BASE_NOT_PUBLISHED", HttpStatus.CONFLICT))
         .hasMessage("La versión base no existe o no está publicada");
   }
 
@@ -117,10 +155,10 @@ class CourseGoldenSetServiceCoverageTest {
     var service = new CourseGoldenSetService(repository);
     UUID course = UUID.randomUUID();
     assertThatThrownBy(() -> service.createDraft(course, "  ", actor))
-        .isInstanceOf(IllegalArgumentException.class)
+        .satisfies(error -> assertFieldRequired(error, "name"))
         .hasMessage("El Golden Set debe tener un nombre");
     assertThatThrownBy(() -> service.createDraft(course, null, actor))
-        .isInstanceOf(IllegalArgumentException.class);
+        .satisfies(error -> assertFieldRequired(error, "name"));
     verify(repository, never()).createDraft(any(), any(), any());
   }
 
@@ -227,7 +265,7 @@ class CourseGoldenSetServiceCoverageTest {
     when(repository.findDetail(course, version)).thenReturn(Optional.of(detail));
     when(repository.publishDraft(course, version)).thenReturn(false);
     assertThatThrownBy(() -> service.publish(course, version, actor))
-        .isInstanceOf(IllegalStateException.class)
+        .satisfies(error -> assertNotDraft(error))
         .hasMessage("El Golden Set no existe en el curso o ya no es un borrador");
   }
 
@@ -304,8 +342,47 @@ class CourseGoldenSetServiceCoverageTest {
     when(repository.updateDraftCase(course, version, version, validInput()))
         .thenReturn(Optional.empty());
     assertThatThrownBy(() -> service.updateCase(course, version, version, validInput(), actor))
-        .isInstanceOf(IllegalStateException.class)
+        .satisfies(error -> assertNotDraft(error))
         .hasMessage("El caso sólo puede editarse en un Golden Set borrador del curso");
+  }
+
+  @Test
+  void rejectsAddingOrDeletingCasesOutsideACourseDraft() throws Exception {
+    var repository = mock(CourseGoldenSetRepository.class);
+    var service = new CourseGoldenSetService(repository);
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID(), caseId = UUID.randomUUID();
+    when(repository.addDraftCase(eq(course), eq(version), any(GoldenSetCaseInput.class)))
+        .thenReturn(Optional.empty());
+    when(repository.deleteDraftCase(course, version, caseId)).thenReturn(false);
+    assertThatThrownBy(() -> service.addCase(course, version, validInput(), actor))
+        .satisfies(error -> assertNotDraft(error))
+        .hasMessage("El caso sólo puede crearse en un Golden Set borrador del curso");
+    assertThatThrownBy(() -> service.deleteCase(course, version, caseId, actor))
+        .satisfies(error -> assertNotDraft(error))
+        .hasMessage("El caso sólo puede quitarse de un Golden Set borrador del curso");
+  }
+
+  private static void assertNotDraft(Throwable error) {
+    assertCoded(
+        error, "LLM_RESOURCE_NOT_DRAFT", HttpStatus.CONFLICT, Map.of("resourceType", "goldenSet"));
+  }
+
+  @Test
+  void rejectsDeletingAGoldenSetThatIsInUse() {
+    var repository = mock(CourseGoldenSetRepository.class);
+    var service = new CourseGoldenSetService(repository);
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID();
+    when(repository.softDeleteUnusedDraft(course, version, actor.delegatedUserId()))
+        .thenReturn(false);
+    assertThatThrownBy(() -> service.deleteUnusedDraft(course, version, actor))
+        .satisfies(
+            error ->
+                assertCoded(
+                    error,
+                    "LLM_RESOURCE_IN_USE",
+                    HttpStatus.CONFLICT,
+                    Map.of("resourceType", "goldenSet")))
+        .hasMessageStartingWith("No se puede eliminar: el Golden Set fue publicado");
   }
 
   @Test
@@ -316,7 +393,13 @@ class CourseGoldenSetServiceCoverageTest {
     when(repository.createNextDraft(course, version, actor.delegatedUserId()))
         .thenReturn(Optional.empty());
     assertThatThrownBy(() -> service.createNextVersion(course, version, actor))
-        .isInstanceOf(IllegalStateException.class)
+        .satisfies(
+            error ->
+                assertCoded(
+                    error,
+                    "LLM_VERSION_SOURCE_NOT_PUBLISHED",
+                    HttpStatus.CONFLICT,
+                    Map.of("resourceType", "goldenSet")))
         .hasMessage("Solo una versión publicada del curso puede originar una nueva versión");
   }
 

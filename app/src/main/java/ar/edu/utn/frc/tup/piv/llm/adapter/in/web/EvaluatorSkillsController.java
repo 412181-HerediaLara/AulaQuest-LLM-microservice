@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.EvaluatorSkill;
@@ -10,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluatorSkillsService;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -23,7 +25,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Consulta y edición de las skills de evaluador habilitadas por curso. */
 @RestController
@@ -105,10 +106,14 @@ public class EvaluatorSkillsController {
   public SkillContentResponse getSkillContent(@PathVariable String skillKey) {
     CallerIdentity actor = authorization.requireHumanTeacher();
     EvaluatorSkill skill = repository.findByKey(skillKey)
-        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Skill no encontrada"));
+        .orElseThrow(
+            () -> LlmErrorCode.NOT_FOUND.exception("Skill no encontrada", Map.of("skillKey", skillKey)));
 
     String instruction = repository.getSystemInstruction(skillKey, actor.delegatedUserId())
-        .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "No autorizado a ver esta skill"));
+        .orElseThrow(
+            () ->
+                LlmErrorCode.FORBIDDEN.exception(
+                    "No autorizado a ver esta skill", Map.of("skillKey", skillKey)));
 
     return new SkillContentResponse(
         skill.skillKey(),
@@ -130,7 +135,13 @@ public class EvaluatorSkillsController {
       @RequestBody CloneSkillRequest request) {
     CallerIdentity actor = authorization.requireHumanTeacher();
     if (request == null || request.newSkillKey() == null || request.newSkillKey().isBlank()) {
-      throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, "La nueva clave de skill es obligatoria");
+      throw new CodedException(
+          LlmErrorCode.VALIDATION_ERROR.code(),
+          "La nueva clave de skill es obligatoria",
+          Map.of(),
+          List.of(ProblemDetailsFactory.validationError("newSkillKey", LlmErrorCode.VALIDATION_REQUIRED)),
+          null)
+          .withHttpStatus(HttpStatus.UNPROCESSABLE_ENTITY.value());
     }
     EvaluatorSkill cloned = repository.cloneSkill(
         skillKey,
@@ -161,7 +172,8 @@ public class EvaluatorSkillsController {
   public void addFavorite(@PathVariable String skillKey) {
     CallerIdentity actor = authorization.requireHumanTeacher();
     EvaluatorSkill skill = repository.findByKey(skillKey)
-        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Skill no encontrada"));
+        .orElseThrow(
+            () -> LlmErrorCode.NOT_FOUND.exception("Skill no encontrada", Map.of("skillKey", skillKey)));
     repository.addFavorite(actor.delegatedUserId(), skillKey, skill.version());
   }
 

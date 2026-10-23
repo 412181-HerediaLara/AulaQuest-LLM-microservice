@@ -24,7 +24,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationMigrationConfir
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationVerificationIdempotency;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.CalibrationMigrationPreview;
@@ -149,12 +149,11 @@ class CalibrationProfileContractControllerTest {
     when(identity.requireHumanTeacher()).thenReturn(actor);
     when(identity.requireHumanTeacher()).thenReturn(actor);
     var input = new ActivationInput(runId, "preview-token", Set.of());
-    doThrow(new org.springframework.web.server.ResponseStatusException(
-            org.springframework.http.HttpStatus.FORBIDDEN, "El actor no tiene permisos de escritura en este curso"))
+    doThrow(LlmErrorCode.FORBIDDEN.exception("El actor no tiene permisos de escritura en este curso"))
         .when(authorization).requireCourseMutation(course, actor);
 
     assertThatThrownBy(() -> controller.activate(course, input, request(key)))
-        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class)
         .hasMessageContaining("El actor no tiene permisos de escritura en este curso");
   }
 
@@ -212,8 +211,9 @@ class CalibrationProfileContractControllerTest {
     requestWithoutKey.addHeader("X-Request-Id", "request-123");
 
     assertThatThrownBy(() -> controller.activationPreview(course, runId, requestWithoutKey))
-        .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("400");
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(400));
     verifyNoInteractions(previews, idempotency);
   }
 
@@ -229,8 +229,9 @@ class CalibrationProfileContractControllerTest {
     badRequest.addHeader("X-Request-Id", "request-123");
 
     assertThatThrownBy(() -> controller.activationPreview(course, runId, badRequest))
-        .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("400");
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(400));
     verifyNoInteractions(previews, idempotency);
   }
 
@@ -245,8 +246,9 @@ class CalibrationProfileContractControllerTest {
     requestWithoutRequestId.addHeader("Idempotency-Key", UUID.randomUUID().toString());
 
     assertThatThrownBy(() -> controller.activate(course, input, requestWithoutRequestId))
-        .isInstanceOf(ResponseStatusException.class)
-        .hasMessageContaining("400");
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            e -> assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(400));
     verifyNoInteractions(activation, idempotency);
   }
 

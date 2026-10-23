@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialInUseException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelLimitException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelNotRegistrableException;
@@ -33,6 +35,8 @@ public class ProviderCredentialAdminService {
 
   /** Nanosegundos por milisegundo, para medir la prueba de conexión. */
   private static final long NANOS_PER_MILLI = 1_000_000L;
+  /** Estado HTTP histórico de las entradas inválidas de este servicio (422). */
+  private static final int HTTP_UNPROCESSABLE = 422;
 
   /** Credenciales y modelos. */
   private final ProviderCredentialPort repository;
@@ -136,7 +140,10 @@ public class ProviderCredentialAdminService {
     Credential current = owned(scope, id);
     if (!"ACTIVE".equals(current.state())) {
       // Compatibilidad con el contrato previo: quitar una ya quitada es 409, no 404.
-      throw new IllegalStateException("La credencial no está activa");
+      throw new CodedException(
+          CatalogCodes.LLM_CREDENTIAL_NOT_ACTIVE,
+          "La credencial no está activa",
+          Map.of("credentialId", id));
     }
     var usages = admin.usages(id);
     if (!usages.isEmpty()) {
@@ -216,14 +223,23 @@ public class ProviderCredentialAdminService {
       return new RegisteredModel(same.get().id(), same.get().modelId(), same.get().kind());
     }
     if (!allowlist.allowed(model)) {
-      throw new ModelNotRegistrableException("El modelo " + model + " no está habilitado en este servidor.");
+      throw new CodedException(
+              CatalogCodes.LLM_MODEL_NOT_ENABLED,
+              "El modelo " + model + " no está habilitado en este servidor.",
+              Map.of("modelId", model))
+          .withHttpStatus(HTTP_UNPROCESSABLE);
     }
     // La misma lista que "Probar conexión": por API no se registra un modelo de
     // chat que el selector no ofrece. Los embeddings no pasan por esa lista,
-    // pero pedir kind embedding no alcanza: el nombre tiene que decirlo.
+    // pero pedir kind embedding no alcanza: el nombre tiene que decirlo. Una
+    // credencial reservada a la moderación (OpenAI oficial) tampoco los registra.
     String resolvedKind = kindOf(model, kind);
     boolean embedding = "embedding".equals(resolvedKind) && ModelKinds.namedEmbedding(model);
-    if (!embedding && !registry.required(current.providerKey()).isRegistrable(current.configuration(), model)) {
+    var adapter = registry.required(current.providerKey());
+    boolean registrable = embedding
+        ? adapter.registersEmbeddings(current.configuration())
+        : adapter.isRegistrable(current.configuration(), model);
+    if (!registrable) {
       throw new ModelNotRegistrableException(
           "El modelo " + model + " no está disponible en «" + current.displayName() + "».");
     }

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.security;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -14,7 +15,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 class RagGatewayAuthorizationTest {
   private static final String TRUSTED_SERVICE = "practice-service";
@@ -79,13 +80,13 @@ class RagGatewayAuthorizationTest {
     authenticate("another-service", REQUIRED_SCOPE, UUID.randomUUID().toString());
 
     assertThatThrownBy(authorization::require)
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .satisfies(
             ex -> {
-              var rse = (ResponseStatusException) ex;
-              assertThat(rse.getStatusCode())
+              var rse = (CodedException) ex;
+              assertThat(LlmErrorCode.statusOf(rse))
                   .isEqualTo(org.springframework.http.HttpStatus.UNAUTHORIZED);
-              assertThat(rse.getReason()).isEqualTo("Falta el permiso requerido");
+              assertThat(rse.getMessage()).isEqualTo("Falta el permiso requerido");
             });
   }
 
@@ -94,13 +95,13 @@ class RagGatewayAuthorizationTest {
     authenticate(TRUSTED_SERVICE, "llm.tutor.interact", UUID.randomUUID().toString());
 
     assertThatThrownBy(authorization::require)
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .satisfies(
             ex -> {
-              var rse = (ResponseStatusException) ex;
-              assertThat(rse.getStatusCode())
+              var rse = (CodedException) ex;
+              assertThat(LlmErrorCode.statusOf(rse))
                   .isEqualTo(org.springframework.http.HttpStatus.UNAUTHORIZED);
-              assertThat(rse.getReason()).isEqualTo("Falta el permiso requerido");
+              assertThat(rse.getMessage()).isEqualTo("Falta el permiso requerido");
             });
   }
 
@@ -109,13 +110,13 @@ class RagGatewayAuthorizationTest {
     authenticate(TRUSTED_SERVICE, null, UUID.randomUUID().toString());
 
     assertThatThrownBy(authorization::require)
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .satisfies(
             ex -> {
-              var rse = (ResponseStatusException) ex;
-              assertThat(rse.getStatusCode())
+              var rse = (CodedException) ex;
+              assertThat(LlmErrorCode.statusOf(rse))
                   .isEqualTo(org.springframework.http.HttpStatus.UNAUTHORIZED);
-              assertThat(rse.getReason()).isEqualTo("Falta el permiso requerido");
+              assertThat(rse.getMessage()).isEqualTo("Falta el permiso requerido");
             });
   }
 
@@ -124,13 +125,13 @@ class RagGatewayAuthorizationTest {
     authenticate(TRUSTED_SERVICE, REQUIRED_SCOPE, null);
 
     assertThatThrownBy(authorization::require)
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .satisfies(
             ex -> {
-              var rse = (ResponseStatusException) ex;
-              assertThat(rse.getStatusCode())
+              var rse = (CodedException) ex;
+              assertThat(LlmErrorCode.statusOf(rse))
                   .isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN);
-              assertThat(rse.getReason()).isEqualTo("Identidad delegada ausente");
+              assertThat(rse.getMessage()).isEqualTo("Identidad delegada ausente");
             });
   }
 
@@ -139,13 +140,13 @@ class RagGatewayAuthorizationTest {
     authenticate(TRUSTED_SERVICE, REQUIRED_SCOPE, "not-a-uuid");
 
     assertThatThrownBy(authorization::require)
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .satisfies(
             ex -> {
-              var rse = (ResponseStatusException) ex;
-              assertThat(rse.getStatusCode())
+              var rse = (CodedException) ex;
+              assertThat(LlmErrorCode.statusOf(rse))
                   .isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN);
-              assertThat(rse.getReason()).isEqualTo("Identidad delegada inválida");
+              assertThat(rse.getMessage()).isEqualTo("Identidad delegada inválida");
             });
   }
 }

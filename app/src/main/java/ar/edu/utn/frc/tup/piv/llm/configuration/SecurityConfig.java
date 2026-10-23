@@ -1,9 +1,17 @@
 package ar.edu.utn.frc.tup.piv.llm.configuration;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProblemDetailsFactory;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.net.URI;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -11,22 +19,31 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
 /** Stateless, sin CSRF/basic/form. Lo público sale de `${app.api.public-path}`
- * por @Value, NUNCA literal. 401/403 en application/problem+json con `type`.
+ * por @Value, NUNCA literal. 401/403 en application/problem+json con `code`.
  * DEC-08: NO hay `.oauth2ResourceServer(...)`. El JWT lo valida el gateway.
  * <p>Incluye el matcher exacto `publicPath` ADEMÁS de `publicPath + "/**"`. */
 @Configuration
 @EnableMethodSecurity
 public class SecurityConfig {
 
+  /** Tipo del problema de autenticación. */
+  private static final URI UNAUTHENTICATED_TYPE =
+      URI.create("https://tpi.utn.frc/errors/no-autenticado");
+  /** Tipo del problema de autorización. */
+  private static final URI ACCESS_DENIED_TYPE =
+      URI.create("https://tpi.utn.frc/errors/access-denied");
+
   /** Cadena de seguridad: sin sesión/CSRF; identidad resuelta por el filtro.
    * @param http builder de seguridad HTTP de Spring Security
    * @param identityFilter filtro que resuelve la identidad desde los headers
+   * @param objectMapper serializador JSON para los problemas de error
    * @param publicPath prefijo de rutas públicas
    * @return la cadena de filtros configurada */
   @Bean
   SecurityFilterChain chain(
       HttpSecurity http,
       GatewayIdentityFilter identityFilter,
+      ObjectMapper objectMapper,
       @Value("${app.api.public-path}") String publicPath) {
     try {
       return http.csrf(csrf -> csrf.disable())
@@ -49,34 +66,64 @@ public class SecurityConfig {
         .exceptionHandling(
             e ->
                 e.authenticationEntryPoint(
-                        (request, response, ex) -> {
-                          response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-                          response.setContentType("application/problem+json");
-                          response
-                              .getWriter()
-                              .write(
-                                  "{\"type\":\"https://tpi.utn.frc/errors/no-autenticado\",\"title\":\"No"
-                                      + " autenticado\",\"status\":401,\"detail\":\"El request no"
-                                      + " trae headers de identidad validados.\",\"instance\":\""
-                                      + request.getRequestURI()
-                                      + "\"}");
-                        })
+                        (request, response, ex) ->
+                            writeProblem(
+                                response,
+                                objectMapper,
+                                request.getRequestURI(),
+                                new SecurityProblem(
+                                    HttpStatus.UNAUTHORIZED,
+                                    UNAUTHENTICATED_TYPE,
+                                    "No autenticado",
+                                    "El request no trae headers de identidad validados.",
+                                    LlmErrorCode.UNAUTHENTICATED)))
                     .accessDeniedHandler(
-                        (request, response, ex) -> {
-                          response.setStatus(HttpServletResponse.SC_FORBIDDEN);
-                          response.setContentType("application/problem+json");
-                          response
-                              .getWriter()
-                              .write(
-                                  "{\"type\":\"https://tpi.utn.frc/errors/access-denied\",\"title\":\"Access"
-                                      + " denied\",\"status\":403,\"detail\":\"You do not have"
-                                      + " permission for this operation.\",\"instance\":\""
-                                      + request.getRequestURI()
-                                      + "\"}");
-                        }))
+                        (request, response, ex) ->
+                            writeProblem(
+                                response,
+                                objectMapper,
+                                request.getRequestURI(),
+                                new SecurityProblem(
+                                    HttpStatus.FORBIDDEN,
+                                    ACCESS_DENIED_TYPE,
+                                    "Access denied",
+                                    "You do not have permission for this operation.",
+                                    LlmErrorCode.FORBIDDEN))))
           .build();
     } catch (Exception exception) {
       throw new IllegalStateException("No se pudo construir la cadena de seguridad", exception);
     }
   }
+
+  /** Escribe un problema RFC 9457 con la forma común de error.
+   * @param response respuesta HTTP a completar
+   * @param objectMapper serializador JSON
+   * @param requestUri URI pedida
+   * @param spec datos del problema de seguridad
+   * @throws IOException si falla la escritura */
+  private static void writeProblem(
+      HttpServletResponse response,
+      ObjectMapper objectMapper,
+      String requestUri,
+      SecurityProblem spec) throws IOException {
+    ProblemDetail problem =
+        ProblemDetailsFactory.build(
+            spec.status(), spec.detail(), spec.code().code(), null);
+    problem.setType(spec.type());
+    problem.setTitle(spec.title());
+    problem.setInstance(URI.create(requestUri));
+    response.setStatus(spec.status().value());
+    response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+    objectMapper.writeValue(response.getWriter(), problem);
+  }
+
+  /** Problema de seguridad a escribir en la respuesta.
+   * @param status estado HTTP
+   * @param type tipo del problema
+   * @param title título
+   * @param detail detalle para humanos
+   * @param code código del catálogo */
+  private record SecurityProblem(
+      HttpStatus status, URI type, String title, String detail, LlmErrorCode code) { }
+
 }

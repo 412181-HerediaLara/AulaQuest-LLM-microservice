@@ -14,6 +14,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.OpenAnswerGatewayAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.AiCorrectionRefiner;
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.OpenAnswerCorrectionService;
@@ -182,21 +184,28 @@ class OpenAnswerCorrectionControllerTest {
   @Test
   void theSameKeyWhileTheFirstRequestRunsIsAConflict() throws Exception {
     when(idempotency.replay(anyString(), any(), any(), anyString()))
-        .thenThrow(new IllegalStateException("La solicitud original sigue en curso"));
+        .thenThrow(
+            new CodedException(
+                CatalogCodes.LLM_REQUEST_IN_PROGRESS, "La solicitud original sigue en curso"));
 
     mvc.perform(asTheoreticalService(post(path)).content(BODY))
         .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.error").value("request_in_progress"));
+        .andExpect(jsonPath("$.error").value("request_in_progress"))
+        .andExpect(jsonPath("$.code").value("LLM_REQUEST_IN_PROGRESS"));
   }
 
   @Test
   void theSameKeyWithAnotherBodyIsRejected() throws Exception {
     when(idempotency.replay(anyString(), any(), any(), anyString()))
-        .thenThrow(new IllegalArgumentException("La Idempotency-Key fue usada con otro payload"));
+        .thenThrow(
+            new CodedException(
+                CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED,
+                "La Idempotency-Key fue usada con otro payload"));
 
     mvc.perform(asTheoreticalService(post(path)).content(BODY))
         .andExpect(status().isUnprocessableEntity())
-        .andExpect(jsonPath("$.error").value("idempotency_key_reused"));
+        .andExpect(jsonPath("$.error").value("idempotency_key_reused"))
+        .andExpect(jsonPath("$.code").value("LLM_IDEMPOTENCY_KEY_REUSED"));
   }
 
   @Test

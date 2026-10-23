@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.application.requiredresource.SynchronizeRequiredResourceSnapshotUseCase;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -11,6 +13,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /** RFC 7807 mapping for the required-resource HTTP surface. */
 @RestControllerAdvice(assignableTypes = RequiredResourceController.class)
+@Order(Ordered.HIGHEST_PRECEDENCE)
 public final class RequiredResourceProblemHandler {
   /** RFC 7807 property carrying the request correlation id. */
   private static final String REQUEST_ID = "X-Request-Id";
@@ -80,6 +83,6 @@ public final class RequiredResourceProblemHandler {
     problem.setProperty("code", code);
     problem.setProperty("requestId", request.getHeader(REQUEST_ID));
     problem.setProperty("reason", cause.getClass().getSimpleName());
-    return problem;
+    return ProblemDetailsFactory.decorate(problem, code);
   }
 }

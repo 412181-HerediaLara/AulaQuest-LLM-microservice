@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import java.util.UUID;
@@ -8,11 +9,9 @@ import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Contrasta el {@code sender_role} de chat-service con la identidad del
  * Gateway (#4060): servicio confiable con scope, usuario real y su rol. Hasta
@@ -56,8 +55,9 @@ public class AgentGatewayAuthorization {
   /** @param senderRole rol que declara chat-service, ya autorizado por rol
    * @return {@link Decision#DROP} si el rol no coincide con el usuario real
    *     y la validación está activa; {@link Decision#ALLOW} si no
-   * @throws ResponseStatusException 401 si la validación está activa y el
-   *     llamador no es el servicio confiable con su scope */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     401 si la validación está activa y el llamador no es el servicio
+   *     confiable con su scope */
   public Decision check(String senderRole) {
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
     if (GatewayIdentitySupport.isWorkbenchTrusted(auth)) {
@@ -80,7 +80,7 @@ public class AgentGatewayAuthorization {
       return Decision.ALLOW;
     }
     if (!trusted) {
-      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Falta el permiso requerido");
+      throw LlmErrorCode.UNAUTHENTICATED.exception("Falta el permiso requerido");
     }
     if (!consistent) {
       LOG.info("Mención al agente descartada: el rol declarado no coincide con el usuario real");
@@ -106,7 +106,7 @@ public class AgentGatewayAuthorization {
     Authentication auth = SecurityContextHolder.getContext().getAuthentication();
     if (auth == null || GatewayIdentitySupport.isWorkbenchTrusted(auth)
         || !trustedService.equals(auth.getName()) || !GatewayIdentitySupport.hasAuthority(auth, requiredScope)) {
-      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Falta la identidad financiera de servicio");
+      throw LlmErrorCode.UNAUTHENTICATED.exception("Falta la identidad financiera de servicio");
     }
     return GatewayIdentitySupport.requireServiceAndScopeForLearner(trustedService, requiredScope, student);
   }

@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ConversationRepository
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.MessageRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
@@ -39,7 +40,6 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.server.ResponseStatusException;
 
 class RagChatServiceTest {
   private final ObjectMapper mapper = new ObjectMapper();
@@ -251,7 +251,7 @@ class RagChatServiceTest {
             convId);
 
     assertThatThrownBy(() -> service.responder(request, UUID.randomUUID(), actor))
-        .isInstanceOf(ResponseStatusException.class);
+        .isInstanceOf(CodedException.class);
     verify(conversations, never()).save(any());
   }
 

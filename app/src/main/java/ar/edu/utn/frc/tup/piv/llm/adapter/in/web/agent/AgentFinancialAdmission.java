@@ -1,12 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProblemDetailsFactory;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AgentGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionService;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Identidad monetaria antes del replay; no modifica la admisión legacy. */
 final class AgentFinancialAdmission {
@@ -25,12 +26,15 @@ final class AgentFinancialAdmission {
       return null;
     }
     if (authorization == null) {
-      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Falta identidad confiable");
+      throw LlmErrorCode.UNAUTHENTICATED.exception("Falta identidad confiable");
     }
     try {
       return authorization.requireBudgetActor(UUID.fromString(request.studentId()));
     } catch (IllegalArgumentException invalid) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "student_id debe ser UUID", invalid);
+      throw ProblemDetailsFactory.invalidFields(
+          "student_id debe ser UUID",
+          List.of(ProblemDetailsFactory.validationError("student_id", LlmErrorCode.VALIDATION_INVALID_FORMAT)),
+          invalid);
     }
   }
 

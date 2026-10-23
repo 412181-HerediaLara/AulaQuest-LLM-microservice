@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
@@ -27,17 +28,19 @@ class ApiExceptionHandlerTutorPolicyTest {
           throw original;
         }, ignored -> new int[] {1, 1}, ignored -> { })),
         new GatewayExecutor.FailurePolicy("timeout", "controlled public failure", ModelTimeoutException::new, false));
-    var legacy = catchThrowableOfType(() -> GatewayExecutor.disabled().run(spec), IllegalStateException.class);
-    var tutor = catchThrowableOfType(() -> GatewayExecutor.disabled().runTutor(spec, ignored -> { }), IllegalStateException.class);
+    var legacy = catchThrowableOfType(() -> GatewayExecutor.disabled().run(spec), ModelUnavailableException.class);
+    var tutor = catchThrowableOfType(() -> GatewayExecutor.disabled().runTutor(spec, ignored -> { }), ModelUnavailableException.class);
     var request = new MockHttpServletRequest();
     request.addHeader("X-Request-Id", "req-policy");
     var handler = new ApiExceptionHandler();
-    var oldProblem = handler.conflict(legacy, request);
-    var newProblem = handler.conflict(tutor, request);
-    assertThat(newProblem.getStatus()).isEqualTo(oldProblem.getStatus()).isEqualTo(409);
-    assertThat(newProblem.getDetail()).isEqualTo(oldProblem.getDetail()).isEqualTo("controlled public failure");
+    var oldProblem = handler.modelUnavailable(legacy, request);
+    var newProblem = handler.modelUnavailable(tutor, request);
+    assertThat(newProblem.getStatus()).isEqualTo(oldProblem.getStatus()).isEqualTo(503);
+    assertThat(newProblem.getDetail()).isEqualTo(oldProblem.getDetail())
+        .isEqualTo("El modelo de IA no está disponible en este momento. Intentá de nuevo más tarde.");
     assertThat(newProblem.getProperties()).isEqualTo(oldProblem.getProperties());
     assertThat(new ObjectMapper().writeValueAsString(newProblem))
-        .doesNotContain("synthetic-private-body-key-prompt", category.name(), "NEXT_CANDIDATE", "credential");
+        .doesNotContain("synthetic-private-body-key-prompt", category.name(), "NEXT_CANDIDATE", "credential",
+            "controlled public failure");
   }
 }

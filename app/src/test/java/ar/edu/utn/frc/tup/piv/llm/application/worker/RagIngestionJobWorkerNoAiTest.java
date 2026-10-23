@@ -12,11 +12,13 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionWorkerQueuePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.application.service.InProcessEmbeddings;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
@@ -214,5 +216,24 @@ class RagIngestionJobWorkerNoAiTest {
             null),
         new RagIngestionJob.Progress(
             RagJobState.RUNNING, 0, null, null, OffsetDateTime.now(), OffsetDateTime.now()));
+  }
+
+  @Test
+  void noAiCourseWithLocalEmbeddingsIndexesInsteadOfDeferring() {
+    when(modePort.modeOf(cohortId)).thenReturn(CourseAiMode.NO_AI);
+    InProcessEmbeddings inProcess = mock(InProcessEmbeddings.class);
+    when(inProcess.forCourse(cohortId)).thenReturn(true);
+    RagIngestionJob job = aLinkJob();
+    when(jobs.claimNextQueued()).thenReturn(Optional.of(job)).thenReturn(Optional.empty());
+    when(urlExtraction.extractMainText(job.url())).thenReturn("Texto del enlace");
+    RagDocument doc = indexed(job);
+    when(ingestion.ingestText(any(), any(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(doc, job.version()));
+    when(failures.completeAndReport(any(), any(), anyInt())).thenReturn(true);
+
+    createWorker(new CourseAiGuard(modePort, id -> CalibrationPermission.DENIED, inProcess)).processNext();
+
+    verify(failures, never()).deferAndReport(any());
+    verify(failures).completeAndReport(eq(job), eq(doc), eq(job.version()));
   }
 }

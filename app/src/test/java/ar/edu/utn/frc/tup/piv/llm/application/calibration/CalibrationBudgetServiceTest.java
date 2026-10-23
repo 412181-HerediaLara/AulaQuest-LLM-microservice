@@ -8,6 +8,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.in.SkillManagementUseCase;
@@ -35,7 +37,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
 
 class CalibrationBudgetServiceTest {
 
@@ -133,11 +134,13 @@ class CalibrationBudgetServiceTest {
     when(capabilities.findByDeployment(deploymentId)).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> service.effectiveContextLimit(draftId, deploymentId))
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .satisfies(ex -> {
-          ResponseStatusException rse = (ResponseStatusException) ex;
-          assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-          assertThat(rse.getReason()).isEqualTo("PROVIDER_LIMITS_UNAVAILABLE");
+          CodedException rse = (CodedException) ex;
+          assertThat(LlmErrorCode.statusOf(rse)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+          assertThat(rse.getMessage()).isEqualTo("PROVIDER_LIMITS_UNAVAILABLE");
+          assertThat(rse.code()).isEqualTo("CALIBRATION_DEPENDENCY_FAILURE");
+          assertThat(rse.params()).containsEntry("dependency", "gateway");
         });
   }
 
@@ -160,11 +163,13 @@ class CalibrationBudgetServiceTest {
     when(limits.findEffective(eq(courseId), any())).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> service.estimate(draftId, deploymentId, 9000))
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .satisfies(ex -> {
-          ResponseStatusException rse = (ResponseStatusException) ex;
-          assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
-          assertThat(rse.getReason()).isEqualTo("Calibration context budget exceeded");
+          CodedException rse = (CodedException) ex;
+          assertThat(LlmErrorCode.statusOf(rse)).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE);
+          assertThat(rse.getMessage()).isEqualTo("Calibration context budget exceeded");
+          assertThat(rse.code()).isEqualTo("CALIBRATION_BUDGET_EXCEEDED");
+          assertThat(rse.params()).containsEntry("limitTokens", 8192L);
         });
   }
 
@@ -181,8 +186,8 @@ class CalibrationBudgetServiceTest {
     when(capabilities.findByDeployment(deploymentId)).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> service.requireProviderCapabilities(draftId, deploymentId))
-        .isInstanceOf(ResponseStatusException.class)
-        .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode())
+        .isInstanceOf(CodedException.class)
+        .satisfies(ex -> assertThat(LlmErrorCode.statusOf((CodedException) ex))
             .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
   }
 
@@ -209,8 +214,8 @@ class CalibrationBudgetServiceTest {
     List<UUID> existing = List.of(UUID.randomUUID(), UUID.randomUUID());
 
     assertThatThrownBy(() -> service.validateSkillUpload(courseId, "# Skill", existing))
-        .isInstanceOf(ResponseStatusException.class)
-        .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE));
+        .isInstanceOf(CodedException.class)
+        .satisfies(ex -> assertThat(LlmErrorCode.statusOf((CodedException) ex)).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE));
   }
 
   @Test
@@ -227,8 +232,8 @@ class CalibrationBudgetServiceTest {
     String upload = "123456789012345";
 
     assertThatThrownBy(() -> service.validateSkillUpload(courseId, upload, List.of(existingId)))
-        .isInstanceOf(ResponseStatusException.class)
-        .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE));
+        .isInstanceOf(CodedException.class)
+        .satisfies(ex -> assertThat(LlmErrorCode.statusOf((CodedException) ex)).isEqualTo(HttpStatus.PAYLOAD_TOO_LARGE));
   }
 
   @Test
@@ -317,7 +322,14 @@ class CalibrationBudgetServiceTest {
     CalibrationLimitPolicyPort.LimitPolicy policy = createPolicy(5, 5000L, 4096L, 10, 60);
 
     assertThatThrownBy(() -> service.savePolicy(courseId, policy, "", actor))
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOfSatisfying(CodedException.class, error -> {
+          assertThat(error.code()).isEqualTo("VALIDATION_ERROR");
+          assertThat(LlmErrorCode.statusOf(error)).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+          assertThat(error.getMessage()).isEqualTo("Calibration policy write request is invalid");
+          assertThat(error.errors()).hasSize(1);
+          assertThat(error.errors().get(0))
+              .containsEntry("field", "reason").containsEntry("code", "VALIDATION_REQUIRED");
+        });
     assertThatThrownBy(() -> service.savePolicy(UUID.randomUUID(), policy, "reason", actor))
         .isInstanceOf(IllegalArgumentException.class);
   }

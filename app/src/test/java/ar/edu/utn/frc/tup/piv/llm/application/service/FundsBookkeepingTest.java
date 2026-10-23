@@ -10,6 +10,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderFundsAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -59,9 +61,9 @@ class FundsBookkeepingTest {
   @Test
   void anotherPayloadOrARequestInProgressIsAConflict() {
     when(idempotency.replay(eq(OPERATION), any(), any(), anyString()))
-        .thenThrow(new IllegalArgumentException("otro payload"))
-        .thenThrow(new IllegalStateException("en curso"))
-        .thenThrow(new InvalidDataAccessApiUsageException("traducida", new IllegalArgumentException("otro payload")));
+        .thenThrow(new CodedException(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED, "otro payload"))
+        .thenThrow(new CodedException(CatalogCodes.LLM_REQUEST_IN_PROGRESS, "en curso"))
+        .thenThrow(new CodedException(CatalogCodes.LLM_REQUEST_IN_PROGRESS, "traducida"));
 
     assertThatThrownBy(() -> bookkeeping.replay(ACTOR, KEY, "h"))
         .isInstanceOf(IdempotencyConflictException.class)
@@ -72,6 +74,14 @@ class FundsBookkeepingTest {
     assertThatThrownBy(() -> bookkeeping.replay(ACTOR, KEY, "h"))
         .isInstanceOf(IdempotencyConflictException.class)
         .hasMessage("traducida");
+  }
+
+  @Test
+  void anotherCodedFailureIsNotDisguisedAsAConflict() {
+    var failure = new CodedException(CatalogCodes.FORBIDDEN, "sin permiso");
+    when(idempotency.replay(eq(OPERATION), any(), any(), anyString())).thenThrow(failure);
+
+    assertThatThrownBy(() -> bookkeeping.replay(ACTOR, KEY, "h")).isSameAs(failure);
   }
 
   @Test

@@ -1,9 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationHierarchyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.ChallengeOverlay;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CourseBaseline;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -11,8 +14,6 @@ import org.springframework.stereotype.Service;
 /** Applies a baseline rebase while preserving additive challenge overrides. */
 @Service
 public final class CalibrationRebaseService {
-  /** Rebase conflict error code. */
-  private static final String REBASE_CONFLICT = "CALIBRATION_REBASE_CONFLICT";
   /** Review state assigned after rebase. */
   private static final String REVIEW_REQUIRED = "REVIEW_REQUIRED";
   /** Hierarchy persistence boundary. */
@@ -32,12 +33,12 @@ public final class CalibrationRebaseService {
   public ChallengeOverlay rebase(UUID courseId, UUID challengeId, UUID baselineRunId,
       long expectedRevision, CallerIdentity caller) {
     var overlay = hierarchy.findOverlay(courseId, challengeId)
-        .orElseThrow(() -> new IllegalStateException(REBASE_CONFLICT));
+        .orElseThrow(() -> rebaseConflict(expectedRevision));
     if (overlay.revision() != expectedRevision) {
-      throw new IllegalStateException(REBASE_CONFLICT);
+      throw rebaseConflict(expectedRevision);
     }
     var baseline = hierarchy.findBaseline(courseId, baselineRunId)
-        .orElseThrow(() -> new IllegalStateException(REBASE_CONFLICT));
+        .orElseThrow(() -> rebaseConflict(expectedRevision));
     return hierarchy.saveOverlay(new ChallengeOverlay(overlay.id(), courseId, challengeId,
         baseline.id(), REVIEW_REQUIRED, overlay.revision() + 1, overlay.goldenSetMode(),
         overlay.skills(), overlay.dimensions(), goldenSetAfterRebase(overlay, baseline)), caller);
@@ -48,5 +49,10 @@ public final class CalibrationRebaseService {
   private static UUID goldenSetAfterRebase(ChallengeOverlay overlay, CourseBaseline baseline) {
     return "REPLACED".equals(overlay.goldenSetMode())
         ? overlay.goldenSetVersionId() : baseline.goldenSetVersionId();
+  }
+
+  private static CodedException rebaseConflict(long expectedRevision) {
+    return CatalogCodes.calibrationConflict(
+        CatalogCodes.CALIBRATION_REBASE_CONFLICT, Map.of("expectedRevision", expectedRevision));
   }
 }

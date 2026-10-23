@@ -20,6 +20,10 @@ public final class OpenAiModelCatalog {
           "moderation", "realtime", "audio", "speech", "guard", "rerank", "davinci", "babbage",
           "sora", "image", "vision-preview", "search-preview", "codex");
 
+  /** Host de la API oficial de OpenAI: su key es solo para la moderación social
+   * del chat (omni-moderation), así que no ofrece modelos de chat ni de embeddings. */
+  private static final String OPENAI_HOST = "api.openai.com";
+
   /** Modelos que ofrece el descubrimiento en Groq: los que la plataforma usa hoy
    * (tutor, clasificador de intención y candidato a evaluador). */
   private static final Set<String> GROQ_MODELS =
@@ -37,13 +41,13 @@ public final class OpenAiModelCatalog {
   private static final Map<String, Set<String>> MODERATION_BY_HOST =
       Map.of(
           "api.groq.com", Set.of("openai/gpt-oss-safeguard-20b"),
-          "api.openai.com", Set.of("omni-moderation-latest"));
+          OPENAI_HOST, Set.of("omni-moderation-latest"));
 
   /** Hosts cuyas credenciales restringen el descubrimiento a una lista fija; el
-   * resto de los endpoints compatibles (OpenAI, institucionales o locales)
-   * conserva el descubrimiento genérico. */
+   * resto de los endpoints compatibles (institucionales o locales) conserva el
+   * descubrimiento genérico. La lista de OpenAI oficial está vacía a propósito. */
   private static final Map<String, Set<String>> MODELS_BY_HOST =
-      Map.of("api.groq.com", GROQ_MODELS, "openrouter.ai", OPENROUTER_MODELS);
+      Map.of("api.groq.com", GROQ_MODELS, "openrouter.ai", OPENROUTER_MODELS, OPENAI_HOST, Set.of());
 
   /** Familias de razonamiento: o1, o3, o4-mini, gpt-5, gpt-5-mini, gpt-5.1, etc. */
   private static final Pattern REASONING =
@@ -85,9 +89,19 @@ public final class OpenAiModelCatalog {
   }
 
   /** @param baseUrl URL base de la credencial
-   * @return {@code true} si el host restringe el descubrimiento a una lista fija */
-  public static boolean hasFixedList(String baseUrl) {
-    return MODELS_BY_HOST.containsKey(host(baseUrl));
+   * @return {@code true} si el host restringe el chat a una lista fija con
+   *     modelos; la lista vacía de un host solo de moderación no cuenta */
+  public static boolean hasFixedChatList(String baseUrl) {
+    Set<String> fixed = MODELS_BY_HOST.get(host(baseUrl));
+    return fixed != null && !fixed.isEmpty();
+  }
+
+  /** @param baseUrl URL base de la credencial
+   * @return {@code true} si el host solo ofrece clasificadores de moderación: su
+   *     lista fija de chat está vacía y tampoco registra embeddings */
+  public static boolean isModerationOnly(String baseUrl) {
+    Set<String> fixed = MODELS_BY_HOST.get(host(baseUrl));
+    return fixed != null && fixed.isEmpty();
   }
 
   /** @param modelId id del modelo

@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.skill;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillCatalogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillVersionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillArtifact;
@@ -7,12 +9,17 @@ import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillMarkdownSanitizer;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
 /** Creates independent PRIVATE clones and records lineage. */
 @Service
 public final class SkillCloneService {
+  /** Estado histórico de los conflictos de clonación. */
+  private static final int HTTP_CONFLICT = 409;
+  /** Estado histórico de la versión de origen inexistente. */
+  private static final int HTTP_UNPROCESSABLE = 422;
   /** Version persistence. */
   private final SkillVersionPort versions;
   /** Same policy-bound sanitizer used by skill creation. */
@@ -52,24 +59,27 @@ public final class SkillCloneService {
       throw new IllegalArgumentException("SKILL_TARGET_KEY_REQUIRED");
     }
     if (versions.findArtifact(targetKey.trim()).isPresent()) {
-      throw new IllegalStateException("SKILL_TARGET_ALREADY_EXISTS");
+      throw targetAlreadyExists(targetKey.trim());
     }
     SkillVersion source = versions.findVersion(sourceId)
-        .orElseThrow(() -> new IllegalArgumentException("SKILL_VERSION_NOT_FOUND"));
+        .orElseThrow(() -> sourceNotFound(sourceId));
     SkillVersionPort.SkillVersionWithMetadata metadata = versions.findVersionWithMetadata(sourceId)
-        .orElseThrow(() -> new IllegalArgumentException("SKILL_VERSION_NOT_FOUND"));
+        .orElseThrow(() -> sourceNotFound(sourceId));
     if (!"PUBLIC".equalsIgnoreCase(metadata.visibility())) {
-      throw new IllegalStateException("SKILL_SOURCE_NOT_PUBLIC");
+      throw new CodedException(CatalogCodes.LLM_SKILL_SOURCE_NOT_PUBLIC, "SKILL_SOURCE_NOT_PUBLIC",
+          Map.of("visibility", metadata.visibility() == null ? "" : metadata.visibility()))
+          .withHttpStatus(HTTP_CONFLICT);
     }
     if (source.state() != SkillState.AVAILABLE) {
-      throw new IllegalStateException("SKILL_SOURCE_NOT_AVAILABLE");
+      throw new CodedException(CatalogCodes.LLM_SKILL_SOURCE_NOT_AVAILABLE,
+          "SKILL_SOURCE_NOT_AVAILABLE");
     }
     var content = sanitizer.sanitize(source.contentMarkdown());
     UUID artifactId = UUID.randomUUID();
     SkillArtifact artifact = versions.saveArtifact(new SkillArtifact(artifactId, targetKey.trim(),
         "MARKDOWN", Instant.now()));
     if (!artifactId.equals(artifact.artifactId())) {
-      throw new IllegalStateException("SKILL_TARGET_ALREADY_EXISTS");
+      throw targetAlreadyExists(targetKey.trim());
     }
     versions.updateMetadata(targetKey.trim(),
         new SkillVersionPort.SkillMetadata(targetKey.trim(), "", "PRIVATE"));
@@ -80,5 +90,17 @@ public final class SkillCloneService {
     cloneAudit.flagClonesForAudit(new CloneAuditService.FlagClonesForAudit(sourceId,
         persisted.skillVersionId(), null, actorId, requestId, traceparent));
     return persisted;
+  }
+
+  private static CodedException targetAlreadyExists(String targetKey) {
+    return new CodedException(CatalogCodes.LLM_SKILL_TARGET_ALREADY_EXISTS,
+        "SKILL_TARGET_ALREADY_EXISTS", Map.of("targetKey", targetKey))
+        .withHttpStatus(HTTP_CONFLICT);
+  }
+
+  // Estado histórico: la versión inexistente respondía 422 y no 404.
+  private static CodedException sourceNotFound(UUID sourceId) {
+    return new CodedException(CatalogCodes.SKILL_VERSION_NOT_FOUND, "SKILL_VERSION_NOT_FOUND",
+        Map.of("skillVersionId", sourceId.toString())).withHttpStatus(HTTP_UNPROCESSABLE);
   }
 }

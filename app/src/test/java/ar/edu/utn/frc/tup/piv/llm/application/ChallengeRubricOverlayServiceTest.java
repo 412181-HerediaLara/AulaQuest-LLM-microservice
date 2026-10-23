@@ -1,7 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.application;
 
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
+import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertFieldRequired;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
@@ -9,6 +12,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ChallengeOverlayRow;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -24,9 +28,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Dimensi
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.RubricVersion;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 class ChallengeRubricOverlayServiceTest {
   private final CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
@@ -41,7 +47,7 @@ class ChallengeRubricOverlayServiceTest {
     when(rubrics.find(course, baseline)).thenReturn(Optional.empty());
     assertThatThrownBy(
             () -> service.createDraft(new CreateDraftRequest(course, challenge, "Overlay", baseline, actor)))
-        .isInstanceOf(IllegalArgumentException.class)
+        .satisfies(error -> assertCoded(error, "LLM_BASELINE_RUBRIC_NOT_FOUND", HttpStatus.UNPROCESSABLE_ENTITY))
         .hasMessage("La rúbrica base del curso no existe");
   }
 
@@ -52,7 +58,7 @@ class ChallengeRubricOverlayServiceTest {
         .thenReturn(Optional.of(version("Rúbrica", "DRAFT", baseline)));
     assertThatThrownBy(
             () -> service.createDraft(new CreateDraftRequest(course, challenge, "Overlay", baseline, actor)))
-        .isInstanceOf(IllegalArgumentException.class)
+        .satisfies(error -> assertCoded(error, "LLM_BASELINE_RUBRIC_NOT_PUBLISHED", HttpStatus.UNPROCESSABLE_ENTITY))
         .hasMessage("La rúbrica base debe estar publicada");
   }
 
@@ -67,8 +73,12 @@ class ChallengeRubricOverlayServiceTest {
                 service.autosave(
                     new ChallengeRubricOverlayService.AutosaveRequest(
                         course, challenge, overlay, 1, input)))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("Rubric weights must total 100");
+        .hasMessage("Rubric weights must total 100")
+        .satisfies(error -> assertCoded(
+            error,
+            "LLM_RUBRIC_WEIGHTS_INVALID",
+            HttpStatus.UNPROCESSABLE_ENTITY,
+            Map.of("expectedSum", 100)));
     verify(rubrics, never()).advanceChallengeRevision(any(), any(), any(), anyLong());
   }
 
@@ -107,7 +117,7 @@ class ChallengeRubricOverlayServiceTest {
     when(rubrics.userPromptOf(overlay)).thenReturn("");
     when(rubrics.baselineVersionIdOf(overlay)).thenReturn(UUID.randomUUID());
     assertThatThrownBy(() -> service.publish(course, challenge, overlay, actor))
-        .isInstanceOf(IllegalStateException.class)
+        .satisfies(error -> assertCoded(error, "LLM_OVERLAY_NO_CUSTOM_DIMENSIONS", HttpStatus.CONFLICT))
         .hasMessage("El overlay debe tener al menos una dimensión custom para publicarse");
   }
 
@@ -121,8 +131,12 @@ class ChallengeRubricOverlayServiceTest {
     when(rubrics.userPromptOf(overlay)).thenReturn("");
     when(rubrics.baselineVersionIdOf(overlay)).thenReturn(UUID.randomUUID());
     assertThatThrownBy(() -> service.publish(course, challenge, overlay, actor))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("Rubric weights must total 100");
+        .hasMessage("Rubric weights must total 100")
+        .satisfies(error -> assertCoded(
+            error,
+            "LLM_RUBRIC_WEIGHTS_INVALID",
+            HttpStatus.UNPROCESSABLE_ENTITY,
+            Map.of("expectedSum", 100)));
   }
 
   @Test
@@ -233,7 +247,7 @@ class ChallengeRubricOverlayServiceTest {
     when(rubrics.createNextChallengeDraft(course, challenge, published, actor.delegatedUserId()))
         .thenReturn(Optional.empty());
     assertThatThrownBy(() -> service.createNextVersion(course, challenge, published, actor))
-        .isInstanceOf(IllegalStateException.class)
+        .satisfies(error -> assertCoded(error, "LLM_VERSION_SOURCE_NOT_PUBLISHED", HttpStatus.CONFLICT, Map.of("resourceType", "overlay")))
         .hasMessage("Solo una versión publicada del overlay puede originar una nueva versión");
   }
 
@@ -293,7 +307,7 @@ class ChallengeRubricOverlayServiceTest {
     when(rubrics.baselineVersionIdOf(overlay)).thenReturn(UUID.randomUUID());
     when(rubrics.publishChallengeDraft(course, challenge, overlay)).thenReturn(false);
     assertThatThrownBy(() -> service.publish(course, challenge, overlay, actor))
-        .isInstanceOf(IllegalStateException.class)
+        .satisfies(error -> assertCoded(error, "LLM_RESOURCE_MODIFIED_DURING_PUBLISH", HttpStatus.CONFLICT, Map.of("resourceType", "overlay")))
         .hasMessage("El overlay fue modificado mientras se publicaba");
   }
 
@@ -328,8 +342,41 @@ class ChallengeRubricOverlayServiceTest {
                 service.autosave(
                     new ChallengeRubricOverlayService.AutosaveRequest(
                         course, challenge, overlay, 1, input)))
-        .isInstanceOf(IllegalArgumentException.class)
+        .satisfies(error -> assertCoded(error, "LLM_RUBRIC_DIMENSIONS_INVALID", HttpStatus.UNPROCESSABLE_ENTITY))
         .hasMessage("Cada dimensión custom debe incluir clave, título y criterio");
+  }
+
+  @Test
+  void createDraftRequiresAName() {
+    UUID course = UUID.randomUUID(), challenge = UUID.randomUUID(), baseline = UUID.randomUUID();
+    assertThatThrownBy(
+            () -> service.createDraft(new CreateDraftRequest(course, challenge, " ", baseline, actor)))
+        .satisfies(error -> assertFieldRequired(error, "name"))
+        .hasMessage("El nombre del overlay es obligatorio");
+  }
+
+  @Test
+  void autosaveRequiresANameAndAtLeastOneCustomDimension() {
+    UUID course = UUID.randomUUID(), challenge = UUID.randomUUID(), overlay = UUID.randomUUID();
+    var noName = new ChallengeRubricOverlayService.OverlayInput(" ", "Guía", List.of(custom("a", 100)));
+    var noDimensions = new ChallengeRubricOverlayService.OverlayInput("Overlay", "Guía", List.of());
+    assertThatThrownBy(() -> autosave(course, challenge, overlay, noName))
+        .satisfies(error -> assertFieldRequired(error, "name"))
+        .hasMessage("El overlay debe incluir nombre y al menos una dimensión custom");
+    var error = assertThrows(
+        CodedException.class, () -> autosave(course, challenge, overlay, noDimensions));
+    assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(error.errors()).containsExactly(
+        Map.of("field", "dimensions", "code", "VALIDATION_REQUIRED", "params", Map.of("min", 1)));
+    var nothing = assertThrows(
+        CodedException.class, () -> autosave(course, challenge, overlay, null));
+    assertThat(nothing.errors()).extracting(e -> e.get("field")).containsExactly("name", "dimensions");
+  }
+
+  private void autosave(UUID course, UUID challenge, UUID overlay,
+      ChallengeRubricOverlayService.OverlayInput input) {
+    service.autosave(
+        new ChallengeRubricOverlayService.AutosaveRequest(course, challenge, overlay, 1, input));
   }
 
   private DimensionCustomInput custom(String key, int weight) {

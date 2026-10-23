@@ -31,7 +31,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 class CalibrationHistoryControllerTest {
 
@@ -87,16 +87,16 @@ class CalibrationHistoryControllerTest {
   @Test
   void list_invalidPaging_throwsBadRequest() {
     assertThatThrownBy(() -> controller.list(courseId, -1, 20, "req-1", "trace-1"))
-        .isInstanceOf(ResponseStatusException.class)
-        .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+        .isInstanceOf(CodedException.class)
+        .satisfies(ex -> assertThat(LlmErrorCode.statusOf((CodedException) ex)).isEqualTo(HttpStatus.BAD_REQUEST));
 
     assertThatThrownBy(() -> controller.list(courseId, 0, 0, "req-1", "trace-1"))
-        .isInstanceOf(ResponseStatusException.class)
-        .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+        .isInstanceOf(CodedException.class)
+        .satisfies(ex -> assertThat(LlmErrorCode.statusOf((CodedException) ex)).isEqualTo(HttpStatus.BAD_REQUEST));
 
     assertThatThrownBy(() -> controller.list(courseId, 0, 101, "req-1", "trace-1"))
-        .isInstanceOf(ResponseStatusException.class)
-        .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST));
+        .isInstanceOf(CodedException.class)
+        .satisfies(ex -> assertThat(LlmErrorCode.statusOf((CodedException) ex)).isEqualTo(HttpStatus.BAD_REQUEST));
   }
 
   @Test
@@ -139,11 +139,11 @@ class CalibrationHistoryControllerTest {
     when(runs.findByCourseAndRun(courseId, runId)).thenReturn(Optional.of(item));
 
     assertThatThrownBy(() -> controller.rejectCancellation(courseId, runId, "req-1", "trace-1"))
-        .isInstanceOf(ResponseStatusException.class)
+        .isInstanceOf(CodedException.class)
         .satisfies(ex -> {
-          ResponseStatusException rse = (ResponseStatusException) ex;
-          assertThat(rse.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-          assertThat(rse.getReason()).isEqualTo("CALIBRATION_CANCELLATION_UNSUPPORTED");
+          CodedException rse = (CodedException) ex;
+          assertThat(LlmErrorCode.statusOf(rse)).isEqualTo(HttpStatus.CONFLICT);
+          assertThat(rse.getMessage()).isEqualTo("CALIBRATION_CANCELLATION_UNSUPPORTED");
         });
     verify(authorization).requireCourseMutation(eq(courseId), any(CallerIdentity.class));
   }

@@ -41,6 +41,17 @@ public final class StudentBudgetExceptionHandler {
     result.setInstance(URI.create(request.getRequestURI()));
     result.setTitle("Operación económica de IA no disponible");
     result.setProperty("error", code);
-    return result;
+    ProblemDetailsFactory.addCorrelation(result, request);
+    return switch (failure.code()) {
+      case AI_BALANCE_EXHAUSTED ->
+          ProblemDetailsFactory.decorate(result, LlmErrorCode.LLM_AI_BALANCE_EXHAUSTED.code());
+      case OPERATION_UNAVAILABLE ->
+          ProblemDetailsFactory.decorate(result, LlmErrorCode.LLM_OPERATION_UNAVAILABLE.code());
+      case AI_PRICING_UNAVAILABLE ->
+          ProblemDetailsFactory.decorate(result, LlmErrorCode.LLM_AI_PRICING_UNAVAILABLE.code());
+      // ponytail: durable-boundary failure, reported as storage
+      case DEPENDENCY_UNAVAILABLE -> ProblemDetailsFactory.decorate(result,
+          LlmErrorCode.SERVICE_UNAVAILABLE.code(), java.util.Map.of("dependency", "storage"));
+    };
   }
 }

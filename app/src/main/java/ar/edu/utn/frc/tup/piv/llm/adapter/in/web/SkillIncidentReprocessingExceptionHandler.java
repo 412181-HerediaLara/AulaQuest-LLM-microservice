@@ -3,7 +3,11 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.SkillIncidentReprocessingException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.SkillIncidentReprocessingService;
 import jakarta.servlet.http.HttpServletRequest;
+import java.net.URI;
+import java.util.Locale;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -11,6 +15,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /** RFC 7807 mapping for administrative skill incident reprocessing. */
 @RestControllerAdvice(assignableTypes = SkillIncidentReprocessingController.class)
+@Order(Ordered.HIGHEST_PRECEDENCE)
 public class SkillIncidentReprocessingExceptionHandler {
   /** Creates the RFC 7807 advice for the reprocessing endpoint. */
   @Autowired
@@ -28,10 +33,10 @@ public class SkillIncidentReprocessingExceptionHandler {
     HttpStatus status = statusFor(exception.code());
     ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, exception.getMessage());
     problem.setTitle(status.getReasonPhrase());
-    problem.setType(java.net.URI.create("urn:tpi:llm:problem:skill-incident-reprocessing"));
-    problem.setInstance(java.net.URI.create(request.getRequestURI()));
-    problem.setProperty("error", exception.code().toLowerCase(java.util.Locale.ROOT));
-    return problem;
+    problem.setType(URI.create("urn:tpi:llm:problem:skill-incident-reprocessing"));
+    problem.setInstance(URI.create(request.getRequestURI()));
+    problem.setProperty("error", exception.code().toLowerCase(Locale.ROOT));
+    return ProblemDetailsFactory.decorate(problem, exception.code());
   }
 
   private static HttpStatus statusFor(String code) {

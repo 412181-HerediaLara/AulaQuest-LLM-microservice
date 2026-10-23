@@ -15,7 +15,6 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Administrative HTTP entry point for safe skill incident reprocessing. */
 @RestController
@@ -56,7 +55,7 @@ public class SkillIncidentReprocessingController {
     if (idempotencyKey.isBlank() || idempotencyKey.length() > MAX_IDEMPOTENCY_KEY_LENGTH
         || requestId.isBlank() || requestId.length() > MAX_REQUEST_ID_LENGTH
         || traceparent.isBlank() || traceparent.length() > MAX_TRACEPARENT_LENGTH) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "REPROCESS_REQUEST_INVALID");
+      throw LlmErrorCode.REPROCESS_REQUEST_INVALID.exception("REPROCESS_REQUEST_INVALID");
     }
     var result = reprocessor.reprocess(
         new ReprocessSkillIncidentCommand(

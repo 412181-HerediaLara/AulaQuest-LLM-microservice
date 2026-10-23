@@ -13,6 +13,6 @@ public record RagSupportPolicyRequest(
 
   /** @return la política de dominio con los valores ya validados por Bean Validation. */
   public SupportPolicy toPolicy() {
-    return new SupportPolicy(minScore, topK, minChunks);
+    return SupportPolicyInput.policy(minScore, topK, minChunks);
   }
 }

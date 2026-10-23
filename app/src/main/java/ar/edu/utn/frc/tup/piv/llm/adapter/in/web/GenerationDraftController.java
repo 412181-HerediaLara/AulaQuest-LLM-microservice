@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GeneratorGatewayAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
@@ -35,7 +36,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 
 /**
  * EP-11·H03: el docente consulta, edita, descarta, regenera y aprueba las
@@ -204,8 +204,8 @@ public class GenerationDraftController {
     CallerIdentity actor = authorization.require();
     try {
       courses.requireGenerationTeacher(courseCohortId, actor);
-    } catch (ResponseStatusException exception) {
-      if (exception.getStatusCode() == HttpStatus.FORBIDDEN) {
+    } catch (CodedException exception) {
+      if (LlmErrorCode.statusOf(exception) == HttpStatus.FORBIDDEN) {
         throw notFoundWithCause(exception);
       }
       throw exception;

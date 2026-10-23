@@ -1,14 +1,14 @@
 package ar.edu.utn.frc.tup.piv.llm.application.skill;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillAuthorizationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillCatalogPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillCatalogTag;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 /** Tag catalog use cases, including centrally governed promotion. */
 @Service
@@ -40,7 +40,7 @@ public final class SkillTagService {
   public SkillCatalogTag promote(String name, String displayName, UUID actorId,
       CallerIdentity caller) {
     if (!authorization.isAdmin(actorId, caller)) {
-      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Se requiere autoridad ADMIN");
+      throw new CodedException(CatalogCodes.FORBIDDEN, "Se requiere autoridad ADMIN");
     }
     return catalog.upsertTag(new SkillCatalogTag(null, name, displayName, SkillCatalogTag.TagType.CENTRAL), actorId);
   }

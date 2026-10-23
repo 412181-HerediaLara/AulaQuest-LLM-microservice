@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.RoutingObservabili
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorRoutingDependencies;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import java.time.Duration;
 import java.util.List;
@@ -34,7 +35,7 @@ class ModelInvocationServiceCoverageTest {
 
     assertThatThrownBy(
             () -> service.invoke(ModelFunction.TUTOR, "system", "pregunta", Duration.ofSeconds(1)))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOf(ModelUnavailableException.class)
         .hasMessageContaining("deshabilitada");
   }
 
@@ -48,7 +49,7 @@ class ModelInvocationServiceCoverageTest {
 
     assertThatThrownBy(
             () -> service.invoke(ModelFunction.TUTOR, "system", "pregunta", Duration.ofSeconds(1)))
-        .isInstanceOf(IllegalStateException.class)
+        .isInstanceOf(ModelUnavailableException.class)
         .hasMessageContaining("Fallo al invocar el modelo de tutor");
   }
 
@@ -74,7 +75,7 @@ class ModelInvocationServiceCoverageTest {
       assertThatThrownBy(
               () ->
                   service.invoke(ModelFunction.TUTOR, "system", "pregunta", Duration.ofSeconds(5)))
-          .isInstanceOf(IllegalStateException.class)
+          .isInstanceOf(ModelUnavailableException.class)
           .hasMessageContaining("interrumpida");
     } finally {
       Thread.interrupted();

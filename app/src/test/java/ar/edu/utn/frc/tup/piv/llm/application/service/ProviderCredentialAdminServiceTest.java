@@ -13,10 +13,12 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.RoutingSecretStore;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialAdminRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialAdminPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Credential;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialIdentity;
@@ -67,6 +69,7 @@ class ProviderCredentialAdminServiceTest {
     // Sin lista fija salvo en los tests que la prueban.
     when(registry.required(any())).thenReturn(adapter);
     when(adapter.isRegistrable(any(), any())).thenReturn(true);
+    when(adapter.registersEmbeddings(any())).thenReturn(true);
   }
 
   private ProviderCredentialAdminService service(List<String> allowedModels) {
@@ -170,7 +173,7 @@ class ProviderCredentialAdminServiceTest {
   @Test
   void onlyActiveGlobalProvidersCanBeManagedHere() {
     stored("anthropic", Map.of(), "DISABLED", null);
-    assertThatThrownBy(() -> service.remove(null, ID)).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> service.remove(null, ID)).isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_CREDENTIAL_NOT_ACTIVE:409"));
     assertThatThrownBy(() -> service.testConnection(null, ID)).isInstanceOf(ResourceNotFoundException.class);
 
     stored("anthropic", Map.of(), "ACTIVE", UUID.randomUUID());
@@ -385,7 +388,7 @@ class ProviderCredentialAdminServiceTest {
     var restricted = service(List.of("claude-haiku-5-5"));
 
     assertThatThrownBy(() -> restricted.registerModel(null, ID, "claude-sonnet-5-5", null))
-        .isInstanceOf(ModelNotRegistrableException.class).hasMessageContaining("claude-sonnet-5-5");
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_MODEL_NOT_ENABLED:422")).hasMessageContaining("claude-sonnet-5-5");
     assertThat(restricted.registerModel(null, ID, "claude-opus-5-5", null).id()).isEqualTo(legacy.id());
     verify(admin, never()).register(any(), any(), any(), any());
   }
@@ -411,6 +414,18 @@ class ProviderCredentialAdminServiceTest {
         .thenReturn(new ProviderCredentialAdminPort.Model(UUID.randomUUID(), "nomic-embed-text", "embedding"));
 
     assertThat(service.registerModel(null, ID, "nomic-embed-text", "embedding").kind()).isEqualTo("embedding");
+  }
+
+  @Test
+  void aModerationOnlyKeyDoesNotRegisterEmbeddings() {
+    stored("openai-compatible", Map.of("baseUrl", "https://api.openai.com/v1"), "ACTIVE", null);
+    when(admin.liveModels(ID)).thenReturn(List.of());
+    when(adapter.registersEmbeddings(any())).thenReturn(false);
+
+    assertThatThrownBy(() -> service.registerModel(null, ID, "text-embedding-3-small", "embedding"))
+        .isInstanceOf(ModelNotRegistrableException.class)
+        .hasMessageContaining("text-embedding-3-small no está disponible");
+    verify(admin, never()).register(any(), any(), any(), any());
   }
 
   @Test
@@ -472,7 +487,7 @@ class ProviderCredentialAdminServiceTest {
     assertThat(ProviderCredentialAdminService.kindOf("llama-3.3-70b-versatile", null)).isEqualTo("chat");
     assertThat(ProviderCredentialAdminService.kindOf("modelo-propio", "EMBEDDING")).isEqualTo("embedding");
     assertThatThrownBy(() -> ProviderCredentialAdminService.kindOf("x", "imagen"))
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("VALIDATION_ERROR:422"));
   }
 
   @Test

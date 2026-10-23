@@ -5,9 +5,12 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.AssistedProposalR
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.SyntheticProposalResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RubricRules;
 import ar.edu.utn.frc.tup.piv.llm.application.service.SyntheticGoldenSetProposalService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.EvaluatorAuthoringService;
+import ar.edu.utn.frc.tup.piv.llm.domain.RubricRejectedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalInput;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -112,9 +115,18 @@ public class SyntheticGoldenSetController {
   }
 
   private SyntheticProposalResponse assisted(UUID courseId, UUID key, ProposeRequest request, CallerIdentity actor) {
-    var assistant = authoring.orElseThrow(() -> new IllegalStateException("El golden set asistido no está habilitado"));
+    var assistant = authoring.orElseThrow(
+        () -> LlmErrorCode.AI_DISABLED.exception("El golden set asistido no está habilitado"));
+    GoldenSetProposalInput input;
+    try {
+      input = request.toDomain();
+    } catch (IllegalArgumentException invalid) {
+      throw CatalogCodes.unprocessable(invalid);
+    } catch (RubricRejectedException rejected) {
+      throw RubricRules.coded(rejected);
+    }
     var job = assistant.submit(new EvaluatorAuthoringService.Submission(
-        courseId, AuthoringJobKind.GOLDEN_SET_PROPOSAL, request.toDomain(), key), actor);
+        courseId, AuthoringJobKind.GOLDEN_SET_PROPOSAL, input, key), actor);
     return AssistedProposalResponses.from(job, mapper);
   }
 

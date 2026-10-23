@@ -25,6 +25,9 @@ public class RagDeferredIngestionResumeWorker {
 
   /** Cantidad por defecto de cohortes con trabajos diferidos a inspeccionar. */
   private static final int DEFAULT_BATCH_SIZE = 50;
+  /** Ventana por defecto de la copia de staging, en horas (misma config que el
+   * purge de staging). */
+  private static final int DEFAULT_MAX_AGE_HOURS = 24;
 
   /** Cola interna de trabajos. */
   private final RagIngestionWorkerQueuePort jobs;
@@ -34,6 +37,10 @@ public class RagDeferredIngestionResumeWorker {
 
   /** Cantidad máxima de cohortes a inspeccionar por ciclo. */
   private final int batchSize;
+
+  /** Ventana de staging: no se reanudan trabajos más viejos, porque su copia y
+   * su URL prefirmada ya vencieron. */
+  private final int maxAgeHours;
 
   /** Última cohorte revisada; {@code null} vuelve a empezar desde la primera.
    * Vive en memoria: con varias réplicas cada una recorre por su cuenta, y
@@ -46,25 +53,40 @@ public class RagDeferredIngestionResumeWorker {
   public RagDeferredIngestionResumeWorker(
       RagIngestionWorkerQueuePort jobsParam,
       CourseAiGuard guardParam) {
-    this(jobsParam, guardParam, DEFAULT_BATCH_SIZE);
+    this(jobsParam, guardParam, DEFAULT_BATCH_SIZE, DEFAULT_MAX_AGE_HOURS);
+  }
+
+  /** Constructor compatible con tamaño de lote explícito.
+   * @param jobsParam cola interna de trabajos
+   * @param guardParam guarda de acceso a modelos por cohorte
+   * @param batchSizeParam cantidad máxima de cohortes a inspeccionar por ciclo */
+  public RagDeferredIngestionResumeWorker(
+      RagIngestionWorkerQueuePort jobsParam,
+      CourseAiGuard guardParam,
+      int batchSizeParam) {
+    this(jobsParam, guardParam, batchSizeParam, DEFAULT_MAX_AGE_HOURS);
   }
 
   /** Constructor principal inyectable.
    * @param jobsParam cola interna de trabajos
    * @param guardParam guarda de acceso a modelos por cohorte
-   * @param batchSizeParam cantidad máxima de cohortes a inspeccionar por ciclo */
+   * @param batchSizeParam cantidad máxima de cohortes a inspeccionar por ciclo
+   * @param maxAgeHoursParam ventana de staging en horas */
   @Autowired
   public RagDeferredIngestionResumeWorker(
       RagIngestionWorkerQueuePort jobsParam,
       CourseAiGuard guardParam,
-      @Value("${llm.rag.deferred-resume.batch-size:50}") int batchSizeParam) {
+      @Value("${llm.rag.deferred-resume.batch-size:50}") int batchSizeParam,
+      @Value("${llm.rag.staging.max-age-hours:24}") int maxAgeHoursParam) {
     this.jobs = jobsParam;
     this.guard = guardParam;
     this.batchSize = batchSizeParam;
+    this.maxAgeHours = maxAgeHoursParam;
   }
 
-  /** Revisa la página siguiente de cohortes con trabajos diferidos y reanuda las
-   * que tienen IA habilitada; al llegar al final vuelve a empezar.
+  /** Revisa la página siguiente de cohortes con trabajos diferidos, expira los
+   * que quedaron fuera de la ventana de staging y reanuda los que pueden
+   * vectorizar; al llegar al final vuelve a empezar.
    * @return cantidad total de trabajos reanudados */
   @Scheduled(fixedDelayString = "${llm.rag.deferred-resume-delay-ms:60000}")
   public int resumeDeferred() {
@@ -72,8 +94,16 @@ public class RagDeferredIngestionResumeWorker {
     cursor.set(cohorts.size() < batchSize ? null : cohorts.get(cohorts.size() - 1));
     int totalResumed = 0;
     for (UUID cohortId : cohorts) {
-      if (guard != null && guard.allows(cohortId)) {
-        int resumed = jobs.resumeDeferred(cohortId);
+      int expired = jobs.expireDeferred(cohortId, maxAgeHours);
+      if (expired > 0) {
+        LOG.warn(
+            "Ingesta RAG: diferidos fuera de la ventana de staging, descartados"
+                + " [cohorte={}, trabajos={}]",
+            cohortId,
+            expired);
+      }
+      if (guard != null && guard.allowsRag(cohortId)) {
+        int resumed = jobs.resumeDeferred(cohortId, maxAgeHours);
         totalResumed += resumed;
         LOG.info("Reanudada ingesta diferida [cohorte={}, trabajos={}]", cohortId, resumed);
       }

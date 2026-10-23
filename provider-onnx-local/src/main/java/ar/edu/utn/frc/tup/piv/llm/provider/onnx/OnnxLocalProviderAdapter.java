@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddingRequest;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderKeys;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import java.util.List;
 import java.util.Map;
@@ -20,7 +21,7 @@ import java.util.Map;
  * para que el deployment pase por el mismo flujo de M1 que el resto. */
 final class OnnxLocalProviderAdapter implements AiProviderAdapter {
   /** Clave bajo la que se registra este proveedor. */
-  static final String PROVIDER_KEY = "onnx-local";
+  static final String PROVIDER_KEY = ProviderKeys.ONNX_LOCAL;
 
   /** Descubrimiento de modelos sí (el empaquetado); nada de generación de texto. */
   private static final ProviderCapabilities CAPABILITIES =
