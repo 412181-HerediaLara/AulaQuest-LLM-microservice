@@ -34,6 +34,8 @@ public final class QuestionJsonReader {
   private final GeneratorLimits.QuestionLimits limits;
   /** Lector de emparejar, ordenar y completar. */
   private final StructuredAnswerReader structured;
+  /** Lector de Cloze. */
+  private final ClozeAnswerReader cloze;
 
   /**
    * Crea el lector.
@@ -45,6 +47,7 @@ public final class QuestionJsonReader {
     this.mapper = mapperParam;
     this.limits = limitsParam.question();
     this.structured = new StructuredAnswerReader(this.limits);
+    this.cloze = new ClozeAnswerReader(this.limits, this::readChoice, this::readSingleWord);
   }
 
   /** @return cantidad exacta de opciones que exige una pregunta de opción múltiple */
@@ -75,6 +78,8 @@ public final class QuestionJsonReader {
           case MATCHING -> structured.readMatching(root, errors);
           case ORDERING -> structured.readOrdering(root, errors);
           case MISSING_WORD -> structured.readMissingWord(root, errors);
+          case NUMERIC -> ClozeAnswerReader.readNumeric(root, errors);
+          case CLOZE -> cloze.readCloze(root, errors);
         };
     if (!errors.isEmpty()) {
       throw new InvalidQuestionException(errors);

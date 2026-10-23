@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.generator;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 /**
@@ -141,6 +142,53 @@ public sealed interface QuestionAnswer {
     /** Copia defensiva de las opciones. */
     public Gap {
       options = List.copyOf(options);
+    }
+  }
+
+  /**
+   * Numérica: el valor esperado y el margen aceptado alrededor de él.
+   *
+   * @param expectedValue valor esperado
+   * @param tolerance margen aceptado; 0 si el valor es exacto
+   */
+  record Numeric(BigDecimal expectedValue, BigDecimal tolerance) implements QuestionAnswer {
+    @Override
+    public QuestionType type() {
+      return QuestionType.NUMERIC;
+    }
+  }
+
+  /**
+   * Cloze: un texto con un marcador por hueco; cada hueco tiene su tipo y puntaje.
+   *
+   * @param text texto con un {@code ___} por hueco, en el orden de {@code blanks}
+   * @param blanks huecos con su respuesta y su puntaje
+   */
+  record Cloze(String text, List<Blank> blanks) implements QuestionAnswer {
+
+    /** Copia defensiva de los huecos. */
+    public Cloze {
+      blanks = List.copyOf(blanks);
+    }
+
+    @Override
+    public QuestionType type() {
+      return QuestionType.CLOZE;
+    }
+  }
+
+  /**
+   * Un hueco de Cloze. Su tipo es el de su respuesta: opción múltiple, una
+   * palabra o numérica.
+   *
+   * @param points puntaje del hueco
+   * @param answer respuesta del hueco
+   */
+  record Blank(BigDecimal points, QuestionAnswer answer) {
+
+    /** @return tipo del hueco */
+    public QuestionType type() {
+      return answer.type();
     }
   }
 }

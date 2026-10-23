@@ -127,7 +127,7 @@ Header obligatorio `Idempotency-Key` (UUID). Cuerpo:
 |---|---|---|
 | `kind` | sí | `THEORY` o `PRACTICAL`. El generador real de cada uno llega con su historia; el simulado procesa ambos |
 | `total_questions` | sí | de 1 al tope (`llm.generator.max-questions`, hoy 30) |
-| `type_percent` | sí | porcentaje entero por `MULTIPLE_CHOICE`, `TRUE_FALSE`, `SHORT_ANSWER`, `OPEN_ANSWER`, `MATCHING`, `ORDERING`, `MISSING_WORD`; suma 100. La clave se acepta en mayúscula o en snake_case (`multiple_choice`): el front compartido convierte todas las claves a snake_case. La misma clave en las dos formas se rechaza |
+| `type_percent` | sí | porcentaje entero por `MULTIPLE_CHOICE`, `TRUE_FALSE`, `SHORT_ANSWER`, `OPEN_ANSWER`, `MATCHING`, `ORDERING`, `MISSING_WORD`, `NUMERIC`, `CLOZE`; suma 100. La clave se acepta en mayúscula o en snake_case (`multiple_choice`): el front compartido convierte todas las claves a snake_case. La misma clave en las dos formas se rechaza |
 | `difficulty_percent` | sí | porcentaje entero por `EASY`, `MEDIUM`, `HARD`; suma 100. Un nivel único es 100 % en ese nivel |
 | `documents` | sí | de 1 al tope (`max-documents`, hoy 5); cada uno `{document_id, page_from?, page_to?}`, sin repetir |
 | `focus_topic` | no | hasta `max-focus-topic-chars` (hoy 200); solo orienta la preferencia |
