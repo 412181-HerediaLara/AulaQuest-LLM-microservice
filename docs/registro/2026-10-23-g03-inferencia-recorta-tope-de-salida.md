@@ -36,6 +36,7 @@ Sin cambios en OpenAPI (ya decía esto), AsyncAPI, `pom.xml` ni migraciones.
 - `InferenceRequestReaderTest`: 4000 con tope 2000 se lee como 2000; el tope exacto y uno menor no cambian. Se quitó
   la aserción que exigía el 400 para 2001, que fijaba el defecto.
 - `GatewayPracticalGraderModelTest`: `admits(tokens, timeout)` pasa a `admitsTimeout(timeout)`.
-- `PracticalInferenceIT`: el cuerpo de Practical (4000 tokens, 15 s) contra un tope de 5 da 202 y la operación
-  termina `COMPLETED` con una sola llamada al modelo.
-- El resultado del gate se informa en la entrega.
+- `PracticalInferenceIT`: el cuerpo de Practical (4000 tokens, 15 s) contra un tope de 5 da 202, la operación se
+  guarda con `max_output_tokens` 5 y termina `COMPLETED` con una sola llamada al modelo.
+- Sobre `b5136d979` (con `develop` mergeado): las tres clases, 19/19; `git diff --check`, Checkstyle y PMD
+  sin fallas. `./mvnw verify` completo no se repitió en esa revisión.
