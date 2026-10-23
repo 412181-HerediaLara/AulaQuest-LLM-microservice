@@ -49,6 +49,7 @@ public class PendingEvaluationCountAdapter implements PendingEvaluationCountPort
    * @return cantidad de intentos sin nota y fecha del más antiguo */
   @Override
   public PendingEvaluationCount countFor(UUID courseCohortId) {
+    UUID organizationId = organizationScope.requireOrganizationId();
     return jdbc.queryForObject(
         COUNT,
         (rs, row) -> {
@@ -56,10 +57,9 @@ public class PendingEvaluationCountAdapter implements PendingEvaluationCountPort
           return new PendingEvaluationCount(
               courseCohortId, rs.getLong("pending"), oldest == null ? null : oldest.toInstant());
         },
-        organizationScope.requireOrganizationId(),
         courseCohortId,
-        organizationScope.requireOrganizationId(),
+        organizationId,
         courseCohortId,
-        organizationScope.requireOrganizationId());
+        organizationId);
   }
 }

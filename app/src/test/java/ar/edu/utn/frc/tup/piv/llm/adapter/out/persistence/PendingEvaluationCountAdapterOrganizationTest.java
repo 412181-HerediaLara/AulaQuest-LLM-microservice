@@ -44,11 +44,12 @@ class PendingEvaluationCountAdapterOrganizationTest {
         .allSatisfy(query -> {
           assertThat(query).contains("d.organization_id = ?");
           assertThat(query).contains("x.organization_id = ?");
+          assertThat(query.chars().filter(c -> c == '?').count()).isEqualTo(4);
         });
     assertThat(parameters.getAllValues()).hasSize(2);
     assertThat(parameters.getAllValues().get(0))
-        .containsExactly(organizationA, courseId, organizationA, courseId, organizationA);
+        .containsExactly(courseId, organizationA, courseId, organizationA);
     assertThat(parameters.getAllValues().get(1))
-        .containsExactly(organizationB, courseId, organizationB, courseId, organizationB);
+        .containsExactly(courseId, organizationB, courseId, organizationB);
   }
 }
