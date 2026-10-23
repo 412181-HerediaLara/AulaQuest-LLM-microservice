@@ -112,6 +112,14 @@ services:
       LLM_EVALUATION_RUBRIC_FROM_CALIBRATION_ENABLED: "${LLM_EVALUATION_RUBRIC_FROM_CALIBRATION_ENABLED:-false}"
       LLM_EVALUATION_SCORE_CORRECTED_EVENT_ENABLED: "${LLM_EVALUATION_SCORE_CORRECTED_EVENT_ENABLED:-false}"
       LLM_EVALUATION_SKILLS_ENABLED: "${LLM_EVALUATION_SKILLS_ENABLED:-false}"
+      # Asistente del docente: prompt detallado y golden set asistido (sus borradores usan el modelo de
+      # GENERATOR). Encendido, la nota real también suma el prompt aprobado de la versión de rúbrica aplicada:
+      # cambia la nota de las versiones que lo tengan. Apagado, sus rutas responden 404 y el prompt no cambia.
+      LLM_EVALUATION_DETAILED_PROMPT_ENABLED: "${LLM_EVALUATION_DETAILED_PROMPT_ENABLED:-false}"
+      # Corrección de prácticos por inferencia (contrato 0.2.0, PRACTICAL_GRADER). Apagado: sin rutas ni worker
+      # (404). Encendido necesita un modelo asignado a practical_grader y que el Gateway dé a
+      # practical-challenge-service el scope llm.inference.invoke. Plazos y topes: defaults de application.yml.
+      LLM_INFERENCE_PRACTICAL_ENABLED: "${LLM_INFERENCE_PRACTICAL_ENABLED:-false}"
       # Plazo de la llamada al modelo (ms): pasado, el intento se difiere y se reintenta solo.
       LLM_EVALUATION_TIMEOUT_MS: "${LLM_EVALUATION_TIMEOUT_MS:-8000}"
       # Tope de tokens de salida del evaluador: los modelos de razonamiento (gpt-oss) necesitan más
