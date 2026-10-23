@@ -29,7 +29,19 @@ public final class ExplainedEvaluatorPrompt {
           + "- \"" + CONFIDENCE + "\": tu confianza en esta evaluación, un número entre 0 y 1.\n"
           + "No incluyas texto fuera del JSON.\n";
 
+  /** Encabezado del prompt detallado del docente, igual que en calibración. */
+  private static final String TEACHER_HEADING = "\nINSTRUCCIONES DOCENTE:\n";
+
   private ExplainedEvaluatorPrompt() { }
+
+  /** @param teacherPrompt prompt detallado aprobado; null o vacío si no hay
+   * @return la sección delimitada, o vacío para dejar el prompt igual */
+  public static String teacherSection(String teacherPrompt) {
+    if (teacherPrompt == null || teacherPrompt.isBlank()) {
+      return "";
+    }
+    return TEACHER_HEADING + teacherPrompt + '\n';
+  }
 
   /** @param dimensions dimensiones y pesos de la rúbrica efectiva
    * @return el prompt de la rúbrica más la instrucción del formato explicado */
