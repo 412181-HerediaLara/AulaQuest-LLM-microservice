@@ -225,6 +225,11 @@ CREDIT devuelve capacidad; DEBIT aumenta consumo; NONE representa importe cero; 
 
 Para RESERVATIONS, cada elemento tiene posted_delta=null y reservation con original/current_held; released_amount=null significa que el importe histórico no se reconstruye, no que no se haya liberado. Ver [respuesta completa de reservas](../examples/creditos/student-reservations.json).
 
+Mostrar reservation.state sin inferir un cargo: OPEN/CLOSED es el cierre del sobre;
+HELD/NO_RETAINED_BALANCE indica si existe retención; una reserva FIXED conserva
+HELD/EXPOSED/CONFIRMED/RELEASED. Sin retención no significa necesariamente devolución:
+puede haberse liquidado. Si el estado es null, mostrar que no existe evidencia suficiente.
+
 No sumar páginas para reconstruir saldo: hay apertura histórica consolidada, ajustes, reservas y estados mutables. Consultar resumen e historial separadamente; pueden tener as_of distintos. No se garantiza una foto congelada entre páginas; refrescar para nuevas confirmaciones.
 
 ## ADMIN: política, saldo y trazabilidad

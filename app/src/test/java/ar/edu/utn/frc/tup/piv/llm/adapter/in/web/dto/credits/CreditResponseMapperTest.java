@@ -59,7 +59,7 @@ class CreditResponseMapperTest {
   @Test
   void reservesAreNotPostedMovementsAndAdministrativeOriginIsNotSerializedToStudent() throws Exception {
     var row = new CreditReadModel.Movement("request:test", Instant.now(), "REQUEST_ENVELOPE", new CreditReadModel.Posting(null,
-        BigDecimal.ONE, BigDecimal.ZERO, Instant.now()), new CreditReadModel.MovementEvidence("CURRENT_STATE", false,
+        BigDecimal.ONE, BigDecimal.ZERO, Instant.now(), "CLOSED"), new CreditReadModel.MovementEvidence("CURRENT_STATE", false,
         new CreditReadModel.Origin(UUID.randomUUID(), UUID.randomUUID(), "source", UUID.randomUUID(), "private-request", "trace")));
     var page = new CreditReadModel.History(Instant.now(), List.of(row), null);
     var query = new CreditHistoryQuery(COURSE, STUDENT, CreditHistoryQuery.View.RESERVATIONS, null,
@@ -69,6 +69,8 @@ class CreditResponseMapperTest {
     assertThat(mine.items().getFirst().postedDelta()).isNull();
     assertThat(mine.items().getFirst().reservation().releasedAmount()).isNull();
     assertThat(admin.items().getFirst().reservation().original().usd()).isEqualTo("1.00000000");
+    assertThat(mine.items().getFirst().reservation().state()).isEqualTo("CLOSED");
+    assertThat(admin.items().getFirst().reservation().state()).isEqualTo("CLOSED");
     assertThat(new ObjectMapper().findAndRegisterModules().writeValueAsString(mine))
         .doesNotContain("usd", "private-request", "actor_id", "\"origin\":");
   }

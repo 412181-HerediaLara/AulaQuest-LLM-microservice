@@ -178,7 +178,7 @@ Una página contiene cuenta autorizada, view, as_of, policy, items, coverage y n
 | occurred_at | Fecha persistida; no se fabrica una fecha histórica |
 | direction | CREDIT, DEBIT, NONE o NOT_POSTED |
 | posted_delta | Efecto sobre saldo contabilizado antes de reservas, nullable |
-| reservation | Solo vista de reservas; original, current_held, released_amount=null, closed_at nullable, coverage |
+| reservation | Solo vista de reservas; original, current_held, released_amount=null, closed_at nullable, coverage y state |
 | quality | Calidad realmente registrada; no aprobación de una tarifa |
 | late | Evidencia posterior al cierre registrado de solicitud |
 | related_attempt_id | Referencia propia nullable |
@@ -189,6 +189,12 @@ Una entrada interna delta_usd positiva aumenta gasto: posted_delta es su negativ
 El histórico de apertura se representa consolidado; no se inventan sus llamadas. FIXED se cobra una sola vez por operación confirmada, nunca repartido entre intentos.
 
 RESERVATIONS expone REQUEST_ENVELOPE, ATTEMPT_RETENTION y FIXED_RESERVATION. posted_delta=null y direction=NOT_POSTED: no sumar reservas como consumo. Puede haber reservas cerradas; el importe retenido actual está en current_held. released_amount es null porque no existe un journal completo acreditable de liberaciones. No se promete available_after histórico ni reconstrucción de cambios no persistidos.
+
+state distingue el tipo de evidencia: el sobre usa OPEN/CLOSED según su cierre persistido;
+la retención usa HELD/NO_RETAINED_BALANCE según el importe vigente; FIXED conserva
+HELD/EXPOSED/CONFIRMED/RELEASED del ledger. NO_RETAINED_BALANCE no prueba por sí solo
+si hubo liberación o liquidación, ni que se conozca todo costo final. null significa
+estado no acreditable. No convertir estos estados de lectura en nuevos asientos.
 
 EVENTS es solo ADMIN: tipos de transición económica registrados, sin payloads libres. No sumar eventos y asientos como cargos distintos.
 

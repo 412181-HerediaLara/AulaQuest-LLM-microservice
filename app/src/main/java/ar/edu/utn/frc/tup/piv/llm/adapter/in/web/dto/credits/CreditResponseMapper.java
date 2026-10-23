@@ -179,7 +179,7 @@ public final class CreditResponseMapper {
   public static CreditResponses.AdminPosting monetaryPosting(CreditReadModel.Movement row) {
     var reservation = row.original() == null ? null : new CreditResponses.AdminReservation(
         adminAmount("original", row.original()), adminAmount("held", row.held()), null, row.closedAt(),
-        "RELEASE_AMOUNT_NOT_RECORDED");
+        "RELEASE_AMOUNT_NOT_RECORDED", row.posting().reservationState());
     return new CreditResponses.AdminPosting(CreditPresentationPolicy.direction(row.posted()),
         adminAmount(POSTED, row.posted()), reservation);
   }
@@ -195,7 +195,7 @@ public final class CreditResponseMapper {
   private static CreditResponses.StudentMovement studentMovement(CreditReadModel.Movement row) {
     var reservation = row.original() == null ? null : new CreditResponses.StudentReservation(
         studentAmount("original", row.original()), studentAmount("held", row.held()), null, row.closedAt(),
-        "RELEASE_AMOUNT_NOT_RECORDED");
+        "RELEASE_AMOUNT_NOT_RECORDED", row.posting().reservationState());
     return new CreditResponses.StudentMovement(new CreditResponses.MovementIdentity(row.id(), row.kind(), row.at()),
         new CreditResponses.StudentPosting(CreditPresentationPolicy.direction(row.posted()), studentAmount(POSTED, row.posted()),
         reservation), new CreditResponses.MovementEvidence(row.quality(), row.late(), row.origin().attempt()));
@@ -204,7 +204,7 @@ public final class CreditResponseMapper {
   private static CreditResponses.AdminMovement adminMovement(CreditReadModel.Movement row) {
     var reservation = row.original() == null ? null : new CreditResponses.AdminReservation(
         adminAmount("original", row.original()), adminAmount("held", row.held()), null, row.closedAt(),
-        "RELEASE_AMOUNT_NOT_RECORDED");
+        "RELEASE_AMOUNT_NOT_RECORDED", row.posting().reservationState());
     return new CreditResponses.AdminMovement(new CreditResponses.MovementIdentity(row.id(), row.kind(), row.at()),
         new CreditResponses.AdminPosting(CreditPresentationPolicy.direction(row.posted()), adminAmount(POSTED, row.posted()),
         reservation), new CreditResponses.MovementEvidence(row.quality(), row.late(), row.origin().attempt()), origin(row.origin()));

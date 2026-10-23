@@ -1175,6 +1175,9 @@ class EconomicLedgerIT {
         CreditHistoryQuery.View.MOVEMENTS, null, 20));
     assertEquals(2, history.items().size());
     assertTrue(history.items().stream().noneMatch(row -> "TOP_UP".equals(row.kind())));
+    var states = creditQueries().history(creditHistory(CreditHistoryQuery.View.RESERVATIONS, null, 20)).items().stream()
+        .filter(row -> "FIXED_RESERVATION".equals(row.kind())).map(row -> row.posting().reservationState()).toList();
+    assertTrue(states.containsAll(List.of("CONFIRMED", "RELEASED")));
     var courseHistory = courseCreditQueries().history(courseCreditQuery(null, null, CreditHistoryQuery.View.MOVEMENTS, 100));
     assertEquals("tutor", courseHistory.items().stream().filter(row -> "CONSUMPTION".equals(row.movement().kind()))
         .findFirst().orElseThrow().domain());
@@ -1246,6 +1249,10 @@ class EconomicLedgerIT {
     assertTrue(history.items().stream().noneMatch(row -> "moderation".equals(row.domain())));
     assertEquals(0, courseCreditQueries().history(courseCreditQuery(null, null,
         CreditHistoryQuery.View.RESERVATIONS, 100)).items().getFirst().movement().held().signum());
+    var reservations = courseCreditQueries().history(courseCreditQuery(null, null, CreditHistoryQuery.View.RESERVATIONS, 100));
+    assertTrue(reservations.items().stream().anyMatch(row -> "CLOSED".equals(row.movement().posting().reservationState())));
+    assertTrue(reservations.items().stream().anyMatch(row ->
+        "NO_RETAINED_BALANCE".equals(row.movement().posting().reservationState())));
   }
 
   @Test

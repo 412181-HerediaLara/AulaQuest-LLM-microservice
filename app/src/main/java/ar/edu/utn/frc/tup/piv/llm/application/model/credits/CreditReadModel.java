@@ -155,11 +155,12 @@ public final class CreditReadModel {
   /** @param posted efecto firmado nullable
    * @param original reserva original nullable
    * @param held retención actual nullable
-   * @param closedAt cierre registrado nullable */
+   * @param closedAt cierre registrado nullable
+   * @param reservationState estado acreditable nullable */
   public record Posting(BigDecimal posted,
       BigDecimal original,
       BigDecimal held,
-      Instant closedAt) { }
+      Instant closedAt, String reservationState) { }
 
   /** @param quality dato canónico
    * @param late dato canónico

@@ -32,7 +32,8 @@
         },
         "released_amount": null,
         "closed_at": null,
-        "coverage": "RELEASE_AMOUNT_NOT_RECORDED"
+        "coverage": "RELEASE_AMOUNT_NOT_RECORDED",
+        "state": "HELD"
       },
       "quality": "CURRENT_STATE",
       "late": false,

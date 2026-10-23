@@ -282,14 +282,15 @@ public final class CreditResponses {
    * @param currentHeld campo contractual
    * @param releasedAmount campo contractual
    * @param closedAt campo contractual
-   * @param coverage campo contractual */
+   * @param coverage campo contractual
+   * @param state estado acreditable */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
   public record StudentReservation(StudentAmount original,
       StudentAmount currentHeld,
       StudentAmount releasedAmount,
       Instant closedAt,
-      String coverage) { }
+      String coverage, String state) { }
 
   /** @param direction campo contractual
    * @param postedDelta campo contractual
@@ -355,14 +356,15 @@ public final class CreditResponses {
    * @param currentHeld campo contractual
    * @param releasedAmount campo contractual
    * @param closedAt campo contractual
-   * @param coverage campo contractual */
+   * @param coverage campo contractual
+   * @param state estado acreditable */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
   public record AdminReservation(AdminAmount original,
       AdminAmount currentHeld,
       AdminAmount releasedAmount,
       Instant closedAt,
-      String coverage) { }
+      String coverage, String state) { }
 
   /** @param direction campo contractual
    * @param postedDelta campo contractual

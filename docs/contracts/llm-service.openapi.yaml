@@ -5429,7 +5429,7 @@ components:
     StudentCreditReservation:
       type: "object"
       additionalProperties: false
-      required: ["original","current_held","released_amount","closed_at","coverage"]
+      required: ["original","current_held","released_amount","closed_at","coverage","state"]
       properties:
         original:
           $ref: "#/components/schemas/CreditAmount"
@@ -5442,6 +5442,9 @@ components:
           format: "date-time"
         coverage:
           type: "string"
+        state:
+          type: ["string","null"]
+          enum: ["OPEN","CLOSED","HELD","NO_RETAINED_BALANCE","EXPOSED","CONFIRMED","RELEASED",null]
     AdminCreditBalance:
       type: "object"
       additionalProperties: false
@@ -5475,7 +5478,7 @@ components:
     AdminCreditReservation:
       type: "object"
       additionalProperties: false
-      required: ["original","current_held","released_amount","closed_at","coverage"]
+      required: ["original","current_held","released_amount","closed_at","coverage","state"]
       properties:
         original:
           $ref: "#/components/schemas/AdminCreditAmount"
@@ -5488,6 +5491,9 @@ components:
           format: "date-time"
         coverage:
           type: "string"
+        state:
+          type: ["string","null"]
+          enum: ["OPEN","CLOSED","HELD","NO_RETAINED_BALANCE","EXPOSED","CONFIRMED","RELEASED",null]
     CreditFinancialQuality:
       type: "object"
       additionalProperties: false
