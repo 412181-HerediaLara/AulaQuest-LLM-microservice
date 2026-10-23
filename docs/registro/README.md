@@ -10,6 +10,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-10-23 | [g03-inferencia-recorta-tope-de-salida](2026-10-23-g03-inferencia-recorta-tope-de-salida.md) | La inferencia de prácticos recorta un `max_output_tokens` mayor que el tope del servicio en vez de responder 400, como ya decía la OpenAPI. `timeout_ms` sobre el máximo sigue siendo 400. Sin contrato ni migración |
 | 2026-10-23 | [g03-rubrica-del-curso-o-institucional](2026-10-23-g03-rubrica-del-curso-o-institucional.md) | Con `rubric-from-calibration` encendido, el intento usa la rúbrica calibrada del desafío o del curso y, sin calibración vigente (o calibrada modular con las modulares apagadas), la institucional en vez de diferirse: nadie queda sin nota. Sin migración ni contrato |
 | 2026-10-23 | [creditos-estudiantiles](2026-10-23-creditos-estudiantiles.md) | CREDITS_V1: 100.000 créditos/USD desde el mismo ledger; STUDENT sin USD, PROFESSOR por cohorte y transparencia ADMIN. Sin migraciones, nuevos cargos ni despliegue. |
 | 2026-10-23 | [g03-compose-flags-evaluador-practicos](2026-10-23-g03-compose-flags-evaluador-practicos.md) | `compose.server.yaml` pasa `LLM_EVALUATION_DETAILED_PROMPT_ENABLED` y `LLM_INFERENCE_PRACTICAL_ENABLED` (default `false`): encenderlos es editar el `.env`. El prompt detallado también cambia la nota real. Paso manual: borrar el override de prueba del servidor. Sin Java, contrato ni migración |

@@ -76,11 +76,23 @@ class InferenceRequestReaderTest {
     rejects(body(",\"execution\":{\"max_output_tokens\":0}"));
     rejects(body(",\"execution\":{\"max_output_tokens\":1.5}"));
     rejects(body(",\"execution\":{\"max_output_tokens\":3000000000}"));
-    rejects(body(",\"execution\":{\"max_output_tokens\":2001}"));
     rejects(body(",\"execution\":{\"timeout_ms\":60001}"));
     rejects(body(",\"execution\":{\"timeout_ms\":\"1\"}"));
     assertThat(read(body(",\"execution\":{\"max_output_tokens\":null,\"timeout_ms\":null}")).bounds()
         .maxOutputTokens()).isNull();
+  }
+
+  @Test
+  void anOutputCapOverTheServiceCapIsClampedNotRejected() {
+    // Practical pidió 4000 con un tope de 2048 y recibió 400 (2026-10-23).
+    var request = read(body(",\"execution\":{\"max_output_tokens\":4000,\"timeout_ms\":15000}"));
+
+    assertThat(request.bounds().maxOutputTokens()).isEqualTo(2000);
+    assertThat(request.bounds().timeoutMs()).isEqualTo(15_000L);
+    assertThat(read(body(",\"execution\":{\"max_output_tokens\":2000}")).bounds().maxOutputTokens())
+        .isEqualTo(2000);
+    assertThat(read(body(",\"execution\":{\"max_output_tokens\":1999}")).bounds().maxOutputTokens())
+        .isEqualTo(1999);
   }
 
   @Test
