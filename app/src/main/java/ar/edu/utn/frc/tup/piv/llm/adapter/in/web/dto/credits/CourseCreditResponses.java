@@ -3,9 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.credits;
 import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CourseCreditReadModel;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicMoney;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
-import com.fasterxml.jackson.databind.PropertyNamingStrategies;
-import com.fasterxml.jackson.databind.annotation.JsonNaming;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -26,11 +25,10 @@ public final class CourseCreditResponses {
    * @param recordedTotals campo contractual
    * @param financialQuality campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record CourseFinance(long studentAccounts,
-      Map<String, CreditResponses.AdminAmount> balance,
-      Map<String, CreditResponses.AdminAmount> recordedTotals,
-      CreditResponses.FinancialQuality financialQuality) { }
+  public record CourseFinance(@JsonProperty("student_accounts") long studentAccounts,
+      @JsonProperty("balance") Map<String, CreditResponses.AdminAmount> balance,
+      @JsonProperty("recorded_totals") Map<String, CreditResponses.AdminAmount> recordedTotals,
+      @JsonProperty("financial_quality") CreditResponses.FinancialQuality financialQuality) { }
 
   /** @param costUsd campo contractual
    * @param knownCostUsd campo contractual
@@ -38,55 +36,49 @@ public final class CourseCreditResponses {
    * @param estimatedCostAttempts campo contractual
    * @param unknownCostAttempts campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record Costs(String costUsd,
-      String knownCostUsd,
-      long reportedAttempts,
-      long estimatedCostAttempts,
-      long unknownCostAttempts) { }
+  public record Costs(@JsonProperty("cost_usd") String costUsd,
+      @JsonProperty("known_cost_usd") String knownCostUsd,
+      @JsonProperty("reported_attempts") long reportedAttempts,
+      @JsonProperty("estimated_cost_attempts") long estimatedCostAttempts,
+      @JsonProperty("unknown_cost_attempts") long unknownCostAttempts) { }
 
   /** @param usage campo contractual
    * @param costs campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record PhysicalStats(CreditResponses.Usage usage,
-      Costs costs) { }
+  public record PhysicalStats(@JsonProperty("usage") CreditResponses.Usage usage,
+      @JsonProperty("costs") Costs costs) { }
 
   /** @param key campo contractual
    * @param totals campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record Group(String key,
-      PhysicalStats totals) { }
+  public record Group(@JsonProperty("key") String key,
+      @JsonProperty("totals") PhysicalStats totals) { }
 
   /** @param totals campo contractual
    * @param domains campo contractual
    * @param timeseries campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record PhysicalReport(PhysicalStats totals,
-      List<Group> domains,
-      List<Group> timeseries) { }
+  public record PhysicalReport(@JsonProperty("totals") PhysicalStats totals,
+      @JsonProperty("domains") List<Group> domains,
+      @JsonProperty("timeseries") List<Group> timeseries) { }
 
   /** @param metadata campo contractual
    * @param financial campo contractual
    * @param physical campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
   public record CourseSummary(@JsonUnwrapped CreditResponses.SummaryMetadata metadata,
-      CourseFinance financial,
-      PhysicalReport physical) { }
+      @JsonProperty("financial") CourseFinance financial,
+      @JsonProperty("physical") PhysicalReport physical) { }
 
   /** @param metadata campo contractual
    * @param studentId campo contractual
    * @param financial campo contractual
    * @param physical campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
   public record Student(@JsonUnwrapped CreditResponses.SummaryMetadata metadata,
-      UUID studentId,
+      @JsonProperty("student_id") UUID studentId,
       @JsonUnwrapped CreditResponses.AdminFinance financial,
-      PhysicalReport physical) { }
+      @JsonProperty("physical") PhysicalReport physical) { }
 
   /** @param metadata campo contractual
    * @param items campo contractual
@@ -94,12 +86,11 @@ public final class CourseCreditResponses {
    * @param nextCursor campo contractual
    * @param coverage campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
   public record Students(@JsonUnwrapped CreditResponses.SummaryMetadata metadata,
-      List<Student> items,
-      int unconfirmedCandidates,
-      String nextCursor,
-      Map<String, String> coverage) { }
+      @JsonProperty("items") List<Student> items,
+      @JsonProperty("unconfirmed_candidates") int unconfirmedCandidates,
+      @JsonProperty("next_cursor") String nextCursor,
+      @JsonProperty("coverage") Map<String, String> coverage) { }
 
   /** @param studentId campo contractual
    * @param domain campo contractual
@@ -107,9 +98,8 @@ public final class CourseCreditResponses {
    * @param posting campo contractual
    * @param evidence campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record Movement(UUID studentId,
-      String domain,
+  public record Movement(@JsonProperty("student_id") UUID studentId,
+      @JsonProperty("domain") String domain,
       @JsonUnwrapped CreditResponses.MovementIdentity identity,
       @JsonUnwrapped CreditResponses.AdminPosting posting,
       @JsonUnwrapped CreditResponses.MovementEvidence evidence) { }
@@ -121,11 +111,10 @@ public final class CourseCreditResponses {
    * @param coverage campo contractual
    * @param nextCursor campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
   public record History(@JsonUnwrapped CreditResponses.SummaryMetadata metadata,
-      UUID studentId,
-      String view,
-      List<Movement> items,
-      Map<String, String> coverage,
-      String nextCursor) { }
+      @JsonProperty("student_id") UUID studentId,
+      @JsonProperty("view") String view,
+      @JsonProperty("items") List<Movement> items,
+      @JsonProperty("coverage") Map<String, String> coverage,
+      @JsonProperty("next_cursor") String nextCursor) { }
 }
