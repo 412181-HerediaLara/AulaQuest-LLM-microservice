@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationDependencyUnavailableException;
@@ -83,30 +82,7 @@ class CourseAiGuardCalibrationTest {
   }
 
   @Test
-  void aForcedDemoCohortCalibratesWithoutAskingCourses() {
-    var forced = new CourseAiModePort() {
-      @Override
-      public CourseAiMode modeOf(UUID courseCohortId) {
-        return CourseAiMode.AI_ENABLED;
-      }
-
-      @Override
-      public boolean forcesAi(UUID courseCohortId) {
-        return true;
-      }
-    };
-    CourseCalibrationPermissionPort courses = id -> {
-      throw new AssertionError("no debe consultar a Cursos");
-    };
-
-    var guard = new CourseAiGuard(forced, courses);
-
-    assertThat(guard.calibrationPermission(COHORT)).isEqualTo(CalibrationPermission.ALLOWED);
-    guard.requireCalibration(COHORT, AiCallDomain.PLATFORM);
-  }
-
-  @Test
-  void aCohortThatIsNotForcedStillAsksCourses() {
+  void aCohortAsksCoursesForCalibration() {
     var guard = new CourseAiGuard(id -> CourseAiMode.AI_ENABLED, id -> CalibrationPermission.DENIED);
 
     assertThat(guard.calibrationPermission(COHORT)).isEqualTo(CalibrationPermission.DENIED);

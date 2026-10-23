@@ -1,13 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.configuration;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.openanswer.EmbeddingOpenAnswerSimilarity;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.openanswer.GatewayOpenAnswerJudge;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerJudgePort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerSimilarityPort;
-import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.OpenAnswerAiProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.OpenAnswerCorrectionEnabled;
@@ -23,7 +20,7 @@ import org.springframework.context.annotation.Configuration;
 @ConditionalOnProperty(prefix = "llm.open-answer.ai", name = "enabled", havingValue = "true")
 public class OpenAnswerAiConfiguration {
 
-  /** Lector JSON que administra Spring, para el veredicto del juez. */
+  /** Lector JSON que administra Spring, para la evaluación con la rúbrica. */
   private final ObjectMapper mapper;
 
   /** @param mapperParam lector JSON que administra Spring */
@@ -31,22 +28,14 @@ public class OpenAnswerAiConfiguration {
     this.mapper = mapperParam;
   }
 
-  /** @param embeddings vectorización por el AI Gateway
-   * @param properties espera máxima de cada llamada
-   * @return similitud por embeddings */
-  @Bean
-  OpenAnswerSimilarityPort openAnswerSimilarity(
-      EmbeddingInvocationService embeddings, OpenAnswerAiProperties properties) {
-    return new EmbeddingOpenAnswerSimilarity(embeddings, properties.timeout());
-  }
-
-  // Modelo juez con el modelo de la función evaluator, por el AI Gateway.
+  // Evaluación con la rúbrica del docente con el modelo de open_answer_grader
+  // (sin asignación propia, el de evaluator), por el AI Gateway.
   /** @param configs modelo asignado por función
    * @param deployments despliegues de modelo
    * @param adapter puerto runtime del proveedor
    * @param executor decorador común del AI Gateway
    * @param properties espera máxima de cada llamada
-   * @return el modelo juez */
+   * @return el modelo que evalúa con la rúbrica */
   @Bean
   OpenAnswerJudgePort openAnswerJudge(
       FunctionModelConfigRepository configs,

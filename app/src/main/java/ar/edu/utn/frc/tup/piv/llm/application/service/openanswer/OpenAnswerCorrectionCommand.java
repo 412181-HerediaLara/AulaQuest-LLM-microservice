@@ -4,19 +4,29 @@ import java.util.UUID;
 
 // Pedido de corrección tal como llega, antes de validarlo. Nunca trae datos
 // del alumno: solo su respuesta, que es dato y nunca instrucción.
-/** @param courseCohortId cohorte de la ruta
- * @param questionStatement enunciado de la pregunta
- * @param studentAnswer respuesta del alumno
- * @param referenceAnswer respuesta modelo, opcional
- * @param origin pregunta generada de la que salió el ítem, opcional
- * @param tolerance umbrales de la pregunta, opcionales */
+// `//` y no Javadoc: PMD CommentSize topa el Javadoc en 6 líneas.
+// - courseCohortId: cohorte de la ruta.
+// - questionStatement: enunciado de la pregunta.
+// - studentAnswer: respuesta del alumno.
+// - referenceAnswer: respuesta modelo, opcional.
+// - origin: pregunta generada de la que salió el ítem, opcional.
+// - tolerance: umbrales de la pregunta, opcionales.
+// - gradingInstructions: rúbrica o instrucción del docente, opcional.
+// - rubricRef: rúbrica predefinida de la que salió, opcional.
 public record OpenAnswerCorrectionCommand(
     UUID courseCohortId,
     String questionStatement,
     String studentAnswer,
     String referenceAnswer,
     Origin origin,
-    Tolerance tolerance) {
+    Tolerance tolerance,
+    String gradingInstructions,
+    RubricRef rubricRef) {
+
+  // Rúbrica predefinida de la que salió grading_instructions; solo informativa.
+  /** @param id identificador de la rúbrica predefinida
+   * @param version versión de la rúbrica predefinida */
+  public record RubricRef(String id, Integer version) { }
 
   // Origen tal como llega; se valida antes de usarlo.
   /** @param generationRequestId pedido de generación

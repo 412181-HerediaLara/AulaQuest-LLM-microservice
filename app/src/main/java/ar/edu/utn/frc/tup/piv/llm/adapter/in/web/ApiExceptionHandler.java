@@ -28,6 +28,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagBenchmarkService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationDependencyUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.OptimisticLockException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
@@ -135,6 +136,8 @@ public final class ApiExceptionHandler {
   private static final String PROP_CODE = "code";
   /** Código corto de error para recursos inexistentes. */
   private static final String ERROR_NOT_FOUND = "not_found";
+  /** Valor de la extensión {@code error} cuando la función no tiene modelo asignado. */
+  private static final String ERROR_MODEL_NOT_ASSIGNED = "model_not_assigned";
   /** Código genérico: el mensaje no corresponde a un error de calibración. */
   private static final String GENERIC_ERROR = "GENERIC_ERROR";
   /** Código estable que oculta la existencia de un recurso de calibración. */
@@ -937,6 +940,9 @@ public final class ApiExceptionHandler {
   @ExceptionHandler(CodedException.class)
   ProblemDetail codedException(CodedException exception, HttpServletRequest request) {
     ProblemDetail problem = ProblemDetailsFactory.coded(exception, request);
+    if (LlmErrorCode.LLM_MODEL_NOT_ASSIGNED.code().equals(exception.code())) {
+      markModelNotAssigned(problem);
+    }
     if (CALIBRATION_TOKEN_CODES.contains(exception.code())
         && CatalogCodes.calibrationConflictDetail().equals(exception.getMessage())) {
       problem.setType(CalibrationProblemDetails.type(exception.code()));
@@ -1394,6 +1400,34 @@ public final class ApiExceptionHandler {
             request);
     p.setProperty(PROP_ERROR, "model_assignment_unavailable");
     return p;
+  }
+
+  /** La función no tiene modelo asignado: 503 propio, separado del de storage.
+   * Es un estado de configuración y queda como WARN, sin stacktrace.
+   * @param exception función sin asignación.
+   * @param request petición HTTP en curso.
+   * @return problema RFC 9457 con {@code error: model_not_assigned}. */
+  @ExceptionHandler(FunctionModelNotAssignedException.class)
+  ProblemDetail modelNotAssigned(
+      FunctionModelNotAssignedException exception, HttpServletRequest request) {
+    logger.warn("Función sin modelo asignado: {}", exception.function());
+    ProblemDetail p =
+        problem(
+            HttpStatus.SERVICE_UNAVAILABLE,
+            "La función no tiene modelo asignado",
+            LlmErrorCode.LLM_MODEL_NOT_ASSIGNED,
+            Map.of(PROP_FUNCTION, exception.function().name()),
+            request);
+    return markModelNotAssigned(p);
+  }
+
+  /** Marca el problema como "función sin modelo asignado", tanto en el handler
+   * dedicado como en el 404 de la cadena de candidatos.
+   * @param problem problema RFC 9457 ya construido.
+   * @return el mismo problema con la extensión {@code error}. */
+  private static ProblemDetail markModelNotAssigned(ProblemDetail problem) {
+    problem.setProperty(PROP_ERROR, ERROR_MODEL_NOT_ASSIGNED);
+    return problem;
   }
 
   @ExceptionHandler(DataIntegrityViolationException.class)

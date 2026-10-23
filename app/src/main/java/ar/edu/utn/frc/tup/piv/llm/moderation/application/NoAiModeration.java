@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.application;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionCommand;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContentHash;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationCategory;
@@ -23,43 +24,55 @@ final class NoAiModeration {
 
   private NoAiModeration() { }
 
-  /** BLOCK del respaldo sin IA.
-   * @param command candidato, contexto y clave de idempotencia
+  /** @param command candidato, contexto y clave de idempotencia
    * @param latency latencia hasta decidir, en ms
    * @param severity severidad del bloqueo
    * @param category categoría pública
+   * @param degradationReason motivo de degradación, o {@code null}
    * @return la decisión, sin persistir */
   static ModerationDecision block(ModerationDecisionCommand command, long latency,
-      ModerationSeverity severity, ModerationCategory category) {
+      ModerationSeverity severity, ModerationCategory category, String degradationReason) {
     String key = command.messageId();
     LOG.info("Sin IA: el respaldo bloquea idempotency_key='{}' con {} {}.",
         LogSafe.value(key), severity, category);
     return ModerationDecision.verdict(
         key, CLASSIFIER, latency, ContentHash.sha256(command.candidate()),
-        new ModerationDecision.Outcome(severity, category));
+        new ModerationDecision.Outcome(severity, category))
+        .withDegradationReason(degradationReason);
   }
 
-  /** @param guard guarda de curso; {@code null} si no se cableó
+  /** Modo resuelto de la cohorte. Sin guarda, sin curso o con id inválido
+   * devuelve {@code AI_ENABLED} para no alterar el camino previo.
+   * @param guard guarda de curso; {@code null} si no se cableó
    * @param courseId identificador de la cohorte
-   * @return {@code true} si la cohorte opera en modo sin IA */
-  static boolean courseWithoutAi(CourseAiGuard guard, String courseId) {
+   * @return el modo resuelto, nunca {@code null} */
+  static CourseAiMode courseMode(CourseAiGuard guard, String courseId) {
     if (guard == null || courseId == null || courseId.isBlank()) {
-      return false;
+      return CourseAiMode.AI_ENABLED;
     }
     try {
-      return !guard.allows(UUID.fromString(courseId.trim()));
+      return guard.modeOf(UUID.fromString(courseId.trim()));
     } catch (IllegalArgumentException e) {
-      return false;
+      return CourseAiMode.AI_ENABLED;
     }
+  }
+
+  /** @param mode modo resuelto de la cohorte, o {@code null}
+   * @return {@code NO_AI} o {@code UNKNOWN} para auditar el motivo; {@code null}
+   *     en cualquier otro caso (curso con IA o estado no consultado) */
+  static String degradationReason(CourseAiMode mode) {
+    return mode == CourseAiMode.NO_AI || mode == CourseAiMode.UNKNOWN ? mode.name() : null;
   }
 
   /** ALLOW deterministic (severidad BAJA) con log y métrica internos.
    * @param command candidato, contexto y clave de idempotencia
    * @param metrics métricas de moderación; {@code null} si no se cableó
    * @param outage true si el curso tiene IA y faltó la cuota (métrica aparte)
+   * @param degradationReason motivo de degradación, o {@code null}
    * @return la decisión, sin persistir */
   static ModerationDecision allow(
-      ModerationDecisionCommand command, ModerationMetricsService metrics, boolean outage) {
+      ModerationDecisionCommand command, ModerationMetricsService metrics, boolean outage,
+      String degradationReason) {
     String key = command.messageId();
     LOG.info(
         "Moderación sin IA: ALLOW deterministic para idempotency_key='{}', course_cohort_id='{}',"
@@ -75,21 +88,27 @@ final class NoAiModeration {
         CLASSIFIER,
         0L,
         ContentHash.sha256(command.candidate()),
-        new ModerationDecision.Outcome(ModerationSeverity.BAJA, null));
+        new ModerationDecision.Outcome(ModerationSeverity.BAJA, null))
+        .withDegradationReason(degradationReason);
   }
 
   /** PENDING que no se encola en re-moderación con modelo.
    * @param command candidato, contexto y clave de idempotencia
    * @param category categoría del PENDING, o {@code null}
+   * @param degradationReason motivo de degradación, o {@code null} para el
+   *     motivo contextual histórico
    * @return la decisión, sin persistir */
-  static ModerationDecision pending(ModerationDecisionCommand command, String category) {
+  static ModerationDecision pending(
+      ModerationDecisionCommand command, String category, String degradationReason) {
     ModerationDecision base =
         ModerationDecision.pending(
             command.messageId(),
             new ModerationDecision.ClassifierRun(
                 ModerationReasonCode.ENGINE_UNAVAILABLE, "none", 0L),
             ContentHash.sha256(command.candidate()),
-            ModerationReasonCode.CONTEXTUAL_UNAVAILABLE);
+            degradationReason == null
+                ? ModerationReasonCode.CONTEXTUAL_UNAVAILABLE
+                : degradationReason);
     return category == null ? base : base.withCategory(category);
   }
 }

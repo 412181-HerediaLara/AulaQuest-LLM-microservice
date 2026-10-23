@@ -11,14 +11,23 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** Upgrades real PostgreSQL databases from V169 and a populated V177 to head (V183, develop's V180 plus the organization scope V181-V183). */
+/** Upgrades real PostgreSQL databases from V169 and a populated V177 to head. The head is not
+ * pinned: a later migration must not break these upgrades, so the tests check that nothing stays
+ * pending and that at least V180 (the authoring and agent migrations they cover) was applied. */
 class FlywayUpgradePostgresTest {
+
+  /** Last migration these upgrades were written for; head may be newer. */
+  private static final MigrationVersion COVERED = MigrationVersion.fromVersion("180");
+
+  /** Migrations from V178 to {@link #COVERED}: the minimum a V177 database has to run. */
+  private static final int COVERED_AFTER_V177 = 3;
 
   @Test
   void v178UpgradesAV169DatabaseWithAuthoringTablesAndConstraints() throws Exception {
@@ -38,7 +47,8 @@ class FlywayUpgradePostgresTest {
 
       Flyway head = flyway(postgres, null);
       head.migrate();
-      assertThat(head.info().current().getVersion().toString()).isEqualTo("183");
+      assertThat(head.info().pending()).isEmpty();
+      assertThat(head.info().current().getVersion()).isGreaterThanOrEqualTo(COVERED);
 
       try (Connection connection = connection(postgres);
           Statement statement = connection.createStatement()) {
@@ -90,17 +100,21 @@ class FlywayUpgradePostgresTest {
       }
 
       Flyway head = flyway(postgres, null);
-      assertThat(head.migrate().migrationsExecuted).isEqualTo(6);
+      int pending = head.info().pending().length;
+      assertThat(pending).isGreaterThanOrEqualTo(COVERED_AFTER_V177);
+      assertThat(head.migrate().migrationsExecuted).isEqualTo(pending);
       head.validate();
-      assertThat(head.info().current().getVersion().toString()).isEqualTo("183");
+      assertThat(head.info().pending()).isEmpty();
+      MigrationVersion current = head.info().current().getVersion();
+      assertThat(current).isGreaterThanOrEqualTo(COVERED);
 
       List<Map<String, Object>> migratedHistory = jdbc.queryForList(
           "select installed_rank, version, description, script, checksum, success"
               + " from llm.flyway_schema_history order by installed_rank");
-      assertThat(migratedHistory).hasSize(history.size() + 6);
+      assertThat(migratedHistory).hasSize(history.size() + pending);
       assertThat(migratedHistory.subList(0, history.size())).isEqualTo(history);
       assertThat(migratedHistory.get(migratedHistory.size() - 1))
-          .containsEntry("version", "183")
+          .containsEntry("version", current.toString())
           .containsEntry("success", true);
       assertThat(practicalGraderGlobalFunctions(jdbc)).isEqualTo(globalFunctions);
       assertThat(practicalGraderCourseFunctions(jdbc, cohort)).isEqualTo(courseFunctions);
@@ -109,9 +123,9 @@ class FlywayUpgradePostgresTest {
       try (Connection connection = connection(postgres);
           Statement statement = connection.createStatement()) {
         assertThat(constraint(statement, "function_model_config_function_check"))
-            .contains("practical_grader", "authoring");
+            .contains("practical_grader", "authoring", "open_answer_grader");
         assertThat(constraint(statement, "course_function_model_config_function_check"))
-            .contains("practical_grader", "authoring");
+            .contains("practical_grader", "authoring", "open_answer_grader");
         assertThat(constraint(statement, "ai_call_log_domain_check"))
             .contains("practical_grader", "authoring");
       }

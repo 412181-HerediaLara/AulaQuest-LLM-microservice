@@ -44,7 +44,7 @@ class ModelAssignmentControllerCoverageTest {
   void legacyGetKeepsItsJsonModelAssignmentShape() {
     var assignments = mock(ModelAssignmentService.class);
     UUID deploymentId = UUID.randomUUID();
-    when(assignments.load(ModelFunction.TUTOR)).thenReturn(chain(deploymentId));
+    when(assignments.load(ModelFunction.TUTOR)).thenReturn(java.util.Optional.of(chain(deploymentId)));
     authenticate();
 
     assertThat(controller(assignments).get("TUTOR").modelDeploymentId()).isEqualTo(deploymentId);
@@ -89,12 +89,12 @@ class ModelAssignmentControllerCoverageTest {
     var assignments = mock(ModelAssignmentService.class);
     UUID safeguard = UUID.randomUUID();
     UUID omni = UUID.randomUUID();
-    when(assignments.load(ModelFunction.SOCIAL_MODERATION)).thenReturn(new ModelCandidateChainPort.RuntimeChain(
+    when(assignments.load(ModelFunction.SOCIAL_MODERATION)).thenReturn(java.util.Optional.of(new ModelCandidateChainPort.RuntimeChain(
         ModelFunction.SOCIAL_MODERATION, true, List.of(
             new ModelCandidateChainPort.ModelCandidate(0, new ModelDeploymentSummary(
                 safeguard, "openai-compatible", "openai/gpt-oss-safeguard-20b", null, "ENABLED"), UUID.randomUUID()),
             new ModelCandidateChainPort.ModelCandidate(1, new ModelDeploymentSummary(
-                omni, "openai-compatible", "omni-moderation-latest", null, "ENABLED"), UUID.randomUUID()))));
+                omni, "openai-compatible", "omni-moderation-latest", null, "ENABLED"), UUID.randomUUID())))));
     when(assignments.replaceCandidates(org.mockito.ArgumentMatchers.eq(ModelFunction.SOCIAL_MODERATION),
         org.mockito.ArgumentMatchers.eq(safeguard), org.mockito.ArgumentMatchers.anyList(),
         org.mockito.ArgumentMatchers.any(CallerIdentity.class))).thenReturn(
@@ -160,6 +160,58 @@ class ModelAssignmentControllerCoverageTest {
   }
 
   @Test
+  void anUnassignedFunctionAnswers200WithANullDeploymentOnTheWire() throws Exception {
+    var assignments = mock(ModelAssignmentService.class);
+    when(assignments.load(ModelFunction.AUTHORING)).thenReturn(java.util.Optional.empty());
+    authenticate();
+    MockMvc mvc = MockMvcBuilders.standaloneSetup(controller(assignments))
+        .addPlaceholderValue("app.api.private-path", "/api/llm")
+        .setControllerAdvice(new ApiExceptionHandler()).build();
+
+    mvc.perform(MockMvcRequestBuilders.get("/api/llm/model-assignments/authoring")
+            .header("X-Request-Id", "request-43"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.model_deployment_id").hasJsonPath())
+        .andExpect(jsonPath("$.model_deployment_id").value(org.hamcrest.Matchers.nullValue()));
+  }
+
+  @Test
+  void anUnassignedCandidateChainIs404WithModelNotAssigned() throws Exception {
+    var assignments = mock(ModelAssignmentService.class);
+    when(assignments.load(ModelFunction.TUTOR)).thenReturn(java.util.Optional.empty());
+    authenticate();
+    MockMvc mvc = MockMvcBuilders.standaloneSetup(controller(assignments))
+        .addPlaceholderValue("app.api.private-path", "/api/llm")
+        .setControllerAdvice(new ApiExceptionHandler()).build();
+
+    mvc.perform(MockMvcRequestBuilders.get("/api/llm/model-assignments/tutor/candidates")
+            .header("X-Request-Id", "request-44"))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.error").value("model_not_assigned"))
+        .andExpect(jsonPath("$.code").value("LLM_MODEL_NOT_ASSIGNED"));
+  }
+
+  @Test
+  void anUnassignedFunctionMapsToItsOwnServiceUnavailableNotToStorage() throws Exception {
+    var assignments = mock(ModelAssignmentService.class);
+    when(assignments.load(ModelFunction.AUTHORING)).thenThrow(
+        new ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException(
+            ModelFunction.AUTHORING));
+    authenticate();
+    MockMvc mvc = MockMvcBuilders.standaloneSetup(controller(assignments))
+        .addPlaceholderValue("app.api.private-path", "/api/llm")
+        .setControllerAdvice(new ApiExceptionHandler()).build();
+
+    mvc.perform(MockMvcRequestBuilders.get("/api/llm/model-assignments/authoring")
+            .header("X-Request-Id", "request-45"))
+        .andExpect(status().isServiceUnavailable())
+        .andExpect(jsonPath("$.error").value("model_not_assigned"))
+        .andExpect(jsonPath("$.code").value("LLM_MODEL_NOT_ASSIGNED"))
+        .andExpect(jsonPath("$.params.dependency").doesNotExist())
+        .andExpect(jsonPath("$.detail").value("La función no tiene modelo asignado"));
+  }
+
+  @Test
   void assignmentStorageFailureMapsToASafeServiceUnavailableProblem() throws Exception {
     var assignments = mock(ModelAssignmentService.class);
     when(assignments.load(ModelFunction.TUTOR)).thenThrow(
@@ -181,7 +233,7 @@ class ModelAssignmentControllerCoverageTest {
   void aDelegatingServiceWithoutAdminRoleCanReadAndAssign() {
     var assignments = mock(ModelAssignmentService.class);
     UUID deploymentId = UUID.randomUUID();
-    when(assignments.load(ModelFunction.EVALUATOR)).thenReturn(chain(deploymentId));
+    when(assignments.load(ModelFunction.EVALUATOR)).thenReturn(java.util.Optional.of(chain(deploymentId)));
     authenticateService("backoffice-service", Set.of("llm.model-assignment.manage"),
         UUID.randomUUID().toString());
     var controller = delegatingController(assignments);
@@ -259,7 +311,7 @@ class ModelAssignmentControllerCoverageTest {
         .containsEntry("code", "VALIDATION_INVALID_VALUE");
     assertThat(coded.errors().getFirst().get("params")).isEqualTo(Map.of("allowed",
         List.of("TUTOR", "EVALUATOR", "MODERATOR", "GENERATOR", "AUTHORING", "EMBEDDING", "SOCIAL_MODERATION",
-            "PRACTICAL_GRADER")));
+            "OPEN_ANSWER_GRADER", "PRACTICAL_GRADER")));
   }
 
   private static UUID authenticateUser(Set<String> roles) {

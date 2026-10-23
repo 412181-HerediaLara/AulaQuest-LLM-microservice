@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPo
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelAssignmentCandidatePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModerationClassifierKind;
 import java.util.ArrayList;
@@ -78,11 +79,16 @@ public class ModelAssignmentService {
   }
 
   /** Carga la cadena administrativa sin exponer la causa JDBC al controlador.
+   * Una función sin modelo asignado es un estado de configuración, no una falla
+   * de persistencia: devuelve vacío. Una {@code DataAccessException} real sigue
+   * siendo una falla de storage.
    * @param function función consultada.
-   * @return cadena configurada. */
-  public ModelCandidateChainPort.RuntimeChain load(ModelFunction function) {
+   * @return cadena configurada, o vacío si la función no tiene asignación. */
+  public Optional<ModelCandidateChainPort.RuntimeChain> load(ModelFunction function) {
     try {
-      return chains.loadRuntime(function);
+      return Optional.of(chains.loadRuntime(function));
+    } catch (FunctionModelNotAssignedException unassigned) {
+      return Optional.empty();
     } catch (DataAccessException exception) {
       // The @Repository translates "no model assigned" (an IllegalStateException) into a
       // DataAccessException; that is an unconfigured function (409), not a storage outage (503).

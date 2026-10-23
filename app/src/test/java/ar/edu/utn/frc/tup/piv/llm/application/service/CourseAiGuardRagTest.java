@@ -40,6 +40,14 @@ class CourseAiGuardRagTest {
   }
 
   @Test
+  void unCursoConIaConEmbeddingsLocalesSigueUsandoElCaminoConIa() {
+    CourseAiGuard guard = guard(CourseAiMode.AI_ENABLED, true);
+
+    assertThat(guard.ragAccess(COHORT)).isEqualTo(CourseAiGuard.RagAccess.AI_ENABLED);
+    assertThat(guard.allows(COHORT)).isTrue();
+  }
+
+  @Test
   void ragSinIaConEmbeddingsExternosLanza() {
     CourseAiGuard guard = guard(CourseAiMode.UNKNOWN, false);
 
@@ -55,18 +63,32 @@ class CourseAiGuardRagTest {
   }
 
   @Test
-  void unknownConEmbeddingsLocalesSigueBloqueado() {
+  void unknownConEmbeddingsLocalesNoBloqueaElRag() {
     CourseAiGuard guard = guard(CourseAiMode.UNKNOWN, true);
 
-    assertThat(guard.allowsRag(COHORT)).isFalse();
-    assertThatThrownBy(() -> guard.requireRag(COHORT))
-        .isInstanceOf(CourseAiDisabledException.class)
-        .satisfies(ex -> assertThat(((CourseAiDisabledException) ex).domain())
-            .isEqualTo(AiCallDomain.RAG));
+    assertThat(guard.ragAccess(COHORT)).isEqualTo(CourseAiGuard.RagAccess.IN_PROCESS);
+    assertThat(guard.allowsRag(COHORT)).isTrue();
+    assertThatNoException().isThrownBy(() -> guard.requireRag(COHORT));
+    assertThat(guard.allows(COHORT)).isFalse();
   }
 
   @Test
-  void fallaDelPuertoDeModoNoHabilitaElRag() {
+  void fallaDelPuertoDeModoNoHabilitaElRagConEmbeddingsExternos() {
+    InProcessEmbeddings inProcess = mock(InProcessEmbeddings.class);
+    when(inProcess.forCourse(COHORT)).thenReturn(false);
+    CourseAiGuard guard = new CourseAiGuard(
+        id -> {
+          throw new IllegalStateException("courses caído");
+        },
+        id -> CalibrationPermission.DENIED,
+        inProcess);
+
+    assertThat(guard.allowsRag(COHORT)).isFalse();
+    assertThat(guard.allows(COHORT)).isFalse();
+  }
+
+  @Test
+  void fallaDelPuertoDeModoNoBloqueaElRagConEmbeddingsLocales() {
     InProcessEmbeddings inProcess = mock(InProcessEmbeddings.class);
     when(inProcess.forCourse(COHORT)).thenReturn(true);
     CourseAiGuard guard = new CourseAiGuard(
@@ -76,7 +98,7 @@ class CourseAiGuardRagTest {
         id -> CalibrationPermission.DENIED,
         inProcess);
 
-    assertThat(guard.allowsRag(COHORT)).isFalse();
+    assertThat(guard.ragAccess(COHORT)).isEqualTo(CourseAiGuard.RagAccess.IN_PROCESS);
     assertThat(guard.allows(COHORT)).isFalse();
   }
 
@@ -96,13 +118,18 @@ class CourseAiGuardRagTest {
   }
 
   @Test
-  void elGatewayNoDejaPasarEmbeddingsRagConModoDesconocido() {
+  void elGatewayDejaPasarEmbeddingsRagEnProcesoConModoDesconocido() {
     CourseAiGuard guard = guard(CourseAiMode.UNKNOWN, true);
     AiCallAttribution rag = new AiCallAttribution(AiCallDomain.RAG, COHORT, null);
+    AiCallAttribution tutor = new AiCallAttribution(AiCallDomain.TUTOR, COHORT, null);
 
-    assertThatThrownBy(() -> guard.requireForCall(rag, InProcessEmbeddings.PROVIDER))
-        .isInstanceOf(CourseAiDisabledException.class)
-        .satisfies(ex -> assertThat(((CourseAiDisabledException) ex).domain())
-            .isEqualTo(AiCallDomain.RAG));
+    // ONNX local no gasta: el RAG sigue aun si Courses no respondió.
+    assertThatNoException().isThrownBy(
+        () -> guard.requireForCall(rag, InProcessEmbeddings.PROVIDER));
+    // El resto de las capacidades sigue fail-closed.
+    assertThatThrownBy(() -> guard.requireForCall(tutor, InProcessEmbeddings.PROVIDER))
+        .isInstanceOf(CourseAiDisabledException.class);
+    assertThatThrownBy(() -> guard.requireForCall(rag, "gemini"))
+        .isInstanceOf(CourseAiDisabledException.class);
   }
 }

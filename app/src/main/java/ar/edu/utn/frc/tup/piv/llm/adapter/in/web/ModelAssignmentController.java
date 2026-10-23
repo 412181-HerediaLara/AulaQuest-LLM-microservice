@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelAssignmentService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.Locale;
 import java.util.Map;
@@ -14,6 +15,7 @@ import java.util.List;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -51,22 +53,24 @@ public class ModelAssignmentController {
 
   /** Obtiene el modelo asignado a una función del gateway.
    * @param function nombre de la función (p. ej. "tutor", "evaluator").
-   * @return la asignación vigente para la función.
-   * @throws IllegalStateException si la función no tiene modelo asignado.
-   * @throws IllegalArgumentException si {@code function} no es una función */
+   * @return la asignación vigente para la función, con {@code model_deployment_id}
+   *     en {@code null} si no tiene modelo asignado.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException si
+   *     {@code function} no es una función */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider-credential.read")
   @GetMapping("/{function}")
   public Assignment get(@PathVariable String function) {
     authorize();
     var chain = assignments.load(parse(function));
-    return new Assignment(chain.candidates().getFirst().deployment().id());
+    return new Assignment(chain.map(value -> value.candidates().getFirst().deployment().id()).orElse(null));
   }
 
   /** @param function nombre de la función a asignar.
    * @param body modelo a asignar.
    * @param idempotencyKey clave de idempotencia para evitar asignaciones
    * @return la asignación aplicada.
-   * @throws IllegalArgumentException si {@code function} no es una función */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException si
+   *     {@code function} no es una función */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider-credential.write")
   @PutMapping("/{function}")
   public Assignment put(
@@ -89,7 +93,8 @@ public class ModelAssignmentController {
   public CandidateResponse candidates(@PathVariable String function) {
     authorize();
     ModelFunction parsed = withCandidates(parse(function));
-    var chain = assignments.load(parsed);
+    var chain = assignments.load(parsed).orElseThrow(() -> LlmErrorCode.LLM_MODEL_NOT_ASSIGNED
+        .exceptionWithStatus(HttpStatus.NOT_FOUND, "La función no tiene modelo asignado"));
     var principal = chain.candidates().getFirst();
     return new CandidateResponse(parsed.name(), chain.enabled(), principal.deployment().id(),
         chain.candidates().stream().skip(1).map(candidate -> new BackupEntry(candidate.deployment().id(),
@@ -139,6 +144,7 @@ public class ModelAssignmentController {
         .orElseThrow(() -> CourseModelAssignmentController.unknownFunction(raw, "function", null));
   }
 
+  @JsonInclude(JsonInclude.Include.ALWAYS)
   public record Assignment(@JsonProperty("model_deployment_id") UUID modelDeploymentId) { }
 
   public record BackupEntry(
