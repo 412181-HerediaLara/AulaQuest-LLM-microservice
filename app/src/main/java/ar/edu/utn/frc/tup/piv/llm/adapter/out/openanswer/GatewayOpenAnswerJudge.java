@@ -24,6 +24,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 
@@ -121,14 +122,13 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   }
 
   private ModelInvocationResult ask(String userPrompt, OperationDeadline deadline) {
-    // ADR-027: el evaluador que eligió el curso, si lo tiene activo; si no, el global.
-    var config = configs.find(ModelFunction.EVALUATOR, AiCallScope.current().courseCohortId())
-        .orElseThrow(() -> new IllegalStateException("La función evaluator no tiene modelo asignado"));
+    var config = modelFor(AiCallScope.current().courseCohortId());
     if (!config.enabled()) {
-      throw new IllegalStateException("La función evaluator está deshabilitada");
+      throw new IllegalStateException("El modelo del corrector está deshabilitado");
     }
     var deployment = deployments.byId(config.modelDeploymentId()).orElseThrow(
-        () -> new IllegalStateException("El despliegue asignado a evaluator ya no existe"));
+        () -> new IllegalStateException("El despliegue asignado al corrector ya no existe"));
+    // La función del pedido solo fija el tope de tokens de salida: el del evaluador.
     var invocation = new ResolvedModelInvocation(
         new ModelInvocationRequest(
             ModelFunction.EVALUATOR, SYSTEM_PROMPT, userPrompt, timeout, deployment.modelId()),
@@ -166,6 +166,18 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
             true),
         AiCallScope.current());
     return executor.run(spec, deadline);
+  }
+
+  /** D6 del registro 2026-10-23 y ADR-027: el modelo propio del corrector
+   * (el del curso si lo reemplazó y está activo; si no, el global); sin
+   * asignación propia, el del evaluador, también por curso y después global.
+   * @param courseCohortId curso de la llamada, o {@code null}
+   * @return la configuración que rige para el corrector
+   * @throws IllegalStateException si ni el corrector ni el evaluador tienen modelo */
+  FunctionModelConfigRepository.Config modelFor(UUID courseCohortId) {
+    return configs.find(ModelFunction.OPEN_ANSWER_GRADER, courseCohortId)
+        .or(() -> configs.find(ModelFunction.EVALUATOR, courseCohortId))
+        .orElseThrow(() -> new IllegalStateException("El corrector no tiene modelo asignado"));
   }
 
   /** El veredicto exige un booleano y una confianza numérica entre 0 y 1.

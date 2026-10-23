@@ -19,6 +19,12 @@ info:
     `SEMANTIC_MATCH`, `SEMANTIC_MISMATCH`, `JUDGED_CONFIDENT` y `JUDGED_LOW_CONFIDENCE` quedan solo por
     compatibilidad con respuestas guardadas.
 
+    El corrector tiene modelo propio: `OPEN_ANSWER_GRADER` (`open_answer_grader` en la ruta) se puede
+    asignar global (`/model-assignments/{function}`) y por curso (`/courses/{courseId}/model-assignments/{function}`,
+    solo ADMIN; el docente lo ve), separado de `EVALUATOR`. Rige apenas se asigna, sin calibración, y cambiarlo
+    no recalibra el evaluador del tutor. Sin asignación, el corrector usa el modelo de `EVALUATOR`, como antes.
+    Migración `V181__open_answer_grader_function.sql`.
+
     ## Cambios de la 4.13.0 (aditivo)
 
     El `@agente` responde en el canal del curso y en los foros, usando solo material de secciones de Cursos abiertas
@@ -1026,7 +1032,7 @@ paths:
       responses: {'204': {description: Model removed}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/model-assignments:
     get:
-      summary: 'Model of each function for the course (TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER, AUTHORING): source COURSE when customized, GLOBAL when inherited'
+      summary: 'Model of each function for the course (TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER, AUTHORING, OPEN_ANSWER_GRADER): source COURSE when customized, GLOBAL when inherited'
       operationId: listCourseModelAssignments
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: Every course function, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignmentPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
@@ -1034,13 +1040,13 @@ paths:
     put:
       summary: 'Customize a function for the course (ADMIN only since 4.7.0). Only global enabled models or the course keys models, never a personal key (422). TUTOR accepts up to 2 backups of distinct configured providers; EVALUATOR stays PENDING_CALIBRATION until the course calibration passes'
       operationId: assignCourseModel
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader, authoring]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader, authoring, open_answer_grader]}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignmentInput'}}}}
       responses: {'200': {description: The function as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '400': {description: 'Rule not met (other course model, wrong kind, repeated provider, too many backups)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: 'Rule not met, as the service answers it (validation_error): model of another course, wrong kind, repeated provider, too many backups, model not enabled or its provider not installed', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '403': {$ref: '#/components/responses/Problem'}}
     delete:
       summary: Go back to the global configuration for that function (ADMIN only since 4.7.0)
       operationId: resetCourseModel
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader, authoring]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader, authoring, open_answer_grader]}}]
       responses: {'200': {description: The function inheriting the global configuration, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '403': {$ref: '#/components/responses/Problem'}}
   /admin/course-model-overrides:
     get:
@@ -5550,7 +5556,7 @@ components:
       type: object
       required: [function, role, deployment_id, model_id]
       properties:
-        function: {type: string, enum: [TUTOR, MODERATOR, EVALUATOR, EMBEDDING, GENERATOR, PRACTICAL_GRADER, AUTHORING]}
+        function: {type: string, enum: [TUTOR, MODERATOR, EVALUATOR, EMBEDDING, GENERATOR, PRACTICAL_GRADER, AUTHORING, OPEN_ANSWER_GRADER]}
         role: {type: string, description: 'principal, "respaldo N" or candidato'}
         deployment_id: {type: string, format: uuid}
         model_id: {type: string}
@@ -5626,7 +5632,7 @@ components:
       type: object
       required: [function, source, backups, activation_state]
       properties:
-        function: {type: string, enum: [TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER, AUTHORING]}
+        function: {type: string, enum: [TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER, AUTHORING, OPEN_ANSWER_GRADER]}
         source: {type: string, enum: [COURSE, GLOBAL]}
         principal_model_deployment_id: {type: string, format: uuid, nullable: true}
         backups: {type: array, items: {$ref: '#/components/schemas/CourseModelBackup'}}

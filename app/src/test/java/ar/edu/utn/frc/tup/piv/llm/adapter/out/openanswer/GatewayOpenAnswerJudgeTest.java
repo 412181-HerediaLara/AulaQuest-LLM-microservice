@@ -235,6 +235,55 @@ class GatewayOpenAnswerJudgeTest {
         .containsExactly("course-model", "x-ai/grok");
   }
 
+  // D6 (registro 2026-10-23): el corrector tiene modelo propio, por curso y global, y le gana al
+  // del evaluador del tutor aunque el curso haya personalizado el evaluador.
+  @Test
+  void theGraderOwnModelWinsOverTheEvaluatorForTheCourseAndGlobally() {
+    var course = UUID.randomUUID();
+    var courseGraderId = UUID.randomUUID();
+    var globalGraderId = UUID.randomUUID();
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(ModelFunction.OPEN_ANSWER_GRADER, course))
+        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(courseGraderId, true)));
+    when(configs.find(ModelFunction.OPEN_ANSWER_GRADER, null))
+        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(globalGraderId, true)));
+    when(configs.find(eq(ModelFunction.EVALUATOR), any())).thenReturn(enabled());
+    var deployments = mock(ModelDeploymentRepository.class);
+    when(deployments.byId(courseGraderId)).thenReturn(Optional.of(
+        new ModelDeploymentSummary(courseGraderId, "Groq", "course-grader", "1", "enabled")));
+    when(deployments.byId(globalGraderId)).thenReturn(Optional.of(
+        new ModelDeploymentSummary(globalGraderId, "Groq", "global-grader", "1", "enabled")));
+    var judge = new GatewayOpenAnswerJudge(configs, deployments,
+        port(invocation -> new ModelInvocationResult(VERDICT, "f", "m")),
+        GatewayExecutor.disabled(), new ObjectMapper(), Duration.ofSeconds(2));
+
+    AiCallScope.with(new AiCallAttribution(AiCallDomain.OPEN_ANSWER_GRADER, course, null),
+        () -> judge.judge("s", List.of("r"), "a", DEADLINE));
+    judge.judge("s", List.of("r"), "a", DEADLINE);
+
+    assertThat(received).extracting(invocation -> invocation.request().modelId())
+        .containsExactly("course-grader", "global-grader");
+  }
+
+  // Sin modelo propio del corrector rige el del evaluador, como antes de la V181.
+  @Test
+  void withoutItsOwnModelTheGraderFallsBackToTheEvaluator() {
+    var course = UUID.randomUUID();
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(ModelFunction.OPEN_ANSWER_GRADER, course)).thenReturn(Optional.empty());
+    when(configs.find(ModelFunction.EVALUATOR, course)).thenReturn(enabled());
+    var deployments = mock(ModelDeploymentRepository.class);
+    when(deployments.byId(DEPLOYMENT_ID)).thenReturn(Optional.of(DEPLOYMENT));
+    var judge = new GatewayOpenAnswerJudge(configs, deployments,
+        port(invocation -> new ModelInvocationResult(VERDICT, "f", "m")),
+        GatewayExecutor.disabled(), new ObjectMapper(), Duration.ofSeconds(2));
+
+    assertThat(judge.modelFor(course).modelDeploymentId()).isEqualTo(DEPLOYMENT_ID);
+    assertThatThrownBy(() -> judge.modelFor(UUID.randomUUID()))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("no tiene modelo asignado");
+  }
+
   @Test
   void aDeploymentWithoutProviderStillRuns() {
     var anonymous = new ModelDeploymentSummary(DEPLOYMENT_ID, null, "m", "1", "enabled");

@@ -507,3 +507,17 @@ OpenAPI 4.7.0, migración V175.
 | Paso único | `POST /courses/{id}/ai-setup` queda deprecado: responde 422 sin hacer nada. |
 | Datos existentes | `PersonalKeyOverrideCleanup` corre al arrancar (idempotente, `LLM_PERSONAL_KEYS_CLEANUP_ENABLED`, default `true`): un principal de curso con key personal vuelve a lo global (el evaluador encola su recalibración) y el docente queda con su key activada para el tutor (si era el tutor) o para su generador; un respaldo se quita (queda para su generador); el evaluador anterior se limpia. Una asignación global con key personal solo se informa en el log para que la corrija un ADMIN. |
 | Quitar la key o un modelo | Borra sus activaciones en todos los cursos. |
+
+## 17. Modelo propio del corrector de preguntas abiertas (2026-10-23)
+
+Implementa la [enmienda del 2026-10-23 de ADR-027](../00-gobierno-y-evolucion/adr/ADR-027-api-keys-en-vault-y-configuracion-por-curso.md#enmienda-del-2026-10-23-modelo-propio-del-corrector-de-preguntas-abiertas).
+OpenAPI 4.14.0, migración V181.
+
+| Tema | Cómo queda |
+|---|---|
+| Función | `OPEN_ANSWER_GRADER` admite modelo asignado (`ModelFunction.assignable()`) y se suma a las funciones que un curso personaliza (`CourseModelAssignmentService.COURSE_FUNCTIONS`). Su presupuesto diario propio (6000 llamadas, 5 USD) no cambia |
+| Quién lo asigna | ADMIN: `PUT`/`DELETE /model-assignments/open_answer_grader` (global) y `/courses/{id}/model-assignments/open_answer_grader` (curso). El docente lo ve en `GET /courses/{id}/model-assignments` |
+| Tipo de modelo | De chat. Un modelo de embeddings o de moderación responde 422, como en el resto de las funciones de texto |
+| Activación | `ACTIVE` apenas se asigna: no hay calibración del corrector en este servicio. No encola la recalibración del evaluador del tutor |
+| Qué modelo usa el corrector | `GatewayOpenAnswerJudge.modelFor`: el de `OPEN_ANSWER_GRADER` del curso si lo reemplazó y está activo; si no, el global; sin ninguno, el de `EVALUATOR` (curso y después global), como antes |
+| Key | Siempre la del sistema (§16): un modelo de key personal responde 422 |

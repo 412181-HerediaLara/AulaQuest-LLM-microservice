@@ -91,8 +91,10 @@ Según lo acordado, se resuelven sobre el caso concreto y se informan a Tema 04 
   camino con rúbrica, campos nuevos, `ai_outcome`, idempotencia de `UNAVAILABLE` y modelo del corrector.
 - [`llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml) 4.14.0: campos aditivos del pedido y
   de la respuesta. Las operaciones nuevas (rúbricas predefinidas y asistente) entran con su código.
-- Pendientes, con su código: ADR-027 (función `OPEN_ANSWER_GRADER` asignable) y la migración que la
-  habilita.
+- [ADR-027](../00-gobierno-y-evolucion/adr/ADR-027-api-keys-en-vault-y-configuracion-por-curso.md)
+  (enmienda del 2026-10-23) y
+  [Diseño §17](../02-arquitectura-y-plataforma/14-api-keys-vault-y-modelos-por-curso.md#17-modelo-propio-del-corrector-de-preguntas-abiertas-2026-10-23):
+  `OPEN_ANSWER_GRADER` asignable, con la migración `V181__open_answer_grader_function.sql`.
 
 ## Documentos históricos relacionados
 
