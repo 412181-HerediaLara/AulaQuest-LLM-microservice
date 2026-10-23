@@ -232,6 +232,53 @@ class QuestionJsonReaderTest {
   }
 
   @Test
+  void aFractionalCorrectOptionIndexIsRejected() {
+    assertThat(
+            errorsOf(
+                GOOD_CHOICE.replace("\"correctOptionIndex\":1", "\"correctOptionIndex\":1.5"),
+                QuestionType.MULTIPLE_CHOICE))
+        .contains("correctOptionIndex debe indicar una sola opción existente");
+  }
+
+  @Test
+  void theStructuredTypesKeepTheLengthAndCountLimitsSharedWithTheFront() {
+    String longItem = "x".repeat(201);
+    assertThat(
+            errorsOf(
+                matching("{\"left\":\"Pila\",\"right\":\"LIFO\"},{\"left\":\"Cola\",\"right\":\"lifo\"}"),
+                QuestionType.MATCHING))
+        .containsExactly("los elementos de cada lado de pairs deben ser distintos entre sí");
+    assertThat(
+            errorsOf(
+                matching("{\"left\":\"" + longItem + "\",\"right\":\"LIFO\"},{\"left\":\"Cola\",\"right\":\"FIFO\"}"),
+                QuestionType.MATCHING))
+        .containsExactly("cada left debe tener entre 1 y 200 caracteres");
+    String nine =
+        String.join(
+            ",", java.util.stream.IntStream.rangeClosed(1, 9).mapToObj(i -> "\"Paso " + i + "\"").toList());
+    assertThat(errorsOf(ordering(nine), QuestionType.ORDERING))
+        .containsExactly("orderedItems debe tener entre 3 y 8 elementos");
+    assertThat(errorsOf(ordering("\"Uno\",\"Dos\",\"" + longItem + "\""), QuestionType.ORDERING))
+        .containsExactly("cada elemento de orderedItems debe tener entre 1 y 200 caracteres");
+    String text = "Una pila apila y ___ elementos en orden.";
+    assertThat(
+            errorsOf(
+                missingWord(text, "{\"options\":[\"a\",\"b\",\"c\",\"d\",\"e\"],\"correctIndex\":0}"),
+                QuestionType.MISSING_WORD))
+        .containsExactly("cada hueco debe tener entre 2 y 4 opciones");
+    assertThat(
+            errorsOf(
+                missingWord(text, "{\"options\":[\"a\",\"" + longItem + "\"],\"correctIndex\":0}"),
+                QuestionType.MISSING_WORD))
+        .containsExactly("cada opción de un hueco debe tener entre 1 y 200 caracteres");
+    assertThat(
+            errorsOf(
+                missingWord("___ " + "x".repeat(497), "{\"options\":[\"a\",\"b\"],\"correctIndex\":0}"),
+                QuestionType.MISSING_WORD))
+        .containsExactly("text debe tener entre 10 y 500 caracteres");
+  }
+
+  @Test
   void readsAMatchingQuestionWithItsPairsInOrder() {
     var question =
         reader.read(

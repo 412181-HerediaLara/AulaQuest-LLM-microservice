@@ -390,6 +390,44 @@ class GenerationDraftControllerTest {
   }
 
   @Test
+  void getReturnsTheAnswersOfTrueFalseShortAndOpenQuestionsInSnakeCase() throws Exception {
+    var trueFalse = structured(1, new QuestionAnswer.TrueFalse(false));
+    var word = structured(2, new QuestionAnswer.SingleWord("colisión"));
+    var essay = structured(3, new QuestionAnswer.Essay("Debe decir que cada posición guarda una lista."));
+    when(service.getDraft(eq(course), eq(requestId), any()))
+        .thenReturn(draftWith(List.of(trueFalse, word, essay)));
+
+    mvc.perform(asTeacher(get(base)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.questions[0].type").value("TRUE_FALSE"))
+        .andExpect(jsonPath("$.questions[0].correct_answer").value(false))
+        .andExpect(jsonPath("$.questions[0].expected_answer").doesNotExist())
+        .andExpect(jsonPath("$.questions[0].options").doesNotExist())
+        .andExpect(jsonPath("$.questions[1].type").value("SHORT_ANSWER"))
+        .andExpect(jsonPath("$.questions[1].expected_answer").value("colisión"))
+        .andExpect(jsonPath("$.questions[1].correct_answer").doesNotExist())
+        .andExpect(jsonPath("$.questions[2].type").value("OPEN_ANSWER"))
+        .andExpect(jsonPath("$.questions[2].expected_answer")
+            .value("Debe decir que cada posición guarda una lista."))
+        .andExpect(jsonPath("$.questions[2].correct_answer").doesNotExist());
+  }
+
+  @Test
+  void editPassesTheTrueFalseAndExpectedAnswersToTheService() throws Exception {
+    when(service.editQuestion(eq(course), eq(requestId), any(), any(), any())).thenReturn(question());
+
+    mvc.perform(asTeacher(patch(base + "/questions/" + questionId))
+            .content("{\"statement\":\"Consigna editada\",\"correct_answer\":true,\"expected_answer\":\"pila\"}"))
+        .andExpect(status().isOk());
+
+    ArgumentCaptor<DraftReviewService.EditCommand> command =
+        ArgumentCaptor.forClass(DraftReviewService.EditCommand.class);
+    verify(service).editQuestion(eq(course), eq(requestId), eq(questionId), command.capture(), any());
+    assertThat(command.getValue().correctAnswer()).isTrue();
+    assertThat(command.getValue().expectedAnswer()).isEqualTo("pila");
+  }
+
+  @Test
   void editPassesTheNumericAndClozeFieldsToTheService() throws Exception {
     when(service.editQuestion(eq(course), eq(requestId), any(), any(), any())).thenReturn(question());
     String body =
