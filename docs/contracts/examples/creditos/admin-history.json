@@ -1,0 +1,93 @@
+{
+  "course_cohort_id": "11111111-1111-4111-8111-111111111111",
+  "view": "MOVEMENTS",
+  "as_of": "2026-10-23T14:00:00Z",
+  "policy": {
+    "unit": "CREDITS",
+    "version": "CREDITS_V1",
+    "factor": "100000",
+    "exact_scale": 3,
+    "rounding": {
+      "available": "FLOOR",
+      "amounts": "DOWN",
+      "debt": "CEILING"
+    },
+    "explanation": "Los créditos representan tu presupuesto de asistencia, no tokens físicos. Las reservas protegen saldo antes de conocer el consumo definitivo. La evidencia posterior puede producir ajustes y deuda excepcional. Los enteros son una representación: consultá el detalle exacto. Las operaciones institucionales excluidas no descuentan tu presupuesto."
+  },
+  "items": [
+    {
+      "id": "entry:33333333-3333-4333-8333-333333333333",
+      "kind": "ADJUSTMENT",
+      "occurred_at": "2026-10-23T13:00:00Z",
+      "direction": "CREDIT",
+      "posted_delta": {
+        "usd": "0.01000000",
+        "credits": "1000",
+        "exact_credits": "1000.000"
+      },
+      "reservation": null,
+      "quality": "CALCULATED",
+      "late": true,
+      "related_attempt_id": "44444444-4444-4444-8444-444444444444",
+      "origin": {
+        "source": "PROVIDER_COST_SETTLEMENT",
+        "actor_id": null,
+        "related_operation_id": "77777777-7777-4777-8777-777777777777",
+        "request_id": "fixture-request",
+        "traceparent": null
+      }
+    },
+    {
+      "id": "entry:55555555-5555-4555-8555-555555555555",
+      "kind": "CONSUMPTION",
+      "occurred_at": "2026-10-23T12:00:00Z",
+      "direction": "DEBIT",
+      "posted_delta": {
+        "usd": "-0.07000000",
+        "credits": "-7000",
+        "exact_credits": "-7000.000"
+      },
+      "reservation": null,
+      "quality": "ESTIMATED",
+      "late": false,
+      "related_attempt_id": "44444444-4444-4444-8444-444444444444",
+      "origin": {
+        "source": "PROVIDER_COST_SETTLEMENT",
+        "actor_id": null,
+        "related_operation_id": "77777777-7777-4777-8777-777777777777",
+        "request_id": "fixture-request",
+        "traceparent": null
+      }
+    },
+    {
+      "id": "allocation:66666666-6666-4666-8666-666666666666",
+      "kind": "INITIAL_ALLOCATION",
+      "occurred_at": "2026-10-22T12:00:00Z",
+      "direction": "CREDIT",
+      "posted_delta": {
+        "usd": "0.50000000",
+        "credits": "50000",
+        "exact_credits": "50000.000"
+      },
+      "reservation": null,
+      "quality": "RECORDED",
+      "late": false,
+      "related_attempt_id": null,
+      "origin": {
+        "source": "AUTO_INITIAL",
+        "actor_id": null,
+        "related_operation_id": null,
+        "request_id": null,
+        "traceparent": null
+      }
+    }
+  ],
+  "coverage": {
+    "financial": "CANONICAL_FINANCIAL_RECORDS",
+    "physical": "PERSISTED_ATTRIBUTED_ATTEMPTS",
+    "reservations": "CURRENT_STATE_NOT_FULL_RELEASE_JOURNAL",
+    "pagination": "PER_PAGE_MVCC_NOT_FROZEN_HISTORY"
+  },
+  "next_cursor": null,
+  "student_id": "22222222-2222-4222-8222-222222222222"
+}

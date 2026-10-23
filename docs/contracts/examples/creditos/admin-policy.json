@@ -1,0 +1,18 @@
+{
+  "unit": "CREDITS",
+  "version": "CREDITS_V1",
+  "factor": "100000",
+  "exact_scale": 3,
+  "rounding": {
+    "available": "FLOOR",
+    "amounts": "DOWN",
+    "debt": "CEILING"
+  },
+  "explanation": "Los créditos representan tu presupuesto de asistencia, no tokens físicos. Las reservas protegen saldo antes de conocer el consumo definitivo. La evidencia posterior puede producir ajustes y deuda excepcional. Los enteros son una representación: consultá el detalle exacto. Las operaciones institucionales excluidas no descuentan tu presupuesto.",
+  "source_unit": "USD",
+  "target_unit": "CREDITS",
+  "formula": "exact_credits = usd * 100000",
+  "editable": false,
+  "effective_from": null,
+  "historical_representation": "DERIVED_WITH_CREDITS_V1"
+}
