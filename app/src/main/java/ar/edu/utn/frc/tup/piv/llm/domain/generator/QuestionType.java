@@ -22,7 +22,11 @@ public enum QuestionType {
   /** Ordenar una lista de elementos. */
   ORDERING,
   /** Texto con huecos; cada hueco se completa eligiendo entre opciones. */
-  MISSING_WORD;
+  MISSING_WORD,
+  /** Respuesta numérica con un margen aceptado. */
+  NUMERIC,
+  /** Texto con huecos; cada hueco tiene su propio tipo y puntaje. */
+  CLOZE;
 
   /**
    * Nombre con el que se guardó el tipo antes del renombre. Lo usan las huellas

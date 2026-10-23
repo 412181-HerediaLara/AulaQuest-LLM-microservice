@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.Map;
@@ -236,6 +237,42 @@ class FakeAiProviderAdapterTest {
     assertThat(text.split("___", -1)).hasSize(2);
     assertThat(gaps.get(0).path("options")).hasSize(3);
     assertThat(gaps.get(0).path("correctIndex").asInt()).isZero();
+  }
+
+  @Test
+  void generatorTakesTheNumericValueFromTheFragment() throws Exception {
+    JsonNode question = invokeGenerator("NUMERIC", "HTTP usa el puerto 80 y HTTPS el 443,5 de prueba.");
+
+    assertThat(question.path("type").asText()).isEqualTo("NUMERIC");
+    assertThat(question.path("expectedValue").decimalValue())
+        .isIn(new BigDecimal("80"), new BigDecimal("443.5"));
+    assertThat(question.path("tolerance").asInt()).isZero();
+  }
+
+  @Test
+  void withoutNumbersTheNumericValueIsOneThatTheValidatorRejects() throws Exception {
+    JsonNode question = invokeGenerator("NUMERIC", FRAGMENT);
+
+    assertThat(question.path("expectedValue").asInt()).isEqualTo(1);
+    assertThat(FRAGMENT).doesNotContain("1");
+  }
+
+  @Test
+  void generatorBuildsAClozeWithANumericBlankOnlyWhenTheFragmentHasNumbers() throws Exception {
+    JsonNode withoutNumbers = invokeGenerator("CLOZE", FRAGMENT);
+    assertThat(withoutNumbers.path("type").asText()).isEqualTo("CLOZE");
+    assertThat(withoutNumbers.path("blanks")).hasSize(2);
+    assertThat(withoutNumbers.path("text").asText().split("___", -1)).hasSize(3);
+    assertThat(withoutNumbers.path("blanks").get(0).path("type").asText()).isEqualTo("MULTIPLE_CHOICE");
+    assertThat(withoutNumbers.path("blanks").get(0).path("options")).hasSize(4);
+    assertThat(withoutNumbers.path("blanks").get(1).path("type").asText()).isEqualTo("SHORT_ANSWER");
+    assertThat(FRAGMENT).contains(withoutNumbers.path("blanks").get(1).path("correctAnswer").asText());
+
+    JsonNode withNumbers = invokeGenerator("CLOZE", FRAGMENT + " Admite hasta 64 niveles.");
+    assertThat(withNumbers.path("blanks")).hasSize(3);
+    assertThat(withNumbers.path("text").asText().split("___", -1)).hasSize(4);
+    assertThat(withNumbers.path("blanks").get(2).path("type").asText()).isEqualTo("NUMERIC");
+    assertThat(withNumbers.path("blanks").get(2).path("expectedValue").asInt()).isEqualTo(64);
   }
 
   @Test

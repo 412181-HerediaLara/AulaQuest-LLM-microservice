@@ -40,6 +40,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.RetiredSourcesException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ReviewedQuestion;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -349,6 +350,81 @@ class GenerationDraftControllerTest {
   }
 
   @Test
+  void getReturnsTheNumericAndClozeFieldsInSnakeCase() throws Exception {
+    var numeric =
+        structured(1, new QuestionAnswer.Numeric(new BigDecimal("0.75"), new BigDecimal("0.05")));
+    var cloze =
+        structured(
+            2,
+            new QuestionAnswer.Cloze(
+                "Se ___ al superar ___; usa ___.",
+                List.of(
+                    new QuestionAnswer.Blank(BigDecimal.ONE, new QuestionAnswer.SingleWord("redimensiona")),
+                    new QuestionAnswer.Blank(
+                        new BigDecimal("2"), new QuestionAnswer.Numeric(new BigDecimal("0.75"), BigDecimal.ZERO)),
+                    new QuestionAnswer.Blank(
+                        BigDecimal.ONE, new QuestionAnswer.Choice(List.of("a", "b", "c", "d"), 2)))));
+    when(service.getDraft(eq(course), eq(requestId), any())).thenReturn(draftWith(List.of(numeric, cloze)));
+
+    mvc.perform(asTeacher(get(base)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.questions[0].type").value("NUMERIC"))
+        .andExpect(jsonPath("$.questions[0].expected_value").value(0.75))
+        .andExpect(jsonPath("$.questions[0].tolerance").value(0.05))
+        .andExpect(jsonPath("$.questions[0].blanks").doesNotExist())
+        .andExpect(jsonPath("$.questions[1].type").value("CLOZE"))
+        .andExpect(jsonPath("$.questions[1].text").value("Se ___ al superar ___; usa ___."))
+        .andExpect(jsonPath("$.questions[1].expected_value").doesNotExist())
+        .andExpect(jsonPath("$.questions[1].blanks[0].type").value("SHORT_ANSWER"))
+        .andExpect(jsonPath("$.questions[1].blanks[0].points").value(1))
+        .andExpect(jsonPath("$.questions[1].blanks[0].expected_answer").value("redimensiona"))
+        .andExpect(jsonPath("$.questions[1].blanks[0].options").doesNotExist())
+        .andExpect(jsonPath("$.questions[1].blanks[1].type").value("NUMERIC"))
+        .andExpect(jsonPath("$.questions[1].blanks[1].points").value(2))
+        .andExpect(jsonPath("$.questions[1].blanks[1].expected_value").value(0.75))
+        .andExpect(jsonPath("$.questions[1].blanks[1].tolerance").value(0))
+        .andExpect(jsonPath("$.questions[1].blanks[2].type").value("MULTIPLE_CHOICE"))
+        .andExpect(jsonPath("$.questions[1].blanks[2].options[3]").value("d"))
+        .andExpect(jsonPath("$.questions[1].blanks[2].correct_option_index").value(2))
+        .andExpect(jsonPath("$.questions[1].blanks[2].expected_value").doesNotExist());
+  }
+
+  @Test
+  void editPassesTheNumericAndClozeFieldsToTheService() throws Exception {
+    when(service.editQuestion(eq(course), eq(requestId), any(), any(), any())).thenReturn(question());
+    String body =
+        """
+        {"statement":"Consigna","expected_value":3.5,"tolerance":0.1,"text":"x ___ y ___",
+         "blanks":[{"type":"SHORT_ANSWER","points":1,"expected_answer":"pila"},
+                   {"type":"NUMERIC","points":2.5,"expected_value":8,"tolerance":0},
+                   {"type":"MULTIPLE_CHOICE","points":1,"options":["a","b"],"correct_option_index":1},
+                   null]}
+        """;
+
+    mvc.perform(asTeacher(patch(base + "/questions/" + questionId)).content(body))
+        .andExpect(status().isOk());
+
+    ArgumentCaptor<DraftReviewService.EditCommand> command =
+        ArgumentCaptor.forClass(DraftReviewService.EditCommand.class);
+    verify(service).editQuestion(eq(course), eq(requestId), eq(questionId), command.capture(), any());
+    DraftReviewService.StructuredEdit edit = command.getValue().structured();
+    assertThat(edit.numeric())
+        .isEqualTo(new DraftReviewService.NumericEdit(new BigDecimal("3.5"), new BigDecimal("0.1")));
+    assertThat(edit.text()).isEqualTo("x ___ y ___");
+    assertThat(edit.blanks())
+        .containsExactly(
+            new DraftReviewService.BlankEdit(
+                "SHORT_ANSWER", BigDecimal.ONE, null, null, "pila", new DraftReviewService.NumericEdit(null, null)),
+            new DraftReviewService.BlankEdit(
+                "NUMERIC", new BigDecimal("2.5"), null, null, null,
+                new DraftReviewService.NumericEdit(new BigDecimal("8"), BigDecimal.ZERO)),
+            new DraftReviewService.BlankEdit(
+                "MULTIPLE_CHOICE", BigDecimal.ONE, List.of("a", "b"), 1, null,
+                new DraftReviewService.NumericEdit(null, null)),
+            null);
+  }
+
+  @Test
   void anEditWithoutStructuredFieldsLeavesThemEmpty() throws Exception {
     when(service.editQuestion(eq(course), eq(requestId), any(), any(), any())).thenReturn(question());
 
@@ -360,6 +436,9 @@ class GenerationDraftControllerTest {
     verify(service).editQuestion(eq(course), eq(requestId), eq(questionId), command.capture(), any());
     assertThat(command.getValue().structured().pairs()).isNull();
     assertThat(command.getValue().structured().gaps()).isNull();
+    assertThat(command.getValue().structured().blanks()).isNull();
+    assertThat(command.getValue().structured().numeric())
+        .isEqualTo(new DraftReviewService.NumericEdit(null, null));
   }
 
   @Test
