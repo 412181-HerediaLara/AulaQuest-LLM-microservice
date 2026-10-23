@@ -32,7 +32,7 @@ import org.springframework.web.server.ResponseStatusException;
 @RestControllerAdvice(
     assignableTypes = {AiConsumptionController.class, CourseBudgetController.class,
         AiCredentialFundsController.class, IndividualBudgetController.class, CourseConsumptionController.class,
-        StudentCreditController.class, AdminCreditController.class})
+        StudentCreditController.class, AdminCreditController.class, CourseCreditController.class})
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public final class AiConsumptionExceptionHandler {
   /** Prefijo de los tipos de problema del servicio. */

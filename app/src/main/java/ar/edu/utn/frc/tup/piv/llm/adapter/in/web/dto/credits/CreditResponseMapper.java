@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.function.BiFunction;
 import org.springframework.stereotype.Component;
 
-/** Un cálculo compartido, dos allowlists de salida. No cambia admisión ni cotiza proveedores. */
+/** Proyecciones por audiencia sin cambiar admisión ni cotizar proveedores. */
 @Component
 public final class CreditResponseMapper {
   /** Explicación sin importes monetarios, copiable por la pantalla estudiantil. */
@@ -28,6 +28,12 @@ public final class CreditResponseMapper {
       "reservations", "CURRENT_STATE_NOT_FULL_RELEASE_JOURNAL", "pagination", "PER_PAGE_MVCC_NOT_FROZEN_HISTORY");
   /** Modo existente, sin nuevos flags. */
   private final IndividualBudgetSettings settings;
+  /** Inicialización todavía no registrada. */
+  private static final String UNINITIALIZED = "UNINITIALIZED";
+  /** Inicialización pendiente por capacidad de bolsa. */
+  private static final String PENDING_POOL = "PENDING_POOL";
+  /** Conversión de un efecto firmado sobre el saldo contabilizado. */
+  private static final String POSTED = "posted";
 
   /** @param settingsParam política de admisión existente, solo lectura */
   public CreditResponseMapper(IndividualBudgetSettings settingsParam) {
@@ -43,42 +49,43 @@ public final class CreditResponseMapper {
 
   /** @return fórmula administrativa; no inventa fecha de activación */
   public static CreditResponses.AdminPolicy administrativePolicy() {
-    return new CreditResponses.AdminPolicy(policy(), "USD", "CREDITS", "exact_credits = usd * 100000",
-        false, null, "DERIVED_WITH_CREDITS_V1");
+    return new CreditResponses.AdminPolicy(policy(), new CreditResponses.PolicyFormula("USD", "CREDITS",
+        "exact_credits = usd * 100000"), false, null, "DERIVED_WITH_CREDITS_V1");
   }
 
   /** @param summary modelo interno
    * @param period período físico
    * @return contrato propio sin datos ADMIN */
   public CreditResponses.StudentSummary student(CreditReadModel.Summary summary, ConsumptionFilter period) {
-    return new CreditResponses.StudentSummary(summary.account().course(), summary.asOf(), policy(),
-        project(balance(summary), CreditResponseMapper::studentAmount), project(totals(summary), CreditResponseMapper::studentAmount),
-        quality(summary.finance()), availability(summary), usage(summary.usage(), period));
+    return new CreditResponses.StudentSummary(new CreditResponses.SummaryMetadata(summary.account().course(), summary.asOf(),
+        policy()), new CreditResponses.StudentFinance(project(balance(summary), CreditResponseMapper::studentAmount),
+        project(totals(summary), CreditResponseMapper::studentAmount), quality(summary.finance()), availability(summary)),
+        physicalUsage(summary.usage(), period));
   }
 
   /** @param summary modelo interno
    * @param period período físico
    * @return contrato ADMIN con los mismos créditos */
   public CreditResponses.AdminSummary administrative(CreditReadModel.Summary summary, ConsumptionFilter period) {
-    return new CreditResponses.AdminSummary(summary.account().course(), summary.account().student(), summary.asOf(), policy(),
-        project(balance(summary), CreditResponseMapper::adminAmount), project(totals(summary), CreditResponseMapper::adminAmount),
-        quality(summary.finance()), availability(summary), usage(summary.usage(), period));
+    return new CreditResponses.AdminSummary(new CreditResponses.SummaryMetadata(summary.account().course(), summary.asOf(),
+        policy()), summary.account().student(), monetaryFinance(summary), physicalUsage(summary.usage(), period));
   }
 
   /** @param page página propia
    * @param query cuenta y vista
    * @return solo campos propios */
   public static CreditResponses.StudentHistory studentHistory(CreditReadModel.History page, CreditHistoryQuery query) {
-    return new CreditResponses.StudentHistory(query.course(), query.view().name(), page.asOf(), policy(),
-        page.items().stream().map(CreditResponseMapper::studentMovement).toList(), COVERAGE, page.nextCursor());
+    return new CreditResponses.StudentHistory(new CreditResponses.SummaryMetadata(query.course(), page.asOf(), policy()),
+        query.view().name(), page.items().stream().map(CreditResponseMapper::studentMovement).toList(), COVERAGE, page.nextCursor());
   }
 
   /** @param page página administrativa
    * @param query cuenta y vista
    * @return datos administrativos auditados */
   public static CreditResponses.AdminHistory administrativeHistory(CreditReadModel.History page, CreditHistoryQuery query) {
-    return new CreditResponses.AdminHistory(query.course(), query.student(), query.view().name(), page.asOf(), policy(),
-        page.items().stream().map(CreditResponseMapper::adminMovement).toList(), COVERAGE, page.nextCursor());
+    return new CreditResponses.AdminHistory(new CreditResponses.SummaryMetadata(query.course(), page.asOf(), policy()),
+        query.student(), query.view().name(), page.items().stream().map(CreditResponseMapper::adminMovement).toList(), COVERAGE,
+        page.nextCursor());
   }
 
   /** @param page página física
@@ -95,9 +102,9 @@ public final class CreditResponseMapper {
     String status;
     if (!"ENFORCE".equals(mode)) {
       status = "NOT_ENFORCED";
-    } else if ("UNINITIALIZED".equals(finance.initialization())) {
+    } else if (UNINITIALIZED.equals(finance.initialization())) {
       status = "INITIALIZATION_REQUIRED";
-    } else if ("PENDING_POOL".equals(finance.initialization())) {
+    } else if (PENDING_POOL.equals(finance.initialization())) {
       status = "PENDING_COURSE_POOL";
     } else {
       status = finance.balance().availableUsd().compareTo(settings.minimumAvailableUsd()) <= 0
@@ -134,11 +141,16 @@ public final class CreditResponseMapper {
         finance.adjustments() != null, "HISTORICAL_DEBIT_CONSOLIDATED_WHEN_PRESENT");
   }
 
-  private static CreditResponses.Usage usage(CreditReadModel.Usage usage, ConsumptionFilter period) {
+  /** @param usage hechos físicos
+   * @param period período
+   * @return estadística sin derivar cargos */
+  public static CreditResponses.Usage physicalUsage(CreditReadModel.Usage usage, ConsumptionFilter period) {
     Long total = usage.input() == null || usage.output() == null ? null : Math.addExact(usage.input(), usage.output());
-    return new CreditResponses.Usage(period.from(), period.to(), usage.attempts(), usage.input(), usage.output(), total,
-        usage.knownInput(), usage.knownOutput(), Math.addExact(usage.knownInput(), usage.knownOutput()),
-        usage.estimates(), usage.legacy(), usage.partial(), usage.unknown(), usage.pending());
+    return new CreditResponses.Usage(new CreditResponses.UsagePeriod(period.from(), period.to()),
+        new CreditResponses.UsageTotals(usage.attempts(), usage.input(), usage.output(), total),
+        new CreditResponses.KnownUsage(usage.knownInput(), usage.knownOutput(), Math.addExact(usage.knownInput(),
+        usage.knownOutput())), new CreditResponses.UsageQuality(usage.estimates(), usage.legacy(), usage.partial(), usage.unknown(),
+        usage.pending()));
   }
 
   private static <T> Map<String, T> project(Map<String, BigDecimal> source, BiFunction<String, BigDecimal, T> mapper) {
@@ -148,13 +160,28 @@ public final class CreditResponseMapper {
   }
 
   private static CreditResponses.StudentAmount studentAmount(String field, BigDecimal value) {
-    var amount = CreditPresentationPolicy.convert(value, rounding(field));
-    return amount == null ? null : new CreditResponses.StudentAmount(amount.credits(), amount.exactCredits());
+    return CreditResponses.studentAmount(value, rounding(field));
   }
 
   private static CreditResponses.AdminAmount adminAmount(String field, BigDecimal value) {
-    var amount = CreditPresentationPolicy.convert(value, rounding(field));
-    return amount == null ? null : new CreditResponses.AdminAmount(EconomicMoney.format(value), amount.credits(), amount.exactCredits());
+    return CreditResponses.adminAmount(value, rounding(field));
+  }
+
+  /** @param summary estado canónico
+   * @return campos monetarios compatibles con ADMIN y docente autorizado */
+  public CreditResponses.AdminFinance monetaryFinance(CreditReadModel.Summary summary) {
+    return new CreditResponses.AdminFinance(project(balance(summary), CreditResponseMapper::adminAmount),
+        project(totals(summary), CreditResponseMapper::adminAmount), quality(summary.finance()), availability(summary));
+  }
+
+  /** @param row asiento o reserva
+   * @return efecto financiero sin datos de auditoría administrativos */
+  public static CreditResponses.AdminPosting monetaryPosting(CreditReadModel.Movement row) {
+    var reservation = row.original() == null ? null : new CreditResponses.AdminReservation(
+        adminAmount("original", row.original()), adminAmount("held", row.held()), null, row.closedAt(),
+        "RELEASE_AMOUNT_NOT_RECORDED");
+    return new CreditResponses.AdminPosting(CreditPresentationPolicy.direction(row.posted()),
+        adminAmount(POSTED, row.posted()), reservation);
   }
 
   private static RoundingMode rounding(String field) {
@@ -169,16 +196,18 @@ public final class CreditResponseMapper {
     var reservation = row.original() == null ? null : new CreditResponses.StudentReservation(
         studentAmount("original", row.original()), studentAmount("held", row.held()), null, row.closedAt(),
         "RELEASE_AMOUNT_NOT_RECORDED");
-    return new CreditResponses.StudentMovement(row.id(), row.kind(), row.at(), CreditPresentationPolicy.direction(row.posted()),
-        studentAmount("posted", row.posted()), reservation, row.quality(), row.late(), row.origin().attempt());
+    return new CreditResponses.StudentMovement(new CreditResponses.MovementIdentity(row.id(), row.kind(), row.at()),
+        new CreditResponses.StudentPosting(CreditPresentationPolicy.direction(row.posted()), studentAmount(POSTED, row.posted()),
+        reservation), new CreditResponses.MovementEvidence(row.quality(), row.late(), row.origin().attempt()));
   }
 
   private static CreditResponses.AdminMovement adminMovement(CreditReadModel.Movement row) {
     var reservation = row.original() == null ? null : new CreditResponses.AdminReservation(
         adminAmount("original", row.original()), adminAmount("held", row.held()), null, row.closedAt(),
         "RELEASE_AMOUNT_NOT_RECORDED");
-    return new CreditResponses.AdminMovement(row.id(), row.kind(), row.at(), CreditPresentationPolicy.direction(row.posted()),
-        adminAmount("posted", row.posted()), reservation, row.quality(), row.late(), row.origin().attempt(), origin(row.origin()));
+    return new CreditResponses.AdminMovement(new CreditResponses.MovementIdentity(row.id(), row.kind(), row.at()),
+        new CreditResponses.AdminPosting(CreditPresentationPolicy.direction(row.posted()), adminAmount(POSTED, row.posted()),
+        reservation), new CreditResponses.MovementEvidence(row.quality(), row.late(), row.origin().attempt()), origin(row.origin()));
   }
 
   private static CreditResponses.AdminOrigin origin(CreditReadModel.Origin origin) {
@@ -192,12 +221,14 @@ public final class CreditResponseMapper {
     var link = call.link();
     String status = link.mode() == null ? "UNLINKED" : "FIXED".equals(link.mode()) ? "LOGICAL_ONLY"
         : link.student() == null ? "NON_STUDENT_ACCOUNT" : "LINKED";
-    return new CreditResponses.PhysicalCall(call.id(), call.at(), call.target().provider(), call.target().model(),
-        call.target().deployment(), call.sequence(), call.domain(), call.course(), call.attributedUser(), call.target().credentialScope(),
-        new CreditResponses.CallUsage(call.physical().input(), call.physical().output(), call.physical().quality()), applied,
+    return new CreditResponses.PhysicalCall(new CreditResponses.CallIdentity(call.id(), call.at(), call.sequence()),
+        new CreditResponses.CallTarget(call.target().provider(), call.target().model(), call.target().deployment()),
+        new CreditResponses.CallAttribution(call.domain(), call.course(), call.attributedUser(), call.target().credentialScope()),
+        new CreditResponses.CallEvidence(new CreditResponses.CallUsage(call.physical().input(), call.physical().output(),
+        call.physical().quality()), applied,
         new CreditResponses.PhysicalCost(call.physical().cost() == null ? null : EconomicMoney.format(call.physical().cost()),
-            call.physical().costQuality()),
-        new CreditResponses.FinancialLink(status, link.mode(), link.student(), adminAmount("posted", link.posted()), link.count()),
-        origin(call.origin()), call.physical().outcome(), call.physical().attemptState());
+            call.physical().costQuality()), new CreditResponses.FinancialLink(status, link.mode(), link.student(),
+        adminAmount(POSTED, link.posted()), link.count()), origin(call.origin())),
+        new CreditResponses.CallStatus(call.physical().outcome(), call.physical().attemptState()));
   }
 }

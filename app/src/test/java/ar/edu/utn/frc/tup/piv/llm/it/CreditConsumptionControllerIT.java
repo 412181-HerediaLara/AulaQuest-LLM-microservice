@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.times;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -191,10 +193,119 @@ class CreditConsumptionControllerIT extends AbstractIntegrationIT {
   }
 
   private void physical(String domain, UUID attributed, Integer input, Integer output) {
+    physicalCost(domain, attributed, input, output, null);
+  }
+
+  @Test
+  void readOnlyProfessorSeesAllCourseDomainsAndUnallocatedStudentsWithoutSeeingAdministrativeData() throws Exception {
+    UUID withoutBudget = UUID.randomUUID();
+    teacherMemberships(withoutBudget);
+    physicalCost("tutor", student, 10, 5, new BigDecimal("0.01"));
+    physicalCost("moderation", student, 100, 50, new BigDecimal("0.2"));
+    physical("practical_grader", withoutBudget, 30, null);
+    String route = "/api/llm/courses/" + course + "/ai-consumption/credits";
+    var report = response(human(get(route), TEACHER, "PROFESSOR"));
+    assertThat(report.path("financial").path("balance").path("allocated").path("credits").asText()).isEqualTo("50000");
+    assertThat(report.path("financial").path("balance").path("consumed").path("credits").asText()).isEqualTo("0");
+    assertThat(report.path("physical").path("totals").path("usage").path("recorded_attempts").asLong()).isEqualTo(3);
+    assertThat(report.path("physical").path("totals").path("costs").path("cost_usd").isNull()).isTrue();
+    assertThat(report.path("physical").path("domains").toString()).contains("moderation", "practical_grader", "tutor");
+    var detail = response(human(get(route + "/students/" + student), TEACHER, "PROFESSOR"));
+    var mine = response(human(get(OWN).param("course_cohort_id", course.toString()), student, "STUDENT"));
+    assertThat(detail.path("balance").path("available").path("exact_credits"))
+        .isEqualTo(mine.path("balance").path("available").path("exact_credits"));
+    assertThat(detail.path("physical").path("totals").path("costs").path("known_cost_usd").asText()).isEqualTo("0.21000000");
+    var rows = response(human(get(route + "/students"), TEACHER, "PROFESSOR"));
+    assertThat(rows.path("items").size()).isEqualTo(2);
+    assertThat(rows.path("items").toString()).contains(withoutBudget.toString());
+    assertThat(call(human(put("/api/llm/courses/" + course + "/ai-budget/students/" + student)
+        .header("Idempotency-Key", UUID.randomUUID()).contentType(MediaType.APPLICATION_JSON)
+        .content("{\"allocated_usd\":\"0.6000\"}"), TEACHER, "PROFESSOR")).getStatus()).isEqualTo(403);
+    assertThat(response(asHumanAdmin(get(route))).path("financial").path("balance").path("allocated"))
+        .isEqualTo(report.path("financial").path("balance").path("allocated"));
+    assertThat(detail.toString()).doesNotContain("actor_id", "traceparent", "origin", "request_id");
+  }
+
+  @Test
+  void professorHistoryAndRowsAreScopedAndCannotBeOpenedByStudentsOrForeignTeachers() throws Exception {
+    teacherMemberships(UUID.randomUUID());
+    allocation("0.6");
+    String route = "/api/llm/courses/" + course + "/ai-consumption/credits";
+    var first = response(human(get(route + "/history").param("student_id", student.toString()).param("limit", "1"),
+        TEACHER, "PROFESSOR"));
+    assertThat(first.path("items").get(0).path("domain").isNull()).isTrue();
+    assertThat(first.path("items").get(0).path("posted_delta").path("credits").asText()).isEqualTo("10000");
+    var next = response(human(get(route + "/history").param("student_id", student.toString()).param("limit", "1")
+        .param("cursor", first.path("next_cursor").asText()), TEACHER, "PROFESSOR"));
+    assertThat(next.path("items").get(0).path("id")).isNotEqualTo(first.path("items").get(0).path("id"));
+    assertThat(response(human(get(route + "/history").param("view", "RESERVATIONS"), TEACHER, "PROFESSOR"))
+        .path("items").size()).isZero();
+    assertThat(call(human(get(route + "/history").param("view", "EVENTS"), TEACHER, "PROFESSOR")).getStatus()).isEqualTo(422);
+    for (String suffix : new String[] {"", "/students", "/students/" + student, "/history"}) {
+      assertThat(call(human(get(route + suffix), student, "STUDENT")).getStatus()).isEqualTo(403);
+      assertThat(call(human(get(route + suffix), UUID.randomUUID(), "PROFESSOR")).getStatus()).isEqualTo(403);
+    }
+    assertThat(call(human(get(route + "/students/" + UUID.randomUUID()), TEACHER, "PROFESSOR")).getStatus()).isEqualTo(403);
+    String foreign = "/api/llm/courses/" + UUID.randomUUID() + "/ai-consumption/credits";
+    assertThat(call(human(get(foreign), TEACHER, "PROFESSOR")).getStatus()).isEqualTo(403);
+    doThrow(new DataAccessResourceFailureException("synthetic audit failure"))
+        .when(audit).record(anyString(), anyString(), any(), any(), anyString());
+    var unavailable = call(human(get(route), TEACHER, "PROFESSOR"));
+    assertThat(unavailable.getStatus()).isEqualTo(503);
+    assertThat(unavailable.getContentAsString()).doesNotContain("allocated", "physical", "synthetic audit failure");
+  }
+
+  private void teacherMemberships(UUID otherStudent) {
+    when(memberships.membership(any(), any(), any())).thenAnswer(call -> {
+      UUID cohort = call.getArgument(0);
+      UUID user = call.getArgument(1);
+      if (!course.equals(cohort)) {
+        return new CourseMembershipPort.Membership(null, "ACTIVE", false, false);
+      }
+      if (TEACHER.equals(user)) {
+        return new CourseMembershipPort.Membership("PROFESSOR_READ_ONLY", "ACTIVE", true, false);
+      }
+      return new CourseMembershipPort.Membership(student.equals(user) || otherStudent.equals(user) ? "STUDENT" : null,
+          "ACTIVE", true, false);
+    });
+  }
+
+  @Test
+  void professorStudentPagesVerifyCandidatesAndUnavailableCoursesNeverGrantsAccess() throws Exception {
+    UUID confirmed = UUID.randomUUID();
+    teacherMemberships(confirmed);
+    physical("moderation", confirmed, 2, 1);
+    physical("platform", UUID.randomUUID(), 3, 1);
+    String route = "/api/llm/courses/" + course + "/ai-consumption/credits";
+    var seen = new java.util.HashSet<String>();
+    int excluded = 0;
+    String cursor = null;
+    do {
+      var request = get(route + "/students").param("limit", "1");
+      if (cursor != null) {
+        request.param("cursor", cursor);
+      }
+      var page = response(human(request, TEACHER, "PROFESSOR"));
+      for (JsonNode row : page.path("items")) {
+        assertThat(seen.add(row.path("student_id").asText())).isTrue();
+      }
+      excluded += page.path("unconfirmed_candidates").asInt();
+      cursor = page.path("next_cursor").isNull() ? null : page.path("next_cursor").asText();
+    } while (cursor != null);
+    assertThat(seen).containsExactlyInAnyOrder(student.toString(), confirmed.toString());
+    assertThat(excluded).isEqualTo(1);
+    when(memberships.membership(any(), any(), any())).thenThrow(
+        new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE));
+    var denied = call(human(get(route), TEACHER, "PROFESSOR"));
+    assertThat(denied.getStatus()).isEqualTo(503);
+    assertThat(denied.getContentAsString()).doesNotContain("allocated", "synthetic unavailable");
+  }
+
+  private void physicalCost(String domain, UUID attributed, Integer input, Integer output, BigDecimal cost) {
     jdbc.update("insert into llm.ai_call_log(occurred_at,function_key,provider,model,domain,course_cohort_id,user_id,"
         + "input_tokens,output_tokens,cost_usd,latency_ms,outcome,attempts)"
-        + " values (clock_timestamp(),'TUTOR','fake','fixture',?,?,?,?,?,null,1,'OK',1)",
-        domain, course, attributed, input, output);
+        + " values (clock_timestamp(),'TUTOR','fake','fixture',?,?,?,?,?,?,1,'OK',1)",
+        domain, course, attributed, input, output, cost);
   }
 
   private static MockHttpServletRequestBuilder human(MockHttpServletRequestBuilder request, UUID actor, String role) {

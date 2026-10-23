@@ -22,14 +22,21 @@ class CreditOpenApiContractTest {
     JsonNode document = JSON.valueToTree(new Yaml().load(Files.readString(root.resolve(CONTRACT))));
     var paths = document.path("paths");
     for (String route : List.of("/me/ai-consumption", "/me/ai-consumption/history", "/admin/consumption/credit-policy",
-        "/admin/consumption/credits", "/admin/consumption/credits/history", "/admin/consumption/calls")) {
+        "/admin/consumption/credits", "/admin/consumption/credits/history", "/admin/consumption/calls",
+        "/courses/{course_cohort_id}/ai-consumption/credits", "/courses/{course_cohort_id}/ai-consumption/credits/students",
+        "/courses/{course_cohort_id}/ai-consumption/credits/students/{student_id}",
+        "/courses/{course_cohort_id}/ai-consumption/credits/history")) {
       assertThat(paths.path(route).has("get")).as(route).isTrue();
       assertThat(paths.path(route).has("post")).as("read-only " + route).isFalse();
     }
     var schemas = document.path("components").path("schemas");
-    var examples = Map.of("student-summary", "StudentCreditSummary", "admin-summary", "AdminCreditSummary",
-        "student-history", "StudentCreditHistory", "student-reservations", "StudentCreditHistory",
-        "admin-history", "AdminCreditHistory", "admin-policy", "AdminCreditPolicy", "admin-calls", "CreditPhysicalCallPage");
+    var examples = Map.ofEntries(Map.entry("student-summary", "StudentCreditSummary"),
+        Map.entry("admin-summary", "AdminCreditSummary"), Map.entry("student-history", "StudentCreditHistory"),
+        Map.entry("student-reservations", "StudentCreditHistory"), Map.entry("admin-history", "AdminCreditHistory"),
+        Map.entry("admin-policy", "AdminCreditPolicy"), Map.entry("admin-calls", "CreditPhysicalCallPage"),
+        Map.entry("professor-summary", "ProfessorCreditSummary"), Map.entry("professor-student", "ProfessorCreditStudent"),
+        Map.entry("professor-students", "ProfessorCreditStudentPage"), Map.entry("professor-history", "ProfessorCreditHistory"),
+        Map.entry("professor-reservations", "ProfessorCreditHistory"));
     for (var example : examples.entrySet()) {
       JsonNode value = JSON.readTree(Files.readString(root.resolve("docs/contracts/examples/creditos/" + example.getKey() + ".json")));
       matches(value, schemas.path(example.getValue()), schemas, example.getKey());
@@ -61,6 +68,9 @@ class CreditOpenApiContractTest {
     if (schema.has("enum")) {
       assertThat(schema.path("enum")).as(location).contains(value);
     }
+    if (schema.has("const")) {
+      assertThat(value).as(location).isEqualTo(schema.path("const"));
+    }
     if (schema.has("pattern")) {
       assertThat(value.asText()).as(location).matches(schema.path("pattern").asText());
     }
@@ -70,6 +80,9 @@ class CreditOpenApiContractTest {
     if (value.isObject()) {
       value.fields().forEachRemaining(field -> {
         JsonNode property = schema.path("properties").path(field.getKey());
+        if (schema.path("additionalProperties").isBoolean() && !schema.path("additionalProperties").asBoolean()) {
+          assertThat(property.isMissingNode()).as(location + "." + field.getKey() + " is declared").isFalse();
+        }
         if (!property.isMissingNode()) {
           matches(field.getValue(), property, schemas, location + "." + field.getKey());
         }

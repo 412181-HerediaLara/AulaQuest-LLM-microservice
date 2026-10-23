@@ -42,9 +42,11 @@ class CreditReadServiceTest {
   void deniedMembershipOrInvalidInternalIdentityNeverQueriesFinancialData() {
     when(memberships.membership(course, student, actor)).thenReturn(new CourseMembershipPort.Membership("STUDENT", "INACTIVE"));
     assertThatThrownBy(() -> service.mine(course, actor, period)).isInstanceOf(CodedException.class);
-    var foreign = new CreditHistoryQuery(course, UUID.randomUUID(), CreditHistoryQuery.View.MOVEMENTS, null, null, 20, null, null);
+    var foreign = new CreditHistoryQuery(course, UUID.randomUUID(), CreditHistoryQuery.View.MOVEMENTS, null,
+        new CreditHistoryQuery.Page(null, 20), new CreditHistoryQuery.References(null, null));
     assertThatThrownBy(() -> service.myHistory(foreign, actor)).isInstanceOf(EconomicFailure.class);
-    var events = new CreditHistoryQuery(course, student, CreditHistoryQuery.View.EVENTS, null, null, 20, null, null);
+    var events = new CreditHistoryQuery(course, student, CreditHistoryQuery.View.EVENTS, null, new CreditHistoryQuery.Page(null,
+        20), new CreditHistoryQuery.References(null, null));
     assertThatThrownBy(() -> service.myHistory(events, actor)).isInstanceOf(EconomicFailure.class);
     verifyNoInteractions(queries, calls, audit);
   }
@@ -54,7 +56,8 @@ class CreditReadServiceTest {
     doThrow(new DataAccessResourceFailureException("fixture"))
         .when(audit).record(anyString(), anyString(), any(), any(), anyString());
     var account = new CreditReadModel.Account(course, student);
-    var history = new CreditHistoryQuery(course, student, CreditHistoryQuery.View.MOVEMENTS, null, null, 20, null, null);
+    var history = new CreditHistoryQuery(course, student, CreditHistoryQuery.View.MOVEMENTS, null, new CreditHistoryQuery.Page(null,
+        20), new CreditHistoryQuery.References(null, null));
     var physical = new CreditCallQuery(period, Map.of(), null, 20);
     assertThatThrownBy(() -> service.administrative(account, period, actor)).isInstanceOf(EconomicFailure.class);
     assertThatThrownBy(() -> service.administrativeHistory(history, actor)).isInstanceOf(EconomicFailure.class);
@@ -68,7 +71,8 @@ class CreditReadServiceTest {
     var unavailable = new DataAccessResourceFailureException("fixture");
     when(queries.summary(any(), any())).thenThrow(unavailable);
     assertThatThrownBy(() -> service.mine(course, actor, period)).isSameAs(unavailable);
-    var history = new CreditHistoryQuery(course, student, CreditHistoryQuery.View.MOVEMENTS, null, null, 20, null, null);
+    var history = new CreditHistoryQuery(course, student, CreditHistoryQuery.View.MOVEMENTS, null, new CreditHistoryQuery.Page(null,
+        20), new CreditHistoryQuery.References(null, null));
     var expected = mock(CreditReadModel.History.class);
     when(queries.history(history)).thenReturn(expected);
     assertThat(service.myHistory(history, actor)).isSameAs(expected);

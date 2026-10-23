@@ -58,12 +58,12 @@ class CreditResponseMapperTest {
 
   @Test
   void reservesAreNotPostedMovementsAndAdministrativeOriginIsNotSerializedToStudent() throws Exception {
-    var row = new CreditReadModel.Movement("request:test", Instant.now(), "REQUEST_ENVELOPE", null,
-        BigDecimal.ONE, BigDecimal.ZERO, Instant.now(), "CURRENT_STATE", false,
-        new CreditReadModel.Origin(UUID.randomUUID(), UUID.randomUUID(), "source", UUID.randomUUID(), "private-request", "trace"));
+    var row = new CreditReadModel.Movement("request:test", Instant.now(), "REQUEST_ENVELOPE", new CreditReadModel.Posting(null,
+        BigDecimal.ONE, BigDecimal.ZERO, Instant.now()), new CreditReadModel.MovementEvidence("CURRENT_STATE", false,
+        new CreditReadModel.Origin(UUID.randomUUID(), UUID.randomUUID(), "source", UUID.randomUUID(), "private-request", "trace")));
     var page = new CreditReadModel.History(Instant.now(), List.of(row), null);
-    var query = new CreditHistoryQuery(COURSE, STUDENT,
-        CreditHistoryQuery.View.RESERVATIONS, null, null, 20, null, null);
+    var query = new CreditHistoryQuery(COURSE, STUDENT, CreditHistoryQuery.View.RESERVATIONS, null,
+        new CreditHistoryQuery.Page(null, 20), new CreditHistoryQuery.References(null, null));
     var mine = CreditResponseMapper.studentHistory(page, query);
     var admin = CreditResponseMapper.administrativeHistory(page, query);
     assertThat(mine.items().getFirst().postedDelta()).isNull();
@@ -77,13 +77,15 @@ class CreditResponseMapperTest {
   void physicalPriceIsHistoricalAndFinancialChargesAreNotAssumedFromUserScopeOrProviderCost() {
     Instant at = Instant.parse("2026-10-01T00:00:00Z");
     var price = new CreditReadModel.Price(new BigDecimal("0.010000"), new BigDecimal("0.020000"), "fixture-snapshot", at);
-    var evidence = new CreditReadModel.Physical(100, 50, "REPORTED", new BigDecimal("0.002"), "CALCULATED", "VALID", "OBSERVED");
+    var evidence = new CreditReadModel.Physical(new CreditReadModel.UsageEvidence(100, 50, "REPORTED"),
+        new CreditReadModel.CostEvidence(new BigDecimal("0.002"), "CALCULATED", "VALID", "OBSERVED"));
     var rows = List.of(new CreditReadModel.Link("PROVIDER_COST", STUDENT, new BigDecimal("0.001"), 2),
         new CreditReadModel.Link("FIXED", STUDENT, null, 0), new CreditReadModel.Link("PROVIDER_COST", null, null, 1),
         new CreditReadModel.Link(null, null, null, 0));
-    var calls = rows.stream().map(link -> new CreditReadModel.Call(UUID.randomUUID(), at, 2, "tutor", STUDENT, COURSE,
-        new CreditReadModel.Target("fixture", "model", UUID.randomUUID(), "USER"), price, evidence, link,
-        new CreditReadModel.Origin(UUID.randomUUID(), UUID.randomUUID(), "AI_CALL_LOG", null, "request", null))).toList();
+    var calls = rows.stream().map(link -> new CreditReadModel.Call(UUID.randomUUID(), at, 2,
+        new CreditReadModel.Attribution("tutor", STUDENT, COURSE),
+        new CreditReadModel.CallEvidence(new CreditReadModel.Target("fixture", "model", UUID.randomUUID(), "USER"), price, evidence,
+        link, new CreditReadModel.Origin(UUID.randomUUID(), UUID.randomUUID(), "AI_CALL_LOG", null, "request", null)))).toList();
     var result = CreditResponseMapper.calls(new CreditReadModel.Calls(at, calls, null));
     assertThat(result.items()).extracting(call -> call.financialLink().status())
         .containsExactly("LINKED", "LOGICAL_ONLY", "NON_STUDENT_ACCOUNT", "UNLINKED");
@@ -100,8 +102,9 @@ class CreditResponseMapperTest {
   private static CreditReadModel.Summary summary(String allocation, String consumed, String held, String initialization) {
     return new CreditReadModel.Summary(new CreditReadModel.Account(COURSE, STUDENT), Instant.now(),
         new CreditReadModel.Finance(new Balance(new BigDecimal(allocation), BigDecimal.ZERO,
-            new BigDecimal(consumed), new BigDecimal(held), true), initialization, BigDecimal.ZERO, null, false, true, 1),
-        new CreditReadModel.Usage(2, 10L, null, 10, 20, true, false, 1, 0, 1));
+            new BigDecimal(consumed), new BigDecimal(held), true), initialization,
+        new CreditReadModel.FinancialEvidence(BigDecimal.ZERO, null, false, true, 1)),
+        new CreditReadModel.Usage(new CreditReadModel.Tokens(2, 10L, null, 10, 20), new CreditReadModel.UsageFlags(true, false, 1, 0, 1)));
   }
 
   private static IndividualBudgetSettings settings(IndividualBudgetSettings.Mode mode) {

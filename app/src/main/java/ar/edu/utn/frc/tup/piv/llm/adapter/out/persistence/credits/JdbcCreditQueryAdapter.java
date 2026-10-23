@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.credits;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CreditReadModel;
 import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CreditReadModel.Account;
-import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CreditReadModel.Finance;
 import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CreditReadModel.Movement;
 import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CreditReadModel.Origin;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditQueryPort;
@@ -24,11 +23,13 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Lecturas de corta duración: MVCC, sin advisory locks ni comandos anidados del ledger. */
+/** Lecturas MVCC cortas, sin locks ni comandos anidados del ledger. */
 @Repository
 public class JdbcCreditQueryAdapter implements CreditQueryPort {
   /** Límite técnico de transacción de reporte. */
   private static final int READ_TIMEOUT = 10;
+  /** Capacidad suficiente para los filtros opcionales. */
+  private static final int FILTER_CAPACITY = 256;
   /** Cuenta aplicada antes de agregar o paginar. */
   private final NamedParameterJdbcTemplate jdbc;
   /** Snapshot por respuesta, nunca por sesión frontend. */
@@ -48,23 +49,30 @@ public class JdbcCreditQueryAdapter implements CreditQueryPort {
   /** {@inheritDoc} */
   @Override
   public CreditReadModel.Summary summary(Account account, ConsumptionFilter period) {
-    return read(() -> {
-      var params = account(account);
-      params.addValue("from", Timestamp.from(period.fromInstant()));
-      params.addValue("until", Timestamp.from(period.toExclusiveInstant()));
-      var balance = jdbc.queryForObject(CreditSummarySql.BALANCE, params, (rs, row) -> new Finance(
-          new Balance(rs.getBigDecimal("allocated"), rs.getBigDecimal("historical"),
-              rs.getBigDecimal("settled"), rs.getBigDecimal("reserved"), rs.getBoolean("opened")),
-          rs.getString("initialization"), null, null, false, false, 0));
-      var finance = jdbc.queryForObject(CreditSummarySql.TOTALS, params, (rs, row) -> new Finance(
-          balance.balance(), balance.initialization(), rs.getBigDecimal("top_ups"), rs.getBigDecimal("adjustments"),
-          rs.getBoolean("estimated"), rs.getBoolean("partial"), rs.getLong("pending")));
-      var usage = jdbc.queryForObject(CreditSummarySql.USAGE, params, (rs, row) -> new CreditReadModel.Usage(
-          rs.getLong("attempts"), rs.getObject("input", Long.class), rs.getObject("output", Long.class),
-          rs.getLong("known_input"), rs.getLong("known_output"), rs.getBoolean("estimates"), rs.getBoolean("legacy"),
-          rs.getLong("partial"), rs.getLong("unknown"), rs.getLong("pending")));
-      return new CreditReadModel.Summary(account, now(), finance, usage);
-    });
+    return read(() -> summaryWithin(account, period));
+  }
+
+  /** Participa en la transacción existente; las subclases conservan su snapshot.
+   * @param account cuenta autorizada
+   * @param period período físico
+   * @return lectura dentro de la transacción ya abierta */
+  CreditReadModel.Summary summaryWithin(Account account, ConsumptionFilter period) {
+    var params = account(account);
+    params.addValue("from", Timestamp.from(period.fromInstant()));
+    params.addValue("until", Timestamp.from(period.toExclusiveInstant()));
+    var balance = jdbc.queryForObject(CreditSummarySql.BALANCE, params, (rs,
+        row) -> new CreditReadModel.Finance(new Balance(rs.getBigDecimal("allocated"), rs.getBigDecimal("historical"),
+            rs.getBigDecimal("settled"), rs.getBigDecimal("reserved"), rs.getBoolean("opened")), rs.getString("initialization"),
+        new CreditReadModel.FinancialEvidence(null, null, false, false, 0)));
+    var finance = jdbc.queryForObject(CreditSummarySql.TOTALS, params, (rs, row) -> new CreditReadModel.Finance(balance.balance(),
+        balance.initialization(), new CreditReadModel.FinancialEvidence(rs.getBigDecimal("top_ups"),
+        rs.getBigDecimal("adjustments"), rs.getBoolean("estimated"), rs.getBoolean("partial"), rs.getLong("pending"))));
+    var usage = jdbc.queryForObject(CreditSummarySql.USAGE, params, (rs,
+        row) -> new CreditReadModel.Usage(new CreditReadModel.Tokens(rs.getLong("attempts"), rs.getObject("input", Long.class),
+        rs.getObject("output", Long.class), rs.getLong("known_input"), rs.getLong("known_output")),
+        new CreditReadModel.UsageFlags(rs.getBoolean("estimates"), rs.getBoolean("legacy"), rs.getLong("partial"),
+        rs.getLong("unknown"), rs.getLong("pending"))));
+    return new CreditReadModel.Summary(account, now(), finance, usage);
   }
 
   /** {@inheritDoc} */
@@ -78,7 +86,7 @@ public class JdbcCreditQueryAdapter implements CreditQueryPort {
     String binding = CreditPageCursor.binding(query.course() + "|" + query.student() + "|" + query.view()
         + "|" + query.period() + "|" + query.attempt() + "|" + query.operation());
     var position = CreditPageCursor.decode(query.cursor(), binding, now);
-    var params = account(new Account(query.course(), query.student()));
+    var params = account(CreditReadModel.studentAccount(query.course(), query.student()));
     params.addValue("watermark", Timestamp.from(position.watermark()));
     String where = historyFilters(query, params);
     String source = "select * from (" + CreditHistorySql.select(query.view()) + ") h where at<=:watermark" + where;
@@ -102,30 +110,31 @@ public class JdbcCreditQueryAdapter implements CreditQueryPort {
   }
 
   private static String historyFilters(CreditHistoryQuery query, MapSqlParameterSource params) {
-    String sql = "";
+    StringBuilder sql = new StringBuilder(FILTER_CAPACITY);
     if (query.period() != null) {
       params.addValue("from", Timestamp.from(query.period().fromInstant()));
       params.addValue("until", Timestamp.from(query.period().toExclusiveInstant()));
-      sql += " and at>=:from and at<:until";
+      sql.append(" and at>=:from and at<:until");
     }
     if (query.attempt() != null) {
       params.addValue("attempt", query.attempt());
-      sql += " and attempt_id=:attempt";
+      sql.append(" and attempt_id=:attempt");
     }
     if (query.operation() != null) {
       params.addValue("operation", query.operation());
-      sql += " and operation_id=:operation";
+      sql.append(" and operation_id=:operation");
     }
-    return sql;
+    return sql.toString();
   }
 
-  private static Movement movement(ResultSet rs) throws SQLException {
+  static Movement movement(ResultSet rs) throws SQLException {
     Timestamp closed = rs.getTimestamp("closed_at");
-    return new Movement(rs.getString("row_id"), rs.getTimestamp("at").toInstant(), rs.getString("kind"),
-        rs.getBigDecimal("posted"), rs.getBigDecimal("original"), rs.getBigDecimal("held"),
-        closed == null ? null : closed.toInstant(), rs.getString("quality"), rs.getBoolean("late"),
-        new Origin(rs.getObject("attempt_id", UUID.class), rs.getObject("operation_id", UUID.class), rs.getString("source"),
-            rs.getObject("actor_id", UUID.class), rs.getString("request_id"), rs.getString("traceparent")));
+    return new CreditReadModel.Movement(rs.getString("row_id"), rs.getTimestamp("at").toInstant(), rs.getString("kind"),
+        new CreditReadModel.Posting(rs.getBigDecimal("posted"), rs.getBigDecimal("original"), rs.getBigDecimal("held"),
+        closed == null ? null : closed.toInstant()), new CreditReadModel.MovementEvidence(rs.getString("quality"),
+        rs.getBoolean("late"), new Origin(rs.getObject("attempt_id", UUID.class), rs.getObject("operation_id", UUID.class),
+        rs.getString("source"),
+            rs.getObject("actor_id", UUID.class), rs.getString("request_id"), rs.getString("traceparent"))));
   }
 
   private static MapSqlParameterSource account(Account account) {

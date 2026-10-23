@@ -1,313 +1,660 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.credits;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.CreditPresentationPolicy;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicMoney;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import com.fasterxml.jackson.databind.annotation.JsonNaming;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** Contratos distintos por audiencia; no ocultan campos ADMIN mediante condiciones de serialización. */
+/** DTO separados por audiencia; grupos inmutables conservan el wire plano. */
 public final class CreditResponses {
   private CreditResponses() { }
 
-  /** Importe estudiantil sin unidad monetaria interna.
-   * @param credits dato de la proyección
-   * @param exactCredits dato de la proyección
-   */
+  /** @param value importe canónico
+   * @param rounding regla visual
+   * @return importe propio sin USD */
+  public static StudentAmount studentAmount(BigDecimal value, RoundingMode rounding) {
+    var amount = CreditPresentationPolicy.convert(value, rounding);
+    return amount == null ? null : new StudentAmount(amount.credits(), amount.exactCredits());
+  }
+
+  /** @param value importe canónico
+   * @param rounding regla visual
+   * @return importe con fuente monetaria */
+  public static AdminAmount adminAmount(BigDecimal value, RoundingMode rounding) {
+    var amount = CreditPresentationPolicy.convert(value, rounding);
+    return amount == null ? null : new AdminAmount(EconomicMoney.format(value), amount.credits(), amount.exactCredits());
+  }
+
+  /** @param credits campo contractual
+   * @param exactCredits campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record StudentAmount(String credits, String exactCredits) { }
+  public record StudentAmount(String credits,
+      String exactCredits) { }
 
-  /** Importe administrativo respaldado por su fuente.
-   * @param usd dato de la proyección
-   * @param credits dato de la proyección
-   * @param exactCredits dato de la proyección
-   */
+  /** @param usd campo contractual
+   * @param credits campo contractual
+   * @param exactCredits campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record AdminAmount(String usd, String credits, String exactCredits) { }
+  public record AdminAmount(String usd,
+      String credits,
+      String exactCredits) { }
 
-  /** Metadatos comunes versionados, sin saldos monetarios.
-   * @param unit dato de la proyección
-   * @param version dato de la proyección
-   * @param factor dato de la proyección
-   * @param exactScale dato de la proyección
-   * @param rounding dato de la proyección
-   * @param explanation dato de la proyección
-   */
+  /** @param unit campo contractual
+   * @param version campo contractual
+   * @param factor campo contractual
+   * @param exactScale campo contractual
+   * @param rounding campo contractual
+   * @param explanation campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record Policy(String unit, String version, String factor, int exactScale, Map<String, String> rounding, String explanation) { }
+  public record Policy(String unit,
+      String version,
+      String factor,
+      int exactScale,
+      Map<String, String> rounding,
+      String explanation) { }
 
-  /** Política completa, no configuración editable.
-   * @param common dato de la proyección
-   * @param sourceUnit dato de la proyección
-   * @param targetUnit dato de la proyección
-   * @param formula dato de la proyección
-   * @param editable dato de la proyección
-   * @param effectiveFrom dato de la proyección
-   * @param historicalRepresentation dato de la proyección
-   */
+  /** @param sourceUnit campo contractual
+   * @param targetUnit campo contractual
+   * @param formula campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record AdminPolicy(@JsonUnwrapped Policy common, String sourceUnit, String targetUnit, String formula, boolean editable,
-      Instant effectiveFrom, String historicalRepresentation) { }
+  public record PolicyFormula(String sourceUnit,
+      String targetUnit,
+      String formula) { }
 
-  /** Estado presupuestario, no garantía de ejecución.
-   * @param scope dato de la proyección
-   * @param budgetMode dato de la proyección
-   * @param initializationStatus dato de la proyección
-   * @param status dato de la proyección
-   */
+  /** @param common campo contractual
+   * @param conversion campo contractual
+   * @param editable campo contractual
+   * @param effectiveFrom campo contractual
+   * @param historicalRepresentation campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record Availability(String scope, String budgetMode, String initializationStatus, String status) { }
+  public record AdminPolicy(@JsonUnwrapped Policy common,
+      @JsonUnwrapped PolicyFormula conversion,
+      boolean editable,
+      Instant effectiveFrom,
+      String historicalRepresentation) { }
 
-  /** Estadística física, nunca saldo de créditos.
-   * @param from dato de la proyección
-   * @param to dato de la proyección
-   * @param recordedAttempts dato de la proyección
-   * @param tokensIn dato de la proyección
-   * @param tokensOut dato de la proyección
-   * @param tokensTotal dato de la proyección
-   * @param knownTokensIn dato de la proyección
-   * @param knownTokensOut dato de la proyección
-   * @param knownTokensTotal dato de la proyección
-   * @param hasEstimates dato de la proyección
-   * @param hasLegacyUsage dato de la proyección
-   * @param partialAttempts dato de la proyección
-   * @param unknownAttempts dato de la proyección
-   * @param pendingAttempts dato de la proyección
-   */
+  /** @param scope campo contractual
+   * @param budgetMode campo contractual
+   * @param initializationStatus campo contractual
+   * @param status campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record Usage(LocalDate from, LocalDate to, long recordedAttempts, Long tokensIn, Long tokensOut, Long tokensTotal,
-      long knownTokensIn, long knownTokensOut, long knownTokensTotal, boolean hasEstimates, boolean hasLegacyUsage,
-      long partialAttempts, long unknownAttempts, long pendingAttempts) { }
+  public record Availability(String scope,
+      String budgetMode,
+      String initializationStatus,
+      String status) { }
 
-  /** Calidad independiente del entero visual.
-   * @param hasEstimatedSettlements dato de la proyección
-   * @param hasPartialSettlements dato de la proyección
-   * @param pendingAttempts dato de la proyección
-   * @param adjustmentBreakdownAvailable dato de la proyección
-   * @param historicalCoverage dato de la proyección
-   */
+  /** @param from campo contractual
+   * @param to campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record FinancialQuality(boolean hasEstimatedSettlements, boolean hasPartialSettlements, long pendingAttempts,
-      boolean adjustmentBreakdownAvailable, String historicalCoverage) { }
+  public record UsagePeriod(LocalDate from,
+      LocalDate to) { }
 
-  /** Resumen propio allowlisted.
-   * @param courseCohortId dato de la proyección
-   * @param asOf dato de la proyección
-   * @param policy dato de la proyección
-   * @param balance dato de la proyección
-   * @param recordedTotals dato de la proyección
-   * @param financialQuality dato de la proyección
-   * @param availability dato de la proyección
-   * @param physicalUsage dato de la proyección
-   */
+  /** @param recordedAttempts campo contractual
+   * @param tokensIn campo contractual
+   * @param tokensOut campo contractual
+   * @param tokensTotal campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record StudentSummary(UUID courseCohortId, Instant asOf, Policy policy, Map<String, StudentAmount> balance,
-      Map<String, StudentAmount> recordedTotals, FinancialQuality financialQuality, Availability availability, Usage physicalUsage) { }
+  public record UsageTotals(long recordedAttempts,
+      Long tokensIn,
+      Long tokensOut,
+      Long tokensTotal) { }
 
-  /** Resumen administrativo separado del estudiantil.
-   * @param courseCohortId dato de la proyección
-   * @param studentId dato de la proyección
-   * @param asOf dato de la proyección
-   * @param policy dato de la proyección
-   * @param balance dato de la proyección
-   * @param recordedTotals dato de la proyección
-   * @param financialQuality dato de la proyección
-   * @param availability dato de la proyección
-   * @param physicalUsage dato de la proyección
-   */
+  /** @param knownTokensIn campo contractual
+   * @param knownTokensOut campo contractual
+   * @param knownTokensTotal campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record AdminSummary(UUID courseCohortId, UUID studentId, Instant asOf, Policy policy, Map<String, AdminAmount> balance,
-      Map<String, AdminAmount> recordedTotals, FinancialQuality financialQuality, Availability availability, Usage physicalUsage) { }
+  public record KnownUsage(long knownTokensIn,
+      long knownTokensOut,
+      long knownTokensTotal) { }
 
-  /** Retención actual, sin liberaciones inventadas.
-   * @param original dato de la proyección
-   * @param currentHeld dato de la proyección
-   * @param releasedAmount dato de la proyección
-   * @param closedAt dato de la proyección
-   * @param coverage dato de la proyección
-   */
+  /** @param hasEstimates campo contractual
+   * @param hasLegacyUsage campo contractual
+   * @param partialAttempts campo contractual
+   * @param unknownAttempts campo contractual
+   * @param pendingAttempts campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record StudentReservation(StudentAmount original, StudentAmount currentHeld, StudentAmount releasedAmount,
-      Instant closedAt, String coverage) { }
+  public record UsageQuality(boolean hasEstimates,
+      boolean hasLegacyUsage,
+      long partialAttempts,
+      long unknownAttempts,
+      long pendingAttempts) { }
 
-  /** Retención administrativa, sin journal reconstruido.
-   * @param original dato de la proyección
-   * @param currentHeld dato de la proyección
-   * @param releasedAmount dato de la proyección
-   * @param closedAt dato de la proyección
-   * @param coverage dato de la proyección
-   */
+  /** @param period campo contractual
+   * @param totals campo contractual
+   * @param known campo contractual
+   * @param quality campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record AdminReservation(AdminAmount original, AdminAmount currentHeld, AdminAmount releasedAmount,
-      Instant closedAt, String coverage) { }
+  public record Usage(@JsonUnwrapped UsagePeriod period,
+      @JsonUnwrapped UsageTotals totals,
+      @JsonUnwrapped KnownUsage known,
+      @JsonUnwrapped UsageQuality quality) {
+    /** @return from de la proyección */
+    public LocalDate from() {
+      return period.from();
+    }
+    /** @return to de la proyección */
+    public LocalDate to() {
+      return period.to();
+    }
+    /** @return recordedAttempts de la proyección */
+    public long recordedAttempts() {
+      return totals.recordedAttempts();
+    }
+    /** @return tokensIn de la proyección */
+    public Long tokensIn() {
+      return totals.tokensIn();
+    }
+    /** @return tokensOut de la proyección */
+    public Long tokensOut() {
+      return totals.tokensOut();
+    }
+    /** @return tokensTotal de la proyección */
+    public Long tokensTotal() {
+      return totals.tokensTotal();
+    }
+    /** @return knownTokensIn de la proyección */
+    public long knownTokensIn() {
+      return known.knownTokensIn();
+    }
+    /** @return knownTokensOut de la proyección */
+    public long knownTokensOut() {
+      return known.knownTokensOut();
+    }
+    /** @return knownTokensTotal de la proyección */
+    public long knownTokensTotal() {
+      return known.knownTokensTotal();
+    }
+    /** @return hasEstimates de la proyección */
+    public boolean hasEstimates() {
+      return quality.hasEstimates();
+    }
+    /** @return hasLegacyUsage de la proyección */
+    public boolean hasLegacyUsage() {
+      return quality.hasLegacyUsage();
+    }
+    /** @return partialAttempts de la proyección */
+    public long partialAttempts() {
+      return quality.partialAttempts();
+    }
+    /** @return unknownAttempts de la proyección */
+    public long unknownAttempts() {
+      return quality.unknownAttempts();
+    }
+    /** @return pendingAttempts de la proyección */
+    public long pendingAttempts() {
+      return quality.pendingAttempts();
+    }
+  }
 
-  /** Movimiento propio minimizado.
-   * @param id dato de la proyección
-   * @param kind dato de la proyección
-   * @param occurredAt dato de la proyección
-   * @param direction dato de la proyección
-   * @param postedDelta dato de la proyección
-   * @param reservation dato de la proyección
-   * @param quality dato de la proyección
-   * @param late dato de la proyección
-   * @param relatedAttemptId dato de la proyección
-   */
+  /** @param hasEstimatedSettlements campo contractual
+   * @param hasPartialSettlements campo contractual
+   * @param pendingAttempts campo contractual
+   * @param adjustmentBreakdownAvailable campo contractual
+   * @param historicalCoverage campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record StudentMovement(String id, String kind, Instant occurredAt, String direction, StudentAmount postedDelta,
-      StudentReservation reservation, String quality, boolean late, UUID relatedAttemptId) { }
+  public record FinancialQuality(boolean hasEstimatedSettlements,
+      boolean hasPartialSettlements,
+      long pendingAttempts,
+      boolean adjustmentBreakdownAvailable,
+      String historicalCoverage) { }
 
-  /** Origen administrativo registrado; no payload libre.
-   * @param source dato de la proyección
-   * @param actorId dato de la proyección
-   * @param relatedOperationId dato de la proyección
-   * @param requestId dato de la proyección
-   * @param traceparent dato de la proyección
-   */
+  /** @param courseCohortId campo contractual
+   * @param asOf campo contractual
+   * @param policy campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record AdminOrigin(String source, UUID actorId, UUID relatedOperationId, String requestId, String traceparent) { }
+  public record SummaryMetadata(UUID courseCohortId,
+      Instant asOf,
+      Policy policy) { }
 
-  /** Movimiento administrativo.
-   * @param id dato de la proyección
-   * @param kind dato de la proyección
-   * @param occurredAt dato de la proyección
-   * @param direction dato de la proyección
-   * @param postedDelta dato de la proyección
-   * @param reservation dato de la proyección
-   * @param quality dato de la proyección
-   * @param late dato de la proyección
-   * @param relatedAttemptId dato de la proyección
-   * @param origin dato de la proyección
-   */
+  /** @param balance campo contractual
+   * @param recordedTotals campo contractual
+   * @param financialQuality campo contractual
+   * @param availability campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record AdminMovement(String id, String kind, Instant occurredAt, String direction, AdminAmount postedDelta,
-      AdminReservation reservation, String quality, boolean late, UUID relatedAttemptId, AdminOrigin origin) { }
+  public record StudentFinance(Map<String, StudentAmount> balance,
+      Map<String, StudentAmount> recordedTotals,
+      FinancialQuality financialQuality,
+      Availability availability) { }
 
-  /** Página propia contextual.
-   * @param courseCohortId dato de la proyección
-   * @param view dato de la proyección
-   * @param asOf dato de la proyección
-   * @param policy dato de la proyección
-   * @param items dato de la proyección
-   * @param coverage dato de la proyección
-   * @param nextCursor dato de la proyección
-   */
+  /** @param metadata campo contractual
+   * @param financial campo contractual
+   * @param physicalUsage campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record StudentHistory(UUID courseCohortId, String view, Instant asOf, Policy policy, List<StudentMovement> items,
-      Map<String, String> coverage, String nextCursor) { }
+  public record StudentSummary(@JsonUnwrapped SummaryMetadata metadata,
+      @JsonUnwrapped StudentFinance financial,
+      Usage physicalUsage) {
+    /** @return courseCohortId de la proyección */
+    public UUID courseCohortId() {
+      return metadata.courseCohortId();
+    }
+    /** @return asOf de la proyección */
+    public Instant asOf() {
+      return metadata.asOf();
+    }
+    /** @return policy de la proyección */
+    public Policy policy() {
+      return metadata.policy();
+    }
+    /** @return balance de la proyección */
+    public Map<String, StudentAmount> balance() {
+      return financial.balance();
+    }
+    /** @return recordedTotals de la proyección */
+    public Map<String, StudentAmount> recordedTotals() {
+      return financial.recordedTotals();
+    }
+    /** @return financialQuality de la proyección */
+    public FinancialQuality financialQuality() {
+      return financial.financialQuality();
+    }
+    /** @return availability de la proyección */
+    public Availability availability() {
+      return financial.availability();
+    }
+  }
 
-  /** Página administrativa contextual.
-   * @param courseCohortId dato de la proyección
-   * @param studentId dato de la proyección
-   * @param view dato de la proyección
-   * @param asOf dato de la proyección
-   * @param policy dato de la proyección
-   * @param items dato de la proyección
-   * @param coverage dato de la proyección
-   * @param nextCursor dato de la proyección
-   */
+  /** @param original campo contractual
+   * @param currentHeld campo contractual
+   * @param releasedAmount campo contractual
+   * @param closedAt campo contractual
+   * @param coverage campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record AdminHistory(UUID courseCohortId, UUID studentId, String view, Instant asOf, Policy policy, List<AdminMovement> items,
-      Map<String, String> coverage, String nextCursor) { }
+  public record StudentReservation(StudentAmount original,
+      StudentAmount currentHeld,
+      StudentAmount releasedAmount,
+      Instant closedAt,
+      String coverage) { }
 
-  /** Snapshot aplicado, no catálogo de hoy.
-   * @param inputUsdPer1k dato de la proyección
-   * @param outputUsdPer1k dato de la proyección
-   * @param source dato de la proyección
-   * @param effectiveFrom dato de la proyección
-   * @param effectiveTo dato de la proyección
-   * @param verificationStatus dato de la proyección
-   */
+  /** @param direction campo contractual
+   * @param postedDelta campo contractual
+   * @param reservation campo contractual */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record StudentPosting(String direction,
+      StudentAmount postedDelta,
+      StudentReservation reservation) { }
+
+  /** @param balance campo contractual
+   * @param recordedTotals campo contractual
+   * @param financialQuality campo contractual
+   * @param availability campo contractual */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record AdminFinance(Map<String, AdminAmount> balance,
+      Map<String, AdminAmount> recordedTotals,
+      FinancialQuality financialQuality,
+      Availability availability) { }
+
+  /** @param metadata campo contractual
+   * @param studentId campo contractual
+   * @param financial campo contractual
+   * @param physicalUsage campo contractual */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record AdminSummary(@JsonUnwrapped SummaryMetadata metadata,
+      UUID studentId,
+      @JsonUnwrapped AdminFinance financial,
+      Usage physicalUsage) {
+    /** @return courseCohortId de la proyección */
+    public UUID courseCohortId() {
+      return metadata.courseCohortId();
+    }
+    /** @return asOf de la proyección */
+    public Instant asOf() {
+      return metadata.asOf();
+    }
+    /** @return policy de la proyección */
+    public Policy policy() {
+      return metadata.policy();
+    }
+    /** @return balance de la proyección */
+    public Map<String, AdminAmount> balance() {
+      return financial.balance();
+    }
+    /** @return recordedTotals de la proyección */
+    public Map<String, AdminAmount> recordedTotals() {
+      return financial.recordedTotals();
+    }
+    /** @return financialQuality de la proyección */
+    public FinancialQuality financialQuality() {
+      return financial.financialQuality();
+    }
+    /** @return availability de la proyección */
+    public Availability availability() {
+      return financial.availability();
+    }
+  }
+
+  /** @param original campo contractual
+   * @param currentHeld campo contractual
+   * @param releasedAmount campo contractual
+   * @param closedAt campo contractual
+   * @param coverage campo contractual */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record AdminReservation(AdminAmount original,
+      AdminAmount currentHeld,
+      AdminAmount releasedAmount,
+      Instant closedAt,
+      String coverage) { }
+
+  /** @param direction campo contractual
+   * @param postedDelta campo contractual
+   * @param reservation campo contractual */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record AdminPosting(String direction,
+      AdminAmount postedDelta,
+      AdminReservation reservation) { }
+
+  /** @param id campo contractual
+   * @param kind campo contractual
+   * @param occurredAt campo contractual */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record MovementIdentity(String id,
+      String kind,
+      Instant occurredAt) { }
+
+  /** @param quality campo contractual
+   * @param late campo contractual
+   * @param relatedAttemptId campo contractual */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record MovementEvidence(String quality,
+      boolean late,
+      UUID relatedAttemptId) { }
+
+  /** @param source campo contractual
+   * @param actorId campo contractual
+   * @param relatedOperationId campo contractual
+   * @param requestId campo contractual
+   * @param traceparent campo contractual */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record AdminOrigin(String source,
+      UUID actorId,
+      UUID relatedOperationId,
+      String requestId,
+      String traceparent) { }
+
+  /** @param identity campo contractual
+   * @param posting campo contractual
+   * @param evidence campo contractual */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record StudentMovement(@JsonUnwrapped MovementIdentity identity,
+      @JsonUnwrapped StudentPosting posting,
+      @JsonUnwrapped MovementEvidence evidence) {
+    /** @return id de la proyección */
+    public String id() {
+      return identity.id();
+    }
+    /** @return kind de la proyección */
+    public String kind() {
+      return identity.kind();
+    }
+    /** @return occurredAt de la proyección */
+    public Instant occurredAt() {
+      return identity.occurredAt();
+    }
+    /** @return direction de la proyección */
+    public String direction() {
+      return posting.direction();
+    }
+    /** @return postedDelta de la proyección */
+    public StudentAmount postedDelta() {
+      return posting.postedDelta();
+    }
+    /** @return reservation de la proyección */
+    public StudentReservation reservation() {
+      return posting.reservation();
+    }
+    /** @return quality de la proyección */
+    public String quality() {
+      return evidence.quality();
+    }
+    /** @return late de la proyección */
+    public boolean late() {
+      return evidence.late();
+    }
+    /** @return relatedAttemptId de la proyección */
+    public UUID relatedAttemptId() {
+      return evidence.relatedAttemptId();
+    }
+  }
+
+  /** @param metadata campo contractual
+   * @param view campo contractual
+   * @param items campo contractual
+   * @param coverage campo contractual
+   * @param nextCursor campo contractual */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record StudentHistory(@JsonUnwrapped SummaryMetadata metadata,
+      String view,
+      List<StudentMovement> items,
+      Map<String, String> coverage,
+      String nextCursor) { }
+
+  /** @param identity campo contractual
+   * @param posting campo contractual
+   * @param evidence campo contractual
+   * @param origin campo contractual */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record AdminMovement(@JsonUnwrapped MovementIdentity identity,
+      @JsonUnwrapped AdminPosting posting,
+      @JsonUnwrapped MovementEvidence evidence,
+      AdminOrigin origin) {
+    /** @return id de la proyección */
+    public String id() {
+      return identity.id();
+    }
+    /** @return kind de la proyección */
+    public String kind() {
+      return identity.kind();
+    }
+    /** @return occurredAt de la proyección */
+    public Instant occurredAt() {
+      return identity.occurredAt();
+    }
+    /** @return direction de la proyección */
+    public String direction() {
+      return posting.direction();
+    }
+    /** @return postedDelta de la proyección */
+    public AdminAmount postedDelta() {
+      return posting.postedDelta();
+    }
+    /** @return reservation de la proyección */
+    public AdminReservation reservation() {
+      return posting.reservation();
+    }
+    /** @return quality de la proyección */
+    public String quality() {
+      return evidence.quality();
+    }
+    /** @return late de la proyección */
+    public boolean late() {
+      return evidence.late();
+    }
+    /** @return relatedAttemptId de la proyección */
+    public UUID relatedAttemptId() {
+      return evidence.relatedAttemptId();
+    }
+  }
+
+  /** @param metadata campo contractual
+   * @param studentId campo contractual
+   * @param view campo contractual
+   * @param items campo contractual
+   * @param coverage campo contractual
+   * @param nextCursor campo contractual */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record AdminHistory(@JsonUnwrapped SummaryMetadata metadata,
+      UUID studentId,
+      String view,
+      List<AdminMovement> items,
+      Map<String, String> coverage,
+      String nextCursor) { }
+
+  /** @param inputUsdPer1k campo contractual
+   * @param outputUsdPer1k campo contractual
+   * @param source campo contractual
+   * @param effectiveFrom campo contractual
+   * @param effectiveTo campo contractual
+   * @param verificationStatus campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
   public record AppliedPrice(@JsonProperty("input_usd_per_1k") String inputUsdPer1k,
-      @JsonProperty("output_usd_per_1k") String outputUsdPer1k, String source, Instant effectiveFrom,
-      Instant effectiveTo, String verificationStatus) { }
+      @JsonProperty("output_usd_per_1k") String outputUsdPer1k,
+      String source,
+      Instant effectiveFrom,
+      Instant effectiveTo,
+      String verificationStatus) { }
 
-  /** Uso físico con null preservado.
-   * @param inputTokens dato de la proyección
-   * @param outputTokens dato de la proyección
-   * @param quality dato de la proyección
-   */
+  /** @param inputTokens campo contractual
+   * @param outputTokens campo contractual
+   * @param quality campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record CallUsage(Integer inputTokens, Integer outputTokens, String quality) { }
+  public record CallUsage(Integer inputTokens,
+      Integer outputTokens,
+      String quality) { }
 
-  /** Costo físico distinto del cargo estudiantil.
-   * @param usd dato de la proyección
-   * @param quality dato de la proyección
-   */
+  /** @param usd campo contractual
+   * @param quality campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record PhysicalCost(String usd, String quality) { }
+  public record PhysicalCost(String usd,
+      String quality) { }
 
-  /** Agregado por intento, sin repartir cargos fijos.
-   * @param status dato de la proyección
-   * @param settlementMode dato de la proyección
-   * @param financialStudentId dato de la proyección
-   * @param postedStudentCharge dato de la proyección
-   * @param settlementCount dato de la proyección
-   */
+  /** @param status campo contractual
+   * @param settlementMode campo contractual
+   * @param financialStudentId campo contractual
+   * @param postedStudentCharge campo contractual
+   * @param settlementCount campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record FinancialLink(String status, String settlementMode, UUID financialStudentId, AdminAmount postedStudentCharge,
+  public record FinancialLink(String status,
+      String settlementMode,
+      UUID financialStudentId,
+      AdminAmount postedStudentCharge,
       long settlementCount) { }
 
-  /** Hecho físico persistido con referencias minimizadas.
-   * @param attemptId dato de la proyección
-   * @param occurredAt dato de la proyección
-   * @param provider dato de la proyección
-   * @param model dato de la proyección
-   * @param deploymentId dato de la proyección
-   * @param attemptSequence dato de la proyección
-   * @param domain dato de la proyección
-   * @param courseCohortId dato de la proyección
-   * @param attributedUserId dato de la proyección
-   * @param credentialScope dato de la proyección
-   * @param usage dato de la proyección
-   * @param appliedPrice dato de la proyección
-   * @param physicalCost dato de la proyección
-   * @param financialLink dato de la proyección
-   * @param origin dato de la proyección
-   * @param outcome resultado técnico
-   * @param attemptState observación durable
-   */
+  /** @param attemptId campo contractual
+   * @param occurredAt campo contractual
+   * @param attemptSequence campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record PhysicalCall(UUID attemptId, Instant occurredAt, String provider, String model, UUID deploymentId,
-      Integer attemptSequence, String domain, UUID courseCohortId, UUID attributedUserId, String credentialScope,
-      CallUsage usage, AppliedPrice appliedPrice, PhysicalCost physicalCost, FinancialLink financialLink,
-      AdminOrigin origin, String outcome, String attemptState) { }
+  public record CallIdentity(UUID attemptId,
+      Instant occurredAt,
+      Integer attemptSequence) { }
 
-  /** Listado durable, no buffer local.
-   * @param asOf dato de la proyección
-   * @param policy dato de la proyección
-   * @param items dato de la proyección
-   * @param coverage dato de la proyección
-   * @param nextCursor dato de la proyección
-   */
+  /** @param provider campo contractual
+   * @param model campo contractual
+   * @param deploymentId campo contractual */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-  public record CallPage(Instant asOf, Policy policy, List<PhysicalCall> items, Map<String, String> coverage, String nextCursor) { }
+  public record CallTarget(String provider,
+      String model,
+      UUID deploymentId) { }
 
+  /** @param domain campo contractual
+   * @param courseCohortId campo contractual
+   * @param attributedUserId campo contractual
+   * @param credentialScope campo contractual */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record CallAttribution(String domain,
+      UUID courseCohortId,
+      UUID attributedUserId,
+      String credentialScope) { }
+
+  /** @param usage campo contractual
+   * @param appliedPrice campo contractual
+   * @param physicalCost campo contractual
+   * @param financialLink campo contractual
+   * @param origin campo contractual */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record CallEvidence(CallUsage usage,
+      AppliedPrice appliedPrice,
+      PhysicalCost physicalCost,
+      FinancialLink financialLink,
+      AdminOrigin origin) { }
+
+  /** @param outcome campo contractual
+   * @param attemptState campo contractual */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record CallStatus(String outcome,
+      String attemptState) { }
+
+  /** @param identity campo contractual
+   * @param target campo contractual
+   * @param attribution campo contractual
+   * @param evidence campo contractual
+   * @param status campo contractual */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record PhysicalCall(@JsonUnwrapped CallIdentity identity,
+      @JsonUnwrapped CallTarget target,
+      @JsonUnwrapped CallAttribution attribution,
+      @JsonUnwrapped CallEvidence evidence,
+      @JsonUnwrapped CallStatus status) {
+    /** @return physicalCost de la proyección */
+    public PhysicalCost physicalCost() {
+      return evidence.physicalCost();
+    }
+    /** @return financialLink de la proyección */
+    public FinancialLink financialLink() {
+      return evidence.financialLink();
+    }
+    /** @return appliedPrice de la proyección */
+    public AppliedPrice appliedPrice() {
+      return evidence.appliedPrice();
+    }
+  }
+
+  /** @param asOf campo contractual
+   * @param policy campo contractual
+   * @param items campo contractual
+   * @param coverage campo contractual
+   * @param nextCursor campo contractual */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+  public record CallPage(Instant asOf,
+      Policy policy,
+      List<PhysicalCall> items,
+      Map<String, String> coverage,
+      String nextCursor) { }
 }

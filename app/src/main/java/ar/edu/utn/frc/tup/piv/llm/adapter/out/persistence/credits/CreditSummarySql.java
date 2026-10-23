@@ -33,9 +33,9 @@ final class CreditSummarySql {
           join llm.gateway_economic_requests r on r.id=b.request_id join llm.ai_call_log l on l.id=b.attempt_id
           where r.account_id=:account and (b.held_usd>0 or l.input_tokens is null or l.output_tokens is null)) pending
       """;
-  /** Subtotales conocidos separados de totales incompletos. Sin filtro que esconda modos IA históricos. */
-  static final String USAGE = """
-      select count(*) attempts,
+  /** Subtotales conocidos separados de totales incompletos. */
+  static final String MEASURES = """
+      count(*) attempts,
         case when count(*) filter(where input_tokens is null)>0 then null else coalesce(sum(input_tokens),0) end input,
         case when count(*) filter(where output_tokens is null)>0 then null else coalesce(sum(output_tokens),0) end output,
         coalesce(sum(input_tokens),0) known_input, coalesce(sum(output_tokens),0) known_output,
@@ -44,6 +44,9 @@ final class CreditSummarySql {
         count(*) filter(where (input_tokens is null)<>(output_tokens is null)) partial,
         count(*) filter(where input_tokens is null and output_tokens is null) unknown,
         count(*) filter(where attempt_state='AUTHORIZED') pending
+      """;
+  /** Estadística propia por asistencia, conservada para STUDENT. */
+  static final String USAGE = "select " + MEASURES + """
       from llm.ai_call_log where course_cohort_id=:course and user_id=:student
         and domain in ('tutor','agent','rag','personalized_challenge')
         and occurred_at>=:from and occurred_at<:until

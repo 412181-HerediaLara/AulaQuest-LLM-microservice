@@ -9,7 +9,7 @@ import java.time.DateTimeException;
 import java.util.Base64;
 import java.util.HexFormat;
 
-/** Cursor contextual, no credencial. El SQL siempre vuelve a imponer la cuenta autorizada. */
+/** Cursor contextual; el SQL vuelve a imponer la cuenta autorizada. */
 final class CreditPageCursor {
   /** Límite defensivo del wire. */
   private static final int MAX_LENGTH = 2048;

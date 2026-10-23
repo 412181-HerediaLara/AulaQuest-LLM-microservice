@@ -10,6 +10,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Map;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -58,10 +59,25 @@ class CreditRequestParametersTest {
     assertThatThrownBy(() -> new CreditRequestParameters(Map.of("unknown", "x")).calls(CLOCK))
         .isInstanceOf(InvalidConsumptionParameterException.class);
     var period = new CreditRequestParameters(Map.of()).period(CLOCK, false);
-    for (Map<String, String> filters : new Map[] {Map.of("model", ""), Map.of("provider", "x".repeat(201)),
-        Map.of("domain", "invalid"), Map.of("attempt_id", "invalid"), Map.of("column", "x")}) {
+    for (Map<String, String> filters : List.of(Map.of("model", ""), Map.of("provider", "x".repeat(201)),
+        Map.of("domain", "invalid"), Map.of("attempt_id", "invalid"), Map.of("column", "x"))) {
       assertThatThrownBy(() -> new CreditCallQuery(period, filters, null, 20))
           .isInstanceOf(InvalidConsumptionParameterException.class);
     }
+  }
+
+  @Test
+  void courseDefaultsAndReadOnlyViewsCannotBeBroadenedThroughQueryParameters() {
+    var query = new CreditRequestParameters(Map.of()).course(COURSE, null, false, CLOCK);
+    assertThat(query.granularity().wire()).isEqualTo("day");
+    assertThat(query.limit()).isEqualTo(20);
+    assertThat(new CreditRequestParameters(Map.of()).course(COURSE, STUDENT, true, CLOCK).period()).isNull();
+    for (Map<String, String> values : List.of(Map.of("student_id", STUDENT.toString()), Map.of("view", "EVENTS"),
+        Map.of("course_cohort_id", COURSE.toString()), Map.of("limit", "101"), Map.of("granularity", "invalid"))) {
+      assertThatThrownBy(() -> new CreditRequestParameters(values).course(COURSE, null, false, CLOCK))
+          .isInstanceOf(InvalidConsumptionParameterException.class);
+    }
+    assertThatThrownBy(() -> new CreditRequestParameters(Map.of("view", "EVENTS")).course(COURSE, STUDENT, true, CLOCK))
+        .isInstanceOf(InvalidConsumptionParameterException.class);
   }
 }

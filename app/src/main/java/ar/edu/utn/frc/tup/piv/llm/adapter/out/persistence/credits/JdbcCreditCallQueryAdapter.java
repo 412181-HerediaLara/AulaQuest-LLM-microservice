@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CreditReadModel;
 import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CreditReadModel.Call;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditCallQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CreditCallQuery;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -19,7 +20,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Join uno-a-uno con agregado por intento; nunca multiplica tokens por revisiones del ledger. */
+/** Agregado por intento sin multiplicar tokens por revisiones del ledger. */
 @Repository
 public class JdbcCreditCallQueryAdapter implements CreditCallQueryPort {
   /** Cota técnica de reporte. */
@@ -108,25 +109,29 @@ public class JdbcCreditCallQueryAdapter implements CreditCallQueryPort {
     try {
       return UUID.fromString(value);
     } catch (IllegalArgumentException malformed) {
-      throw CreditPageCursor.invalid();
+      throw new InvalidConsumptionParameterException(
+          "cursor", "Cursor inválido o ajeno a la consulta", malformed);
     }
   }
 
   private static Call call(ResultSet rs) throws SQLException {
     Timestamp effective = rs.getTimestamp("price_effective_from");
+    var target = new CreditReadModel.Target(rs.getString("provider"), rs.getString("model"),
+        rs.getObject("deployment_id", UUID.class), rs.getString("credential_scope"));
+    var price = new CreditReadModel.Price(rs.getBigDecimal("price_input_per_1k"), rs.getBigDecimal("price_output_per_1k"),
+        rs.getString("price_source"), effective == null ? null : effective.toInstant());
+    var usage = new CreditReadModel.UsageEvidence(rs.getObject("input_tokens", Integer.class),
+        rs.getObject("output_tokens", Integer.class), rs.getString("usage_quality"));
+    var cost = new CreditReadModel.CostEvidence(rs.getBigDecimal("cost_usd"), rs.getString("cost_quality"),
+        rs.getString("outcome"), rs.getString("attempt_state"));
+    var link = new CreditReadModel.Link(rs.getString("settlement_mode"), rs.getObject("financial_student_id", UUID.class),
+        rs.getBigDecimal("student_posted"), rs.getLong("revisions"));
+    var origin = new CreditReadModel.Origin(rs.getObject("id", UUID.class), rs.getObject("gateway_operation_id", UUID.class),
+        "AI_CALL_LOG", null, rs.getString("request_id"), rs.getString("traceparent"));
     return new Call(rs.getObject("id", UUID.class), rs.getTimestamp("occurred_at").toInstant(),
-        rs.getObject("attempt_sequence", Integer.class), rs.getString("domain"),
-        rs.getObject("user_id", UUID.class), rs.getObject("course_cohort_id", UUID.class),
-        new CreditReadModel.Target(rs.getString("provider"), rs.getString("model"),
-            rs.getObject("deployment_id", UUID.class), rs.getString("credential_scope")),
-        new CreditReadModel.Price(rs.getBigDecimal("price_input_per_1k"), rs.getBigDecimal("price_output_per_1k"),
-            rs.getString("price_source"), effective == null ? null : effective.toInstant()),
-        new CreditReadModel.Physical(rs.getObject("input_tokens", Integer.class), rs.getObject("output_tokens", Integer.class),
-            rs.getString("usage_quality"), rs.getBigDecimal("cost_usd"), rs.getString("cost_quality"),
-            rs.getString("outcome"), rs.getString("attempt_state")),
-        new CreditReadModel.Link(rs.getString("settlement_mode"), rs.getObject("financial_student_id", UUID.class),
-            rs.getBigDecimal("student_posted"), rs.getLong("revisions")),
-        new CreditReadModel.Origin(rs.getObject("id", UUID.class), rs.getObject("gateway_operation_id", UUID.class),
-            "AI_CALL_LOG", null, rs.getString("request_id"), rs.getString("traceparent")));
+        rs.getObject("attempt_sequence", Integer.class),
+        new CreditReadModel.Attribution(rs.getString("domain"), rs.getObject("user_id", UUID.class),
+            rs.getObject("course_cohort_id", UUID.class)),
+        new CreditReadModel.CallEvidence(target, price, new CreditReadModel.Physical(usage, cost), link, origin));
   }
 }

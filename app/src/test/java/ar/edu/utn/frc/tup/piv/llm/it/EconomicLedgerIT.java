@@ -1,6 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.credits.JdbcCreditQueryAdapter;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.credits.JdbcCourseCreditQueryAdapter;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseCreditQuery;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.Granularity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.CredentialAttribution;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.credits.JdbcCreditCallQueryAdapter;
 import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CreditReadModel;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CreditHistoryQuery;
@@ -757,7 +761,8 @@ class EconomicLedgerIT {
   }
 
   private JdbcEconomicLedgerAdapter adapter(JdbcTemplate template) {
-    return new JdbcEconomicLedgerAdapter(template, new DataSourceTransactionManager(template.getDataSource()), new AuditRepository(template));
+    return new JdbcEconomicLedgerAdapter(template, new DataSourceTransactionManager(template.getDataSource()),
+        new AuditRepository(template));
   }
 
   @Test
@@ -1144,8 +1149,8 @@ class EconomicLedgerIT {
       cursor = next.nextCursor();
     }
     assertEquals(3, ids.size());
-    var foreign = new CreditHistoryQuery(
-        course, UUID.randomUUID(), view, null, page.nextCursor(), 1, null, null);
+    var foreign = new CreditHistoryQuery(course, UUID.randomUUID(), view, null, new CreditHistoryQuery.Page(page.nextCursor(), 1),
+        new CreditHistoryQuery.References(null, null));
     assertThrows(InvalidConsumptionParameterException.class,
         () -> creditQueries().history(foreign));
     assertEquals(0, creditQueries().summary(creditAccount(), creditPeriod()).finance().topUps().compareTo(new BigDecimal("0.6")));
@@ -1170,6 +1175,9 @@ class EconomicLedgerIT {
         CreditHistoryQuery.View.MOVEMENTS, null, 20));
     assertEquals(2, history.items().size());
     assertTrue(history.items().stream().noneMatch(row -> "TOP_UP".equals(row.kind())));
+    var courseHistory = courseCreditQueries().history(courseCreditQuery(null, null, CreditHistoryQuery.View.MOVEMENTS, 100));
+    assertEquals("tutor", courseHistory.items().stream().filter(row -> "CONSUMPTION".equals(row.movement().kind()))
+        .findFirst().orElseThrow().domain());
   }
 
   @Test
@@ -1183,6 +1191,10 @@ class EconomicLedgerIT {
         var b = creditQueries().summary(creditAccount(), creditPeriod()).finance().balance();
         assertEquals(0, b.availableUsd().add(b.historicalDebitUsd()).add(b.settledUsd()).add(b.reservedUsd())
             .compareTo(b.allocatedUsd()));
+        var cohort = courseCreditQueries().summary(courseCreditQuery(null, null, CreditHistoryQuery.View.MOVEMENTS, 20))
+            .financial().finance().balance();
+        assertEquals(0, cohort.availableUsd().add(cohort.historicalDebitUsd()).add(cohort.settledUsd())
+            .add(cohort.reservedUsd()).compareTo(cohort.allocatedUsd()));
       }
       return true;
     });
@@ -1191,6 +1203,111 @@ class EconomicLedgerIT {
   private JdbcCreditQueryAdapter creditQueries() {
     return new JdbcCreditQueryAdapter(new NamedParameterJdbcTemplate(jdbc),
         new DataSourceTransactionManager(jdbc.getDataSource()));
+  }
+
+  @Test
+  void courseCreditsSeparateInstitutionalPhysicalCostFromStudentChargeAcrossEveryCredentialScope() {
+    UUID other = UUID.randomUUID();
+    jdbc.update("insert into llm.student_ai_allocation"
+        + "(course_cohort_id,student_id,allocated_usd,source,idempotency_key,created_by)"
+        + " values (?,?,0.5,'ADMIN_POOL',?,?)", course, other, UUID.randomUUID(), TEACHER);
+    var admitted = first.begin(costRequest(UUID.randomUUID(), BigDecimal.ONE));
+    var command = costAttempt(UUID.randomUUID(), 1);
+    first.authorize(admitted.claim(), command, new BigDecimal("0.1"));
+    first.record(command.attempt().id(), evidence(PhysicalEvidence.Outcome.VALID,
+        new TokenUsage(10, 10, TokenUsage.Quality.REPORTED)));
+    first.finish(admitted.claim());
+    observeCourse(AiCallDomain.MODERATION, student, "USER", new TokenUsage(100, 50, TokenUsage.Quality.REPORTED), price());
+    observeCourse(AiCallDomain.RAG, other, "COURSE", new TokenUsage(100, null, TokenUsage.Quality.ESTIMATED), null);
+    UUID unallocated = UUID.randomUUID();
+    observeCourse(AiCallDomain.TUTOR, unallocated, "GLOBAL", new TokenUsage(1, 1, TokenUsage.Quality.REPORTED), price());
+    var query = courseCreditQuery(null, null, CreditHistoryQuery.View.MOVEMENTS, 100);
+    var report = courseCreditQueries().summary(query);
+    assertEquals(2, report.financial().accounts());
+    assertEquals(0, report.financial().finance().balance().allocatedUsd().compareTo(new BigDecimal("1.5")));
+    assertEquals(0, report.financial().finance().balance().settledUsd().compareTo(new BigDecimal("0.03")));
+    assertEquals(4, report.physical().totals().usage().attempts());
+    assertNull(report.physical().totals().usage().output());
+    assertNull(report.physical().totals().cost());
+    assertTrue(report.physical().domains().stream().anyMatch(row -> "moderation".equals(row.key())));
+    assertTrue(report.physical().domains().stream().anyMatch(row -> "rag".equals(row.key())));
+    var detail = courseCreditQueries().student(courseCreditQuery(student, null, CreditHistoryQuery.View.MOVEMENTS, 100));
+    assertEquals(2, detail.physical().totals().usage().attempts());
+    assertEquals(0, detail.finance().finance().balance().settledUsd().compareTo(new BigDecimal("0.03")));
+    var candidates = courseCreditQueries().students(query);
+    assertEquals(3, candidates.items().size());
+    var withoutBudget = candidates.items().stream().filter(row -> row.finance().account().student().equals(unallocated))
+        .findFirst().orElseThrow();
+    assertEquals(0, withoutBudget.finance().finance().balance().allocatedUsd().signum());
+    assertEquals(1, withoutBudget.physical().totals().usage().attempts());
+    var history = courseCreditQueries().history(query);
+    assertTrue(history.items().stream().anyMatch(row -> row.domain() == null));
+    assertEquals(1, history.items().stream().filter(row -> "tutor".equals(row.domain())).count());
+    assertTrue(history.items().stream().noneMatch(row -> "moderation".equals(row.domain())));
+    assertEquals(0, courseCreditQueries().history(courseCreditQuery(null, null,
+        CreditHistoryQuery.View.RESERVATIONS, 100)).items().getFirst().movement().held().signum());
+  }
+
+  @Test
+  void courseAggregatesCanonicalFractionsBeforeConversionAndPaginatesWithoutCrossAccountDuplication() {
+    for (int index = 0; index < 3; index++) {
+      var other = new EconomicAccount(EconomicAccount.Kind.STUDENT, course, UUID.randomUUID());
+      jdbc.update("insert into llm.student_ai_allocation"
+          + "(course_cohort_id,student_id,allocated_usd,source,idempotency_key,created_by)"
+          + " values (?,?,0.0001,'ADMIN_POOL',?,?)", course, other.studentId(), UUID.randomUUID(), TEACHER);
+      first.open(new AccountOpening(other, Instant.EPOCH, BigDecimal.ZERO, "fixture-credits"));
+      var attribution = new AiCallAttribution(AiCallDomain.TUTOR, course, other.studentId());
+      var trace = new LogicalOperation.Trace("request", "trace");
+      var terms = new ProviderCostLedgerPort.RequestTerms(new BigDecimal("0.0001"), BigDecimal.ZERO, Instant.now().plusSeconds(60));
+      var request = new ProviderCostLedgerPort.Request(other,
+          new LogicalOperation.Key("synthetic-service", "credit-fractions", UUID.randomUUID(), "a".repeat(64)),
+          attribution, terms, trace);
+      var admitted = first.begin(request);
+      var snapshot = new PriceSnapshot(new BigDecimal("0.052"), new BigDecimal("0.052"), "fixture", Instant.EPOCH);
+      var attempt = attempt(1, "synthetic", snapshot);
+      var command = new PhysicalAttemptPort.Request(new PhysicalAttemptPort.Operation(UUID.randomUUID(), ModelFunction.TUTOR,
+          attribution, trace), attempt, Instant.now().plusSeconds(30));
+      first.authorize(admitted.claim(), command, new BigDecimal("0.0001"));
+      first.finish(admitted.claim());
+      first.record(attempt.id(), evidence(PhysicalEvidence.Outcome.VALID, new TokenUsage(1, 1, TokenUsage.Quality.REPORTED)));
+    }
+    var query = courseCreditQuery(null, null, CreditHistoryQuery.View.MOVEMENTS, 1);
+    var report = courseCreditQueries().summary(query);
+    assertEquals(0, report.financial().debt().compareTo(new BigDecimal("0.000012")));
+    assertTrue(report.financial().finance().balance().availableUsd().signum() > 0);
+    var mapper = new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.credits.CourseCreditResponseMapper(
+        new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.credits.CreditResponseMapper(
+            new ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings(null, null, null, null, null)));
+    var projected = mapper.summary(report, query);
+    assertEquals("31", projected.financial().balance().get("consumed").credits());
+    assertEquals("31.200", projected.financial().balance().get("consumed").exactCredits());
+    assertEquals("2", projected.financial().balance().get("debt").credits());
+    var ids = new HashSet<String>();
+    String cursor = null;
+    do {
+      var page = courseCreditQueries().history(courseCreditQuery(null, cursor, CreditHistoryQuery.View.MOVEMENTS, 1));
+      page.items().forEach(row -> assertTrue(ids.add(row.movement().id())));
+      cursor = page.nextCursor();
+    } while (cursor != null);
+    assertEquals(7, ids.size());
+  }
+
+  private JdbcCourseCreditQueryAdapter courseCreditQueries() {
+    return new JdbcCourseCreditQueryAdapter(new NamedParameterJdbcTemplate(jdbc), creditQueries(),
+        new DataSourceTransactionManager(jdbc.getDataSource()));
+  }
+
+  private CourseCreditQuery courseCreditQuery(UUID learner, String cursor, CreditHistoryQuery.View view, int limit) {
+    return new CourseCreditQuery(course, learner, creditPeriod(), Granularity.DAY, view, new CreditHistoryQuery.Page(cursor, limit));
+  }
+
+  private void observeCourse(AiCallDomain domain, UUID learner, String scope, TokenUsage usage, PriceSnapshot snapshot) {
+    var operation = new PhysicalAttemptPort.Operation(UUID.randomUUID(), ModelFunction.TUTOR,
+        new AiCallAttribution(domain, course, learner), new LogicalOperation.Trace("request", "trace"));
+    var target = new Target("synthetic", "model", UUID.randomUUID(), new CredentialAttribution(UUID.randomUUID(), scope));
+    var attempt = new Attempt(UUID.randomUUID(), 1, target, snapshot);
+    first.prepare(new PhysicalAttemptPort.Request(operation, attempt, Instant.now().plusSeconds(30)));
+    first.record(attempt.id(), evidence(PhysicalEvidence.Outcome.VALID, usage));
   }
 
   @Test
@@ -1213,8 +1330,8 @@ class EconomicLedgerIT {
     assertEquals(0, adjustments.getFirst().posted().compareTo(new BigDecimal("-0.027")));
     var other = new EconomicAccount(EconomicAccount.Kind.STUDENT, course, UUID.randomUUID());
     first.open(new AccountOpening(other, Instant.EPOCH, new BigDecimal("0.2"), "fixture-cutover"));
-    var opening = creditQueries().history(new CreditHistoryQuery(course, other.studentId(), CreditHistoryQuery.View.MOVEMENTS,
-        null, null, 20, null, null));
+    var opening = creditQueries().history(new CreditHistoryQuery(course, other.studentId(), CreditHistoryQuery.View.MOVEMENTS, null,
+        new CreditHistoryQuery.Page(null, 20), new CreditHistoryQuery.References(null, null)));
     assertEquals(1, opening.items().size());
     assertEquals("HISTORICAL_CONSUMPTION", opening.items().getFirst().kind());
     assertEquals(0, opening.items().getFirst().posted().compareTo(new BigDecimal("-0.2")));
@@ -1246,8 +1363,8 @@ class EconomicLedgerIT {
     assertEquals(3, seen.size());
     assertThrows(InvalidConsumptionParameterException.class, () -> creditCalls().calls(new CreditCallQuery(creditPeriod(),
         Map.of("financial_student_id", UUID.randomUUID().toString()), page.nextCursor(), 1)));
-    var restricted = new CreditHistoryQuery(course, student, CreditHistoryQuery.View.MOVEMENTS,
-        null, null, 100, page.items().getFirst().id(), child);
+    var restricted = new CreditHistoryQuery(course, student, CreditHistoryQuery.View.MOVEMENTS, null,
+        new CreditHistoryQuery.Page(null, 100), new CreditHistoryQuery.References(page.items().getFirst().id(), child));
     assertEquals(1, creditQueries().history(restricted).items().size());
     first.finish(admitted.claim());
   }
@@ -1269,7 +1386,8 @@ class EconomicLedgerIT {
 
   private CreditHistoryQuery creditHistory(
       CreditHistoryQuery.View view, String cursor, int limit) {
-    return new CreditHistoryQuery(course, student, view, null, cursor, limit, null, null);
+    return new CreditHistoryQuery(course, student, view, null, new CreditHistoryQuery.Page(cursor, limit),
+        new CreditHistoryQuery.References(null, null));
   }
 
   private Reservation reserve() {
@@ -1282,7 +1400,8 @@ class EconomicLedgerIT {
 
   private LogicalOperation operationFor(EconomicAccount payer, UUID key, BigDecimal amount) {
     return new LogicalOperation(new LogicalOperation.Key("synthetic-service", "synthetic-op", key, "a".repeat(64)),
-        payer, new LogicalOperation.Terms(ModelFunction.TUTOR, "synthetic-v1", amount), new LogicalOperation.Trace("request", "synthetic-trace"),
+        payer, new LogicalOperation.Terms(ModelFunction.TUTOR, "synthetic-v1", amount), new LogicalOperation.Trace("request",
+        "synthetic-trace"),
         new AiCallAttribution(AiCallDomain.TUTOR, course, student));
   }
 

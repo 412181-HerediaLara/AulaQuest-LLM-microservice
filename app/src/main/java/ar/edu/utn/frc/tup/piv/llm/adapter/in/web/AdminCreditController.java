@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Transparencia ADMIN aditiva, sin abrir las rutas históricas ni exigir pertenencia docente. */
+/** Transparencia ADMIN aditiva sin ampliar permisos históricos. */
 @RestController
 @RequestMapping("${app.api.private-path}/admin/consumption")
 public final class AdminCreditController {
