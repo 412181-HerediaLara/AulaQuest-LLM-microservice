@@ -1,0 +1,23 @@
+package ar.edu.utn.frc.tup.piv.llm.application.port.out;
+
+import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CourseCreditReadModel;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseCreditQuery;
+
+/** Proyecciones de la misma contabilidad, nunca otra autoridad presupuestaria. */
+public interface CourseCreditQueryPort {
+  /** @param query cohorte autorizada
+   * @return importes agregados antes de convertir */
+  CourseCreditReadModel summary(CourseCreditQuery query);
+
+  /** @param query cohorte y alumno autorizados
+   * @return detalle individual */
+  CourseCreditReadModel.Student student(CourseCreditQuery query);
+
+  /** @param query cohorte autorizada y página
+   * @return candidatos con hechos locales, no padrón de Courses */
+  CourseCreditReadModel.Students students(CourseCreditQuery query);
+
+  /** @param query cuenta opcional e historial
+   * @return asientos o reservas, no cargos reconstruidos desde tokens */
+  CourseCreditReadModel.History history(CourseCreditQuery query);
+}
