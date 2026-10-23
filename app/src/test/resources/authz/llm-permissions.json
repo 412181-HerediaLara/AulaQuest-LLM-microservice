@@ -19,7 +19,7 @@
     },
     {
       "code": "llm.catalog.read",
-      "scope": "platform"
+      "scope": "organization"
     },
     {
       "code": "llm.catalog.write",
@@ -27,7 +27,7 @@
     },
     {
       "code": "llm.consumption.read",
-      "scope": "platform"
+      "scope": "organization"
     },
     {
       "code": "llm.consumption.write",
@@ -79,7 +79,7 @@
     },
     {
       "code": "llm.policy.read",
-      "scope": "platform"
+      "scope": "organization"
     },
     {
       "code": "llm.policy.write",
@@ -95,7 +95,7 @@
     },
     {
       "code": "llm.provider.read",
-      "scope": "platform"
+      "scope": "organization"
     },
     {
       "code": "llm.provider.write",

@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AdminGroup;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RequireReadOrWrite;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRegistry;
@@ -59,7 +61,7 @@ public class ModelDeploymentController {
   /** Lista los adaptadores de proveedor instalados, con los modelos habilitados
    * de cada uno.
    * @return página con los adaptadores y sus modelos. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider.read")
+  @RequireReadOrWrite(AdminGroup.PROVIDER)
   @GetMapping("${app.api.private-path}/admin/model-adapters")
   public ModelAdapterPage listAdapters() {
     if (authorization.isHumanCaller()) {

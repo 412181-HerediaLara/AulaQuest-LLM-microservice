@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AdminGroup;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RequireReadOrWrite;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationPolicyCalibrationResponse;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationPolicyCompletionRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationPolicyPreviewResponse;
@@ -55,7 +57,7 @@ public class ModerationPolicyCalibrationController {
   }
 
   /** @return por proveedor, qué hay guardado, qué falta y si hay una corrida */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.policy.read")
+  @RequireReadOrWrite(AdminGroup.POLICY)
   @GetMapping(BASE + "/responses")
   public ModerationPolicyResponsesResponse responses() {
     authorization.requireManager();
@@ -85,7 +87,7 @@ public class ModerationPolicyCalibrationController {
 
   /** @param version versión a examinar
    * @return la diferencia con la que rige y el examen contra su golden pareado */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.policy.read")
+  @RequireReadOrWrite(AdminGroup.POLICY)
   @GetMapping(BASE + "/versions/{version}/preview")
   public ModerationPolicyPreviewResponse preview(@PathVariable("version") int version) {
     authorization.requireManager();

@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AdminGroup;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RequireReadOrWrite;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.CredentialSummaryResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.DeploymentResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.ModelDescriptorResponse;
@@ -54,11 +56,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 public class ProviderCredentialController {
 
   /** Authorization rule for these endpoints. */
-  private static final String AUTHZ_PERMISSION_LLM_PROVIDER_READ = "llm.provider.read";
-  /** Authorization rule for these endpoints. */
   private static final String AUTHZ_PERMISSION_LLM_PROVIDER_WRITE = "llm.provider.write";
-  /** Authorization rule for the global evaluator-model catalogue (read). */
-  private static final String AUTHZ_PERMISSION_LLM_CATALOG_READ = "llm.catalog.read";
   /** Authorization rule for the global evaluator-model catalogue (write). */
   private static final String AUTHZ_PERMISSION_LLM_CATALOG_WRITE = "llm.catalog.write";
   /** Timeout de la prueba de conexión rápida de una credencial/modelo. */
@@ -192,7 +190,7 @@ public class ProviderCredentialController {
 
   /** Lista los adaptadores de proveedor instalados.
    * @return página con los proveedores disponibles. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_READ)
+  @RequireReadOrWrite(AdminGroup.PROVIDER)
   @GetMapping("/providers")
   public ProviderPage providers() {
     authorize();
@@ -202,7 +200,7 @@ public class ProviderCredentialController {
 
   /** Lista las credenciales de proveedor configuradas.
    * @return página con las credenciales configuradas. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_READ)
+  @RequireReadOrWrite(AdminGroup.PROVIDER)
   @GetMapping("/provider-credentials")
   public CredentialPage credentials() {
     authorize();
@@ -341,7 +339,7 @@ public class ProviderCredentialController {
 
   /** Lista todos los modelos candidatos (deployments) registrados.
    * @return página con los modelos candidatos. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_CATALOG_READ)
+  @RequireReadOrWrite(AdminGroup.CATALOG)
   @GetMapping("/evaluator-models")
   public DeploymentPage deployments() {
     authorize();
@@ -351,7 +349,7 @@ public class ProviderCredentialController {
 
   /** Obtiene el modelo actualmente activo como evaluador.
    * @return 200 con el modelo activo, o con cuerpo nulo si no hay ninguno. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_CATALOG_READ)
+  @RequireReadOrWrite(AdminGroup.CATALOG)
   @GetMapping("/evaluator-models/active")
   public ResponseEntity<DeploymentResponse> active() {
     authorize();
@@ -363,7 +361,7 @@ public class ProviderCredentialController {
    * Los docentes pueden leerlo para calcular y ejecutar la calibración de su
    * curso; la administración del modelo conserva la autorización de ADMIN.
    * @return 200 con el modelo objetivo, o con cuerpo nulo si no hay ninguno. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_CATALOG_READ)
+  @RequireReadOrWrite(AdminGroup.CATALOG)
   @GetMapping("/evaluator-models/calibration-target")
   public ResponseEntity<DeploymentResponse> calibrationTarget() {
     authorization.requireHumanTeacherOrService();
@@ -374,7 +372,7 @@ public class ProviderCredentialController {
   /** Se suscribe a los eventos de cambio de modelo activo, vía Server-Sent
    * Events.
    * @return el emitter suscrito. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_CATALOG_READ)
+  @RequireReadOrWrite(AdminGroup.CATALOG)
   @GetMapping(value = "/evaluator-models/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
   public SseEmitter subscribeToEvents() {
     authorize();
@@ -496,7 +494,7 @@ public class ProviderCredentialController {
   /** Consulta el consumo de tokens acumulado de un modelo candidato.
    * @param id modelo candidato a consultar.
    * @return el consumo acumulado del modelo. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_CATALOG_READ)
+  @RequireReadOrWrite(AdminGroup.CATALOG)
   @GetMapping("/evaluator-models/{id}/usage")
   public UsageResponse usage(
       @PathVariable UUID id) {

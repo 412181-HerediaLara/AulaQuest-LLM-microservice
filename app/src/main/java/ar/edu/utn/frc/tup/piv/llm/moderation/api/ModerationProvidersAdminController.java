@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AdminGroup;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RequireReadOrWrite;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
 import ar.edu.utn.frc.tup.piv.llm.moderation.api.dto.ModerationProvidersResponse;
@@ -43,7 +45,7 @@ public class ModerationProvidersAdminController {
 
   /** No pensado para extensión.
    * @return modo de ruteo y proveedores en orden, sin claves ni URLs */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider.read")
+  @RequireReadOrWrite(AdminGroup.PROVIDER)
   @GetMapping(PATH)
   public ModerationProvidersResponse providers() {
     if (HumanPrincipalSupport.isHumanCaller()) {

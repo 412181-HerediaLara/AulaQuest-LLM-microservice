@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AdminGroup;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RequireReadOrWrite;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ConsumptionFormat;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ProviderFundsRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
@@ -41,7 +43,7 @@ public class AiCredentialFundsController {
 
   /** @param includeNonAi si cuenta el consumo de cursos sin IA; por defecto false
    * @return el saldo de cada key global activa */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.consumption.read")
+  @RequireReadOrWrite(AdminGroup.CONSUMPTION)
   @GetMapping("/credentials")
   public CredentialsResponse credentials(@RequestParam(name = "include_non_ai", required = false) String includeNonAi) {
     authorization.requireConsumptionAdmin();

@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AdminGroup;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RequireReadOrWrite;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.provider.CredentialSummaryResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
@@ -117,7 +119,7 @@ public class ProviderCredentialAdminController {
 
   /** Línea de estado: dónde se guardan las keys y si el Vault responde.
    * @return almacén y disponibilidad */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider.read")
+  @RequireReadOrWrite(AdminGroup.PROVIDER)
   @GetMapping("/secret-store/status")
   public SecretStoreStatusResponse status() {
     authorization.requireModelAdmin();

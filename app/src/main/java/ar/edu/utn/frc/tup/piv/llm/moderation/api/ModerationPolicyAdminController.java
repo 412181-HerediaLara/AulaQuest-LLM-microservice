@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.AdminGroup;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RequireReadOrWrite;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProblemDetailsFactory;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -54,7 +56,7 @@ public class ModerationPolicyAdminController {
   }
 
   /** @return las versiones, de la más nueva a la más vieja, y cuál rige */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.policy.read")
+  @RequireReadOrWrite(AdminGroup.POLICY)
   @GetMapping(BASE + "/versions")
   public ModerationPolicyVersionsResponse versions() {
     authorization.requireManager();
@@ -75,7 +77,7 @@ public class ModerationPolicyAdminController {
   }
 
   /** @return el registro de activaciones, de la más nueva a la más vieja */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.policy.read")
+  @RequireReadOrWrite(AdminGroup.POLICY)
   @GetMapping(BASE + "/activations")
   public ModerationPolicyActivationsResponse activations() {
     authorization.requireManager();
