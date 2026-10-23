@@ -21,7 +21,7 @@ public interface AiProviderFundsPort {
    * @return su carga mas reciente, o vacio si nunca se declaro */
   Optional<ProviderFundsEntry> latest(String providerKey);
 
-  /** Saldo aproximado por key (V181): agrega un movimiento del saldo de una key.
+  /** Saldo aproximado por key (V182): agrega un movimiento del saldo de una key.
    * @param entry monto, motivo, autor e instante
    * @param credentialId key a la que corresponde
    * @param movement corrección o recarga */

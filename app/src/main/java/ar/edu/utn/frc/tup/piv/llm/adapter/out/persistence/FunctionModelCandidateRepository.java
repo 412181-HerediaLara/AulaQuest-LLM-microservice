@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelAssignmentCandidatePort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.List;
@@ -96,7 +97,7 @@ public class FunctionModelCandidateRepository implements ModelCandidateChainPort
   public RuntimeChain loadRuntime(ModelFunction function) {
     var rows = query(GLOBAL_CHAIN, key(function), key(function));
     if (rows.isEmpty() || rows.getFirst().candidate().priority() != 0) {
-      throw new IllegalStateException("La función no tiene modelo asignado");
+      throw new FunctionModelNotAssignedException(function);
     }
     return new RuntimeChain(function, rows.getFirst().enabled(), rows.stream().map(Row::candidate).toList());
   }

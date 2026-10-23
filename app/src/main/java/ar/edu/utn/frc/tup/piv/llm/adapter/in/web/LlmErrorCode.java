@@ -233,6 +233,9 @@ public enum LlmErrorCode {
   LLM_CANDIDATE_NOT_ACTIVATABLE(HttpStatus.CONFLICT),
   /** El modelo no está habilitado en este servidor. */
   LLM_MODEL_NOT_ENABLED(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** La función no tiene modelo asignado. Es un estado de configuración, no
+   * una falla de persistencia. */
+  LLM_MODEL_NOT_ASSIGNED(HttpStatus.SERVICE_UNAVAILABLE),
 
   // Idempotencia -------------------------------------------------------------
 

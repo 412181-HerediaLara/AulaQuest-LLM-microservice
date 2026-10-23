@@ -4,18 +4,18 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerJudgePort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerSimilarityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseBudgetGate;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiCorrectionUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiOutcome;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionVerdict;
-import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.JudgeVerdict;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReviewReason;
-import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.SimilarityBands;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricEvaluation;
 import java.util.List;
-import java.util.Optional;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.LongSupplier;
 import org.slf4j.Logger;
@@ -24,13 +24,13 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+// NOT_APPLIED: camino apagado, curso sin IA o respuesta sospechosa.
+// UNAVAILABLE: proveedor, plazo, salida inválida, bolsa o cuota agotadas, o
+// modo del curso sin confirmar. En los dos queda el resultado sin IA.
 /**
- * Camino con IA del corrector (LLM-EP12-H02): solo lo que las reglas sin IA
- * dejaron en duda, en un curso con IA, pasa a similitud por embeddings y, en
- * la zona gris, al modelo juez. Ante cualquier falla devuelve vacío y queda
- * el resultado sin IA, que ya sale marcado para el docente. Con la bolsa del
- * curso agotada (L7) tampoco se llama a ningún modelo: cae al camino sin IA.
- * Ese corte tiene su propio interruptor, independiente del del evaluador.
+ * Camino con IA del corrector (registro 2026-10-23): en un curso con IA toda
+ * respuesta se evalúa con la rúbrica del docente, y siempre dice qué pasó con
+ * la IA ({@link AiOutcome}).
  */
 @Service
 @OpenAnswerCorrectionEnabled
@@ -42,159 +42,109 @@ public class AiCorrectionRefiner {
   /** Modo de IA del curso. */
   private final CourseAiModePort modes;
 
-  /** Similitud por embeddings; solo existe con el camino con IA encendido. */
-  private final ObjectProvider<OpenAnswerSimilarityPort> similarity;
-
-  /** Modelo juez; solo existe con el camino con IA encendido. */
+  /** Modelo que evalúa con la rúbrica; solo existe con el camino encendido. */
   private final ObjectProvider<OpenAnswerJudgePort> judge;
 
-  /** Interruptor y confianza mínima del juez. */
+  /** Interruptor, plazo y mínimos del camino con IA. */
   private final OpenAnswerAiProperties properties;
 
-  /** Bolsa de IA del curso, con el interruptor del corrector; agotada, no se
-   * invoca ningún modelo. */
+  /** Corte por bolsa del curso agotada (L7). */
   private final CourseBudgetGate budget;
 
-  /** Umbrales de un camino apagado: nunca se consultan. */
-  private static final SimilarityBands UNUSED_BANDS = new SimilarityBands(1, 0);
-
-  /** Umbrales de similitud, validados al arrancar con el camino encendido. */
-  private final SimilarityBands bands;
-
-  /** Reloj monotónico del plazo, en nanos. */
+  /** Reloj del plazo. */
   private final LongSupplier ticker;
 
   /** @param modesParam modo de IA del curso
-   * @param similarityParam similitud por embeddings
-   * @param judgeParam modelo juez
+   * @param judgeParam modelo que evalúa con la rúbrica
    * @param propertiesParam configuración del camino con IA
-   * @param budgetsParam total vigente de la bolsa del curso
-   * @param consumptionParam consumo acumulado del curso */
+   * @param budgetsParam bolsas de los cursos
+   * @param consumptionParam consumo de los cursos */
   @Autowired
   public AiCorrectionRefiner(
       CourseAiModePort modesParam,
-      ObjectProvider<OpenAnswerSimilarityPort> similarityParam,
       ObjectProvider<OpenAnswerJudgePort> judgeParam,
       OpenAnswerAiProperties propertiesParam,
       CourseBudgetPort budgetsParam,
       AiConsumptionQueryPort consumptionParam) {
     // La misma compuerta del evaluador (US #7901), con el interruptor del corrector.
-    this(modesParam, similarityParam, judgeParam, propertiesParam, new CourseBudgetGate(
+    this(modesParam, judgeParam, propertiesParam, new CourseBudgetGate(
         modesParam, budgetsParam, consumptionParam, propertiesParam.courseBudgetEnabled()),
         System::nanoTime);
   }
 
-  /** @param modesParam modo de IA del curso
-   * @param similarityParam similitud por embeddings
-   * @param judgeParam modelo juez
-   * @param propertiesParam configuración del camino con IA
-   * @param budgetParam bolsa de IA del curso
-   * @param tickerParam reloj monotónico del plazo, en nanos */
   AiCorrectionRefiner(
       CourseAiModePort modesParam,
-      ObjectProvider<OpenAnswerSimilarityPort> similarityParam,
       ObjectProvider<OpenAnswerJudgePort> judgeParam,
       OpenAnswerAiProperties propertiesParam,
       CourseBudgetGate budgetParam,
       LongSupplier tickerParam) {
     this.modes = modesParam;
-    this.similarity = similarityParam;
     this.judge = judgeParam;
     this.properties = propertiesParam;
     this.budget = budgetParam;
     this.ticker = tickerParam;
-    this.bands = propertiesParam.enabled()
-        ? new SimilarityBands(propertiesParam.acceptSimilarity(), propertiesParam.rejectSimilarity())
-        : UNUSED_BANDS;
   }
 
-  /** Intenta decidir con IA lo que las reglas dejaron en duda.
-   * @param question pedido ya validado, con su material
-   * @param base resultado sin IA
-   * @return la decisión con IA, o vacío si no corresponde o la IA falló */
-  public Optional<CorrectionVerdict> refine(AiQuestion question, CorrectionVerdict base) {
+  /** @param question la pregunta, la rúbrica y la respuesta ya validadas
+   * @param base el resultado sin IA, con la cobertura para el docente
+   * @return qué pasó con la IA y, si corrigió, su sugerencia y su evaluación */
+  public AiRefinement refine(AiQuestion question, CorrectionVerdict base) {
+    if (!properties.enabled() || question.suspectAnswer()) {
+      return AiRefinement.notApplied();
+    }
     // El plazo corre desde acá: la consulta del modo del curso y la de la bolsa
     // también cuentan para quedar debajo del corte del API Gateway.
-    var deadline = properties.enabled() ? AiPathDeadline.start(properties.deadline(), ticker) : null;
-    if (!properties.enabled()
-        || question.references().isEmpty()
-        || question.suspectAnswer()
-        || !isUndecided(base)
-        || !modes.modeOf(question.courseCohortId()).allowsAiSpend()
-        || budget.exhausted(question.courseCohortId())) {
-      // La bolsa va última: solo se suma el consumo del curso cuando de
-      // verdad se iba a gastar.
-      return Optional.empty();
-    }
+    var deadline = AiPathDeadline.start(properties.deadline(), ticker);
     try {
-      return Optional.of(AiCallScope.with(
+      CourseAiMode mode = modes.modeOf(question.courseCohortId());
+      if (mode == CourseAiMode.NO_AI) {
+        return AiRefinement.notApplied();
+      }
+      // Sin dato del curso no se sabe si usa IA: es una falla, no una decisión.
+      // La bolsa va última: solo se suma el consumo cuando de verdad se iba a gastar.
+      if (!mode.allowsAiSpend() || budget.exhausted(question.courseCohortId())) {
+        return AiRefinement.unavailable();
+      }
+      if (deadline.remaining().compareTo(properties.judgeMinTime()) < 0) {
+        // Un modelo que no llega a responder igual gasta: mejor no llamarlo.
+        return AiRefinement.unavailable();
+      }
+      RubricEvaluation evaluation = AiCallScope.with(
           new AiCallAttribution(AiCallDomain.OPEN_ANSWER_GRADER, question.courseCohortId(), null),
-          () -> decide(question, base, deadline)));
+          () -> judge.getObject().evaluate(question.statement(), question.gradingInstructions(),
+              question.references(), question.studentAnswer(), deadline));
+      return AiRefinement.applied(verdictOf(evaluation, base), evaluation);
     } catch (AiCorrectionUnavailableException unavailable) {
       LOG.warn("Corrección con IA no disponible, queda la sugerencia sin IA: {}",
           unavailable.getMessage());
-      return Optional.empty();
+      return AiRefinement.unavailable();
     } catch (RuntimeException unexpected) {
       // Una falla que un adaptador no envolvió tampoco llega como 500; de
       // ella solo se registra el tipo.
       LOG.warn("Falla inesperada en la corrección con IA, queda la sugerencia sin IA: {}",
           unexpected.getClass().getSimpleName());
-      return Optional.empty();
+      return AiRefinement.unavailable();
     }
   }
 
-  // Cobertura completa o sin material ya están resueltas: no gastan IA.
-  private static boolean isUndecided(CorrectionVerdict base) {
-    return base.reason() == ReviewReason.PARTIAL_COVERAGE
-        || base.reason() == ReviewReason.NO_COVERAGE;
-  }
-
-  // Todo el camino corre dentro de un plazo (llm.open-answer.ai.deadline) por
-  // debajo del corte del API Gateway: el juez usa lo que dejó la similitud y,
-  // si no alcanza, no se lo llama y queda el resultado sin IA.
-  private CorrectionVerdict decide(
-      AiQuestion question, CorrectionVerdict base, AiPathDeadline deadline) {
-    double measured = similarity.getObject()
-        .similarity(question.studentAnswer(), question.references(), deadline);
-    return switch (bands.classify(measured)) {
-      // Como acordó H01, solo el juez con confianza alta saca la respuesta de la
-      // revisión: la similitud sugiere, pero el docente confirma.
-      case ACCEPT -> decided(true, true, ReviewReason.SEMANTIC_MATCH, base);
-      case REJECT -> decided(false, true, ReviewReason.SEMANTIC_MISMATCH, base);
-      case GRAY -> judged(question, base, deadline);
-    };
-  }
-
-  private CorrectionVerdict judged(
-      AiQuestion question, CorrectionVerdict base, AiPathDeadline deadline) {
-    if (deadline.remaining().compareTo(properties.judgeMinTime()) < 0) {
-      // Un juez que no llega a responder igual gasta: mejor no llamarlo.
-      throw new AiCorrectionUnavailableException(
-          "El plazo del camino con IA no alcanza para el juez", null);
-    }
-    JudgeVerdict verdict = judge.getObject()
-        .judge(question.statement(), question.references(), question.studentAnswer(), deadline);
-    if (verdict.isConfident(properties.judgeMinConfidence())) {
-      return decided(verdict.correct(), false, ReviewReason.JUDGED_CONFIDENT, base);
-    }
-    return decided(false, true, ReviewReason.JUDGED_LOW_CONFIDENCE, base);
-  }
-
-  private static CorrectionVerdict decided(
-      boolean correct, boolean needsReview, ReviewReason reason, CorrectionVerdict base) {
-    return new CorrectionVerdict(correct, needsReview, reason, base.coverage(),
-        base.matchedTerms(), base.missingTerms());
+  // El docente confirma siempre (D3); la cobertura sin IA queda para él.
+  private static CorrectionVerdict verdictOf(RubricEvaluation evaluation, CorrectionVerdict base) {
+    return new CorrectionVerdict(evaluation.correct(), true,
+        evaluation.correct() ? ReviewReason.RUBRIC_MET : ReviewReason.RUBRIC_NOT_MET,
+        base.coverage(), base.matchedTerms(), base.missingTerms());
   }
 
   // Lo que necesita el camino con IA de un pedido ya validado.
   /** @param courseCohortId cohorte de la ruta
-   * @param statement enunciado de la pregunta
-   * @param references textos del material de referencia
+   * @param statement enunciado
+   * @param gradingInstructions rúbrica del docente, o null para la predefinida
+   * @param references material de referencia; puede estar vacío
    * @param studentAnswer respuesta del alumno
-   * @param suspectAnswer si la respuesta trae instrucciones a un modelo */
+   * @param suspectAnswer si la respuesta parece traer instrucciones a un modelo */
   public record AiQuestion(
       UUID courseCohortId,
       String statement,
+      String gradingInstructions,
       List<String> references,
       String studentAnswer,
       boolean suspectAnswer) {
@@ -202,6 +152,40 @@ public class AiCorrectionRefiner {
     /** Copia el material. */
     public AiQuestion {
       references = List.copyOf(references);
+    }
+  }
+
+  // Resultado del camino con IA. verdict y evaluation solo vienen con APPLIED.
+  /** @param outcome qué pasó con la IA
+   * @param verdict la sugerencia con la rúbrica, o null
+   * @param evaluation la evaluación del modelo, o null */
+  public record AiRefinement(AiOutcome outcome, CorrectionVerdict verdict, RubricEvaluation evaluation) {
+
+    /** Exige la sugerencia y la evaluación solo cuando la IA corrigió.
+     * @throws IllegalArgumentException si no coinciden con el resultado */
+    public AiRefinement {
+      Objects.requireNonNull(outcome, "outcome");
+      boolean applied = outcome == AiOutcome.APPLIED;
+      if (applied != (verdict != null) || applied != (evaluation != null)) {
+        throw new IllegalArgumentException("Solo una corrección con IA trae sugerencia y evaluación");
+      }
+    }
+
+    /** @return la IA no correspondía */
+    static AiRefinement notApplied() {
+      return new AiRefinement(AiOutcome.NOT_APPLIED, null, null);
+    }
+
+    /** @return la IA debía corregir y no pudo */
+    static AiRefinement unavailable() {
+      return new AiRefinement(AiOutcome.UNAVAILABLE, null, null);
+    }
+
+    /** @param verdict la sugerencia con la rúbrica
+     * @param evaluation la evaluación del modelo
+     * @return la IA corrigió */
+    static AiRefinement applied(CorrectionVerdict verdict, RubricEvaluation evaluation) {
+      return new AiRefinement(AiOutcome.APPLIED, verdict, evaluation);
     }
   }
 }

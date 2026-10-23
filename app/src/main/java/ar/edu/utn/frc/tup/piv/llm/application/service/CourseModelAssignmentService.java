@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.RecalibrationScheduler;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -22,14 +23,14 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
 /** Modelos por función de un curso (ADR-027 §4): Tutor, Moderador, Evaluador,
- * Embeddings, Evaluador de prácticos y Copiloto de autoría. Sin personalizar,
- * rige la global. */
+ * Embeddings, Evaluador de prácticos, Copiloto de autoría y Corrector de
+ * preguntas abiertas. Sin personalizar, rige la global. */
 @Service
 public class CourseModelAssignmentService {
   /** Funciones que un curso puede personalizar; el Generador sigue global. */
   static final List<ModelFunction> COURSE_FUNCTIONS = List.of(ModelFunction.TUTOR, ModelFunction.MODERATOR,
       ModelFunction.EVALUATOR, ModelFunction.EMBEDDING, ModelFunction.PRACTICAL_GRADER,
-      ModelFunction.AUTHORING);
+      ModelFunction.AUTHORING, ModelFunction.OPEN_ANSWER_GRADER);
 
   /** Respaldos que admite el Tutor. */
   private static final int MAX_BACKUPS = 2;
@@ -239,8 +240,11 @@ public class CourseModelAssignmentService {
       var chain = globalChains.loadRuntime(function);
       var ids = chain.candidates().stream().map(c -> c.deployment().id()).toList();
       return new FunctionView(function, "GLOBAL", ids.getFirst(), ids.subList(1, ids.size()), ACTIVE);
-    } catch (IllegalStateException | DataAccessException unassigned) {
-      // El @Repository traduce "sin modelo asignado" a DataAccessException.
+    } catch (FunctionModelNotAssignedException | IllegalStateException | DataAccessException unassigned) {
+      // FunctionModelNotAssignedException es el estado de configuración;
+      // IllegalStateException queda por adaptadores sin migrar.
+      // DataAccessException se mantiene a propósito: una caída real de
+      // base sigue mostrándose como "sin modelo" (deuda fuera de alcance).
       return new FunctionView(function, "GLOBAL", null, List.of(), ACTIVE);
     }
   }
