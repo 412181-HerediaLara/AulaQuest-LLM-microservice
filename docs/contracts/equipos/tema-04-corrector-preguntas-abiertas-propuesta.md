@@ -267,9 +267,13 @@ Contra qué se corrige, en este orden:
    generador (`generation_request_id` + `position`). Tema 07 lo lee de su propio borrador; Tema 04
    no tiene que mandarlo.
 2. **Sin `origin`:** búsqueda en el RAG de la cohorte con `question_statement`
-   (`reference_kind: STATEMENT_SEARCH`), solo en documentos activos. 🟡 Acordada el 22/10 y
-   ratificada el 23/10; se implementa en esta épica. Hasta entonces, una pregunta sin `origin` sale
-   `NO_SUPPORT` en el camino sin IA.
+   (`reference_kind: STATEMENT_SEARCH`, desde la OpenAPI 4.17.1), solo en documentos activos y sin
+   fragmentos con instrucciones embebidas. Se toman hasta 3 fragmentos. Si no encuentra nada, sale
+   `NO_SUPPORT` como antes. Detalle en el
+   [registro](../../registro/2026-10-23-g03-busqueda-por-enunciado.md):
+   - **curso con IA y camino con IA encendido:** búsqueda vectorial con el modelo de embeddings del
+     curso (cuenta en la cuota del corrector) y, si falla o no encuentra nada, léxica;
+   - **curso sin IA, modo sin confirmar o camino con IA apagado:** solo léxica, sin ningún modelo.
 3. Si hay `reference_answer`, sus términos se suman a los del fragmento, con un tope de 15 (los
    más repetidos): una rúbrica larga no puede diluir la cobertura hasta que ninguna respuesta la
    alcance.
