@@ -149,6 +149,29 @@ describe('ModerationPage', () => {
     expect(page.sending()).toBe(false);
   });
 
+  it('keeps the page alive when the panel and the history fail to load (5xx), and recovers on the next refresh', async () => {
+    await TestBed.configureTestingModule({ imports: [ModerationPage], providers: [provideHttpClient(), provideHttpClientTesting()] }).compileComponents();
+    fixture = TestBed.createComponent(ModerationPage);
+    page = fixture.componentInstance;
+    http = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+    http.expectOne(STATE).flush({ detail: 'boom' }, { status: 503, statusText: 'Service Unavailable' });
+    http.expectOne((r) => r.url === HISTORY).flush({ detail: 'boom' }, { status: 500, statusText: 'Server Error' });
+    await fixture.whenStable();
+
+    expect(() => fixture.detectChanges()).not.toThrow();
+    expect(text()).toContain('No hay datos');
+    expect(text()).toContain('Todavía no hay decisiones');
+    expect(page.anyDown()).toBe(false);
+
+    page.state.reload();
+    page.history.reload();
+    await refresh(panel({ omni: true }));
+    fixture.detectChanges();
+    expect(text()).toContain('omni-moderation');
+    expect(page.anyDown()).toBe(true);
+  });
+
   it('does not send an empty candidate', async () => {
     await render();
     page.sendForm();

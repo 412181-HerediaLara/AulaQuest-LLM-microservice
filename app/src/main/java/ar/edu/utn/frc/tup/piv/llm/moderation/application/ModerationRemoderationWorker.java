@@ -35,9 +35,9 @@ import org.springframework.transaction.support.TransactionOperations;
 
 /** Worker de la cola de re-moderación (EP-08, H06-01/02/04): reclama PENDING,
  * re-clasifica, inserta la decisión final con supersedes_id y emite
- * MODERATION_DECISION_RESOLVED. Reintenta con backoff exponencial y al agotar
- * marca FAILED. Métricas: llm.moderation.queue.pending y .failed (alertas en
- * docs de EP-08). */
+ * MODERATION_DECISION_RESOLVED. Reintenta con backoff exponencial; al agotar
+ * decide el determinista y solo lo que no resuelve queda FAILED. Métricas:
+ * llm.moderation.queue.pending y .failed (alertas en docs de EP-08). */
 @Component
 public class ModerationRemoderationWorker {
 
@@ -81,7 +81,7 @@ public class ModerationRemoderationWorker {
       TransactionOperations transactions) { }
 
   /** @param batchSize trabajos por pasada
-   * @param maxAttempts intentos antes de FAILED
+   * @param maxAttempts intentos con IA antes de que decida el determinista
    * @param retryDelayMillis primera espera entre intentos, en ms
    * @param maxRetryDelayMillis tope de la espera, en ms */
   public record QueueSettings(
@@ -239,22 +239,29 @@ public class ModerationRemoderationWorker {
     return true;
   }
 
-  /** FR-062: con curso sin IA, la re-moderación no llama a ningún modelo LLM.
-   * THREAT/INSULT resuelven en BLOCK determinista (ALTA/MEDIA), NONE resuelve en
-   * ALLOW determinista (BAJA) registrando la métrica interna unverified_no_ai,
-   * y SELF_HARM permanece PENDING saliendo de la cola sin llamar a proveedores.
+  /** FR-062: con curso sin IA, la re-moderación no llama a ningún modelo LLM:
+   * decide el determinista y SELF_HARM va al docente (FAILED + EXPIRED).
    * @param item trabajo reclamado
    * @return {@code true} si quedó resuelto y sale de la cola */
   private boolean processWithoutAi(RemoderationWorkItem item) {
     FallbackVerdict verdict = fallback != null ? fallback.evaluate(item.candidate()) : FallbackVerdict.NONE;
     if (verdict == FallbackVerdict.SELF_HARM) {
-      queue.markDone(item.id());
+      expireForTeacher(item);
       LOG.info(
-          "Re-moderación sin IA message_id='{}': SELF_HARM permanece PENDING, descartado de cola",
+          "Re-moderación sin IA message_id='{}': SELF_HARM al docente (EXPIRED)",
           LogSafe.value(item.messageId()));
       return true;
     }
+    resolveDeterministically(item, verdict, false);
+    return true;
+  }
 
+  /** THREAT/INSULT resuelven en BLOCK determinista (ALTA/MEDIA) y NONE en ALLOW
+   * determinista (BAJA) con su métrica interna (curso sin IA o IA ausente).
+   * @param item trabajo reclamado
+   * @param verdict lo que dijeron los detectores (SELF_HARM nunca llega acá)
+   * @param outage true si el curso tiene IA y se agotaron los reintentos */
+  private void resolveDeterministically(RemoderationWorkItem item, FallbackVerdict verdict, boolean outage) {
     ModerationDecision finalDecision = switch (verdict) {
       case THREAT -> ModerationDecision.verdict(
           item.messageId(),
@@ -268,8 +275,14 @@ public class ModerationRemoderationWorker {
           1L,
           ContentHash.sha256(item.candidate()),
           new ModerationDecision.Outcome(ModerationSeverity.MEDIA, ModerationCategory.OFFENSIVE));
-      case NONE, SELF_HARM -> {
-        ModerationMetricsService.recordUnverifiedNoAi(meters, item.courseId());
+      // La posible autolesión nunca se publica: va al docente antes de llegar acá.
+      case SELF_HARM -> throw new IllegalArgumentException("SELF_HARM no se resuelve con el determinista");
+      case NONE -> {
+        if (outage) {
+          ModerationMetricsService.recordUnverifiedOutage(meters, item.courseId());
+        } else {
+          ModerationMetricsService.recordUnverifiedNoAi(meters, item.courseId());
+        }
         yield ModerationDecision.verdict(
             item.messageId(),
             "deterministic",
@@ -283,7 +296,19 @@ public class ModerationRemoderationWorker {
     LOG.info(
         "Re-moderado sin IA message_id='{}' -> {} {} (provider=deterministic)",
         LogSafe.value(item.messageId()), saved.getDecision(), saved.getSeverity());
-    return true;
+  }
+
+  /** FAILED y EXPIRED en una transacción: sin el aviso, chat retendría el
+   * mensaje para siempre; con él lo manda a revisión del docente. Cuenta en
+   * llm.moderation.queue.failed, venga de donde venga.
+   * @param item trabajo que nadie va a resolver */
+  private void expireForTeacher(RemoderationWorkItem item) {
+    transactions.executeWithoutResult(
+        status -> {
+          queue.markFailed(item.id());
+          expiredNotifier.notifyExpired(item.messageId());
+        });
+    failedCounter.increment();
   }
 
   /** Determina si el curso opera en modo sin IA.
@@ -323,24 +348,14 @@ public class ModerationRemoderationWorker {
     return saved;
   }
 
-  /** Difiere el reintento con backoff, o marca FAILED si se agotaron (el mensaje
-   * sigue PENDING y queda visible en la métrica). Un fallo de la base acá no
-   * corta el lote: el trabajo vuelve solo cuando vence su lease.
+  /** Difiere el reintento con backoff; agotados, ver {@link #exhausted}. Un
+   * fallo de la base acá no corta el lote: el trabajo vuelve solo cuando vence
+   * su lease.
    * @param item trabajo sin proveedor disponible */
   private void handleFailure(RemoderationWorkItem item) {
     try {
       if (item.attempts() + 1 >= settings.maxAttempts()) {
-        // FAILED y EXPIRED en una transacción: sin el aviso, chat
-        // retendría el mensaje para siempre.
-        transactions.executeWithoutResult(
-            status -> {
-              queue.markFailed(item.id());
-              expiredNotifier.notifyExpired(item.messageId());
-            });
-        failedCounter.increment();
-        LOG.error(
-            "Re-moderación FAILED tras {} intentos para message_id='{}'",
-            settings.maxAttempts(), LogSafe.value(item.messageId()));
+        exhausted(item);
       } else {
         long delay = backoffMillis(item.attempts());
         queue.scheduleRetry(item.id(), delay);
@@ -353,5 +368,29 @@ public class ModerationRemoderationWorker {
           "No se pudo registrar el fallo de re-moderación de message_id='{}': {}",
           LogSafe.value(item.messageId()), e.getClass().getSimpleName());
     }
+  }
+
+  /** Reintentos agotados (3A): decide el determinista; lo que no resuelve
+   * (SELF_HARM) o con los detectores apagados, FAILED con EXPIRED.
+   * @param item trabajo que agotó los reintentos */
+  private void exhausted(RemoderationWorkItem item) {
+    // Apagados, su NONE no prueba nada: nunca se publica sin IA.
+    if (fallback == null || !fallback.active()) {
+      expireAfterRetries(item);
+      return;
+    }
+    FallbackVerdict verdict = fallback.evaluate(item.candidate());
+    if (verdict == FallbackVerdict.SELF_HARM) {
+      expireAfterRetries(item);
+    } else {
+      resolveDeterministically(item, verdict, true);
+    }
+  }
+
+  private void expireAfterRetries(RemoderationWorkItem item) {
+    expireForTeacher(item);
+    LOG.error(
+        "Re-moderación FAILED tras {} intentos para message_id='{}'",
+        settings.maxAttempts(), LogSafe.value(item.messageId()));
   }
 }

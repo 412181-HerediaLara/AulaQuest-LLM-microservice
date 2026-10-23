@@ -93,7 +93,7 @@
       <button type="button" class="btn-danger" (click)="toggleOutage(true)">Simular caída de todos</button>
       <button type="button" class="secondary" [disabled]="!anyDown()" (click)="toggleOutage(false)">Levantar todos</button>
     </div>
-    @if (state.value(); as panel) {
+    @if (panel(); as panel) {
       <p class="routing">
         Modo de ruteo: <strong>{{ panel.routing_mode === 'ROUND_ROBIN' ? 'Round Robin (se turnan)' : 'Prioridad (decide el primero)' }}</strong>
         <span class="badge-sim">SIMULADO</span>
@@ -132,13 +132,13 @@
   <section class="card wide" aria-labelledby="history-heading">
     <h2 id="history-heading">4 · Historial de decisiones</h2>
     <p class="hint">Sin el texto de los alumnos: solo lo que el moderador guarda. Un <code>PENDING</code> resuelto aparece dos veces: la fila final "reemplaza a" la pendiente.</p>
-    @if (history.value().length) {
+    @if (rows().length) {
       <table>
         <thead>
           <tr><th scope="col">Hora</th><th scope="col">Clave</th><th scope="col">Decisión</th><th scope="col">Severidad</th><th scope="col">Categoría</th><th scope="col">Proveedor</th><th scope="col">Latencia</th><th scope="col">Reemplaza a</th></tr>
         </thead>
         <tbody>
-          @for (row of history.value(); track row.id) {
+          @for (row of rows(); track row.id) {
             <tr>
               <td>{{ time(row.created_at) }}</td>
               <td><code>{{ shortId(row.idempotency_key) }}</code></td>

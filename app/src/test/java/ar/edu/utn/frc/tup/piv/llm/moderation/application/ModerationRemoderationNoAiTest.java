@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationResult;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.FallbackVerdict;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionResolvedEvent;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RemoderationWorkItem;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.RoundRobinModerationRouter;
@@ -38,7 +39,7 @@ import static org.mockito.Mockito.when;
  * Pruebas unitarias para AC-14: Re-moderación sin IA (FR-062).
  * Con curso sin IA (NO_AI y UNKNOWN): router/clasificador 0 invocaciones,
  * THREAT/INSULT -> BLOCK deterministic, NONE -> ALLOW deterministic con métrica,
- * SELF_HARM -> queda PENDING y sale de la cola sin llamar al modelo.
+ * SELF_HARM -> FAILED + EXPIRED (revisión del docente) sin llamar al modelo.
  * Con AI_ENABLED o sin curso: comportamiento actual (invoca router).
  */
 class ModerationRemoderationNoAiTest {
@@ -166,10 +167,12 @@ class ModerationRemoderationNoAiTest {
 
     @ParameterizedTest
     @EnumSource(value = CourseAiMode.class, names = {"NO_AI", "UNKNOWN"})
-    void reModerateSelfHarmLeavesQueueWithoutCallingRouter(CourseAiMode mode) {
+    void reModerateSelfHarmGoesToTheTeacherWithoutCallingRouter(CourseAiMode mode) {
         when(modes.modeOf(cohortId)).thenReturn(mode);
         when(queue.claimNext(10)).thenReturn(List.of(item(4, "me quiero lastimar", cohortId.toString())));
-        when(decisionRepository.findLatestByKey("msg-4")).thenReturn(Optional.empty());
+        when(decisionRepository.findLatestByKey("msg-4")).thenReturn(
+                Optional.empty(),
+                Optional.of(ModerationDecision.pending("msg-4", "ENGINE_UNAVAILABLE", "none", 0L, "h")));
         when(fallback.evaluate("me quiero lastimar")).thenReturn(FallbackVerdict.SELF_HARM);
 
         worker.processQueue();
@@ -177,7 +180,10 @@ class ModerationRemoderationNoAiTest {
         verify(router, never()).classify(any(ClassificationRequest.class));
         verify(decisionRepository, never()).insertSuperseding(any(), any(), any(), any(), any());
         verify(eventPublisher, never()).publishDecisionResolved(any());
-        verify(queue).markDone(4);
+        verify(eventPublisher).publishDecisionExpired(any());
+        verify(queue).markFailed(4);
+        assertThat(meterRegistry.get("llm.moderation.queue.failed").counter().count())
+                .as("también cuenta para la alerta de FAILED").isEqualTo(1.0);
     }
 
     @Test
