@@ -24,7 +24,7 @@ public final class CourseCreditController {
   /** Nombre contractual de la cohorte. */
   private static final String COHORT = "course_cohort_id";
   /** Nombre contractual del alumno. */
-  private static final String STUDENT = "student_id";
+  private static final String LEARNER_PARAMETER = "student_id";
   /** Identidad confiable. */
   private final GoldenSetAuthorization identities;
   /** Pertenencia y lectura de la cohorte. */
@@ -76,7 +76,7 @@ public final class CourseCreditController {
    * @return cuenta individual con costo físico separado */
   @GetMapping("/students/{student_id}")
   public CourseCreditResponses.Student student(@PathVariable(COHORT) String course,
-      @PathVariable(STUDENT) String student, @RequestParam Map<String, String> parameters) {
+      @PathVariable(LEARNER_PARAMETER) String student, @RequestParam Map<String, String> parameters) {
     var scope = scope(course, parameters, student, false);
     return mapper.student(service.student(scope.query(), scope.actor()), scope.query());
   }
@@ -97,8 +97,8 @@ public final class CourseCreditController {
     CallerIdentity actor = GatewayUserSupport.callerIsAdmin() ? identities.requireConsumptionAdmin()
         : courses.requireCourseManager(cohort, identities::require);
     var request = new CreditRequestParameters(parameters);
-    UUID learner = student == null ? history ? request.optionalUuid(STUDENT) : null
-        : new CreditRequestParameters(Map.of(STUDENT, student)).requiredUuid(STUDENT);
+    UUID learner = student == null ? history ? request.optionalUuid(LEARNER_PARAMETER) : null
+        : new CreditRequestParameters(Map.of(LEARNER_PARAMETER, student)).requiredUuid(LEARNER_PARAMETER);
     return new Authorized(request.course(cohort, learner, history, clock), actor);
   }
 
