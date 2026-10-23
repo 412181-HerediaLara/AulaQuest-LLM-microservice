@@ -17,12 +17,12 @@ public enum ReviewReason {
   RUBRIC_MET,
   /** Con IA: no cumple la rúbrica; el puntaje puede reconocer una parte. */
   RUBRIC_NOT_MET,
-  /** Similitud, hasta la 4.13.0: solo en respuestas guardadas. */
+  /** Similitud, hasta la 4.14.0: solo en respuestas guardadas. */
   SEMANTIC_MATCH,
-  /** Similitud, hasta la 4.13.0: solo en respuestas guardadas. */
+  /** Similitud, hasta la 4.14.0: solo en respuestas guardadas. */
   SEMANTIC_MISMATCH,
-  /** Juez, hasta la 4.13.0: solo en respuestas guardadas. */
+  /** Juez, hasta la 4.14.0: solo en respuestas guardadas. */
   JUDGED_CONFIDENT,
-  /** Juez, hasta la 4.13.0: solo en respuestas guardadas. */
+  /** Juez, hasta la 4.14.0: solo en respuestas guardadas. */
   JUDGED_LOW_CONFIDENCE
 }

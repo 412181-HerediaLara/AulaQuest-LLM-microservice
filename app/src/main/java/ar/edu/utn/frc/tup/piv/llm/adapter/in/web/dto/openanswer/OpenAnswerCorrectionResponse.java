@@ -8,7 +8,7 @@ import java.util.List;
 // Sugerencia de corrección en snake_case. correct y score no son notas: el
 // docente confirma siempre. coverage no viaja cuando no hay material
 // (NO_SUPPORT); ai_outcome no viaja en una respuesta guardada antes de la
-// 4.14.0, y score, justification, prompt_version y model, solo con la IA
+// 4.15.0, y score, justification, prompt_version y model, solo con la IA
 // aplicada. justification es solo para el docente.
 public record OpenAnswerCorrectionResponse(
     @JsonProperty("correct") boolean correct,

@@ -511,7 +511,7 @@ OpenAPI 4.7.0, migración V175.
 ## 17. Modelo propio del corrector de preguntas abiertas (2026-10-23)
 
 Implementa la [enmienda del 2026-10-23 de ADR-027](../00-gobierno-y-evolucion/adr/ADR-027-api-keys-en-vault-y-configuracion-por-curso.md#enmienda-del-2026-10-23-modelo-propio-del-corrector-de-preguntas-abiertas).
-OpenAPI 4.14.0, migración V181.
+OpenAPI 4.15.0, migración V181.
 
 | Tema | Cómo queda |
 |---|---|

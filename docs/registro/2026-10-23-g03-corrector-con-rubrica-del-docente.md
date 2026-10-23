@@ -14,7 +14,7 @@ abiertas teóricas" (Taiga ref 7726), LLM-EP12-H02 (ref 7730).
 - [`2026-10-22-g03-corrector-similitud-contra-rag.md`](2026-10-22-g03-corrector-similitud-contra-rag.md):
   el camino con IA decidía por similitud coseno de embeddings contra el material, con el modelo juez
   apagado por defecto y sin prompt del docente. Este registro **lo reemplaza**.
-- Contrato con Tema 04 hasta la OpenAPI 4.13.0: el camino con IA solo corría sobre lo que las reglas
+- Contrato con Tema 04 hasta la OpenAPI 4.14.0: el camino con IA solo corría sobre lo que las reglas
   sin IA dejaban en duda, y una falla de la IA era indistinguible, para Tema 04, de un curso sin IA.
 
 ## Motivo
@@ -92,7 +92,7 @@ Según lo acordado, se resuelven sobre el caso concreto y se informan a Tema 04 
 
 - [`tema-04-corrector-preguntas-abiertas-propuesta.md`](../contracts/equipos/tema-04-corrector-preguntas-abiertas-propuesta.md):
   camino con rúbrica, campos nuevos, `ai_outcome`, idempotencia de `UNAVAILABLE` y modelo del corrector.
-- [`llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml) 4.14.0: campos aditivos del pedido y
+- [`llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml) 4.15.0: campos aditivos del pedido y
   de la respuesta. Las operaciones nuevas (rúbricas predefinidas y asistente) entran con su código.
 - [ADR-027](../00-gobierno-y-evolucion/adr/ADR-027-api-keys-en-vault-y-configuracion-por-curso.md)
   (enmienda del 2026-10-23) y
