@@ -35,6 +35,29 @@ class PendingEvaluationAuthorizationTest {
   }
 
   @Test
+  void aPersonPrincipalPassesAndIsResolvedAsTheDelegatedUser() {
+    var user = java.util.UUID.randomUUID();
+    var auth =
+        new UsernamePasswordAuthenticationToken(
+            user.toString(), null, List.of(new SimpleGrantedAuthority("ROLE_PROFESSOR")));
+    auth.setDetails(
+        new GatewayCallerDetails(user.toString(), "req-1", null, java.util.Set.of("PROFESSOR")));
+    SecurityContextHolder.getContext().setAuthentication(auth);
+
+    var identity = new PendingEvaluationAuthorization("", SCOPE).require();
+
+    assertThat(identity.user()).isTrue();
+    assertThat(identity.delegatedUserId()).isEqualTo(user);
+  }
+
+  @Test
+  void aServiceWithoutTheScopeIsRejected() {
+    caller("course-service", "llm.rag.query");
+
+    assertUnauthorized(new PendingEvaluationAuthorization("course-service", SCOPE));
+  }
+
+  @Test
   void theConfiguredServiceWithTheScopePasses() {
     caller("courses-service", SCOPE);
 
