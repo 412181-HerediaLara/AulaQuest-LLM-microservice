@@ -146,6 +146,35 @@ class GoldenSetAuthorizationTest {
   }
 
   @Test
+  void institutionalReaderAcceptsAProfessorWhileTheAdminGuardStillRejectsIt() {
+    UUID user = UUID.randomUUID();
+    var token = UsernamePasswordAuthenticationToken.authenticated(user.toString(), null, List.of());
+    token.setDetails(
+        new GatewayCallerDetails(user.toString(), null, null, Set.of(), Set.of("PROFESSOR")));
+    SecurityContextHolder.getContext().setAuthentication(token);
+
+    assertThat(authorization.requireInstitutionalReader().delegatedUserId()).isEqualTo(user);
+    assertForbidden(authorization::requireHumanAdminOrInstitutionalManager);
+  }
+
+  @Test
+  void institutionalReaderKeepsTheAdminAndScopeRuleForServiceCallers() {
+    authenticateAs(
+        "gateway-service", "llm.institutional-calibration.manage", UUID.randomUUID().toString());
+    assertForbidden(authorization::requireInstitutionalReader);
+
+    authenticateAs(
+        "gateway-service",
+        "llm.institutional-calibration.manage",
+        UUID.randomUUID().toString(),
+        "ADMIN");
+    assertThat(authorization.requireInstitutionalReader().serviceId()).isEqualTo("gateway-service");
+
+    authenticateAs("gateway-service", "llm:admin", UUID.randomUUID().toString(), "ADMIN");
+    assertUnauthorized(authorization::requireInstitutionalReader);
+  }
+
+  @Test
   void requireInstitutionalManagerRequiresAdminRole() {
     authenticateAs(
         "gateway-service",

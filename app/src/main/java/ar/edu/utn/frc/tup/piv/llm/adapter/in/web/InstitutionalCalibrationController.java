@@ -34,7 +34,7 @@ public class InstitutionalCalibrationController {
   /** Fuente del modelo candidato asignado para calibrar. */
   private final ProviderCredentialRepository deployments;
 
-  /** Resuelve la identidad del llamador y exige rol de gestor institucional. */
+  /** Resolves the caller: reads rely on the permission, writes still need ADMIN. */
   private final GoldenSetAuthorization authorization;
 
   /** @param runsParam repositorio de corridas de calibración institucional.
@@ -57,7 +57,7 @@ public class InstitutionalCalibrationController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
   @GetMapping("/profile")
   public InstitutionalProfileResponse profile() {
-    authorization.requireHumanAdminOrInstitutionalManager();
+    authorization.requireInstitutionalReader();
     return toProfileResponse(
         runs.profile()
             .orElseThrow(() -> LlmErrorCode.LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED.exception(
@@ -80,7 +80,7 @@ public class InstitutionalCalibrationController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
   @GetMapping("/runs")
   public Page list() {
-    authorization.requireHumanAdminOrInstitutionalManager();
+    authorization.requireInstitutionalReader();
     return new Page(toRunResponses(runs.listPlatform()));
   }
 
@@ -126,7 +126,7 @@ public class InstitutionalCalibrationController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
   @GetMapping("/runs/{runId}")
   public RunDetail get(@PathVariable UUID runId) {
-    authorization.requireHumanAdminOrInstitutionalManager();
+    authorization.requireInstitutionalReader();
     var run =
         runs.byId(runId)
             .filter(r -> "PLATFORM".equals(r.stage()))

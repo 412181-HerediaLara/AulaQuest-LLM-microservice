@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -42,6 +43,8 @@ class InstitutionalCalibrationControllerTest {
   InstitutionalCalibrationControllerTest() {
     when(auth.requireHumanAdminOrInstitutionalManager())
         .thenReturn(new CallerIdentity("svc", actor, "req", null));
+    when(auth.requireInstitutionalReader())
+        .thenReturn(new CallerIdentity("svc", actor, "req", null));
   }
 
   private static String codeAndStatus(CodedException exception) {
@@ -64,6 +67,23 @@ class InstitutionalCalibrationControllerTest {
         .isInstanceOfSatisfying(CodedException.class, e -> assertThat(codeAndStatus(e))
             .isEqualTo("LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED:409"))
         .hasMessageContaining("perfil institucional");
+  }
+
+  @Test
+  void readsUseTheReaderGuardAndWritesKeepTheAdminGuard() {
+    when(runs.profile()).thenReturn(Optional.empty());
+    when(runs.listPlatform()).thenReturn(List.of());
+    when(runs.byId(any())).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> controller.profile()).isInstanceOf(CodedException.class);
+    controller.list();
+    assertThatThrownBy(() -> controller.get(UUID.randomUUID()))
+        .isInstanceOf(RuntimeException.class);
+    controller.configure(
+        new InstitutionalCalibrationController.ProfileRequest(UUID.randomUUID(), UUID.randomUUID()));
+
+    verify(auth, times(3)).requireInstitutionalReader();
+    verify(auth, times(1)).requireHumanAdminOrInstitutionalManager();
   }
 
   @Test
