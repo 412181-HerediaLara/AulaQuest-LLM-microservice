@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -15,6 +16,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedExce
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuthoringRequestStore;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringChangeSet;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringOperation;
@@ -56,6 +60,21 @@ class AuthoringRequestServiceTest {
             hashes.manifestSha256(List.of(file)),
             "Agregá validaciones",
             List.of(file));
+  }
+
+  @Test
+  void aCourseWithoutAiIsRejectedBeforeEnqueueing() {
+    CourseAiGuard guard = mock(CourseAiGuard.class);
+    doThrow(new CourseAiDisabledException(cohort, AiCallDomain.AUTHORING))
+        .when(guard)
+        .requireAi(cohort, AiCallDomain.AUTHORING);
+    var gated = new AuthoringRequestService(store, hashes, reader, guard);
+
+    assertThatThrownBy(() -> gated.request(cohort, command, "key", actor))
+        .isInstanceOf(CourseAiDisabledException.class);
+
+    verify(store, never()).findByKey(any(), any(), any());
+    verify(store, never()).saveIfAbsent(any());
   }
 
   @Test

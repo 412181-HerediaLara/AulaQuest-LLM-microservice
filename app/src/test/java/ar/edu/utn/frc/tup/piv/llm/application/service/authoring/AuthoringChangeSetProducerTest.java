@@ -4,12 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseBudgetGate;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringChangeSet;
@@ -50,6 +54,23 @@ class AuthoringChangeSetProducerTest {
         AuthoringStatus.GENERATING, 1, Instant.now(), Instant.now(), Instant.now(),
         UUID.randomUUID(), "req-1", "trace", null, Instant.now(), Instant.now(), null);
     producer = new AuthoringChangeSetProducer(models, budget, reader, mapper, hashes);
+  }
+
+  @Test
+  void aCourseWithoutAiFailsBeforeCallingTheProvider() {
+    CourseAiGuard guard = mock(CourseAiGuard.class);
+    doThrow(new CourseAiDisabledException(cohort, AiCallDomain.AUTHORING))
+        .when(guard)
+        .requireAi(cohort, AiCallDomain.AUTHORING);
+    var gated =
+        new AuthoringChangeSetProducer(models, budget, reader, mapper, hashes, guard);
+
+    assertThatThrownBy(() -> gated.produce(request, Duration.ofSeconds(5)))
+        .isInstanceOfSatisfying(AuthoringFailureException.class, failure -> {
+          assertThat(failure.code()).isEqualTo("AI_DISABLED");
+          assertThat(failure.retryable()).isFalse();
+        });
+    verifyNoInteractions(models);
   }
 
   @Test

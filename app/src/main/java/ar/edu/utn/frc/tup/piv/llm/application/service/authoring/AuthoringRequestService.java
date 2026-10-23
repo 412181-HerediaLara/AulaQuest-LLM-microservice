@@ -7,11 +7,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedExce
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuthoringRequestStore;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringChangeSet;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.SnapshotFile;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +30,8 @@ public class AuthoringRequestService {
   private final ChangeSetJsonReader reader;
   /** Creation contract validator. */
   private final AuthoringRequestValidator validator;
+  /** Guarda de IA del curso; {@code null} no verifica (compatibilidad). */
+  private final CourseAiGuard guard;
 
   /**
    * @param storeParam persistence and queue
@@ -37,10 +42,26 @@ public class AuthoringRequestService {
       AuthoringRequestStore storeParam,
       AuthoringHashes hashesParam,
       ChangeSetJsonReader readerParam) {
+    this(storeParam, hashesParam, readerParam, null);
+  }
+
+  /**
+   * @param storeParam persistence and queue
+   * @param hashesParam canonical hashes
+   * @param readerParam ChangeSet reader
+   * @param guardParam guarda de IA del curso, o {@code null}
+   */
+  @Autowired
+  public AuthoringRequestService(
+      AuthoringRequestStore storeParam,
+      AuthoringHashes hashesParam,
+      ChangeSetJsonReader readerParam,
+      CourseAiGuard guardParam) {
     this.store = storeParam;
     this.hashes = hashesParam;
     this.reader = readerParam;
     this.validator = new AuthoringRequestValidator(hashesParam);
+    this.guard = guardParam;
   }
 
   /** Creation data.
@@ -74,6 +95,11 @@ public class AuthoringRequestService {
       UUID courseCohortId, Command command, String idempotencyKey, CallerIdentity actor) {
     UUID teacher = actor.delegatedUserId();
     validator.validate(courseCohortId, command, idempotencyKey, teacher);
+    if (guard != null) {
+      // Se rechaza al admitir: sin IA no se encola ningún trabajo que después
+      // tenga que descubrirlo en el worker.
+      guard.requireAi(courseCohortId, AiCallDomain.AUTHORING);
+    }
     String payloadSha256 =
         hashes.payloadSha256(
             command.challengeId(),
