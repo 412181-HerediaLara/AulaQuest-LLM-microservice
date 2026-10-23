@@ -14,7 +14,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.SnapshotFile;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,28 +29,15 @@ public class AuthoringRequestService {
   private final ChangeSetJsonReader reader;
   /** Creation contract validator. */
   private final AuthoringRequestValidator validator;
-  /** Guarda de IA del curso; {@code null} no verifica (compatibilidad). */
+  /** Guarda de IA del curso; nunca {@code null} en producción. */
   private final CourseAiGuard guard;
 
   /**
    * @param storeParam persistence and queue
    * @param hashesParam canonical hashes
    * @param readerParam ChangeSet reader
+   * @param guardParam guarda de IA del curso
    */
-  public AuthoringRequestService(
-      AuthoringRequestStore storeParam,
-      AuthoringHashes hashesParam,
-      ChangeSetJsonReader readerParam) {
-    this(storeParam, hashesParam, readerParam, null);
-  }
-
-  /**
-   * @param storeParam persistence and queue
-   * @param hashesParam canonical hashes
-   * @param readerParam ChangeSet reader
-   * @param guardParam guarda de IA del curso, o {@code null}
-   */
-  @Autowired
   public AuthoringRequestService(
       AuthoringRequestStore storeParam,
       AuthoringHashes hashesParam,
@@ -82,24 +68,16 @@ public class AuthoringRequestService {
    * @param created whether it was created now */
   public record Accepted(AuthoringRequest request, boolean created) { }
 
-  /**
-   * Accepts the request or returns the existing one when key and payload repeat.
-   * @param courseCohortId cohort from the path
+  /** @param courseCohortId cohort from the path
    * @param command creation data
    * @param idempotencyKey header key
    * @param actor delegated identity
-   * @return the request and whether it was created
+   * @return the request and whether it was created; el replay no consulta Courses
    */
-  @Transactional
   public Accepted request(
       UUID courseCohortId, Command command, String idempotencyKey, CallerIdentity actor) {
     UUID teacher = actor.delegatedUserId();
     validator.validate(courseCohortId, command, idempotencyKey, teacher);
-    if (guard != null) {
-      // Se rechaza al admitir: sin IA no se encola ningún trabajo que después
-      // tenga que descubrirlo en el worker.
-      guard.requireAi(courseCohortId, AiCallDomain.AUTHORING);
-    }
     String payloadSha256 =
         hashes.payloadSha256(
             command.challengeId(),
@@ -109,8 +87,12 @@ public class AuthoringRequestService {
             command.snapshot());
     var existing = store.findByKey(courseCohortId, teacher, idempotencyKey);
     if (existing.isPresent()) {
+      // Un reintento con la misma clave reproduce el pedido ya aceptado aunque
+      // el curso haya deshabilitado la IA mientras tanto.
       return replay(existing.get(), payloadSha256);
     }
+    // Sin IA no se encola ningún trabajo que después tenga que descubrirlo el worker.
+    guard.requireAi(courseCohortId, AiCallDomain.AUTHORING);
     var saved =
         store.saveIfAbsent(
             new AuthoringRequestStore.NewRequest(

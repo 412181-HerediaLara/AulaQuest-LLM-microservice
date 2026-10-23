@@ -57,14 +57,6 @@ final class NoAiModeration {
     }
   }
 
-  /** @param guard guarda de curso; {@code null} si no se cableó
-   * @param courseId identificador de la cohorte
-   * @return {@code true} solo si la cohorte está confirmada sin IA; {@code UNKNOWN}
-   *     no cuenta como {@code NO_AI} */
-  static boolean courseWithoutAi(CourseAiGuard guard, String courseId) {
-    return courseMode(guard, courseId) == CourseAiMode.NO_AI;
-  }
-
   /** @param mode modo resuelto de la cohorte, o {@code null}
    * @return {@code NO_AI} o {@code UNKNOWN} para auditar el motivo; {@code null}
    *     en cualquier otro caso (curso con IA o estado no consultado) */

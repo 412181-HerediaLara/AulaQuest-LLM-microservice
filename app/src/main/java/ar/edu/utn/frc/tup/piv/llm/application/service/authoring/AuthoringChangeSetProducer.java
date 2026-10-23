@@ -24,7 +24,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /** Generates a ChangeSet with the AUTHORING function through the AI Gateway
@@ -73,7 +72,7 @@ public class AuthoringChangeSetProducer {
   private final ObjectMapper mapper;
   /** Validated content hashes. */
   private final AuthoringHashes hashes;
-  /** Guarda de IA del curso; {@code null} no verifica (compatibilidad). */
+  /** Guarda de IA del curso; nunca {@code null} en producción. */
   private final CourseAiGuard guard;
 
   /**
@@ -82,25 +81,8 @@ public class AuthoringChangeSetProducer {
    * @param readerParam strict validator
    * @param mapperParam JSON serializer
    * @param hashesParam hashes
+   * @param guardParam guarda de IA del curso
    */
-  public AuthoringChangeSetProducer(
-      ModelInvocationService modelsParam,
-      CourseBudgetGate budgetParam,
-      ChangeSetJsonReader readerParam,
-      ObjectMapper mapperParam,
-      AuthoringHashes hashesParam) {
-    this(modelsParam, budgetParam, readerParam, mapperParam, hashesParam, null);
-  }
-
-  /**
-   * @param modelsParam AI Gateway invocation
-   * @param budgetParam existing course budget
-   * @param readerParam strict validator
-   * @param mapperParam JSON serializer
-   * @param hashesParam hashes
-   * @param guardParam guarda de IA del curso, o {@code null}
-   */
-  @Autowired
   public AuthoringChangeSetProducer(
       ModelInvocationService modelsParam,
       CourseBudgetGate budgetParam,

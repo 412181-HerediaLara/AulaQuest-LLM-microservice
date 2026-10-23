@@ -38,6 +38,7 @@ class AuthoringChangeSetProducerTest {
   private final ChangeSetJsonReader reader = new ChangeSetJsonReader(mapper);
   private final ModelInvocationService models = mock(ModelInvocationService.class);
   private final CourseBudgetGate budget = mock(CourseBudgetGate.class);
+  private final CourseAiGuard guard = mock(CourseAiGuard.class);
   private final UUID id = UUID.randomUUID();
   private final UUID cohort = UUID.randomUUID();
   private final UUID challenge = UUID.randomUUID();
@@ -53,7 +54,7 @@ class AuthoringChangeSetProducerTest {
         hashes.manifestSha256(List.of(file)), "Agregá validaciones", List.of(file),
         AuthoringStatus.GENERATING, 1, Instant.now(), Instant.now(), Instant.now(),
         UUID.randomUUID(), "req-1", "trace", null, Instant.now(), Instant.now(), null);
-    producer = new AuthoringChangeSetProducer(models, budget, reader, mapper, hashes);
+    producer = new AuthoringChangeSetProducer(models, budget, reader, mapper, hashes, guard);
   }
 
   @Test

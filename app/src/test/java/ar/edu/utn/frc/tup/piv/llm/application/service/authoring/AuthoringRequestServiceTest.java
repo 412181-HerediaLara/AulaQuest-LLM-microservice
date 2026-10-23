@@ -40,6 +40,7 @@ class AuthoringRequestServiceTest {
   private final AuthoringHashes hashes = new AuthoringHashes(mapper);
   private final ChangeSetJsonReader reader = new ChangeSetJsonReader(mapper);
   private final AuthoringRequestStore store = mock(AuthoringRequestStore.class);
+  private final CourseAiGuard guard = mock(CourseAiGuard.class);
   private final UUID cohort = UUID.randomUUID();
   private final UUID challenge = UUID.randomUUID();
   private final UUID teacher = UUID.randomUUID();
@@ -51,7 +52,7 @@ class AuthoringRequestServiceTest {
 
   @BeforeEach
   void setUp() {
-    service = new AuthoringRequestService(store, hashes, reader);
+    service = new AuthoringRequestService(store, hashes, reader, guard);
     file = new SnapshotFile("README.md", "# Hola\n", hashes.sha256("# Hola\n"));
     command =
         new AuthoringRequestService.Command(
@@ -73,7 +74,7 @@ class AuthoringRequestServiceTest {
     assertThatThrownBy(() -> gated.request(cohort, command, "key", actor))
         .isInstanceOf(CourseAiDisabledException.class);
 
-    verify(store, never()).findByKey(any(), any(), any());
+    verify(store).findByKey(cohort, teacher, "key");
     verify(store, never()).saveIfAbsent(any());
   }
 
@@ -104,11 +105,15 @@ class AuthoringRequestServiceTest {
         new AuthoringRequestStore.Saved(
             request(payload, AuthoringStatus.GENERATING, null), payload, false);
     when(store.findByKey(cohort, teacher, "key")).thenReturn(Optional.of(saved));
+    doThrow(new CourseAiDisabledException(cohort, AiCallDomain.AUTHORING))
+        .when(guard)
+        .requireAi(cohort, AiCallDomain.AUTHORING);
 
     var accepted = service.request(cohort, command, "key", actor);
 
     assertThat(accepted.created()).isFalse();
     verify(store, never()).saveIfAbsent(any());
+    verify(guard, never()).requireAi(any(), any());
   }
 
   @Test
