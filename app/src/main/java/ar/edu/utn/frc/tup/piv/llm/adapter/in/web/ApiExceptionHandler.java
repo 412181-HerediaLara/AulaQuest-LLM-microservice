@@ -1384,6 +1384,7 @@ public final class ApiExceptionHandler {
   @ExceptionHandler(ModelAssignmentPersistenceException.class)
   ProblemDetail modelAssignmentPersistence(
       ModelAssignmentPersistenceException exception, HttpServletRequest request) {
+    logger.warn("Model assignment storage failure on {}", request.getRequestURI(), exception.getCause());
     ProblemDetail p =
         problem(
             HttpStatus.SERVICE_UNAVAILABLE,

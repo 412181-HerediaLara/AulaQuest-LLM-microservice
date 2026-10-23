@@ -13,6 +13,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelAssignmentPersistenceException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelAssignmentCandidatePort;
@@ -24,6 +25,8 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.dao.InvalidDataAccessApiUsageException;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.http.HttpStatus;
 
 class ModelAssignmentServiceTest {
@@ -436,6 +439,30 @@ class ModelAssignmentServiceTest {
   private static ModelAssignmentCandidatePort.AdminDeployment courseDeployment(UUID id) {
     return new ModelAssignmentCandidatePort.AdminDeployment(id, "ENABLED", UUID.randomUUID(), "fake", "ACTIVE",
         "fake", UUID.randomUUID(), null);
+  }
+
+  @Test
+  void loadReportsAFunctionWithoutModelAsUnassignedNotAsAStorageFailure() {
+    var chains = mock(ModelCandidateChainPort.class);
+    var service = new ModelAssignmentService(mock(FunctionModelAssignmentPort.class),
+        mock(ModelAssignmentCandidatePort.class), chains, mock(ProviderAvailabilityPort.class));
+    // The @Repository proxy wraps the IllegalStateException of an unassigned function like this.
+    when(chains.loadRuntime(ModelFunction.GENERATOR)).thenThrow(new InvalidDataAccessApiUsageException(
+        "La función no tiene modelo asignado", new IllegalStateException("La función no tiene modelo asignado")));
+
+    assertThatThrownBy(() -> service.load(ModelFunction.GENERATOR))
+        .isInstanceOf(IllegalStateException.class).hasMessage("La función no tiene modelo asignado");
+  }
+
+  @Test
+  void loadStillMapsARealStorageFailureToThePersistenceException() {
+    var chains = mock(ModelCandidateChainPort.class);
+    var service = new ModelAssignmentService(mock(FunctionModelAssignmentPort.class),
+        mock(ModelAssignmentCandidatePort.class), chains, mock(ProviderAvailabilityPort.class));
+    when(chains.loadRuntime(ModelFunction.GENERATOR)).thenThrow(new CannotGetJdbcConnectionException("down"));
+
+    assertThatThrownBy(() -> service.load(ModelFunction.GENERATOR))
+        .isInstanceOf(ModelAssignmentPersistenceException.class);
   }
 
   private static CallerIdentity actor() {
