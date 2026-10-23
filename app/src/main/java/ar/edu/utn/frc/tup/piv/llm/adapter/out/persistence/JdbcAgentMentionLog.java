@@ -15,8 +15,8 @@ import org.springframework.stereotype.Repository;
 /** {@link AgentMentionLogPort} sobre {@code llm.agent_mentions} (V65, V68, V179). */
 @Repository
 public class JdbcAgentMentionLog implements AgentMentionLogPort {
-  /** Fingerprint, token y TTL agregados a los valores de la reserva protegida. */
-  private static final int PROTECTED_EXTRA_PARAMS = 3;
+  /** Fingerprint, token y TTL de failed y de procesamiento. */
+  private static final int PROTECTED_EXTRA_PARAMS = 4;
   /** Columnas que escriben tanto la reserva como el resultado final. */
   private static final String INSERT_COLUMNS =
       "insert into llm.agent_mentions (message_id, course_cohort_id, thread_id, sender_role,"
@@ -79,23 +79,25 @@ public class JdbcAgentMentionLog implements AgentMentionLogPort {
         values(entry, entry.outcome()));
   }
 
-  /** Inserta la reserva, o retoma una vencida, una fallida (V179) o un {@code
-   * quota_exceeded} de un día UTC anterior de la misma cohorte. Una sola
-   * sentencia: sin locks.
+  /** Inserta la reserva, o retoma una fallida o vencida de hace más de
+   * {@code claim-ttl-seconds} (V179) o un {@code quota_exceeded} de un día UTC
+   * anterior de la misma cohorte. Una sola sentencia: sin locks.
    * @param pending mención a reservar
    * @return {@code true} si se insertó o se retomó la fila */
   @Override
   public boolean claim(Entry pending) {
     Object[] values = values(pending, PROCESSING);
-    Object[] params = new Object[values.length + 1];
+    Object[] params = new Object[values.length + 2];
     System.arraycopy(values, 0, params, 0, values.length);
     params[values.length] = claimTtlSeconds;
+    params[values.length + 1] = claimTtlSeconds;
     return jdbc.update(
             INSERT_COLUMNS
                 + SET_FROM_EXCLUDED
                 + ", created_at = now() where llm.agent_mentions.course_cohort_id ="
                 + " excluded.course_cohort_id and llm.agent_mentions.request_fingerprint is null"
-                + " and (llm.agent_mentions.outcome = 'failed'"
+                + " and ((llm.agent_mentions.outcome = 'failed'"
+                + " and llm.agent_mentions.created_at < now() - make_interval(secs => ?))"
                 + " or (llm.agent_mentions.outcome = 'processing'"
                 + " and llm.agent_mentions.created_at < now() - make_interval(secs => ?))"
                 + " or (llm.agent_mentions.outcome = 'quota_exceeded'"
@@ -151,14 +153,14 @@ public class JdbcAgentMentionLog implements AgentMentionLogPort {
 
   /** @param pending mención
    * @param protection identidad y propietario
-   * @return reserva nueva, vencida o fallida de la misma identidad */
+   * @return reserva nueva, o fallida o vencida de la misma identidad pasados
+   *     {@code claim-ttl-seconds} */
   @Override
   public boolean claimProtected(Entry pending, Protection protection) {
     Object[] base = values(pending, PROCESSING);
     Object[] params = java.util.Arrays.copyOf(base, base.length + PROTECTED_EXTRA_PARAMS);
-    params[base.length] = protection.fingerprint();
-    params[base.length + 1] = protection.token();
-    params[base.length + 2] = claimTtlSeconds;
+    Object[] extra = {protection.fingerprint(), protection.token(), claimTtlSeconds, claimTtlSeconds};
+    System.arraycopy(extra, 0, params, base.length, extra.length);
     return jdbc.update("insert into llm.agent_mentions (message_id, course_cohort_id, thread_id, sender_role,"
         + " actor_user_id, outcome, mention_text, reply_text, citations, request_id, traceparent,"
         + " source, context_type, context_id, trigger_message_id, request_fingerprint, processing_token)"
@@ -168,7 +170,8 @@ public class JdbcAgentMentionLog implements AgentMentionLogPort {
         + " where llm.agent_mentions.request_fingerprint = excluded.request_fingerprint"
         + " and llm.agent_mentions.course_cohort_id = excluded.course_cohort_id"
         + " and llm.agent_mentions.actor_user_id = excluded.actor_user_id"
-        + " and (llm.agent_mentions.outcome = 'failed'"
+        + " and ((llm.agent_mentions.outcome = 'failed'"
+        + " and llm.agent_mentions.created_at < now() - make_interval(secs => ?))"
         + " or (llm.agent_mentions.outcome = 'processing'"
         + " and llm.agent_mentions.created_at < now() - make_interval(secs => ?)))", params) > 0;
   }

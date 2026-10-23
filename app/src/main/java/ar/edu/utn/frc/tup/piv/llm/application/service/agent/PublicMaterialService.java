@@ -88,10 +88,24 @@ public class PublicMaterialService {
       open = Set.of();
     }
     cache.put(courseCohortId, new Cached(open, now.plus(ttl)));
-    if (cache.size() > MAX_CACHED_COHORTS) {
-      cache.entrySet().removeIf(entry -> !now.isBefore(entry.getValue().expiresAt()));
-    }
+    evictIfNeeded(now);
     return open;
+  }
+
+  /** Mantiene la caché acotada: primero descarta las vencidas y, si aun así
+   * supera el tope, quita la de vencimiento más lejano.
+   * @param now instante de la evaluación */
+  private void evictIfNeeded(Instant now) {
+    if (cache.size() <= MAX_CACHED_COHORTS) {
+      return;
+    }
+    cache.entrySet().removeIf(entry -> !now.isBefore(entry.getValue().expiresAt()));
+    while (cache.size() > MAX_CACHED_COHORTS) {
+      cache.entrySet().stream()
+          .min((left, right) -> left.getValue().expiresAt().compareTo(right.getValue().expiresAt()))
+          .map(Map.Entry::getKey)
+          .ifPresent(cache::remove);
+    }
   }
 
   /** @param sections secciones abiertas

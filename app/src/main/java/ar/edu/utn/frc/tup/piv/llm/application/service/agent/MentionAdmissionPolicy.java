@@ -53,11 +53,6 @@ public final class MentionAdmissionPolicy {
     return ROLES.contains(normalizedRole(role));
   }
 
-  /** @return los roles que pueden mencionar al agente (inmutable) */
-  public static Set<String> allowedRoles() {
-    return ROLES;
-  }
-
   /** @param role rol declarado, o {@code null}
    * @return el rol en minúsculas y sin espacios, o cadena vacía */
   public static String normalizedRole(String role) {

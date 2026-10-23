@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.validation;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.AgentMentionRequest;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.MentionAdmissionPolicy;
 import java.util.Optional;
-import java.util.Set;
+import java.util.function.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
@@ -18,19 +18,19 @@ public class MentionSenderValidator {
   /** Logger de la clase. */
   private static final Logger LOG = LoggerFactory.getLogger(MentionSenderValidator.class);
 
-  /** Roles autorizados, tomados de la política compartida. */
-  private final Set<String> allowedRoles;
+  /** Regla de roles, tomada de la política compartida. */
+  private final Predicate<String> allowedRole;
 
-  /** Crea el validador con los roles de la política compartida. */
+  /** Crea el validador con la regla de roles de la política compartida. */
   public MentionSenderValidator() {
-    this.allowedRoles = MentionAdmissionPolicy.allowedRoles();
+    this.allowedRole = MentionAdmissionPolicy::isAllowedRole;
   }
 
   /** Evalúa si el rol del remitente está autorizado a interactuar.
    * @param senderRole rol enviado por chat-service ("student"/"teacher"/etc.)
    * @return true si es student o teacher, false en caso contrario */
   public boolean isAuthorized(String senderRole) {
-    return allowedRoles.contains(MentionAdmissionPolicy.normalizedRole(senderRole));
+    return allowedRole.test(senderRole);
   }
 
   /** Alias compatible con interfaces de validación de remitente.
