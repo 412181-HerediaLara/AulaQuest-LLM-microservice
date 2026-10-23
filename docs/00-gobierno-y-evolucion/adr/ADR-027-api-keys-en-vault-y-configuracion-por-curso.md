@@ -163,6 +163,22 @@ Decidido con el responsable de credenciales y Vault (Picco). Modifica la enmiend
 - **Datos**: las asignaciones de curso que apuntaban a keys personales pasan a la key del sistema al
   arrancar, sin perder la key del docente donde ahora se permite.
 
+## Enmienda del 2026-10-23 (modelo propio del corrector de preguntas abiertas)
+
+Acordado por Discord entre LLM y Desafíos Teóricos, con visto bueno total de LLM (decisión D6 del
+[registro del 2026-10-23](../../registro/2026-10-23-g03-corrector-con-rubrica-del-docente.md)). Detalle
+en el
+[Diseño §17](../../02-arquitectura-y-plataforma/14-api-keys-vault-y-modelos-por-curso.md#17-modelo-propio-del-corrector-de-preguntas-abiertas-2026-10-23).
+
+- **`OPEN_ANSWER_GRADER` se puede asignar global y por curso**, separado de `EVALUATOR`. Antes solo era
+  un presupuesto y el corrector usaba el modelo del evaluador del tutor.
+- **Lo asigna un ADMIN**, como el resto de las funciones del curso desde la enmienda del 2026-10-21; el
+  docente lo ve. Siempre con la key del sistema.
+- **Rige apenas se asigna**, sin calibración, y cambiarlo no recalibra el evaluador del tutor.
+- **Sin asignación propia** (ni del curso ni global), el corrector usa el modelo de `EVALUATOR`, así que
+  ningún ambiente cambia de comportamiento hasta que un ADMIN lo asigne.
+- **Datos**: la migración `V181` solo amplía los `CHECK` de función de las dos tablas de asignación.
+
 ## Alternativas descartadas
 
 | Alternativa | Por qué no |

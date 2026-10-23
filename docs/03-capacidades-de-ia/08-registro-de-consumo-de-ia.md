@@ -119,7 +119,7 @@ como texto y deja vacío el que no sea UUID.
 | RAG: ingesta e indexado | `rag` | `RagIngestionService` (subida y diagramas) y `RagMaterialIndexer` (jobs de Cursos) | Atribuye curso; sin usuario |
 | Moderación del chat | `moderation` | `ModerationCandidateDecisionService` y `ModerationRemoderationWorker` | Atribuye curso y emisor (`llm.moderation.via-gateway`, `true` por defecto); con `false` no pasa por el Gateway (ver abajo) |
 | Moderación por lotes (corpus) | `moderation` | `GatewayModerationClassifier`, si el llamador no abrió alcance | Sin curso ni usuario |
-| Corrector de abiertas | `open_answer_grader` | `AiCorrectionRefiner`, `EmbeddingOpenAnswerSimilarity` | Atribuye curso; sin usuario |
+| Corrector de abiertas | `open_answer_grader` | `AiCorrectionRefiner`, `GatewayOpenAnswerJudge` | Atribuye curso; sin usuario |
 | Desafío personalizado | `personalized_challenge` | — | No hay código que lo use todavía: el panel lo muestra en cero |
 | Calibración | `platform` | RealCalibrationExecutor y frontera física de CalibrationProviderAdapter | Cohorte de la ejecución si existe; usuario desconocido NULL; cada retry es físico, sin otra cuota |
 | Evaluación en sombra | `platform` | `ShadowEvaluationRunner` | Sin curso ni usuario |

@@ -48,33 +48,35 @@ class OpenAnswerEmbeddingBudgetIT extends AbstractOpenAnswerBudgetIT {
     original.forEach(budget::setLimit);
   }
 
-  // Las llamadas de embeddings del corrector quedan con la función del corrector.
+  // Registro 2026-10-23: el corrector ya no vectoriza la respuesta; su evaluación con la rúbrica
+  // queda con la función del corrector y no toca el presupuesto de embeddings del RAG.
   @Test
-  void theCorrectorEmbeddingsAreChargedToTheGrader() throws Exception {
+  void theCorrectorCallIsChargedToTheGraderAndItNoLongerEmbedsTheAnswer() throws Exception {
     int ragCalls = budget.snapshot(ModelFunction.EMBEDDING).calls();
 
     mvc.perform(correction(PARAPHRASE))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.correction_path").value("AI"));
+        .andExpect(jsonPath("$.correction_path").value("AI"))
+        .andExpect(jsonPath("$.ai_outcome").value("APPLIED"));
 
-    assertThat(callsOf(GRADER_FUNCTION)).as("consulta y lote del corrector").isEqualTo(2);
+    assertThat(callsOf(GRADER_FUNCTION)).as("solo la evaluación con la rúbrica").isEqualTo(1);
     assertThat(callsOf(ModelFunction.EMBEDDING.name())).isZero();
     assertThat(budget.snapshot(ModelFunction.EMBEDDING).calls()).isEqualTo(ragCalls);
   }
 
-  // Con el presupuesto del corrector agotado no se vectoriza nada y queda el resultado sin IA.
+  // Con el presupuesto del corrector agotado no se llama al modelo: es una falla, UNAVAILABLE.
   @Test
-  void anExhaustedGraderBudgetStopsTheEmbeddingsToo() throws Exception {
+  void anExhaustedGraderBudgetStopsTheCorrectorAsUnavailable() throws Exception {
     exhaust(ModelFunction.OPEN_ANSWER_GRADER);
 
     mvc.perform(correction(PARAPHRASE))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.correction_path").value("NO_AI"))
+        .andExpect(jsonPath("$.ai_outcome").value("UNAVAILABLE"))
         .andExpect(jsonPath("$.needs_review").value(true));
 
     assertThat(outcomesOf(GRADER_FUNCTION, "BUDGET_EXCEEDED")).isEqualTo(1);
     assertThat(outcomesOf(GRADER_FUNCTION, "OK")).isZero();
-    verifyNoInteractions(judge);
   }
 
   // Con el presupuesto del RAG agotado, el corrector sigue con IA, y el RAG sigue cortado.
@@ -84,7 +86,8 @@ class OpenAnswerEmbeddingBudgetIT extends AbstractOpenAnswerBudgetIT {
 
     mvc.perform(correction(PARAPHRASE))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.correction_path").value("AI"));
+        .andExpect(jsonPath("$.correction_path").value("AI"))
+        .andExpect(jsonPath("$.ai_outcome").value("APPLIED"));
 
     assertThatThrownBy(() -> embeddings.embed("consulta del RAG", Duration.ofSeconds(5)))
         .isInstanceOf(BudgetExceededException.class);

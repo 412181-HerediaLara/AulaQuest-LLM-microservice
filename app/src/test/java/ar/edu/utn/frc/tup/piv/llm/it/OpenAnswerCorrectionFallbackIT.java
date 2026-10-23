@@ -35,14 +35,15 @@ class OpenAnswerCorrectionFallbackIT extends AbstractOpenAnswerBudgetIT {
         .andExpect(jsonPath("$.correction_path").value("NO_AI"))
         .andExpect(jsonPath("$.needs_review").value(true))
         .andExpect(jsonPath("$.correct").value(false))
-        .andExpect(jsonPath("$.review_reason").value("PARTIAL_COVERAGE"));
+        .andExpect(jsonPath("$.review_reason").value("PARTIAL_COVERAGE"))
+        .andExpect(jsonPath("$.ai_outcome").value("UNAVAILABLE"));
 
-    assertThat(graderCalls()).as("ni embeddings ni juez").isZero();
+    assertThat(graderCalls()).as("no se llamó al modelo").isZero();
     assertThat(consumed()).isEqualByComparingTo(before);
-    verifyNoInteractions(judge);
   }
 
-  // CA5: un curso sin dato de modo usa el camino sin IA y no descuenta.
+  // CA5: un curso sin dato de modo usa el camino sin IA y no descuenta. No se sabe si usa IA: es una
+  // falla (UNAVAILABLE), no una decisión, así que Tema 04 lo puede volver a pedir.
   @Test
   void aCourseWithoutModeDataNeitherCallsNorSpends() throws Exception {
     when(modes.modeOf(COHORT)).thenReturn(CourseAiMode.UNKNOWN);
@@ -52,11 +53,11 @@ class OpenAnswerCorrectionFallbackIT extends AbstractOpenAnswerBudgetIT {
     mvc.perform(correction(PARAPHRASE))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.correction_path").value("NO_AI"))
+        .andExpect(jsonPath("$.ai_outcome").value("UNAVAILABLE"))
         .andExpect(jsonPath("$.needs_review").value(true));
 
     assertThat(graderCalls()).isZero();
     assertThat(consumed()).isEqualByComparingTo(before);
-    verifyNoInteractions(judge);
   }
 
   // El corte depende del interruptor del corrector: apagado, la bolsa gastada no lo frena.
@@ -70,7 +71,8 @@ class OpenAnswerCorrectionFallbackIT extends AbstractOpenAnswerBudgetIT {
 
       mvc.perform(correction(PARAPHRASE))
           .andExpect(status().isOk())
-          .andExpect(jsonPath("$.correction_path").value("AI"));
+          .andExpect(jsonPath("$.correction_path").value("AI"))
+          .andExpect(jsonPath("$.ai_outcome").value("APPLIED"));
 
       assertThat(graderCalls()).isPositive();
     } finally {

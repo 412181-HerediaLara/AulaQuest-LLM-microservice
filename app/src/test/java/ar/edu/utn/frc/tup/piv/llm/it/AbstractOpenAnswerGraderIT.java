@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.generator.SampleCourseMaterial;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationDraftStore;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerSimilarityPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.Difficulty;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.ModelUsage;
@@ -30,9 +29,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
- * Base de los ITs del juez del corrector (LLM-EP12-H02 · T5 y plazo): el juez es el real, por el
- * AI Gateway con el modelo fake del evaluador y contra PostgreSQL real. La similitud y el modo del
- * curso se simulan: la similitud deja cada respuesta en la zona gris, donde decide el juez.
+ * Base de los ITs del modelo del corrector (LLM-EP12-H02 · T5 y plazo): la evaluación con la rúbrica
+ * es la real, por el AI Gateway con el modelo fake del evaluador (que responde en el formato de la
+ * rúbrica) y contra PostgreSQL real. El modo del curso se simula.
  */
 @TestPropertySource(properties = {
   "llm.open-answer.enabled=true",
@@ -42,8 +41,6 @@ abstract class AbstractOpenAnswerGraderIT extends AbstractGenerationIT {
 
   /** Dominio del corrector en el registro de llamadas. */
   protected static final String GRADER = "open_answer_grader";
-  /** Similitud de la zona gris con los umbrales por defecto (0.6 a 0.85). */
-  protected static final double GRAY = 0.7;
   // Las reglas sin IA la dejan en PARTIAL_COVERAGE: en un curso con IA pasa a IA.
   protected static final String PARAPHRASE =
       "La pila guarda elementos y el ultimo en entrar sale primero.";
@@ -56,7 +53,6 @@ abstract class AbstractOpenAnswerGraderIT extends AbstractGenerationIT {
       "Explicá qué política sigue una pila y cuáles son sus operaciones.";
 
   @Autowired private GenerationDraftStore draftStore;
-  @MockitoBean protected OpenAnswerSimilarityPort similarity;
 
   @BeforeEach
   void courseWithAi() {
