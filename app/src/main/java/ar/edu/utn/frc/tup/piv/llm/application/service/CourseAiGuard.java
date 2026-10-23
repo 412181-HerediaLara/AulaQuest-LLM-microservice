@@ -75,13 +75,15 @@ public class CourseAiGuard {
    * @param courseCohortId identificador de la cohorte
    * @return true solo con {@code AI_ENABLED} */
   public boolean allows(UUID courseCohortId) {
-    return mode(courseCohortId).allowsAiSpend();
+    return modeOf(courseCohortId).allowsAiSpend();
   }
 
-  /** Modo de IA de la cohorte, sin propagar fallas del puerto.
+  /** Modo de IA de la cohorte, sin propagar fallas del puerto. Es el estado
+   * resuelto que necesitan los dominios que distinguen {@code NO_AI} de
+   * {@code UNKNOWN} (p. ej. el motivo de degradación de la moderación).
    * @param courseCohortId identificador de la cohorte
    * @return {@code UNKNOWN} sin cohorte o si Courses no responde */
-  private CourseAiMode mode(UUID courseCohortId) {
+  public CourseAiMode modeOf(UUID courseCohortId) {
     if (courseCohortId == null) {
       return CourseAiMode.UNKNOWN;
     }
@@ -94,7 +96,7 @@ public class CourseAiGuard {
   }
 
   /** Permiso de calibración: si Cursos no responde, {@code UNAVAILABLE} aunque
-   * ai_enabled esté cacheado; una cohorte forzada por demo calibra sin consultarlo.
+   * ai_enabled esté cacheado.
    * @param courseCohortId identificador de la cohorte
    * @return el permiso de calibración; nunca lanza */
   public CalibrationPermission calibrationPermission(UUID courseCohortId) {
@@ -102,9 +104,6 @@ public class CourseAiGuard {
       return CalibrationPermission.UNAVAILABLE;
     }
     try {
-      if (modes.forcesAi(courseCohortId)) {
-        return CalibrationPermission.ALLOWED;
-      }
       CalibrationPermission permission = calibrationPermissions.permissionOf(courseCohortId);
       return permission == null ? CalibrationPermission.UNAVAILABLE : permission;
     } catch (RuntimeException e) {
@@ -125,10 +124,9 @@ public class CourseAiGuard {
     }
   }
 
-  /** El RAG corre en todo curso con IA y, si sus embeddings son ONNX local,
-   * también en una cohorte confirmada sin IA: no gasta y el material queda
-   * listo para cuando se la habiliten. {@code UNKNOWN} (Courses caído o
-   * cohorte inexistente) sigue fail-closed.
+  /** El RAG corre con IA y, con embeddings ONNX local, también sin IA confirmada
+   * e incluso con {@code UNKNOWN}: no gasta. Sin embeddings locales, {@code UNKNOWN}
+   * sigue fail-closed.
    * @param courseCohortId identificador de la cohorte
    * @return true si el RAG de la cohorte puede vectorizar */
   public boolean allowsRag(UUID courseCohortId) {
@@ -137,16 +135,16 @@ public class CourseAiGuard {
 
   /** Acceso al RAG de la cohorte. Lee el modo una sola vez para que una
    * respuesta no mezcle dos estados distintos si Courses cambia en el medio.
+   * El camino con IA tiene prioridad: que el embedding sea local no debe
+   * apagar la generación de un curso que sí usa IA.
    * @param courseCohortId identificador de la cohorte
    * @return el acceso vigente; {@code BLOCKED} si no corresponde vectorizar */
   public RagAccess ragAccess(UUID courseCohortId) {
-    CourseAiMode current = mode(courseCohortId);
+    CourseAiMode current = modeOf(courseCohortId);
     if (current.allowsAiSpend()) {
       return RagAccess.AI_ENABLED;
     }
-    if (current == CourseAiMode.NO_AI
-        && inProcessEmbeddings != null
-        && inProcessEmbeddings.forCourse(courseCohortId)) {
+    if (inProcessEmbeddings != null && inProcessEmbeddings.forCourse(courseCohortId)) {
       return RagAccess.IN_PROCESS;
     }
     return RagAccess.BLOCKED;
@@ -156,9 +154,10 @@ public class CourseAiGuard {
   public enum RagAccess {
     /** La cohorte usa IA: camino con embeddings y modelo. */
     AI_ENABLED,
-    /** Cohorte confirmada sin IA con embeddings en proceso (sin costo). */
+    /** Cohorte sin IA confirmada o {@code UNKNOWN} con embeddings en proceso
+     * (sin costo ni modelo). */
     IN_PROCESS,
-    /** Sin acceso: embeddings externos o modo no confirmado. */
+    /** Sin acceso: embeddings externos en una cohorte sin IA confirmada. */
     BLOCKED
   }
 

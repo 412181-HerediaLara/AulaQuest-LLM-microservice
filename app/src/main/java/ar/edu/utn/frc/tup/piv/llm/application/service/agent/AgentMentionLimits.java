@@ -22,6 +22,10 @@ public final class AgentMentionLimits {
   public static final int EXCERPT_MAX_CHARS = 300;
   /** Tope del texto de respuesta publicado en {@code AGENT_MENTION_RESOLVED}. */
   public static final int REPLY_TEXT_MAX_CHARS = 2000;
+  /** Largo de la respuesta del agente: se lee en un chat o en una nota, y una
+   * respuesta larga además repite palabras comunes hasta parecer spam a la
+   * moderación (más de 8 veces la misma palabra). */
+  public static final int ANSWER_MAX_CHARS = 600;
 
   private AgentMentionLimits() { }
 }

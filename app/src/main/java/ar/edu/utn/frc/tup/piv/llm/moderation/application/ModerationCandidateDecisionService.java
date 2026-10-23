@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionCommand;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationCandidateDecisionUseCase;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
@@ -212,8 +213,11 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       replaceLegacy = true;
     }
 
-    if (NoAiModeration.courseWithoutAi(guard, command.courseId())) {
-      return decideWithoutAi(command, 0L, replaceLegacy, false);
+    CourseAiMode courseMode = NoAiModeration.courseMode(guard, command.courseId());
+    if (!courseMode.allowsAiSpend()) {
+      // NO_AI y UNKNOWN deciden determinista (fail-safe), pero cada uno deja
+      // su propio motivo de degradación para poder auditarlos por separado.
+      return decideWithoutAi(command, 0L, replaceLegacy, false, courseMode);
     }
 
     long start = System.currentTimeMillis();
@@ -224,7 +228,7 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       if (routing.outOfService() && fallback.active()) {
         LOG.warn("Moderación sin cuota para idempotency_key='{}': decide el determinista.",
             loggedKey);
-        return decideWithoutAi(command, latency, replaceLegacy, true);
+        return decideWithoutAi(command, latency, replaceLegacy, true, null);
       }
       return decideWithoutProvider(command, latency, replaceLegacy);
     }
@@ -343,10 +347,12 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       ModerationDecisionCommand command, long latency, boolean replaceLegacy) {
     return switch (fallback.evaluate(command.candidate())) {
       case THREAT -> persist(
-          NoAiModeration.block(command, latency, ModerationSeverity.ALTA, ModerationCategory.THREAT),
+          NoAiModeration.block(command, latency, ModerationSeverity.ALTA,
+              ModerationCategory.THREAT, null),
           command, replaceLegacy);
       case INSULT -> persist(
-          NoAiModeration.block(command, latency, ModerationSeverity.MEDIA, ModerationCategory.OFFENSIVE),
+          NoAiModeration.block(command, latency, ModerationSeverity.MEDIA,
+              ModerationCategory.OFFENSIVE, null),
           command, replaceLegacy);
       case SELF_HARM -> degradeToPendingAndEnqueue(
           command, latency, replaceLegacy,
@@ -357,23 +363,28 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
     };
   }
 
-  /** Sin IA (curso sin IA o sin cuota): THREAT/INSULT bloquean, NONE publica.
-   * @param command candidato, contexto y clave de idempotencia
+  /** @param command candidato, contexto y clave de idempotencia
    * @param latency latencia hasta decidir, en ms
    * @param replaceLegacy true si reemplaza un ALLOW v1.1 sin severidad
-   * @param outage true si el curso tiene IA y faltó la cuota (métrica aparte)
+   * @param outage true si el curso tiene IA y faltó la cuota
+   * @param mode modo resuelto, o {@code null}
    * @return decisión determinista */
   private ModerationDecision decideWithoutAi(
-      ModerationDecisionCommand command, long latency, boolean replaceLegacy, boolean outage) {
+      ModerationDecisionCommand command, long latency, boolean replaceLegacy, boolean outage,
+      CourseAiMode mode) {
+    String reason = NoAiModeration.degradationReason(mode);
     return switch (fallback.evaluate(command.candidate())) {
       case THREAT -> persist(
-          NoAiModeration.block(command, latency, ModerationSeverity.ALTA, ModerationCategory.THREAT),
+          NoAiModeration.block(command, latency, ModerationSeverity.ALTA,
+              ModerationCategory.THREAT, reason),
           command, replaceLegacy);
       case INSULT -> persist(
-          NoAiModeration.block(command, latency, ModerationSeverity.MEDIA, ModerationCategory.OFFENSIVE),
+          NoAiModeration.block(command, latency, ModerationSeverity.MEDIA,
+              ModerationCategory.OFFENSIVE, reason),
           command, replaceLegacy);
-      case SELF_HARM -> pendingForTeacher(command, replaceLegacy);
-      case NONE -> persist(NoAiModeration.allow(command, metrics, outage), command, replaceLegacy);
+      case SELF_HARM -> pendingForTeacher(command, replaceLegacy, reason);
+      case NONE -> persist(
+          NoAiModeration.allow(command, metrics, outage, reason), command, replaceLegacy);
     };
   }
 
@@ -381,11 +392,12 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
    * EXPIRED sale ya y chat la manda a revisión del docente (contrato §4.3).
    * @param command candidato, contexto y clave de idempotencia
    * @param replaceLegacy true si reemplaza un ALLOW v1.1 sin severidad
+   * @param degradationReason motivo de degradación, o {@code null}
    * @return el PENDING vigente */
   private ModerationDecision pendingForTeacher(
-      ModerationDecisionCommand command, boolean replaceLegacy) {
+      ModerationDecisionCommand command, boolean replaceLegacy, String degradationReason) {
     String category = fallback.alertsSelfHarm() ? ModerationCategory.SELF_HARM.name() : null;
-    ModerationDecision pending = NoAiModeration.pending(command, category);
+    ModerationDecision pending = NoAiModeration.pending(command, category, degradationReason);
     return transaction.execute(
         txStatus -> {
           ModerationDecision persisted = persist(pending, command, replaceLegacy);

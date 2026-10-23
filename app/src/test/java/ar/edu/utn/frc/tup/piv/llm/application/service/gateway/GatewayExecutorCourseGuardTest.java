@@ -387,12 +387,31 @@ class GatewayExecutorCourseGuardTest {
   }
 
   @Test
-  void runCutsInProcessRagEmbeddingsWhenTheCourseModeIsUnknown() {
+  void runLetsInProcessRagEmbeddingsThroughWhenTheCourseModeIsUnknown() {
     when(modes.modeOf(COURSE_ID)).thenReturn(CourseAiMode.UNKNOWN);
     var executor = executor(true);
     var spec =
         new GatewayExecutor.Spec<>(
             new GatewayExecutor.Target(ModelFunction.EMBEDDING, "onnx-local", "e5"),
+            new GatewayExecutor.Execution<>(
+                1,
+                Duration.ofSeconds(1),
+                new GatewayExecutor.Callbacks<String>(() -> "ok", ignored -> new int[] {1, 0}, ignored -> {})),
+            new GatewayExecutor.FailurePolicy(
+                "timeout", "failure", ModelTimeoutException::new, false),
+            new AiCallAttribution(AiCallDomain.RAG, COURSE_ID, null));
+
+    // ONNX local no gasta: la caída de Courses no bloquea el RAG.
+    assertThat(executor.run(spec)).isEqualTo("ok");
+  }
+
+  @Test
+  void runCutsExternalRagEmbeddingsWhenTheCourseModeIsUnknown() {
+    when(modes.modeOf(COURSE_ID)).thenReturn(CourseAiMode.UNKNOWN);
+    var executor = executor(true);
+    var spec =
+        new GatewayExecutor.Spec<>(
+            new GatewayExecutor.Target(ModelFunction.EMBEDDING, "gemini", "embedding-001"),
             new GatewayExecutor.Execution<>(
                 1,
                 Duration.ofSeconds(1),

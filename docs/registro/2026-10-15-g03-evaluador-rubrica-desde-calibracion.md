@@ -1,5 +1,11 @@
 # G03 Evaluador: la rúbrica sale de la calibración vigente — 2026-10-15
 
+> **Reemplazado en parte el 2026-10-23** por
+> [`2026-10-23-g03-rubrica-del-curso-o-institucional.md`](2026-10-23-g03-rubrica-del-curso-o-institucional.md):
+> sin calibración vigente, o con una calibrada modular y las modulares apagadas, el intento se evalúa con la
+> rúbrica institucional en vez de diferirse. Las filas «Sin calibración», «Modular» y la parte de «Estado» que difería
+> se conservan como decisión anterior.
+
 Registro de la rama `feature/evaluador-rubrica-desde-calibracion`. El evaluador deja de usar una rúbrica global
 fija cuando se enciende un interruptor nuevo; con el interruptor apagado (por defecto) nada cambia.
 

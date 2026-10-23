@@ -273,6 +273,19 @@ public final class ModerationDecision {
         new Rating(severity, categoryParam));
   }
 
+  /** @param reasonParam motivo de degradación, o {@code null}
+   * @return copia de esta decisión con ese motivo de degradación */
+  public ModerationDecision withDegradationReason(String reasonParam) {
+    return new ModerationDecision(
+        messageId,
+        decision,
+        new ClassifierRun(reasonCode, classifierUsed, latencyMs),
+        incidentId,
+        contentHash,
+        reasonParam,
+        new Rating(severity, category));
+  }
+
   /** @return {@code true} si la decisión requiere persistir el texto */
   public boolean shouldPersistText() {
     return this.decision != ModerationDecisionEnum.ALLOW;

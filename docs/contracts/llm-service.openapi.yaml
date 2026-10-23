@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.17.0
+  version: 4.18.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.17.0 (aditivo)
+    ## Cambios de la 4.18.0 (aditivo)
 
     Saldo aproximado por key. Cada key de proveedor (global, de curso o personal) lleva un saldo que se
     descuenta con el costo de los tokens de sus llamadas (`ai_call_log.credential_id`). Una llamada guardada
@@ -18,11 +18,21 @@ info:
     carga el de sus keys personales, que el ADMIN no ve. `CredentialFundsItem` suma `scope`,
     `course_cohort_id`, `since` y `last_movement`, y el listado incluye las keys de curso.
     `ProviderBalance` pasa a ser la suma de sus keys globales y de curso, con `keys` y `without_key_usd`
-    (consumo sin key, que no tiene saldo). `PUT /admin/consumption/providers/{provider_key}/funds` queda
-    deprecado: se sigue guardando y auditando, pero el saldo que devuelve sale de las keys.
+    (consumo sin key, que no tiene saldo); el consumo hecho con keys personales no entra en esa suma, porque
+    esas keys las paga cada docente y se ven en su propia pantalla. `PUT /admin/consumption/providers/{provider_key}/funds`
+    queda deprecado: se sigue guardando y auditando, pero el saldo que devuelve sale de las keys.
     Gasto del período: `GET /admin/consumption/providers` y `GET /admin/consumption/credentials` aceptan `from` y
     `to` (por defecto el mes en curso) y devuelven `period`; cada key trae `period_spent_usd` y cada proveedor la
     suma de sus keys (`period_spent_usd`) y lo gastado sin key (`period_without_key_usd`). El saldo no cambia.
+    Reintentar una carga con la misma `Idempotency-Key` y el mismo cuerpo no duplica el movimiento y devuelve
+    el saldo vigente de la key en ese momento.
+
+    ## Cambios de la 4.17.0 (aditivo)
+
+    `GET /courses/{courseId}/agent` distingue la preferencia del docente (`enabled`) de si el agente
+    realmente responde (`effective`), porque un curso sin IA lo mantiene apagado aunque la preferencia
+    siga encendida. `reason` explica el motivo (`AI_DISABLED` o `AGENT_DISABLED`). Sin cambios de rutas
+    ni de errores; un consumidor que ignora los campos nuevos sigue funcionando.
 
     ## Cambios de la 4.16.0
 
@@ -7902,9 +7912,11 @@ components:
         enabled: {type: boolean}
     CourseAgentSetting:
       type: object
-      required: [enabled]
+      required: [enabled, effective]
       properties:
         enabled: {type: boolean, description: 'Whether the agent answers in the course'}
+        effective: {type: boolean, description: 'Whether the agent actually answers: enabled and the course has AI'}
+        reason: {type: string, nullable: true, description: 'Why it is not effective: AI_DISABLED or AGENT_DISABLED; null when effective'}
         updated_at: {type: string, format: date-time, description: 'Last change; absent if never changed'}
         updated_by: {type: string, description: 'Who changed it'}
     PersonalKeyActivationInput:
