@@ -26,7 +26,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -209,10 +208,6 @@ class VersionedSkillRepositoryIT extends AbstractIntegrationIT {
     assertThat(favoriteHistory(student)).containsExactlyInAnyOrder(
         "FAVORITE_CREATED", "ORIGIN_TURNED_PRIVATE");
 
-    // removeFavorite todavía no puede borrar un favorito con historial: la FK
-    // evaluator_skill_favorite_visibility_history.favorite_id es ON DELETE RESTRICT (V104).
-    // Por eso este caso usa la sobrecarga legacy, que no escribe historial. El camino de la
-    // API queda documentado en el test @Disabled de abajo (seguimiento: issue del repo).
     UUID withoutHistory = UUID.randomUUID();
     repository.addFavorite(withoutHistory, skill.version(), false);
     assertThat(countWhere("llm.evaluator_skill_version_favorites", skill.version())).isEqualTo(3);
@@ -232,17 +227,31 @@ class VersionedSkillRepositoryIT extends AbstractIntegrationIT {
   }
 
   @Test
-  @Disabled("Bug: removeFavorite falla con DataIntegrityViolationException para favoritos creados"
-      + " por la API porque el alta escribe historial y la FK favorite_id es ON DELETE RESTRICT"
-      + " (V104). Se habilita cuando se corrija; seguimiento: issue del repo.")
   void removeFavoriteDeletesApiCreatedFavoriteWithHistory() {
     Fixture skill = newSkill();
     UUID user = UUID.randomUUID();
+    UUID other = UUID.randomUUID();
 
     repository.addFavorite(user, skill.version(), false, "req-r", "trace-r");
+    repository.addFavorite(other, skill.version(), false, "req-o", "trace-o");
+    repository.markExternalFavoritesUnavailable(skill.version(), TEACHER, "req-p", "trace-p");
     repository.removeFavorite(user, skill.version());
 
-    assertThat(countWhere("llm.evaluator_skill_version_favorites", skill.version())).isZero();
+    assertThat(countWhere("llm.evaluator_skill_version_favorites", skill.version())).isEqualTo(1);
+    assertThat(favoriteHistory(user)).isEmpty();
+    assertThat(favoriteHistory(other)).contains("FAVORITE_CREATED");
+  }
+
+  @Test
+  void removeFavoriteOfAnUnknownFavoriteChangesNothing() {
+    Fixture skill = newSkill();
+    UUID user = UUID.randomUUID();
+    repository.addFavorite(user, skill.version(), false, "req-r", "trace-r");
+
+    repository.removeFavorite(UUID.randomUUID(), skill.version());
+
+    assertThat(countWhere("llm.evaluator_skill_version_favorites", skill.version())).isEqualTo(1);
+    assertThat(favoriteHistory(user)).containsExactly("FAVORITE_CREATED");
   }
 
   @Test
