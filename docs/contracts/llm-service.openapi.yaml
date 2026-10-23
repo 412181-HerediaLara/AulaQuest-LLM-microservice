@@ -14,8 +14,13 @@ info:
     `AGENT_MENTION_RESOLVED` (AsyncAPI 9.11.0).
     - `POST /v1/agent/mentions` sigue fuera de este contrato (pendiente, ver COBERTURA-DE-CONTRATOS.md): el pedido no
       cambia, las citas suman `document_id` y `chunk_index`, y queda por compatibilidad.
-    - Nuevos `GET` y `PUT /courses/{courseId}/agent`: el docente prende o apaga el agente en su curso. Por defecto
-      está apagado (`llm.agent.enablement-mode=per-course`).
+    - Nuevos `GET` y `PUT /courses/{courseId}/agent`: el docente prende o apaga el agente en su curso. Por defecto el
+      agente atiende todos los cursos (`llm.agent.enablement-mode=all`); el modo `per-course` es un rollout aparte,
+      con los cursos activos habilitados antes.
+
+    ## Cambios de la 4.10.1
+
+    La key de OpenAI oficial (`baseUrl` en `api.openai.com`) queda solo para la moderación social del chat: "Probar conexión" ofrece únicamente `omni-moderation-latest`, y registrar un modelo de chat o de embeddings en esa key responde 400 `validation_error` con `field: model_id`. Vale para las keys globales, de curso y personales. Los modelos que ya estaban registrados siguen funcionando.
 
     ## Cambios de la 4.10.0 (aditivo)
 
@@ -56,7 +61,7 @@ info:
 
     Cada modelo de `ProviderConnectionTest` ("Probar conexión" de un proveedor nuevo o guardado, global, del curso o de "Mis keys") suma el campo opcional `recommended_for`: las funciones (`tutor`, `evaluator`, `generator`, `moderator`) para las que ese modelo es el recomendado. Se omite si el modelo no es recomendado para ninguna. Es una sugerencia para destacar en los selectores: no cambia qué se puede registrar ni asignar. Sin migración.
 
-    El descubrimiento de Groq, OpenRouter y Gemini se filtra a una lista fija de modelos: "Probar conexión" devuelve solo los que el proveedor publica y están en esa lista. Los modelos ya registrados siguen funcionando. Si ninguno coincide, la lista llega vacía. Registrar un modelo de chat que no está en esa lista responde 400 `validation_error` con `field: model_id`; el filtro global de modelos (`llm.providers.discovery.allowed-models`) también responde así ahora (antes era 422 sin `error`), en las tres rutas de registro y en `POST /courses/{courseId}/ai-setup`; los embeddings y el safeguard de Groq se siguen registrando a mano.
+    El descubrimiento de Groq, OpenRouter, Gemini y OpenAI oficial (solo `omni-moderation-latest`) se filtra a una lista fija de modelos: "Probar conexión" devuelve solo los que el proveedor publica y están en esa lista. Los modelos ya registrados siguen funcionando. Si ninguno coincide, la lista llega vacía. Registrar un modelo de chat que no está en esa lista responde 400 `validation_error` con `field: model_id`; el filtro global de modelos (`llm.providers.discovery.allowed-models`) también responde así ahora (antes era 422 sin `error`), en las tres rutas de registro y en `POST /courses/{courseId}/ai-setup`; los embeddings y el safeguard de Groq se siguen registrando a mano, salvo los embeddings en OpenAI oficial (`api.openai.com`), que responden el mismo 400.
 
     ## Cambios de la 4.4.0 (aditivo)
 
@@ -4333,7 +4338,7 @@ components:
       content: {application/problem+json: {schema: {type: object}}}
     Problem: {description: 'RFC 9457 Problem Details con las extensiones comunes: `code` (identificador estable), `params` (datos variables, puede ser `{}`), `errors` (lista de errores de validacion, `[]` si no aplica) y `timestamp` (ISO-8601 UTC).'}
     ModelNotRegistrable:
-      description: 'Invalid request, or a model the provider does not offer (fixed list of Groq, OpenRouter and Gemini) or the server does not enable (llm.providers.discovery.allowed-models): code=VALIDATION_ERROR, error=validation_error, field=model_id. Nothing is saved.'
+      description: 'Invalid request, or a model the provider does not offer (fixed list of Groq, OpenRouter, Gemini and official OpenAI, which only offers omni-moderation-latest and registers no embeddings) or the server does not enable (llm.providers.discovery.allowed-models): code=VALIDATION_ERROR, error=validation_error, field=model_id. Nothing is saved.'
       content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}
     GenerationForbidden:
       description: El usuario no tiene el rol PROFESSOR o, con el control de membresía activo, no es docente de esa cohorte; la respuesta es la misma para un curso ajeno y para uno inexistente.

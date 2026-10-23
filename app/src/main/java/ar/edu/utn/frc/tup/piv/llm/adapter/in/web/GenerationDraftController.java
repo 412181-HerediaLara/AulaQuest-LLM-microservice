@@ -251,8 +251,9 @@ public class GenerationDraftController {
   // Par de emparejar, en snake_case (ver DraftQuestion.pairs).
   public record PairBody(String left, String right) {
 
-    QuestionAnswer.Pair toPair() {
-      return new QuestionAnswer.Pair(left, right);
+    // Un par nulo llega vacío y la validación lo rechaza con 400.
+    static QuestionAnswer.Pair toPair(PairBody body) {
+      return body == null ? new QuestionAnswer.Pair("", "") : new QuestionAnswer.Pair(body.left, body.right);
     }
 
     static PairBody of(QuestionAnswer.Pair pair) {
@@ -264,9 +265,16 @@ public class GenerationDraftController {
   public record GapBody(
       List<String> options, @JsonProperty("correct_index") Integer correctIndex) {
 
-    QuestionAnswer.Gap toGap() {
-      return new QuestionAnswer.Gap(
-          options == null ? List.of() : options, correctIndex == null ? -1 : correctIndex);
+    // Un hueco u opción nulos llegan vacíos y la validación los rechaza.
+    static QuestionAnswer.Gap toGap(GapBody body) {
+      if (body == null) {
+        return new QuestionAnswer.Gap(List.of(), -1);
+      }
+      List<String> options =
+          body.options == null
+              ? List.of()
+              : body.options.stream().map(option -> option == null ? "" : option).toList();
+      return new QuestionAnswer.Gap(options, body.correctIndex == null ? -1 : body.correctIndex);
     }
 
     static GapBody of(QuestionAnswer.Gap gap) {
