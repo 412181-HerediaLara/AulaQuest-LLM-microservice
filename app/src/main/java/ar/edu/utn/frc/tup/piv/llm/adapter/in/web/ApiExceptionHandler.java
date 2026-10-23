@@ -135,6 +135,8 @@ public final class ApiExceptionHandler {
   private static final String PROP_CODE = "code";
   /** Código corto de error para recursos inexistentes. */
   private static final String ERROR_NOT_FOUND = "not_found";
+  /** Valor de la extensión {@code error} cuando la función no tiene modelo asignado. */
+  private static final String ERROR_MODEL_NOT_ASSIGNED = "model_not_assigned";
   /** Código genérico: el mensaje no corresponde a un error de calibración. */
   private static final String GENERIC_ERROR = "GENERIC_ERROR";
   /** Código estable que oculta la existencia de un recurso de calibración. */
@@ -938,7 +940,7 @@ public final class ApiExceptionHandler {
   ProblemDetail codedException(CodedException exception, HttpServletRequest request) {
     ProblemDetail problem = ProblemDetailsFactory.coded(exception, request);
     if (LlmErrorCode.LLM_MODEL_NOT_ASSIGNED.code().equals(exception.code())) {
-      problem.setProperty(PROP_ERROR, "model_not_assigned");
+      markModelNotAssigned(problem);
     }
     if (CALIBRATION_TOKEN_CODES.contains(exception.code())
         && CatalogCodes.calibrationConflictDetail().equals(exception.getMessage())) {
@@ -1394,8 +1396,16 @@ public final class ApiExceptionHandler {
             LlmErrorCode.LLM_MODEL_NOT_ASSIGNED,
             Map.of(PROP_FUNCTION, exception.function().name()),
             request);
-    p.setProperty(PROP_ERROR, "model_not_assigned");
-    return p;
+    return markModelNotAssigned(p);
+  }
+
+  /** Marca el problema como "función sin modelo asignado", tanto en el handler
+   * dedicado como en el 404 de la cadena de candidatos.
+   * @param problem problema RFC 9457 ya construido.
+   * @return el mismo problema con la extensión {@code error}. */
+  private static ProblemDetail markModelNotAssigned(ProblemDetail problem) {
+    problem.setProperty(PROP_ERROR, ERROR_MODEL_NOT_ASSIGNED);
+    return problem;
   }
 
   @ExceptionHandler(DataIntegrityViolationException.class)

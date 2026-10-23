@@ -135,6 +135,12 @@ incompatible con el estado actual devuelve `409`.
 | Candidato | `POST .../{deploymentId}/chat`; `POST .../chat/stream`; `POST .../activate`; `POST .../select-for-calibration`; `GET .../usage`; `GET/DELETE .../{deploymentId}`. |
 | Asignación | `GET/PUT /model-assignments/{function}`. El `PUT` legacy reemplaza el principal, habilita la función y elimina los respaldos TUTOR existentes. Para TUTOR, `GET/PUT /model-assignments/TUTOR/candidates` administra principal y hasta dos respaldos ordenados. La configuración A/B/C no activa failover productivo hasta #4932. |
 
+Desde OpenAPI 4.15.0, `GET /model-assignments/{function}` responde `200` con
+`{"model_deployment_id": null}` cuando la función no tiene modelo asignado; el `503` queda solo
+para una falla real de persistencia. El consumidor (`backoffice-service`) tiene que tolerar `null`
+y no asumir que el campo siempre trae un UUID. `GET /model-assignments/{function}/candidates`
+responde `404` con `error: model_not_assigned` en ese caso.
+
 **Ejemplo — registrar una credencial** (`secrets` es `writeOnly`, nunca vuelve en la respuesta):
 
 ```json

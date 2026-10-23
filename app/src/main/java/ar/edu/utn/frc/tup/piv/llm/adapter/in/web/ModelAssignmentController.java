@@ -55,7 +55,8 @@ public final class ModelAssignmentController {
    * @param function nombre de la función (p. ej. "tutor", "evaluator").
    * @return la asignación vigente para la función, con {@code model_deployment_id}
    *     en {@code null} si no tiene modelo asignado.
-   * @throws IllegalArgumentException si {@code function} no es una función */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException si
+   *     {@code function} no es una función */
   @GetMapping("/{function}")
   public Assignment get(@PathVariable String function) {
     authorize();
@@ -67,7 +68,8 @@ public final class ModelAssignmentController {
    * @param body modelo a asignar.
    * @param idempotencyKey clave de idempotencia para evitar asignaciones
    * @return la asignación aplicada.
-   * @throws IllegalArgumentException si {@code function} no es una función */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException si
+   *     {@code function} no es una función */
   @PutMapping("/{function}")
   public Assignment put(
       @PathVariable String function,

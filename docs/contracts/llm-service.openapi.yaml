@@ -12,7 +12,9 @@ info:
     /model-assignments/{function}` responde `200` con `model_deployment_id: null`; el `503`
     queda reservado para una falla real de persistencia (`dependency: storage`). En las rutas
     internas la condición se informa como `503` con `error: model_not_assigned` y el código
-    nuevo `LLM_MODEL_NOT_ASSIGNED`, separado del 503 de storage. `GET
+    nuevo `LLM_MODEL_NOT_ASSIGNED`, separado del 503 de storage. El mismo código viaja con
+    `404` en la cadena de candidatos y con `503` en las rutas internas: el estado HTTP depende
+    de la operación, no del código. `GET
     /model-assignments/{function}/candidates` responde `404` con `error: model_not_assigned`
     cuando la función no tiene asignación (antes respondía `503`), tal como el contrato ya
     declaraba. Cambio observable: un consumidor que asumía `model_deployment_id` no nulo en la

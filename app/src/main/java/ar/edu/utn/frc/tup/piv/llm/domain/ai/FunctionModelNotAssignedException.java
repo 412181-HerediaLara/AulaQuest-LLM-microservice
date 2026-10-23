@@ -12,7 +12,7 @@ public class FunctionModelNotAssignedException extends RuntimeException {
   private static final long serialVersionUID = 1L;
 
   /** Función que no tiene modelo asignado. */
-  private final transient ModelFunction modelFunction;
+  private final ModelFunction modelFunction;
 
   /** @param function función sin modelo asignado. */
   public FunctionModelNotAssignedException(ModelFunction function) {

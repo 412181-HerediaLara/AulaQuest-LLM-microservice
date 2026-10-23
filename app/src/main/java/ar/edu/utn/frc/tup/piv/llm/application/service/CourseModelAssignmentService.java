@@ -241,8 +241,10 @@ public class CourseModelAssignmentService {
       var ids = chain.candidates().stream().map(c -> c.deployment().id()).toList();
       return new FunctionView(function, "GLOBAL", ids.getFirst(), ids.subList(1, ids.size()), ACTIVE);
     } catch (FunctionModelNotAssignedException | IllegalStateException | DataAccessException unassigned) {
-      // El @Repository ya no disfraza "sin modelo asignado" de DataAccessException;
-      // se conservan los dos por compatibilidad con adaptadores viejos.
+      // FunctionModelNotAssignedException es el estado de configuración;
+      // IllegalStateException queda por adaptadores sin migrar.
+      // DataAccessException se mantiene a propósito: una caída real de
+      // base sigue mostrándose como "sin modelo" (deuda fuera de alcance).
       return new FunctionView(function, "GLOBAL", null, List.of(), ACTIVE);
     }
   }
