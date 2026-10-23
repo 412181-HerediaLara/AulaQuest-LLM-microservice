@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportAssessment;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.AgentSelfMentionSanitizer;
+import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionCommand;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationDecisionUseCase;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import java.util.List;
@@ -87,5 +88,24 @@ class AgentMentionPublicMaterialTest {
     assertThat(user.getValue()).contains("<contexto_no_confiable>").contains("Título del hilo: TP2")
         .contains("<material_no_confiable>");
     verify(ragContext, never()).contextFor(any(), anyString());
+  }
+
+  @Test
+  void aLongAnswerIsShortenedBeforeModerationSoThatIsWhatGetsPublished() {
+    DocumentChunk chunk = DocumentChunk.nuevo(UUID.randomUUID(), DOCUMENT, "apunte.pdf", 5, 7,
+        "Un TAD define datos y operaciones.").conSimilitud(0.9);
+    when(ragContext.contextFor(COURSE, "@agente ¿qué es un TAD?", Set.of(DOCUMENT)))
+        .thenReturn(new TutorRagContextPort.RagContext(List.of(chunk), List.of(),
+            new SupportAssessment.Supported(List.of(chunk))));
+    String longAnswer = "Un TAD define los datos y las operaciones de una estructura. ".repeat(20);
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
+        .thenReturn(new ModelInvocationResult(longAnswer, "tok", "model-v1"));
+
+    var response = service.processMention(forumMention(), ACTOR).orElseThrow();
+
+    ArgumentCaptor<ModerationDecisionCommand> moderated = ArgumentCaptor.forClass(ModerationDecisionCommand.class);
+    verify(moderation).decide(moderated.capture());
+    assertThat(response.replyText()).hasSizeLessThanOrEqualTo(AgentMentionLimits.ANSWER_MAX_CHARS).endsWith(".");
+    assertThat(moderated.getValue().text()).isEqualTo(response.replyText());
   }
 }
