@@ -1,6 +1,6 @@
 # Contrato de integración — `llm-service` (Tema 07) ↔ Backoffice (Tema 12): pantallas de consumo y costo de IA
 
-> Cierre 4.11.0: las APIs informativas y financieras existentes conservan sus DTO.
+> Cierre 4.13.1: las APIs informativas y financieras existentes conservan sus DTO.
 > La aclaración de RAG es exclusivamente M2M estudiantil, no habilita rutas ADMIN
 > a otros roles. Los ejemplos de errores y separación USER/sistema están en el
 > [runbook del Gateway](../../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-02/runbook-ai-gateway.md#errores-para-consumidores-7919--contrato-común-270).

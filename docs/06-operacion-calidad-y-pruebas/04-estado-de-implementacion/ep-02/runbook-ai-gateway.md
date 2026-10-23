@@ -1,13 +1,14 @@
 # Runbook — AI Gateway (llm-service)
 
-## Cierre de integración 4.12.1: RAG, ONNX local y Tutor personal
+## Cierre de integración 4.13.1: RAG, ONNX local y Tutor personal
 
-Código reconciliado con develop `17c9f3294`; no acredita despliegue. No cambiar .env ni activar
+Código reconciliado con develop `c3ccc049b`; no acredita despliegue. No cambiar .env ni activar
 ENFORCE como parte de la publicación de esta rama. Todos los escritores deben estar
 actualizados antes de una activación operativa autorizada.
 
-1. Comprobar SHA candidato y cadena Flyway vigente. La integración de #274 ya incorpora
-   V178; este cierre económico no añade migraciones. No editar ni repetir SQL histórico.
+1. Comprobar SHA candidato y cadena Flyway vigente. Las integraciones de #274 y #276
+   incorporan V178 y V179–V180; este cierre económico no añade migraciones propias.
+   No editar ni repetir SQL histórico.
 2. RAG estudiantil: servicio configurado en llm.rag.trusted-service, scope
    llm.rag.required-scope y delegado explícito igual a learner_id. Courses debe acreditar
    estudiante activo de la cohorte; el cuerpo no acredita identidad. No usar workbench

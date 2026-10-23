@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.12.1
+  version: 4.13.1
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.12.1
+    ## Cambios de la 4.13.1
 
     El chat RAG estudiantil valida servicio M2M confiable, delegado explícito e inscripción activa,
     conservando el recorrido docente. El Tutor personal separa su intento USER de las etapas del
@@ -14,6 +14,18 @@ info:
     auxiliares ya ejecutados; no implica costo cero ni autoriza reenvío automático.
     Las etapas ONNX verificablemente locales no generan un débito externo; un proveedor externo
     sin precio verificado continúa bloqueado en ENFORCE. Sin nuevos endpoints ni cambios de DTO.
+
+    ## Cambios de la 4.13.0 (aditivo)
+
+    El `@agente` responde en el canal del curso y en los foros, usando solo material de secciones de Cursos abiertas
+    para todo el curso (visibles, sin restricciones de grupo o prerrequisito y con las fechas abiertas hoy). Las
+    menciones llegan por eventos (`CHAT_AGENT_MENTIONED` y `COMMUNITY_AGENT_MENTIONED`) y el resultado sale con
+    `AGENT_MENTION_RESOLVED` (AsyncAPI 9.11.1).
+    - `POST /v1/agent/mentions` sigue fuera de este contrato (pendiente, ver COBERTURA-DE-CONTRATOS.md): el pedido no
+      cambia, las citas suman `document_id` y `chunk_index`, y queda por compatibilidad.
+    - Nuevos `GET` y `PUT /courses/{courseId}/agent`: el docente prende o apaga el agente en su curso. Por defecto el
+      agente atiende todos los cursos (`llm.agent.enablement-mode=all`); el modo `per-course` es un rollout aparte,
+      con los cursos activos habilitados antes.
 
     ## Cambios de la 4.12.0 (aditivo)
 
@@ -895,6 +907,22 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor]}}]
       responses: {'204': {description: No activation left}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent:
+    get:
+      summary: 'Whether the @agente answers the mentions of the course channel and the forums'
+      description: 'Active human teacher of the course. Without a saved setting the agent is off (per-course mode).'
+      operationId: getCourseAgent
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: The setting, content: {application/json: {schema: {$ref: '#/components/schemas/CourseAgentSetting'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: 'Turn the @agente of the course on or off'
+      description: 'Human teacher with write permission in the course.'
+      operationId: setCourseAgent
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseAgentSettingInput'}}}}
+      responses: {'200': {description: The setting as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/CourseAgentSetting'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/consumption/credentials:
     get:
       tags: [AI consumption]
@@ -2200,7 +2228,7 @@ paths:
     post:
       summary: Ask the course material (RAG) with source citations or an explicit abstention
       description: |
-        Desde 4.12.1 el chat admite al estudiante exclusivamente mediante el servicio M2M confiable,
+        Desde 4.13.1 el chat admite al estudiante exclusivamente mediante el servicio M2M confiable,
         scope vigente y X-Delegated-User explícito igual a learner_id, con inscripción activa verificada
         en Courses. No deriva identidad del body ni habilita acceso humano estudiantil general/workbench.
         Conserva el recorrido docente autorizado por Courses, fuera del saldo del alumno indicado en el body.
@@ -6461,6 +6489,18 @@ components:
       type: object
       required: [funded_usd, consumed_usd, remaining_usd]
       properties: {funded_usd: {$ref: '#/components/schemas/UsdAmount'}, consumed_usd: {$ref: '#/components/schemas/UsdAmount'}, remaining_usd: {$ref: '#/components/schemas/UsdAmount'}}
+    CourseAgentSettingInput:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: {type: boolean}
+    CourseAgentSetting:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: {type: boolean, description: 'Whether the agent answers in the course'}
+        updated_at: {type: string, format: date-time, description: 'Last change; absent if never changed'}
+        updated_by: {type: string, description: 'Who changed it'}
     PersonalKeyActivationInput:
       type: object
       required: [model_deployment_id]

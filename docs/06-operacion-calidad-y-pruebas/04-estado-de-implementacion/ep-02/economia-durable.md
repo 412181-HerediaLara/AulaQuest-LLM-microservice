@@ -1,9 +1,11 @@
 # Sprint 3 — infraestructura económica interna del Gateway
 
-## Cierre de integración — 2026-10-22
+## Cierre de integración — 2026-10-23
 
-Base del incremento: develop `81dedd076`, OpenAPI 4.10.0, Flyway V177. #230, #252,
-#257 y #265 están mergeadas. La aclaración HTTP de esta rama se publica como 4.11.0;
+Base auditada del incremento: develop `81dedd076`, OpenAPI 4.10.0, Flyway V177.
+Al resolver la PR #278 se reconcilió con develop `c3ccc049b`, que incorpora #274,
+#276 y #282 y llega a V180. #230, #252, #257 y #265 siguen integradas.
+La aclaración HTTP de esta rama se publica como 4.13.1, preservando esos contratos;
 no implica despliegue ni activación. Los gates anteriores son históricos y no validan
 este árbol. La evidencia propia se agrega a [la matriz](economia-durable-pruebas.md).
 
@@ -37,7 +39,7 @@ No consta acta firmada ni aprobación institucional adicional; no se atribuyen f
 |---|---|---|---|---|
 | Tutor y su clasificador de intención | Alumno | Alumno + cohorte | 429, sin otro despacho; recarga autorizada | Identidad, membresía, idempotencia e intentos |
 | Agente: recuperación y generación | Alumno vía chat-service | Alumno + cohorte | 429 explícito, no abstención por falta de saldo | Mensaje, fingerprint íntegro y claim con token |
-| Chat RAG: embedding y respuesta | Alumno vía servicio confiable | Alumno + cohorte | 429 explícito; guard estudiantil conectado en 4.11.0 | Delegado explícito, membresía, conversación propia, clave e intentos |
+| Chat RAG: embedding y respuesta | Alumno vía servicio confiable | Alumno + cohorte | 429 explícito; guard estudiantil conectado en 4.13.1 | Delegado explícito, membresía, conversación propia, clave e intentos |
 | Tutor personal USER activado por docente | Alumno | Docente; fuera del saldo individual | Tope personal vigente; fallback al sistema solo con admisión financiera | Activación, revisión y registro físico USER; no se inventa tarifa |
 | Embedding ONNX certificado en proceso | Flujo de asistencia | Sin factura externa | Sin débito ni retención; sigue sujeto a validación técnica | Motor/modelo efectivos y registro físico, sin tarifa ficticia |
 | practical_grader | Proceso académico | Curso/institución | Fuera del saldo del alumno; límites institucionales separados | Dominio institucional y V177 |

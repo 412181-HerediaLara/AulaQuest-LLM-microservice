@@ -14,7 +14,7 @@ distingue autorización humana vigente, restricciones M2M y comprobaciones pendi
 
 ## Qué se guarda
 
-### Separación económica vigente en el cierre 4.11.0
+### Separación económica vigente en el cierre 4.13.1
 
 - Tutor con key USER personal: el pagador externo es el docente; se registra el intento,
   pero no se liquida contra el saldo individual. Si cae al sistema, solo sus intentos

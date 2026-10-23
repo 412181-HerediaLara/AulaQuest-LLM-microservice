@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.10.1
+  version: 9.11.1
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -86,6 +86,7 @@ channels:
       moderationDecisionResolved: { $ref: '#/components/messages/ModerationDecisionResolved' }
       moderationDecisionExpired: { $ref: '#/components/messages/ModerationDecisionExpired' }
       materialIndexingFailed: { $ref: '#/components/messages/MaterialIndexingFailed' }
+      agentMentionResolved: { $ref: '#/components/messages/AgentMentionResolved' }
   courses.events:
     address: courses.events
     x-topic-status: available
@@ -114,6 +115,16 @@ channels:
       otro productor va a la tabla event_dead_letter.
     messages:
       moderationDecisionReversed: { $ref: '#/components/messages/ModerationDecisionReversed' }
+      chatAgentMentioned: { $ref: '#/components/messages/ChatAgentMentioned' }
+  community.events:
+    address: community.events
+    x-topic-status: available
+    description: >
+      Dominio Comunidad (Tema 14, foros). Consumido por llm-service solo para COMMUNITY_AGENT_MENTIONED: una
+      mención al agente en un post, respuesta o comentario. Mezcla eventos de comunidad: llm-service filtra por
+      event_type e ignora el resto. Acepta solo producer `tema-14-community-service`.
+    messages:
+      communityAgentMentioned: { $ref: '#/components/messages/CommunityAgentMentioned' }
   administration.events:
     address: administration.events
     x-topic-status: available
@@ -145,6 +156,24 @@ operations:
     channel: { $ref: '#/channels/chat.events' }
     x-implementation-status: implemented
     x-message-key: message_id
+  consumeChatAgentMentioned:
+    action: receive
+    channel: { $ref: '#/channels/chat.events' }
+    x-implementation-status: implemented
+    x-message-key: request_id
+    description: >
+      Grupo propio `llm-service-agent-mentions`: compartir `tema-07-llm-service-group` con el consumidor de
+      MODERATION_DECISION_REVERSED repartiría las particiones de chat.events entre los dos.
+  consumeCommunityAgentMentioned:
+    action: receive
+    channel: { $ref: '#/channels/community.events' }
+    x-implementation-status: implemented
+    x-message-key: request_id
+  publishAgentMentionResolved:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    x-message-key: request_id
   consumeModelChanged:
     action: receive
     channel: { $ref: '#/channels/administration.events' }
@@ -333,6 +362,15 @@ components:
     ModerationDecisionReversed:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/ModerationDecisionReversedEvent' }
+    ChatAgentMentioned:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/ChatAgentMentionedEvent' }
+    CommunityAgentMentioned:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/CommunityAgentMentionedEvent' }
+    AgentMentionResolved:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/AgentMentionResolvedEvent' }
     CourseMaterialPublished:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/CourseMaterialPublishedEvent' }
@@ -895,6 +933,94 @@ components:
                 message_id: { type: string, description: 'Id del mensaje de chat (idempotency_key del POST /decisions).' }
                 decision_id: { type: string, format: uuid, description: 'decision_id de la decisión FINAL (la de la respuesta o la de RESOLVED), no la del PENDING.' }
                 reversed_at: { type: string, format: date-time, description: 'ISO-8601 UTC terminado en Z.' }
+    AgentMentionPayload:
+      type: object
+      description: >
+        Mención al agente (aprobado 2026-10-22). request_id es la clave de idempotencia: una edición que agrega
+        @agente al mismo mensaje es una mención nueva con otro request_id. Un payload que no cumple los tipos o los
+        topes va a event_dead_letter. El texto de fondo llega al modelo marcado como no confiable.
+      required: [request_id, course_cohort_id, context_type, context_id, message_id, sender_user_id, sender_role, text, mentioned_at]
+      properties:
+        request_id: { type: string, format: uuid }
+        course_cohort_id: { type: string, format: uuid }
+        context_type: { type: string, enum: [COURSE_CHANNEL, FORUM_POST, FORUM_ANSWER, FORUM_COMMENT] }
+        context_id: { type: string, maxLength: 128, description: 'Canal del curso o post (hilo) del foro.' }
+        message_id: { type: string, maxLength: 128, description: 'Mensaje, post, respuesta o comentario que mencionó al agente.' }
+        sender_user_id: { type: string, format: uuid }
+        sender_role: { type: string, maxLength: 32, description: 'student o teacher; otro rol se cierra con DISCARDED.' }
+        text: { type: string, maxLength: 4000 }
+        context:
+          type: object
+          properties:
+            thread_title: { type: string, maxLength: 2000 }
+            parent_text: { type: string, maxLength: 2000, description: 'Post o respuesta al que contesta.' }
+            recent_messages:
+              type: array
+              maxItems: 10
+              items:
+                type: object
+                properties:
+                  role: { type: string, enum: [student, teacher, agent] }
+                  text: { type: string, maxLength: 1000 }
+        mentioned_at: { type: string, format: date-time }
+    ChatAgentMentionedEvent:
+      description: 'Lo emite chat (producer `tema-11-chat`) en chat.events cuando un mensaje del canal del curso ya moderado menciona al agente. context_type siempre COURSE_CHANNEL.'
+      allOf:
+        - $ref: '#/components/schemas/EnvelopeEntrante'
+        - type: object
+          properties:
+            event_type: { const: CHAT_AGENT_MENTIONED }
+            producer: { const: tema-11-chat }
+            payload: { $ref: '#/components/schemas/AgentMentionPayload' }
+    CommunityAgentMentionedEvent:
+      description: 'Lo emite comunidad (producer `tema-14-community-service`) en community.events cuando un post, respuesta o comentario de un foro menciona al agente. context_type FORUM_POST, FORUM_ANSWER o FORUM_COMMENT.'
+      allOf:
+        - $ref: '#/components/schemas/EnvelopeEntrante'
+        - type: object
+          properties:
+            event_type: { const: COMMUNITY_AGENT_MENTIONED }
+            producer: { const: tema-14-community-service }
+            payload: { $ref: '#/components/schemas/AgentMentionPayload' }
+    AgentMentionResolvedEvent:
+      description: >
+        Resultado de una mención al agente. Sale siempre, una vez por request_id, también cuando no hay respuesta:
+        chat lo usa para publicar el mensaje del agente o avisar al que preguntó, y comunidad para completar la nota
+        del agente. Cada consumidor filtra por event_type y source e ignora un request_id que no conoce.
+        ANSWERED: respuesta con citas. NO_SOURCE: no hay material (reply_text trae la abstención). BLOCKED: la
+        moderación o un guardarraíl la frenó. DISCARDED: agente apagado, curso sin IA, rol o membresía no válidos.
+        QUOTA_EXCEEDED: cuota agotada. LOOP_SUSPECTED: demasiadas menciones seguidas en el lugar. FAILED: el modelo
+        o una dependencia no están disponibles.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: AGENT_MENTION_RESOLVED }
+            payload:
+              type: object
+              required: [request_id, source, course_cohort_id, context_type, context_id, message_id, status, citations, resolved_at]
+              properties:
+                request_id: { type: string, format: uuid }
+                source: { type: string, enum: [CHAT, COMMUNITY] }
+                course_cohort_id: { type: string, format: uuid }
+                context_type: { type: string, enum: [COURSE_CHANNEL, FORUM_POST, FORUM_ANSWER, FORUM_COMMENT] }
+                context_id: { type: string }
+                message_id: { type: string }
+                status: { type: string, enum: [ANSWERED, NO_SOURCE, BLOCKED, DISCARDED, QUOTA_EXCEEDED, LOOP_SUSPECTED, FAILED] }
+                reply_text: { type: [string, 'null'], maxLength: 2000, description: 'Con ANSWERED y NO_SOURCE.' }
+                citations:
+                  type: array
+                  description: 'Solo con ANSWERED; vacía en los demás.'
+                  items:
+                    type: object
+                    required: [document_name, excerpt]
+                    properties:
+                      document_id: { type: [string, 'null'], format: uuid }
+                      document_name: { type: string }
+                      page_number: { type: [integer, 'null'] }
+                      chunk_index: { type: [integer, 'null'] }
+                      excerpt: { type: string, maxLength: 300 }
+                retry_after_seconds: { type: [integer, 'null'], description: 'Solo con QUOTA_EXCEEDED.' }
+                resolved_at: { type: string, format: date-time }
     CourseMaterialObject:
       type: object
       required: [bucket, key, uri]
@@ -1079,6 +1205,14 @@ components:
 
 # Historial de versiones
 
+# - **v9.11.1 (2026-10-23):** corrección del contrato de la v9.11.0: se acotan `context_id` y
+#   `message_id` a 128 caracteres y `sender_role` a 32 (los anchos de `agent_mentions`), y
+#   `recent_messages` debe ser un array. Un payload fuera de tope va a `event_dead_letter` en vez
+#   de romper el insert. Aditivo/restrictivo: no cambia eventos existentes.
+# - **v9.11.0 (2026-10-22):** el agente en el canal del curso y en los foros. llm-service consume
+#   CHAT_AGENT_MENTIONED (chat.events, producer `tema-11-chat`) y COMMUNITY_AGENT_MENTIONED (community.events,
+#   canal nuevo, producer `tema-14-community-service`) con el grupo propio `llm-service-agent-mentions`, y publica
+#   AGENT_MENTION_RESOLVED en llm.events (key request_id). Aditivo: no cambia ningún evento existente.
 # - **v9.10.1 (2026-10-20):** se documenta que en una cohorte sin IA el material no se indexa: se
 #   publica `chunk_count: 0` (en `MATERIAL_INDEXED`, contrato bilateral con Tema 02) y no habrá otro
 #   resultado para esa versión aunque después se encienda la IA. llm-service la indexa por su cuenta solo

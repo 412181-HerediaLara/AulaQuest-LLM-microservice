@@ -1,6 +1,7 @@
 # 15 — AI Gateway interno y economía durable
 
-Estado: cierre de integración sobre develop `81dedd076`, con #230, #252, #257 y #265 integradas.
+Estado: cierre de integración reconciliado con develop `c3ccc049b`, incluidas #274, #276 y #282,
+sobre las garantías de #230, #252, #257 y #265.
 Las correcciones de esta rama no constituyen un despliegue ni una E2E acreditada.
 Las evidencias previas de #211 son históricas y no acreditan este incremento; ver la matriz vigente.
 La infraestructura económica existe y sus flags están apagados. Este documento no aprueba
@@ -33,7 +34,7 @@ El agente verifica delegación e inscripción antes del replay y reserva antes d
 V166 conserva las menciones históricas sin fingerprint: en enforcement no son evidencia
 suficiente para repetir una respuesta; un token de procesamiento impide que otro worker la
 finalice. RAG verifica propietario antes del historial/replay y evita caché conversacional
-compartida. La corrección 4.11.0 conecta el guard HTTP estudiantil existente: solo servicio
+compartida. La corrección 4.13.1 conecta el guard HTTP estudiantil existente: solo servicio
 M2M confiable, scope y delegado explícito coincidente con learner_id, más inscripción activa
 en Courses. El docente conserva su acceso y no imputa al alumno del body. No habilita acceso
 humano estudiantil general ni modifica permisos ADMIN. RAG_CHAT continúa opt-in y OFF por defecto.
