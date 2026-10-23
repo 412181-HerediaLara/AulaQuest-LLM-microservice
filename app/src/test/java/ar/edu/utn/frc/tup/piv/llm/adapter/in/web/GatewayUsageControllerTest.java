@@ -123,7 +123,7 @@ class GatewayUsageControllerTest {
   }
 
   @Test
-  void consumptionHumanAdminDoesNotSilentlyOpenUsageOrCallsBeforeSecurityApproval() {
+  void usageAndCallsLeaveTheHumanDecisionToThePermissionCheckAndKeepTheServiceRule() {
     var real = new GoldenSetAuthorization("backoffice-service", "llm.golden-set.manage", "llm:templates");
     var endpoints = new GatewayUsageController(usageLog, budget, real, repository);
     String user = UUID.randomUUID().toString();
@@ -134,10 +134,9 @@ class GatewayUsageControllerTest {
     org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(token);
     try {
       assertThat(real.requireConsumptionAdmin().delegatedUserId()).isEqualTo(UUID.fromString(user));
-      org.assertj.core.api.Assertions.assertThatThrownBy(endpoints::usage)
-          .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class);
-      org.assertj.core.api.Assertions.assertThatThrownBy(() -> endpoints.calls(10))
-          .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class);
+      // The read-or-write permission check is the gate for people; the body guard only needs a user.
+      assertThat(endpoints.usage()).isNotNull();
+      assertThat(endpoints.calls(10)).isNotNull();
       token.setDetails(new ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails(
           user, "synthetic", "trace", java.util.Set.of("STUDENT")));
       org.assertj.core.api.Assertions.assertThatThrownBy(real::requireConsumptionAdmin)

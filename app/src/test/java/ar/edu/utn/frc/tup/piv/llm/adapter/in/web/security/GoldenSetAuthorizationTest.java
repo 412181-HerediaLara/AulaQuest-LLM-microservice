@@ -89,6 +89,27 @@ class GoldenSetAuthorizationTest {
   }
 
   @Test
+  void adminReaderAcceptsAHumanCallerWithoutTheAdminRole() {
+    UUID user = UUID.randomUUID();
+    var token = UsernamePasswordAuthenticationToken.authenticated(user.toString(), null, List.of());
+    token.setDetails(new GatewayCallerDetails(user.toString(), null, null, Set.of(), Set.of()));
+    SecurityContextHolder.getContext().setAuthentication(token);
+
+    var identity = authorization.requireAdminReader();
+
+    assertThat(identity.delegatedUserId()).isEqualTo(user);
+  }
+
+  @Test
+  void adminReaderKeepsTheServiceRuleForServiceCallers() {
+    authenticateAs("gateway-service", "llm:admin", UUID.randomUUID().toString());
+    assertThat(authorization.requireAdminReader().serviceId()).isEqualTo("gateway-service");
+
+    authenticateAs("other", "llm:admin", UUID.randomUUID().toString());
+    assertUnauthorized(authorization::requireAdminReader);
+  }
+
+  @Test
   void requireRejectsAnUntrustedService() {
     authenticateAs("other", "llm:admin", UUID.randomUUID().toString());
     assertUnauthorized(authorization::require);

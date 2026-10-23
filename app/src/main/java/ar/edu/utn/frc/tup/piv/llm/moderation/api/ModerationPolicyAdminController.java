@@ -59,7 +59,7 @@ public class ModerationPolicyAdminController {
   @RequireReadOrWrite(AdminGroup.POLICY)
   @GetMapping(BASE + "/versions")
   public ModerationPolicyVersionsResponse versions() {
-    authorization.requireManager();
+    authorization.requireReader();
     return ModerationPolicyApiMapper.toVersions(service.activeVersion(), service.versions());
   }
 
@@ -80,7 +80,7 @@ public class ModerationPolicyAdminController {
   @RequireReadOrWrite(AdminGroup.POLICY)
   @GetMapping(BASE + "/activations")
   public ModerationPolicyActivationsResponse activations() {
-    authorization.requireManager();
+    authorization.requireReader();
     return ModerationPolicyApiMapper.toActivations(service.activations());
   }
 

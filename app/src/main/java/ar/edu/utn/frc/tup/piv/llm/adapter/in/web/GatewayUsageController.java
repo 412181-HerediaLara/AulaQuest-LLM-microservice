@@ -91,7 +91,7 @@ public class GatewayUsageController {
   @RequireReadOrWrite(AdminGroup.CONSUMPTION)
   @GetMapping("/usage")
   public UsageReport usage() {
-    authorization.require();
+    authorization.requireAdminReader();
     return new UsageReport(
         usageLog.summary().stream().map(GatewayUsageSummaryResponse::from).toList(),
         Arrays.stream(ModelFunction.values())
@@ -108,7 +108,7 @@ public class GatewayUsageController {
   @GetMapping("/calls")
   public List<GatewayCallRecordResponse> calls(
       @RequestParam(defaultValue = "50") int limit) {
-    authorization.require();
+    authorization.requireAdminReader();
     return GatewayCallRecordResponse.from(usageLog.recent(Math.min(Math.max(limit, 1), MAX_CALLS_LIMIT)));
   }
 

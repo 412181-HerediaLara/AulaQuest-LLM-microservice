@@ -60,7 +60,7 @@ public class ModerationPolicyCalibrationController {
   @RequireReadOrWrite(AdminGroup.POLICY)
   @GetMapping(BASE + "/responses")
   public ModerationPolicyResponsesResponse responses() {
-    authorization.requireManager();
+    authorization.requireReader();
     return ModerationPolicyCalibrationApiMapper.toResponses(completion.status());
   }
 
@@ -90,7 +90,7 @@ public class ModerationPolicyCalibrationController {
   @RequireReadOrWrite(AdminGroup.POLICY)
   @GetMapping(BASE + "/versions/{version}/preview")
   public ModerationPolicyPreviewResponse preview(@PathVariable("version") int version) {
-    authorization.requireManager();
+    authorization.requireReader();
     return ModerationPolicyCalibrationApiMapper.toPreview(previews.preview(version));
   }
 }

@@ -109,6 +109,15 @@ public class GoldenSetAuthorization {
     return GatewayIdentitySupport.requireAdminAndScope(trustedService, requiredScope);
   }
 
+  /** Read access to the global AI admin routes: a human caller was already
+   * authorized by the read-or-write permission check, so any gateway user
+   * passes; services keep the standard trusted-service and scope rule.
+   * @return the human actor or the delegated service identity.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+  public CallerIdentity requireAdminReader() {
+    return isHumanCaller() ? HumanPrincipalSupport.requireUser() : require();
+  }
+
   /** Exige el scope estándar (curso/golden set) e identidad delegada.
    * @return la identidad delegada resuelta.
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403

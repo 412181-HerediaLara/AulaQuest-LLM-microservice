@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -35,5 +36,16 @@ public class ModerationCorpusAuthorization {
    *     401 o 403 según falte la identidad, el rol ADMIN o el scope */
   public CallerIdentity requireManager() {
     return GatewayIdentitySupport.requireAdminAndScope(trustedService, requiredScope);
+  }
+
+  /** Read access to the policy routes: a human caller was already authorized by
+   * the read-or-write permission check, so any gateway user passes; services
+   * keep the ADMIN and scope rule of {@link #requireManager()}.
+   * @return the human actor or the delegated service identity
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     401 or 403 when the identity or the service scope is missing */
+  public CallerIdentity requireReader() {
+    return HumanPrincipalSupport.isHumanCaller()
+        ? HumanPrincipalSupport.requireUser() : requireManager();
   }
 }
