@@ -18,7 +18,7 @@ Todas las rutas llevan el prefijo `/api/llm` en Gateway. No inventar otro host n
 |---|---|---|
 | GET /me/ai-consumption | Identidad propia humana o M2M Tutor confiable; estudiante activo en Courses | course_cohort_id obligatorio; from/to opcionales |
 | GET /me/ai-consumption/history | Misma identidad propia y membresía | Cohorte; view MOVEMENTS o RESERVATIONS; from/to; cursor; limit |
-| GET /admin/consumption/credit-policy | ADMIN humano o M2M administrativo existente | Ninguno |
+| GET /admin/consumption/credit-policy | ADMIN humano o M2M administrativo existente; lectura auditada | Ninguno |
 | GET /admin/consumption/credits | ADMIN, lectura auditada | course_cohort_id y student_id obligatorios; from/to opcionales |
 | GET /admin/consumption/credits/history | ADMIN, lectura auditada | Cohorte y alumno; view MOVEMENTS, RESERVATIONS o EVENTS; fechas; cursor; limit; attempt_id/operation_id opcionales |
 | GET /admin/consumption/calls | ADMIN, lectura física durable auditada | Fechas; course_cohort_id, attributed_user_id, financial_student_id, domain, provider, model, deployment_id, attempt_id, operation_id opcionales; cursor; limit |
@@ -69,6 +69,10 @@ El alumno nunca solicita el tercer ejemplo. En el cuarto, usuario atribuido fís
 ## Política accesible y conversión
 
 GET /admin/consumption/credit-policy devuelve la política completa estable. Todos los resúmenes y páginas contienen policy con unit CREDITS, version CREDITS_V1, factor string 100000, exact_scale 3, rounding y explicación pedagógica. La proyección STUDENT no contiene source_unit USD, tarifas ni importes monetarios.
+
+La consulta ADMIN de política registra `AI_CREDIT_POLICY_VIEWED` sobre el recurso estable
+`ai-credit-policy` de la versión consultada, con identidad y correlación existentes. La auditoría
+es obligatoria aunque la política sea constante: si falla, devuelve 503 sin exponer la política.
 
 ```text
 exact_credits(x) = x_USD × 100000
@@ -403,7 +407,7 @@ Todos son sintéticos; no son una tarifa ni un despliegue aprobado:
 | PROFESSOR | Detalle individual | .../credits/students/{student} | ProfessorCreditStudent | Nuevo implementado | Cohorte propia y alumno verificado | Créditos, USD, dominios, serie |
 | PROFESSOR | Historia de cohorte/alumno | .../credits/history | ProfessorCreditHistory | Nuevo implementado | Cohorte; alumno opcional verificado | Movimientos y reservas |
 | PROFESSOR | Asignación/recarga USD | /courses/{cohort}/ai-budget y rutas vigentes | DTO financieros existentes | Existente conservado | Escritura solo con can_write | Administración actual |
-| ADMIN | Política completa | /admin/consumption/credit-policy | AdminCreditPolicy | Nuevo implementado | ADMIN | Fórmula y unidades |
+| ADMIN | Política completa | /admin/consumption/credit-policy | AdminCreditPolicy | Nuevo implementado | ADMIN y auditoría | Fórmula y unidades |
 | ADMIN | Cuenta e historia | /admin/consumption/credits y /history | AdminCreditSummary/History | Nuevo implementado | ADMIN y auditoría | Transparencia financiera |
 | ADMIN | Intentos durables | /admin/consumption/calls | CreditPhysicalCallPage | Nuevo implementado | ADMIN y auditoría | Tarifa aplicada/costo/cargo |
 | ADMIN | Reportes anteriores | /admin/consumption/** ya existentes | DTO vigentes | Existente conservado | Reglas/flag actuales | Panel global anterior |

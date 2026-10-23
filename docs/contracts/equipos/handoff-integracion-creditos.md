@@ -234,7 +234,9 @@ No sumar páginas para reconstruir saldo: hay apertura histórica consolidada, a
 
 ## ADMIN: política, saldo y trazabilidad
 
-La política se obtiene de GET /admin/consumption/credit-policy:
+La política se obtiene de GET /admin/consumption/credit-policy. Esta lectura ADMIN se audita;
+si no puede registrarse, responde 503 sin política. Mostrar error y permitir reintento, sin
+fabricar una política local como reemplazo:
 
 ```json
 {

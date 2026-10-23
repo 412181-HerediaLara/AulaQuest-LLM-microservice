@@ -3135,7 +3135,7 @@ paths:
       tags: ["AI consumption"]
       operationId: "getAiCreditPolicy"
       summary: "ADMIN credit conversion policy"
-      description: "requireConsumptionAdmin: ADMIN humano o M2M administrativo vigente. Política constante, no editable. Fecha de activación no inventada."
+      description: "requireConsumptionAdmin: ADMIN humano o M2M administrativo vigente. Auditoría obligatoria AI_CREDIT_POLICY_VIEWED; si falla, 503 sin exponer la política. Política constante, no editable. Fecha de activación no inventada."
       security: [{"gatewayUser":[]},{"gatewayService":[]}]
       parameters: []
       responses:

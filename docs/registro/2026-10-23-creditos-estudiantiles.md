@@ -23,6 +23,18 @@ Implementación en rama feature/s03/llm-s03-creditos-estudiantes desde develop 4
 
 Regresiones reutilizan EconomicLedgerIT, CreditConsumptionControllerIT y tests de política, mapeo, cursor y contratos. La evidencia definitiva del gate se registra separadamente en la matriz EP-02, sin atribuir resultados de incrementos previos a este código.
 
+## Corrección de revisión PR #286
+
+La [observación de revisión](https://github.com/2026-P4-BE/tpi-llm/pull/286#issuecomment-6370296730)
+identificó una lectura ADMIN de política sin auditoría. La corrección agrega
+`AI_CREDIT_POLICY_VIEWED` sobre `ai-credit-policy`, con identidad estable por versión e identidad
+y correlación del solicitante. Se registra antes de devolver la política; si falla, responde
+503 sin exponerla. No cambia la conversión, el DTO, los permisos ni la contabilidad.
+
+La regresión HTTP comprueba auditoría persistida en PostgreSQL y rechazo sin datos ante fallo,
+y el recorrido M2M incluye ahora la política entre las lecturas auditadas. La evidencia nueva
+debe distinguirse del gate anterior registrado para `479f96d1d`.
+
 ## Preparación Taiga — sin escrituras
 
 Skill taiga-backlog aplicada. Consulta focal de #170 y US #7903, #9839 y #9842; deduplicación de las seis tareas de #7903 y búsqueda de créditos. La tarea #7880 alude a saldo vivo del proveedor: no es este entregable. No hay herramienta de creación expuesta. No se crearon tareas, comentarios ni estados.
@@ -46,4 +58,3 @@ Entregable: seis GET STUDENT/ADMIN y cuatro GET docentes aditivos, CREDITS_V1 ce
 Padre candidato: #7903 (consulta y explicación del saldo que determina admisión), con **encaje de alcance pendiente**: su texto histórico dice “sin endpoint nuevo” y no cubre íntegramente transparencia ADMIN. No añadir artificialmente la tarea ni reabrir #9839/#9842 Done. Antes de crear, confirmar extensión de una US existente o aprobar una US propia; no se inventa ID. No hace falta resolverlo para completar el código autorizado.
 
 Fuentes: decisión explícita de esta sesión y contrato versionado. Sin modificaciones a requisitos oficiales ni tareas de terceros.
-
