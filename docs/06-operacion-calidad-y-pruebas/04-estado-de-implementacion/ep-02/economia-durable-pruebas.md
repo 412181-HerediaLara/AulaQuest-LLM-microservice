@@ -1,5 +1,62 @@
 # Economía durable — matriz y evidencia de validación
 
+## PR #278 reconciliada — OpenAPI 4.13.1 — PASS (2026-10-23)
+
+Base final consultada: `c3ccc049b5941471693e3a4a7b775b7f3bd2d56e`, con #274,
+#277, #281, #282 y #276 integradas. Flyway llega a V180: todas esas migraciones
+provienen de develop, sin SQL nuevo ni histórico modificado por esta corrección.
+
+HEAD de código, tests, contratos y configuración validado:
+**`73fa301bc022745761d1dd095b0210ba9cff1460`**. El commit posterior de evidencia
+solo modifica este documento. No se atribuye una ejecución Maven nueva a ese commit.
+
+Se preservaron Authoring, NUMERIC/CLOZE y el agente en chat/foros. Los conflictos
+reales fueron versión y changelog de OpenAPI: 4.13.1 conserva los tres incrementos
+y la aclaración de RAG. El runbook advierte que el fallback personal puede devolver
+429 después de consumo auxiliar y explica el gasto institucional sin debitar al alumno.
+No se cambiaron permisos, precios, umbrales, dependencias, flags ni instrucciones.
+
+| Control desde la raíz | Resultado | Log fuera del repositorio |
+|---|---|---|
+| `git diff --check` | PASS, antes y después del gate | Comprobación local |
+| `.\mvnw.cmd -B clean compile` | BUILD SUCCESS, 41,415 s | pr278-final3-compile.log |
+| `.\mvnw.cmd -B clean verify '-Dintegration=true'` | BUILD SUCCESS, 28 min 35 s; reactor completo | pr278-final3-verify.log |
+| Checkstyle / PMD mediante verify | PASS, sin violaciones | pr278-final3-verify.log |
+| `.\mvnw.cmd -B jacoco:report` | BUILD SUCCESS, 13,878 s | pr278-final3-jacoco.log |
+| `.\mvnw.cmd -B -pl app jacoco:check@check` | All coverage checks have been met, 5,056 s | pr278-final3-coverage.log |
+
+Totales de XML Surefire/Failsafe: **7943 unitarias y 1600 IT**, cero fallos y errores;
+11 unitarias y 3 IT omitidas. **9543 reportadas, 9529 ejecutadas satisfactoriamente**.
+App: 7821 unitarias (9 omitidas) y 1574 IT (3 omitidas). Proveedores: 59 unitarias
+(2 omitidas). Laboratorios: 63 unitarias y 26 IT, sin omisiones.
+PostgreSQL/Testcontainers, esquema limpio y upgrades se ejecutaron realmente.
+Sin omisiones en EconomicLedgerIT (49), GatewayBudgetConcurrencyIT (11),
+GatewayEconomicUpgradeIT (10), GatewayPhysicalAccountingIT (33),
+TutorEconomicBudgetIT (14) y AgentChatForumIT (3).
+
+JaCoCo app: instrucciones 219167 cubiertas / 8923 sin cubrir (**96,0879 %**),
+líneas 41803 / 1773 (**95,9312 %**), ramas 14467 / 2445 (**85,5428 %**).
+Se aprobaron el piso global del 90 % de instrucciones y los controles específicos.
+Las omisiones conservan las precondiciones identificadas debajo: corpus/claves/opt-in,
+modelo ONNX real ausente, Promtool desde Maven y el favorito previamente deshabilitado
+por la FK histórica de V104. Ninguna omisión fue introducida para pasar el gate.
+Promtool aprobó adicionalmente por Git Bash, exit 0 (pr278-final3-promtool.log);
+esto no transforma el caso JUnit omitido en aprobado.
+
+Selecciones focalizadas: 34 unitarias al integrar dd09e1cde; 5 de contratos después
+de #282; 44 de agente/RAG/contratos después de #276. Cero fallos/errores/omisiones;
+no se suman como pruebas distintas porque se superponen.
+El primer gate de esta sesión se interrumpió al entrar #282 y no acredita un PASS.
+El segundo aprobó sobre c52025a0c (base 17c9f3294; 7859 unitarias, 1595 IT,
+14 omisiones; 44 min 57 s), pero no valida #276, que entró después.
+El gate definitivo es exclusivamente el de 73fa301bc registrado arriba.
+
+Límites: pruebas locales con proveedores simulados, no E2E desplegada ni ONNX real.
+Sin push, merge en GitHub, despliegue o escrituras Taiga. Los checks remotos originales
+no iniciaron por facturación/límite de Actions; no son evidencia de tests ejecutados.
+La review conserva CHANGES_REQUESTED aunque su texto no identifica bloqueantes:
+requiere nueva revisión humana, sin descartarla o aprobarla automáticamente.
+
 ## Cierre de integración 4.11.0 — PASS (2026-10-22)
 
 Base: `81dedd07625546aec247220a3a5b33a34b3bf9c1`; rama
