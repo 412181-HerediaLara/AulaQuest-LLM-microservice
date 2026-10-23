@@ -32,12 +32,12 @@ public class RoundRobinModerationRouter {
   /** Resultado del ruteo: el veredicto, o por qué no lo hubo.
    * @param verdict veredicto con severidad, o {@code null} si nadie respondió
    * @param outOfService sin veredicto: true si la IA está fuera de servicio
-   *     (sin proveedores, breakers abiertos o sin cuota), false si fue un corte
-   *     pasajero que la cola puede resolver */
+   *     (sin cuota del día), false si fue un corte pasajero, breakers abiertos
+   *     o sin candidatos: lo resuelve la cola */
   public record Routing(ProviderVerdict verdict, boolean outOfService) {
-    /** IA fuera de servicio: deciden los detectores deterministas. */
+    /** IA sin cuota: deciden los detectores deterministas. */
     public static final Routing OUT_OF_SERVICE = new Routing(null, true);
-    /** Corte pasajero (error, timeout): PENDING y cola. */
+    /** Corte pasajero, breakers abiertos o sin candidatos: PENDING y cola. */
     public static final Routing UNANSWERED = new Routing(null, false);
   }
 
@@ -125,23 +125,27 @@ public class RoundRobinModerationRouter {
    * falla, prueba el siguiente (failover). No pensado para extensión.
    * @param request candidato a verificar
    * @return el primer veredicto, o vacío si no hubo proveedor que respondiera */
-  public Optional<ProviderVerdict> classify(ClassificationRequest request) {
+  public final Optional<ProviderVerdict> classify(ClassificationRequest request) {
+    // Final: un doble o decorador sobrescribe route(), así no queda desconectado
+    // del caso de uso en vivo, que llama a route().
     return Optional.ofNullable(route(request).verdict());
   }
 
   /** Como {@link #classify}, pero sin veredicto dice si la IA está fuera de
-   * servicio o fue un corte pasajero. No pensado para extensión.
+   * servicio (solo sin cuota) o fue un corte pasajero. Punto de extensión.
    * @param request candidato a verificar
    * @return el veredicto, o el motivo de que no lo haya */
   public Routing route(ClassificationRequest request) {
     List<ModerationClassifierCandidate> current = candidates.get();
     int n = current.size();
     if (n == 0) {
-      return Routing.OUT_OF_SERVICE;
+      // Sin candidatos es un error de configuración: falla del lado seguro.
+      return Routing.UNANSWERED;
     }
 
     int start = routingMode == ModerationRoutingMode.PRIORITY ? 0 : counter.getAndIncrement();
     int attempts = 0;
+    boolean noQuota = false;
     boolean blip = false;
 
     for (int i = 0; i < n && attempts < maxAttempts; i++) {
@@ -152,13 +156,15 @@ public class RoundRobinModerationRouter {
       attempts++;
       try {
         return new Routing(severity.assess(candidate.classifier().classify(request)), false);
-      } catch (ModerationQuotaExhaustedException ignored) {
-        // Sin cuota no es un corte pasajero: sigue con el próximo.
+      } catch (ModerationQuotaExhaustedException e) {
+        noQuota = true;
       } catch (RuntimeException e) {
         blip = true;
       }
     }
-    return blip ? Routing.UNANSWERED : Routing.OUT_OF_SERVICE;
+    // Un breaker abierto también sale de errores pasajeros: no alcanza para
+    // publicar sin IA. Solo la cuota agotada, sin otra falla, es fuera de servicio.
+    return noQuota && !blip ? Routing.OUT_OF_SERVICE : Routing.UNANSWERED;
   }
 
   /** No pensado para extensión.

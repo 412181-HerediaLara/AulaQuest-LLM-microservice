@@ -22,9 +22,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** Respaldo sin IA (spec 20): reglas escritas que solo actúan cuando ningún
- * proveedor respondió. Prima la precisión: ante la duda devuelve NONE y el
- * candidato queda PENDING. Las listas viven en {@code moderation/fallback/} y
- * las mide FallbackRuleEngineCorpusTest contra el corpus. */
+ * proveedor respondió. Prima la precisión: ante la duda devuelve NONE (PENDING
+ * ante un corte; sin cuota o sin reintentos, se publica: contrato §3.3). Listas
+ * en {@code moderation/fallback/}, medidas por FallbackRuleEngineCorpusTest. */
 @Component
 public class FallbackRuleEngine implements FallbackModerationPort {
 

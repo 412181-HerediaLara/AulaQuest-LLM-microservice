@@ -212,15 +212,18 @@ Un candidato que un proveedor marca con puntaje bajo (por debajo de nuestro umbr
 > estándar al recibir `ALLOW`. La marca "no verificado por IA" se preserva internamente en `llm-service`
 > para auditoría.
 >
-> **Ampliación (2026-10-23): la misma excepción vale con la IA fuera de servicio.** Si la moderación se queda
-> sin cuota (presupuesto del día agotado) o todos los proveedores tienen el *breaker* abierto (por ejemplo,
-> un proveedor sin saldo), los detectores deterministas deciden **en el momento**, igual que en un curso sin
-> IA: amenaza ⇒ `BLOCK`/`HIGH`, insulto ⇒ `BLOCK`/`MEDIUM`, lo que no marcan ⇒ `ALLOW`/`LOW`, siempre con
-> `classifier_used = "deterministic"`. La posible **autolesión** no se publica: queda `PENDING` y sale **enseguida**
-> el evento `MODERATION_DECISION_EXPIRED`, así chat la manda a revisión del docente (§4.3, punto 5). Esto
-> último vale también para los cursos sin IA. Un corte **pasajero** (un proveedor lento, un error suelto)
-> **no** es "fuera de servicio": sigue siendo `PENDING` + cola. Si los detectores deterministas están apagados
-> (`LLM_MODERATION_FALLBACK_ENABLED=false`), nunca se publica sin IA: todo sigue como un corte pasajero.
+> **Ampliación (2026-10-23, pendiente de conformidad de G02): la misma excepción vale sin cuota.** Si la
+> moderación se queda **sin cuota** (presupuesto del día agotado), los detectores deterministas deciden **en el
+> momento**, igual que en un curso sin IA: amenaza ⇒ `BLOCK`/`HIGH`, insulto ⇒ `BLOCK`/`MEDIUM`, lo que no
+> marcan ⇒ `ALLOW`/`LOW`, siempre con `classifier_used = "deterministic"`. La posible **autolesión** no se publica:
+> queda `PENDING` y sale **enseguida** el evento `MODERATION_DECISION_EXPIRED`, así chat la manda a revisión del
+> docente (§4.3, punto 5). Esto último vale también para los cursos sin IA.
+>
+> **No** cuentan como "sin cuota", y siguen `PENDING` + cola: un corte pasajero (proveedor lento, error suelto),
+> todos los proveedores con el *breaker* abierto (un breaker se abre también por errores pasajeros) y la
+> falta de proveedores configurados (error de configuración: falla del lado seguro). Un proveedor sin saldo
+> abre su breaker, así que entra por la cola: a los 5 reintentos decide el determinista (§4.1). Si los
+> detectores deterministas están apagados (`LLM_MODERATION_FALLBACK_ENABLED=false`), nunca se publica sin IA.
 > Chat no cambia nada: los valores ya existen en la v1.
 
 ### 3.4 Errores
@@ -232,7 +235,7 @@ Formato RFC 7807 (`application/problem+json`) con `error` (código corto) y `req
 | `400` | `validation_error` | Pedido inválido (falta un campo, excede un tope, posición repetida) | Es un bug de chat. Tratar el mensaje como `PENDING` y registrar el error. No reintentar igual |
 | `401` | — | Sin identidad o sin el scope `llm.moderation.decide` | Bug de configuración. Tratar como `PENDING` |
 | `422` | `idempotency_key_reused` | Misma clave con otro `candidate` | Bug de chat: debía usar un `message_id` nuevo |
-| `5xx`, `429`, timeout de red | — | Falla de infraestructura (base de datos, Gateway). **Un proveedor caído o sin cuota no genera error**: devolvemos `PENDING`, o la decisión determinista si la IA está fuera de servicio (§3.3) | Tratar como `PENDING` y reintentar (§4.3) |
+| `5xx`, `429`, timeout de red | — | Falla de infraestructura (base de datos, Gateway). **Un proveedor caído o sin cuota no genera error**: devolvemos `PENDING`, o la decisión determinista si la moderación está sin cuota (§3.3) | Tratar como `PENDING` y reintentar (§4.3) |
 
 ---
 
@@ -248,7 +251,7 @@ POST /decisions ─┬─► ALLOW / LOW                        (final; chat pub
 ```
 
 - **Nunca hay `ALLOW` automático** para algo que el diccionario ya marcó y no pudimos verificar, salvo la
-  excepción de §3.3 (curso sin IA o IA fuera de servicio), donde decide el determinista.
+  excepción de §3.3 (curso sin IA o moderación sin cuota), donde decide el determinista.
 - Si la cola agota sus reintentos, **decide el determinista** antes de rendirse: lo que resuelve sale como
   `MODERATION_DECISION_RESOLVED` (`ALLOW` o `BLOCK`); solo lo que no resuelve (posible autolesión, o detectores
   apagados) sale como `MODERATION_DECISION_EXPIRED`. El vencimiento por 24 h no cambia.
@@ -481,9 +484,9 @@ y agrega por su lado las que detecta su diccionario (`SPAM_NON_ACADEMIC`, `ACADE
 
 | Escenario | Qué pasa | Quién actúa |
 |---|---|---|
-| Un proveedor falla o su *breaker* está abierto | Se prueba el siguiente en el orden de prioridad (máx. 2 intentos, 2,1 s en total) | `llm-service` |
+| Un proveedor falla o su *breaker* está abierto | Se prueba el siguiente en el orden de prioridad (máx. 2 intentos, 2,1 s en total); si ninguno responde, `PENDING` + cola | `llm-service` |
 | Ningún proveedor responde en 2,1 s (corte pasajero) | Respuesta `PENDING` + cola | `llm-service` |
-| IA fuera de servicio: sin cuota del día o todos los *breakers* abiertos | Decide el determinista en el momento (§3.3); la posible autolesión queda `PENDING` y sale `EXPIRED` enseguida | `llm-service` |
+| Moderación sin cuota del día | Decide el determinista en el momento (§3.3); la posible autolesión queda `PENDING` y sale `EXPIRED` enseguida | `llm-service` |
 | `llm-service` caído o `5xx` o `429` en el Gateway | Chat lo trata como `PENDING` y reintenta (§4.3). El chat **no se cae**, porque los no-candidatos no nos usan | chat |
 | Timeout de chat antes de que guardemos algo | Reintento con la misma clave. No hay duplicados: es idempotente | chat |
 | Kafka caído al resolver un `PENDING` | La decisión queda guardada y el evento sale por el outbox cuando vuelve (al menos una vez) | `llm-service` |
@@ -543,6 +546,9 @@ y agrega por su lado las que detecta su diccionario (`SPAM_NON_ACADEMIC`, `ACADE
 
 - **OpenAPI** pasa de `2.0.0` a **`3.0.0`** (cambio incompatible: severidad en inglés, `category` nueva,
   `course_cohort_id` obligatorio, `sender_role` eliminado). Nadie integró todavía el borrador 1.2.0.
+- **OpenAPI `4.1.0` (2026-10-23, pendiente de conformidad de G02):** el cable no cambia. Excepción a H-1 ampliada
+  a "sin cuota" y a los `PENDING` que agotan los reintentos (§3.3, §4.1); breakers abiertos y sin proveedores
+  siguen `PENDING`. Ejemplo nuevo `allowWithoutQuota`. Hay que avisarle a chat por escrito (§10).
 - **OpenAPI `4.0.1` (2026-10-15):** solo texto: el corte interno es 2,1 s (decía 800 ms) y el llamador registrado es `notifications-service`. No cambia el cable.
 - **OpenAPI `4.0.0`:** el scope pasa de `moderation:decide` a **`llm.moderation.decide`**. El registro de la
   plataforma solo admite scopes `segmento.recurso.verbo` y rechazaba el nombre anterior, así que nunca se pudo
@@ -674,7 +680,7 @@ recalibra con el diccionario nuevo ya desplegado.
 | 2026-10-06 | Reversión sin texto, solo métrica | Julieta Disca |
 | 2026-10-06 | Regla de proyecto (no es decisión de G02 ni de G03): `snake_case` en HTTP **y** en payloads Kafka; el sobre de 6 campos, los headers y los enums no cambian. Aplica a ambos equipos | Nivel proyecto |
 | 2026-10-06 | Evento `EXPIRED`; chat reintenta con la misma clave (≤ 3 veces, ≤ 10 s); `course_cohort_id` y `sender_id` obligatorios; sin `language` ni `origin` en la v1 | Julieta Disca |
-| 2026-10-23 | Excepción a H-1 ampliada a la IA fuera de servicio (sin cuota o todos los *breakers* abiertos): decide el determinista en el momento; la posible autolesión va al docente enseguida (`EXPIRED`), también en cursos sin IA; al agotar los 5 reintentos de la cola decide el determinista y solo lo que no resuelve vence. Un corte pasajero sigue `PENDING`. Sin cambios de cable (§3.3) | Julieta Disca; falta avisar a G02 |
+| 2026-10-23 | Excepción a H-1 ampliada a la moderación sin cuota (revisión de la PR #285: breakers abiertos y sin proveedores siguen `PENDING`): decide el determinista en el momento; la posible autolesión va al docente enseguida (`EXPIRED`), también en cursos sin IA; al agotar los 5 reintentos de la cola decide el determinista y solo lo que no resuelve vence. Un corte pasajero sigue `PENDING`. Sin cambios de cable (§3.3) | Julieta Disca; falta avisar a G02 |
 
 ### Anexo D — Glosario mínimo
 
@@ -709,4 +715,4 @@ cambia, hay que subir su versión y actualizar esta fila en el mismo cambio, y a
 
 | Archivo | Versión | SHA-256 |
 |---|---|---|
-| `llm-service-v1-moderacion.openapi.yaml` | 4.0.1 | `d5ac4bc698cc6ce1ba861d843add597b7833a9cf198040a35f31cd75470d8d88` |
+| `llm-service-v1-moderacion.openapi.yaml` | 4.1.0 | `3ecf59992af76de5686b2e585447c54e772ae74716055e5fee4e96199aadc4a9` |

@@ -56,14 +56,18 @@ final class NoAiModeration {
   /** ALLOW deterministic (severidad BAJA) con log y métrica internos.
    * @param command candidato, contexto y clave de idempotencia
    * @param metrics métricas de moderación; {@code null} si no se cableó
+   * @param outage true si el curso tiene IA y faltó la cuota (métrica aparte)
    * @return la decisión, sin persistir */
-  static ModerationDecision allow(ModerationDecisionCommand command, ModerationMetricsService metrics) {
+  static ModerationDecision allow(
+      ModerationDecisionCommand command, ModerationMetricsService metrics, boolean outage) {
     String key = command.messageId();
     LOG.info(
         "Moderación sin IA: ALLOW deterministic para idempotency_key='{}', course_cohort_id='{}',"
-            + " unverified_no_ai=true",
-        LogSafe.value(key), LogSafe.value(command.courseId()));
-    if (metrics != null) {
+            + " unverified_no_ai=true, outage={}",
+        LogSafe.value(key), LogSafe.value(command.courseId()), outage);
+    if (metrics != null && outage) {
+      metrics.recordUnverifiedOutage(command.courseId());
+    } else if (metrics != null) {
       metrics.recordUnverifiedNoAi(command.courseId());
     }
     return ModerationDecision.verdict(

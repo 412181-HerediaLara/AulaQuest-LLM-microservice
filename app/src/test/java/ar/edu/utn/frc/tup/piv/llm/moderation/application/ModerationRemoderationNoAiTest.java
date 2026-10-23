@@ -182,6 +182,8 @@ class ModerationRemoderationNoAiTest {
         verify(eventPublisher, never()).publishDecisionResolved(any());
         verify(eventPublisher).publishDecisionExpired(any());
         verify(queue).markFailed(4);
+        assertThat(meterRegistry.get("llm.moderation.queue.failed").counter().count())
+                .as("también cuenta para la alerta de FAILED").isEqualTo(1.0);
     }
 
     @Test

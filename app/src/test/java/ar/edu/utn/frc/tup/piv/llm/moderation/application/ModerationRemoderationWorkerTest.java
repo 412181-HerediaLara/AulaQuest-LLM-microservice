@@ -199,6 +199,11 @@ class ModerationRemoderationWorkerTest {
         verify(queue, never()).markFailed(1);
         verify(eventPublisher, never()).publishDecisionExpired(any());
         assertThat(meters.get("llm.moderation.queue.failed").counter().count()).isZero();
+        if ("NONE".equals(detected)) {
+            // Curso con IA sin reintentos: métrica aparte de la de cursos sin IA.
+            assertThat(meters.get(ModerationMetricsService.UNVERIFIED_OUTAGE_COUNTER).counter().count()).isEqualTo(1.0);
+            assertThat(meters.find(ModerationMetricsService.UNVERIFIED_NO_AI_COUNTER).counter()).isNull();
+        }
     }
 
     /** 3A / 2A: what the detectors cannot settle (possible self-harm) still goes to the teacher. */

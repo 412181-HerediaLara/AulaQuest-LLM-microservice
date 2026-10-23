@@ -495,17 +495,43 @@ class ModerationCandidateDecisionServiceTest {
         assertThat(decision.getSeverity()).isEqualTo("ALTA");
     }
 
-    // 1B / 2A: con la IA fuera de servicio (sin cuota, breakers abiertos) decide el determinista al toque.
+    // 1B / 2A: sin cuota (IA fuera de servicio) decide el determinista al toque.
 
     private final ModerationEventPublisherPort publisher = mock(ModerationEventPublisherPort.class);
+    private final io.micrometer.core.instrument.simple.SimpleMeterRegistry meters =
+            new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+    private final ModerationCandidateDecisionService withNotices = new ModerationCandidateDecisionService(
+            repository, queue, router, 800, fallback);
 
     private ModerationCandidateDecisionService outOfServiceAndFallbackSays(FallbackVerdict verdict) {
         when(repository.findLatestByKey("msg-1")).thenReturn(Optional.empty());
         when(router.route(any())).thenReturn(Routing.OUT_OF_SERVICE);
         when(fallback.evaluate(any())).thenReturn(verdict);
         when(fallback.active()).thenReturn(true);
-        withFallback.setExpiredNotices(publisher);
-        return withFallback;
+        withNotices.setNoAiSupport(null, new ModerationMetricsService(null, meters));
+        withNotices.setExpiredNotices(publisher);
+        return withNotices;
+    }
+
+    @Test
+    void anAllowWithoutQuotaIsCountedApartFromCoursesWithoutAi() {
+        outOfServiceAndFallbackSays(FallbackVerdict.NONE).decideCandidate(command("dejá de molestar"));
+
+        assertThat(meters.get(ModerationMetricsService.UNVERIFIED_OUTAGE_COUNTER).counter().count()).isEqualTo(1.0);
+        assertThat(meters.find(ModerationMetricsService.UNVERIFIED_NO_AI_COUNTER).counter()).isNull();
+    }
+
+    @Test
+    void aRetryOfASelfHarmAlreadyPendingDoesNotSendASecondExpired() {
+        var service = outOfServiceAndFallbackSays(FallbackVerdict.SELF_HARM);
+        ModerationDecision stored = ModerationDecision.pending("msg-1", "ENGINE_UNAVAILABLE", "none", 0L, "h");
+        // Otra request con la misma clave ganó la carrera: persist devuelve su fila, no la nuestra.
+        when(repository.insertIfAbsent(any(), any(), any(), any())).thenReturn(stored);
+
+        var decision = service.decideCandidate(command("me quiero matar"));
+
+        assertThat(decision.getIncidentId()).isEqualTo(stored.getIncidentId());
+        verify(publisher, never()).publishDecisionExpired(any());
     }
 
     @Test

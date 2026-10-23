@@ -22,7 +22,7 @@ El respaldo es un juez **sin IA, con reglas escritas**, que actúa solo en ese m
 Mientras alguna IA responda, el respaldo no interviene.
 
 > **Actualización 2026-10-23 (contrato §3.3).** Lo de arriba vale para un **corte pasajero**. Si la IA está
-> **fuera de servicio** (sin cuota del día o todos los *breakers* abiertos), el respaldo decide como en un
+> **sin cuota del día** (los *breakers* abiertos siguen como corte pasajero), el respaldo decide como en un
 > curso sin IA: lo que no marca se **publica** (`ALLOW deterministic`) y la posible autolesión va al docente
 > enseguida (`EXPIRED`). Lo mismo cuando la cola agota sus 5 reintentos. Con el respaldo apagado, sin IA nunca
 > se publica nada.

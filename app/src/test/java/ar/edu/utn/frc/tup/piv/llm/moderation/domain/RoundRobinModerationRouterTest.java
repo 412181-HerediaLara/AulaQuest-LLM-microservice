@@ -265,16 +265,26 @@ class RoundRobinModerationRouterTest {
   }
 
   @Test
-  void withEveryBreakerOpenTheAiIsOutOfService() {
+  void everyBreakerOpenIsNotOutOfService() {
+    // Un breaker se abre por errores pasajeros: no alcanza para publicar sin IA (revisión PR #285).
     CountingClassifier omni = new CountingClassifier("omni");
     RoundRobinModerationRouter router = new RoundRobinModerationRouter(
         List.of(candidate("omni", omni)), availableSet(Set.of()), POLICY);
 
     RoundRobinModerationRouter.Routing routing = router.route(REQ);
 
-    assertThat(routing.verdict()).isNull();
-    assertThat(routing.outOfService()).isTrue();
+    assertThat(routing).isEqualTo(RoundRobinModerationRouter.Routing.UNANSWERED);
     assertThat(omni.calls.get()).isZero();
+  }
+
+  @Test
+  void withoutQuotaOnTheOnlyProviderLeftTheAiIsOutOfService() {
+    RoundRobinModerationRouter router = new RoundRobinModerationRouter(
+        List.of(candidate("omni", new CountingClassifier("omni")),
+            candidate("llama-guard", request -> { throw new ModerationQuotaExhaustedException(null); })),
+        availableSet(Set.of("llama-guard")), POLICY);
+
+    assertThat(router.route(REQ)).isEqualTo(RoundRobinModerationRouter.Routing.OUT_OF_SERVICE);
   }
 
   @Test
@@ -302,12 +312,13 @@ class RoundRobinModerationRouterTest {
   }
 
   @Test
-  void withoutProvidersThereIsNoAiAndAnAnswerIsNotOutOfService() {
+  void withoutCandidatesItFailsOnTheSafeSideAndAnAnswerIsNotOutOfService() {
+    // Sin candidatos es un error de configuración: PENDING, nunca publicar (revisión PR #285).
     RoundRobinModerationRouter none = new RoundRobinModerationRouter(List.of(), allAvailable(), POLICY);
     RoundRobinModerationRouter answering = new RoundRobinModerationRouter(
         List.of(candidate("omni", new CountingClassifier("omni"))), allAvailable(), POLICY);
 
-    assertThat(none.route(REQ).outOfService()).isTrue();
+    assertThat(none.route(REQ)).isEqualTo(RoundRobinModerationRouter.Routing.UNANSWERED);
     assertThat(answering.route(REQ).outOfService()).isFalse();
     assertThat(answering.route(REQ).verdict().provider()).isEqualTo("omni");
   }
