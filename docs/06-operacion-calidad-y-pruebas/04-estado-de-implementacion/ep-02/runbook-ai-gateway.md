@@ -1,13 +1,13 @@
 # Runbook — AI Gateway (llm-service)
 
-## Cierre de integración 4.11.0: RAG, ONNX local y Tutor personal
+## Cierre de integración 4.11.1: RAG, ONNX local y Tutor personal
 
-Código sobre base `81dedd076`; no acredita despliegue. No cambiar .env ni activar
+Código reconciliado con develop `dd09e1cde`; no acredita despliegue. No cambiar .env ni activar
 ENFORCE como parte de la publicación de esta rama. Todos los escritores deben estar
 actualizados antes de una activación operativa autorizada.
 
-1. Comprobar SHA candidato y cadena Flyway vigente. V177 es la base de este incremento,
-   sin nueva migración; #274 propone V178 y debe revisarse si se integra.
+1. Comprobar SHA candidato y cadena Flyway vigente. La integración de #274 ya incorpora
+   V178; este cierre económico no añade migraciones. No editar ni repetir SQL histórico.
 2. RAG estudiantil: servicio configurado en llm.rag.trusted-service, scope
    llm.rag.required-scope y delegado explícito igual a learner_id. Courses debe acreditar
    estudiante activo de la cohorte; el cuerpo no acredita identidad. No usar workbench
@@ -22,9 +22,15 @@ actualizados antes de una activación operativa autorizada.
 5. Tutor personal: activación USER del docente conforme a #265. Clasificador y embeddings
    del sistema siguen bajo el saldo del alumno. La respuesta personal no exige precio
    financiero del sistema. Si falla o ya no está activada, el fallback del sistema debe
-   autorizar capacidad y precio antes del despacho; puede responder 429/503.
+   autorizar capacidad y precio antes del despacho; puede responder 429/503 después
+   de que clasificador/embeddings del sistema ya consumieron y liquidaron su costo.
+   Ese rechazo no garantiza costo cero: no reenviar automáticamente ni cambiar la
+   clave idempotente para reintentar. El intento personal sigue fuera del débito del alumno.
 6. No sumar personal_keys, fondos declarados y saldo financiero. El tope personal observado
    no garantiza un límite duro con solicitudes concurrentes o costos NULL.
+7. El chat docente permanece institucional: no debita la cuenta individual del alumno
+   del body. Su gasto físico corresponde al curso/plataforma y se observa en los reportes;
+   esta excepción no crea una liquidación ni una autoridad financiera COURSE nueva.
 
 ### Errores para consumidores (#7919 / contrato común #270)
 
