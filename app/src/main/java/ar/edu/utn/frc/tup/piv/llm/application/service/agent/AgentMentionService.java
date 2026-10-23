@@ -355,11 +355,13 @@ public class AgentMentionService {
                     ModelFunction.TUTOR, systemPrompt, userPrompt, modelTimeout, actor));
     String generatedReply = modelResult != null ? modelResult.text() : "";
 
-    // 7. Sanitización de auto-mención (LLM-S18-H02 · CA3 / T2)
-    String sanitizedReply =
+    // 7. Sanitización de auto-mención (LLM-S18-H02 · CA3 / T2) y largo de la
+    // respuesta: se acota antes de moderar, que es lo que se publica.
+    String sanitizedReply = AgentAnswerLength.shorten(
         selfMentionSanitizer != null
             ? selfMentionSanitizer.sanitizeText(generatedReply)
-            : generatedReply;
+            : generatedReply,
+        AgentMentionLimits.ANSWER_MAX_CHARS);
 
     // 8. Interceptor síncrono de moderación previa (CA3, Escenario 3, T4)
     ModerationDecisionCommand modCommand =
