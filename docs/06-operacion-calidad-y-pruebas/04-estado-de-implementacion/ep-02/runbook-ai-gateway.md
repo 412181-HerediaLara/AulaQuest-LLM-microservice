@@ -1,8 +1,8 @@
 # Runbook — AI Gateway (llm-service)
 
-## Cierre de integración 4.11.1: RAG, ONNX local y Tutor personal
+## Cierre de integración 4.12.1: RAG, ONNX local y Tutor personal
 
-Código reconciliado con develop `dd09e1cde`; no acredita despliegue. No cambiar .env ni activar
+Código reconciliado con develop `17c9f3294`; no acredita despliegue. No cambiar .env ni activar
 ENFORCE como parte de la publicación de esta rama. Todos los escritores deben estar
 actualizados antes de una activación operativa autorizada.
 
