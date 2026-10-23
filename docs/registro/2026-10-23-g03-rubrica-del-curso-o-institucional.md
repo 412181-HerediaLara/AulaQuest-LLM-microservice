@@ -28,17 +28,18 @@ terminaba en `RETRY_EXHAUSTED` y el alumno quedaba sin nota.
    3. si tampoco hay, la institucional (`llm.evaluation.rubric-version-id`).
 2. Una calibración vencida no cuenta (por rúbrica nueva, golden set, skills o tiempo), porque la corrida queda `EXPIRED`.
    El curso vuelve a la institucional hasta que recalibre.
-3. Una rúbrica calibrada `MODULAR_CUSTOM` con `llm.evaluation.modular-rubrics.enabled` apagado también cae a la
+3. Una asignación al desafío que no está `PASSED` sigue sin caer a la del curso (`CalibratedRubricAdapter`), pero
+   ahora cae a la institucional en vez de diferirse. Hoy no hay asignaciones por desafío y `ATTEMPT_CLOSED` no trae
+   `challenge_id` (#4463).
+4. Una rúbrica calibrada `MODULAR_CUSTOM` con `llm.evaluation.modular-rubrics.enabled` apagado también cae a la
    institucional, con un `WARN` que nombra el intento, la versión y el curso. Tema 05 sigue aceptando solo las
    5 claves institucionales.
-4. Cada intento deja un `INFO` con el origen de la rúbrica (calibrada o institucional), la versión y el curso.
-5. Con el flag apagado no cambia nada: siempre se usa la institucional.
-6. Una rúbrica configurada inválida se sigue difiriendo con `RUBRIC_UNAVAILABLE`, como antes.
+5. Cada intento deja un `INFO` con el origen de la rúbrica (calibrada o institucional), la versión y el curso.
+6. Con el flag apagado no cambia nada: siempre se usa la institucional.
+7. Una rúbrica configurada inválida se sigue difiriendo con `RUBRIC_UNAVAILABLE`, como antes.
 
 ## Qué queda igual
 
-- La asignación al desafío que no está `PASSED` no cae a la del curso (`CalibratedRubricAdapter`): ahora cae a la
-  institucional. Hoy no hay asignaciones por desafío y `ATTEMPT_CLOSED` no trae `challenge_id` (#4463).
 - La compuerta de calibración (`llm.evaluations.calibration-gate-enabled`, #7804) sigue apagada y aparte.
 - El contrato con Tema 05 (`docs/contracts/equipos/tema-05-desafios-practicos.md`) no se tocó. Igual que en el
   registro del 15/10, se ajusta con su conformidad.
@@ -52,6 +53,14 @@ terminaba en `RETRY_EXHAUSTED` y el alumno quedaba sin nota.
 - Comentarios: `application.yml` (bloque `rubric-from-calibration`), `compose.server.yaml` y `ADR-003`.
 
 Sin migración, sin cambios en OpenAPI ni AsyncAPI, y sin dependencias nuevas.
+
+## Documentos
+
+- Corregidos: `ADR-003` (fila `LLM_EVALUATION_RUBRIC_FROM_CALIBRATION_ENABLED`), y el banner de reemplazo parcial
+  en el registro [g03-evaluador-rubrica-desde-calibracion](2026-10-15-g03-evaluador-rubrica-desde-calibracion.md).
+- Históricos que nombran la regla anterior y no se reescriben:
+  [g03-evaluador-en-el-servidor](2026-10-15-g03-evaluador-en-el-servidor.md) y
+  [g03-evaluador-usa-prompt-detallado](2026-10-22-g03-evaluador-usa-prompt-detallado.md).
 
 ## Encendido en el servidor (paso manual, con OK de Lucas)
 
