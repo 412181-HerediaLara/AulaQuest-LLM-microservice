@@ -1,5 +1,17 @@
 # Sprint 3 — infraestructura económica interna del Gateway
 
+## Créditos — incremento de lectura 4.14.0
+
+Se agrega CREDITS_V1 (100.000 créditos/USD), derivado centralmente del ledger actual.
+No cambia inicialización, recargas, pagadores, reservas, costos ni enforcement.
+STUDENT usa /me/ai-consumption y su historial; ADMIN consulta política, cuenta,
+historial y llamadas durables. Las APIs monetarias previas continúan y PROFESSOR
+no recibe permisos nuevos. Ver [contrato](../../../contracts/equipos/creditos-estudiantes.md)
+y [handoff](../../../contracts/equipos/handoff-integracion-creditos.md).
+No activar flags ni volver a sembrar precios o migraciones para usar esta proyección.
+La verificación desplegada debe comprobar SHA, Gateway, Courses y auditoría; IT local
+no la sustituye. Los apartados posteriores conservan la evidencia de incrementos previos.
+
 ## Cierre de integración — 2026-10-23
 
 Base auditada del incremento: develop `81dedd076`, OpenAPI 4.10.0, Flyway V177.

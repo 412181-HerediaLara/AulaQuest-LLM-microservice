@@ -25,6 +25,8 @@ lugar y se registre en [`registro/`](../../registro/README.md).
 
 | Archivo canónico | Contraparte | Qué cubre |
 |---|---|---|
+| [creditos-estudiantes.md](creditos-estudiantes.md) | STUDENT / ADMIN y consumidores frontend | Contrato de Créditos, conversión, saldo, historial y evidencia física; permisos docentes sin cambios. |
+| [handoff-integracion-creditos.md](handoff-integracion-creditos.md) | Equipo frontend por definir | Guía autosuficiente de pantallas, ejemplos y validación integrada de créditos. |
 | [`backend-de-negocio.md`](backend-de-negocio.md) | Backend de negocio | Persistencia, orquestación interna y coordinación de casos de uso. |
 | [`frontend-angular.md`](frontend-angular.md) | Front End Angular / Workbench | Estados visibles, invocaciones y respuesta que el workbench debe representar. |
 | [`product-owner.md`](product-owner.md) | Product Owner | Decisiones de alcance, criterios y acuerdos que requieren validación de producto. |

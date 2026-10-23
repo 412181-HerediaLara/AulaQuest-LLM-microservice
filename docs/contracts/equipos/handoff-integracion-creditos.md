@@ -1,0 +1,336 @@
+# Handoff de integración — Créditos
+
+## Para quién y estado
+
+Para la persona y su agente que implementen las pantallas. El equipo frontend decide en qué módulo viven; este backend no impone Back Office, Usuarios ni una arquitectura Angular.
+
+Este incremento añade lecturas de Créditos para STUDENT y transparencia para ADMIN. Están implementadas en la rama feature/s03/llm-s03-creditos-estudiantes; **no asumir merge, despliegue, flags activos ni E2E**. Consultar la evidencia de calidad del incremento antes de publicar.
+
+El [contrato canónico](creditos-estudiantes.md) y OpenAPI 4.14.0 son la referencia técnica. No modificar endpoints monetarios anteriores ni migrar cálculos al navegador.
+
+## Modelo funcional
+
+Créditos es la unidad visible CREDITS, política CREDITS_V1. La equivalencia oficial fija es 100.000 créditos por USD; no es una cotización de tokens. Backend ya calcula todos los valores. El ledger monetario sigue controlando reservas, cargos, ajustes y bloqueo sin margen añadido.
+
+En la pantalla del alumno **no mostrar USD ni llamar a las APIs monetarias históricas**. No son “tokens de plataforma” ni “Créditos IA”. Los tokens de entrada/salida aparecen únicamente como estadísticas físicas diferenciadas.
+
+| Rol | Disponible en este incremento | No asumir |
+|---|---|---|
+| STUDENT | Saldo, movimientos, reservas y tokens propios en su cohorte; sin USD | Saldo de otro alumno o administración de recargas |
+| ADMIN | Política completa; cuenta, historial, eventos y detalle físico con USD/créditos | Otro CRUD de precios ni aprobación de tarifas no registrada |
+| PROFESSOR | APIs actuales USD/consumos de sus cohortes | Estas nuevas rutas ADMIN o una nueva vista docente en créditos |
+
+La presentación docente en USD/créditos sigue sin definición: no bloquea STUDENT/ADMIN.
+
+## Solicitudes e identidad
+
+Prefijo real /api/llm por Gateway; utilizar el host del entorno configurado, no inventar hosts ni puertos.
+La sesión autenticada y los headers sanitizados pertenecen a Gateway. El navegador no envía un servicio M2M, rol o usuario fabricados. Propagar correlación según el cliente actual; no imprimir tokens.
+
+| Método/ruta después del prefijo | Parámetros |
+|---|---|
+| GET /me/ai-consumption | course_cohort_id; from/to opcionales |
+| GET /me/ai-consumption/history | course_cohort_id; view MOVEMENTS o RESERVATIONS; from/to; cursor; limit |
+| GET /admin/consumption/credit-policy | ninguno |
+| GET /admin/consumption/credits | course_cohort_id, student_id; from/to |
+| GET /admin/consumption/credits/history | course_cohort_id, student_id; view MOVEMENTS/RESERVATIONS/EVENTS; fechas, cursor, limit, attempt_id, operation_id |
+| GET /admin/consumption/calls | fechas, cursor, limit; filtros course_cohort_id, attributed_user_id, financial_student_id, domain, provider, model, deployment_id, attempt_id, operation_id |
+
+STUDENT nunca envía student_id. Backend verifica inscripción activa mediante Courses en cada lectura propia. ADMIN no requiere pertenencia docente, pero sus lecturas personales se auditan obligatoriamente.
+
+Fechas YYYY-MM-DD inclusivas UTC, máximo366 días. Resumen y llamadas sin fechas usan el mes actual hasta hoy. Historial sin fechas recorre todo lo disponible. limit por defecto20, máximo100. Mantener cuenta/vista/filtros al usar next_cursor. Codificarlo como querystring, no interpretarlo.
+
+## Resumen STUDENT completo
+
+```http
+GET /api/llm/me/ai-consumption?course_cohort_id=11111111-1111-4111-8111-111111111111&from=2026-10-01&to=2026-10-23
+```
+
+```json
+{
+  "course_cohort_id": "11111111-1111-4111-8111-111111111111",
+  "as_of": "2026-10-23T14:00:00Z",
+  "policy": {
+    "unit": "CREDITS",
+    "version": "CREDITS_V1",
+    "factor": "100000",
+    "exact_scale": 3,
+    "rounding": {
+      "available": "FLOOR",
+      "amounts": "DOWN",
+      "debt": "CEILING"
+    },
+    "explanation": "Los créditos representan tu presupuesto de asistencia, no tokens físicos. Las reservas protegen saldo antes de conocer el consumo definitivo. La evidencia posterior puede producir ajustes y deuda excepcional. Los enteros son una representación: consultá el detalle exacto. Las operaciones institucionales excluidas no descuentan tu presupuesto."
+  },
+  "balance": {
+    "allocated": {
+      "credits": "50000",
+      "exact_credits": "50000.000"
+    },
+    "consumed": {
+      "credits": "6000",
+      "exact_credits": "6000.000"
+    },
+    "reserved": {
+      "credits": "2000",
+      "exact_credits": "2000.000"
+    },
+    "available": {
+      "credits": "42000",
+      "exact_credits": "42000.000"
+    },
+    "debt": {
+      "credits": "0",
+      "exact_credits": "0.000"
+    },
+    "commitment_shortfall": {
+      "credits": "0",
+      "exact_credits": "0.000"
+    }
+  },
+  "recorded_totals": {
+    "historical_consumption": {
+      "credits": "0",
+      "exact_credits": "0.000"
+    },
+    "settled_consumption": {
+      "credits": "6000",
+      "exact_credits": "6000.000"
+    },
+    "top_ups": {
+      "credits": "0",
+      "exact_credits": "0.000"
+    },
+    "settlement_adjustments": {
+      "credits": "0",
+      "exact_credits": "0.000"
+    }
+  },
+  "financial_quality": {
+    "has_estimated_settlements": false,
+    "has_partial_settlements": false,
+    "pending_attempts": 1,
+    "adjustment_breakdown_available": true,
+    "historical_coverage": "HISTORICAL_DEBIT_CONSOLIDATED_WHEN_PRESENT"
+  },
+  "availability": {
+    "scope": "SYSTEM_PAID_ASSISTANCE",
+    "budget_mode": "ENFORCE",
+    "initialization_status": "READY",
+    "status": "CHECK_ON_REQUEST"
+  },
+  "physical_usage": {
+    "from": "2026-10-01",
+    "to": "2026-10-23",
+    "recorded_attempts": 2,
+    "tokens_in": 1000,
+    "tokens_out": null,
+    "tokens_total": null,
+    "known_tokens_in": 1000,
+    "known_tokens_out": 500,
+    "known_tokens_total": 1500,
+    "has_estimates": false,
+    "has_legacy_usage": false,
+    "partial_attempts": 1,
+    "unknown_attempts": 0,
+    "pending_attempts": 1
+  }
+}
+```
+
+El período afecta physical_usage, **no el saldo actual**. as_of es el instante observado. Si tokens_out o tokens_total son null, mostrar “incompleto/pendiente” y el subtotal conocido explícitamente, no “0 tokens”.
+
+balance contiene assigned/consumed/reserved/disponible bajo nombres exactos allocated, consumed, reserved, available, debt y commitment_shortfall. recorded_totals es explicativo: top_ups ya está incluido en allocated; settlement_adjustments ya está incluido en consumed. No sumar otra vez.
+
+Los valores son strings. Usar credits para el entero principal y exact_credits para el detalle. No convertir a number para operar cantidades arbitrarias ni derivar el entero desde exact_credits.
+
+## Historial completo de ejemplo
+
+```http
+GET /api/llm/me/ai-consumption/history?course_cohort_id=11111111-1111-4111-8111-111111111111&view=MOVEMENTS&limit=20
+```
+
+```json
+{
+  "course_cohort_id": "11111111-1111-4111-8111-111111111111",
+  "view": "MOVEMENTS",
+  "as_of": "2026-10-23T14:00:00Z",
+  "policy": {
+    "unit": "CREDITS",
+    "version": "CREDITS_V1",
+    "factor": "100000",
+    "exact_scale": 3,
+    "rounding": {
+      "available": "FLOOR",
+      "amounts": "DOWN",
+      "debt": "CEILING"
+    },
+    "explanation": "Los créditos representan tu presupuesto de asistencia, no tokens físicos. Las reservas protegen saldo antes de conocer el consumo definitivo. La evidencia posterior puede producir ajustes y deuda excepcional. Los enteros son una representación: consultá el detalle exacto. Las operaciones institucionales excluidas no descuentan tu presupuesto."
+  },
+  "items": [
+    {
+      "id": "entry:33333333-3333-4333-8333-333333333333",
+      "kind": "ADJUSTMENT",
+      "occurred_at": "2026-10-23T13:00:00Z",
+      "direction": "CREDIT",
+      "posted_delta": {
+        "credits": "1000",
+        "exact_credits": "1000.000"
+      },
+      "reservation": null,
+      "quality": "CALCULATED",
+      "late": true,
+      "related_attempt_id": "44444444-4444-4444-8444-444444444444"
+    },
+    {
+      "id": "entry:55555555-5555-4555-8555-555555555555",
+      "kind": "CONSUMPTION",
+      "occurred_at": "2026-10-23T12:00:00Z",
+      "direction": "DEBIT",
+      "posted_delta": {
+        "credits": "-7000",
+        "exact_credits": "-7000.000"
+      },
+      "reservation": null,
+      "quality": "ESTIMATED",
+      "late": false,
+      "related_attempt_id": "44444444-4444-4444-8444-444444444444"
+    },
+    {
+      "id": "allocation:66666666-6666-4666-8666-666666666666",
+      "kind": "INITIAL_ALLOCATION",
+      "occurred_at": "2026-10-22T12:00:00Z",
+      "direction": "CREDIT",
+      "posted_delta": {
+        "credits": "50000",
+        "exact_credits": "50000.000"
+      },
+      "reservation": null,
+      "quality": "RECORDED",
+      "late": false,
+      "related_attempt_id": null
+    }
+  ],
+  "coverage": {
+    "financial": "CANONICAL_FINANCIAL_RECORDS",
+    "physical": "PERSISTED_ATTRIBUTED_ATTEMPTS",
+    "reservations": "CURRENT_STATE_NOT_FULL_RELEASE_JOURNAL",
+    "pagination": "PER_PAGE_MVCC_NOT_FROZEN_HISTORY"
+  },
+  "next_cursor": null
+}
+```
+
+CREDIT devuelve capacidad; DEBIT aumenta consumo; NONE representa importe cero; NOT_POSTED es reserva/evento, no cargo. No mostrar un cero entero como inexistente si exact_credits contiene una fracción.
+
+Para RESERVATIONS, cada elemento tiene posted_delta=null y reservation con original/current_held; released_amount=null significa que el importe histórico no se reconstruye, no que no se haya liberado. Ver [respuesta completa de reservas](../examples/creditos/student-reservations.json).
+
+No sumar páginas para reconstruir saldo: hay apertura histórica consolidada, ajustes, reservas y estados mutables. Consultar resumen e historial separadamente; pueden tener as_of distintos. No se garantiza una foto congelada entre páginas; refrescar para nuevas confirmaciones.
+
+## ADMIN: política, saldo y trazabilidad
+
+La política se obtiene de GET /admin/consumption/credit-policy:
+
+```json
+{
+  "unit": "CREDITS",
+  "version": "CREDITS_V1",
+  "factor": "100000",
+  "exact_scale": 3,
+  "rounding": {
+    "available": "FLOOR",
+    "amounts": "DOWN",
+    "debt": "CEILING"
+  },
+  "explanation": "Los créditos representan tu presupuesto de asistencia, no tokens físicos. Las reservas protegen saldo antes de conocer el consumo definitivo. La evidencia posterior puede producir ajustes y deuda excepcional. Los enteros son una representación: consultá el detalle exacto. Las operaciones institucionales excluidas no descuentan tu presupuesto.",
+  "source_unit": "USD",
+  "target_unit": "CREDITS",
+  "formula": "exact_credits = usd * 100000",
+  "editable": false,
+  "effective_from": null,
+  "historical_representation": "DERIVED_WITH_CREDITS_V1"
+}
+```
+
+El resumen ADMIN tiene la misma estructura y créditos que STUDENT, añade student_id y usd en cada importe. Ejemplo disponible completo: [admin-summary.json](../examples/creditos/admin-summary.json). Un importe administrativo es:
+
+```json
+{"usd":"0.49999900","credits":"49999","exact_credits":"49999.900"}
+```
+
+El historial añade origin registrado, no payloads arbitrarios. [Ejemplo ADMIN completo](../examples/creditos/admin-history.json). EVENTS muestra transiciones, no un segundo juego de cargos.
+
+El detalle /admin/consumption/calls es persistente. usage es físico; applied_price es el snapshot realmente aplicado; physical_cost puede ser null; financial_link explica la relación con liquidaciones y cargo estudiantil. CALCULATED no equivale a “tarifa verificada”. verification_status NOT_RECORDED no habilita enforcement. El precio actual no sustituye el snapshot histórico.
+
+Una key USER no determina pagador. Puede existir consumo físico personal o institucional sin débito estudiantil. UNLINKED no significa “gratis”. FIXED se expone LOGICAL_ONLY: el cargo lógico no se divide artificialmente por intento. Consultar historial filtrado por attempt_id/operation_id, no hacer joins o sumas en frontend.
+
+## Reglas de presentación
+
+- available: FLOOR, también negativo; -0.100 exacto muestra -1 entero.
+- Componentes y movimientos: DOWN, hacia cero; -0.100 puede mostrar 0 con direction DEBIT.
+- Deuda/deficit positivos: CEILING; 0.100 muestra 1.
+- exact_credits tiene tres decimales; USD ADMIN tiene ocho.
+- Componentes redondeados pueden no sumar total. No corregir la diferencia agregando cargos.
+- null significa falta de evidencia, no consumo gratuito. No completar con cero.
+- debt: consumo contabilizado superior a asignación; commitment_shortfall incluye reservas y no es otra deuda/cargo.
+- Las reservas no son consumos y su liberación no es una recarga.
+- Un ajuste positivo devuelve saldo; negativo aumenta gasto. Ya integra el consumo neto.
+
+availability.scope es SYSTEM_PAID_ASSISTANCE. status:
+NOT_ENFORCED (OFF/OBSERVE aplicable), INITIALIZATION_REQUIRED, PENDING_COURSE_POOL, INSUFFICIENT_BUDGET o CHECK_ON_REQUEST.
+El último estado no garantiza que la petición concreta tenga precio/proveedor/capacidad suficientes. Cero visible con residuo exacto puede no equivaler a bloqueo. La operación decide mediante ledger USD, no mediante el botón o entero local.
+
+## Componentes sugeridos, sin imponer arquitectura
+
+1. Selector de cohorte autorizada.
+2. Tarjetas de asignado/consumido/reservado/disponible y deuda cuando exista.
+3. Mensaje de disponibilidad con explicación, no promesa de invocación.
+4. Historial paginado con signo, detalle exacto, tipo y calidad.
+5. Vista separada de reservas actuales.
+6. Estadísticas de tokens por período con valores incompletos diferenciados.
+7. Modal “¿Cómo se calculan mis créditos?”.
+8. ADMIN: política y detalle de correspondencia físico/financiero, sin secretos.
+
+## Más información — texto copiable
+
+Los créditos representan tu presupuesto de asistencia. No son los tokens que procesan los modelos. Recibís una asignación según la configuración del curso y un responsable autorizado puede ampliarla.
+
+Cada solicitud puede utilizar distintos modelos. Los tokens de entrada representan lo procesado y los de salida lo generado. Modelos y respaldos pueden consumir cantidades diferentes de créditos.
+
+Antes de usar IA se puede reservar saldo. No es un gasto definitivo: lo no utilizado se libera cuando corresponde. La información pendiente no significa que el consumo sea gratuito.
+
+Una información posterior más precisa puede devolver créditos o aumentar el consumo. Una diferencia tardía excepcional puede dejar saldo negativo y limitar nuevos usos pagos. Moderación y actividades institucionales excluidas no descuentan este presupuesto.
+
+Los saldos principales muestran enteros y el detalle conserva fracciones; podés ver cero aunque quede un residuo pequeño. CREDITS_V1 identifica la conversión oficial fija. El servidor realiza todos los cálculos.
+
+## Carga, vacío y errores
+
+- Carga: conservar el estado observado con su fecha o mostrar skeleton; no reemplazar por ceros inventados.
+- Vacío200: colección sin movimientos/llamadas; inicialización pendiente no es fallo ni crea crédito.
+- 401/403: pedir autenticación/revisar permiso, sin consultar otra identidad como alternativa.
+- 422: indicar parámetro inválido y reiniciar cursor si cambiaron filtros.
+- 503: mensaje temporal y reintento explícito; no exponer el cuerpo interno ni conceder acceso.
+- Consultar saldo insuficiente devuelve200 con estado; 429 ai_balance_exhausted pertenece a invocar IA.
+- ai_pricing_unavailable es503 en invocación. No presentar un fallback sin precio como gratuito ni reintentar gasto automáticamente.
+
+Errores conservan ProblemDetail, code/error/correlación del contrato común. No loguear tokens de autenticación ni datos sensibles.
+
+## Checklist de integración y pruebas
+
+- [ ] Usar únicamente rutas sin USD en STUDENT.
+- [ ] Mostrar Créditos, CREDITS_V1 y metadatos backend; no recalcular.
+- [ ] Enviar identidad mediante Gateway actual, nunca student_id en /me.
+- [ ] Dos alumnos/cohortes: no compartir caché ni datos.
+- [ ] Diferenciar saldo actual de estadísticas del período.
+- [ ] Probar inicialización, recarga, reserva, liberación y ajustes con ambos signos.
+- [ ] Negativo, deuda y fracciones visibles sin ocultar información.
+- [ ] Desconocidos/estimados/pending y colecciones vacías.
+- [ ] Cursor al cambiar filtros y refresco con escrituras concurrentes.
+- [ ] ADMIN/PROFESSOR/STUDENT con permisos negativos.
+- [ ] Courses/auditoría caídos: error seguro sin datos.
+- [ ] ADMIN físico distinto de cargo; historial sin sumar cargos dos veces.
+- [ ] Contratos monetarios existentes continúan.
+- [ ] Antes de E2E: SHA desplegado, rutas Gateway, Courses y datos sintéticos confirmados.
+
+La validación local con Testcontainers no acredita E2E desplegada. La integración frontend, aceptación de nuevos contratos y decisión docente deben registrarse aparte.
+
