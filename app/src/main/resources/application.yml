@@ -309,8 +309,8 @@ llm:
     trusted-service: ${LLM_REQUIRED_RESOURCES_TRUSTED_SERVICE:course-service}
   evaluation:
     # Evaluación de intentos cerrados (ATTEMPT_CLOSED → SCORE_*, ambos en llm.events).
-    # Rúbrica por defecto: la plantilla institucional sembrada (V14). Solo se usa con
-    # rubric-from-calibration.enabled=false; encendido, la rúbrica sale de la calibración vigente.
+    # Rúbrica por defecto: la plantilla institucional sembrada (V14). Con
+    # rubric-from-calibration.enabled=false siempre; encendido, solo si no hay calibración vigente.
     rubric-version-id: ${LLM_EVALUATION_RUBRIC_VERSION_ID:10000000-0000-0000-0000-000000000002}
     timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:8000}
     retry-after-minutes: ${LLM_EVALUATION_RETRY_AFTER_MINUTES:30}
