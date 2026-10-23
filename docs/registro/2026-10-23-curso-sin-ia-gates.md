@@ -31,8 +31,10 @@ con embeddings ONNX locales, contra la regla «RAG siempre».
    `effective=false`.
 5. **Despliegue:** `compose.server.yaml` deja de reenviar `LLM_DEMO_FORCE_AI_COHORTS`,
    `LLM_GENERATOR_DEMO_MATERIAL_PATH`, `LLM_GENERATOR_DEMO_MATERIAL_ALL_COHORTS` y el
-   montaje del material de demo. Un demo con sobreescrituras va en un entorno efímero
-   con TTL y presupuesto acotado.
+   montaje del material de demo. Además se elimina del código el soporte de
+   `llm.demo.force-ai-cohorts`: `CourseAiModeService` siempre lee `ai_enabled` de
+   Courses y `CourseAiGuard` ya no tiene un atajo de calibración por demo. Un demo
+   con sobreescrituras va en un entorno efímero con TTL y presupuesto acotado.
 
 ## 3. Correo de abiertas (Cambio D)
 

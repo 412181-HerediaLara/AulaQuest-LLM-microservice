@@ -96,7 +96,7 @@ public class CourseAiGuard {
   }
 
   /** Permiso de calibración: si Cursos no responde, {@code UNAVAILABLE} aunque
-   * ai_enabled esté cacheado; una cohorte forzada por demo calibra sin consultarlo.
+   * ai_enabled esté cacheado.
    * @param courseCohortId identificador de la cohorte
    * @return el permiso de calibración; nunca lanza */
   public CalibrationPermission calibrationPermission(UUID courseCohortId) {
@@ -104,9 +104,6 @@ public class CourseAiGuard {
       return CalibrationPermission.UNAVAILABLE;
     }
     try {
-      if (modes.forcesAi(courseCohortId)) {
-        return CalibrationPermission.ALLOWED;
-      }
       CalibrationPermission permission = calibrationPermissions.permissionOf(courseCohortId);
       return permission == null ? CalibrationPermission.UNAVAILABLE : permission;
     } catch (RuntimeException e) {
