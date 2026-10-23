@@ -1320,17 +1320,6 @@ public final class ApiExceptionHandler {
     return problem;
   }
 
-  @ExceptionHandler(IllegalStateException.class)
-  ProblemDetail conflict(IllegalStateException exception, HttpServletRequest request) {
-    String calibrationCode = CalibrationProblemDetails.code(exception);
-    if (!GENERIC_ERROR.equals(calibrationCode)) {
-      HttpStatus fallback = "CALIBRATION_DEPENDENCY_FAILURE".equals(calibrationCode)
-          ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.CONFLICT;
-      return calibrationProblem(calibrationCode, fallback, request);
-    }
-    return problem(HttpStatus.CONFLICT, exception.getMessage(), request);
-  }
-
   /** La cohorte no tiene casos de prueba activos para el benchmark: 400.
    * @param exception ausencia de casos
    * @param request petición HTTP en curso

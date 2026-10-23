@@ -90,11 +90,6 @@ public class ModelAssignmentService {
     } catch (FunctionModelNotAssignedException unassigned) {
       return Optional.empty();
     } catch (DataAccessException exception) {
-      // The @Repository translates "no model assigned" (an IllegalStateException) into a
-      // DataAccessException; that is an unconfigured function (409), not a storage outage (503).
-      if (exception.getCause() instanceof IllegalStateException unassigned) {
-        throw unassigned;
-      }
       throw new ModelAssignmentPersistenceException(exception);
     }
   }
