@@ -181,6 +181,13 @@ services:
       LLM_GENERATOR_JOBS_DAILY_QUOTA: "${LLM_GENERATOR_JOBS_DAILY_QUOTA:-3}"
       # true: el docente debe serlo de la cohorte según courses. false solo mientras el token de servicio falle.
       LLM_GENERATOR_REQUIRE_MEMBERSHIP: "${LLM_GENERATOR_REQUIRE_MEMBERSHIP:-true}"
+      # Corrector de preguntas abiertas para Tema 04 (LLM-EP12). Apagado por defecto: sin el flag no
+      # existe su endpoint. Toma el material de los borradores del generador, así que también necesita
+      # LLM_GENERATOR_JOBS_ENABLED=true y LLM_GENERATOR_MATERIAL_SOURCE=rag; si no, toda corrección
+      # sale NO_SUPPORT (el arranque lo avisa en el log). El camino con IA queda apagado hasta que el
+      # juez de la zona gris tenga su interruptor (registro 2026-10-22): hoy decidiría el juez.
+      LLM_OPEN_ANSWER_ENABLED: "${LLM_OPEN_ANSWER_ENABLED:-false}"
+      LLM_OPEN_ANSWER_AI_ENABLED: "${LLM_OPEN_ANSWER_AI_ENABLED:-false}"
       # RAG: hosts internos admitidos como destino de las URLs prefirmadas del material (host o host:puerto,
       # separados por coma). Vacío, el Garage de plataforma (IP de tailnet) se rechaza y no se indexa nada.
       LLM_RAG_PRESIGNED_ALLOWED_HOSTS: "${LLM_RAG_PRESIGNED_ALLOWED_HOSTS:-}"
