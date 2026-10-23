@@ -45,7 +45,7 @@ public class ShadowRunController {
    * hay puntos de extensión pensados para subclases.
    * @param courseId curso cuyas corridas se listan
    * @return las corridas de shadow del curso */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
   @GetMapping
   public Page list(@PathVariable UUID courseId) {
     auth(courseId);
@@ -84,7 +84,7 @@ public class ShadowRunController {
    * @param courseId curso al que debe pertenecer la corrida
    * @param runId identificador de la corrida
    * @return la corrida */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
   @GetMapping("/{runId}")
   public ShadowRunResponse get(
       @PathVariable UUID courseId, @PathVariable UUID runId) {

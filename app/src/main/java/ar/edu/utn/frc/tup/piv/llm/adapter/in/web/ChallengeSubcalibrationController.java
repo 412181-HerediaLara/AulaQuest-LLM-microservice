@@ -101,7 +101,7 @@ public class ChallengeSubcalibrationController {
   /** @param courseCohorteId curso
    * @param challengeId desafío
    * @return qué calibración rige al desafío y si es propia o heredada */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
   @GetMapping("/governing")
   public GoverningResponse governing(@PathVariable UUID courseCohorteId, @PathVariable UUID challengeId) {
     CallerIdentity actor = identity.requireHumanTeacher();

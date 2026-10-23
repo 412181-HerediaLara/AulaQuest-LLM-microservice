@@ -30,7 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ProviderCredentialAdminController {
 
   /** Authorization rule for these endpoints. */
-  private static final String AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE = "llm.provider-credential.write";
+  private static final String AUTHZ_PERMISSION_LLM_PROVIDER_WRITE = "llm.provider.write";
   /** Reglas de mantenimiento de proveedores. */
   private final ProviderCredentialAdminService service;
 
@@ -49,7 +49,7 @@ public class ProviderCredentialAdminController {
    * @param id proveedor
    * @param request nombre y/o configuración nuevos
    * @return la tarjeta actualizada */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_WRITE)
   @PatchMapping("/provider-credentials/{id}")
   public CredentialSummaryResponse update(@PathVariable UUID id, @RequestBody UpdateCredential request) {
     var actor = authorization.requireModelAdmin();
@@ -62,7 +62,7 @@ public class ProviderCredentialAdminController {
    * @param id proveedor
    * @param request secretos nuevos
    * @return la tarjeta con la máscara y la fecha de rotación nuevas */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_WRITE)
   @PutMapping("/provider-credentials/{id}/secret")
   public CredentialSummaryResponse rotate(@PathVariable UUID id, @Valid @RequestBody RotateSecret request) {
     var actor = authorization.requireModelAdmin();
@@ -72,7 +72,7 @@ public class ProviderCredentialAdminController {
   /** "Probar conexión" del alta, antes de guardar: no guarda nada.
    * @param request protocolo, configuración y secretos a probar
    * @return latencia y modelos que ofrece el proveedor */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_WRITE)
   @PostMapping("/provider-credentials/connection-test")
   public ConnectionTestResponse testNew(@Valid @RequestBody ConnectionTestRequest request) {
     authorization.requireModelAdmin();
@@ -85,7 +85,7 @@ public class ProviderCredentialAdminController {
   /** "Probar conexión" de un proveedor ya cargado, con su key del Vault.
    * @param id proveedor
    * @return latencia y modelos que ofrece el proveedor */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_WRITE)
   @PostMapping("/provider-credentials/{id}/connection-test")
   public ConnectionTestResponse testExisting(@PathVariable UUID id) {
     authorization.requireModelAdmin();
@@ -96,7 +96,7 @@ public class ProviderCredentialAdminController {
    * @param id proveedor
    * @param request modelo y tipo
    * @return el modelo registrado */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_WRITE)
   @PostMapping("/provider-credentials/{id}/models")
   public CredentialSummaryResponse.Model registerModel(
       @PathVariable UUID id, @Valid @RequestBody RegisterModel request) {
@@ -107,7 +107,7 @@ public class ProviderCredentialAdminController {
 
   /** Quita un modelo registrado que ninguna función usa (409 si alguna lo usa).
    * @param id modelo registrado */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_CREDENTIAL_WRITE)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_PROVIDER_WRITE)
   @DeleteMapping("/model-deployments/{id}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void removeModel(@PathVariable UUID id) {
@@ -117,7 +117,7 @@ public class ProviderCredentialAdminController {
 
   /** Línea de estado: dónde se guardan las keys y si el Vault responde.
    * @return almacén y disponibilidad */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider-credential.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider.read")
   @GetMapping("/secret-store/status")
   public SecretStoreStatusResponse status() {
     authorization.requireModelAdmin();

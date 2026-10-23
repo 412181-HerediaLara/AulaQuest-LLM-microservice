@@ -54,7 +54,7 @@ public class InstitutionalCalibrationController {
    * @return el perfil configurado.
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
    *     si no hay perfil institucional (409) */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
   @GetMapping("/profile")
   public InstitutionalProfileResponse profile() {
     authorization.requireHumanAdminOrInstitutionalManager();
@@ -77,7 +77,7 @@ public class InstitutionalCalibrationController {
 
   /** Lista las corridas de calibración institucional (a nivel plataforma).
    * @return página con las corridas institucionales. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
   @GetMapping("/runs")
   public Page list() {
     authorization.requireHumanAdminOrInstitutionalManager();
@@ -123,7 +123,7 @@ public class InstitutionalCalibrationController {
    * @param runId corrida institucional a consultar.
    * @return la corrida y sus errores por dimensión.
    * @throws ResourceNotFoundException si no existe o no es institucional */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
   @GetMapping("/runs/{runId}")
   public RunDetail get(@PathVariable UUID runId) {
     authorization.requireHumanAdminOrInstitutionalManager();

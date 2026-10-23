@@ -86,7 +86,7 @@ public class GatewayUsageController {
   /** Reporta el consumo del gateway agrupado por función, junto al estado de
    * presupuesto de cada una.
    * @return resumen de uso y presupuesto por función. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.consumption.read")
   @GetMapping("/usage")
   public UsageReport usage() {
     authorization.require();
@@ -102,7 +102,7 @@ public class GatewayUsageController {
    * @param limit cantidad de llamadas a devolver (se acota entre 1 y
    *     {@value #MAX_CALLS_LIMIT})
    * @return las últimas llamadas registradas, más recientes primero. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.consumption.read")
   @GetMapping("/calls")
   public List<GatewayCallRecordResponse> calls(
       @RequestParam(defaultValue = "50") int limit) {
@@ -112,7 +112,7 @@ public class GatewayUsageController {
 
   /** Lista el historial versionado de límites diarios del evaluador y del tutor.
    * @return policy history, newest version first */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.consumption.read")
   @GetMapping("/budget-policies")
   public List<BudgetPolicyResponse> policies() {
     authorization.requireHumanAdmin();
@@ -125,7 +125,7 @@ public class GatewayUsageController {
    * @param requestId request correlation identifier
    * @param traceparent W3C trace context
    * @return newly effective policy version */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.budget.write")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.consumption.write")
   @PutMapping("/budget-policies/{functionKey}")
   public BudgetPolicyResponse updatePolicy(@PathVariable String functionKey,
       @Valid @RequestBody UpdateBudgetPolicyRequest request,

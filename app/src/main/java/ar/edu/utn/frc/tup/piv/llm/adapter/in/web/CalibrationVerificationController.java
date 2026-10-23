@@ -100,7 +100,7 @@ public class CalibrationVerificationController {
   /** Reads the policy configured for a course cohort.
    * @param courseId cohort identifier provided as {@code course_id}
    * @return policy and persistence metadata */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
   @GetMapping("/admin/calibration-verification-policy")
   public CalibrationVerificationDtos.PolicyResponse getPolicy(
       @RequestParam("course_id") UUID courseId) {
@@ -188,7 +188,7 @@ public class CalibrationVerificationController {
    * @param courseId course cohort identifier
    * @param verificationId verification identifier
    * @return verification state and result */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
   @GetMapping("/courses/{courseId}/calibration-verifications/{verificationId}")
   public CalibrationVerificationDtos.VerificationDetailResponse getVerification(
       @PathVariable UUID courseId, @PathVariable UUID verificationId) {

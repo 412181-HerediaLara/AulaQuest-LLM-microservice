@@ -105,7 +105,7 @@ public class HierarchicalCalibrationController {
    * @param courseCohorteId course partition
    * @param challengeId challenge identifier
    * @return review state */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
   @GetMapping("/challenge-calibrations/{challengeId}/reviews")
   public ResponseEntity<?> review(@PathVariable UUID courseCohorteId, @PathVariable UUID challengeId) {
     authorize(courseCohorteId);
@@ -116,7 +116,7 @@ public class HierarchicalCalibrationController {
    * @param courseCohorteId course partition
    * @param runId calibration run
    * @return metrics response */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
   @GetMapping("/calibrations/{runId}/metrics")
   public CalibrationMetricsResponse metrics(@PathVariable UUID courseCohorteId,
       @PathVariable UUID runId) {

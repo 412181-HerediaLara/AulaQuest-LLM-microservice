@@ -1,0 +1,129 @@
+{
+  "source": "registry/generated/permissions.json (llm-service block)",
+  "permissions": [
+    {
+      "code": "llm.budget.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.budget.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.calibration.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.calibrations.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.catalog.read",
+      "scope": "platform"
+    },
+    {
+      "code": "llm.catalog.write",
+      "scope": "platform"
+    },
+    {
+      "code": "llm.consumption.read",
+      "scope": "platform"
+    },
+    {
+      "code": "llm.consumption.write",
+      "scope": "platform"
+    },
+    {
+      "code": "llm.conversation.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.conversation.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.evaluation.appeal",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.evaluation.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.evaluation.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.generation.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.generation.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.golden-set.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.golden-set.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.moderation.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.moderation.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.policy.read",
+      "scope": "platform"
+    },
+    {
+      "code": "llm.policy.write",
+      "scope": "platform"
+    },
+    {
+      "code": "llm.provider-credential.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.provider-credential.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.provider.read",
+      "scope": "platform"
+    },
+    {
+      "code": "llm.provider.write",
+      "scope": "platform"
+    },
+    {
+      "code": "llm.rag.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.rag.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.rubric.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.rubric.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.skill.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.skill.write",
+      "scope": "organization"
+    }
+  ]
+}

@@ -118,7 +118,7 @@ public class CalibrationDraftController {
    * @param traceparent trace context
    * @return private draft
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
   @GetMapping("/{draftId}")
   public DraftResponse get(
       @PathVariable UUID courseId,
@@ -136,7 +136,7 @@ public class CalibrationDraftController {
    * @param traceparent distributed trace context
    * @return selected resource references
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
   @GetMapping("/{draftId}/resources")
   public DraftResourcesResponse resources(
       @PathVariable UUID courseId, @PathVariable UUID draftId,

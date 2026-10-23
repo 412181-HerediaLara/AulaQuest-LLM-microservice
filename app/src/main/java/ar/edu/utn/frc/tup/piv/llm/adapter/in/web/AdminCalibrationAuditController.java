@@ -77,7 +77,7 @@ public class AdminCalibrationAuditController {
    * @param traceparent trace context
    * @return minimized audit page
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
   @GetMapping("/audit-events")
   public AuditPageResponse list(
       @RequestParam String reason,
@@ -137,7 +137,7 @@ public class AdminCalibrationAuditController {
    * @param requestId request correlation
    * @param traceparent trace context
    * @return minimized draft page */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
   @GetMapping("/calibration-drafts")
   public AdminDraftPageResponse listDrafts(
       @RequestParam String reason,
@@ -159,7 +159,7 @@ public class AdminCalibrationAuditController {
    * @param traceparent trace context
    * @return minimized draft metadata
    */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibration.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.calibrations.read")
   @GetMapping("/calibration-drafts/{draftId}")
   public AdminDraftResponse getDraft(
       @PathVariable UUID draftId, @RequestParam String reason,

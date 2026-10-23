@@ -59,7 +59,7 @@ public class ModelDeploymentController {
   /** Lista los adaptadores de proveedor instalados, con los modelos habilitados
    * de cada uno.
    * @return página con los adaptadores y sus modelos. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider-credential.read")
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider.read")
   @GetMapping("${app.api.private-path}/admin/model-adapters")
   public ModelAdapterPage listAdapters() {
     if (authorization.isHumanCaller()) {

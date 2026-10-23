@@ -28,7 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class CalibrationHistoryController {
 
   /** Authorization rule for these endpoints. */
-  private static final String AUTHZ_PERMISSION_LLM_CALIBRATION_READ = "llm.calibration.read";
+  private static final String AUTHZ_PERMISSION_LLM_CALIBRATION_READ = "llm.calibrations.read";
   /** HTTP correlation header names. */
   private static final String REQUEST_ID_HEADER = "X-Request-Id";
   /** W3C trace correlation header name. */
