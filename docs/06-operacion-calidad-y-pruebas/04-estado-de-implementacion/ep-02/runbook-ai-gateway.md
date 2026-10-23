@@ -1,5 +1,117 @@
 # Runbook — AI Gateway (llm-service)
 
+## Cierre de integración 4.13.1: RAG, ONNX local y Tutor personal
+
+Código reconciliado con develop `c3ccc049b`; no acredita despliegue. No cambiar .env ni activar
+ENFORCE como parte de la publicación de esta rama. Todos los escritores deben estar
+actualizados antes de una activación operativa autorizada.
+
+1. Comprobar SHA candidato y cadena Flyway vigente. Las integraciones de #274 y #276
+   incorporan V178 y V179–V180; este cierre económico no añade migraciones propias.
+   No editar ni repetir SQL histórico.
+2. RAG estudiantil: servicio configurado en llm.rag.trusted-service, scope
+   llm.rag.required-scope y delegado explícito igual a learner_id. Courses debe acreditar
+   estudiante activo de la cohorte; el cuerpo no acredita identidad. No usar workbench
+   ni headers fabricados como evidencia de Gateway real. Conservar Idempotency-Key,
+   X-Request-Id y traceparent; conversación y documentos deben pertenecer al contexto.
+3. Mantener los flags OFF por defecto. Para una prueba económica autorizada, usar las
+   precondiciones del modo individual existente: cohorte/corte prospectivo, observación,
+   protección, recuperación, flujos explícitos y bindings verificados de cada etapa externa.
+4. ONNX: comprobar motor realmente en proceso y modelo cargado. Solo ese runtime certifica
+   costo externo cero; el registro físico sigue existiendo. Una tarifa ausente o un
+   transporte remoto no conceden esta excepción. No crear una tarifa cero para sortearla.
+5. Tutor personal: activación USER del docente conforme a #265. Clasificador y embeddings
+   del sistema siguen bajo el saldo del alumno. La respuesta personal no exige precio
+   financiero del sistema. Si falla o ya no está activada, el fallback del sistema debe
+   autorizar capacidad y precio antes del despacho; puede responder 429/503 después
+   de que clasificador/embeddings del sistema ya consumieron y liquidaron su costo.
+   Ese rechazo no garantiza costo cero: no reenviar automáticamente ni cambiar la
+   clave idempotente para reintentar. El intento personal sigue fuera del débito del alumno.
+6. No sumar personal_keys, fondos declarados y saldo financiero. El tope personal observado
+   no garantiza un límite duro con solicitudes concurrentes o costos NULL.
+7. El chat docente permanece institucional: no debita la cuenta individual del alumno
+   del body. Su gasto físico corresponde al curso/plataforma y se observa en los reportes;
+   esta excepción no crea una liquidación ni una autoridad financiera COURSE nueva.
+
+### Errores para consumidores (#7919 / contrato común #270)
+
+Ejemplo de rechazo, sin Retry-After: HTTP 429, Content-Type application/problem+json.
+Los UUID y la correlación son sintéticos; timestamp/request_id reflejan la petición real.
+
+```json
+{
+  "type": "urn:tpi:llm:problem:ai-balance-exhausted",
+  "title": "Operación económica de IA no disponible",
+  "status": 429,
+  "detail": "No se autorizó una nueva operación de IA",
+  "instance": "/api/llm/rag/chat",
+  "error": "ai_balance_exhausted",
+  "code": "LLM_AI_BALANCE_EXHAUSTED",
+  "params": {},
+  "errors": [],
+  "timestamp": "2026-10-22T20:00:00Z",
+  "request_id": "synthetic-rag-request"
+}
+```
+
+| HTTP | error legado | code común | Acción del consumidor |
+|---|---|---|---|
+| 429 | ai_balance_exhausted | LLM_AI_BALANCE_EXHAUSTED | Mostrar insuficiencia; recarga autorizada. No reenviar automáticamente ni interpretarlo como rate limit. |
+| 503 | ai_pricing_unavailable | LLM_AI_PRICING_UNAVAILABLE | Revisar destino, binding, precio y cotas. No cambiar a un modelo arbitrario o asumir costo cero. |
+| 409 | operation_unavailable | LLM_OPERATION_UNAVAILABLE | No repetir un despacho incierto; conservar identidad y diagnosticar el estado. |
+| 503 | dependency_unavailable | SERVICE_UNAVAILABLE | Dependencia indispensable indisponible; no afirmar que hubo cargo o que el proveedor fue invocado. |
+
+Las otras respuestas conservan el catálogo actual: 401/403 de identidad/permiso,
+422 por replay funcional con otro payload, y 200 con abstención pedagógica cuando
+corresponda. La insuficiencia financiera nunca se oculta dentro de ese 200.
+Un replay económico devuelve el mismo rechazo sin otro envío ni nuevo débito.
+
+Ejemplos adicionales del mismo contrato, sin convertirlos en respuesta pedagógica:
+
+```json
+{
+  "type": "urn:tpi:llm:problem:ai-pricing-unavailable",
+  "title": "Operación económica de IA no disponible",
+  "status": 503,
+  "detail": "No se autorizó una nueva operación de IA",
+  "instance": "/api/llm/rag/chat",
+  "error": "ai_pricing_unavailable",
+  "code": "LLM_AI_PRICING_UNAVAILABLE",
+  "params": {},
+  "errors": [],
+  "timestamp": "2026-10-22T20:00:00Z",
+  "request_id": "synthetic-rag-request"
+}
+```
+
+```json
+{
+  "type": "urn:tpi:llm:problem:operation-unavailable",
+  "title": "Operación económica de IA no disponible",
+  "status": 409,
+  "detail": "No se autorizó una nueva operación de IA",
+  "instance": "/api/llm/rag/chat",
+  "error": "operation_unavailable",
+  "code": "LLM_OPERATION_UNAVAILABLE",
+  "params": {},
+  "errors": [],
+  "timestamp": "2026-10-22T20:00:00Z",
+  "request_id": "synthetic-rag-request"
+}
+```
+
+### Validación integrada pendiente
+
+- Identidad M2M real, sanitización de headers y Courses, sin secretos en evidencia.
+- Alumno propio/ajeno, docente propio y acceso humano estudiantil rechazado.
+- Embedding local + generación externa; proveedor sin precio continúa bloqueado.
+- USER personal exitosa/fallida, fallback asequible/no asequible y replay.
+- Consumidores conservan error y code del contrato común; aceptación no presupuesta.
+
+#10366 registra una regularización histórica del servidor, y documentos antiguos
+advierten otra cadena. Pedir al responsable evidencia actual de SHA e historial
+validado de la versión candidata; no repetir regularizaciones ni usar repair.
+
 ## Vista individual de consumo: acuerdo TPI para integración/demo
 
 Actualización 2026-10-19: el equipo LLM acordó la vista ADMIN con datos sintéticos en un

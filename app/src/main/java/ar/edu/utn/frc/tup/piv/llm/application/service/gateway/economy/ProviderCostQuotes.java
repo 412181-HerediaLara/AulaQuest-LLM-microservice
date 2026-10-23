@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Creden
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomicAvailability;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings;
@@ -49,6 +50,8 @@ public final class ProviderCostQuotes {
   private final ModelCandidateChainPort chains;
   /** Disponibilidad compartida. */
   private final CredentialEconomicAvailability availability;
+  /** Motor instalado: una cadena textual onnx-local no acredita gratuidad. */
+  private final ProviderAvailabilityPort providers;
 
   /** @param settingsParam bindings
    * @param pricesParam catálogo
@@ -57,7 +60,7 @@ public final class ProviderCostQuotes {
    * @param credentialsParam configuración pública */
   public ProviderCostQuotes(IndividualBudgetSettings settingsParam, AiModelPricePort pricesParam,
       FunctionModelAssignmentPort assignmentsParam, ModelDeploymentPort deploymentsParam, ProviderCredentialPort credentialsParam) {
-    this(settingsParam, pricesParam, assignmentsParam, deploymentsParam, credentialsParam, new EconomicCandidates(null, null));
+    this(settingsParam, pricesParam, assignmentsParam, deploymentsParam, credentialsParam, new EconomicCandidates(null, null, null));
   }
 
   /** @param settingsParam bindings
@@ -77,6 +80,7 @@ public final class ProviderCostQuotes {
     credentials = credentialsParam;
     chains = candidates.chains();
     availability = candidates.availability();
+    providers = candidates.providers();
   }
 
   /** @param course cohorte
@@ -173,6 +177,9 @@ public final class ProviderCostQuotes {
     var config = assignments.findConfiguration(function, course).filter(value -> value.enabled())
         .orElseThrow(ProviderCostQuotes::unpriced);
     var model = deployments.byId(config.modelDeploymentId()).orElseThrow(ProviderCostQuotes::unpriced);
+    if (function == ModelFunction.EMBEDDING && localModel(model.id())) {
+      return EconomicMoney.nonNegative(BigDecimal.ZERO);
+    }
     var binding = binding(model.id());
     var price = prices.findSnapshot(model.provider(), model.modelId(), Instant.now()).orElseThrow(ProviderCostQuotes::unpriced);
     var target = new Target(model.provider(), model.modelId(), model.id(), new CredentialAttribution(binding.credentialId(),
@@ -193,6 +200,24 @@ public final class ProviderCostQuotes {
       throw unpriced();
     }
     return maximum(binding, price);
+  }
+
+  /** Revalida destino y credencial; no relaja la tarifa de un proveedor externo.
+   * @param target destino resuelto antes de entrar al adaptador
+   * @return cómputo local acreditado */
+  public boolean nonBillableLocal(Target target) {
+    return target.credential() != null && localModel(target.deploymentId())
+        && deployments.byId(target.deploymentId()).filter(model -> model.provider().equals(target.provider())
+            && model.modelId().equals(target.model())).isPresent()
+        && deployments.credentialOf(target.deploymentId()).filter(target.credential().id()::equals).isPresent();
+  }
+
+  private boolean localModel(UUID deployment) {
+    var model = deployments.byId(deployment).orElseThrow(ProviderCostQuotes::unpriced);
+    return providers != null && "onnx-local".equals(model.provider())
+        && providers.isNonBillableLocalModel(model.provider(), model.modelId())
+        && deployments.credentialOf(deployment).flatMap(credentials::get)
+            .filter(credential -> model.provider().equals(credential.providerKey())).isPresent();
   }
 
   private IndividualBudgetSettings.PriceBinding verify(Target target, PriceSnapshot price) {

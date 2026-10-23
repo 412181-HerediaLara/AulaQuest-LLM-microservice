@@ -113,6 +113,7 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
   @BeforeEach
   void economicFixture() throws Exception {
     PROVIDER.resetAll();
+    jdbc.update("delete from llm.personal_key_course_activation where course_cohort_id = ?", COURSE);
     when(modes.modeOf(any())).thenReturn(CourseAiMode.AI_ENABLED);
     when(memberships.membership(any(), any(), any())).thenAnswer(call ->
         new CourseMembershipPort.Membership(TEACHER.equals(call.getArgument(1)) ? "TEACHER" : "STUDENT", "ACTIVE", true, true));
@@ -202,21 +203,76 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void ragCoreChargesEmbeddingToTheStudentAndReplaysWithoutAnotherPhysicalAttempt() {
+  void ragHttpChargesEmbeddingToTheStudentAndReplaysWithoutAnotherPhysicalAttempt() throws Exception {
     UUID student = UUID.randomUUID();
     UUID document = documents.findActiveByCourse(COURSE).getFirst().id();
-    var actor = new ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity("practice-service", student,
-        UUID.randomUUID().toString(), "00-12345678901234567890123456789012-1234567890123456-01");
-    var request = new ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService.Request(
-        COURSE, student, List.of(document), "¿Qué significa una variable?", null);
+    String body = ragInput(student, document);
     UUID key = UUID.randomUUID();
-    var first = ragChat.responder(request, key, actor);
+    var first = mvc.perform(ragAs(student, post("/api/llm/rag/chat"))
+        .header("Idempotency-Key", key).content(body)).andReturn().getResponse();
+    assertThat(first.getStatus()).as(first.getContentAsString()).isEqualTo(200);
     assertThat(attemptCount(student)).isEqualTo(1);
     assertThat(settled(student)).isEqualByComparingTo("0.00010000");
-    assertThat(ragChat.responder(request, key, actor)).isEqualTo(first);
+    var replay = mvc.perform(ragAs(student, post("/api/llm/rag/chat"))
+        .header("Idempotency-Key", key).content(body)).andReturn().getResponse();
+    assertThat(replay.getStatus()).as(replay.getContentAsString()).isEqualTo(200);
+    assertThat(json.readTree(replay.getContentAsString())).isEqualTo(json.readTree(first.getContentAsString()));
     assertThat(attemptCount(student)).isEqualTo(1);
     PROVIDER.verify(1, WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/embeddings")));
     PROVIDER.verify(0, WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/chat/completions")));
+  }
+
+  @Test
+  void ragHttpRejectsForeignInactiveAndUnfundedStudentsBeforeDispatch() throws Exception {
+    UUID student = UUID.randomUUID();
+    UUID document = documents.findActiveByCourse(COURSE).getFirst().id();
+    String body = ragInput(student, document);
+    var mismatch = mvc.perform(ragAs(UUID.randomUUID(), post("/api/llm/rag/chat"))
+        .header("Idempotency-Key", UUID.randomUUID()).content(body)).andReturn().getResponse();
+    assertThat(mismatch.getStatus()).isEqualTo(403);
+    when(memberships.membership(any(), org.mockito.ArgumentMatchers.eq(student), any()))
+        .thenReturn(new CourseMembershipPort.Membership("STUDENT", "INACTIVE", false, false));
+    var inactive = mvc.perform(ragAs(student, post("/api/llm/rag/chat"))
+        .header("Idempotency-Key", UUID.randomUUID()).content(body)).andReturn().getResponse();
+    assertThat(inactive.getStatus()).isEqualTo(403);
+    when(memberships.membership(any(), org.mockito.ArgumentMatchers.eq(student), any()))
+        .thenReturn(new CourseMembershipPort.Membership("STUDENT", "ACTIVE", true, false));
+    jdbc.update("insert into llm.student_ai_allocation(course_cohort_id,student_id,allocated_usd,source,idempotency_key,created_by,reason)"
+        + " values (?,?,0,'PROFESSOR_ASSIGNMENT',?,?,'synthetic exhaustion')", COURSE, student, UUID.randomUUID(), TEACHER);
+    var unfunded = mvc.perform(ragAs(student, post("/api/llm/rag/chat"))
+        .header("Idempotency-Key", UUID.randomUUID()).content(body)).andReturn().getResponse();
+    assertThat(unfunded.getStatus()).as(unfunded.getContentAsString()).isEqualTo(429);
+    assertThat(json.readTree(unfunded.getContentAsString()).path("error").asText()).isEqualTo("ai_balance_exhausted");
+    assertThat(attemptCount(student)).isZero();
+    assertThat(PROVIDER.getAllServeEvents()).isEmpty();
+  }
+
+  private String ragInput(UUID student, UUID document) throws Exception {
+    return json.writeValueAsString(Map.of("course_cohort_id", COURSE, "learner_id", student,
+        "document_ids", List.of(document), "pregunta", "¿Qué significa una variable?"));
+  }
+
+  @Test
+  void ragTeacherRemainsInstitutionalAndCoursesFailureDoesNotExposeAnyStudentData() throws Exception {
+    UUID student = UUID.randomUUID();
+    String body = ragInput(student, documents.findActiveByCourse(COURSE).getFirst().id());
+    var teacher = mvc.perform(ragAs(TEACHER, post("/api/llm/rag/chat"))
+        .header("Idempotency-Key", UUID.randomUUID()).content(body)).andReturn().getResponse();
+    assertThat(teacher.getStatus()).as(teacher.getContentAsString()).isEqualTo(200);
+    assertThat(attemptCount(student)).isZero();
+    assertThat(jdbc.queryForObject("select count(*) from llm.gateway_economic_accounts where student_id = ?",
+        Long.class, student)).isZero();
+    when(memberships.membership(any(), org.mockito.ArgumentMatchers.eq(student), any()))
+        .thenThrow(ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode.SERVICE_UNAVAILABLE.exception("Courses no disponible"));
+    PROVIDER.resetRequests();
+    var unavailable = mvc.perform(ragAs(student, post("/api/llm/rag/chat"))
+        .header("Idempotency-Key", UUID.randomUUID()).content(body)).andReturn().getResponse();
+    assertThat(unavailable.getStatus()).as(unavailable.getContentAsString()).isEqualTo(503);
+    assertThat(PROVIDER.getAllServeEvents()).isEmpty();
+  }
+
+  private static MockHttpServletRequestBuilder ragAs(UUID student, MockHttpServletRequestBuilder request) {
+    return economicAs(student, request).header("X-Service-Scopes", "llm.rag.query");
   }
 
   @Test
@@ -322,6 +378,120 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
   }
 
   @ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+  void personalTutorWithUnknownPriceDoesNotRequireTheSystemAnswerPriceOrDebitItsCost(boolean personalFails) throws Exception {
+    UUID personal = activatePersonalTutor();
+    if (personalFails) {
+      PROVIDER.stubFor(WireMock.post(WireMock.urlEqualTo("/v1/chat/completions")).atPriority(0)
+          .withRequestBody(WireMock.containing("personal-synthetic")).willReturn(WireMock.aResponse().withStatus(403)
+              .withBody("{\"error\":{\"code\":\"access_denied\"}}")));
+    }
+    UUID unpriced = UUID.randomUUID();
+    jdbc.update("insert into llm.model_deployments(id,credential_id,provider_key,adapter_version,model_id,model_version,capabilities,evaluator_state)"
+        + " values (?,?,'openai-compatible','1','unpriced-system','1','{}'::jsonb,'CANDIDATE')", unpriced, CREDENTIAL);
+    jdbc.update("update llm.course_function_model_config set model_deployment_id = ? where course_cohort_id = ? and function = 'tutor'",
+        unpriced, COURSE);
+    UUID student = UUID.randomUUID();
+    String input = input(student);
+    UUID key = UUID.randomUUID();
+    var first = mvc.perform(economicAs(student, post("/api/llm/tutor/interactions"))
+        .header("Idempotency-Key", key).content(input)).andReturn().getResponse();
+    assertThat(first.getStatus()).as(first.getContentAsString()).isEqualTo(personalFails ? 503 : 200);
+    if (personalFails) {
+      assertThat(json.readTree(first.getContentAsString()).path("code").asText()).isEqualTo("LLM_AI_PRICING_UNAVAILABLE");
+    } else {
+      assertThat(json.readTree(first.getContentAsString()).path("state").asText()).isEqualTo("completed");
+    }
+    assertThat(settled(student)).isEqualByComparingTo("0.00030000");
+    assertThat(jdbc.queryForObject("select count(*) from llm.ai_call_log where user_id = ? and credential_id = ?"
+        + " and credential_scope = 'USER' and cost_usd is null and economic_operation_id is null", Long.class, student, personal))
+        .isEqualTo(1);
+    var replay = mvc.perform(economicAs(student, post("/api/llm/tutor/interactions"))
+        .header("Idempotency-Key", key).content(input)).andReturn().getResponse();
+    assertThat(replay.getStatus()).isEqualTo(first.getStatus());
+    if (!personalFails) {
+      assertThat(json.readTree(replay.getContentAsString())).isEqualTo(json.readTree(first.getContentAsString()));
+    } else {
+      assertThat(json.readTree(replay.getContentAsString()).path("code").asText()).isEqualTo("LLM_AI_PRICING_UNAVAILABLE");
+    }
+    assertThat(attemptCount(student)).isEqualTo(3);
+    PROVIDER.verify(0, WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/chat/completions"))
+        .withRequestBody(WireMock.containing("unpriced-system")));
+  }
+
+  @ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+  void personalFailureOnlyAuthorizesTheSystemFallbackIfTheCanonicalAccountCanAffordIt(boolean affordable) throws Exception {
+    activatePersonalTutor();
+    PROVIDER.stubFor(WireMock.post(WireMock.urlEqualTo("/v1/chat/completions")).atPriority(0)
+        .withRequestBody(WireMock.containing("personal-synthetic")).willReturn(WireMock.aResponse().withStatus(403)
+            .withBody("{\"error\":{\"code\":\"access_denied\"}}")));
+    UUID student = UUID.randomUUID();
+    var reduceDuringPersonalCall = new java.util.concurrent.atomic.AtomicBoolean(!affordable);
+    if (!affordable) {
+      // Carrera real de capacidad: una asignación nueva absorbe solo el consumo ya
+      // liquidado mientras el proveedor personal responde. No hay lock JDBC durante HTTP.
+      PROVIDER.addMockServiceRequestListener((request, response) -> {
+        if (request.getBodyAsString().contains("personal-synthetic") && reduceDuringPersonalCall.compareAndSet(true, false)) {
+          jdbc.update("insert into llm.student_ai_allocation(course_cohort_id,student_id,allocated_usd,source,idempotency_key,created_by,reason)"
+              + " values (?,?,0.0003,'PROFESSOR_ASSIGNMENT',?,?,'synthetic concurrent reduction')",
+              COURSE, student, UUID.randomUUID(), TEACHER);
+        }
+      });
+    }
+    try {
+      var response = mvc.perform(economicAs(student, post("/api/llm/tutor/interactions"))
+          .header("Idempotency-Key", UUID.randomUUID()).content(input(student))).andReturn().getResponse();
+      assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(affordable ? 200 : 429);
+      assertThat(settled(student)).isEqualByComparingTo(affordable ? "0.00050000" : "0.00030000");
+      PROVIDER.verify(affordable ? 2 : 1, WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/chat/completions"))
+          .withRequestBody(WireMock.containing("gpt-4o-mini")));
+    } finally {
+      reduceDuringPersonalCall.set(false);
+    }
+  }
+
+  private UUID activatePersonalTutor() throws Exception {
+    UUID credential = UUID.randomUUID();
+    UUID deployment = UUID.randomUUID();
+    var encrypted = crypto.encrypt("{\"apiKey\":\"synthetic-personal-only\"}");
+    jdbc.update("""
+        insert into llm.provider_credentials(id,provider_key,display_name,public_configuration,encrypted_secrets,
+          secret_nonce,secret_mask,created_by_user_id,state,scope,owner_user_id)
+        values (?,'openai-compatible','synthetic personal',?::jsonb,?,?,'synthetic',?,'ACTIVE','USER',?)
+        """, credential, json.writeValueAsString(configuration()), encrypted.value(), encrypted.nonce(), TEACHER, TEACHER);
+    jdbc.update("insert into llm.model_deployments(id,credential_id,provider_key,adapter_version,model_id,model_version,capabilities,evaluator_state)"
+        + " values (?,?,'openai-compatible','1','personal-synthetic','1','{}'::jsonb,'CANDIDATE')", deployment, credential);
+    jdbc.update("insert into llm.personal_key_course_activation(owner_user_id,course_cohort_id,function,model_deployment_id)"
+        + " values (?,?,'tutor',?)", TEACHER, COURSE, deployment);
+    return credential;
+  }
+
+  @Test
+  void enforceKeepsTheLocalEmbeddingFactButOnlySettlesExternalClassifierAndAnswer() throws Exception {
+    UUID credential = UUID.randomUUID();
+    UUID deployment = UUID.randomUUID();
+    var encrypted = crypto.encrypt("{}");
+    jdbc.update("insert into llm.provider_credentials(id,provider_key,display_name,public_configuration,encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,state)"
+        + " values (?,'onnx-local','synthetic local','{}'::jsonb,?,?,'none',?,'ACTIVE')", credential,
+        encrypted.value(), encrypted.nonce(), TEACHER);
+    jdbc.update("insert into llm.model_deployments(id,credential_id,provider_key,adapter_version,model_id,model_version,capabilities,evaluator_state)"
+        + " values (?,?,'onnx-local','1','synthetic-local','1','{}'::jsonb,'CANDIDATE')", deployment, credential);
+    jdbc.update("update llm.course_function_model_config set model_deployment_id = ? where course_cohort_id = ? and function = 'embedding'",
+        deployment, COURSE);
+    UUID student = UUID.randomUUID();
+    var response = mvc.perform(economicAs(student, post("/api/llm/tutor/interactions"))
+        .header("Idempotency-Key", UUID.randomUUID()).content(input(student))).andReturn().getResponse();
+    assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(200);
+    assertThat(json.readTree(response.getContentAsString()).path("state").asText()).isEqualTo("completed");
+    assertThat(attemptCount(student)).isEqualTo(3);
+    assertThat(settled(student)).isEqualByComparingTo("0.00040000");
+    assertThat(jdbc.queryForObject("select count(*) from llm.ai_call_log where user_id = ? and deployment_id = ?"
+        + " and price_source is null and economic_operation_id is null", Long.class, student, deployment)).isEqualTo(1);
+    PROVIDER.verify(0, WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/embeddings")));
+  }
+
+  @ParameterizedTest
   @EnumSource(value = CourseAiMode.class, names = {"NO_AI", "UNKNOWN"})
   void courseWithoutAiShortCircuitsBeforeCreditReservationOrDispatchEvenWithEnforcement(CourseAiMode mode) throws Exception {
     UUID student = UUID.randomUUID();
@@ -379,6 +549,11 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
 
   @TestConfiguration(proxyBeanMethods = false)
   static class IsolatedDatabase {
+    @Bean
+    SyntheticLocalEmbeddingProvider syntheticLocalEmbeddingProvider() {
+      return new SyntheticLocalEmbeddingProvider();
+    }
+
     @Bean
     @Primary
     DataSource budgetDataSource() {

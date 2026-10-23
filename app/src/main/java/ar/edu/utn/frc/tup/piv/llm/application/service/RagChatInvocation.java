@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.StudentBudgetRejected;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -36,14 +37,11 @@ final class RagChatInvocation {
   RagChatService.Response respond(RagChatService.Request request, UUID key, CallerIdentity actor,
       boolean economicGate, Function<String, RagChatService.Response> body) {
     long start = System.nanoTime();
-    if (!economicGate) {
-      // Sin admisión económica (respuesta en proceso) una conversación existente
-      // igual debe ser del alumno; una inexistente se trata como sin opt-in.
-      validateOwner(request, false);
-    } else if (enabled(request)) {
+    boolean protectedCall = economicGate && protectedCall(request, actor);
+    if (protectedCall) {
       bookkeeping.finance().validate(request, actor);
-      validateOwner(request, true);
     }
+    validateOwner(request, protectedCall);
     String hash = RagChatSupport.hash(request);
     var replay = bookkeeping.idempotency().replay(OPERATION, actor, key, hash);
     if (replay.isPresent()) {
@@ -72,7 +70,11 @@ final class RagChatInvocation {
   }
 
   RagChatService.Response invoke(RagEconomicGate.Call call, Supplier<RagChatService.Response> body) {
-    return enabled(call.request()) ? bookkeeping.finance().invoke(call, body) : body.get();
+    return protectedCall(call.request(), call.actor()) ? bookkeeping.finance().invoke(call, body) : body.get();
+  }
+
+  private boolean protectedCall(RagChatService.Request request, CallerIdentity actor) {
+    return enabled(request) && !bookkeeping.finance().institutional(request.courseCohortId(), actor);
   }
 
   static AiCallAttribution attribution(UUID course) {
@@ -98,7 +100,7 @@ final class RagChatInvocation {
         "Conversación no encontrada",
         Map.of("conversationId", request.conversacionId().toString())));
     if (!request.courseCohortId().equals(conversation.courseCohortId())
-        || !request.learnerId().equals(conversation.learnerId())) {
+        || !Objects.equals(request.learnerId(), conversation.learnerId())) {
       throw new CodedException(
           CatalogCodes.LLM_CONVERSATION_COURSE_MISMATCH,
           "La conversación no pertenece al alumno y cohorte",

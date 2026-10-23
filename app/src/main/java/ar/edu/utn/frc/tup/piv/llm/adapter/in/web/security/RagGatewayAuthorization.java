@@ -48,12 +48,12 @@ public class RagGatewayAuthorization {
    * @return servicio como actor y el alumno como sujeto.
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
   public CallerIdentity requireLearner(java.util.UUID learnerId) {
-    CallerIdentity identity =
-        GatewayIdentitySupport.requireServiceAndScopeForLearner(
-            trustedService, requiredScope, learnerId);
-    if (identity.delegatedUserId() == null) {
+    CallerIdentity identity = require();
+    // El chat estudiantil no deriva identidad del body ni del bypass workbench.
+    if (!trustedService.equals(identity.serviceId()) || learnerId == null
+        || !learnerId.equals(identity.delegatedUserId())) {
       throw LlmErrorCode.LLM_DELEGATED_IDENTITY_INVALID.exception(
-          "Identidad delegada ausente");
+          "Identidad delegada distinta de learnerId");
     }
     return identity;
   }

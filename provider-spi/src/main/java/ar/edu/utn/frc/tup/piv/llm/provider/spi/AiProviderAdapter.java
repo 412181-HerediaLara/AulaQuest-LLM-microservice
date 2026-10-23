@@ -10,6 +10,13 @@ public interface AiProviderAdapter {
   /** @return metadatos estáticos del proveedor (clave, nombre, versión, capacidades) */
   ProviderDescriptor descriptor();
 
+  /** Declaración del motor efectivo, nunca deducida de una URL o tarifa ausente.
+   * @param modelId modelo realmente cargado
+   * @return true solo para cómputo en proceso sin factura externa */
+  default boolean isNonBillableLocalModel(String modelId) {
+    return false;
+  }
+
   /** @param credential material de credencial a validar
    * @throws ProviderException si el proveedor rechaza la credencial */
   void validate(ProviderCredentialMaterial credential);
