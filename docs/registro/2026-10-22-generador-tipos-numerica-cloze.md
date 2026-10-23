@@ -1,7 +1,7 @@
 # Generador — dos tipos nuevos: numérica y Cloze
 
 Fecha: 2026-10-22. Épica «EP-11 · Generador de preguntas teóricas».
-Contrato `llm-service.openapi.yaml` 4.10.1 → 4.11.0, solo agregado. Sin migración ni configuración nueva.
+Contrato `llm-service.openapi.yaml` 4.11.0 → 4.12.0, solo agregado (`develop` usó la 4.11.0 para el copiloto de autoría). Sin migración ni configuración nueva.
 
 ## Decisión anterior
 
@@ -63,7 +63,7 @@ Se hacen los dos en un mismo cambio porque un hueco de Cloze puede ser numérico
 - Proveedor simulado: `GeneratorQuestionFactory`. La numérica toma un número del fragmento; si no hay, manda
   un valor que el validador rechaza. Cloze arma un hueco de opción múltiple y uno de palabra, y uno numérico
   si el fragmento tiene números.
-- Contrato: `llm-service.openapi.yaml` 4.11.0 (`DraftQuestionBlank` nuevo).
+- Contrato: `llm-service.openapi.yaml` 4.12.0 (`DraftQuestionBlank` nuevo).
 - Docs: `04-esquema-preguntas-teoricas.md`, `05-pedido-de-generacion.md`, `tema-04-desafios-teoricos.md`,
   `ejemplo-contrato-preguntas-teoricas-tema-04.md` y su JSON de prueba.
 

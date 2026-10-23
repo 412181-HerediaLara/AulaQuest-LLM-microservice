@@ -238,7 +238,10 @@ public class ModelInvocationService {
   // HU 10113 (ADR-027): si el curso eligió el modelo, una falla no cae a
   // los respaldos globales; el TUTOR tiene su propia cadena del curso.
   private boolean globalFallbacks(ModelFunction function) {
-    return fallbackExecutor.isPresent() && function != ModelFunction.TUTOR && !keys.courseChose(function);
+    return fallbackExecutor.isPresent()
+        && function != ModelFunction.TUTOR
+        && function != ModelFunction.AUTHORING
+        && !keys.courseChose(function);
   }
 
   private record InvocationOptions(String profileHash, TutorOperation operation,

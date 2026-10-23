@@ -16,6 +16,14 @@ class ModelResponseSchemaCoverageTest {
   }
 
   @Test
+  void authoringOnlyRejectsAnEmptyResponseBeforeTheStrictReader() {
+    assertThatCode(() -> schema.validate(ModelFunction.AUTHORING, "{}"))
+        .doesNotThrowAnyException();
+    assertThatThrownBy(() -> schema.validate(ModelFunction.AUTHORING, "   "))
+        .isInstanceOf(InvalidModelResponseException.class);
+  }
+
+  @Test
   void rejectsFunctionsWithoutASchemaYet() {
     assertThatThrownBy(() -> schema.validate(ModelFunction.GENERATOR, "ok"))
         .isInstanceOf(UnsupportedOperationException.class)

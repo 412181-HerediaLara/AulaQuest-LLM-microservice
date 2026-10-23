@@ -42,6 +42,7 @@ class LangChain4jModelAdapterTest {
   private static final Duration TIMEOUT = Duration.ofSeconds(5);
   private static final int EVALUATOR_TOKENS = 2048;
   private static final int GENERATOR_TOKENS = 1536;
+  private static final int AUTHORING_TOKENS = 8192;
   private static final ModelInvocationRequest REQUEST =
       new ModelInvocationRequest(ModelFunction.TUTOR, "system", "user", TIMEOUT);
 
@@ -68,7 +69,7 @@ class LangChain4jModelAdapterTest {
         new CredentialStatus(Map.of(), "ACTIVE", Instant.now()))));
     when(gateway.invoke(eq(deploymentId), any(Credential.class), any(ProviderInvocation.class)))
         .thenReturn(new ProviderReply("respuesta", 5, 7, "fp"));
-    var adapter = new LangChain4jModelAdapter(deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS);
+    var adapter = new LangChain4jModelAdapter(deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS, AUTHORING_TOKENS);
 
     ModelInvocationResult result = adapter.invoke(invocation(deploymentId));
 
@@ -91,7 +92,7 @@ class LangChain4jModelAdapterTest {
     var gateway = mock(ProviderInvocationGateway.class);
     UUID deploymentId = UUID.randomUUID();
     when(deployments.runtimeDeployment(deploymentId)).thenReturn(Optional.empty());
-    var adapter = new LangChain4jModelAdapter(deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS);
+    var adapter = new LangChain4jModelAdapter(deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS, AUTHORING_TOKENS);
 
     assertThatThrownBy(() -> adapter.invoke(invocation(deploymentId)))
         .isInstanceOf(ModelUnavailableException.class)
@@ -113,7 +114,7 @@ class LangChain4jModelAdapterTest {
         new CredentialIdentity(credentialId, "openai", "API"),
         new CredentialSecrets(new byte[] {}, new byte[] {}, "mask"),
         new CredentialStatus(Map.of(), "DISABLED", Instant.now()))));
-    var adapter = new LangChain4jModelAdapter(deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS);
+    var adapter = new LangChain4jModelAdapter(deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS, AUTHORING_TOKENS);
 
     assertThatThrownBy(() -> adapter.invoke(invocation(deploymentId)))
         .isInstanceOf(ModelUnavailableException.class)
@@ -125,7 +126,8 @@ class LangChain4jModelAdapterTest {
     var adapter =
         new LangChain4jModelAdapter(
             mock(ProviderCredentialRepository.class),
-            mock(ProviderInvocationGateway.class), EVALUATOR_TOKENS, GENERATOR_TOKENS);
+            mock(ProviderInvocationGateway.class), EVALUATOR_TOKENS, GENERATOR_TOKENS,
+            AUTHORING_TOKENS);
 
     assertThat(adapter.provider()).isEqualTo("deployment-selected");
     assertThat(adapter.model()).isEqualTo("deployment-selected");
@@ -141,7 +143,11 @@ class LangChain4jModelAdapterTest {
         new ModelDeploymentSummary(deploymentId, "openai", "gpt-4o-mini", "1", "ENABLED"),
         (OperationDeadline) () -> Duration.ofNanos(999_999));
 
-    assertThatThrownBy(() -> new LangChain4jModelAdapter(deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS).invoke(invocation))
+    var adapter =
+        new LangChain4jModelAdapter(
+            deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS, AUTHORING_TOKENS);
+
+    assertThatThrownBy(() -> adapter.invoke(invocation))
         .isInstanceOf(InvocationDeadlineExceededException.class);
     verifyNoInteractions(gateway);
   }
@@ -160,7 +166,11 @@ class LangChain4jModelAdapterTest {
         new ModelDeploymentSummary(deploymentId, "openai", "gpt-4o-mini", "1", "ENABLED"),
         (OperationDeadline) () -> Duration.ofMillis(400));
 
-    assertThat(new LangChain4jModelAdapter(deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS).invoke(invocation).text())
+    var adapter =
+        new LangChain4jModelAdapter(
+            deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS, AUTHORING_TOKENS);
+
+    assertThat(adapter.invoke(invocation).text())
         .isEqualTo("respuesta");
     var captured = ArgumentCaptor.forClass(ProviderInvocation.class);
     verify(gateway).invoke(eq(deploymentId), any(Credential.class), captured.capture());
@@ -186,7 +196,11 @@ class LangChain4jModelAdapterTest {
     var invocation = new ResolvedModelInvocation(request,
         new ModelDeploymentSummary(deploymentId, "openai", "gpt-4o-mini", "1", "ENABLED"));
 
-    assertThat(new LangChain4jModelAdapter(deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS).invoke(invocation).text())
+    var adapter =
+        new LangChain4jModelAdapter(
+            deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS, AUTHORING_TOKENS);
+
+    assertThat(adapter.invoke(invocation).text())
         .isEqualTo("respuesta");
 
     verify(deployments).forId(deploymentId);
@@ -205,7 +219,10 @@ class LangChain4jModelAdapterTest {
     var request = new ModelInvocationRequest(ModelFunction.TUTOR, "system", "user", TIMEOUT, "gpt-4o-mini", false);
     var invocation = new ResolvedModelInvocation(request,
         new ModelDeploymentSummary(deploymentId, "openai", "gpt-4o-mini", "1", "ENABLED"));
-    var result = new LangChain4jModelAdapter(deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS).invoke(invocation);
+    var adapter =
+        new LangChain4jModelAdapter(
+            deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS, AUTHORING_TOKENS);
+    var result = adapter.invoke(invocation);
     assertThat(result.inputTokens()).isEqualTo(5);
     assertThat(result.outputTokens()).isNull();
     var captured = ArgumentCaptor.forClass(ProviderInvocation.class);
@@ -221,7 +238,10 @@ class LangChain4jModelAdapterTest {
     activeDeployment(deployments, deploymentId);
     when(gateway.invoke(eq(deploymentId), any(Credential.class), any(ProviderInvocation.class)))
         .thenReturn(new ProviderReply("respuesta", 0, 0, null, new ProviderReply.ReportedUsage(null, null)));
-    var result = new LangChain4jModelAdapter(deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS).invoke(invocation(deploymentId));
+    var adapter =
+        new LangChain4jModelAdapter(
+            deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS, AUTHORING_TOKENS);
+    var result = adapter.invoke(invocation(deploymentId));
     assertThat(result.inputTokens()).isNull();
     assertThat(result.outputTokens()).isNull();
   }
@@ -243,9 +263,14 @@ class LangChain4jModelAdapterTest {
   }
 
   @Test
+  void authoringInvocationSendsItsOwnConfiguredOutputTokenCap() {
+    assertThat(sentMaxOutputTokens(ModelFunction.AUTHORING)).isEqualTo(AUTHORING_TOKENS);
+  }
+
+  @Test
   void rejectsANonPositiveEvaluatorCap() {
     assertThatThrownBy(() -> new LangChain4jModelAdapter(mock(ProviderCredentialRepository.class),
-        mock(ProviderInvocationGateway.class), 0, GENERATOR_TOKENS))
+        mock(ProviderInvocationGateway.class), 0, GENERATOR_TOKENS, AUTHORING_TOKENS))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("llm.evaluation.max-output-tokens");
   }
@@ -253,9 +278,17 @@ class LangChain4jModelAdapterTest {
   @Test
   void rejectsANonPositiveGeneratorCap() {
     assertThatThrownBy(() -> new LangChain4jModelAdapter(mock(ProviderCredentialRepository.class),
-        mock(ProviderInvocationGateway.class), EVALUATOR_TOKENS, 0))
+        mock(ProviderInvocationGateway.class), EVALUATOR_TOKENS, 0, AUTHORING_TOKENS))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("llm.generator.max-output-tokens");
+  }
+
+  @Test
+  void rejectsANonPositiveAuthoringCap() {
+    assertThatThrownBy(() -> new LangChain4jModelAdapter(mock(ProviderCredentialRepository.class),
+        mock(ProviderInvocationGateway.class), EVALUATOR_TOKENS, GENERATOR_TOKENS, 0))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("llm.authoring.max-output-tokens");
   }
 
   @Test
@@ -286,7 +319,8 @@ class LangChain4jModelAdapterTest {
     when(deployments.forId(deploymentId)).thenAnswer(call -> deployments.runtimeDeployment(deploymentId));
     when(gateway.invoke(eq(deploymentId), any(Credential.class), any(ProviderInvocation.class)))
         .thenReturn(new ProviderReply("respuesta", 5, 7, "fp"));
-    new LangChain4jModelAdapter(deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS).invoke(
+    new LangChain4jModelAdapter(
+        deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS, AUTHORING_TOKENS).invoke(
         new ResolvedModelInvocation(request,
             new ModelDeploymentSummary(deploymentId, "openai", "gpt-4o-mini", "1", "ENABLED"),
             null, maxOutputTokens));

@@ -18,6 +18,12 @@ class ModelFunctionAssignableTest {
   }
 
   @Test
+  void authoringIsAssignableGloballyAndByCourse() {
+    assertThat(ModelFunction.AUTHORING.assignable()).isTrue();
+    assertThat(ModelFunction.AUTHORING.courseAssignable()).isTrue();
+  }
+
+  @Test
   void socialModerationIsAssignedGloballyButNotByACourse() {
     assertThat(ModelFunction.SOCIAL_MODERATION.assignable()).isTrue();
     assertThat(Arrays.stream(ModelFunction.values()).filter(f -> f.assignable() && !f.courseAssignable()))

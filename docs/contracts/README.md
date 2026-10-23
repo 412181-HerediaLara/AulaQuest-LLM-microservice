@@ -35,6 +35,10 @@ de otra contraparte.
 7. [Simulador y Mock](MOCK.md): comando de una línea (Prism) y simulación local con Docker Workbench para habilitar integración desacoplada (CA2).
 8. [Skillhub](skillhub/README.md): entradas publicadas en el Skill Hub, versiones, hashes y cómo resincronizarlas
    (skills adjuntables); estado en curso, no cerrado.
+9. [Copiloto de autoría para Desafíos Prácticos](equipos/llm-service-contrato-authoring-practicos.md):
+   contrato HTTP M2M para pedir un ChangeSet, consultar su estado y obtenerlo. El schema del resultado
+   está en [ChangeSet v1](authoring-changeset-v1.md); la operación, límites y presupuesto, en
+   [Copiloto de autoría: operación](../03-capacidades-de-ia/10-copiloto-authoring-operacion.md).
 
 ## Cómo leerla
 
