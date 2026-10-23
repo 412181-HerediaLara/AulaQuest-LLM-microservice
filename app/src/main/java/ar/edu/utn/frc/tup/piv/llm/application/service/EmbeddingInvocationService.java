@@ -269,6 +269,9 @@ public class EmbeddingInvocationService {
    * que uno con componentes no finitos.
    * @param batch resultados de vectorización que se validan antes de persistir */
   private void validateBatch(List<EmbeddingResult> batch) {
+    if (batch == null) {
+      throw new InvalidEmbeddingException("El adaptador de embeddings devolvió un lote nulo");
+    }
     for (EmbeddingResult result : batch) {
       if (result == null || result.vector() == null || result.vector().length == 0) {
         continue;

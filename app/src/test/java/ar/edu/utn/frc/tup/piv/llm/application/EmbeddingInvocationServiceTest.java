@@ -188,6 +188,60 @@ class EmbeddingInvocationServiceTest {
   }
 
   @Test
+  void rejectsANullResultForASingleEmbed() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    when(adapter.embed(any())).thenReturn(null);
+    var service = new EmbeddingInvocationService(configs, deployments, adapter);
+
+    assertThatThrownBy(() -> service.embed("hola", Duration.ofSeconds(1)))
+        .isInstanceOf(InvalidEmbeddingException.class);
+  }
+
+  @Test
+  void embedWithCourseModelRejectsANullResult() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    when(adapter.embed(any())).thenReturn(null);
+    var service = new EmbeddingInvocationService(configs, deployments, adapter);
+
+    assertThatThrownBy(
+            () -> service.embedWithCourseModel(UUID.randomUUID(), "hola", Duration.ofSeconds(1)))
+        .isInstanceOf(InvalidEmbeddingException.class);
+  }
+
+  @Test
+  void aNullBatchOfTextsReturnsEmptyWithoutCallingTheAdapter() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var adapter = port();
+    var service = new EmbeddingInvocationService(configs, deployments, adapter);
+
+    assertThat(service.embedBatch(null, Duration.ofSeconds(1))).isEmpty();
+    verifyNoInteractions(adapter);
+  }
+
+  @Test
+  void embedBatchRejectsANullBatchFromTheAdapter() {
+    var configs = mock(FunctionModelAssignmentPort.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var cfg = asignado(deployments, "fake", "fake-embedding-768", "1", true);
+    when(configs.findConfiguration(ModelFunction.EMBEDDING)).thenReturn(Optional.of(cfg));
+    var adapter = port();
+    when(adapter.embedBatch(any())).thenReturn(null);
+    var service = new EmbeddingInvocationService(configs, deployments, adapter);
+
+    assertThatThrownBy(() -> service.embedBatch(List.of("a"), Duration.ofSeconds(1)))
+        .isInstanceOf(InvalidEmbeddingException.class);
+  }
+
+  @Test
   void embedBatchToleratesIndividualNullVectors() {
     var configs = mock(FunctionModelAssignmentPort.class);
     var deployments = mock(ModelDeploymentRepository.class);

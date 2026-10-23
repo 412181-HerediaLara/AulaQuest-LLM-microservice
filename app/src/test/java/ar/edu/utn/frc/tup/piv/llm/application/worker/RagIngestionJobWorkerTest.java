@@ -87,6 +87,7 @@ class RagIngestionJobWorkerTest {
   private final OcrPort ocr = mock(OcrPort.class);
   private final MaterialStagingPort staging = mock(MaterialStagingPort.class);
   private RagIngestionFailureReporter failures;
+  private RagMetrics metrics;
   private Clock clock;
   private RagIngestionJobWorker worker;
 
@@ -100,6 +101,7 @@ class RagIngestionJobWorkerTest {
     videoTranscript = mock(VideoTranscriptPort.class);
     documentExtraction = mock(DocumentExtractionPort.class);
     failures = mock(RagIngestionFailureReporter.class);
+    metrics = new RagMetrics();
     when(failures.completeAndReport(any(), any(), anyInt())).thenReturn(true);
     clock = Clock.fixed(NOW, ZoneOffset.UTC);
     worker = newWorker(true);
@@ -139,7 +141,7 @@ class RagIngestionJobWorkerTest {
             new RagIngestionJobWorker.Extractors.Documents(
                 documentExtraction, diagramDetection, ocr)),
         failures,
-        new RagMetrics());
+        metrics);
   }
 
   private RagIngestionJobWorker.Options options(boolean videoEnabled, List<Duration> backoff) {
@@ -237,6 +239,59 @@ class RagIngestionJobWorkerTest {
 
     verify(ingestion).ingestText(job, List.of(new ExtractedPage(1, "texto principal")), null);
     verify(failures).completeAndReport(job, indexed, 1);
+  }
+
+  @Test
+  void aJobWithoutCorrelationIndexesWithoutTouchingTheMdc() {
+    RagIngestionJob job =
+        new RagIngestionJob(
+            new RagIngestionJob.Identity(UUID.randomUUID(), cohort),
+            new RagIngestionJob.Source(
+                "c1", SourceType.LINK, "https://x", null, 1,
+                new RagIngestionJob.Correlation(null, null)),
+            new RagIngestionJob.Progress(RagJobState.RUNNING, 0, null, null));
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto");
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+
+    worker.processNext();
+
+    verify(failures).completeAndReport(eq(job), any(), eq(1));
+  }
+
+  @Test
+  void aShadowIndexedVersionRaisesTheUnactivatedAlert() {
+    metrics = mock(RagMetrics.class);
+    worker = newWorker(true);
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto");
+    RagDocument inactive =
+        new RagDocument(
+            new RagDocument.Identity(UUID.randomUUID(), cohort, OffsetDateTime.now()),
+            new RagDocument.Metadata("f", 1, 1, 1, "p"),
+            new RagDocument.Lifecycle(false));
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(inactive, 1));
+
+    worker.processNext();
+
+    verify(metrics).recordUnactivatedIndexAlert();
+  }
+
+  @Test
+  void aVideoWithoutTranscriptUrlFallsBackToTheCaptionsProvider() {
+    RagIngestionJob job = job(SourceType.VIDEO, "https://youtu.be/x", "  ", 1);
+    onlyOneJob(job);
+    when(videoTranscript.extractTranscript("https://youtu.be/x", null)).thenReturn("minuta");
+    when(ingestion.ingestText(any(), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+
+    worker.processNext();
+
+    verify(videoTranscript).extractTranscript("https://youtu.be/x", null);
+    verify(courseContent, never()).downloadTranscript(any(), any(), any());
   }
 
   @Test
