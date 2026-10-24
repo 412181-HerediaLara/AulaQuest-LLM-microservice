@@ -63,4 +63,4 @@ referencia, D6) y la calibración de modelos nuevos de key personal.
 
 - Sin interruptores por función (S3): apagar una función exige un despliegue o un revert.
 - El aviso al suspender es solo el estado en el drawer de la card (S4).
-- Mientras la PR #308 no esté en `develop`, la rama lleva sus commits; la V185 se renumera si hace falta.
+- La PR #308 ya está en `develop`: la rama se rebasó sobre ella y las migraciones pasaron a V186 y V187 porque V185 la ocupó el reindexado RAG.

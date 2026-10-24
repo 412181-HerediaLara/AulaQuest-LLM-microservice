@@ -7,7 +7,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Activaciones de la key personal de un docente por curso (V175, V185) y lo
+/** Activaciones de la key personal de un docente por curso (V175, V186) y lo
  * que hace falta leer para usarla: el gasto del alumno y su tope. */
 public interface PersonalKeyActivationPort {
   /** @param course curso
