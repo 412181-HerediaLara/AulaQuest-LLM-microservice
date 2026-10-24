@@ -35,6 +35,17 @@ class RepositoryUrlTest {
   }
 
   @Test
+  void keepsTheCommitInTheCanonicalUrlWithoutSubdirectory() {
+    String sha = "9c1f2ab7e4d3c8b5a6f7e8d9c0b1a2f3e4d5c6b7";
+    RepositoryRef ref = new RepositoryRef("utn-frc", "apuntes", sha, null);
+
+    assertThat(RepositoryUrl.canonical(ref))
+        .isEqualTo("https://github.com/utn-frc/apuntes/tree/" + sha);
+    assertThat(RepositoryUrl.canonical(new RepositoryRef("utn-frc", "apuntes", "HEAD", null)))
+        .isEqualTo("https://github.com/utn-frc/apuntes");
+  }
+
+  @Test
   void rejectsOtherHostsAndIncompleteUrls() {
     assertThatThrownBy(() -> RepositoryUrl.parse("https://gitlab.com/o/r"))
         .isInstanceOf(IllegalArgumentException.class);

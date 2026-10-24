@@ -70,10 +70,12 @@ public final class RepositoryUrl {
    * @return la URL canónica para mostrar y citar */
   public static String canonical(RepositoryRef ref) {
     String base = "https://github.com/" + ref.owner() + "/" + ref.repo();
-    if (HEAD.equals(ref.ref())) {
-      return ref.hasPath() ? base + "/tree/" + HEAD + "/" + ref.path() : base;
+    if (ref.hasPath()) {
+      return base + "/tree/" + ref.ref() + "/" + ref.path();
     }
-    return ref.hasPath() ? base + "/tree/" + ref.ref() + "/" + ref.path() : base;
+    // Sin subdirectorio, la revisión igual va en la URL: la cita debe abrir el
+    // commit indexado y no la rama por defecto.
+    return HEAD.equals(ref.ref()) ? base : base + "/tree/" + ref.ref();
   }
 
   /** @param value segmento de owner o repo

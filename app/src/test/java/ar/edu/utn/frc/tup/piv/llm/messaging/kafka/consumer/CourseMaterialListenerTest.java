@@ -1080,6 +1080,59 @@ class CourseMaterialListenerTest {
   }
 
   @Test
+  void aRepositoryMaterialWithAnUnsafePathGoesToDeadLetter() {
+    CourseMaterialListener repositoryListener = newListener(false, false, true);
+    UUID cohort = UUID.randomUUID();
+    String commit = "9c1f2ab7e4d3c8b5a6f7e8d9c0b1a2f3e4d5c6b7";
+    String payload =
+        "{\"material_id\":\"" + UUID.randomUUID() + "\",\"version\":1,"
+            + "\"source_type\":\"REPOSITORY\","
+            + "\"url\":\"https://github.com/utn-frc/apuntes/tree/" + commit + "\","
+            + "\"repository\":{\"provider\":\"GITHUB\",\"owner\":\"utn-frc\",\"repo\":\"apuntes\","
+            + "\"ref\":\"main\",\"commit_sha\":\"" + commit + "\",\"path\":\"../privado\"},"
+            + "\"course_cohort_id\":\"" + cohort + "\","
+            + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
+            + "\"owner_service\":\"courses-service\"},"
+            + "\"published_at\":\"2026-10-16T18:46:30Z\"}";
+
+    repositoryListener.onMessage(
+        envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(),
+        eq("COURSE_MATERIAL_PUBLISHED con REPOSITORY y path inválido"));
+    verify(materialIngestion, never()).enqueue(any(), any());
+  }
+
+  @Test
+  void aRepositoryMaterialWithATooLongLicenseIsEnqueuedWithoutLicense() {
+    CourseMaterialListener repositoryListener = newListener(false, false, true);
+    when(materialIngestion.enqueue(any(), any())).thenReturn(Optional.empty());
+    UUID cohort = UUID.randomUUID();
+    String commit = "9c1f2ab7e4d3c8b5a6f7e8d9c0b1a2f3e4d5c6b7";
+    String payload =
+        "{\"material_id\":\"" + UUID.randomUUID() + "\",\"version\":1,"
+            + "\"source_type\":\"REPOSITORY\","
+            + "\"url\":\"https://github.com/utn-frc/apuntes/tree/" + commit + "\","
+            + "\"repository\":{\"provider\":\"GITHUB\",\"owner\":\"utn-frc\",\"repo\":\"apuntes\","
+            + "\"ref\":\"main\",\"commit_sha\":\"" + commit + "\","
+            + "\"license\":\"LicenseRef-" + "x".repeat(80) + "\"},"
+            + "\"course_cohort_id\":\"" + cohort + "\","
+            + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
+            + "\"owner_service\":\"courses-service\"},"
+            + "\"published_at\":\"2026-10-16T18:46:30Z\"}";
+
+    repositoryListener.onMessage(
+        envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
+
+    ArgumentCaptor<ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source> source =
+        ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source.class);
+    verify(materialIngestion).enqueue(eq(cohort), source.capture());
+    assertThat(source.getValue().license()).isNull();
+    assertThat(source.getValue().url())
+        .isEqualTo("https://github.com/utn-frc/apuntes/tree/" + commit);
+  }
+
+  @Test
   void aGitHubLinkGoesToDeadLetter() {
     CourseMaterialListener listener = newListener(true, false, false);
     UUID cohort = UUID.randomUUID();

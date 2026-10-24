@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MarkdownExtractionPort;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryFile;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryLimits;
@@ -18,6 +17,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.stereotype.Component;
 
 /** Lee un repositorio de GitHub por la API REST y lo convierte en páginas de
@@ -25,9 +25,6 @@ import org.springframework.stereotype.Component;
  * solo los blobs indexables. */
 @Component
 public final class GitHubRepositoryExtractionAdapter implements RepositoryExtractionPort {
-
-  /** Status para una petición que el proveedor no puede procesar. */
-  private static final int UNPROCESSABLE_ENTITY = 422;
 
   /** Cliente de la API. */
   private final GitHubApiClient client;
@@ -86,10 +83,18 @@ public final class GitHubRepositoryExtractionAdapter implements RepositoryExtrac
             candidate.mediaType(), candidate.sizeBytes(), "FILE_TOO_LARGE"));
         continue;
       }
-      int before = pages.size();
-      pages.addAll(decode(candidate, bytes, commit, pages.size()));
-      for (int i = before; i < pages.size(); i++) {
-        textBytes += pages.get(i).text().getBytes(StandardCharsets.UTF_8).length;
+      Optional<List<ExtractedPage>> decoded =
+          decodeIfReadable(candidate, bytes, commit, pages.size());
+      if (decoded.isEmpty()) {
+        // Un archivo ilegible se excluye; no tumba el resto del repositorio.
+        manifest.add(new RepositoryFile(candidate.path(), candidate.blobSha(),
+            candidate.mediaType(), candidate.sizeBytes(), "UNREADABLE_FILE"));
+        continue;
+      }
+      List<ExtractedPage> filePages = decoded.get();
+      pages.addAll(filePages);
+      for (ExtractedPage page : filePages) {
+        textBytes += page.text().getBytes(StandardCharsets.UTF_8).length;
       }
       manifest.add(new RepositoryFile(candidate.path(), candidate.blobSha(),
           candidate.mediaType(), candidate.sizeBytes(), null));
@@ -102,9 +107,25 @@ public final class GitHubRepositoryExtractionAdapter implements RepositoryExtrac
    * @param bytes contenido
    * @param commit revisión
    * @param offset páginas ya acumuladas
-   * @return las páginas del archivo */
-  private List<ExtractedPage> decode(
+   * @return las páginas del archivo, o vacío si no se puede leer */
+  private Optional<List<ExtractedPage>> decodeIfReadable(
       RepositoryFileSelector.Candidate candidate, byte[] bytes, String commit, int offset) {
+    try {
+      return Optional.of(decode(candidate, bytes, commit, offset));
+    } catch (IOException unreadable) {
+      return Optional.empty();
+    }
+  }
+
+  /** @param candidate archivo seleccionado
+   * @param bytes contenido
+   * @param commit revisión
+   * @param offset páginas ya acumuladas
+   * @return las páginas del archivo
+   * @throws IOException si un archivo binario no se puede leer */
+  private List<ExtractedPage> decode(
+      RepositoryFileSelector.Candidate candidate, byte[] bytes, String commit, int offset)
+      throws IOException {
     if (SupportedMediaTypes.isMarkdown(candidate.mediaType())) {
       List<ExtractedPage> sections = markdown.extract(
           new String(bytes, StandardCharsets.UTF_8), candidate.path(), commit);
@@ -123,15 +144,12 @@ public final class GitHubRepositoryExtractionAdapter implements RepositoryExtrac
    * @param path ruta del archivo
    * @param commit revisión
    * @param offset páginas ya acumuladas
-   * @return las páginas renumeradas */
+   * @return las páginas renumeradas
+   * @throws IOException si el archivo no se puede leer */
   private List<ExtractedPage> extractBinary(
-      byte[] bytes, String path, String commit, int offset) {
-    try {
-      ExtractedDocument document = documents.extractTextWithPages(bytes);
-      return renumber(document.pages(), path, commit, offset);
-    } catch (IOException unreadable) {
-      throw new RepositoryExtractionException(path, UNPROCESSABLE_ENTITY, unreadable);
-    }
+      byte[] bytes, String path, String commit, int offset) throws IOException {
+    ExtractedDocument document = documents.extractTextWithPages(bytes);
+    return renumber(document.pages(), path, commit, offset);
   }
 
   /** @param pages páginas de un archivo

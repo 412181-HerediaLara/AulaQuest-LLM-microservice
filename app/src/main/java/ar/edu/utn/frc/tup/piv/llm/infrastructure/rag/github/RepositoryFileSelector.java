@@ -161,7 +161,9 @@ final class RepositoryFileSelector {
         return "EXCLUDED_DIRECTORY";
       }
     }
-    if (ref.hasPath() && !path.startsWith(ref.path() + "/")) {
+    // El path pedido puede ser un subdirectorio o, con un enlace `blob/`, el
+    // archivo mismo.
+    if (ref.hasPath() && !path.equals(ref.path()) && !path.startsWith(ref.path() + "/")) {
       return "OUTSIDE_PATH";
     }
     return null;

@@ -376,7 +376,7 @@ public class CourseMaterialListener {
       RepositoryRef parsed = RepositoryUrl.parse(url);
       sourceRef = isBlank(commitSha) ? parsed.ref() : commitSha;
       sourcePath = isBlank(path) ? parsed.path() : path;
-      sourceLicense = license;
+      sourceLicense = RepositoryDescriptorValidator.storableLicense(license);
       displayName = RepositoryDescriptorValidator.displayName(title, parsed.repo());
       canonicalUrl = RepositoryUrl.canonical(new RepositoryRef(
           parsed.owner(), parsed.repo(), sourceRef, sourcePath));

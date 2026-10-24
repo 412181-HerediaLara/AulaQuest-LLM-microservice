@@ -16,6 +16,9 @@ final class RepositoryDescriptorValidator {
   /** Longitud máxima de `rag_documents.file_name`. */
   private static final int MAX_FILE_NAME_LENGTH = 255;
 
+  /** Longitud máxima de `license` en `rag_ingestion_jobs` y `rag_documents`. */
+  private static final int MAX_LICENSE_LENGTH = 64;
+
   private RepositoryDescriptorValidator() { }
 
   /** @param descriptor campos del repositorio
@@ -45,9 +48,25 @@ final class RepositoryDescriptorValidator {
           && !parsed.path().equals(descriptor.path())) {
         return "COURSE_MATERIAL_PUBLISHED con path distinto de la url";
       }
-      return null;
+      return rejectPath(parsed, descriptor);
     } catch (IllegalArgumentException invalid) {
       return "COURSE_MATERIAL_PUBLISHED con url de REPOSITORY fuera de GitHub";
+    }
+  }
+
+  /** El listener arma la referencia con `commit_sha` y `repository.path`; se
+   * valida acá para que un path inválido termine en dead-letter y no como
+   * excepción dentro del listener.
+   * @param parsed referencia leída de la url
+   * @param descriptor campos del repositorio
+   * @return el motivo de rechazo, o {@code null} si es válido */
+  private static String rejectPath(RepositoryRef parsed, RepositoryDescriptor descriptor) {
+    try {
+      new RepositoryRef(parsed.owner(), parsed.repo(), descriptor.commitSha(),
+          isBlank(descriptor.path()) ? parsed.path() : descriptor.path());
+      return null;
+    } catch (IllegalArgumentException invalid) {
+      return "COURSE_MATERIAL_PUBLISHED con REPOSITORY y path inválido";
     }
   }
 
@@ -66,6 +85,18 @@ final class RepositoryDescriptorValidator {
     } catch (IllegalArgumentException invalid) {
       return false;
     }
+  }
+
+  /** La licencia es opcional y nunca bloquea la indexación: una que no entra
+   * en la columna se descarta en vez de hacer fallar el alta del trabajo.
+   * @param license licencia declarada, o {@code null}
+   * @return la licencia recortada, o {@code null} si falta o no entra */
+  static String storableLicense(String license) {
+    if (isBlank(license)) {
+      return null;
+    }
+    String value = license.trim();
+    return value.length() <= MAX_LICENSE_LENGTH ? value : null;
   }
 
   /** @param title título declarado, o vacío
