@@ -123,7 +123,7 @@ public class CourseModelAssignmentRepository implements CourseModelAssignmentPor
     return jdbc.query(
         "select d.id dep,d.state::text dep_state,d.candidate_archived_at is null live,c.id cred,"
             + "c.state::text cred_state,c.course_cohort_id course,coalesce(d.capabilities->>'kind','chat') kind,"
-            + "d.provider_key provider,lower(d.provider_key)=lower(c.provider_key) same_provider,c.owner_user_id owner"
+            + "d.provider_key provider,d.model_id,lower(d.provider_key)=lower(c.provider_key) same_provider,c.owner_user_id owner"
             + " from llm.model_deployments d"
             + " join llm.provider_credentials c on c.id=d.credential_id where d.id in (" + in + ")",
         (rs, row) -> new Candidate(
@@ -132,7 +132,7 @@ public class CourseModelAssignmentRepository implements CourseModelAssignmentPor
                 && "ACTIVE".equals(rs.getString("cred_state")) && rs.getBoolean("same_provider"),
             new CourseModelAssignmentPort.CandidateKey(rs.getObject("cred", UUID.class),
                 rs.getObject("course", UUID.class), rs.getObject("owner", UUID.class)),
-            rs.getString("kind").toLowerCase(Locale.ROOT), rs.getString("provider")),
+            rs.getString("kind").toLowerCase(Locale.ROOT), rs.getString("provider"), rs.getString("model_id")),
         deploymentIds.toArray());
   }
 

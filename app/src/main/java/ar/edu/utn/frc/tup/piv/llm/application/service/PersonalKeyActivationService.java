@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort.Activation;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.RecommendedModels;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -53,15 +54,17 @@ public class PersonalKeyActivationService {
 
   /** @param course curso
    * @param viewer docente que mira
-   * @return su activación del generador y la del tutor del curso */
+   * @return su activación del generador y las de los demás usos del curso, en
+   *     el orden de {@link PersonalKeyUse} */
   public List<Entry> view(UUID course, UUID viewer) {
-    var generator = viewer == null ? java.util.Optional.<Activation>empty() : activations.generator(course, viewer);
-    return java.util.stream.Stream.of(generator, activations.tutor(course))
-        .flatMap(java.util.Optional::stream).map(activation -> entry(activation, viewer)).toList();
+    return java.util.Arrays.stream(PersonalKeyUse.values())
+        .filter(use -> viewer != null || use.sharedByCourse())
+        .map(use -> activations.find(course, use, viewer)).flatMap(java.util.Optional::stream)
+        .map(activation -> entry(activation, viewer)).toList();
   }
 
   /** @param course curso
-   * @param use generador o tutor
+   * @param use función de la key personal
    * @param deploymentId modelo de una de las keys personales del docente
    * @param actor docente
    * @return la activación como queda; 422 si el modelo no es de chat de una
@@ -82,15 +85,19 @@ public class PersonalKeyActivationService {
       throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
           "Esta función necesita un modelo de chat", Map.of("function", use.name(), "expectedKind", "chat"));
     }
+    if (!RecommendedModels.admits(candidate.modelId(), use.function())) {
+      throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
+          "Para esta función la key personal solo admite los modelos recomendados",
+          Map.of("function", use.name(), "recommended", RecommendedModels.recommendedFor(use.function())));
+    }
     activations.put(actor, course, use, deploymentId);
-    var saved = use == PersonalKeyUse.GENERATOR ? activations.generator(course, actor) : activations.tutor(course);
-    return saved.map(activation -> entry(activation, actor))
+    return activations.find(course, use, actor).map(activation -> entry(activation, actor))
         .orElseThrow(() -> new IllegalStateException("La activación no quedó guardada"));
   }
 
   /** @param course curso
-   * @param use generador o tutor; el tutor lo saca cualquier docente con
-   *     escritura en el curso
+   * @param use función de la key personal; un uso por curso (el tutor...)
+   *     lo saca cualquier docente con escritura en el curso
    * @param actor docente
    * @return si había una activación */
   public boolean deactivate(UUID course, PersonalKeyUse use, UUID actor) {

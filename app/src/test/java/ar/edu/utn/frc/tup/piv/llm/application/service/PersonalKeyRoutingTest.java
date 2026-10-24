@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -31,7 +33,7 @@ class PersonalKeyRoutingTest {
 
   @Test
   void theGeneratorUsesTheKeyOfTheTeacherWhoAskedOnlyInTheirCourse() {
-    when(activations.generator(COURSE, TEACHER)).thenReturn(Optional.of(activation(PersonalKeyUse.GENERATOR, "ENABLED")));
+    when(activations.find(COURSE, PersonalKeyUse.GENERATOR, TEACHER)).thenReturn(Optional.of(activation(PersonalKeyUse.GENERATOR, "ENABLED")));
 
     var candidate = routing.generator(new AiCallAttribution(AiCallDomain.GENERATOR, COURSE, TEACHER));
 
@@ -47,8 +49,8 @@ class PersonalKeyRoutingTest {
 
   @Test
   void anActivationWhoseModelOrKeyWasRemovedIsNotUsed() {
-    when(activations.generator(COURSE, TEACHER)).thenReturn(Optional.of(activation(PersonalKeyUse.GENERATOR, "DISABLED")));
-    when(activations.tutor(COURSE)).thenReturn(Optional.of(new Activation(UUID.randomUUID(), COURSE, PersonalKeyUse.TUTOR,
+    when(activations.find(COURSE, PersonalKeyUse.GENERATOR, TEACHER)).thenReturn(Optional.of(activation(PersonalKeyUse.GENERATOR, "DISABLED")));
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.TUTOR), any())).thenReturn(Optional.of(new Activation(UUID.randomUUID(), COURSE, PersonalKeyUse.TUTOR,
         model("ENABLED"), Instant.now())));
 
     assertThat(routing.generator(new AiCallAttribution(AiCallDomain.GENERATOR, COURSE, TEACHER))).isEmpty();
@@ -58,7 +60,7 @@ class PersonalKeyRoutingTest {
 
   @Test
   void theStudentTutorUsesTheCourseActivationUntilTheStudentReachesTheirCap() {
-    when(activations.tutor(COURSE)).thenReturn(Optional.of(activation(PersonalKeyUse.TUTOR, "ENABLED")));
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.TUTOR), any())).thenReturn(Optional.of(activation(PersonalKeyUse.TUTOR, "ENABLED")));
     var tutor = new AiCallAttribution(AiCallDomain.TUTOR, COURSE, STUDENT);
 
     when(activations.studentAllocation(COURSE, STUDENT)).thenReturn(Optional.empty());
@@ -74,7 +76,7 @@ class PersonalKeyRoutingTest {
 
   @Test
   void agentMaterialChatAndModerationNeverUseTheTutorKey() {
-    when(activations.tutor(COURSE)).thenReturn(Optional.of(activation(PersonalKeyUse.TUTOR, "ENABLED")));
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.TUTOR), any())).thenReturn(Optional.of(activation(PersonalKeyUse.TUTOR, "ENABLED")));
 
     for (AiCallDomain system : new AiCallDomain[] {AiCallDomain.AGENT, AiCallDomain.RAG, AiCallDomain.MODERATION}) {
       assertThat(routing.tutor(new AiCallAttribution(system, COURSE, STUDENT))).as(system.name()).isEmpty();
@@ -86,8 +88,8 @@ class PersonalKeyRoutingTest {
 
   @Test
   void theGatewayAdmitsAPersonalKeyOnlyForTheCallItWasActivatedFor() {
-    when(activations.generator(COURSE, TEACHER)).thenReturn(Optional.of(activation(PersonalKeyUse.GENERATOR, "ENABLED")));
-    when(activations.tutor(COURSE)).thenReturn(Optional.of(activation(PersonalKeyUse.TUTOR, "ENABLED")));
+    when(activations.find(COURSE, PersonalKeyUse.GENERATOR, TEACHER)).thenReturn(Optional.of(activation(PersonalKeyUse.GENERATOR, "ENABLED")));
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.TUTOR), any())).thenReturn(Optional.of(activation(PersonalKeyUse.TUTOR, "ENABLED")));
 
     assertThat(routing.admits(new AiCallAttribution(AiCallDomain.GENERATOR, COURSE, TEACHER), ModelFunction.GENERATOR, CREDENTIAL, TEACHER))
         .isTrue();

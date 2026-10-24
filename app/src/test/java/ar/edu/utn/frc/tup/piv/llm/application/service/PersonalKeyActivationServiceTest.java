@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -33,6 +34,7 @@ class PersonalKeyActivationServiceTest {
   private static final UUID OTHER = UUID.randomUUID();
   private static final UUID DEPLOYMENT = UUID.randomUUID();
   private static final UUID CREDENTIAL = UUID.randomUUID();
+  private static final String RECOMMENDED = "openai/gpt-oss-120b";
   private static final Instant NOW = Instant.parse("2026-10-21T12:00:00Z");
 
   private final PersonalKeyActivationPort activations = mock(PersonalKeyActivationPort.class);
@@ -48,8 +50,8 @@ class PersonalKeyActivationServiceTest {
 
   @Test
   void theOwnerSeesTheirModelAndLastFailureAndOthersOnlyWhoseTutorItIs() {
-    when(activations.generator(COURSE, TEACHER)).thenReturn(Optional.of(activation(PersonalKeyUse.GENERATOR)));
-    when(activations.tutor(COURSE)).thenReturn(Optional.of(activation(PersonalKeyUse.TUTOR)));
+    when(activations.find(COURSE, PersonalKeyUse.GENERATOR, TEACHER)).thenReturn(Optional.of(activation(PersonalKeyUse.GENERATOR)));
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.TUTOR), any())).thenReturn(Optional.of(activation(PersonalKeyUse.TUTOR)));
     Instant failed = NOW.minusSeconds(60);
     when(activations.lastFailure(COURSE, CREDENTIAL, NOW.minusSeconds(24 * 3600))).thenReturn(Optional.of(failed));
 
@@ -76,10 +78,27 @@ class PersonalKeyActivationServiceTest {
   }
 
   @Test
+  void theViewListsEveryUseTheCourseHasInTheOrderOfTheUses() {
+    for (PersonalKeyUse use : PersonalKeyUse.values()) {
+      if (use.sharedByCourse()) {
+        when(activations.find(eq(COURSE), eq(use), any())).thenReturn(Optional.of(activation(use)));
+      }
+    }
+    when(activations.find(COURSE, PersonalKeyUse.GENERATOR, TEACHER))
+        .thenReturn(Optional.of(activation(PersonalKeyUse.GENERATOR)));
+
+    assertThat(service.view(COURSE, TEACHER)).extracting(PersonalKeyActivationService.Entry::use)
+        .containsExactly(PersonalKeyUse.values());
+    assertThat(service.view(COURSE, OTHER)).extracting(PersonalKeyActivationService.Entry::use)
+        .containsExactly(PersonalKeyUse.TUTOR, PersonalKeyUse.MODERATOR, PersonalKeyUse.AUTHORING,
+            PersonalKeyUse.PRACTICAL_GRADER, PersonalKeyUse.OPEN_ANSWER_GRADER, PersonalKeyUse.AGENT);
+  }
+
+  @Test
   void activatesAModelOfOneOfTheTeachersOwnKeys() {
     when(models.candidates(List.of(DEPLOYMENT))).thenReturn(List.of(candidate(TEACHER, true, "chat")));
-    when(activations.tutor(COURSE)).thenReturn(Optional.of(activation(PersonalKeyUse.TUTOR)));
-    when(activations.generator(COURSE, TEACHER)).thenReturn(Optional.of(activation(PersonalKeyUse.GENERATOR)));
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.TUTOR), any())).thenReturn(Optional.of(activation(PersonalKeyUse.TUTOR)));
+    when(activations.find(COURSE, PersonalKeyUse.GENERATOR, TEACHER)).thenReturn(Optional.of(activation(PersonalKeyUse.GENERATOR)));
 
     var tutor = service.activate(COURSE, PersonalKeyUse.TUTOR, DEPLOYMENT, TEACHER);
     var generator = service.activate(COURSE, PersonalKeyUse.GENERATOR, DEPLOYMENT, TEACHER);
@@ -104,9 +123,36 @@ class PersonalKeyActivationServiceTest {
   }
 
   @Test
+  void onlyARecommendedModelCanBeActivatedWhereTheFunctionHasOne() {
+    var other = candidate(TEACHER, true, "chat", "meta-llama/llama-3.3-70b-instruct");
+    when(models.candidates(List.of(DEPLOYMENT))).thenReturn(List.of(other));
+
+    for (PersonalKeyUse use : new PersonalKeyUse[] {PersonalKeyUse.TUTOR, PersonalKeyUse.GENERATOR,
+        PersonalKeyUse.MODERATOR}) {
+      assertThatThrownBy(() -> service.activate(COURSE, use, DEPLOYMENT, TEACHER))
+          .isInstanceOfSatisfying(CodedException.class, error -> {
+            assertThat(error.code()).isEqualTo("LLM_DEPLOYMENT_KIND_MISMATCH");
+            assertThat(error.params()).containsEntry("function", use.name()).containsKey("recommended");
+          });
+    }
+    verify(activations, never()).put(any(), any(), any(), any());
+  }
+
+  @Test
+  void anyChatModelCanBeActivatedWhereTheFunctionHasNoRecommendedOne() {
+    when(models.candidates(List.of(DEPLOYMENT)))
+        .thenReturn(List.of(candidate(TEACHER, true, "chat", "meta-llama/llama-3.3-70b-instruct")));
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.AGENT), any())).thenReturn(Optional.of(activation(PersonalKeyUse.AGENT)));
+
+    assertThat(service.activate(COURSE, PersonalKeyUse.AGENT, DEPLOYMENT, TEACHER).use())
+        .isEqualTo(PersonalKeyUse.AGENT);
+    verify(activations).put(TEACHER, COURSE, PersonalKeyUse.AGENT, DEPLOYMENT);
+  }
+
+  @Test
   void anActivationThatWasNotSavedIsAConflict() {
     when(models.candidates(List.of(DEPLOYMENT))).thenReturn(List.of(candidate(TEACHER, true, "chat")));
-    when(activations.tutor(COURSE)).thenReturn(Optional.empty());
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.TUTOR), any())).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> service.activate(COURSE, PersonalKeyUse.TUTOR, DEPLOYMENT, TEACHER))
         .isInstanceOf(IllegalStateException.class);
@@ -125,7 +171,7 @@ class PersonalKeyActivationServiceTest {
     var disabled = new Activation(TEACHER, COURSE, PersonalKeyUse.TUTOR,
         new Model(new ModelDeploymentSummary(DEPLOYMENT, "fake", "m", "1", "ENABLED"), true, CREDENTIAL, "Mi Groq",
             "ACTIVE", TEACHER), NOW);
-    when(activations.tutor(COURSE)).thenReturn(Optional.of(disabled));
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.TUTOR), any())).thenReturn(Optional.of(disabled));
 
     assertThat(service.view(COURSE, OTHER)).singleElement()
         .satisfies(entry -> assertThat(entry.status()).isEqualTo("UNAVAILABLE"));
@@ -138,7 +184,11 @@ class PersonalKeyActivationServiceTest {
   }
 
   private static Candidate candidate(UUID owner, boolean usable, String kind) {
-    return new Candidate(DEPLOYMENT, usable, new CandidateKey(CREDENTIAL, null, owner), kind, "fake");
+    return candidate(owner, usable, kind, RECOMMENDED);
+  }
+
+  private static Candidate candidate(UUID owner, boolean usable, String kind, String modelId) {
+    return new Candidate(DEPLOYMENT, usable, new CandidateKey(CREDENTIAL, null, owner), kind, "fake", modelId);
   }
 
   private static Activation activation(PersonalKeyUse use) {

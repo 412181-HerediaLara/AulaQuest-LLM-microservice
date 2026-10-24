@@ -72,8 +72,9 @@ public interface CourseModelAssignmentPort {
    * @param usable modelo y credencial habilitados y del mismo proveedor
    * @param key key del modelo, su curso y su dueño
    * @param kind {@code chat} o {@code embedding}
-   * @param providerKey protocolo del modelo, para saber si está instalado */
-  record Candidate(UUID id, boolean usable, CandidateKey key, String kind, String providerKey) {
+   * @param providerKey protocolo del modelo, para saber si está instalado
+   * @param modelId id del modelo en el proveedor, o {@code null} si quien lo armó no lo informa */
+  record Candidate(UUID id, boolean usable, CandidateKey key, String kind, String providerKey, String modelId) {
     // Modelo de una key global o del curso.
     /** @param idParam modelo
      * @param usableParam modelo y credencial habilitados, del mismo proveedor
@@ -84,7 +85,17 @@ public interface CourseModelAssignmentPort {
     public Candidate(UUID idParam, boolean usableParam, UUID credentialIdParam, UUID courseCohortIdParam,
         String kindParam, String providerKeyParam) {
       this(idParam, usableParam, new CandidateKey(credentialIdParam, courseCohortIdParam, null), kindParam,
-          providerKeyParam);
+          providerKeyParam, null);
+    }
+
+    /** @param idParam modelo
+     * @param usableParam modelo y credencial habilitados, del mismo proveedor
+     * @param keyParam key del modelo, su curso y su dueño
+     * @param kindParam {@code chat} o {@code embedding}
+     * @param providerKeyParam protocolo del modelo */
+    public Candidate(UUID idParam, boolean usableParam, CandidateKey keyParam, String kindParam,
+        String providerKeyParam) {
+      this(idParam, usableParam, keyParam, kindParam, providerKeyParam, null);
     }
 
     /** @return proveedor configurado */

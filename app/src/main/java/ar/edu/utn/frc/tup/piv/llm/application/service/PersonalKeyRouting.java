@@ -37,7 +37,7 @@ public class PersonalKeyRouting {
         || attribution.courseCohortId() == null || attribution.userId() == null) {
       return Optional.empty();
     }
-    return activations.generator(attribution.courseCohortId(), attribution.userId())
+    return activations.find(attribution.courseCohortId(), PersonalKeyUse.GENERATOR, attribution.userId())
         .filter(Activation::usable).map(PersonalKeyRouting::candidate);
   }
 
@@ -49,7 +49,7 @@ public class PersonalKeyRouting {
         || attribution.courseCohortId() == null) {
       return Optional.empty();
     }
-    var activation = activations.tutor(attribution.courseCohortId()).filter(Activation::usable);
+    var activation = activations.find(attribution.courseCohortId(), PersonalKeyUse.TUTOR, null).filter(Activation::usable);
     if (activation.isPresent() && capReached(attribution.courseCohortId(), attribution.userId())) {
       LOG.info("Tutor con key personal: el alumno llegó a su tope en el curso {}; sigue el del sistema",
           attribution.courseCohortId());
@@ -71,9 +71,7 @@ public class PersonalKeyRouting {
     if (use.isEmpty() || course == null || credentialId == null || owner == null) {
       return false;
     }
-    var activation = use.get() == PersonalKeyUse.GENERATOR
-        ? activations.generator(course, attribution.userId()) : activations.tutor(course);
-    return activation.filter(a -> owner.equals(a.owner()) && credentialId.equals(a.model().credentialId()))
+    return activations.find(course, use.get(), attribution.userId()).filter(a -> owner.equals(a.owner()) && credentialId.equals(a.model().credentialId()))
         .isPresent();
   }
 

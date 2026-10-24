@@ -37,20 +37,17 @@ public class PersonalKeyActivationRepository implements PersonalKeyActivationPor
 
   /** {@inheritDoc} */
   @Override
-  public Optional<Activation> generator(UUID course, UUID owner) {
-    return jdbc.query(SELECT + " and a.owner_user_id=?", (rs, row) -> activation(rs),
-        course, PersonalKeyUse.GENERATOR.wire(), owner).stream().findFirst();
-  }
-
-  /** {@inheritDoc} */
-  @Override
-  public Optional<Activation> tutor(UUID course) {
-    return jdbc.query(SELECT, (rs, row) -> activation(rs), course, PersonalKeyUse.TUTOR.wire())
+  public Optional<Activation> find(UUID course, PersonalKeyUse use, UUID owner) {
+    if (use.sharedByCourse()) {
+      return jdbc.query(SELECT, (rs, row) -> activation(rs), course, use.wire()).stream().findFirst();
+    }
+    return jdbc.query(SELECT + " and a.owner_user_id=?", (rs, row) -> activation(rs), course, use.wire(), owner)
         .stream().findFirst();
   }
 
-  // El tutor es uno solo por curso: el lock serializa dos docentes que lo
-  // activan a la vez y la última activación reemplaza a la anterior.
+  // Un uso por curso (el tutor, el agente...) es uno solo: el lock serializa
+  // dos docentes que lo activan a la vez y la última activación reemplaza a
+  // la anterior.
   /** {@inheritDoc} */
   @Transactional
   @Override
