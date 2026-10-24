@@ -43,6 +43,8 @@ class RagReindexServiceNoAiTest {
   @BeforeEach
   void setUp() {
     store = mock(RagReindexStore.class);
+    when(store.renew(anyList(), any())).thenReturn(true);
+    when(store.update(anyList())).thenAnswer(invocation -> ((List<?>) invocation.getArgument(0)).size());
     embeddings = mock(EmbeddingInvocationService.class);
     modePort = mock(CourseAiModePort.class);
     guard = new CourseAiGuard(modePort);

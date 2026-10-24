@@ -17,7 +17,8 @@ public record AgentMentionResolvedPayload(
     @JsonProperty("reply_text") String replyText,
     List<Citation> citations,
     @JsonProperty("retry_after_seconds") Long retryAfterSeconds,
-    @JsonProperty("resolved_at") OffsetDateTime resolvedAt) {
+    @JsonProperty("resolved_at") OffsetDateTime resolvedAt,
+    @JsonProperty("reason_code") String reasonCode) {
 
   /** @param contextType lugar de la mención
    * @param contextId canal o hilo

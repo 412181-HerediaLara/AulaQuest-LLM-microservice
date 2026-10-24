@@ -47,7 +47,8 @@ class RagVersionAuditIT extends AbstractIntegrationIT {
                 new RagIngestionJob.Source(CONTENT_ID, SourceType.LINK, "https://x", null, version, null))
             .orElseThrow();
     jdbc.update("update llm.rag_ingestion_jobs set state = 'RUNNING' where id = ?", job.id());
-    RagDocument document = indexer.ingestText(job, List.of(new ExtractedPage(1, text))).document();
+    RagDocument document = indexer.ingestText(jobQueue.findById(job.id()).orElseThrow(),
+        List.of(new ExtractedPage(1, text))).document();
     jobQueue.markSucceeded(job.id(), document.id());
     return document;
   }

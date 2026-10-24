@@ -47,4 +47,8 @@ public interface FunctionModelAssignmentPort {
    * @param deploymentId deployment principal.
    * @param actor identidad administrativa. */
   void upsertPreservingEnabled(ModelFunction function, UUID deploymentId, CallerIdentity actor);
+
+  /** Borra la asignación global de una función.
+   * @param function función a resetear. */
+  void delete(ModelFunction function);
 }

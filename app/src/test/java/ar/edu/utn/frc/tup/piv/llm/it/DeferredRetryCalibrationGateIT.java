@@ -82,9 +82,10 @@ class DeferredRetryCalibrationGateIT extends AbstractIntegrationIT {
     UUID challengeId = UUID.randomUUID();
     UUID courseId = seedAssignedCalibration(challengeId);
     ClosedAttempt attempt = deferredAttempt(challengeId);
-    // El listener lo resuelve entre el claim del worker y su reintento.
+    // Un propietario válido lo resuelve antes de una reentrega/reintento tardío.
     seedFakeFunctionAssignment("evaluator", "fake-evaluator-v1");
-    new TransactionTemplate(transactionManager).execute(status -> evaluation.evaluate(attempt));
+    evaluatorUpAndDue(attempt);
+    worker.retryDue();
     assertThat(publishedCount(attempt)).isEqualTo(1);
     jdbc.update("DELETE FROM llm.active_calibrations WHERE course_id = ?", courseId);
     jdbc.update(
@@ -142,7 +143,7 @@ class DeferredRetryCalibrationGateIT extends AbstractIntegrationIT {
         new ClosedAttempt(
             UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), challengeId, transcript);
     EvaluationOutcome first =
-        new TransactionTemplate(transactionManager).execute(status -> evaluation.evaluate(attempt));
+        evaluation.evaluate(attempt);
     assertThat(first).isEqualTo(EvaluationOutcome.DEFERRED);
     return attempt;
   }

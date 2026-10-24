@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelAssignmentService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -16,6 +17,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -61,8 +63,28 @@ public class ModelAssignmentController {
   @GetMapping("/{function}")
   public Assignment get(@PathVariable String function) {
     authorize();
-    var chain = assignments.load(parse(function));
-    return new Assignment(chain.map(value -> value.candidates().getFirst().deployment().id()).orElse(null));
+    ModelFunction parsed = parse(function);
+    var chain = assignments.load(parsed);
+    if (chain.isEmpty() && parsed == ModelFunction.AGENT) {
+      var tutor = assignments.load(ModelFunction.TUTOR);
+      return new Assignment(principal(tutor), tutor.isPresent() ? ModelFunction.TUTOR.name() : null);
+    }
+    return new Assignment(principal(chain));
+  }
+
+  private static UUID principal(java.util.Optional<ModelCandidateChainPort.RuntimeChain> chain) {
+    return chain.map(value -> value.candidates().getFirst().deployment().id()).orElse(null);
+  }
+
+  /** Borra el modelo global propio del agente: vuelve a heredar del Tutor.
+   * Solo el agente admite volver a heredar; en las demás funciones la ruta
+   * no existe (405).
+   * @return la asignación efectiva después de borrar el override global */
+  @DeleteMapping("/agent")
+  public Assignment deleteAgent() {
+    authorize();
+    assignments.resetGlobal(ModelFunction.AGENT);
+    return get(ModelFunction.AGENT.name());
   }
 
   /** @param function nombre de la función a asignar.
@@ -83,7 +105,9 @@ public class ModelAssignmentController {
           CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
     assignments.replaceSingle(parse(function), body.modelDeploymentId(), actor);
-    return body;
+    // Con fila propia ya no hereda: no se repite el inherited_from que
+    // mande el cliente.
+    return new Assignment(body.modelDeploymentId());
   }
 
   /** @param function valor de la ruta de función
@@ -127,9 +151,9 @@ public class ModelAssignmentController {
   }
 
   private static ModelFunction withCandidates(ModelFunction function) {
-    if (function != ModelFunction.TUTOR && function != ModelFunction.SOCIAL_MODERATION) {
+    if (!function.supportsBackups()) {
       throw LlmErrorCode.LLM_CHAIN_FUNCTION_NOT_SUPPORTED.exception(
-          "La cadena de candidatos solo está disponible para TUTOR y SOCIAL_MODERATION",
+          "La cadena de candidatos no está disponible para esta función",
           Map.of("function", function.name()));
     }
     return function;
@@ -145,7 +169,14 @@ public class ModelAssignmentController {
   }
 
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  public record Assignment(@JsonProperty("model_deployment_id") UUID modelDeploymentId) { }
+  public record Assignment(@JsonProperty("model_deployment_id") UUID modelDeploymentId,
+                           @JsonProperty("inherited_from") String inheritedFrom) {
+    /** Compatibilidad: sin herencia declarada.
+     * @param modelDeploymentIdParam deployment asignado */
+    public Assignment(UUID modelDeploymentIdParam) {
+      this(modelDeploymentIdParam, null);
+    }
+  }
 
   public record BackupEntry(
       @NotNull @JsonProperty("model_deployment_id") UUID modelDeploymentId,

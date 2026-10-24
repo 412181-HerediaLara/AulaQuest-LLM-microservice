@@ -90,6 +90,24 @@ public class RagQualityService {
         evaluator.evaluate(documentId, courseCohortId, contentId, version, pages);
     QualityReport report = ocrTruncated ? evaluated.incomplete() : evaluated;
     reports.save(report);
+    requireAccepted(report, ocrTruncated);
+    return report;
+  }
+
+  final QualityReport assess(UUID documentId, UUID courseCohortId, String contentId, int version,
+      List<ExtractedPage> pages, boolean ocrTruncated) {
+    QualityReport evaluated = evaluator.evaluate(documentId, courseCohortId, contentId, version, pages);
+    QualityReport report = ocrTruncated ? evaluated.incomplete() : evaluated;
+    requireAccepted(report, ocrTruncated);
+    return report;
+  }
+
+  /** @param report reporte ya evaluado, confirmado en la transacción de la fuente */
+  public void save(QualityReport report) {
+    reports.save(report);
+  }
+
+  private void requireAccepted(QualityReport report, boolean ocrTruncated) {
     if (enforce && !report.passed()) {
       List<String> rules = new ArrayList<>(evaluator.failedRules(report));
       if (ocrTruncated) {
@@ -97,7 +115,6 @@ public class RagQualityService {
       }
       throw new IngestionQualityBelowThresholdException(report, rules);
     }
-    return report;
   }
 
   /** @param documentId documento a consultar

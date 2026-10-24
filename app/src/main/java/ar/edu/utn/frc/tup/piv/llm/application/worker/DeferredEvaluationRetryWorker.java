@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.E
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationExecution;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import java.time.Duration;
 import java.time.Instant;
@@ -23,8 +24,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Reintenta los intentos diferidos (US #369): cada reintento corre en su
- * propia transacción, con backoff exponencial acotado y un límite de
+/** Reintenta los intentos diferidos (US #369) con fases cortas y fencing,
+ * sin transacción durante el proveedor, backoff exponencial acotado y un límite de
  * reintentos. Al agotarlo, la fila queda como "pendiente prolongada". Antes
  * de cada pasada recupera las filas que quedaron {@code RUNNING} más allá del
  * lease, para que un proceso que murió a mitad de un reintento no las pierda. */
@@ -51,6 +52,8 @@ public class DeferredEvaluationRetryWorker {
   private final RetryPolicy policy;
   /** Métricas Micrometer del evaluador. */
   private final EvaluationMetrics metrics;
+  /** Propietario del lease durante las fases de evaluación. */
+  private final EvaluationExecution execution;
 
   /** @param deferredParam cola de intentos diferidos
    * @param evaluationParam evaluador de intentos
@@ -65,12 +68,21 @@ public class DeferredEvaluationRetryWorker {
       PlatformTransactionManager transactionManager,
       RetryPolicy policyParam,
       EvaluationMetrics metricsParam) {
+    this(deferredParam, evaluationParam, recorderParam, transactionManager, policyParam, metricsParam, null);
+  }
+
+  @org.springframework.beans.factory.annotation.Autowired
+  DeferredEvaluationRetryWorker(DeferredEvaluationRetryPort deferredParam,
+      AttemptEvaluationService evaluationParam, EvaluationOutcomeRecorder recorderParam,
+      PlatformTransactionManager transactionManager, RetryPolicy policyParam, EvaluationMetrics metricsParam,
+      EvaluationExecution executionParam) {
     this.deferred = deferredParam;
     this.evaluation = evaluationParam;
     this.recorder = recorderParam;
     this.transactions = new TransactionTemplate(transactionManager);
     this.policy = policyParam;
     this.metrics = metricsParam;
+    this.execution = executionParam;
   }
 
   /** Recupera las filas vencidas, toma los intentos que toca reintentar y los
@@ -83,9 +95,9 @@ public class DeferredEvaluationRetryWorker {
     var persistedPolicy = deferred.currentPolicy();
     transactions.executeWithoutResult(status -> releaseStale());
     // Vuelven a la cola los que esperaban una bolsa que ya tiene saldo.
-    transactions.executeWithoutResult(status -> recorder.resumeBudgetParked(policy.batchSize()));
+    recorder.resumeBudgetParked(policy.batchSize());
     // Y los de cursos que dejaron de ser sin IA: se evalúan con el modelo.
-    transactions.executeWithoutResult(status -> recorder.resumeRulesParked(policy.batchSize()));
+    recorder.resumeRulesParked(policy.batchSize());
     List<DeferredRetryEntry> due =
         transactions.execute(status -> deferred.claimDueRetries(policy.batchSize(), policy.lease()));
     if (due != null) {
@@ -111,11 +123,12 @@ public class DeferredEvaluationRetryWorker {
   private void retry(
       DeferredRetryEntry entry,
       DeferredRetryConfiguration persistedPolicy) {
+    var previousContext = MDC.getCopyOfContextMap();
     // Cada reintento es una operación propia: X-Request-Id y traceparent nuevos.
     MDC.put(TraceContext.REQUEST_ID_MDC_KEY, UUID.randomUUID().toString());
     MDC.put(TraceContext.TRACEPARENT_MDC_KEY, TraceContext.newRoot());
     try {
-      transactions.executeWithoutResult(status -> retryInTransaction(entry));
+      retryClaimed(entry);
     } catch (CalibrationNotAssignedException unassigned) {
       // No va a dead-letter: se perdería la transcripción guardada. Cuenta como
       // reintento fallido y, al agotarse, sale SCORE_DEFERRED_RETRY_EXHAUSTED.
@@ -134,8 +147,7 @@ public class DeferredEvaluationRetryWorker {
           unexpected.getClass().getSimpleName());
       transactions.executeWithoutResult(status -> afterFailure(entry, RETRY_FAILED, persistedPolicy));
     } finally {
-      MDC.remove(TraceContext.REQUEST_ID_MDC_KEY);
-      MDC.remove(TraceContext.TRACEPARENT_MDC_KEY);
+      TraceContext.restoreMdc(previousContext);
     }
   }
 
@@ -143,8 +155,10 @@ public class DeferredEvaluationRetryWorker {
    * calibración, el recorder ya cerró su fila y, si correspondía, el incidente;
    * acá solo queda el camino del diferimiento.
    * @param entry fila diferida tomada por el claim */
-  private void retryInTransaction(DeferredRetryEntry entry) {
-    if (!deferred.renewLease(entry.attempt().attemptId(), entry.leaseId(), policy.lease())) {
+  private void retryClaimed(DeferredRetryEntry entry) {
+    boolean renewed = Boolean.TRUE.equals(transactions.execute(status ->
+        deferred.renewLease(entry.attempt().attemptId(), entry.leaseId(), policy.lease())));
+    if (!renewed) {
       return;
     }
     DeferredRetryAttempt attempt = entry.attempt();
@@ -155,10 +169,11 @@ public class DeferredEvaluationRetryWorker {
             attempt.learnerId(),
             attempt.challengeId(),
             attempt.transcript());
-    EvaluationOutcome outcome = evaluation.retry(closed);
+    EvaluationOutcome outcome = execution == null ? evaluation.retry(closed)
+        : execution.retry(attempt.attemptId(), entry.leaseId(), () -> evaluation.retry(closed));
     if (outcome == EvaluationOutcome.DEFERRED) {
       // evaluate ya registró el motivo: se conserva.
-      afterFailure(entry, null, deferred.currentPolicy());
+      transactions.executeWithoutResult(status -> afterFailure(entry, null, deferred.currentPolicy()));
     }
   }
 
@@ -166,6 +181,9 @@ public class DeferredEvaluationRetryWorker {
       DeferredRetryEntry entry,
       String reason,
       DeferredRetryConfiguration persistedPolicy) {
+    if (!deferred.lockLease(entry.attempt().attemptId(), entry.leaseId())) {
+      return;
+    }
     Instant nextRetryAt = Instant.now().plus(persistedPolicy.delayAfter(entry.retryCount()));
     if (deferred.recordRetryFailure(entry.attempt().attemptId(), reason, nextRetryAt)) {
       announceExhausted(entry);

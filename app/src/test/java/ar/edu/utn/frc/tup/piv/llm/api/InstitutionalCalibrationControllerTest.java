@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -36,7 +37,7 @@ class InstitutionalCalibrationControllerTest {
   private final ProviderCredentialRepository deployments = mock(ProviderCredentialRepository.class);
   private final GoldenSetAuthorization auth = mock(GoldenSetAuthorization.class);
   private final InstitutionalCalibrationController controller =
-      new InstitutionalCalibrationController(runs, deployments, auth);
+      new InstitutionalCalibrationController(runs, deployments, auth, mock(CalibrationAuditPort.class));
   private final HttpHeaders headers = new HttpHeaders();
   private final UUID actor = UUID.randomUUID();
 
@@ -177,10 +178,13 @@ class InstitutionalCalibrationControllerTest {
             run.finishedAt(), run.failureCode(), run.failureDetail(), run.expirationReason());
     var detail =
         new InstitutionalCalibrationController.RunDetail(
-            response, Map.of(Dimension.AUTONOMY, BigDecimal.TEN));
+            response, Map.of(Dimension.AUTONOMY, BigDecimal.TEN),
+            new InstitutionalCalibrationController.EvaluatorPromotionResponse("FAILED", "X", null));
     JsonNode node = new ObjectMapper().registerModule(new JavaTimeModule()).valueToTree(detail);
 
-    assertThat(wireKeys(node)).containsExactlyInAnyOrder("run", "dimension_errors");
+    assertThat(wireKeys(node)).containsExactlyInAnyOrder("run", "dimension_errors", "evaluator_promotion");
+    assertThat(wireKeys(node.path("evaluator_promotion")))
+        .containsExactlyInAnyOrder("state", "reason_code", "at");
     assertThat(wireKeys(node.path("run")))
         .containsExactlyInAnyOrder(
             "id", "course_id", "stage", "state", "progress", "rubric_version_id",

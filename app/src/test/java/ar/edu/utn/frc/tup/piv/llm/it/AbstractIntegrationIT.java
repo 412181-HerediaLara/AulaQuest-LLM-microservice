@@ -122,8 +122,9 @@ public abstract class AbstractIntegrationIT {
           "evaluator".equals(function) ? "fake-evaluator-v1" : "fake-" + function;
       jdbc.update(
           "insert into llm.model_deployments (id, credential_id, provider_key, adapter_version,"
-              + " model_id, model_version, capabilities, evaluator_state) values (?, ?, 'fake',"
-              + " '1', ?, 'v1', '{}'::jsonb, 'CANDIDATE') on conflict (id) do nothing",
+              + " model_id, model_version, capabilities, evaluator_state, state) values (?, ?, 'fake',"
+              + " '1', ?, 'v1', '{}'::jsonb, 'CANDIDATE', 'ENABLED') on conflict (id) do update set"
+              + " state='ENABLED'",
           deployment,
           FAKE_CREDENTIAL,
           modelId);

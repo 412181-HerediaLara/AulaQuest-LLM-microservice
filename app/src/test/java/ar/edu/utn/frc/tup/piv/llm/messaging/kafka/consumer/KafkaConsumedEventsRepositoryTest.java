@@ -11,7 +11,6 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 class KafkaConsumedEventsRepositoryTest {
@@ -20,6 +19,7 @@ class KafkaConsumedEventsRepositoryTest {
     var jdbc = mock(JdbcTemplate.class);
     UUID eventId = UUID.randomUUID();
     var repository = new KafkaConsumedEventsRepository(jdbc);
+    when(jdbc.update(anyString(), any(), any(), any(), any())).thenReturn(1);
 
     assertThat(
             repository.tryReserve(
@@ -39,7 +39,7 @@ class KafkaConsumedEventsRepositoryTest {
     var jdbc = mock(JdbcTemplate.class);
     UUID eventId = UUID.randomUUID();
     when(jdbc.update(anyString(), any(), any(), any(), any()))
-        .thenThrow(new DuplicateKeyException("dup"));
+        .thenReturn(0);
     var repository = new KafkaConsumedEventsRepository(jdbc);
 
     assertThat(

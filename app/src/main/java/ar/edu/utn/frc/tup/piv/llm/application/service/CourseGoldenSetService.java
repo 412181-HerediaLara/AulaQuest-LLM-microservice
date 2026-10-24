@@ -408,7 +408,11 @@ public class CourseGoldenSetService {
         CatalogCodes.LLM_RESOURCE_NOT_DRAFT, detail, RESOURCE_TYPE);
   }
 
-  private void validateScores(JsonNode scores) {
+  /** Reglas de los puntajes de referencia que comparten los golden sets de
+   * curso y el institucional: enteros de 0 a 100 y, si usa las claves
+   * institucionales, las cinco.
+   * @param scores puntajes de referencia del caso */
+  static void validateScores(JsonNode scores) {
     if (scores == null || scores.isMissingNode() || scores.isNull()) {
       throw new InvalidReferenceScoresException("referenceScores");
     }

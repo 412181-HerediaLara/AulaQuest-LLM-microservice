@@ -1,5 +1,9 @@
 # Handoff de integración — Créditos
 
+Para rechazos económicos, capacidad del proveedor, pendientes y reintentos seguros,
+consultar también [manejo general de errores de IA](manejo-errores-ia.md).
+Un saldo visible no sustituye la admisión del backend; un 5xx no implica gasto cero.
+
 ## Para quién y estado
 
 Para la persona y su agente que implementen las pantallas. El equipo frontend decide en qué módulo viven; este backend no impone Back Office, Usuarios ni una arquitectura Angular.

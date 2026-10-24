@@ -62,8 +62,7 @@ class EvaluatorMetricsIT extends AbstractIntegrationIT {
   }
 
   private EvaluationOutcome evaluateAsConsumer(ClosedAttempt attempt) {
-    return new TransactionTemplate(transactionManager)
-        .execute(status -> evaluation.evaluate(attempt));
+    return evaluation.evaluate(attempt);
   }
 
   private ClosedAttempt closedAttempt() {

@@ -141,7 +141,7 @@ public class CourseModelAssignmentController {
       backups.add(new Backup(view.backups().get(i), i + 1));
     }
     return new AssignmentView(view.function().name(), view.source(), view.principal(), backups, view.activationState(),
-        new AssignedView(view.assignedBy(), view.assignedAt()));
+        view.inheritedFrom(), new AssignedView(view.assignedBy(), view.assignedAt()));
   }
 
   /** @param principal modelo principal
@@ -154,15 +154,15 @@ public class CourseModelAssignmentController {
   public record Backup(@NotNull @JsonProperty("model_deployment_id") UUID modelDeploymentId,
       @Min(1) @Max(2) int priority) { }
 
-  /** @param function función en mayúscula
-   * @param source {@code COURSE} (personalizada) o {@code GLOBAL} (hereda)
-   * @param principal modelo principal, o nulo si la global no tiene
-   * @param backups respaldos
-   * @param activationState {@code ACTIVE} o {@code PENDING_CALIBRATION}
-   * @param assigned quién la asignó y cuándo (en el JSON, al mismo nivel) */
+  // function: función en mayúscula. source: COURSE (personalizada) o GLOBAL
+  // (hereda). principal: modelo principal, o nulo si la global no tiene.
+  // backups: respaldos. activationState: ACTIVE o PENDING_CALIBRATION.
+  // inheritedFrom: función de la que hereda el modelo, o nulo.
+  // assigned: quién la asignó y cuándo (en el JSON, al mismo nivel).
   public record AssignmentView(
       String function, String source, @JsonProperty("principal_model_deployment_id") UUID principal,
       List<Backup> backups, @JsonProperty("activation_state") String activationState,
+      @JsonProperty("inherited_from") String inheritedFrom,
       @com.fasterxml.jackson.annotation.JsonUnwrapped AssignedView assigned) { }
 
   /** Gana la última asignación; nulos si la función usa la configuración global.

@@ -84,6 +84,10 @@ llm:
       enabled: ${LLM_CALIBRATIONS_PROMOTE_EVALUATOR_ENABLED:false}
   providers:
     allow-private-endpoints: ${LLM_PROVIDERS_ALLOW_PRIVATE_ENDPOINTS:false}
+    gemini:
+      # Modelos de chat que el adapter Gemini descubre y permite registrar. Sin lista
+      # mantiene el único modelo evaluado; separados por coma, sin el prefijo "models/".
+      allowed-models: ${LLM_PROVIDERS_GEMINI_ALLOWED_MODELS:gemini-3.5-flash-lite}
     # "Probar conexión" por usuario y por minuto (HU 10087); 0 lo apaga.
     connection-test:
       max-per-minute: ${LLM_PROVIDERS_CONNECTION_TEST_MAX_PER_MINUTE:10}
@@ -237,6 +241,11 @@ llm:
         open-answer-grader:
           max-calls: ${LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_CALLS:6000}
           max-cost-usd: ${LLM_GATEWAY_BUDGET_OPEN_ANSWER_GRADER_MAX_COST_USD:5}
+        # Agente con función propia (AGENT). Mientras hereda del Tutor usa el
+        # presupuesto del Tutor; este límite solo aplica cuando tiene override.
+        agent:
+          max-calls: ${LLM_GATEWAY_BUDGET_AGENT_MAX_CALLS:2000}
+          max-cost-usd: ${LLM_GATEWAY_BUDGET_AGENT_MAX_COST_USD:5}
     # Servicio confiable de la API administrativa (rúbricas, golden sets, calibración, credenciales,
     # modelos): Back Office (Tema 12). El generador y el resto de los dominios tienen el suyo.
     trusted-service: backoffice-service
@@ -398,6 +407,9 @@ llm:
         course-cap-usd: ${LLM_INFERENCE_PRACTICAL_BUDGET_COURSE_CAP_USD:5}
         window: ${LLM_INFERENCE_PRACTICAL_BUDGET_WINDOW:P30D}
   agent:
+    # Tope de salida cuando el agente usa su función propia (AGENT). Al heredar
+    # del Tutor rige el tope del Tutor.
+    max-output-tokens: ${LLM_AGENT_MAX_OUTPUT_TOKENS:1024}
     # LLM-S18-H02 #4060: el sender_role se contrasta con X-Delegated-User/X-User-Roles. En false
     # solo se loguea la discrepancia, hasta que la adenda con chat-service (#4048) confirme
     # los headers y el scope.

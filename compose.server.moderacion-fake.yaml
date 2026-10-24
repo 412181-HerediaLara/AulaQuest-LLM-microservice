@@ -1,0 +1,12 @@
+# Overlay explícito para probar el moderador fake (EP-08) en el servidor compartido.
+#
+# Uso:
+#   docker compose -f compose.server.yaml -f compose.server.moderacion-fake.yaml up -d --no-deps llm-service
+#
+# `compose.server.yaml` fija `SPRING_PROFILES_ACTIVE=prod` y no lo toma del `.env`. Este overlay
+# agrega únicamente `moderacion-fake`; NO habilita `dev`/`test` ni sus seeds y mocks.
+# Para volver al moderador real, recrear sin este archivo.
+services:
+  llm-service:
+    environment:
+      SPRING_PROFILES_ACTIVE: "prod,moderacion-fake"
