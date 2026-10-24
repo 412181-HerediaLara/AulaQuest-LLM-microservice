@@ -731,6 +731,9 @@ class AdminControllersCoverageTest {
     when(auth.requireHumanAdminOrTemplateManager()).thenReturn(actor());
     when(auth.requireHumanAdminOrInstitutionalManager()).thenReturn(actor());
     when(auth.requireHumanTeacherOrService()).thenReturn(actor());
+    when(auth.requirePermittedUserOrService()).thenReturn(actor());
+    when(auth.requireInstitutionalReader()).thenReturn(actor());
+    when(auth.requireInstitutionalWriter()).thenReturn(actor());
     return auth;
   }
 

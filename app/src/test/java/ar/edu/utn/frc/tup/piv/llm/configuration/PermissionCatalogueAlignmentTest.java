@@ -140,9 +140,13 @@ class PermissionCatalogueAlignmentTest {
         PRIVATE_PATH + "/admin/evaluator-models", PRIVATE_PATH + "/admin/model-adapters",
         PRIVATE_PATH + "/admin/secret-store", PRIVATE_PATH + "/admin/model-deployments");
     for (Endpoint e : ENDPOINTS) {
-      boolean global = globalPrefixes.stream().anyMatch(p -> e.path().startsWith(p))
-          || e.path().contains("/admin/moderation/policy/")
-          || e.path().contains("/admin/moderation/providers");
+      // The calibration pages read the calibration target with the calibration read code,
+      // so it follows the organizational rule despite living under /admin/evaluator-models.
+      boolean calibrationRead = e.path().endsWith("/evaluator-models/calibration-target");
+      boolean global = !calibrationRead
+          && (globalPrefixes.stream().anyMatch(p -> e.path().startsWith(p))
+              || e.path().contains("/admin/moderation/policy/")
+              || e.path().contains("/admin/moderation/providers"));
       String where = e.controller() + "." + e.method() + " " + e.path();
       if (global) {
         // Reads accept read-or-write; writes require the platform write code alone.
@@ -157,6 +161,21 @@ class PermissionCatalogueAlignmentTest {
         assertThat(GLOBAL_READS).as(where).doesNotContain(e.code());
       }
     }
+  }
+
+  @Test
+  void theCalibrationTargetIsReadWithTheCalibrationCode() {
+    assertThat(ENDPOINTS)
+        .filteredOn(e -> e.path().endsWith("/evaluator-models/calibration-target"))
+        .singleElement()
+        .satisfies(e -> {
+          assertThat(e.code()).isEqualTo("llm.calibrations.read");
+          assertThat(e.readOrWrite()).isFalse();
+        });
+    assertThat(ROLE_PACKS.get("MANAGER")).contains("llm.calibrations.read");
+    assertThat(ROLE_PACKS.get("PROFESSOR")).contains("llm.calibrations.read");
+    assertThat(ROLE_PACKS.get("ORG_ADMIN")).contains("llm.calibrations.read");
+    assertThat(ROLE_PACKS.get("STUDENT")).doesNotContain("llm.calibrations.read");
   }
 
   @Test

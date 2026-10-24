@@ -62,6 +62,8 @@ public class ProviderCredentialController {
   private static final String AUTHZ_PERMISSION_LLM_PROVIDER_WRITE = "llm.provider.write";
   /** Authorization rule for the global evaluator-model catalogue (write). */
   private static final String AUTHZ_PERMISSION_LLM_CATALOG_WRITE = "llm.catalog.write";
+  /** Calibration read code held by the packs that open the calibration pages. */
+  private static final String AUTHZ_PERMISSION_LLM_CALIBRATIONS_READ = "llm.calibrations.read";
   /** Timeout de la prueba de conexión rápida de una credencial/modelo. */
   private static final int TEST_MODEL_TIMEOUT_SECONDS = 30;
 
@@ -360,11 +362,13 @@ public class ProviderCredentialController {
   /** Obtiene el modelo actualmente seleccionado como objetivo de calibración.
    * Los docentes pueden leerlo para calcular y ejecutar la calibración de su
    * curso; la administración del modelo conserva la autorización de ADMIN.
+   * The calibration pages read it, so it is gated by the calibration read code
+   * those packs hold instead of the provider catalog codes.
    * @return 200 con el modelo objetivo, o con cuerpo nulo si no hay ninguno. */
-  @RequireReadOrWrite(AdminGroup.CATALOG)
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(AUTHZ_PERMISSION_LLM_CALIBRATIONS_READ)
   @GetMapping("/evaluator-models/calibration-target")
   public ResponseEntity<DeploymentResponse> calibrationTarget() {
-    authorization.requireHumanTeacherOrService();
+    authorization.requirePermittedUserOrService();
     return ResponseEntity.ok(
         repository.calibrationTarget().map(ProviderCredentialController::toDeployment).orElse(null));
   }

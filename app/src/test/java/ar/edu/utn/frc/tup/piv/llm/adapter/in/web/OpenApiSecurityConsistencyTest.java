@@ -60,13 +60,19 @@ class OpenApiSecurityConsistencyTest {
       "authenticatedUser",
       "hasTeacherRole",
       "HumanPrincipalSupport",
-      "requireUserWithRole"
+      "requireUserWithRole",
+      "requireInstitutionalReader",
+      "requireInstitutionalWriter",
+      "requirePermittedUserOrService"
   );
 
   private static final List<String> SERVICE_GUARD_TOKENS = List.of(
       "requireHumanTeacherOrService",
       "requireHumanAdminOrTemplateManager",
       "requireHumanAdminOrInstitutionalManager",
+      "requireInstitutionalReader",
+      "requireInstitutionalWriter",
+      "requirePermittedUserOrService",
       "requireLearner",
       "requireServiceAndScope",
       "requireTemplateManager",

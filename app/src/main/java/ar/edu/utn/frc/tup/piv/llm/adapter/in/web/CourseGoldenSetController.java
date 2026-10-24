@@ -81,7 +81,7 @@ public class CourseGoldenSetController {
   public ResponseEntity<CourseGoldenSetVersionResponse> copyFromBase(
       @PathVariable UUID courseId,
       @PathVariable UUID baseVersionId) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
     var copy = service.copyFromPublishedBase(courseId, baseVersionId, actor);
     return ResponseEntity.created(
@@ -96,7 +96,7 @@ public class CourseGoldenSetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.read")
   @GetMapping("/base-versions")
   public BaseVersionPage baseVersions(@PathVariable UUID courseId) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseTeacher(courseId, actor);
     return new BaseVersionPage(
         service.listBaseVersions().stream().map(BaseVersionResponse::from).toList());
@@ -108,7 +108,7 @@ public class CourseGoldenSetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.read")
   @GetMapping
   public GoldenSetPage list(@PathVariable UUID courseId) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseTeacher(courseId, actor);
     return new GoldenSetPage(
         service.list(courseId).stream().map(CourseGoldenSetViewResponse::from).toList());
@@ -123,7 +123,7 @@ public class CourseGoldenSetController {
   public ResponseEntity<CourseGoldenSetVersionResponse> create(
       @PathVariable UUID courseId,
       @RequestBody CreateGoldenSetDraft request) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
     var created = service.createDraft(courseId, request.name(), actor);
     return ResponseEntity.created(
@@ -142,7 +142,7 @@ public class CourseGoldenSetController {
       @PathVariable UUID courseId,
       @PathVariable UUID versionId,
       @RequestBody GoldenSetCaseInputRequest input) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
     var created = service.addCase(courseId, versionId, input.toInput(), actor);
     return ResponseEntity.created(
@@ -165,7 +165,7 @@ public class CourseGoldenSetController {
   public GoldenSetDetailResponse get(
       @PathVariable UUID courseId,
       @PathVariable UUID versionId) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseTeacher(courseId, actor);
     return GoldenSetDetailResponse.from(service.get(courseId, versionId));
   }
@@ -180,7 +180,7 @@ public class CourseGoldenSetController {
   public GoldenSetDetailsBatchResponse getDetailsBatch(
       @PathVariable UUID courseId,
       @Valid @RequestBody GoldenSetDetailsBatchRequest request) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseTeacher(courseId, actor);
     return GoldenSetDetailsBatchResponse.from(service.getDetails(courseId, request.versionIds()));
   }
@@ -197,7 +197,7 @@ public class CourseGoldenSetController {
       @PathVariable UUID versionId,
       @PathVariable UUID caseId,
       @RequestBody GoldenSetCaseInputRequest input) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
     return GoldenSetCaseSummaryResponse.from(
         service.updateCase(courseId, versionId, caseId, input.toInput(), actor));
@@ -214,7 +214,7 @@ public class CourseGoldenSetController {
       @PathVariable UUID courseId,
       @PathVariable UUID versionId,
       @PathVariable UUID caseId) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
     service.deleteCase(courseId, versionId, caseId, actor);
     return ResponseEntity.noContent().build();
@@ -229,7 +229,7 @@ public class CourseGoldenSetController {
   public ResponseEntity<Void> publish(
       @PathVariable UUID courseId,
       @PathVariable UUID versionId) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
     service.publish(courseId, versionId, actor);
     return ResponseEntity.ok().build();
@@ -249,7 +249,7 @@ public class CourseGoldenSetController {
       @PathVariable UUID courseId,
       @PathVariable UUID versionId,
       @RequestHeader(name = "Idempotency-Key", required = false) UUID idempotencyKey) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
     var body = idempotencyKey == null
         ? CourseGoldenSetVersionResponse.from(service.createNextVersion(courseId, versionId, actor))
@@ -280,7 +280,7 @@ public class CourseGoldenSetController {
   public ResponseEntity<Void> deleteUnusedDraft(
       @PathVariable UUID courseId,
       @PathVariable UUID versionId) {
-    var actor = authorization.requireHumanTeacherOrService();
+    var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
     service.deleteUnusedDraft(courseId, versionId, actor);
     return ResponseEntity.noContent().build();

@@ -45,7 +45,7 @@ public class AdminGoldenSetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.read")
   @GetMapping
   public Page list() {
-    authorization.requireHumanAdminOrInstitutionalManager();
+    authorization.requireInstitutionalReader();
     return new Page(service.list().stream().map(CourseGoldenSetViewResponse::from).toList());
   }
 
@@ -54,7 +54,7 @@ public class AdminGoldenSetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.write")
   @PostMapping
   public ResponseEntity<CourseGoldenSetVersionResponse> create(@RequestBody CreateDraft request) {
-    var actor = authorization.requireHumanAdminOrInstitutionalManager();
+    var actor = authorization.requireInstitutionalWriter();
     var created = service.createDraft(request.name(), actor);
     return ResponseEntity.created(URI.create(LOCATION + created.id()))
         .body(CourseGoldenSetVersionResponse.from(created));
@@ -65,7 +65,7 @@ public class AdminGoldenSetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.read")
   @GetMapping("/{versionId}")
   public GoldenSetDetailResponse get(@PathVariable UUID versionId) {
-    authorization.requireHumanAdminOrInstitutionalManager();
+    authorization.requireInstitutionalReader();
     return GoldenSetDetailResponse.from(service.get(versionId));
   }
 
@@ -74,7 +74,7 @@ public class AdminGoldenSetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.write")
   @DeleteMapping("/{versionId}")
   public ResponseEntity<Void> deleteDraft(@PathVariable UUID versionId) {
-    var actor = authorization.requireHumanAdminOrInstitutionalManager();
+    var actor = authorization.requireInstitutionalWriter();
     service.deleteUnusedDraft(versionId, actor);
     return ResponseEntity.noContent().build();
   }
@@ -86,7 +86,7 @@ public class AdminGoldenSetController {
   @PostMapping("/{versionId}/cases")
   public ResponseEntity<GoldenSetCaseSummaryResponse> addCase(
       @PathVariable UUID versionId, @RequestBody GoldenSetCaseInputRequest input) {
-    var actor = authorization.requireHumanAdminOrInstitutionalManager();
+    var actor = authorization.requireInstitutionalWriter();
     var created = service.addCase(versionId, input.toInput(), actor);
     return ResponseEntity.created(URI.create(LOCATION + versionId + "/cases/" + created.id()))
         .body(GoldenSetCaseSummaryResponse.from(created));
@@ -100,7 +100,7 @@ public class AdminGoldenSetController {
   @PatchMapping("/{versionId}/cases/{caseId}")
   public GoldenSetCaseSummaryResponse updateCase(@PathVariable UUID versionId,
       @PathVariable UUID caseId, @RequestBody GoldenSetCaseInputRequest input) {
-    var actor = authorization.requireHumanAdminOrInstitutionalManager();
+    var actor = authorization.requireInstitutionalWriter();
     return GoldenSetCaseSummaryResponse.from(
         service.updateCase(versionId, caseId, input.toInput(), actor));
   }
@@ -111,7 +111,7 @@ public class AdminGoldenSetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.write")
   @DeleteMapping("/{versionId}/cases/{caseId}")
   public ResponseEntity<Void> deleteCase(@PathVariable UUID versionId, @PathVariable UUID caseId) {
-    var actor = authorization.requireHumanAdminOrInstitutionalManager();
+    var actor = authorization.requireInstitutionalWriter();
     service.deleteCase(versionId, caseId, actor);
     return ResponseEntity.noContent().build();
   }
@@ -121,7 +121,7 @@ public class AdminGoldenSetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.write")
   @PostMapping("/{versionId}/publish")
   public ResponseEntity<Void> publish(@PathVariable UUID versionId) {
-    var actor = authorization.requireHumanAdminOrInstitutionalManager();
+    var actor = authorization.requireInstitutionalWriter();
     service.publish(versionId, actor);
     return ResponseEntity.ok().build();
   }
@@ -131,7 +131,7 @@ public class AdminGoldenSetController {
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.golden-set.write")
   @PostMapping("/{versionId}/next-version")
   public ResponseEntity<CourseGoldenSetVersionResponse> createNextVersion(@PathVariable UUID versionId) {
-    var actor = authorization.requireHumanAdminOrInstitutionalManager();
+    var actor = authorization.requireInstitutionalWriter();
     var created = service.createNextVersion(versionId, actor);
     return ResponseEntity.created(URI.create(LOCATION + created.id()))
         .body(CourseGoldenSetVersionResponse.from(created));

@@ -171,6 +171,25 @@ public class GoldenSetAuthorization {
     return isHumanCaller() ? HumanPrincipalSupport.requireUser() : requireInstitutionalManager();
   }
 
+  /** Write access to the institutional golden set: a human caller was already
+   * authorized by {@code llm.golden-set.write} and carries no legacy ADMIN role
+   * when the session comes from a permission pack, so any gateway user passes;
+   * services keep the ADMIN and institutional scope rule.
+   * @return the human actor or the delegated service identity.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+  public CallerIdentity requireInstitutionalWriter() {
+    return requireInstitutionalReader();
+  }
+
+  /** Routes whose human access is decided by their permission code alone: any
+   * gateway user passes (course membership, when it applies, is still checked by
+   * the caller); services keep the standard trusted-service and scope rule.
+   * @return the human actor or the delegated service identity.
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403 */
+  public CallerIdentity requirePermittedUserOrService() {
+    return isHumanCaller() ? HumanPrincipalSupport.requireUser() : require();
+  }
+
   /** Flujo humano admin: usuario con rol ADMIN.
    * @return actor humano resuelto. */
   public CallerIdentity requireHumanAdmin() {
