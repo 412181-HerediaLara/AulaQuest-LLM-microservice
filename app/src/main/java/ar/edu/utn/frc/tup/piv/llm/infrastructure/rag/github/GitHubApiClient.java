@@ -31,6 +31,18 @@ final class GitHubApiClient {
   /** Status para una petición que el proveedor no puede procesar. */
   private static final int UNPROCESSABLE_ENTITY = 422;
 
+  /** Status de recurso prohibido; puede ser rate limit. */
+  private static final int FORBIDDEN = 403;
+
+  /** Status de rate limit explícito. */
+  private static final int TOO_MANY_REQUESTS = 429;
+
+  /** Header con el cupo restante de la API. */
+  private static final String RATE_LIMIT_REMAINING = "x-ratelimit-remaining";
+
+  /** Header con la espera sugerida por el proveedor. */
+  private static final String RETRY_AFTER = "retry-after";
+
   /** Cliente HTTP sin estado compartido. */
   private final HttpClient http;
 
@@ -115,7 +127,8 @@ final class GitHubApiClient {
       HttpResponse<String> response =
           http.send(request.build(), HttpResponse.BodyHandlers.ofString());
       if (response.statusCode() < SUCCESS_MIN || response.statusCode() >= SUCCESS_MAX) {
-        throw new RepositoryExtractionException(uri.getPath(), response.statusCode());
+        throw new RepositoryExtractionException(
+            uri.getPath(), effectiveStatus(response));
       }
       return json.readTree(response.body());
     } catch (IOException failure) {
@@ -124,6 +137,18 @@ final class GitHubApiClient {
       Thread.currentThread().interrupt();
       throw new RepositoryExtractionException(uri.getPath(), 0, interrupted);
     }
+  }
+
+  /** @param response respuesta no exitosa
+   * @return 429 si el 403 es un rate limit; el status original si no */
+  private static int effectiveStatus(HttpResponse<String> response) {
+    if (response.statusCode() != FORBIDDEN) {
+      return response.statusCode();
+    }
+    String remaining = response.headers().firstValue(RATE_LIMIT_REMAINING).orElse("");
+    String retryAfter = response.headers().firstValue(RETRY_AFTER).orElse("");
+    return "0".equals(remaining) || !retryAfter.isBlank()
+        ? TOO_MANY_REQUESTS : response.statusCode();
   }
 
   /** @param path ruta a codificar por segmentos

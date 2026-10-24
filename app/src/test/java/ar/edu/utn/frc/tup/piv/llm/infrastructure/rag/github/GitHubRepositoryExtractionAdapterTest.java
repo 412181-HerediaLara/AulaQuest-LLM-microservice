@@ -134,6 +134,19 @@ class GitHubRepositoryExtractionAdapterTest {
   }
 
   @Test
+  void mapsARateLimitedForbiddenTo429() {
+    wireMock.stubFor(get(urlPathEqualTo("/repos/utn-frc/apuntes/commits/main"))
+        .willReturn(aResponse().withStatus(403)
+            .withHeader("x-ratelimit-remaining", "0")));
+
+    assertThatThrownBy(() -> adapter.extract(
+        "https://github.com/utn-frc/apuntes", "main", "", RepositoryLimits.DEFAULTS))
+        .isInstanceOf(RepositoryExtractionException.class)
+        .satisfies(error -> assertThat(((RepositoryExtractionException) error).httpStatus())
+            .isEqualTo(429));
+  }
+
+  @Test
   void rejectsATruncatedTree() {
     stubTree("""
         {"sha":"%s","truncated":true,"tree":[]}
