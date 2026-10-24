@@ -45,7 +45,8 @@ public class RagIngestionJobRepository
   private static final String COLUMNS =
       "id, course_cohort_id, content_id, source_type, url, transcript_url, version, state,"
           + " attempts, document_id, last_error, traceparent, request_id, created_at, updated_at,"
-          + " object_ref, content_hash, media_type, size_bytes, file_name, unit, topic, next_attempt_at";
+          + " object_ref, content_hash, media_type, size_bytes, file_name, unit, topic,"
+          + " source_ref, source_path, license, next_attempt_at";
 
   /** Prefijo común de las consultas de lectura de trabajos. */
   private static final String SELECT_COLUMNS = "select " + COLUMNS;
@@ -105,8 +106,8 @@ public class RagIngestionJobRepository
         jdbc.update(
             "insert into llm.rag_ingestion_jobs (id, course_cohort_id, content_id, source_type, url,"
                 + " transcript_url, version, traceparent, request_id, object_ref, content_hash,"
-                + " media_type, size_bytes, file_name, unit, topic)"
-                + " select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? where not exists (select 1 from"
+                + " media_type, size_bytes, file_name, unit, topic, source_ref, source_path, license)"
+                + " select ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? where not exists (select 1 from"
                 + " llm.rag_ingestion_jobs where course_cohort_id = ? and content_id = ?"
                 + " and version = ? and state in ('QUEUED', 'RUNNING', 'DEFERRED_NO_AI'))",
             id,
@@ -125,6 +126,9 @@ public class RagIngestionJobRepository
             source.fileName(),
             source.unit(),
             source.topic(),
+            source.sourceRef(),
+            source.sourcePath(),
+            source.license(),
             courseCohortId,
             source.contentId(),
             source.version());
@@ -476,7 +480,7 @@ public class RagIngestionJobRepository
     ResultTotals totals = jdbc.queryForObject(
         "select count(*) as results, count(*) filter (where state in ('FAILED', 'DEAD_LETTER'))"
             + " as failures from llm.rag_ingestion_jobs where"
-            + " (media_type is not null or source_type in ('LINK', 'VIDEO'))"
+            + " (media_type is not null or source_type <> 'FILE')"
             + " and state in ('SUCCEEDED', 'FAILED', 'DEAD_LETTER')"
             + " and (last_error is null or last_error not in (?, ?))"
             + " and updated_at >= ? and updated_at < ?",
@@ -484,7 +488,7 @@ public class RagIngestionJobRepository
         MATERIAL_REMOVED, COURSE_RETIRED, windowStart, terminalBefore);
     List<RagIngestionJob> missing = jdbc.query(
         SELECT_COLUMNS + " from llm.rag_ingestion_jobs j where"
-            + " (media_type is not null or source_type in ('LINK', 'VIDEO'))"
+            + " (media_type is not null or source_type <> 'FILE')"
             + " and state in ('SUCCEEDED', 'FAILED', 'DEAD_LETTER')"
             + " and (last_error is null or last_error not in (?, ?))"
             + " and updated_at >= ? and updated_at < ?"
@@ -650,7 +654,10 @@ public class RagIngestionJobRepository
             rs.getObject("size_bytes", Long.class),
             rs.getString("unit"),
             rs.getString("topic"),
-            null),
+            null,
+            rs.getString("source_ref"),
+            rs.getString("source_path"),
+            rs.getString("license"), null),
         new RagIngestionJob.Progress(
             RagJobState.valueOf(rs.getString("state")),
             rs.getInt("attempts"),

@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.13.0
+  version: 9.14.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -1128,9 +1128,9 @@ components:
     CourseMaterialPublishedEvent:
       description: >
         Material publicado por Courses (documentos, texto o imágenes). El envelope y el payload de RAG usan
-        snake_case sin aliases. Espeja el contrato bilateral v1.5.0: un FILE (o un evento sin `source_type`)
+        snake_case sin aliases. Espeja el contrato bilateral v1.6.0: un FILE (o un evento sin `source_type`)
         exige objeto, hash, tamaño, tipo y nombre; LINK y VIDEO (implementados) exigen `url` y no llevan
-        campos de archivo.
+        campos de archivo; REPOSITORY (implementado) exige `url` y `repository` con `commit_sha`.
         En una cohorte sin IA el material no se indexa: se publica `chunk_count: 0` y no habrá otro
         resultado para esa versión aunque después se encienda la IA. Si la IA se enciende dentro de las
         24 h que dura la copia en staging, llm-service lo indexa por su cuenta; pasado ese plazo la URL
@@ -1139,6 +1139,7 @@ components:
         FILE: implemented
         LINK: implemented
         VIDEO: implemented
+        REPOSITORY: implemented
       allOf:
         - $ref: '#/components/schemas/EnvelopeEntrante'
         - type: object
@@ -1152,10 +1153,16 @@ components:
                     properties: { source_type: { const: FILE } }
                   then:
                     required: [object, content_hash, size_bytes, media_type, file_name]
+                    not:
+                      anyOf:
+                        - required: [repository]
                 - if:
                     not: { required: [source_type] }
                   then:
                     required: [object, content_hash, size_bytes, media_type, file_name]
+                    not:
+                      anyOf:
+                        - required: [repository]
                 - if:
                     required: [source_type]
                     properties: { source_type: { enum: [LINK, VIDEO] } }
@@ -1168,6 +1175,7 @@ components:
                         - required: [size_bytes]
                         - required: [media_type]
                         - required: [file_name]
+                        - required: [repository]
                 # IMP-09: VIDEO solo admite un link de YouTube; el resto se rechaza
                 # temprano en el consumidor.
                 - if:
@@ -1178,26 +1186,52 @@ components:
                       url:
                         type: string
                         pattern: '^https?://([A-Za-z0-9-]+\.)*(youtube\.com|youtu\.be)([:/?#].*)?$'
+                - if:
+                    required: [source_type]
+                    properties: { source_type: { const: REPOSITORY } }
+                  then:
+                    required: [url, repository]
+                    properties:
+                      url:
+                        type: string
+                        pattern: '^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/.*)?$'
+                    not:
+                      anyOf:
+                        - required: [object]
+                        - required: [content_hash]
+                        - required: [size_bytes]
+                        - required: [media_type]
+                        - required: [file_name]
               properties:
                 material_id: { type: string, format: uuid }
-                version: { type: integer, minimum: 1 }
+                version:
+                  type: integer
+                  minimum: 1
+                  description: >
+                    Para FILE, LINK y VIDEO, en esta etapa siempre 1. Para REPOSITORY es monotónica:
+                    1 en el alta y n+1 al refrescar a un commit nuevo.
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: "Nombre legible del material para la cita; opcional."
                 source_type:
                   type: string
-                  enum: [FILE, LINK, VIDEO]
+                  enum: [FILE, LINK, VIDEO, REPOSITORY]
                   default: FILE
                   description: >
-                    Opcional, FILE por defecto. FILE, LINK (página web) y VIDEO (transcripción de un
-                    link de YouTube) están implementados. Los flags `llm.rag.sources.link-enabled` y
-                    `llm.rag.sources.video-enabled` están en `true` por defecto; ponerlos en `false`
-                    manda LINK/VIDEO a dead-letter.
+                    Opcional, FILE por defecto. FILE, LINK (página web), VIDEO (transcripción de un
+                    link de YouTube) y REPOSITORY (repositorio público de GitHub) están implementados.
+                    Los flags `llm.rag.sources.link-enabled`, `llm.rag.sources.video-enabled` y
+                    `llm.rag.sources.repository-enabled` habilitan cada origen externo.
                 object: { $ref: '#/components/schemas/CourseMaterialObject' }
                 content_hash: { $ref: '#/components/schemas/CourseMaterialContentHash' }
-                size_bytes: { type: integer, minimum: 1, maximum: 20971520, description: "Solo FILE. Tope efectivo 20 MB; no aplica a LINK ni VIDEO." }
+                size_bytes: { type: integer, minimum: 1, maximum: 20971520, description: "Solo FILE. Tope efectivo 20 MB; no aplica a LINK, VIDEO ni REPOSITORY." }
                 media_type:
                   type: string
                   description: >
-                    Solo FILE. Tipo MIME declarado; LINK y VIDEO no lo declaran (el tipo de extracción lo
-                    decide `source_type`).
+                    Solo FILE. Tipo MIME declarado; LINK, VIDEO y REPOSITORY no lo declaran (el tipo de
+                    extracción lo decide `source_type`).
                   enum:
                     - application/pdf
                     - application/msword
@@ -1208,15 +1242,39 @@ components:
                     - application/vnd.openxmlformats-officedocument.presentationml.presentation
                     - text/csv
                     - text/plain
+                    - text/markdown
                     - image/png
                     - image/jpeg
                     - image/webp
+                repository:
+                  type: object
+                  description: >
+                    Solo REPOSITORY. Referencia estructurada al repositorio público de GitHub; `url`
+                    es la URL canónica. `url` y `repository` deben coincidir en owner, repo y path.
+                  required: [provider, owner, repo, ref, commit_sha]
+                  properties:
+                    provider: {type: string, enum: [GITHUB]}
+                    owner: {type: string, pattern: '^[A-Za-z0-9_.-]+$'}
+                    repo: {type: string, pattern: '^[A-Za-z0-9_.-]+$'}
+                    ref:
+                      type: string
+                      description: "Rama, tag o SHA solicitado; informativa: se indexa `commit_sha`."
+                    commit_sha:
+                      type: string
+                      pattern: '^[0-9a-fA-F]{40}$'
+                      description: >
+                        Commit inmutable resuelto por Cursos. Obligatorio; llm-service no re-resuelve
+                        `ref`. Si `url` trae un SHA, debe coincidir.
+                    path: {type: string, description: "Subdirectorio; vacío o ausente = raíz."}
+                    license:
+                      type: string
+                      description: "Licencia SPDX opcional; si falta se usa la de la API de GitHub. La ausencia no bloquea."
                 url:
                   type: string
                   format: uri
                   pattern: '^https?://'
                   maxLength: 2048
-                  description: "LINK: página web a extraer. VIDEO: página del video en YouTube (host youtube.com o youtu.be; otro host se rechaza temprano). Absoluta, http/https y de destino público. No se registra en logs."
+                  description: "LINK: página web a extraer. VIDEO: página del video en YouTube (host youtube.com o youtu.be; otro host se rechaza temprano). REPOSITORY: URL canónica de GitHub en el commit. LINK con host github.com se rechaza: usar REPOSITORY. No se registra en logs."
                 transcript_url:
                   type: string
                   format: uri
@@ -1226,8 +1284,14 @@ components:
                   x-status: proposed
                 file_name: { type: string, pattern: '^[^/\\]+$', description: "Solo FILE. Nombre para mostrar; sin separadores de ruta." }
                 course_cohort_id: { type: string, format: uuid }
-                unit: { type: string, description: "Sección opcional del material." }
-                topic: { type: string, description: "Tema opcional del material." }
+                unit:
+                  type: string
+                  deprecated: true
+                  description: "Aceptado por compatibilidad; no se aplica al RAG."
+                topic:
+                  type: string
+                  deprecated: true
+                  description: "Aceptado por compatibilidad; no se aplica al RAG."
                 language: { type: string, pattern: '^[a-z]{2}$', default: es }
                 ownership: { $ref: '#/components/schemas/CourseMaterialOwnership' }
                 published_at: { type: string, format: date-time, pattern: 'Z$' }
@@ -1290,7 +1354,7 @@ components:
 
 # Historial de versiones
 
-# - **v9.13.0 (2026-10-24):** catálogo de parámetros dinámicos (#275). llm-service publica
+# - **v9.14.0 (2026-10-24):** catálogo de parámetros dinámicos (#275). llm-service publica
 #   `PARAMETER_CATALOG_DECLARED` en `llm.events` (key `T07_LLM`, producer `tema-07-llm-service`) en cada
 #   arranque, con `catalog_version` y la lista completa de claves `t07.*`; y consume
 #   `PARAMETER_DEFINITION_CREATED` y `GLOBAL_CONFIGURATION_CHANGED` de `administration.events` con el grupo
@@ -1298,6 +1362,12 @@ components:
 #   `llm.parameters.administration-topic`. La forma del payload de la declaración es propuesta a Backoffice;
 #   las claves iniciales están declaradas PLANNED hasta que el código lea el valor publicado. Aditivo: no
 #   toca eventos existentes ni el envelope. `MODEL_CHANGED` sigue propuesto.
+# - **v9.13.0 (2026-10-24):** se espeja el contrato bilateral v1.6.0. `CourseMaterialPublishedEvent`
+#   suma `source_type = REPOSITORY` con `url` canónica de GitHub y objeto `repository`
+#   (`provider`, `owner`, `repo`, `ref`, `commit_sha` obligatorio, `path`, `license`); agrega `title`
+#   opcional y `text/markdown` al enum de MIME; `version` es monotónica solo para REPOSITORY; `unit` y
+#   `topic` quedan deprecados y no se aplican al RAG. Sin cambios en canales, keys, envelope ni en el
+#   enum de `failure_reason`. Compatible hacia atrás.
 # - **v9.11.1 (2026-10-23):** corrección del contrato de la v9.11.0: se acotan `context_id` y
 #   `message_id` a 128 caracteres y `sender_role` a 32 (los anchos de `agent_mentions`), y
 #   `recent_messages` debe ser un array. Un payload fuera de tope va a `event_dead_letter` en vez

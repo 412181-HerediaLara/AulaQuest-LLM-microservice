@@ -1,10 +1,20 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.22.1
+  version: 4.23.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.23.0 (aditivo)
+
+    La gestión de material RAG (`/rag/documents/**`, `/rag/jobs/**` y
+    `/rag/materials/{content_id}/versions`) acepta también al docente con su propia sesión del
+    Gateway (`gatewayUser`), además del servicio confiable con scope. Antes el docente recibía
+    `401` aunque fuera docente del curso. La pertenencia a la cohorte se sigue validando contra
+    Cursos: un docente de otra cohorte recibe `403` (o `404` en las rutas por id). `POST /rag/chat`
+    no cambia: sigue siendo solo de servicio. Sin cambios de rutas, cuerpos ni errores para los
+    consumidores M2M actuales.
 
     ## Cambios de la 4.22.1 (integración aditiva)
 
@@ -2687,9 +2697,9 @@ paths:
   /rag/documents:
     get:
       summary: Lista los documentos RAG indexados de una cohorte
-      description: Requiere scope de RAG e identidad delegada con rol docente sobre `course_cohort_id`. Devuelve las versiones activas e inactivas (pendientes de activación por Shadow Indexing) no retiradas; antes solo devolvía las activas.
+      description: Requiere el docente con su propia sesión del Gateway o el servicio con scope de RAG e identidad delegada, en ambos casos con rol docente sobre `course_cohort_id`. Devuelve las versiones activas e inactivas (pendientes de activación por Shadow Indexing) no retiradas; antes solo devolvía las activas.
       operationId: listRagDocuments
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
         - {name: course_cohort_id, in: query, required: true, schema: {type: string, format: uuid}}
       responses:
@@ -2698,18 +2708,19 @@ paths:
           content:
             application/json:
               schema: {type: array, items: {$ref: '#/components/schemas/RagDocumentView'}}
-        '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
+        '403': {description: Docente o identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
     post:
       summary: Sube un documento y lo indexa (texto, chunking, clasificación por página, embeddings)
       description: |
-        Requiere scope de RAG e identidad delegada con rol docente sobre `course_cohort_id`. El archivo
+        Requiere el docente con su propia sesión del Gateway o el servicio con scope de RAG e
+        identidad delegada, en ambos casos con rol docente sobre `course_cohort_id`. El archivo
         se procesa de forma síncrona: extracción, chunking, clasificación de páginas, OCR/tablas/diagramas
         y embeddings. Si el material no supera el umbral de calidad (`llm.rag.quality.enforce=true`),
         responde 409 con `quality_report`. Con embeddings en proceso (`onnx-local`) indexa también en una
         cohorte confirmada sin IA; con embeddings externos responde 409 `AI_DISABLED`.
         Idempotencia por `Idempotency-Key`.
       operationId: uploadRagDocument
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
         - {name: course_cohort_id, in: query, required: true, schema: {type: string, format: uuid}}
         - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 255}}
@@ -2725,8 +2736,8 @@ paths:
       responses:
         '201': {description: Documento registrado e indexado, content: {application/json: {schema: {$ref: '#/components/schemas/RagDocumentView'}}}}
         '400': {description: Falta el archivo o el header Idempotency-Key, content: {application/problem+json: {schema: {type: object}}}}
-        '401': {description: Servicio o scope incorrecto, content: {application/problem+json: {schema: {type: object}}}}
-        '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
+        '401': {description: Sin sesión de docente ni servicio con scope válido, content: {application/problem+json: {schema: {type: object}}}}
+        '403': {description: Docente o identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
         '409':
           description: "El material no supera el umbral de calidad de la ingesta o el curso no usa IA con embeddings de un proveedor externo (AI_DISABLED)."
           content:
@@ -2739,9 +2750,9 @@ paths:
   /rag/documents/{id}/quality-report:
     get:
       summary: Último reporte de calidad de ingesta de una fuente documental
-      description: Devuelve el reporte de calidad de la ingesta vigente del documento. Requiere scope de RAG e identidad delegada con rol docente sobre la cohorte propietaria.
+      description: Devuelve el reporte de calidad de la ingesta vigente del documento. Requiere el docente con su propia sesión del Gateway o el servicio con scope de RAG e identidad delegada, con rol docente sobre la cohorte propietaria.
       operationId: getRagQualityReport
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
       responses:
         '200': {description: Reporte de calidad vigente, content: {application/json: {schema: {$ref: '#/components/schemas/QualityReport'}}}}
@@ -2751,7 +2762,7 @@ paths:
       summary: Activa una versión del material para la cohorte (Shadow Indexing)
       description: Marca como activa la versión del material para que participe en las búsquedas de la cohorte. Requiere rol docente sobre la cohorte propietaria.
       operationId: activateRagDocument
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
       responses:
         '200': {description: Documento activado, content: {application/json: {schema: {$ref: '#/components/schemas/RagDocumentView'}}}}
@@ -2764,10 +2775,10 @@ paths:
         Devuelve todas las versiones del material, de la más nueva a la más vieja, con su estado
         según la máquina de estados de versión (`queued`, `running`, `failed`, `ready`, `active`,
         `retired`) y marcando la activa. Las versiones que todavía están en ingesta no tienen
-        `document_id` ni hash. Requiere scope de RAG e identidad delegada con rol docente sobre
-        `course_cohort_id`. Un material sin versiones en la cohorte devuelve una lista vacía.
+        `document_id` ni hash. Requiere el docente con su propia sesión del Gateway o el servicio
+        con scope de RAG e identidad delegada, con rol docente sobre `course_cohort_id`. Un material sin versiones en la cohorte devuelve una lista vacía.
       operationId: listRagMaterialVersions
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
         - {name: content_id, in: path, required: true, schema: {type: string, maxLength: 255}}
         - {name: course_cohort_id, in: query, required: true, schema: {type: string, format: uuid}}
@@ -2778,13 +2789,13 @@ paths:
             application/json:
               schema: {type: array, items: {$ref: '#/components/schemas/RagMaterialVersion'}}
         '400': {description: Falta course_cohort_id o no es un UUID, content: {application/problem+json: {schema: {type: object}}}}
-        '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
+        '403': {description: Docente o identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
   /rag/jobs:
     get:
       summary: Lista los trabajos de ingesta asíncrona de una cohorte
       description: Requiere rol docente sobre la cohorte consultada.
       operationId: listRagIngestionJobs
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
         - {name: course_cohort_id, in: query, required: true, schema: {type: string, format: uuid}}
       responses:
@@ -2793,13 +2804,13 @@ paths:
           content:
             application/json:
               schema: {type: array, items: {$ref: '#/components/schemas/RagIngestionJob'}}
-        '403': {description: Identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
+        '403': {description: Docente o identidad delegada sin rol docente sobre la cohorte, content: {application/problem+json: {schema: {type: object}}}}
   /rag/jobs/{id}/retry:
     post:
       summary: Reintenta un trabajo de ingesta fallido o interrumpido
       description: Reencola un trabajo marcado FAILED (error recuperable) o en DEAD_LETTER cuya causa sea WORKER_INTERRUPTED (fallo de plataforma) y lo devuelve a QUEUED. Requiere rol docente sobre la cohorte del trabajo.
       operationId: retryRagIngestionJob
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
       responses:
         '200': {description: Trabajo reencolado, content: {application/json: {schema: {$ref: '#/components/schemas/RagIngestionJob'}}}}
@@ -5006,7 +5017,7 @@ paths:
       summary: Upload a sample document for an authorized course cohort
       description: Creates a sample document without a client-provided PDF. Requires Idempotency-Key.
       operationId: uploadSampleRagDocument
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
         - {name: course_cohort_id, in: query, required: true, schema: {type: string, format: uuid}}
         - {$ref: '#/components/parameters/IdempotencyKey'}
@@ -5021,7 +5032,7 @@ paths:
       summary: Retire a RAG document
       description: Returns 404 for a missing document or a document outside the caller's course access.
       operationId: retireRagDocument
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
       responses:
@@ -5032,11 +5043,11 @@ paths:
       tags: [RAG]
       summary: List indexed chunks of a document
       operationId: listRagDocumentChunks
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
       responses:
-        '200': {description: Indexed document chunks, content: {application/json: {schema: {type: array, items: {type: object, required: [id, course_cohort_id, document_id, document_name, page_number, chunk_index, content, similarity_score], properties: {id: {type: string, format: uuid}, course_cohort_id: {type: string, format: uuid}, document_id: {type: string, format: uuid}, document_name: {type: string}, page_number: {type: integer}, chunk_index: {type: integer}, content: {type: string}, similarity_score: {type: number}}}}}}}
+        '200': {description: Indexed document chunks, content: {application/json: {schema: {type: array, items: {type: object, required: [id, course_cohort_id, document_id, document_name, page_number, chunk_index, content, similarity_score], properties: {id: {type: string, format: uuid}, course_cohort_id: {type: string, format: uuid}, document_id: {type: string, format: uuid}, document_name: {type: string}, page_number: {type: integer}, chunk_index: {type: integer}, content: {type: string}, similarity_score: {type: number}, section_title: {type: string, nullable: true}, source_path: {type: string, nullable: true, description: 'Ruta del archivo dentro del repositorio'}, source_revision: {type: string, nullable: true, description: 'Commit SHA indexado'}}}}}}}
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
   /rag/documents/{id}/images:
@@ -5044,7 +5055,7 @@ paths:
       tags: [RAG]
       summary: Detect candidate diagrams in a document
       operationId: detectRagDocumentImages
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
       responses:
@@ -5056,7 +5067,7 @@ paths:
       tags: [RAG]
       summary: Decode a detected image as a diagram
       operationId: decodeRagDocumentImage
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
         - {name: imageIndex, in: path, required: true, schema: {type: integer, minimum: 0}}
@@ -5070,7 +5081,7 @@ paths:
       tags: [RAG]
       summary: Index a decoded diagram as searchable document content
       operationId: indexRagDocumentDiagram
-      security: [{gatewayService: []}]
+      security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
       requestBody:
@@ -6633,6 +6644,8 @@ components:
         texto_extracto: {type: string, maxLength: 183}
         page_type: {type: string, enum: [TEXT, SCANNED_TEXT, TABLE, FIGURE, DIAGRAM], description: 'Tipo de página de origen del fragmento (HU #3989); ausente en citas textuales previas'}
         image_ref: {type: string, description: 'Referencia al objeto de la imagen de la figura (HU #3989/3994); ausente si el fragmento no vino de una imagen'}
+        source_path: {type: string, nullable: true, description: 'Ruta del archivo dentro del repositorio; ausente en FILE/LINK/VIDEO'}
+        source_revision: {type: string, nullable: true, description: 'Commit SHA indexado; ausente en FILE/LINK/VIDEO'}
     RagDocument:
       type: object
       required: [id, course_cohort_id, uploaded_at, file_name, file_size_bytes, page_count, chunk_count, active]
@@ -6653,7 +6666,7 @@ components:
         id: {type: string, format: uuid}
         course_cohort_id: {type: string, format: uuid}
         filename: {type: string}
-        source_type: {type: string, enum: [FILE, LINK, VIDEO], description: 'Tipo de origen del material'}
+        source_type: {type: string, enum: [FILE, LINK, VIDEO, REPOSITORY], description: 'Tipo de origen del material'}
         active: {type: boolean}
         version: {type: integer}
         page_count: {type: integer}
@@ -6684,7 +6697,7 @@ components:
         id: {type: string, format: uuid}
         course_cohort_id: {type: string, format: uuid}
         content_id: {type: string}
-        source_type: {type: string, enum: [FILE, LINK, VIDEO]}
+        source_type: {type: string, enum: [FILE, LINK, VIDEO, REPOSITORY]}
         version: {type: integer}
         state: {type: string, enum: [QUEUED, RUNNING, SUCCEEDED, FAILED, DEAD_LETTER, DEFERRED_NO_AI]}
         attempts: {type: integer, minimum: 0}

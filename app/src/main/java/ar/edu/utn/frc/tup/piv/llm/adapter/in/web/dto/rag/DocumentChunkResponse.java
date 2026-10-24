@@ -13,7 +13,10 @@ public record DocumentChunkResponse(
     @JsonProperty("page_number") int pageNumber,
     @JsonProperty("chunk_index") int chunkIndex,
     String content,
-    @JsonProperty("similarity_score") double similarityScore) {
+    @JsonProperty("similarity_score") double similarityScore,
+    @JsonProperty("section_title") String sectionTitle,
+    @JsonProperty("source_path") String sourcePath,
+    @JsonProperty("source_revision") String sourceRevision) {
 
   /** @param chunk fragmento de dominio.
    * @return el DTO de frontera equivalente. */
@@ -26,6 +29,9 @@ public record DocumentChunkResponse(
         chunk.pageNumber(),
         chunk.chunkIndex(),
         chunk.contentText(),
-        chunk.similarityScore());
+        chunk.similarityScore(),
+        chunk.sectionTitle(),
+        chunk.sourcePath(),
+        chunk.sourceRevision());
   }
 }

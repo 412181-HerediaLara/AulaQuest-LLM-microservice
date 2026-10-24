@@ -526,7 +526,11 @@ llm:
     base-url: ${LLM_COURSES_BASE_URL}
     service-token: ${LLM_COURSES_SERVICE_TOKEN:}
     token-uri: ${LLM_COURSES_TOKEN_URI:/api/users/public/auth/token}
-    # El permiso de calibración no puede esperar los 60 s de ai_enabled: Cursos
+    # Cursos no avisa cuando cambia ai_enabled: el nuevo modo se ve al vencer esta
+    # caché. Con una sola consulta en vuelo por cohorte, es una consulta por cohorte
+    # en uso cada TTL (más las del permiso de calibración, durante una corrida).
+    ai-enabled-cache-ttl-seconds: ${LLM_COURSES_AI_ENABLED_CACHE_TTL_SECONDS:10}
+    # El permiso de calibración no puede esperar los 10 s de ai_enabled: Cursos
     # escribe ai_requested_at justo antes de calibrar. Una ventana corta evita
     # consultar a Courses en cada caso de la corrida sin bloquear el pedido.
     calibration-permission-cache-ttl-seconds: ${LLM_COURSES_CALIBRATION_PERMISSION_CACHE_TTL_SECONDS:3}
@@ -633,6 +637,20 @@ llm:
     sources:
       link-enabled: ${LLM_RAG_SOURCES_LINK_ENABLED:true}
       video-enabled: ${LLM_RAG_SOURCES_VIDEO_ENABLED:true}
+      # El contrato 1.6.0 ya está acordado. El flag sigue apagado hasta que Cursos emita
+      # source_type=REPOSITORY en el entorno (hoy, transitoriamente, publica un LINK al permalink
+      # del commit, que el listener rechaza). Solo repositorios públicos; el token es opcional y
+      # sirve únicamente para ampliar el rate limit de la API de GitHub.
+      repository-enabled: ${LLM_RAG_SOURCES_REPOSITORY_ENABLED:false}
+    repository:
+      api-base-url: ${LLM_RAG_REPOSITORY_API_BASE_URL:https://api.github.com}
+      token: ${LLM_RAG_REPOSITORY_TOKEN:}
+      max-files: ${LLM_RAG_REPOSITORY_MAX_FILES:200}
+      max-text-bytes: ${LLM_RAG_REPOSITORY_MAX_TEXT_BYTES:10485760}
+      max-file-bytes: ${LLM_RAG_REPOSITORY_MAX_FILE_BYTES:5242880}
+      max-depth: ${LLM_RAG_REPOSITORY_MAX_DEPTH:10}
+      index-source-code: ${LLM_RAG_REPOSITORY_INDEX_SOURCE_CODE:false}
+      timeout: ${LLM_RAG_REPOSITORY_TIMEOUT:30s}
     worker-delay-ms: ${LLM_RAG_WORKER_DELAY_MS:5000}
     # Heartbeat del job en ejecución: renueva updated_at para que un job largo no
     # sea tratado como huérfano. El umbral de huérfano y los intentos máximos son
