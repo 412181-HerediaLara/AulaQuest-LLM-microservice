@@ -21,6 +21,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorOperation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.RoutingAuditTrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorRoutingDependencies;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -287,13 +288,13 @@ public class ModelInvocationService {
 
   private ModelInvocationResult invokeInternalScoped(ModelFunction function, String systemPrompt, String userPrompt,
       Duration timeout, List<String> expectedScoreKeys, CallerIdentity actor) {
-    if (function == ModelFunction.TUTOR && tutorRouting.isPresent()) {
-      return invokeTutor(systemPrompt, userPrompt, timeout, expectedScoreKeys, actor);
-    }
     var personal = personalUse(function).flatMap(use -> personalFunction.attempt(use,
         candidate -> invokePersonal(function, candidate, systemPrompt, userPrompt, timeout, expectedScoreKeys)));
     if (personal.isPresent()) {
       return personal.get();
+    }
+    if (function == ModelFunction.TUTOR && tutorRouting.isPresent()) {
+      return invokeTutor(systemPrompt, userPrompt, timeout, expectedScoreKeys, actor);
     }
     TutorOperation operation = startOperation(function, timeout);
     var config = requireEnabledConfig(function);
@@ -367,9 +368,15 @@ public class ModelInvocationService {
         : executor.run(spec);
   }
 
-  // Funciones que pasan por acá y admiten key personal: el clasificador del
-  // tutor y el generador de prácticos. El tutor y el agente tienen su cadena.
+  // Llamadas que pasan por acá y admiten key personal: el clasificador del
+  // tutor, el generador de prácticos y la generación del @agente, que sale con
+  // la función AGENT o, si hereda la configuración del tutor, con TUTOR (D7).
+  // La cadena del tutor tiene su propio intento ({@link PersonalTutorAttempt}).
   private static Optional<PersonalKeyUse> personalUse(ModelFunction function) {
+    if (AiCallScope.current().domain() == AiCallDomain.AGENT
+        && (function == ModelFunction.AGENT || function == ModelFunction.TUTOR)) {
+      return Optional.of(PersonalKeyUse.AGENT);
+    }
     return switch (function) {
       case MODERATOR -> Optional.of(PersonalKeyUse.MODERATOR);
       case AUTHORING -> Optional.of(PersonalKeyUse.AUTHORING);
