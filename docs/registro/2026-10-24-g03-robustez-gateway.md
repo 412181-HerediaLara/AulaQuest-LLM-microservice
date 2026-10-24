@@ -3,8 +3,8 @@
 ## Alcance y base
 
 - Base de implementación: `0a5f8a36249b874abbaf4549dd305f2ba4ad18ae`.
-- Base integrada antes del gate final: `f2d2aaf46` (`develop`, incluidas #301,
-  #302, #294, #292, #305, #303 y #306).
+- Base integrada antes del gate final: `fd0b8a518` (`develop`, incluidas #301,
+  #302, #294, #292, #305, #303, #306 y #300).
 - Rama: `feature/s03/llm-s03-h7903-robustez-flujos-gateway`.
 - Worktree independiente; no se reutiliza el de Créditos (#286).
 - Plan aprobado: fronteras transaccionales, claims/fencing, outbox, selección por cohorte,
