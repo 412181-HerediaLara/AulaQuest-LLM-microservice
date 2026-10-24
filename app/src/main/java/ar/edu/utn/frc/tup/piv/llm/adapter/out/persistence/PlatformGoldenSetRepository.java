@@ -67,7 +67,8 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
 
   /** @param name nombre de la familia
    * @param actorId admin que la crea
-   * @return el primer borrador de la familia nueva; vacío si el nombre ya está en uso */
+   * @return el primer borrador de la familia nueva; vacío si el nombre ya
+   *     está en uso */
   @Override
   public Optional<CourseGoldenSetVersion> createDraft(String name, UUID actorId) {
     // Sin índice único para PLATFORM (el de nombre es solo de COURSE): el lock de
@@ -140,7 +141,8 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
   @Override
   public Optional<GoldenSetCaseSummary> addDraftCase(UUID versionId, GoldenSetCaseInput input) {
     UUID id = UUID.randomUUID();
-    // El orden sale del propio insert: contar los casos falla si se quitó uno del medio.
+    // El orden sale del propio insert: contar los casos falla si se quitó
+    // uno del medio.
     List<Integer> order = jdbc.query(
         "insert into llm.golden_set_cases (id, golden_set_version_id, case_order, transcript,"
             + " challenge_context, safe_metadata, author, reference_scores, score_justifications)"

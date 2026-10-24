@@ -33,7 +33,8 @@ public class CalibratedEvaluatorPromotion {
   private static final String PROMOTED_ACTION = "EVALUATOR_PROMOTED";
   /** Acción auditada cuando la reasignación falla. */
   private static final String PROMOTION_FAILED_ACTION = "EVALUATOR_PROMOTION_FAILED";
-  /** Acción auditada cuando el deployment quedó activo y la reasignación está apagada. */
+  /** Acción auditada cuando el deployment quedó activo y la reasignación
+   * está apagada. */
   private static final String ACTIVATED_ACTION = "EVALUATOR_ACTIVATED";
 
   /** Estado de los deployments candidatos. */
