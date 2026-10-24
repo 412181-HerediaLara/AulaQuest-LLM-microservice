@@ -1,10 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.configuration;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.openanswer.GatewayOpenAnswerJudge;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.openanswer.GatewayRubricSuggester;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerJudgePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.OpenAnswerRubricSuggesterPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.OpenAnswerAiProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.OpenAnswerCorrectionEnabled;
@@ -44,6 +46,25 @@ public class OpenAnswerAiConfiguration {
       GatewayExecutor executor,
       OpenAnswerAiProperties properties) {
     return new GatewayOpenAnswerJudge(
+        configs, deployments, adapter, executor, mapper, properties.timeout());
+  }
+
+  // Asistente de rúbricas (L5) con el modelo y la cuota de generator, como
+  // el asistente del evaluador del tutor, por el AI Gateway.
+  /** @param configs modelo asignado por función
+   * @param deployments despliegues de modelo
+   * @param adapter puerto runtime del proveedor
+   * @param executor decorador común del AI Gateway
+   * @param properties espera máxima de cada llamada
+   * @return el modelo que sugiere rúbricas */
+  @Bean
+  OpenAnswerRubricSuggesterPort openAnswerRubricSuggester(
+      FunctionModelConfigRepository configs,
+      ModelDeploymentRepository deployments,
+      ModelInvocationPort adapter,
+      GatewayExecutor executor,
+      OpenAnswerAiProperties properties) {
+    return new GatewayRubricSuggester(
         configs, deployments, adapter, executor, mapper, properties.timeout());
   }
 }

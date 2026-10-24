@@ -1,10 +1,30 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.20.0
+  version: 4.22.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.22.0 (aditivo)
+
+    El agente (`@agente`) gana la función propia `AGENT`, global y por curso. Sin fila propia hereda
+    el modelo del Tutor; con fila propia usa su deployment, presupuesto y breaker. Las respuestas de
+    asignación suman `inherited_from` (nullable, `TUTOR` cuando hereda) y
+    `DELETE /model-assignments/agent` vuelve a la herencia. El generador de teóricos (`GENERATOR`)
+    se puede asignar por curso. Las reglas de respaldo salen de `ModelFunction` y el catálogo
+    `GET /model-assignments` las expone para las cards. Sin cambios de eventos.
+
+    ## Cambios de la 4.21.0 (aditivo)
+
+    Se agrega `POST /v1/courses/{courseCohortId}/open-answer-rubric-suggestions` (L5, registro
+    `docs/registro/2026-10-24-g03-asistente-de-rubricas.md`): el asistente que sugiere una rúbrica para una
+    pregunta abierta a partir del enunciado y, opcionalmente, de la rúbrica actual del docente y la respuesta
+    modelo. Lo llama el editor de preguntas del docente por el API Gateway. Sincrónico, con el plazo del
+    camino con IA del corrector; con el modelo y la cuota de la función `generator`. Solo sugiere: no guarda
+    nada. Un curso sin IA o el camino con IA apagado responde `409 ai_disabled`; en el segundo caso, con un
+    detalle neutro que no nombra al curso. Los errores declaran `application/problem+json`. Sin migración.
+    Cierra A6.
 
     ## Cambios de la 4.20.0 (aditivo)
 
@@ -54,6 +74,7 @@ info:
     `grading_instructions` y `rubric_ref`. Solo lista la versión vigente de cada una. La rúbrica por
     defecto (`general-criteria`) es la misma que ya se usaba sin `grading_instructions`, sin cambio de
     comportamiento. Apagado salvo `llm.open-answer.enabled=true`.
+
 
     ## Cambios de la 4.17.2
 
@@ -1181,7 +1202,7 @@ paths:
       responses: {'204': {description: Model removed}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/model-assignments:
     get:
-      summary: 'Model of each function for the course (TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER, AUTHORING, OPEN_ANSWER_GRADER): source COURSE when customized, GLOBAL when inherited'
+      summary: 'Model of each function for the course (TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER, AUTHORING, OPEN_ANSWER_GRADER, GENERATOR, AGENT): source COURSE when customized, GLOBAL when inherited; AGENT also reports inherited_from=TUTOR when it has no row'
       operationId: listCourseModelAssignments
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: Every course function, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignmentPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
@@ -1189,13 +1210,13 @@ paths:
     put:
       summary: 'Customize a function for the course (ADMIN only since 4.7.0). Only global enabled models or the course keys models, never a personal key (422). TUTOR accepts up to 2 backups of distinct configured providers; EVALUATOR stays PENDING_CALIBRATION until the course calibration passes'
       operationId: assignCourseModel
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader, authoring, open_answer_grader]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader, authoring, open_answer_grader, generator, agent]}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignmentInput'}}}}
       responses: {'200': {description: The function as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '400': {description: 'Rule not met (other course model, wrong kind, repeated provider, too many backups)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: 'Rule not met, as the service answers it (validation_error): model of another course, wrong kind, repeated provider, too many backups, model not enabled or its provider not installed', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '403': {$ref: '#/components/responses/Problem'}}
     delete:
       summary: Go back to the global configuration for that function (ADMIN only since 4.7.0)
       operationId: resetCourseModel
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader, authoring, open_answer_grader]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [tutor, moderator, evaluator, embedding, practical_grader, authoring, open_answer_grader, generator, agent]}}]
       responses: {'200': {description: The function inheriting the global configuration, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignment'}}}}, '403': {$ref: '#/components/responses/Problem'}}
   /admin/course-model-overrides:
     get:
@@ -1629,8 +1650,8 @@ paths:
       parameters: [{name: function, in: path, required: true, schema: {type: string}}]
       responses:
         '200':
-          description: 'Deployment asignado. `model_deployment_id` es null si la función no tiene asignación.'
-          content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid, nullable: true}}}}}
+          description: 'Deployment efectivo. `model_deployment_id` es null si la función no tiene asignación; para AGENT sin fila propia es el modelo del TUTOR e `inherited_from` vale TUTOR.'
+          content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid, nullable: true}, inherited_from: {type: string, enum: [TUTOR], nullable: true}}}}}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Problem'}
@@ -1641,6 +1662,18 @@ paths:
       parameters: [{name: function, in: path, required: true, schema: {type: string}}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid}}}}}}
       responses: {'200': {$ref: '#/components/responses/ApiObject'}, '403': {$ref: '#/components/responses/Problem'}}
+  /model-assignments/agent:
+    delete:
+      summary: Remove the global AGENT model and inherit from TUTOR again
+      description: 'Only AGENT supports going back to inheritance: it is the only DELETE route under /model-assignments, so any other function answers 405 (method not allowed).'
+      operationId: deleteAgentModelAssignment
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      responses:
+        '200':
+          description: Effective assignment after removing the override (the TUTOR model while it inherits)
+          content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid, nullable: true}, inherited_from: {type: string, enum: [TUTOR], nullable: true}}}}}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
   /model-assignments/{function}/candidates:
     get:
       summary: Get the ordered TUTOR or SOCIAL_MODERATION deployment candidate chain
@@ -2047,6 +2080,80 @@ paths:
             application/problem+json:
               schema: { $ref: '#/components/schemas/OpenAnswerProblem' }
               example: { title: Unprocessable Entity, status: 422, detail: La clave de idempotencia ya se usó con otro pedido, error: idempotency_key_reused, request_id: req-1 }
+  /v1/courses/{courseCohortId}/open-answer-rubric-suggestions:
+    post:
+      tags: [OpenAnswerCorrection]
+      summary: Sugiere una rúbrica para una pregunta abierta (LLM-EP12-H02, L5)
+      description: |
+        Asistente del editor de preguntas abiertas del docente. Con el enunciado, y opcionalmente la rúbrica
+        que el docente ya escribió y la respuesta modelo, un modelo propone una rúbrica para
+        `grading_instructions` y explica qué propuso. Solo sugiere: no se guarda en ningún lado y el docente
+        decide si la copia y la edita. Nunca recibe respuestas de alumnos. Si el docente usa la sugerencia,
+        el ítem no lleva `rubric_ref`, porque no sale del catálogo.
+
+        Sincrónico, con el plazo del camino con IA del corrector (`llm.open-answer.ai.deadline`, menor que
+        los 25 s del API Gateway): si el modelo no responde a tiempo o con el formato pedido, `503` y el
+        docente reintenta o escribe la rúbrica. Usa el modelo y la cuota de la función `generator`, como el
+        asistente del evaluador del tutor, y la llamada queda registrada en el dominio `generator`. Los
+        textos del docente viajan como dato, separados de las instrucciones del asistente.
+
+        Solo un docente del curso con permiso de edición, o un ADMIN. En un curso sin IA, con el modo del
+        curso sin confirmar o con el camino con IA apagado (`llm.open-answer.ai.enabled=false`), `409
+        ai_disabled`: el docente sigue pudiendo escribir la rúbrica o elegir una predefinida. Apagado salvo
+        `llm.open-answer.enabled=true`: sin la propiedad la ruta no existe y responde `404`.
+      operationId: suggestOpenAnswerRubric
+      security: [{ gatewayUser: [] }]
+      parameters:
+        - $ref: '#/components/parameters/CourseCohortId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OpenAnswerRubricSuggestionRequest' }
+            example:
+              question_statement: Explicá qué garantiza la propiedad de aislamiento en una transacción.
+              grading_instructions: Correcta si nombra el aislamiento.
+              reference_answer: Las transacciones concurrentes no ven los efectos intermedios de las demás.
+      responses:
+        '200':
+          description: Rúbrica sugerida, solo para el docente.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OpenAnswerRubricSuggestion' }
+              example:
+                grading_instructions: "Correcta (1) si explica que una transacción no ve los cambios intermedios de otra concurrente. Parcial (0,5) si solo nombra el aislamiento sin explicarlo. Incorrecta (0) si lo confunde con otra propiedad."
+                rationale: Sumé qué tiene que explicar la respuesta y un puntaje parcial para quien solo nombra la propiedad.
+                model: llama-3.3-70b-versatile
+                prompt_version: open-answer-rubric-suggestion-v1
+        '400':
+          description: Falta `question_statement`, un texto excede su tope o el JSON está roto. `violations` lista cada motivo sin repetir el texto recibido.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/OpenAnswerProblem' }
+              example: { title: Bad Request, status: 400, detail: El pedido de sugerencia de rúbrica no es válido, error: validation_error, violations: [question_statement es obligatorio], request_id: req-1 }
+        '401': { description: Sin identidad de usuario del API Gateway. }
+        '403': { description: 'Quien llama no es docente del curso con permiso de edición ni ADMIN: un docente de solo lectura, de otro curso, un alumno o un servicio sin usuario.' }
+        '409':
+          description: >-
+            `ai_disabled`. Si el curso no usa IA o su modo no se pudo confirmar, el detalle es "Este curso no usa
+            IA." y trae `course_cohort_id` (nunca dice si el modo fue NO_AI o UNKNOWN). Si el camino con IA está
+            apagado en la plataforma, el detalle es neutro y no nombra al curso.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/OpenAnswerProblem' }
+              example: { title: AI disabled, status: 409, detail: El asistente de rúbricas no está disponible. Escribí la rúbrica o elegí una predefinida., error: ai_disabled, request_id: req-1 }
+        '429':
+          description: '`budget_exceeded`: la cuota de la función generator está agotada.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/OpenAnswerProblem' }
+              example: { title: Too Many Requests, status: 429, detail: cuota agotada, error: budget_exceeded, request_id: req-1 }
+        '503':
+          description: 'El modelo no respondió a tiempo o con el formato pedido. Reintentar o escribir la rúbrica a mano. No dice el motivo.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/OpenAnswerProblem' }
+              example: { title: Service Unavailable, status: 503, detail: El asistente de rúbricas no está disponible. Probá de nuevo o escribí la rúbrica., request_id: req-1 }
   /v1/open-answer-rubrics:
     get:
       tags: [OpenAnswerCorrection]
@@ -7155,11 +7262,12 @@ components:
       type: object
       required: [function, source, backups, activation_state]
       properties:
-        function: {type: string, enum: [TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER, AUTHORING, OPEN_ANSWER_GRADER]}
+        function: {type: string, enum: [TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER, AUTHORING, OPEN_ANSWER_GRADER, GENERATOR, AGENT]}
         source: {type: string, enum: [COURSE, GLOBAL]}
         principal_model_deployment_id: {type: string, format: uuid, nullable: true}
         backups: {type: array, items: {$ref: '#/components/schemas/CourseModelBackup'}}
         activation_state: {type: string, enum: [ACTIVE, PENDING_CALIBRATION]}
+        inherited_from: {type: string, enum: [TUTOR], nullable: true, description: 'Only AGENT: the model comes from TUTOR because the function has no row'}
         assigned_by_user_id: {type: string, format: uuid, nullable: true, description: 'Who changed it last in the course; the last assignment wins (null when GLOBAL)'}
         assigned_at: {type: string, format: date-time, nullable: true}
     CourseModelDeployment:
@@ -7182,8 +7290,9 @@ components:
       properties: {items: {type: array, items: {$ref: '#/components/schemas/CourseModelDeployment'}}}
     CourseAiSetupInput:
       type: object
+      deprecated: true
       required: [model_id, functions]
-      description: 'Exactly one of credential_id (one of my keys) or new_credential'
+      description: 'Deprecated with POST /courses/{courseId}/ai-setup (always 422 since 4.7.0). The current contract is /courses/{courseId}/model-assignments.'
       properties:
         credential_id: {type: string, format: uuid, nullable: true}
         new_credential: {allOf: [{$ref: '#/components/schemas/ProviderCredentialInput'}], nullable: true}
@@ -7496,6 +7605,23 @@ components:
       properties:
         id: { type: string, minLength: 1, maxLength: 100 }
         version: { type: integer, minimum: 1 }
+    OpenAnswerRubricSuggestionRequest:
+      type: object
+      description: Textos del docente para sugerir una rúbrica. Nunca trae respuestas de alumnos.
+      required: [question_statement]
+      properties:
+        question_statement: { type: string, minLength: 1, maxLength: 2000, description: Enunciado de la pregunta. }
+        grading_instructions: { type: string, maxLength: 4000, description: Rúbrica que ya escribió el docente, para mejorarla en vez de empezar de cero. }
+        reference_answer: { type: string, maxLength: 2000, description: Respuesta modelo de la pregunta. }
+    OpenAnswerRubricSuggestion:
+      type: object
+      description: Rúbrica sugerida, solo para el docente. Se copia a criterion.grading_instructions si el docente la acepta; no se guarda en llm-service.
+      required: [grading_instructions, rationale, model, prompt_version]
+      properties:
+        grading_instructions: { type: string, minLength: 1, maxLength: 4000, description: Rúbrica sugerida. Se muestra como texto. }
+        rationale: { type: string, minLength: 1, maxLength: 1000, description: Qué propuso o cambió el asistente y por qué. Solo para el docente. }
+        model: { type: string, description: Modelo que la produjo. }
+        prompt_version: { type: string, description: Versión del prompt del asistente. }
     OpenAnswerRubricCatalog:
       type: object
       description: Catálogo vigente de rúbricas predefinidas del corrector.
@@ -7555,7 +7681,7 @@ components:
         title: { type: string }
         status: { type: integer }
         detail: { type: string }
-        error: { type: string, description: "Código corto: validation_error, request_in_progress, idempotency_key_reused." }
+        error: { type: string, description: "Código corto: validation_error, request_in_progress, idempotency_key_reused, ai_disabled o budget_exceeded." }
         violations: { type: array, items: { type: string }, description: Solo en 400. }
         request_id: { type: string }
     GenerationRequestParameters:

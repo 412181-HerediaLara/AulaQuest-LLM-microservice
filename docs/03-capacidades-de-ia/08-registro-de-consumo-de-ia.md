@@ -130,8 +130,9 @@ Los embeddings pedidos sin atribución explícita (`embed(texto, timeout)`) toma
 llamador (`AiCallScope.current()`), igual que el modo durable; antes quedaban `unattributed` aunque se
 pidieran dentro de un alcance.
 
-La llamada de TUTOR que hace el agente conserva su función (`TUTOR`) y se atribuye al dominio `agent`:
-la función y el dominio son cosas distintas.
+El agente se atribuye al dominio `agent`, siempre distinto de la función. Sin fila propia usa la función
+`TUTOR` (hereda su modelo, presupuesto y breaker); con una fila global o de curso usa `AGENT`, con su
+modelo, presupuesto y breaker propios. La función y el dominio siguen siendo cosas distintas.
 
 La conexión lógica del cierre Sprint 3 envuelve solamente la invocación principal de Tutor,
 con su identidad autenticada y su Idempotency-Key/fingerprint original. El clasificador, el

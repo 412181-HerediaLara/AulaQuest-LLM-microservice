@@ -12,7 +12,13 @@ public class InvalidCorrectionRequestException extends RuntimeException {
 
   /** @param violationsParam motivos del rechazo */
   public InvalidCorrectionRequestException(List<String> violationsParam) {
-    super("El pedido de corrección no es válido");
+    this("El pedido de corrección no es válido", violationsParam);
+  }
+
+  /** @param message qué pedido no es válido
+   * @param violationsParam motivos del rechazo */
+  public InvalidCorrectionRequestException(String message, List<String> violationsParam) {
+    super(message);
     this.reasons = List.copyOf(violationsParam);
   }
 
