@@ -13,10 +13,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort.Candidate;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort.CandidateKey;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CredentialEconomicAvailabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort.Activation;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort.Model;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomicAvailability;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import java.time.Clock;
@@ -75,6 +77,44 @@ class PersonalKeyActivationServiceTest {
     });
     assertThat(service.view(COURSE, null)).singleElement()
         .satisfies(entry -> assertThat(entry.use()).isEqualTo(PersonalKeyUse.TUTOR));
+  }
+
+  @Test
+  void aKeyTheGatewayCutShowsAsSuspendedWithTheReasonAndDateOnlyToItsOwner() {
+    var availability = mock(CredentialEconomicAvailability.class);
+    var until = NOW.plusSeconds(600);
+    when(availability.suspensionOf(CREDENTIAL)).thenReturn(Optional.of(
+        new CredentialEconomicAvailabilityPort.Suspension(UUID.randomUUID(), "REPEATED_FAILURES", NOW, until)));
+    service.setAvailability(availability);
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.TUTOR), any()))
+        .thenReturn(Optional.of(activation(PersonalKeyUse.TUTOR)));
+
+    var mine = service.view(COURSE, TEACHER).get(0);
+    var theirs = service.view(COURSE, OTHER).get(0);
+
+    assertThat(mine.status()).isEqualTo("SUSPENDED");
+    assertThat(mine.suspension().reason()).isEqualTo("REPEATED_FAILURES");
+    assertThat(mine.suspension().until()).isEqualTo(until);
+    assertThat(theirs.status()).isEqualTo("SUSPENDED");
+    assertThat(theirs.suspension()).isNull();
+  }
+
+  @Test
+  void onlyTheOwnerCanProbeAndTheTargetIsTheirKeyAndModel() {
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.TUTOR), any()))
+        .thenReturn(Optional.of(activation(PersonalKeyUse.TUTOR)));
+
+    var target = service.probeTarget(COURSE, PersonalKeyUse.TUTOR, TEACHER);
+
+    assertThat(target.credentialId()).isEqualTo(CREDENTIAL);
+    assertThat(target.modelId()).isEqualTo("m");
+    assertThatThrownBy(() -> service.probeTarget(COURSE, PersonalKeyUse.TUTOR, OTHER))
+        .isInstanceOf(CodedException.class).hasMessageContaining("key tuya");
+    assertThatThrownBy(() -> service.probeTarget(COURSE, PersonalKeyUse.AGENT, TEACHER))
+        .isInstanceOf(CodedException.class);
+    assertThat(service.entryOf(COURSE, PersonalKeyUse.TUTOR, TEACHER).status()).isEqualTo("ACTIVE");
+    assertThatThrownBy(() -> service.entryOf(COURSE, PersonalKeyUse.AGENT, TEACHER))
+        .isInstanceOf(IllegalStateException.class);
   }
 
   @Test

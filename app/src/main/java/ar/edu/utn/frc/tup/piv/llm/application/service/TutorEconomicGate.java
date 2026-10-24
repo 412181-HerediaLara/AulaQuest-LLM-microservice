@@ -28,7 +28,7 @@ final class TutorEconomicGate {
   private final TutorInteractionService.Bookkeeping bookkeeping;
   /** Etapas potenciales cotizadas antes del primer despacho. */
   private final List<ModelFunction> stages;
-  /** Preferencia personal anticipada por etapa; M1 vuelve a validarla antes del despacho. */
+  /** Preferencia personal anticipada por etapa; M1 la revalida al despachar. */
   private final Predicate<ModelFunction> personalKey;
 
   TutorEconomicGate(TutorInteractionService.Guards guards, TutorInteractionService.Bookkeeping bookkeepingParam,
@@ -61,8 +61,8 @@ final class TutorEconomicGate {
       return body.get();
     }
     try {
-      // No cotizar la etapa del sistema (tutor, clasificador) si primero se usará una key personal.
-      // El ledger obtiene capacidad adicional atómicamente si M1 necesita fallback.
+      // No cotizar la etapa (tutor, clasificador) si primero sale con una key
+      // personal. El ledger suma capacidad atómicamente si M1 cae al sistema.
       var billableStages = stages.stream().filter(function -> !personalKey.test(function)).toList();
       return individual.invoke(LogicalInvocationRequest.tutor(input.actor(), attribution, input.key(), input.fingerprint()),
           timeout, billableStages, body);

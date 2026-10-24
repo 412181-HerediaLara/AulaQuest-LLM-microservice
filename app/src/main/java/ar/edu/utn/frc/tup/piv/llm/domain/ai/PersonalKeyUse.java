@@ -3,13 +3,11 @@ package ar.edu.utn.frc.tup.piv.llm.domain.ai;
 import java.util.Locale;
 import java.util.Optional;
 
-/** Regla única de la key personal de un docente (decisión del 2026-10-21,
- * ampliada el 2026-10-24): la activa por curso y solo para estos usos. Todo lo
- * demás (chat del material, moderación social, embeddings, asistente del
- * evaluador...) sale con la key del sistema. Va por {@link AiCallDomain} y
- * {@link ModelFunction} juntos: el clasificador del tutor comparte el dominio
- * TUTOR con el tutor, y tutor, agente y chat del material comparten la
- * función TUTOR. */
+/** Regla única de la key personal de un docente (2026-10-21, ampliada el
+ * 2026-10-24): la activa por curso y solo para estos usos. Lo demás sale con
+ * la key del sistema. Va por {@link AiCallDomain} y {@link ModelFunction}
+ * juntos: el clasificador comparte el dominio TUTOR con el tutor, y tutor,
+ * agente y chat del material comparten la función TUTOR. */
 public enum PersonalKeyUse {
   /** Lo que genera el docente para sí mismo (preguntas y borradores). Cada
    * docente activa la suya; la usan solo sus pedidos. */

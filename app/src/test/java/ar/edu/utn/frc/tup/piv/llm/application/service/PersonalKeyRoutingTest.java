@@ -206,6 +206,20 @@ class PersonalKeyRoutingTest {
   }
 
   @Test
+  void aSuspendedKeyIsNotTriedAndTheCallGoesToTheSystem() {
+    var availability = mock(ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomicAvailability.class);
+    routing.setAvailability(availability);
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.AGENT), any()))
+        .thenReturn(Optional.of(activation(PersonalKeyUse.AGENT, "ENABLED")));
+    var call = new AiCallAttribution(AiCallDomain.AGENT, COURSE, STUDENT);
+
+    when(availability.permitsPersonal(CREDENTIAL)).thenReturn(true);
+    assertThat(routing.resolve(PersonalKeyUse.AGENT, call)).isPresent();
+    when(availability.permitsPersonal(CREDENTIAL)).thenReturn(false);
+    assertThat(routing.resolve(PersonalKeyUse.AGENT, call)).isEmpty();
+  }
+
+  @Test
   void aGeneratorCallNeedsTheRequestingTeacher() {
     when(activations.find(COURSE, PersonalKeyUse.GENERATOR, TEACHER))
         .thenReturn(Optional.of(activation(PersonalKeyUse.GENERATOR, "ENABLED")));

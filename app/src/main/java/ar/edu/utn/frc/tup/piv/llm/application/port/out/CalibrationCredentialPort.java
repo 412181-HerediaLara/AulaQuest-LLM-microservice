@@ -24,7 +24,7 @@ public interface CalibrationCredentialPort {
    */
   void markVerifiedByCalibration(UUID deploymentId);
   /** @param deploymentId deployment identifier
-   * @return whether it belongs to a teacher's personal key, which is never calibrated
+   * @return whether it is a teacher's personal key, never calibrated
    */
   default boolean isPersonalKey(UUID deploymentId) {
     return false;

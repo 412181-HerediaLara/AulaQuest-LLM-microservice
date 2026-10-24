@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.ModelCandidate;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort.Activation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomicAvailability;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
@@ -10,6 +11,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /** Qué key personal usa una llamada, para el AI Gateway (decisión del
@@ -24,10 +26,18 @@ public class PersonalKeyRouting {
 
   /** Activaciones por curso. */
   private final PersonalKeyActivationPort activations;
+  /** Suspensión de la key por saldo agotado o fallas seguidas, o {@code null}. */
+  private CredentialEconomicAvailability availability;
 
   /** @param activationsParam activaciones por curso */
   public PersonalKeyRouting(PersonalKeyActivationPort activationsParam) {
     this.activations = activationsParam;
+  }
+
+  /** @param availabilityParam suspensión de las keys personales */
+  @Autowired(required = false)
+  void setAvailability(CredentialEconomicAvailability availabilityParam) {
+    this.availability = availabilityParam;
   }
 
   /** @param attribution dominio, curso y usuario de la llamada
@@ -56,7 +66,8 @@ public class PersonalKeyRouting {
         || !use.sharedByCourse() && attribution.userId() == null) {
       return Optional.empty();
     }
-    var activation = activations.find(course, use, attribution.userId()).filter(Activation::usable);
+    var activation = activations.find(course, use, attribution.userId()).filter(Activation::usable)
+        .filter(this::notSuspended);
     if (activation.isPresent() && use.visibleToStudents() && capReached(course, attribution.userId())) {
       LOG.info("Key personal de {}: el alumno llegó a su tope en el curso {}; sigue la del sistema",
           use.wire(), course);
@@ -65,11 +76,10 @@ public class PersonalKeyRouting {
     return activation.map(PersonalKeyRouting::candidate);
   }
 
-  /** Control del Gateway: una key personal solo sale en la llamada para la que
-   * está activada.
+  /** Control del Gateway: una key personal solo sale en su llamada.
    * @param attribution dominio, curso y usuario de la llamada
-   * @param function función con la que se va a llamar
-   * @param credentialId key con la que se va a llamar
+   * @param function función con la que se llama
+   * @param credentialId key con la que se llama
    * @param owner dueño de la key
    * @return si esa llamada puede usar esa key */
   public boolean admits(AiCallAttribution attribution, ModelFunction function, UUID credentialId, UUID owner) {
@@ -80,6 +90,11 @@ public class PersonalKeyRouting {
     }
     return activations.find(course, use.get(), attribution.userId())
         .filter(a -> owner.equals(a.owner()) && credentialId.equals(a.model().credentialId())).isPresent();
+  }
+
+  // Una key suspendida (saldo agotado o fallas seguidas) no se prueba.
+  private boolean notSuspended(Activation activation) {
+    return availability == null || availability.permitsPersonal(activation.model().credentialId());
   }
 
   // Tope por alumno: lo que gastó con las keys personales en lo que ven los

@@ -3,9 +3,11 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CredentialEconomicAvailabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort.Activation;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomicAvailability;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.RecommendedModels;
 import java.time.Clock;
@@ -39,6 +41,8 @@ public class PersonalKeyActivationService {
   private final ProviderAvailabilityPort providers;
   /** Reloj de la ventana de fallas. */
   private final Clock clock;
+  /** Suspensión de las keys por saldo agotado o fallas seguidas, o {@code null}. */
+  private CredentialEconomicAvailability availability;
 
   /** @param activationsParam activaciones por curso
    * @param modelsParam modelos con su key
@@ -50,6 +54,12 @@ public class PersonalKeyActivationService {
     this.models = modelsParam;
     this.providers = providersParam;
     this.clock = clockParam;
+  }
+
+  /** @param availabilityParam suspensión de las keys personales */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setAvailability(CredentialEconomicAvailability availabilityParam) {
+    this.availability = availabilityParam;
   }
 
   /** @param course curso
@@ -109,17 +119,49 @@ public class PersonalKeyActivationService {
     var model = activation.model();
     Instant lastFailure = mine ? activations.lastFailure(activation.course(), model.credentialId(),
         clock.instant().minus(FAILURE_WINDOW)).orElse(null) : null;
-    return new Entry(activation.use(), activation.owner(), mine, activation.usable() ? "ACTIVE" : "UNAVAILABLE",
+    var suspension = activation.usable() && availability != null
+        ? availability.suspensionOf(model.credentialId()).orElse(null) : null;
+    String status = !activation.usable() ? "UNAVAILABLE" : suspension != null ? "SUSPENDED" : "ACTIVE";
+    return new Entry(activation.use(), activation.owner(), mine, status,
         mine ? new KeyModel(model.deployment().id(), model.deployment().modelId(), model.credentialId(),
             model.credentialName()) : null,
-        lastFailure, activation.updatedAt());
+        lastFailure, activation.updatedAt(), mine && suspension != null ? suspension : null);
   }
 
+  /** La key y el modelo con los que "Probar" reabre una key. Solo el dueño.
+   * @param course curso
+   * @param use función de la key personal
+   * @param actor docente
+   * @return la key y el modelo de su activación
+   * @throws CodedException si no tiene esa key activada en el curso */
+  public ProbeTarget probeTarget(UUID course, PersonalKeyUse use, UUID actor) {
+    var activation = activations.find(course, use, actor).filter(Activation::usable)
+        .filter(found -> actor.equals(found.owner()))
+        .orElseThrow(() -> new CodedException(CatalogCodes.LLM_DEPLOYMENT_NOT_FOUND,
+            "No tenés una key tuya activada para esta función en el curso", Map.of("function", use.name())));
+    return new ProbeTarget(activation.model().credentialId(), activation.model().deployment().modelId());
+  }
+
+  /** @param course curso
+   * @param use función de la key personal
+   * @param actor docente
+   * @return su activación como queda, con el estado actual */
+  public Entry entryOf(UUID course, PersonalKeyUse use, UUID actor) {
+    return activations.find(course, use, actor).map(found -> entry(found, actor))
+        .orElseThrow(() -> new IllegalStateException("La activación ya no existe"));
+  }
+
+  /** @param credentialId key personal
+   * @param modelId modelo con el que se la prueba */
+  public record ProbeTarget(UUID credentialId, String modelId) { }
+
   // Una activación vista por un docente: status UNAVAILABLE si su key o su
-  // modelo ya no se pueden usar; el modelo y la última falla (24 h), solo para
-  // su dueño.
+  // modelo ya no se pueden usar, SUSPENDED si la plataforma la cortó (saldo
+  // agotado o fallas seguidas); el modelo, la última falla (24 h) y el motivo
+  // de la suspensión, solo para su dueño.
   public record Entry(PersonalKeyUse use, UUID owner, boolean mine, String status, KeyModel model,
-      Instant lastFailureAt, Instant updatedAt) { }
+      Instant lastFailureAt, Instant updatedAt,
+      CredentialEconomicAvailabilityPort.Suspension suspension) { }
 
   /** @param deploymentId modelo
    * @param modelId id del modelo en el proveedor

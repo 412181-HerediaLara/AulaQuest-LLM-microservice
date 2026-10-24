@@ -73,7 +73,7 @@ public interface CourseModelAssignmentPort {
    * @param key key del modelo, su curso y su dueño
    * @param kind {@code chat} o {@code embedding}
    * @param providerKey protocolo del modelo, para saber si está instalado
-   * @param modelId id del modelo en el proveedor, o {@code null} si quien lo armó no lo informa */
+   * @param modelId id del modelo en el proveedor, o {@code null} */
   record Candidate(UUID id, boolean usable, CandidateKey key, String kind, String providerKey, String modelId) {
     // Modelo de una key global o del curso.
     /** @param idParam modelo

@@ -90,10 +90,15 @@ class PersonalKeyIT extends AbstractIntegrationIT {
         .content(assignment), 422);
     call(teacher, "PROFESSOR", post("/api/llm/courses/" + course + "/ai-setup").content("{}"), 422);
 
-    var activated = call(teacher, "PROFESSOR", put(keys + "/tutor").content(model(tutorModel)), 200);
-    assertThat(activated.path("mine").asBoolean()).isTrue();
-    assertThat(activated.path("model").path("model_id").asText()).isEqualTo(PERSONAL_TUTOR);
-    call(teacher, "PROFESSOR", put(keys + "/generator").content(model(generatorModel)), 200);
+    // S2: por la API solo se activa el modelo recomendado; el fake no lo conoce, así que acá se lo rechaza
+    // y las activaciones para recorrer el Gateway se cargan directo en la base.
+    var rejected = call(teacher, "PROFESSOR", put(keys + "/tutor").content(model(tutorModel)), 422);
+    assertThat(rejected.path("code").asText()).isEqualTo("LLM_DEPLOYMENT_KIND_MISMATCH");
+    activate(teacher, course, "tutor", tutorModel);
+    activate(teacher, course, "generator", generatorModel);
+    var activated = call(teacher, "PROFESSOR", get(keys), 200).path("items");
+    assertThat(activated).hasSize(2);
+    assertThat(activated.get(0).path("mine").asBoolean()).isTrue();
     call(teacher, "PROFESSOR", put(keys + "/evaluator").content(model(generatorModel)), 422);
 
     // El otro docente ve de quién es el tutor, sin datos de la key, y no puede usar esa key.
@@ -132,10 +137,10 @@ class PersonalKeyIT extends AbstractIntegrationIT {
     String broken = register(teacher, key, BROKEN);
     doThrow(new ProviderException("SYNTHETIC", "rechazada", null, ProviderFailure.http(401)))
         .when(fake).invoke(any(), argThat(invocation -> BROKEN.equals(invocation.modelId())));
-    call(teacher, "PROFESSOR", put(keys + "/tutor").content(model(broken)), 200);
+    activate(teacher, course, "tutor", broken);
     assertThat(tutor(course, AiCallDomain.TUTOR)).isEqualTo("fake-tutor");
     // En el generador, error explicado y nunca la key del sistema.
-    call(teacher, "PROFESSOR", put(keys + "/generator").content(model(broken)), 200);
+    activate(teacher, course, "generator", broken);
     assertThatThrownBy(() -> generate(course, teacher)).isInstanceOf(PersonalKeyFailureException.class);
 
     // Otro docente con escritura saca el tutor; quitar la key borra sus activaciones.
@@ -167,6 +172,13 @@ class PersonalKeyIT extends AbstractIntegrationIT {
         .hasValueSatisfying(candidate -> assertThat(candidate.deployment().id()).isEqualTo(tutorModel));
     assertThat(personalKeys.generator(new AiCallAttribution(AiCallDomain.GENERATOR, course, teacher)))
         .hasValueSatisfying(candidate -> assertThat(candidate.deployment().id()).isEqualTo(moderatorModel));
+  }
+
+  private void activate(UUID teacher, UUID course, String function, String deployment) {
+    jdbc.update("delete from llm.personal_key_course_activation where course_cohort_id=? and function=?"
+        + " and (owner_user_id=? or function<>'generator')", course, function, teacher);
+    jdbc.update("insert into llm.personal_key_course_activation(owner_user_id,course_cohort_id,function,"
+        + "model_deployment_id) values (?,?,?,?::uuid)", teacher, course, function, deployment);
   }
 
   private String tutor(UUID course, AiCallDomain domain) {

@@ -155,8 +155,8 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   }
 
   private RubricEvaluation ask(String userPrompt, OperationDeadline deadline) {
-    // Decisión del 2026-10-24: si un docente activó su key para el corrector de
-    // abiertas del curso, se prueba primero; ante cualquier falla sigue el modelo del sistema.
+    // Decisión del 2026-10-24: la key que un docente activó para el corrector
+    // se prueba primero; si falla, sigue el modelo del sistema.
     var personal = personalKeys.attempt(PersonalKeyUse.OPEN_ANSWER_GRADER,
         candidate -> run(candidate.deployment(), candidate.credentialId(), userPrompt, deadline));
     if (personal.isPresent()) {
@@ -171,7 +171,7 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
     return run(deployment, null, userPrompt, deadline);
   }
 
-  // Con la key de un docente (credentialId) la llamada no gasta de la bolsa del curso.
+  // Con la key de un docente (credentialId) no se gasta de la bolsa del curso.
   private RubricEvaluation run(ModelDeploymentSummary deployment, UUID credentialId, String userPrompt,
       OperationDeadline deadline) {
     String modelId = deployment.modelId();
