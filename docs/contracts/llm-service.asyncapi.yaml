@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.14.0
+  version: 9.15.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -972,6 +972,7 @@ components:
                   description: 'Categoría pública, solo para docente y ADMIN. null con ALLOW; siempre presente con BLOCK.'
                 decision_id: { type: string, format: uuid, description: 'decision_id de la fila final (append-only).' }
                 resolved_at: { type: string, format: date-time }
+                diagnostic_code: { type: string, description: 'Diagnóstico opcional; no reemplaza decision ni requiere cambios del listener.' }
     ModerationDecisionExpiredEvent:
       description: >
         EP-08: nadie pudo resolver un candidato que la API respondió PENDING (agotó los reintentos o superó el TTL de
@@ -989,6 +990,7 @@ components:
                 message_id: { type: string, description: 'idempotency_key del POST /decisions (es el id del mensaje de chat).' }
                 decision_id: { type: string, format: uuid, description: 'decision_id de la fila PENDING que quedó sin resolver.' }
                 expired_at: { type: string, format: date-time }
+                diagnostic_code: { type: string, description: 'Diagnóstico opcional; no requiere cambios del listener.' }
     ModerationDecisionReversedEvent:
       description: >
         EP-08, lo emite chat (producer `tema-11-chat`) cuando un docente o ADMIN revierte un bloqueo de llm-service

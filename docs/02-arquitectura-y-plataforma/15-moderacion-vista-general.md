@@ -1,7 +1,7 @@
 # Moderación: vista general (EP-08)
 
 > **Puerta de entrada al moderador.** Explica qué hace, cómo se arma y dónde está el detalle de cada
-> parte. Estado al **2026-10-15** (`develop` con la PR #184). No reemplaza al contrato ni a los documentos de
+> parte. Actualización de robustez **2026-10-24**, base `6f688727` y migración V189. No reemplaza al contrato ni a los documentos de
 > diseño: si algo difiere, mandan el contrato y el código.
 
 ## 1. En una frase
@@ -12,7 +12,19 @@ una severidad `LOW`/`MEDIUM`/`HIGH`. Guardamos la decisión **sin el texto** (so
 
 Lo que **no** es nuestro desde la definición del 2026-09-24: el diccionario y el filtro rápido, las
 apelaciones, los incidentes, la revisión docente y la retención de evidencia. Todo eso es de chat; el código
-propio del circuito humano se borró en INT-06 (2026-10-07).
+del circuito humano no se utiliza en la ruta social. Persisten componentes legados activos para la moderación
+interna de respuestas del agente; no deben confundirse con las apelaciones de Chat.
+
+La [matriz técnica](../06-operacion-calidad-y-pruebas/moderacion-cierre-tecnico.md) documenta componentes,
+flujos, estados, errores, pruebas y limitaciones. El [runbook](../06-operacion-calidad-y-pruebas/moderacion-runbook.md)
+explica recuperación y economía; el [handoff](../contracts/equipos/moderacion-robustez-handoff.md) detalla
+la compatibilidad con consumidores. `diagnostic_code` es opcional y no reemplaza ALLOW/BLOCK/PENDING.
+UNKNOWN y agotamiento técnico sin evidencia nunca autorizan contenido. NO_AI y cuota interna explícita
+conservan su política determinista. La cola utiliza token, generación, lease y correlación durable;
+las transiciones terminales revalidan ownership y TTL antes de confirmar decisión/outbox.
+
+Las estadísticas de incidentes y apelaciones pertenecen al circuito legado: no representan el volumen
+total de candidatos sociales. Los contadores operativos usan dimensiones acotadas.
 
 ## 2. El recorrido de un candidato
 

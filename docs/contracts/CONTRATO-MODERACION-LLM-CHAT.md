@@ -715,4 +715,9 @@ cambia, hay que subir su versión y actualizar esta fila en el mismo cambio, y a
 
 | Archivo | Versión | SHA-256 |
 |---|---|---|
-| `llm-service-v1-moderacion.openapi.yaml` | 4.1.0 | `3ecf59992af76de5686b2e585447c54e772ae74716055e5fee4e96199aadc4a9` |
+| `llm-service-v1-moderacion.openapi.yaml` | 4.2.0 | `179ca6693b9d6322e9e8a4064e2147549af1bd4a3eef78429aa35b1972ac00f7` |
+
+
+### Adenda de robustez G03 — 2026-10-24
+
+Diagnóstico opcional en REST y eventos, sin cambios obligatorios para consumidores anteriores. NO_AI y cuota interna mantienen la política explícita. UNKNOWN y agotamiento técnico sin evidencia no generan ALLOW; se conserva PENDING y EXPIRED. Esta adenda sustituye las referencias históricas al ALLOW por agotamiento técnico. Ver [handoff](equipos/moderacion-robustez-handoff.md).
