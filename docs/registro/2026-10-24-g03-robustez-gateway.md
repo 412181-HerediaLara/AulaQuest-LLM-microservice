@@ -28,7 +28,8 @@ su ejecución; una integración local con proveedor simulado no es una E2E inter
 | Tercer gate integral | Detectó dos regresiones de compatibilidad | `RequestIdAsyncApiContractTest` fijaba la versión anterior al `reason_code` aditivo (9.12.0). `EvaluatorOutputGuardTest` exigía dimensión y largo del solapamiento en el log; se conservaron como metadatos sanitizados, sin registrar contenido. Ambas pruebas pasaron focalmente. |
 | Gate integral tras integrar `fd0b8a518` | Aprobado sobre el código corregido | `clean compile` y `clean verify -Dintegration=true`: 8.117 unitarias (11 omitidas), 1.680 IT (2 omitidas), sin fallos ni errores; PostgreSQL y Kafka Testcontainers ejecutados. Checkstyle y PMD: 0 violaciones. JaCoCo app: 96,13 % instrucciones, 95,90 % líneas, 85,73 % ramas; `jacoco:check@check` aprobado. |
 | Matriz ejecutada F01–F29 | 29 recorridos con escenarios seleccionados aprobados | `gateway-flow-evidence.ps1` leyó 1.233 XML de la tanda limpia; no equipara esas selecciones a cobertura exhaustiva ni a E2E interservicios. Las 13 omisiones se informan por separado. |
-| Gate definitivo del incremento | Confirmar contra el HEAD de entrega | Tras corregir el parser del script de evidencia se repetirá el gate para que corresponda al árbol definitivo; usar los reportes de esa última ejecución. |
+| Integración de #307 | Compilación y 17 tests focalizados aprobados | Se preservaron OpenAPI 4.21.1, el asistente de rúbricas y las respuestas seguras del Gateway; `clean compile` pasó. |
+| Gate sobre el HEAD de entrega | No acreditado | La ejecución integral posterior a #307 se interrumpió por instrucción del usuario. El gate verde previo corresponde al HEAD `74ee6b907`, no al merge final; la rama requiere otra ronda completa antes de afirmar que está lista para mergear. |
 
 ## Concurrencia conocida al iniciar
 
