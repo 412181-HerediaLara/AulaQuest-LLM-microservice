@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.application.dto.ModerationDecisionC
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.port.ModerationCandidateDecisionUseCase;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ClassificationRequest;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ContentHash;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.FallbackVerdict;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationCategory;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecision;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationDecisionEnum;
@@ -214,7 +215,10 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
 
     CourseAiMode courseMode = NoAiModeration.courseMode(guard, command.courseId());
     if (courseMode == CourseAiMode.UNKNOWN) {
-      return degradeToPendingAndEnqueue(command, 0L, replaceLegacy, new Pending(0, null, "COURSE_AI_MODE_UNKNOWN"));
+      int priority = fallback.evaluate(command.candidate()) == FallbackVerdict.SELF_HARM
+          ? SELF_HARM_PRIORITY : 0;
+      return degradeToPendingAndEnqueue(command, 0L, replaceLegacy,
+          new Pending(priority, null, "COURSE_AI_MODE_UNKNOWN"));
     }
     if (!courseMode.allowsAiSpend()) {
       // NO_AI y UNKNOWN deciden determinista (fail-safe), pero cada uno deja

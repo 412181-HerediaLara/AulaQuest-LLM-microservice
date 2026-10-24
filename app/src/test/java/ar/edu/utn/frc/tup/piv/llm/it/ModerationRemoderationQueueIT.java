@@ -122,8 +122,9 @@ class ModerationRemoderationQueueIT extends AbstractIntegrationIT {
     repository.enqueue(new RemoderationWorkItem(0, key, new RemoderationWorkItem.Origin("curso-42", "alumno-1"), "cuidate", List.of(), 0));
     long id = repository.claimNext(100).stream().filter(w -> w.messageId().equals(key)).findFirst().orElseThrow().id();
 
-    for (int i = 0; i < 7; i++) {
+    for (int i = 0; i < 6; i++) {
       repository.scheduleRetry(id, 0);
+      repository.claimNext(100).stream().filter(w -> w.messageId().equals(key)).findFirst().orElseThrow();
     }
 
     assertThat(jdbc.queryForObject("SELECT status FROM llm.moderation_remoderation_queue WHERE id = ?", String.class, id))
@@ -208,6 +209,19 @@ class ModerationRemoderationQueueIT extends AbstractIntegrationIT {
     assertThat(jdbc.queryForObject("SELECT status FROM llm.moderation_remoderation_queue WHERE message_id = ?", String.class, freshKey)).isEqualTo("PENDING");
   }
 
+  @Test
+  void schedulingTheSameRetryNeverCountsAnotherClaim() {
+    String key = "it-retry-count-" + System.nanoTime();
+    repository.enqueue(new RemoderationWorkItem(0, key,
+        new RemoderationWorkItem.Origin("curso-42", "sender"), "candidate", List.of(), 0));
+    long id = repository.claimNext(100).stream().filter(w -> w.messageId().equals(key)).findFirst().orElseThrow().id();
+    for (int repeat = 0; repeat < 7; repeat++) {
+      repository.scheduleRetry(id, 0);
+    }
+    assertThat(jdbc.queryForObject("SELECT attempts FROM llm.moderation_remoderation_queue WHERE id = ?",
+        Integer.class, id)).isEqualTo(1);
+  }
+
   /** A job already closed (FAILED) must stay closed: late markers from a slow worker change nothing. */
   @Test
   void aClosedJobIsNotReopenedNorRecountedByLateMarkers() {
@@ -220,6 +234,6 @@ class ModerationRemoderationQueueIT extends AbstractIntegrationIT {
     repository.scheduleRetry(id, 0);
 
     assertThat(jdbc.queryForObject("SELECT status FROM llm.moderation_remoderation_queue WHERE id = ?", String.class, id)).isEqualTo("FAILED");
-    assertThat(jdbc.queryForObject("SELECT attempts FROM llm.moderation_remoderation_queue WHERE id = ?", Integer.class, id)).isZero();
+    assertThat(jdbc.queryForObject("SELECT attempts FROM llm.moderation_remoderation_queue WHERE id = ?", Integer.class, id)).isEqualTo(1);
   }
 }
