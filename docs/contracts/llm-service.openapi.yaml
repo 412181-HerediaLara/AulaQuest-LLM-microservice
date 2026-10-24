@@ -8607,7 +8607,6 @@ components:
         instance:
           type: string
           description: URI o referencia segura de la instancia del problema
-        code: {$ref: '#/components/schemas/LlmErrorCode'}
         params: {type: object, additionalProperties: true, description: 'Datos variables del mensaje; nombres en camelCase'}
         errors: {type: array, items: {type: object, properties: {field: {type: string}, code: {type: string}, params: {type: object}}}, description: 'Errores de validacion por campo; [] si no aplica'}
         timestamp: {type: string, format: date-time, description: 'ISO-8601 en UTC con zona'}
