@@ -233,7 +233,7 @@ class AiCredentialFundsServiceTest {
     var october = new ConsumptionFilter(LocalDate.parse("2026-10-01"), LocalDate.parse("2026-10-23"), false);
     when(queries.consumedByCredentialSince(anyList(), anyMap(), anyBoolean()))
         .thenReturn(Map.of(GROQ_A.id(), new BigDecimal("9")));
-    when(queries.spentInPeriod(october)).thenReturn(new PeriodSpend(
+    when(queries.spentInPeriod(eq(october), anyList())).thenReturn(new PeriodSpend(
         Map.of(GROQ_A.id(), new BigDecimal("1.25"), PERSONAL.id(), new BigDecimal("4")),
         Map.of("openai-compatible", new BigDecimal("0.5"))));
 

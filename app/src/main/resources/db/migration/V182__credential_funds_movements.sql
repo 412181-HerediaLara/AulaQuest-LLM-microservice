@@ -5,10 +5,6 @@
 ALTER TABLE llm.ai_provider_funds
   ADD COLUMN movement VARCHAR(8) NOT NULL DEFAULT 'SET';
 
--- Orden de inserción del movimiento: desempata los que comparten created_at sin depender del UUID.
-ALTER TABLE llm.ai_provider_funds
-  ADD COLUMN seq BIGSERIAL NOT NULL;
-
 ALTER TABLE llm.ai_provider_funds
   ADD CONSTRAINT ai_provider_funds_movement_check CHECK (movement IN ('SET', 'TOP_UP'));
 
@@ -16,8 +12,9 @@ ALTER TABLE llm.ai_provider_funds
 ALTER TABLE llm.ai_provider_funds
   ADD CONSTRAINT ai_provider_funds_top_up_needs_key CHECK (movement = 'SET' OR credential_id IS NOT NULL);
 
--- El consumo de una key desde su última corrección. Reemplaza el índice de una sola columna de
--- V152: este sirve también para acotar por rango de fecha.
-DROP INDEX IF EXISTS llm.ai_call_log_credential_idx;
+CREATE INDEX ai_provider_funds_credential_movement_idx
+  ON llm.ai_provider_funds (credential_id, movement, created_at DESC) WHERE credential_id IS NOT NULL;
+
+-- El consumo de una key desde su última corrección.
 CREATE INDEX ai_call_log_credential_time_idx
   ON llm.ai_call_log (credential_id, occurred_at) WHERE credential_id IS NOT NULL;

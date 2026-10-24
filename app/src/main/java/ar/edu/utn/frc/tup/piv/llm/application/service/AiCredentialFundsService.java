@@ -78,8 +78,10 @@ public class AiCredentialFundsService {
    * @return cada key global y de curso con su saldo y lo que gastó en el
    *     período; el saldo no depende del período */
   public List<KeySpend> credentialsInPeriod(ConsumptionFilter filter) {
-    Map<UUID, BigDecimal> spent = queries.spentInPeriod(filter).byCredential();
-    return credentials(filter.includeNonAi()).stream()
+    List<CredentialBalance> balances = credentials(filter.includeNonAi());
+    List<UUID> ids = balances.stream().map(CredentialBalance::credentialId).toList();
+    Map<UUID, BigDecimal> spent = queries.spentInPeriod(filter, ids).byCredential();
+    return balances.stream()
         .map(balance -> new KeySpend(balance, spent.getOrDefault(balance.credentialId(), zero())))
         .toList();
   }
@@ -145,7 +147,7 @@ public class AiCredentialFundsService {
     Optional<JsonNode> replayed = bookkeeping.replay(actor, change.idempotencyKey(),
         hash(credentialId, movement, amount, why));
     if (replayed.isPresent()) {
-      return fromStored(replayed.get());
+      return fromStored(replayed.get()).orElseGet(() -> current(key));
     }
     try {
       var entry = new KeyFundsMovement(movement,
@@ -153,7 +155,7 @@ public class AiCredentialFundsService {
       JsonNode stored = bookkeeping.commitKeyMovement(
           () -> funds.appendMovement(entry.entry(), credentialId, movement), actor,
           change.idempotencyKey(), entry, credentialId, () -> store(current(key)));
-      return fromStored(stored);
+      return fromStored(stored).orElseGet(() -> current(key));
     } catch (RuntimeException exception) {
       bookkeeping.release(actor, change.idempotencyKey());
       throw exception;
@@ -200,8 +202,14 @@ public class AiCredentialFundsService {
   }
 
   /** @param node respuesta idempotente guardada
-   * @return el saldo que se devolvió cuando se hizo la carga */
-  private static CredentialBalance fromStored(JsonNode node) {
+   * @return el saldo que se devolvió cuando se hizo la carga, o vacío si la respuesta guardada es
+   *     de una versión anterior y no trae el saldo completo */
+  private static Optional<CredentialBalance> fromStored(JsonNode node) {
+    if (node == null || !node.hasNonNull("credential_id") || !node.hasNonNull("provider_key")
+        || !node.hasNonNull("display_name") || !node.hasNonNull("scope")
+        || !node.hasNonNull("funded_usd") || !node.hasNonNull("consumed_usd")) {
+      return Optional.empty();
+    }
     UUID credentialId = UUID.fromString(node.get("credential_id").asText());
     var key = new FundedKey(
         credentialId,
@@ -223,7 +231,7 @@ public class AiCredentialFundsService {
         new BigDecimal(node.get("funded_usd").asText()),
         node.hasNonNull("since") ? Instant.parse(node.get("since").asText()) : null,
         last == null ? null : new KeyFundsMovement(FundsMovement.valueOf(node.get("movement").asText()), last));
-    return new CredentialBalance(key, ledger, new BigDecimal(node.get("consumed_usd").asText()));
+    return Optional.of(new CredentialBalance(key, ledger, new BigDecimal(node.get("consumed_usd").asText())));
   }
 
   private static BigDecimal zero() {

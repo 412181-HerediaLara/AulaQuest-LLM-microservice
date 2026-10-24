@@ -93,7 +93,8 @@ public class AiProviderFundsService {
    *     período y lo que gastó sin key; el saldo no depende del período */
   public List<ProviderSpend> providersInPeriod(ConsumptionFilter filter) {
     var keys = credentialFunds.credentials(filter.includeNonAi());
-    PeriodSpend spent = queries.spentInPeriod(filter);
+    List<UUID> ids = keys.stream().map(AiCredentialFundsService.CredentialBalance::credentialId).toList();
+    PeriodSpend spent = queries.spentInPeriod(filter, ids);
     Map<String, BigDecimal> byProvider = new HashMap<>();
     for (var key : keys) {
       byProvider.merge(key.providerKey(),

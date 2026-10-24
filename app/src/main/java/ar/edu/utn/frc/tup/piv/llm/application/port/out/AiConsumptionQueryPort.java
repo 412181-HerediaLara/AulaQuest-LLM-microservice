@@ -68,8 +68,9 @@ public interface AiConsumptionQueryPort {
   // Gasto del período (2026-10-23): lo que gastó cada key entre dos fechas, con
   // la misma valorización de los tokens que el saldo.
   /** @param filter período y si cuenta los cursos sin IA
-   * @return lo gastado por cada key y, aparte, lo gastado sin key */
-  PeriodSpend spentInPeriod(ConsumptionFilter filter);
+   * @param credentialIds keys a leer; vacío deja solo lo gastado sin key
+   * @return lo gastado por cada key pedida y, aparte, lo gastado sin key */
+  PeriodSpend spentInPeriod(ConsumptionFilter filter, Collection<UUID> credentialIds);
 
   /** @param courseCohortId curso-cohorte
    * @param includeNonAi si cuenta el consumo cuando el curso no usa IA

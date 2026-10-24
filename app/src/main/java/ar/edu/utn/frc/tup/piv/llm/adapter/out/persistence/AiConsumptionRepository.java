@@ -61,6 +61,12 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
   /** Columna del proveedor de cada llamada. */
   private static final String PROVIDER = "provider";
 
+  /** Posicion del parametro con las keys que tienen correccion. */
+  private static final int SINCE_IDS_PARAM = 1;
+
+  /** Posicion del parametro con el instante desde el que cuenta cada correccion. */
+  private static final int SINCE_INSTANTS_PARAM = 2;
+
   /** Posicion del parametro con las keys que se quieren leer. */
   private static final int CREDENTIAL_IDS_PARAM = 3;
 
@@ -208,8 +214,8 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
                   + " where l.credential_id = any(?::uuid[])"
                   + " and l.occurred_at >= coalesce(s.since, '-infinity'::timestamptz)"
                   + (includeNonAi ? "" : ONLY_AI) + " group by l.credential_id");
-          statement.setArray(1, connection.createArrayOf("uuid", sinceIds));
-          statement.setArray(2, connection.createArrayOf("timestamptz", starts));
+          statement.setArray(SINCE_IDS_PARAM, connection.createArrayOf("uuid", sinceIds));
+          statement.setArray(SINCE_INSTANTS_PARAM, connection.createArrayOf("timestamptz", starts));
           statement.setArray(CREDENTIAL_IDS_PARAM, connection.createArrayOf("uuid", ids));
           return statement;
         },
@@ -234,13 +240,28 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
 
   /** {@inheritDoc} */
   @Override
-  public PeriodSpend spentInPeriod(ConsumptionFilter filter) {
+  public PeriodSpend spentInPeriod(ConsumptionFilter filter, Collection<UUID> credentialIds) {
     Map<UUID, BigDecimal> byCredential = new HashMap<>();
     Map<String, BigDecimal> withoutCredential = new HashMap<>();
+    boolean anyKey = !credentialIds.isEmpty();
+    String keyFilter = anyKey
+        ? " and (l.credential_id is null or l.credential_id = any(?::uuid[]))"
+        : " and l.credential_id is null";
+    UUID[] ids = credentialIds.toArray(UUID[]::new);
     jdbc.query(
-        "select l.credential_id, l.provider, coalesce(sum(" + TOKEN_COST + "), 0) as cost_usd"
-            + " from llm.ai_call_log l where l.occurred_at >= ? and l.occurred_at < ?"
-            + (filter.includeNonAi() ? "" : ONLY_AI) + " group by l.credential_id, l.provider",
+        connection -> {
+          PreparedStatement statement = connection.prepareStatement(
+              "select l.credential_id, l.provider, coalesce(sum(" + TOKEN_COST + "), 0) as cost_usd"
+                  + " from llm.ai_call_log l where l.occurred_at >= ? and l.occurred_at < ?"
+                  + keyFilter + (filter.includeNonAi() ? "" : ONLY_AI)
+                  + " group by l.credential_id, l.provider");
+          statement.setTimestamp(1, Timestamp.from(filter.fromInstant()));
+          statement.setTimestamp(2, Timestamp.from(filter.toExclusiveInstant()));
+          if (anyKey) {
+            statement.setArray(CREDENTIAL_IDS_PARAM, connection.createArrayOf("uuid", ids));
+          }
+          return statement;
+        },
         rs -> {
           UUID credentialId = rs.getObject("credential_id", UUID.class);
           BigDecimal cost = rs.getBigDecimal(COST_USD);
@@ -249,9 +270,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
           } else {
             byCredential.merge(credentialId, cost, BigDecimal::add);
           }
-        },
-        Timestamp.from(filter.fromInstant()),
-        Timestamp.from(filter.toExclusiveInstant()));
+        });
     return new PeriodSpend(byCredential, withoutCredential);
   }
 

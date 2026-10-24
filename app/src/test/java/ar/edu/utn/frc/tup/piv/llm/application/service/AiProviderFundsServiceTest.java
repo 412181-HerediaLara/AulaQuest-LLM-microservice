@@ -73,7 +73,6 @@ class AiProviderFundsServiceTest {
             })
         .when(bookkeeping)
         .commit(any(), any(), any(), any(), any());
-    when(funds.latestByProvider()).thenReturn(Map.of());
     when(deployments.listEnabledDeployments()).thenReturn(List.of());
     service =
         new AiProviderFundsService(
@@ -131,7 +130,7 @@ class AiProviderFundsServiceTest {
     var acme = key("acme", "Acme", null, "0");
     when(credentialFunds.credentials(false)).thenReturn(List.of(production, router, acme));
     when(queries.consumedWithoutCredential(false)).thenReturn(Map.of("openai-compatible", new BigDecimal("0.5")));
-    when(queries.spentInPeriod(october)).thenReturn(new PeriodSpend(
+    when(queries.spentInPeriod(eq(october), any())).thenReturn(new PeriodSpend(
         Map.of(production.credentialId(), new BigDecimal("1.20"), router.credentialId(), new BigDecimal("0.30")),
         Map.of("openai-compatible", new BigDecimal("0.05"))));
 
@@ -160,7 +159,6 @@ class AiProviderFundsServiceTest {
 
   @Test
   void aProviderWithoutKeysHasNoBalanceButShowsWhatItSpent() {
-    when(funds.latestByProvider()).thenReturn(Map.of("groq-moderation", entry("groq-moderation", "20.0000")));
     when(queries.consumedWithoutCredential(false)).thenReturn(Map.of("groq-moderation", new BigDecimal("0.0074")));
 
     var result = service.providers(false);
@@ -174,7 +172,6 @@ class AiProviderFundsServiceTest {
 
   @Test
   void aProviderWithoutKeysOrUsageDoesNotAppearEvenWithOldProviderFunds() {
-    when(funds.latestByProvider()).thenReturn(Map.of("groq", entry("groq", "40.0000")));
     when(queries.consumedWithoutCredential(false)).thenReturn(Map.of("groq", BigDecimal.ZERO));
 
     assertThat(service.providers(false)).isEmpty();

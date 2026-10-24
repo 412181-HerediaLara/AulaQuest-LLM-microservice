@@ -13,7 +13,6 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -63,34 +62,6 @@ public class AiProviderFundsRepository implements AiProviderFundsPort {
 
   /** {@inheritDoc} */
   @Override
-  public Map<String, ProviderFundsEntry> latestByProvider() {
-    Map<String, ProviderFundsEntry> latest = new LinkedHashMap<>();
-    jdbc.query(
-        "select distinct on (provider_key) " + COLUMNS
-            + " from llm.ai_provider_funds where credential_id is null order by provider_key, created_at desc",
-        rs -> {
-          ProviderFundsEntry entry = entry(rs);
-          latest.put(entry.providerKey(), entry);
-        });
-    return latest;
-  }
-
-  /** {@inheritDoc} */
-  @Override
-  public Optional<ProviderFundsEntry> latest(String providerKey) {
-    return jdbc
-        .query(
-            "select " + COLUMNS
-                + " from llm.ai_provider_funds where provider_key = ? and credential_id is null"
-                + " order by created_at desc limit 1",
-            (rs, row) -> entry(rs),
-            providerKey)
-        .stream()
-        .findFirst();
-  }
-
-  /** {@inheritDoc} */
-  @Override
   public Map<UUID, List<KeyFundsMovement>> movementsByCredential(Collection<UUID> credentialIds) {
     if (credentialIds.isEmpty()) {
       return Map.of();
@@ -101,7 +72,7 @@ public class AiProviderFundsRepository implements AiProviderFundsPort {
         connection -> {
           PreparedStatement statement = connection.prepareStatement(
               "select " + COLUMNS + ", credential_id, movement from llm.ai_provider_funds"
-                  + " where credential_id = any(?) order by credential_id, created_at, seq");
+                  + " where credential_id = any(?) order by credential_id, seq");
           statement.setArray(1, connection.createArrayOf("uuid", ids));
           return statement;
         },

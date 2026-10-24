@@ -129,7 +129,7 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
             "reason", "seq");
     assertThat(indexes).contains("ai_provider_funds_latest_idx", "ai_call_log_provider_time_idx",
         "ai_provider_funds_credential_latest_idx", "ai_call_log_credential_time_idx")
-        .doesNotContain("ai_call_log_credential_idx");
+        .doesNotContain("ai_call_log_credential_idx", "ai_provider_funds_credential_movement_idx");
     assertThat(version).isTrue();
   }
 
@@ -146,20 +146,19 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
-  @DisplayName("El repositorio agrega filas y devuelve la mas reciente por proveedor")
-  void theRepositoryKeepsHistoryAndReturnsTheLatestPerProvider() {
+  @DisplayName("El repositorio conserva el historial append-only de la carga por proveedor")
+  void theRepositoryKeepsTheAppendOnlyHistoryPerProvider() {
     fundsRepository.append(entry("groq", "10.0000", "2026-10-01T09:00:00Z"));
     fundsRepository.append(entry("groq", "40.0000", "2026-10-05T09:00:00Z"));
     fundsRepository.append(entry("acme", "7.5000", "2026-10-02T09:00:00Z"));
 
-    var latest = fundsRepository.latestByProvider();
-
     assertThat(fundsRows()).isEqualTo(3);
-    assertThat(latest).hasSize(2);
-    assertThat(latest.get("groq").amountUsd()).isEqualByComparingTo("40");
-    assertThat(latest.get("acme").amountUsd()).isEqualByComparingTo("7.5");
-    assertThat(fundsRepository.latest("groq").orElseThrow().amountUsd()).isEqualByComparingTo("40");
-    assertThat(fundsRepository.latest("nadie")).isEmpty();
+    assertThat(jdbc.queryForObject(
+        "select amount_usd from llm.ai_provider_funds where provider_key = 'groq'"
+            + " order by created_at desc limit 1", BigDecimal.class))
+        .isEqualByComparingTo("40");
+    assertThat(jdbc.queryForObject(
+        "select count(*) from llm.ai_provider_funds where provider_key = 'groq'", Integer.class)).isEqualTo(2);
   }
 
   private final List<UUID> createdKeys = new ArrayList<>();

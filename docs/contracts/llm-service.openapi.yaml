@@ -25,7 +25,8 @@ info:
     `to` (por defecto el mes en curso) y devuelven `period`; cada key trae `period_spent_usd` y cada proveedor la
     suma de sus keys (`period_spent_usd`) y lo gastado sin key (`period_without_key_usd`). El saldo no cambia.
     Reintentar una carga con la misma `Idempotency-Key` y el mismo cuerpo no duplica el movimiento y devuelve la
-    misma respuesta que la primera vez.
+    misma respuesta que la primera vez; no incorpora movimientos concurrentes posteriores. La respuesta de una
+    carga valúa el consumo con los cursos sin IA excluidos, igual que el valor por defecto de las lecturas.
 
     ## Cambios de la 4.17.0 (aditivo)
 
