@@ -43,7 +43,8 @@ public final class UnexpectedErrorResolver implements HandlerExceptionResolver, 
     if (response.isCommitted()) {
       return null;
     }
-    LOG.error("Error no previsto en {}", request.getRequestURI(), exception);
+    LOG.error("Error no previsto en {} [failureType={}]",
+        request.getRequestURI(), exception.getClass().getSimpleName());
     ProblemDetail problem =
         ProblemDetailsFactory.build(
             HttpStatus.INTERNAL_SERVER_ERROR,
@@ -55,7 +56,7 @@ public final class UnexpectedErrorResolver implements HandlerExceptionResolver, 
     try {
       objectMapper.writeValue(response.getWriter(), problem);
     } catch (IOException ioException) {
-      LOG.error("No se pudo escribir el problema de error", ioException);
+      LOG.error("No se pudo escribir el problema de error [failureType={}]", ioException.getClass().getSimpleName());
     }
     return new ModelAndView();
   }
