@@ -218,10 +218,21 @@ Todos con `traceparent` y `X-Request-Id`. Los filtros aplicables a cada lectura 
     "ceiling_usd": "20.0000", "ceiling_used_pct": "25.00",
     "projected_close_usd": "15.5000", "is_partial": true
   },
-  "balance": { "funded_usd": "60.0000", "consumed_usd": "18.2500", "remaining_usd": "41.7500" },
+  "balance": { "funded_usd": "60.0000", "consumed_usd": "18.2500", "remaining_usd": "41.7500", "undeclared_providers": 0 },
   "estimated": true
 }
 ```
+
+`balance.undeclared_providers` cuenta los proveedores con uso en el período cuyo
+`last_funds_update` es null (respeta `include_non_ai`). Tres casos para la pantalla:
+
+| Valor | Significado |
+|---|---|
+| `0` | Todos los proveedores con uso declararon fondos, aunque haya sido 0 USD |
+| `1..N` | Hay N proveedores sin ninguna declaración: `funded_usd` los cuenta como 0 y `remaining_usd` puede ser negativo |
+| sin proveedores con uso | `0` (no hay nada que declarar) |
+
+Es aditivo: el detalle `/providers` no trae este campo.
 
 ### 4.2 Proveedores
 

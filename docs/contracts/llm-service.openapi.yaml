@@ -8228,8 +8228,12 @@ components:
         is_partial: {type: boolean}
     FundsBalance:
       type: object
-      required: [funded_usd, consumed_usd, remaining_usd]
-      properties: {funded_usd: {$ref: '#/components/schemas/UsdAmount'}, consumed_usd: {$ref: '#/components/schemas/UsdAmount'}, remaining_usd: {$ref: '#/components/schemas/UsdAmount'}}
+      required: [funded_usd, consumed_usd, remaining_usd, undeclared_providers]
+      properties:
+        funded_usd: {$ref: '#/components/schemas/UsdAmount'}
+        consumed_usd: {$ref: '#/components/schemas/UsdAmount'}
+        remaining_usd: {$ref: '#/components/schemas/UsdAmount'}
+        undeclared_providers: {type: integer, minimum: 0, description: 'Proveedores con uso en el período que nunca declararon fondos (last_funds_update nulo). 0 = todos declararon, aunque fuera 0 USD. Respeta include_non_ai'}
     CourseAgentSettingInput:
       type: object
       required: [enabled]
