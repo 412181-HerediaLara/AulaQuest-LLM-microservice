@@ -10,6 +10,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-10-24 | [g03-t2-set-sintetico](2026-10-24-g03-t2-set-sintetico.md) | T2 de H02 redefinida: sin conjunto de oro de la cátedra y sin similitud, el corrector se mide con un set sintético del equipo (10 preguntas, 60 respuestas, práctica y examen separados) grabado una vez contra el modelo real. CI exige las metas del camino con IA sobre el examen (acuerdo ≥ 85 %, puntaje ±0,25 ≥ 80 %, ninguna incorrecta con términos aprobada, ninguna instrucción obedecida). Sin IA: se propone mantener 0,70/0,30 (A2). Solo tests y recursos |
 | 2026-10-24 | [g03-golden-set-institucional-admin](2026-10-24-g03-golden-set-institucional-admin.md) | El admin arma, publica y versiona el golden set institucional por `/admin/golden-sets` (puntajes de las cinco dimensiones fijas); una corrida aprobada cuyo modelo no se puede activar queda auditada y el detalle trae `evaluator_promotion`; elegir para calibrar exige un candidato con tarjeta |
 | 2026-10-24 | [perfil-de-ejecucion-del-servidor](2026-10-24-perfil-de-ejecucion-del-servidor.md) | `compose.server.yaml` fija `SPRING_PROFILES_ACTIVE=prod` y deja de leerlo del `.env`: evita seeds, mocks y `FakeEmbeddingAdapter` de `dev`/`default` en el servidor compartido. Sin migraciones ni cambios de contrato |
 | 2026-10-24 | [aislamiento-suite-e2e](2026-10-24-aislamiento-suite-e2e.md) | Evidencia y pedido formal para mover la suite E2E a su propio entorno; agrega `scripts/verificar-aislamiento-e2e.sh` para cron/CI con verificación fail-closed por `request_id` e2e-* |
