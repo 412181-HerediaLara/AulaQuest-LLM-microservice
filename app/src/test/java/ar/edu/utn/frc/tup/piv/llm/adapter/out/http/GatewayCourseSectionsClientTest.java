@@ -106,4 +106,24 @@ class GatewayCourseSectionsClientTest {
     server.expect(requestTo(BASE + "/activities?sectionIds=" + ROOT)).andRespond(withServerError());
     assertThatThrownBy(() -> client.materialSections(COHORT, List.of(ROOT))).isInstanceOf(CodedException.class);
   }
+
+  @Test
+  void statesTheOrganizationBecauseCoursesCannotTellItFromAServiceToken() {
+    UUID organization = UUID.fromString("00000000-0000-4000-8000-000000000001");
+    RestClient.Builder scopedBuilder = RestClient.builder();
+    MockRestServiceServer scopedServer = MockRestServiceServer.bindTo(scopedBuilder).build();
+    GatewayCourseSectionsClient scoped = new GatewayCourseSectionsClient(
+        scopedBuilder, "http://gateway", () -> "svc-token", CourseCallOrganization.fixed(organization));
+    scopedServer.expect(requestTo(BASE + "/sections?page=0&size=50&organization_id=" + organization))
+        .andRespond(withSuccess("{\"content\":[],\"total_pages\":0}", MediaType.APPLICATION_JSON));
+    scopedServer.expect(requestTo(BASE + "/restrictions?organization_id=" + organization))
+        .andRespond(withSuccess("{\"sections\":[]}", MediaType.APPLICATION_JSON));
+    scopedServer.expect(requestTo(BASE + "/activities?sectionIds=" + ROOT + "&organization_id=" + organization))
+        .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+
+    scoped.structure(COHORT);
+    scoped.materialSections(COHORT, List.of(ROOT));
+
+    scopedServer.verify();
+  }
 }

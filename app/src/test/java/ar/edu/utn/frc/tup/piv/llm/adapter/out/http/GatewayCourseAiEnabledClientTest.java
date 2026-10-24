@@ -442,4 +442,42 @@ class GatewayCourseAiEnabledClientTest {
     assertThat(sent.getFirst("X-Request-Id")).isNotBlank();
     assertThat(sent.getFirst("traceparent")).isNull();
   }
+
+  @Test
+  @SuppressWarnings({"unchecked", "rawtypes"})
+  void statesTheOrganizationBecauseCoursesCannotTellItFromAServiceToken() throws Exception {
+    UUID organization = UUID.fromString("00000000-0000-4000-8000-000000000001");
+    RestClient client = mock(RestClient.class);
+    RestClient.Builder builder = mock(RestClient.Builder.class);
+    RestClient.RequestHeadersUriSpec uriSpec = mock(RestClient.RequestHeadersUriSpec.class);
+    RestClient.RequestHeadersSpec headersSpec = mock(RestClient.RequestHeadersSpec.class);
+    RestClient.ResponseSpec responseSpec = mock(RestClient.ResponseSpec.class);
+    when(builder.baseUrl(anyString())).thenReturn(builder);
+    when(builder.requestFactory(any(ClientHttpRequestFactory.class))).thenReturn(builder);
+    when(builder.build()).thenReturn(client);
+    when(client.get()).thenReturn(uriSpec);
+    when(uriSpec.uri(anyString(), any(Object[].class))).thenReturn(headersSpec);
+    when(headersSpec.headers(any())).thenReturn(headersSpec);
+    when(headersSpec.accept(any(MediaType.class))).thenReturn(headersSpec);
+    when(headersSpec.retrieve()).thenReturn(responseSpec);
+    when(responseSpec.body(any(Class.class))).thenAnswer(inv -> cohort(true));
+    GatewayCourseAiEnabledClient scoped =
+        new GatewayCourseAiEnabledClient(
+            builder,
+            "http://gateway",
+            new CourseServiceBearerToken("service-token", null),
+            60,
+            1500,
+            3,
+            new MutableClock(),
+            CourseCallOrganization.fixed(organization));
+
+    assertThat(scoped.findAiEnabled(COHORT)).contains(true);
+
+    verify(uriSpec)
+        .uri(
+            "/api/course/course-cohorts/{courseCohortId}?organization_id={organizationId}",
+            COHORT,
+            organization);
+  }
 }

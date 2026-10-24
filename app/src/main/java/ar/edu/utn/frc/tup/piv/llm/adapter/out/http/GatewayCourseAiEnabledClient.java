@@ -76,6 +76,9 @@ public class GatewayCourseAiEnabledClient
   /** Reloj inyectable, para probar el vencimiento. */
   private final Clock clock;
 
+  /** Organization the M2M call states to Courses as {@code organization_id}. */
+  private final CourseCallOrganization callOrganization;
+
   /** Último valor conocido por cohorte. */
   private final ConcurrentMap<UUID, CachedValue> cache =
       new ConcurrentHashMap<>();
@@ -100,6 +103,18 @@ public class GatewayCourseAiEnabledClient
         DEFAULT_CALIBRATION_TTL_SECONDS, clockParam);
   }
 
+  GatewayCourseAiEnabledClient(
+      RestClient.Builder builder,
+      String gatewayBaseUrl,
+      CourseServiceBearerToken serviceTokenParam,
+      long ttlSeconds,
+      long timeoutMs,
+      long calibrationTtlSeconds,
+      Clock clockParam) {
+    this(builder, gatewayBaseUrl, serviceTokenParam, ttlSeconds, timeoutMs,
+        calibrationTtlSeconds, clockParam, CourseCallOrganization.NONE);
+  }
+
   @Autowired
   GatewayCourseAiEnabledClient(
       RestClient.Builder builder,
@@ -109,7 +124,9 @@ public class GatewayCourseAiEnabledClient
       @Value("${llm.courses.ai-enabled-timeout-ms:1500}") long timeoutMs,
       @Value("${llm.courses.calibration-permission-cache-ttl-seconds:3}")
           long calibrationTtlSeconds,
-      Clock clockParam) {
+      Clock clockParam,
+      CourseCallOrganization callOrganizationParam) {
+    this.callOrganization = callOrganizationParam;
     this.client =
         builder
             .baseUrl(gatewayBaseUrl)
@@ -229,10 +246,18 @@ public class GatewayCourseAiEnabledClient
   private CachedValue refresh(UUID courseCohortId, CachedValue stale) {
     Instant now = clock.instant();
     try {
+      // A service token carries no organization: Courses needs organization_id or answers 404.
+      Optional<UUID> organizationId = callOrganization.forCourse(courseCohortId);
       CohortResponse response =
           client
               .get()
-              .uri("/api/course/course-cohorts/{courseCohortId}", courseCohortId)
+              .uri(organizationId.isPresent()
+                      ? "/api/course/course-cohorts/{courseCohortId}?"
+                          + CourseCallOrganization.ORGANIZATION_PARAM + "={organizationId}"
+                      : "/api/course/course-cohorts/{courseCohortId}",
+                  organizationId.isPresent()
+                      ? new Object[] {courseCohortId, organizationId.get()}
+                      : new Object[] {courseCohortId})
               .headers(this::propagateCorrelation)
               .accept(MediaType.APPLICATION_JSON)
               .retrieve()

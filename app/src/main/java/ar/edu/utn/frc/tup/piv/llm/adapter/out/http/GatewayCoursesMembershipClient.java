@@ -9,6 +9,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,19 +46,39 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
   /** Emisor de tokens M2M renovables, usado cuando no hay token estático. */
   private final CourseServiceTokenProvider tokenProvider;
 
+  /** Organization the M2M call states to Courses as {@code organization_id}. */
+  private final CourseCallOrganization callOrganization;
+
   /** @param builder builder de {@link RestClient} usado para construir
    * @param gatewayBaseUrl URL base del Gateway para llamadas a Courses.
    * @param serviceTokenParam token de servicio M2M.
-   * @param tokenProviderParam emisor de tokens M2M si el estático está vacío. */
+   * @param tokenProviderParam emisor de tokens M2M si el estático está vacío.
+   * @param callOrganizationParam organization stated to Courses as {@code organization_id}. */
   @Autowired
   public GatewayCoursesMembershipClient(
       RestClient.Builder builder,
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
       @Value("${llm.courses.service-token:}") String serviceTokenParam,
-      CourseServiceTokenProvider tokenProviderParam) {
+      CourseServiceTokenProvider tokenProviderParam,
+      CourseCallOrganization callOrganizationParam) {
     this.client = builder.baseUrl(gatewayBaseUrl).build();
     this.serviceToken = serviceTokenParam;
     this.tokenProvider = tokenProviderParam;
+    this.callOrganization = callOrganizationParam;
+  }
+
+  /** Constructor without organization, for clients built outside Spring.
+   * @param builder builder de {@link RestClient} usado para construir
+   * @param gatewayBaseUrl URL base del Gateway para llamadas a Courses.
+   * @param serviceTokenParam token de servicio M2M.
+   * @param tokenProviderParam emisor de tokens M2M si el estático está vacío. */
+  public GatewayCoursesMembershipClient(
+      RestClient.Builder builder,
+      String gatewayBaseUrl,
+      String serviceTokenParam,
+      CourseServiceTokenProvider tokenProviderParam) {
+    this(builder, gatewayBaseUrl, serviceTokenParam, tokenProviderParam,
+        CourseCallOrganization.NONE);
   }
 
   /** Constructor con token estático, sin emisor.
@@ -83,13 +104,20 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
     }
     MembershipResponse response;
     try {
+      // A service token carries no organization: Courses needs organization_id or answers 404.
+      Optional<UUID> organizationId = callOrganization.forCourse(courseCohortId);
+      String membershipUri =
+          "/api/course/course-cohorts/{courseCohortId}/membership?user_id={userId}";
       response =
           client
               .get()
-              .uri(
-                  "/api/course/course-cohorts/{courseCohortId}/membership?user_id={userId}",
-                  courseCohortId,
-                  userId)
+              .uri(organizationId.isPresent()
+                      ? membershipUri + "&" + CourseCallOrganization.ORGANIZATION_PARAM
+                          + "={organizationId}"
+                      : membershipUri,
+                  organizationId.isPresent()
+                      ? new Object[] {courseCohortId, userId, organizationId.get()}
+                      : new Object[] {courseCohortId, userId})
               .headers(headers -> propagateCorrelation(headers, caller))
               .accept(MediaType.APPLICATION_JSON)
               .retrieve()

@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,6 +23,7 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.util.UriBuilder;
 
 /** Lee como servicio la estructura de secciones de una cohorte en Cursos, por
  * el Gateway: {@code GET /api/course/course-cohorts/{id}/sections} (scope
@@ -53,13 +55,16 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
   private final RestClient client;
   /** Token M2M con los scopes de lectura de secciones. */
   private final CourseServiceTokenProvider tokenProvider;
+  /** Organization the M2M call states to Courses as {@code organization_id}. */
+  private final CourseCallOrganization callOrganization;
 
   /** @param builder builder de {@link RestClient}
    * @param gatewayBaseUrl URL base del Gateway para Cursos
    * @param clientId id del cliente M2M de llm-service
    * @param clientSecret secreto del cliente M2M
    * @param scopes scopes a pedir
-   * @param usersBaseUrl URL base del Gateway para pedir el token */
+   * @param usersBaseUrl URL base del Gateway para pedir el token
+   * @param callOrganizationParam organization stated to Courses as {@code organization_id} */
   @Autowired
   public GatewayCourseSectionsClient(
       RestClient.Builder builder,
@@ -67,11 +72,13 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
       @Value("${app.client-id:llm-service}") String clientId,
       @Value("${app.client-secret:}") String clientSecret,
       @Value("${llm.courses.sections-token-scope:" + DEFAULT_SCOPES + "}") String scopes,
-      @Value("${llm.users.base-url:http://api-gateway:8080}") String usersBaseUrl) {
+      @Value("${llm.users.base-url:http://api-gateway:8080}") String usersBaseUrl,
+      CourseCallOrganization callOrganizationParam) {
     this(builder, gatewayBaseUrl,
         ClientCredentialsCourseServiceTokenProvider.forAudience(
             builder, usersBaseUrl, clientId, clientSecret,
-            new ClientCredentialsCourseServiceTokenProvider.Target(scopes, COURSE_AUDIENCE)));
+            new ClientCredentialsCourseServiceTokenProvider.Target(scopes, COURSE_AUDIENCE)),
+        callOrganizationParam);
   }
 
   /** @param builder builder de {@link RestClient}
@@ -79,8 +86,19 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
    * @param tokenProviderParam proveedor del token M2M */
   public GatewayCourseSectionsClient(
       RestClient.Builder builder, String gatewayBaseUrl, CourseServiceTokenProvider tokenProviderParam) {
+    this(builder, gatewayBaseUrl, tokenProviderParam, CourseCallOrganization.NONE);
+  }
+
+  /** @param builder builder de {@link RestClient}
+   * @param gatewayBaseUrl URL base del Gateway para Cursos
+   * @param tokenProviderParam proveedor del token M2M
+   * @param callOrganizationParam organization stated to Courses as {@code organization_id} */
+  public GatewayCourseSectionsClient(
+      RestClient.Builder builder, String gatewayBaseUrl, CourseServiceTokenProvider tokenProviderParam,
+      CourseCallOrganization callOrganizationParam) {
     this.client = builder.baseUrl(gatewayBaseUrl).build();
     this.tokenProvider = tokenProviderParam;
+    this.callOrganization = callOrganizationParam;
   }
 
   /** {@inheritDoc} */
@@ -98,11 +116,13 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
   public Map<String, UUID> materialSections(UUID courseCohortId, List<UUID> sectionIds) {
     Map<String, UUID> bySection = new HashMap<>();
     try {
+      Optional<UUID> organizationId = callOrganization.forCourse(courseCohortId);
       for (int from = 0; from < sectionIds.size(); from += SECTIONS_PER_BATCH) {
         List<UUID> batch = sectionIds.subList(from, Math.min(sectionIds.size(), from + SECTIONS_PER_BATCH));
         List<MaterialItem> items = client.get()
-            .uri(uri -> uri.path("/api/course/course-cohorts/{id}/activities")
-                .queryParam("sectionIds", String.join(",", batch.stream().map(UUID::toString).toList()))
+            .uri(uri -> withOrganization(uri.path("/api/course/course-cohorts/{id}/activities")
+                .queryParam("sectionIds", String.join(",", batch.stream().map(UUID::toString).toList())),
+                organizationId)
                 .build(courseCohortId))
             .headers(this::authorize)
             .accept(MediaType.APPLICATION_JSON)
@@ -122,11 +142,13 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
 
   private List<PublicSections.Section> sections(UUID courseCohortId) {
     List<PublicSections.Section> sections = new ArrayList<>();
+    Optional<UUID> organizationId = callOrganization.forCourse(courseCohortId);
     for (int page = 0; page < MAX_PAGES; page++) {
       int current = page;
       SectionPage body = client.get()
-          .uri(uri -> uri.path("/api/course/course-cohorts/{id}/sections")
-              .queryParam("page", current).queryParam("size", PAGE_SIZE).build(courseCohortId))
+          .uri(uri -> withOrganization(uri.path("/api/course/course-cohorts/{id}/sections")
+              .queryParam("page", current).queryParam("size", PAGE_SIZE), organizationId)
+              .build(courseCohortId))
           .headers(this::authorize)
           .accept(MediaType.APPLICATION_JSON)
           .retrieve()
@@ -149,8 +171,10 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
   }
 
   private Map<UUID, PublicSections.Restriction> restrictions(UUID courseCohortId) {
+    Optional<UUID> organizationId = callOrganization.forCourse(courseCohortId);
     CohortRestrictions body = client.get()
-        .uri("/api/course/course-cohorts/{id}/restrictions", courseCohortId)
+        .uri(uri -> withOrganization(uri.path("/api/course/course-cohorts/{id}/restrictions"), organizationId)
+            .build(courseCohortId))
         .headers(this::authorize)
         .accept(MediaType.APPLICATION_JSON)
         .retrieve()
@@ -175,6 +199,15 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
     List<Condition> conditions = restriction.conditions() == null ? List.of() : restriction.conditions();
     return new PublicSections.Restriction(restriction.operator(), conditions.stream()
         .map(c -> new PublicSections.Condition(c.type(), c.from(), c.until())).toList());
+  }
+
+  /** A service token carries no organization: Courses needs organization_id or answers 404.
+   * @param uri request URI being built
+   * @param organizationId organization to state, if known
+   * @return the same builder, with {@code organization_id} when known */
+  private static UriBuilder withOrganization(UriBuilder uri, Optional<UUID> organizationId) {
+    organizationId.ifPresent(id -> uri.queryParam(CourseCallOrganization.ORGANIZATION_PARAM, id));
+    return uri;
   }
 
   private void authorize(MultiValueMap<String, String> headers) {

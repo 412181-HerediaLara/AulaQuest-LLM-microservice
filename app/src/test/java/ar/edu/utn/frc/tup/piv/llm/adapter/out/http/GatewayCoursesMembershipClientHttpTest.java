@@ -175,4 +175,23 @@ class GatewayCoursesMembershipClientHttpTest {
               assertThat(e.params()).containsEntry("dependency", "courses");
             });
   }
+
+  @Test
+  void statesTheOrganizationBecauseCoursesCannotTellItFromAServiceToken() {
+    UUID organization = UUID.fromString("00000000-0000-4000-8000-000000000001");
+    GatewayCoursesMembershipClient scoped =
+        new GatewayCoursesMembershipClient(
+            RestClient.builder(),
+            "http://127.0.0.1:" + server.getAddress().getPort(),
+            "service-token",
+            null,
+            CourseCallOrganization.fixed(organization));
+    respond(200, membership("PROFESSOR", true));
+
+    scoped.membership(COHORT, USER, CALLER);
+
+    assertThat(requestLine.get())
+        .isEqualTo("/api/course/course-cohorts/" + COHORT + "/membership?user_id=" + USER
+            + "&organization_id=" + organization);
+  }
 }
