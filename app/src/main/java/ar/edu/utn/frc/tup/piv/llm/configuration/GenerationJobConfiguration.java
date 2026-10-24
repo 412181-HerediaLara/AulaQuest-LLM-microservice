@@ -21,6 +21,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.RetryPolicy;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.security.SecureRandom;
 import java.util.random.RandomGenerator;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -110,12 +111,16 @@ public class GenerationJobConfiguration {
 
   /** @param material puerto de lectura del material
    * @param validator validador del pedido
+   * @param coverFilterEnabled si se descartan portada e índice cuando alcanza el material
+   * @param minInformativeWords mínimo de palabras de contenido para no ser de bajo contenido
    * @return selección de un fragmento por lugar, con el productor real o demo */
   @Bean
   @ModelBackedProducer
   FragmentSelectionService fragmentSelectionService(
-      GeneratorMaterialPort material, GenerationRequestValidator validator) {
-    return new FragmentSelectionService(material, validator);
+      GeneratorMaterialPort material, GenerationRequestValidator validator,
+      @Value("${llm.generator.material.cover-filter-enabled:true}") boolean coverFilterEnabled,
+      @Value("${llm.generator.material.min-informative-words:25}") int minInformativeWords) {
+    return new FragmentSelectionService(material, validator, coverFilterEnabled, minInformativeWords);
   }
 
   /** @param selection elección de fragmentos

@@ -32,6 +32,10 @@ public final class FragmentSelectionService {
   private final GeneratorMaterialPort material;
   /** Validador del pedido. */
   private final GenerationRequestValidator validator;
+  /** Si se descartan portada e índice cuando alcanza el material. */
+  private final boolean coverFilterEnabled;
+  /** Mínimo de palabras de contenido para no ser de bajo contenido. */
+  private final int minInformativeWords;
 
   /**
    * Crea el servicio.
@@ -41,8 +45,24 @@ public final class FragmentSelectionService {
    */
   public FragmentSelectionService(
       GeneratorMaterialPort materialParam, GenerationRequestValidator validatorParam) {
+    this(materialParam, validatorParam, true, 25);
+  }
+
+  /**
+   * Crea el servicio con el filtro de material de bajo contenido.
+   *
+   * @param materialParam puerto de lectura del material
+   * @param validatorParam validador del pedido
+   * @param coverFilterEnabled si se descartan portada e índice cuando alcanza el material
+   * @param minInformativeWords mínimo de palabras de contenido
+   */
+  public FragmentSelectionService(
+      GeneratorMaterialPort materialParam, GenerationRequestValidator validatorParam,
+      boolean coverFilterEnabled, int minInformativeWords) {
     this.material = materialParam;
     this.validator = validatorParam;
+    this.coverFilterEnabled = coverFilterEnabled;
+    this.minInformativeWords = Math.max(1, minInformativeWords);
   }
 
   /** Asigna un fragmento a cada lugar del plan.
@@ -64,7 +84,8 @@ public final class FragmentSelectionService {
         scope.documents().stream()
             .map(range -> candidatesOf(courseCohortId, range, active.get(range.documentId()), used))
             .toList();
-    return CoverageFragmentSelector.select(candidates, scope.focusTopic(), plan, seed);
+    return CoverageFragmentSelector.select(
+        candidates, scope.focusTopic(), plan, seed, coverFilterEnabled, minInformativeWords);
   }
 
   private static void checkAvailability(MaterialScope scope, Map<UUID, MaterialDocument> active) {

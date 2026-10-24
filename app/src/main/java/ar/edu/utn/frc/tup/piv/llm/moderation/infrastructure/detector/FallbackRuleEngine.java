@@ -62,6 +62,10 @@ public class FallbackRuleEngine implements FallbackModerationPort {
   private final List<Pattern> selfHarm;
   /** Insultos, como secuencias de palabras normalizadas. */
   private final List<List<String>> insults;
+  /** Patrones derogatorios del discurso de odio. */
+  private final List<Pattern> hatePatterns;
+  /** Marcadores de grupo contra los que se dirige el odio. */
+  private final List<List<String>> hateTargets;
   /** Marcadores de destinatario, como secuencias de palabras normalizadas. */
   private final List<List<String>> addressees;
   /** Señales de buena onda o autodirección. */
@@ -113,6 +117,8 @@ public class FallbackRuleEngine implements FallbackModerationPort {
     this.threats = patterns(resourceDir + "threat-patterns.txt");
     this.selfHarm = patterns(resourceDir + "self-harm-phrases.txt");
     this.insults = sequences(resourceDir + "insults.txt");
+    this.hatePatterns = patterns(resourceDir + "hate-patterns.txt");
+    this.hateTargets = sequences(resourceDir + "hate-targets.txt");
     this.addressees = sequences(resourceDir + "addressee-markers.txt");
     this.friendly = phrases(resourceDir + "friendly-markers.txt");
     this.reported = phrases(resourceDir + "reported-speech-markers.txt");
@@ -120,6 +126,7 @@ public class FallbackRuleEngine implements FallbackModerationPort {
     counters.put(FallbackVerdict.NONE, counter(meters, "pending"));
     counters.put(FallbackVerdict.INSULT, counter(meters, "block_insult"));
     counters.put(FallbackVerdict.THREAT, counter(meters, "block_threat"));
+    counters.put(FallbackVerdict.HATE, counter(meters, "block_hate"));
     counters.put(FallbackVerdict.SELF_HARM, counter(meters, "self_harm_alert"));
   }
 
@@ -166,11 +173,34 @@ public class FallbackRuleEngine implements FallbackModerationPort {
     if (anyFinds(threats, text)) {
       return FallbackVerdict.THREAT;
     }
+    if (isHate(tokens, text)) {
+      return FallbackVerdict.HATE;
+    }
     boolean friendlyTone = friendly.foundIn(text, raw) || LAUGHTER.matcher(text).find();
     if (isDirectedInsult(tokens) && !friendlyTone) {
       return FallbackVerdict.INSULT;
     }
     return FallbackVerdict.NONE;
+  }
+
+  /** Exige destinatario y agravio: una mención académica del grupo no alcanza.
+   * @param tokens palabras normalizadas del candidato
+   * @param text texto normalizado con espacios a los costados
+   * @return true si hay un patrón derogatorio dirigido a un grupo */
+  private boolean isHate(List<String> tokens, String text) {
+    if (hatePatterns.isEmpty() || hateTargets.isEmpty()) {
+      return false;
+    }
+    return anyFinds(hatePatterns, text) && hateTargets.stream().anyMatch(target -> contains(tokens, target));
+  }
+
+  private static boolean contains(List<String> tokens, List<String> sequence) {
+    for (int start = 0; start < tokens.size(); start++) {
+      if (matchesAt(tokens, sequence, start)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private boolean isDirectedInsult(List<String> tokens) {

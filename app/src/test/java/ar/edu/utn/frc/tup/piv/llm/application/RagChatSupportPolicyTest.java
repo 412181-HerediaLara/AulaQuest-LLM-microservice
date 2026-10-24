@@ -72,7 +72,7 @@ class RagChatSupportPolicyTest {
     when(messages.findByConversationId(any())).thenReturn(List.of());
     when(embeddings.embed(anyString(), any()))
         .thenReturn(new EmbeddingResult(new float[4], "fake", "m"));
-    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any(), any()))
         .thenReturn(new ModelInvocationResult("respuesta del tutor", "fake", "fake-tutor"));
     when(documents.findActiveByCourse(cohort))
         .thenReturn(
@@ -129,7 +129,7 @@ class RagChatSupportPolicyTest {
     assertThat(response.respuesta()).contains("no alcanza");
     assertThat(response.mensajeValidacion()).isEqualTo(
         "Fragmentos con respaldo suficiente: 1 de 2 requeridos.");
-    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
+    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any(), any());
     verify(conversations, never()).save(any());
     verify(messages, never()).save(any());
   }
@@ -139,7 +139,7 @@ class RagChatSupportPolicyTest {
     when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(List.of());
 
     assertThat(ask("¿qué es un heap?").estado()).isEqualTo(RagChatService.ESTADO_SIN_RESPALDO);
-    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
+    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any(), any());
   }
 
   @Test
@@ -165,7 +165,7 @@ class RagChatSupportPolicyTest {
         .extracting(RagChatService.SourceCitation::textoExtracto)
         .containsExactly("evidencia uno", "evidencia dos");
     ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
-    verify(models).invokeWithActor(eq(ModelFunction.TUTOR), anyString(), prompt.capture(), any(), any());
+    verify(models).invokeWithActor(eq(ModelFunction.TUTOR), anyString(), prompt.capture(), any(), any(), any());
     assertThat(prompt.getValue()).contains("evidencia uno", "evidencia dos")
         .doesNotContain("ruido debajo del umbral");
   }
@@ -179,7 +179,7 @@ class RagChatSupportPolicyTest {
         .isEqualTo(RagChatService.ESTADO_SIN_RESPALDO);
     policy.set(new SupportPolicy(0.75, 5, 1));
     assertThat(ask("segunda pregunta sobre árboles AVL").estado()).isEqualTo("OK");
-    verify(models, times(1)).invokeWithActor(any(), anyString(), anyString(), any(), any());
+    verify(models, times(1)).invokeWithActor(any(), anyString(), anyString(), any(), any(), any());
   }
 
   /** #3958: la lista de fuentes sale de la búsqueda; lo que el modelo escriba no la altera. */
@@ -188,7 +188,7 @@ class RagChatSupportPolicyTest {
     policy.set(new SupportPolicy(0.75, 5, 1));
     when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
         .thenReturn(List.of(chunk("evidencia", 0.90)));
-    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any(), any()))
         .thenReturn(
             new ModelInvocationResult(
                 "Según [Fuente: \"apunte.pdf\" | Página 3], el árbol se rota.", "fake", "m"));
@@ -209,7 +209,7 @@ class RagChatSupportPolicyTest {
     when(vectorStore.searchTopK(any(), any(), any(), anyInt()))
         .thenReturn(List.of(chunk("evidencia", 0.90)));
     String modelText = "Como explica [Fuente: \"apunte.pdf\" | Página 99], la rotación es doble.";
-    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any(), any()))
         .thenReturn(new ModelInvocationResult(modelText, "fake", "m"));
 
     var response = ask("¿cuándo se hace una rotación doble?");

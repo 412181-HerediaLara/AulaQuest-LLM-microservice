@@ -124,7 +124,7 @@ class RagChatSinIaTest {
         .extracting(RagChatService.SourceCitation::textoExtracto)
         .containsExactly("El árbol AVL se balancea con rotaciones.", "Una rotación doble corrige el desbalance.");
     verify(embeddings, never()).embed(anyString(), any());
-    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
+    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any(), any());
     verify(lexicalSearch).searchTopK(eq(cohort), eq(List.of(documentId)), anyString(), eq(5));
     verify(vectorStore, never()).searchTopK(any(), anyList(), any(), anyInt());
   }
@@ -140,6 +140,6 @@ class RagChatSinIaTest {
     assertThat(response.tokensGastados()).isZero();
     assertThat(response.fuentes()).isEmpty();
     verify(embeddings, never()).embed(anyString(), any());
-    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
+    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any(), any());
   }
 }

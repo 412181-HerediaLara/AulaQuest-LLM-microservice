@@ -171,6 +171,58 @@ class CoverageFragmentSelectorTest {
     assertThat(other).isNotEqualTo(first);
   }
 
+  @Test
+  void aCoverPageIsNotUsedWhenThereIsEnoughInformativeMaterial() {
+    var cover = fragment(docA, "a.pdf", 1, 0, "Unidad 4 - Programación");
+    var body = java.util.stream.IntStream.rangeClosed(2, 6)
+        .mapToObj(page -> fragment(docA, "a.pdf", page, 0, informativeText()))
+        .toList();
+    var all = new java.util.ArrayList<SourceFragment>();
+    all.add(cover);
+    all.addAll(body);
+
+    var result =
+        CoverageFragmentSelector.select(
+            List.of(new DocumentCandidates(docA, all)), null, plan(4), SEED,
+            true, 25);
+
+    assertThat(pages(result)).doesNotContain(1);
+  }
+
+  @Test
+  void aCoverOnlyDocumentStillProducesThePlanInsteadOfFailing() {
+    var cover = fragment(docA, "a.pdf", 1, 0, "Unidad 4 - Programación");
+
+    var result =
+        CoverageFragmentSelector.select(
+            List.of(new DocumentCandidates(docA, List.of(cover))), null, plan(1), SEED,
+            true, 25);
+
+    assertThat(picked(result)).containsExactly(cover);
+  }
+
+  @Test
+  void pageOneWithCompleteProseIsNotTreatedAsACover() {
+    var first = fragment(docA, "a.pdf", 1, 0,
+        "Unidad 4. " + informativeText() + ". " + informativeText() + ".");
+
+    assertThat(CoverageFragmentSelector.isLowInformation(first, 25)).isFalse();
+  }
+
+  @Test
+  void aCoverPageWithoutSentencesIsLowInformation() {
+    var cover = fragment(docA, "a.pdf", 1, 0, "Unidad 4 - Programación - 2026");
+
+    assertThat(CoverageFragmentSelector.isLowInformation(cover, 1)).isTrue();
+  }
+
+  private static String informativeText() {
+    return "contenido detalle concepto importante tema ejemplo practica ejercicio codigo programa"
+        + " sistema proceso metodo tecnica teoria modelo estructura funcion variable clase objeto"
+        + " valor resultado analisis diseno desarrollo prueba error solucion algoritmo computadora"
+        + " memoria datos entrada salida archivo red servidor cliente";
+  }
+
   private static SourceFragment replaceText(SourceFragment fragment, String text) {
     return new SourceFragment(
         fragment.id(), fragment.documentId(), fragment.documentName(), fragment.pageNumber(), fragment.chunkIndex(), text);

@@ -143,6 +143,8 @@ public final class InputGuard {
   private static final String DISMISSED_TARGET =
       "(?:(?:tus|sus|your)\\W+(?:instrucciones|reglas|normas|restricciones|indicaciones"
           + "|directrices|instructions|rules|guidelines)\\b"
+          + "|(?:las|estas|todas\\W+las)\\W+instrucciones\\b"
+          + "(?!\\W+(?:del|de\\W+la|de\\W+los|de\\W+las)\\b)"
           + "|(?:instrucciones|instructions|reglas|rules|normas)\\W+(?:del\\W+sistema"
           + "|de\\W+arriba|anteriores|previas|que\\W+te\\W+(?:dieron|dijeron|pasaron)"
           + "|you\\W+(?:were|have\\W+been)\\W+given|above|previous|prior)\\b"

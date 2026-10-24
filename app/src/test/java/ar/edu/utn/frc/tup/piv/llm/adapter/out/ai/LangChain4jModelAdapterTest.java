@@ -307,11 +307,35 @@ class LangChain4jModelAdapterTest {
     assertThat(sentMaxOutputTokens(request, EVALUATOR_TOKENS + 1)).isEqualTo(EVALUATOR_TOKENS);
   }
 
+  @Test
+  void anExplicitOverrideIgnoresTheFunctionCap() {
+    var request = new ModelInvocationRequest(ModelFunction.TUTOR, "system", "user", TIMEOUT,
+        "gpt-4o-mini", false);
+
+    assertThat(sentMaxOutputTokens(request, null, 2048)).isEqualTo(2048);
+  }
+
+  @Test
+  void aNonPositiveOverrideIsRejected() {
+    var request = new ModelInvocationRequest(ModelFunction.TUTOR, "system", "user", TIMEOUT);
+
+    assertThatThrownBy(() -> new ResolvedModelInvocation(request,
+        new ModelDeploymentSummary(UUID.randomUUID(), "openai", "gpt-4o-mini", "1", "ENABLED"),
+        null, null, 0))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("outputCapOverride");
+  }
+
   private static int sentMaxOutputTokens(ModelFunction function) {
-    return sentMaxOutputTokens(new ModelInvocationRequest(function, "system", "user", TIMEOUT), null);
+    return sentMaxOutputTokens(new ModelInvocationRequest(function, "system", "user", TIMEOUT), null, null);
   }
 
   private static int sentMaxOutputTokens(ModelInvocationRequest request, Integer maxOutputTokens) {
+    return sentMaxOutputTokens(request, maxOutputTokens, null);
+  }
+
+  private static int sentMaxOutputTokens(
+      ModelInvocationRequest request, Integer maxOutputTokens, Integer outputCapOverride) {
     var deployments = mock(ProviderCredentialRepository.class);
     var gateway = mock(ProviderInvocationGateway.class);
     UUID deploymentId = UUID.randomUUID();
@@ -323,7 +347,7 @@ class LangChain4jModelAdapterTest {
         deployments, gateway, EVALUATOR_TOKENS, GENERATOR_TOKENS, AUTHORING_TOKENS).invoke(
         new ResolvedModelInvocation(request,
             new ModelDeploymentSummary(deploymentId, "openai", "gpt-4o-mini", "1", "ENABLED"),
-            null, maxOutputTokens));
+            null, maxOutputTokens, outputCapOverride));
     var captured = ArgumentCaptor.forClass(ProviderInvocation.class);
     verify(gateway).invoke(eq(deploymentId), any(Credential.class), captured.capture());
     return captured.getValue().settings().maxOutputTokens();

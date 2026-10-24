@@ -51,6 +51,10 @@ public final class UntrustedTextScreen {
     return Optional.empty();
   }
 
+  public boolean hasInstructionEvasion(String text) {
+    return text != null && inputGuard.isJailbreak(canonical(text));
+  }
+
   /** Marca un fragmento del material que contiene instrucciones embebidas
    * según cualquier detector del guardarraíl. Solo sirve para revisión: nunca
    * bloquea el fragmento.

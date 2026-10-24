@@ -114,6 +114,8 @@ public class RagChatService {
   private final RagAnswerReview review;
   /** Timeout aplicado a la invocación del modelo tutor. */
   private final Duration modelTimeout;
+  /** Tope de salida propio del chat RAG; el tutor conserva el suyo. */
+  private final int maxOutputTokens;
   /** Timeout aplicado a la generación del embedding de la pregunta. */
   private final Duration embeddingTimeout;
   /** Plantilla del prompt de sistema, leída de
@@ -196,8 +198,21 @@ public class RagChatService {
   /** Timeouts de invocación al modelo y al servicio de embeddings, tunables por
    * configuración.
    * @param modelTimeoutMs timeout de invocación al modelo tutor
-   * @param embeddingTimeoutMs timeout de generación del embedding */
-  public record Timeouts(long modelTimeoutMs, long embeddingTimeoutMs) { }
+   * @param embeddingTimeoutMs timeout de generación del embedding
+   * @param maxOutputTokens tope de salida propio del chat RAG */
+  public record Timeouts(long modelTimeoutMs, long embeddingTimeoutMs, int maxOutputTokens) {
+    /** Compatibilidad con llamadores que no fijan el tope del chat RAG. */
+    public Timeouts(long modelTimeoutMsParam, long embeddingTimeoutMsParam) {
+      this(modelTimeoutMsParam, embeddingTimeoutMsParam, 2048);
+    }
+
+    /** @throws IllegalArgumentException si el tope no es positivo */
+    public Timeouts {
+      if (maxOutputTokens < 1) {
+        throw new IllegalArgumentException("llm.rag.chat.max-output-tokens debe ser positivo");
+      }
+    }
+  }
 
   /** @param modelsParam invocación al modelo tutor
    * @param retrieval embeddings, vector store y documentos para RAG
@@ -233,6 +248,7 @@ public class RagChatService {
     this.review = new RagAnswerReview(bookkeeping.metrics());
     this.modelTimeout = Duration.ofMillis(timeouts.modelTimeoutMs());
     this.embeddingTimeout = Duration.ofMillis(timeouts.embeddingTimeoutMs());
+    this.maxOutputTokens = timeouts.maxOutputTokens();
     this.systemPromptTemplate = RagChatSupport.readPrompt("system-v2.txt");
     this.userPrompts = new RagPromptBuilder(RagChatSupport.readPrompt("user-v2.txt"));
   }
@@ -611,7 +627,8 @@ public class RagChatService {
       // igual que al vectorizar la pregunta.
       return Optional.of(AiCallScope.with(
           RagChatInvocation.attribution(courseCohortId),
-          () -> models.invokeWithActor(ModelFunction.TUTOR, systemPrompt, userPrompt, modelTimeout, actor)));
+          () -> models.invokeWithActor(ModelFunction.TUTOR, systemPrompt, userPrompt, modelTimeout,
+              maxOutputTokens, actor)));
     } catch (ModelTimeoutException
         | InvalidModelResponseException
         | ProviderUnavailableException

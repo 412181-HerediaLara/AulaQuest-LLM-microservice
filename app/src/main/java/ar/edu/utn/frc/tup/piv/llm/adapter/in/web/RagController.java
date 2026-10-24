@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagDocumentViewResponse
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagIngestionJobResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RagGatewayAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
@@ -284,6 +285,10 @@ public class RagController {
   public RagChatResponse chat(
       @RequestBody ChatRequest body,
       @RequestHeader("Idempotency-Key") UUID idempotencyKey) {
+    if (body.learnerId() == null) {
+      throw CatalogCodes.unprocessable(
+          "learner_id es obligatorio", "learner_id", CatalogCodes.VALIDATION_REQUIRED, Map.of());
+    }
     var actor = authorization.require();
     if (courseAuthorization.requireRagParticipant(body.courseCohortId(), body.learnerId(), actor)) {
       actor = authorization.requireLearner(body.learnerId());

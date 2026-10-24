@@ -101,6 +101,17 @@ class OpenAnswerSupportTest {
   }
 
   @Test
+  void statementTermsComeBeforeTheMostFrequentFragmentTerms() {
+    var terms = KeyTerms.of(
+        List.of("indice hash tabla arbol bloqueo mutex transaccion bloqueo transaccion bloqueo"),
+        null,
+        "¿Qué es el bloqueo?",
+        3);
+
+    assertThat(terms).startsWith("bloqueo");
+  }
+
+  @Test
   void keyTermsWithoutMaterialOrReferenceAreEmpty() {
     assertThat(KeyTerms.of(List.of(), null, 5)).isEmpty();
   }

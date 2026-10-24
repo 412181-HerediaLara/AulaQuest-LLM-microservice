@@ -109,7 +109,7 @@ public class ModelInvocationService {
    * @throws IllegalStateException si no hay modelo */
   public ModelInvocationResult invoke(
       ModelFunction function, String systemPrompt, String userPrompt, Duration timeout) {
-    return invokeInternal(function, systemPrompt, userPrompt, timeout, null, null);
+    return invokeInternal(function, systemPrompt, userPrompt, timeout, null, null, null);
   }
 
   /** @param personalKeysParam activaciones de la key personal por curso */
@@ -135,7 +135,7 @@ public class ModelInvocationService {
       String userPrompt,
       Duration timeout,
       List<String> expectedScoreKeys) {
-    return invokeInternal(function, systemPrompt, userPrompt, timeout, expectedScoreKeys, null);
+    return invokeInternal(function, systemPrompt, userPrompt, timeout, expectedScoreKeys, null, null);
   }
 
   /** @param function función a invocar
@@ -265,20 +265,38 @@ public class ModelInvocationService {
       String userPrompt,
       Duration timeout,
       CallerIdentity actor) {
-    return invokeInternal(function, systemPrompt, userPrompt, timeout, null, actor);
+    return invokeWithActor(function, systemPrompt, userPrompt, timeout, null, actor);
+  }
+
+  /** @param function función solicitada
+   * @param systemPrompt instrucciones del sistema
+   * @param userPrompt contenido del usuario
+   * @param timeout plazo de la invocación
+   * @param outputCapOverride tope de salida propio de la operación, o {@code null}
+   * @param actor identidad y correlación existentes
+   * @return resultado validado */
+  public ModelInvocationResult invokeWithActor(
+      ModelFunction function,
+      String systemPrompt,
+      String userPrompt,
+      Duration timeout,
+      Integer outputCapOverride,
+      CallerIdentity actor) {
+    return invokeInternal(function, systemPrompt, userPrompt, timeout, null, outputCapOverride, actor);
   }
 
   private ModelInvocationResult invokeInternal(
       ModelFunction function, String systemPrompt, String userPrompt, Duration timeout,
-      List<String> expectedScoreKeys, CallerIdentity actor) {
+      List<String> expectedScoreKeys, Integer outputCapOverride, CallerIdentity actor) {
     return GatewayPhysicalScope.operation(() ->
-        invokeInternalScoped(function, systemPrompt, userPrompt, timeout, expectedScoreKeys, actor));
+        invokeInternalScoped(function, systemPrompt, userPrompt, timeout, expectedScoreKeys,
+            outputCapOverride, actor));
   }
 
   private ModelInvocationResult invokeInternalScoped(ModelFunction function, String systemPrompt, String userPrompt,
-      Duration timeout, List<String> expectedScoreKeys, CallerIdentity actor) {
+      Duration timeout, List<String> expectedScoreKeys, Integer outputCapOverride, CallerIdentity actor) {
     if (function == ModelFunction.TUTOR && tutorRouting.isPresent()) {
-      return invokeTutor(systemPrompt, userPrompt, timeout, expectedScoreKeys, actor);
+      return invokeTutor(systemPrompt, userPrompt, timeout, expectedScoreKeys, outputCapOverride, actor);
     }
     TutorOperation operation = startOperation(function, timeout);
     var config = requireEnabledConfig(function);
@@ -320,7 +338,8 @@ public class ModelInvocationService {
     Function<Duration, ModelInvocationResult> timedCall = operation == null ? null
         : effectiveTimeout -> normalized(function, adapter.invoke(new ResolvedModelInvocation(
             new ModelInvocationRequest(function, systemPrompt, userPrompt,
-                effectiveTimeout, deployment.modelId(), false), deployment, operation)), callSchema);
+                effectiveTimeout, deployment.modelId(), false), deployment, operation, null,
+            outputCapOverride)), callSchema);
     var spec = new GatewayExecutor.Spec<>(
             new GatewayExecutor.Target(function, providerKey, deployment.modelId(), keys.credentialOf(deployment)),
             new GatewayExecutor.Execution<>(
@@ -358,7 +377,7 @@ public class ModelInvocationService {
 
   private ModelInvocationResult invokeTutor(
       String systemPrompt, String userPrompt, Duration timeout, List<String> expectedScoreKeys,
-      CallerIdentity actor) {
+      Integer outputCapOverride, CallerIdentity actor) {
     keys.prefetchTutorKey();
     TutorOperation operation = executor.startTutorOperation(timeout);
     var trail = new RoutingAuditTrail();
@@ -371,7 +390,7 @@ public class ModelInvocationService {
         throw configurationFailure(ModelFunction.TUTOR, "La función tutor está deshabilitada");
       }
       PersonalTutorAttempt.Call call = (candidate, observation) -> invokeTutorCandidate(candidate,
-          systemPrompt, userPrompt, timeout, expectedScoreKeys, operation, observation);
+          systemPrompt, userPrompt, timeout, expectedScoreKeys, outputCapOverride, operation, observation);
       return personalTutor.attempt(routing.eligibility(), operation, trail, call)
           .orElseGet(() -> invokeTutorChain(chain, routing, operation, trail, call));
     } finally {
@@ -533,6 +552,7 @@ public class ModelInvocationService {
       String userPrompt,
       Duration timeout,
       List<String> expectedScoreKeys,
+      Integer outputCapOverride,
       TutorOperation operation,
       AtomicReference<GatewayExecutor.FailureObservation> observation) {
     var deployment = candidate.deployment();
@@ -540,7 +560,8 @@ public class ModelInvocationService {
     int estimatedIn = GatewayUsageLog.estimateTokens(systemPrompt) + GatewayUsageLog.estimateTokens(userPrompt);
     Function<Duration, ModelInvocationResult> timedCall = effectiveTimeout -> normalized(ModelFunction.TUTOR,
         adapter.invoke(new ResolvedModelInvocation(new ModelInvocationRequest(ModelFunction.TUTOR, systemPrompt,
-            userPrompt, effectiveTimeout, deployment.modelId(), false), deployment, operation)), schema);
+            userPrompt, effectiveTimeout, deployment.modelId(), false), deployment, operation, null,
+            outputCapOverride)), schema);
     var spec = new GatewayExecutor.Spec<>(
         new GatewayExecutor.Target(ModelFunction.TUTOR, deployment.provider(), deployment.modelId(),
             keys.credentialOf(deployment)),
@@ -548,7 +569,7 @@ public class ModelInvocationService {
             new GatewayExecutor.Callbacks<>(
                 () -> normalized(ModelFunction.TUTOR, adapter.invoke(new ResolvedModelInvocation(
                     new ModelInvocationRequest(ModelFunction.TUTOR, systemPrompt, userPrompt, timeout,
-                        deployment.modelId()), deployment)), schema),
+                        deployment.modelId()), deployment, null, null, outputCapOverride)), schema),
                 result -> new int[] {result.inputTokens() != null ? result.inputTokens() : estimatedIn,
                     result.outputTokens() != null ? result.outputTokens()
                         : GatewayUsageLog.estimateTokens(result.text())},

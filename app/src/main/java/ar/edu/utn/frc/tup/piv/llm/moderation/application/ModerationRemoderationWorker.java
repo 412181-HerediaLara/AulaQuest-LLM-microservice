@@ -269,6 +269,12 @@ public class ModerationRemoderationWorker {
           1L,
           ContentHash.sha256(item.candidate()),
           new ModerationDecision.Outcome(ModerationSeverity.ALTA, ModerationCategory.THREAT));
+      case HATE -> ModerationDecision.verdict(
+          item.messageId(),
+          "deterministic",
+          1L,
+          ContentHash.sha256(item.candidate()),
+          new ModerationDecision.Outcome(ModerationSeverity.ALTA, ModerationCategory.OFFENSIVE));
       case INSULT -> ModerationDecision.verdict(
           item.messageId(),
           "deterministic",

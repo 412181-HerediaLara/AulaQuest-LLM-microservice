@@ -350,6 +350,10 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
           NoAiModeration.block(command, latency, ModerationSeverity.ALTA,
               ModerationCategory.THREAT, null),
           command, replaceLegacy);
+      case HATE -> persist(
+          NoAiModeration.block(command, latency, ModerationSeverity.ALTA,
+              ModerationCategory.OFFENSIVE, null),
+          command, replaceLegacy);
       case INSULT -> persist(
           NoAiModeration.block(command, latency, ModerationSeverity.MEDIA,
               ModerationCategory.OFFENSIVE, null),
@@ -377,6 +381,10 @@ public class ModerationCandidateDecisionService implements ModerationCandidateDe
       case THREAT -> persist(
           NoAiModeration.block(command, latency, ModerationSeverity.ALTA,
               ModerationCategory.THREAT, reason),
+          command, replaceLegacy);
+      case HATE -> persist(
+          NoAiModeration.block(command, latency, ModerationSeverity.ALTA,
+              ModerationCategory.OFFENSIVE, reason),
           command, replaceLegacy);
       case INSULT -> persist(
           NoAiModeration.block(command, latency, ModerationSeverity.MEDIA,
