@@ -63,6 +63,16 @@ class InferenceOperationTest {
   }
 
   @Test
+  void aDispatchTheProviderDidNotServeWaitsAgainKeepingTheRequestButAnUnknownOneNever() {
+    var again = accepted().dispatched().waiting(WaitReason.MODEL_UNAVAILABLE);
+
+    assertThat(again.status()).isEqualTo(InferenceStatus.WAITING);
+    assertThat(again.payload()).isEqualTo(PAYLOAD);
+    assertThat(again.dispatched().status()).isEqualTo(InferenceStatus.DISPATCHED);
+    assertThat(InferenceStateMachine.allows(InferenceStatus.OUTCOME_UNKNOWN, InferenceStatus.WAITING)).isFalse();
+  }
+
+  @Test
   void failuresNeedAReasonAndUnknownOutcomesCarryAnUncertainEstimate() {
     var dispatched = accepted().dispatched();
     assertThatThrownBy(() -> dispatched.failed(null, InferenceCost.NONE)).isInstanceOf(IllegalArgumentException.class);

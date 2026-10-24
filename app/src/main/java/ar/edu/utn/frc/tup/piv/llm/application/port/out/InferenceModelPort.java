@@ -17,6 +17,13 @@ public interface InferenceModelPort {
     return true;
   }
 
+  /** Solo antes de despachar: el alta no depende de esto.
+   * @param courseCohortId curso
+   * @return false si el breaker propio del evaluador está abierto */
+  default boolean ready(UUID courseCohortId) {
+    return true;
+  }
+
   /** @param courseCohortId curso
    * @param messages mensajes del pedido
    * @param maxOutputTokens tope de salida pedido, o {@code null}
@@ -26,7 +33,8 @@ public interface InferenceModelPort {
     return BigDecimal.ZERO;
   }
 
-  /** Rechazo sin cobro: InferenceProviderRejectedException; enviado sin
+  /** Rechazo sin cobro: InferenceProviderRejectedException; sin generar y
+   * reintentable: InferenceProviderUnavailableException; enviado sin
    * respuesta: InferenceOutcomeUnknownException.
    * @param key identidad, para que el proveedor pueda reconciliar después
    * @param payload pedido
