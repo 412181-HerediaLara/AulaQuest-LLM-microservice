@@ -88,7 +88,8 @@ class EvaluationRubricFallbackIT extends AbstractIntegrationIT {
 
   private int deferredRows(UUID course) {
     Integer rows = jdbc.queryForObject(
-        "select count(*) from llm.deferred_evaluations where course_cohort_id = ?", Integer.class, course);
+        "select count(*) from llm.deferred_evaluations where course_cohort_id = ?"
+            + " and state <> 'COMPLETED'", Integer.class, course);
     return rows == null ? 0 : rows;
   }
 

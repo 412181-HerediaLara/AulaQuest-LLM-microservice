@@ -81,7 +81,7 @@ class RagVersioningRegressionIT extends AbstractIntegrationIT {
                 new RagIngestionJob.Source(contentId, SourceType.LINK, "https://x", null, version, null))
             .orElseThrow();
     jdbc.update("update llm.rag_ingestion_jobs set state = 'RUNNING' where id = ?", job.id());
-    return job;
+    return jobQueue.findById(job.id()).orElseThrow();
   }
 
   private RagDocument ingest(UUID owner, String contentId, int version, String text) {
