@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.M
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort.Activation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import java.util.Optional;
 import java.util.UUID;
@@ -32,7 +33,7 @@ public class PersonalKeyRouting {
    * @return el modelo de la key del docente que pidió la generación, si la
    *     activó en ese curso y sigue usable */
   public Optional<ModelCandidate> generator(AiCallAttribution attribution) {
-    if (PersonalKeyUse.of(attribution.domain()).orElse(null) != PersonalKeyUse.GENERATOR
+    if (PersonalKeyUse.of(attribution.domain(), ModelFunction.GENERATOR).orElse(null) != PersonalKeyUse.GENERATOR
         || attribution.courseCohortId() == null || attribution.userId() == null) {
       return Optional.empty();
     }
@@ -44,7 +45,7 @@ public class PersonalKeyRouting {
    * @return el modelo de la key que un docente activó para el tutor del curso,
    *     salvo que el alumno haya llegado a su tope con ella */
   public Optional<ModelCandidate> tutor(AiCallAttribution attribution) {
-    if (PersonalKeyUse.of(attribution.domain()).orElse(null) != PersonalKeyUse.TUTOR
+    if (PersonalKeyUse.of(attribution.domain(), ModelFunction.TUTOR).orElse(null) != PersonalKeyUse.TUTOR
         || attribution.courseCohortId() == null) {
       return Optional.empty();
     }
@@ -60,11 +61,12 @@ public class PersonalKeyRouting {
   /** Control del Gateway: una key personal solo sale en la llamada para la que
    * está activada.
    * @param attribution dominio, curso y usuario de la llamada
+   * @param function función con la que se va a llamar
    * @param credentialId key con la que se va a llamar
    * @param owner dueño de la key
    * @return si esa llamada puede usar esa key */
-  public boolean admits(AiCallAttribution attribution, UUID credentialId, UUID owner) {
-    var use = PersonalKeyUse.of(attribution.domain());
+  public boolean admits(AiCallAttribution attribution, ModelFunction function, UUID credentialId, UUID owner) {
+    var use = PersonalKeyUse.of(attribution.domain(), function);
     UUID course = attribution.courseCohortId();
     if (use.isEmpty() || course == null || credentialId == null || owner == null) {
       return false;

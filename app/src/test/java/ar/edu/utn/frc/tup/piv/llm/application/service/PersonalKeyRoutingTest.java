@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -88,20 +89,20 @@ class PersonalKeyRoutingTest {
     when(activations.generator(COURSE, TEACHER)).thenReturn(Optional.of(activation(PersonalKeyUse.GENERATOR, "ENABLED")));
     when(activations.tutor(COURSE)).thenReturn(Optional.of(activation(PersonalKeyUse.TUTOR, "ENABLED")));
 
-    assertThat(routing.admits(new AiCallAttribution(AiCallDomain.GENERATOR, COURSE, TEACHER), CREDENTIAL, TEACHER))
+    assertThat(routing.admits(new AiCallAttribution(AiCallDomain.GENERATOR, COURSE, TEACHER), ModelFunction.GENERATOR, CREDENTIAL, TEACHER))
         .isTrue();
-    assertThat(routing.admits(new AiCallAttribution(AiCallDomain.TUTOR, COURSE, STUDENT), CREDENTIAL, TEACHER))
+    assertThat(routing.admits(new AiCallAttribution(AiCallDomain.TUTOR, COURSE, STUDENT), ModelFunction.TUTOR, CREDENTIAL, TEACHER))
         .isTrue();
-    assertThat(routing.admits(new AiCallAttribution(AiCallDomain.TUTOR, COURSE, STUDENT), UUID.randomUUID(), TEACHER))
+    assertThat(routing.admits(new AiCallAttribution(AiCallDomain.TUTOR, COURSE, STUDENT), ModelFunction.TUTOR, UUID.randomUUID(), TEACHER))
         .isFalse();
-    assertThat(routing.admits(new AiCallAttribution(AiCallDomain.TUTOR, COURSE, STUDENT), CREDENTIAL,
+    assertThat(routing.admits(new AiCallAttribution(AiCallDomain.TUTOR, COURSE, STUDENT), ModelFunction.TUTOR, CREDENTIAL,
         UUID.randomUUID())).isFalse();
-    assertThat(routing.admits(new AiCallAttribution(AiCallDomain.EVALUATOR, COURSE, STUDENT), CREDENTIAL, TEACHER))
+    assertThat(routing.admits(new AiCallAttribution(AiCallDomain.EVALUATOR, COURSE, STUDENT), ModelFunction.EVALUATOR, CREDENTIAL, TEACHER))
         .isFalse();
-    assertThat(routing.admits(new AiCallAttribution(AiCallDomain.TUTOR, null, STUDENT), CREDENTIAL, TEACHER))
+    assertThat(routing.admits(new AiCallAttribution(AiCallDomain.TUTOR, null, STUDENT), ModelFunction.TUTOR, CREDENTIAL, TEACHER))
         .isFalse();
-    assertThat(routing.admits(new AiCallAttribution(AiCallDomain.TUTOR, COURSE, STUDENT), null, TEACHER)).isFalse();
-    assertThat(routing.admits(new AiCallAttribution(AiCallDomain.TUTOR, COURSE, STUDENT), CREDENTIAL, null)).isFalse();
+    assertThat(routing.admits(new AiCallAttribution(AiCallDomain.TUTOR, COURSE, STUDENT), ModelFunction.TUTOR, null, TEACHER)).isFalse();
+    assertThat(routing.admits(new AiCallAttribution(AiCallDomain.TUTOR, COURSE, STUDENT), ModelFunction.TUTOR, CREDENTIAL, null)).isFalse();
   }
 
   private static Activation activation(PersonalKeyUse use, String deploymentState) {
