@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Append-only recording and scoped reading of calibration audit events. */
@@ -23,6 +24,11 @@ public interface CalibrationAuditPort {
    * @return a page of all calibration audit events
    */
   AuditPage findAll(AuditQuery query);
+
+  /** @param runId corrida institucional
+   * @return la última reasignación del evaluador (aplicada o fallida) que dejó
+   *     esa corrida, si la hubo */
+  Optional<AuditEvent> lastEvaluatorPromotion(UUID runId);
 
   /** Safe audit event envelope.
    * @param eventId event identifier

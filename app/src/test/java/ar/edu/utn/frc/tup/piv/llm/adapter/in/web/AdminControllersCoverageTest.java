@@ -23,6 +23,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricVersionRespons
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.Profile;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationStabilityGroup;
@@ -232,7 +233,7 @@ class AdminControllersCoverageTest {
     var runs = mock(CalibrationRunRepository.class);
     var controller =
         new InstitutionalCalibrationController(
-            runs, mock(ProviderCredentialRepository.class), auth());
+            runs, mock(ProviderCredentialRepository.class), auth(), mock(CalibrationAuditPort.class));
     when(runs.profile())
         .thenReturn(Optional.of(new Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now())));
 
@@ -246,7 +247,7 @@ class AdminControllersCoverageTest {
     var runs = mock(CalibrationRunRepository.class);
     var controller =
         new InstitutionalCalibrationController(
-            runs, mock(ProviderCredentialRepository.class), auth());
+            runs, mock(ProviderCredentialRepository.class), auth(), mock(CalibrationAuditPort.class));
     when(runs.profile()).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> controller.profile())
@@ -261,7 +262,7 @@ class AdminControllersCoverageTest {
     var runs = mock(CalibrationRunRepository.class);
     var controller =
         new InstitutionalCalibrationController(
-            runs, mock(ProviderCredentialRepository.class), auth());
+            runs, mock(ProviderCredentialRepository.class), auth(), mock(CalibrationAuditPort.class));
     UUID golden = UUID.randomUUID();
     UUID rubric = UUID.randomUUID();
 
@@ -273,7 +274,7 @@ class AdminControllersCoverageTest {
     var runs = mock(CalibrationRunRepository.class);
     var controller =
         new InstitutionalCalibrationController(
-            runs, mock(ProviderCredentialRepository.class), auth());
+            runs, mock(ProviderCredentialRepository.class), auth(), mock(CalibrationAuditPort.class));
     when(runs.listPlatform()).thenReturn(List.of(run()));
 
     var page = controller.list();
@@ -285,7 +286,7 @@ class AdminControllersCoverageTest {
   void institutionalCreateReturnsAccepted() {
     var runs = mock(CalibrationRunRepository.class);
     var deployments = mock(ProviderCredentialRepository.class);
-    var controller = new InstitutionalCalibrationController(runs, deployments, auth());
+    var controller = new InstitutionalCalibrationController(runs, deployments, auth(), mock(CalibrationAuditPort.class));
     when(runs.profile())
         .thenReturn(Optional.of(new Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now())));
     when(deployments.calibrationTarget()).thenReturn(Optional.of(deployment()));
@@ -302,7 +303,7 @@ class AdminControllersCoverageTest {
     var runs = mock(CalibrationRunRepository.class);
     var controller =
         new InstitutionalCalibrationController(
-            runs, mock(ProviderCredentialRepository.class), auth());
+            runs, mock(ProviderCredentialRepository.class), auth(), mock(CalibrationAuditPort.class));
     when(runs.profile()).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> controller.create(UUID.randomUUID()))
@@ -316,7 +317,7 @@ class AdminControllersCoverageTest {
   void institutionalCreateThrowsWithoutCandidateModel() {
     var runs = mock(CalibrationRunRepository.class);
     var deployments = mock(ProviderCredentialRepository.class);
-    var controller = new InstitutionalCalibrationController(runs, deployments, auth());
+    var controller = new InstitutionalCalibrationController(runs, deployments, auth(), mock(CalibrationAuditPort.class));
     when(runs.profile())
         .thenReturn(Optional.of(new Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now())));
     when(deployments.calibrationTarget()).thenReturn(Optional.empty());
@@ -333,7 +334,7 @@ class AdminControllersCoverageTest {
     var runs = mock(CalibrationRunRepository.class);
     var controller =
         new InstitutionalCalibrationController(
-            runs, mock(ProviderCredentialRepository.class), auth());
+            runs, mock(ProviderCredentialRepository.class), auth(), mock(CalibrationAuditPort.class));
     UUID runId = UUID.randomUUID();
     var theRun = run();
     when(runs.byId(runId))

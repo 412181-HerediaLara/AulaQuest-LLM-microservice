@@ -10,6 +10,9 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepo
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import java.time.Instant;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
 import java.util.List;
@@ -36,17 +39,22 @@ public class InstitutionalCalibrationController {
 
   /** Resuelve la identidad del llamador y exige rol de gestor institucional. */
   private final GoldenSetAuthorization authorization;
+  /** Rastro de la reasignación del evaluador que dejó cada corrida aprobada. */
+  private final CalibrationAuditPort audit;
 
   /** @param runsParam repositorio de corridas de calibración institucional.
    * @param deploymentsParam repositorio del que se obtiene el modelo candidato
-   * @param authorizationParam resolución de identidad y autorización */
+   * @param authorizationParam resolución de identidad y autorización
+   * @param auditParam rastro de la reasignación del evaluador por corrida */
   public InstitutionalCalibrationController(
       CalibrationRunRepository runsParam,
       ProviderCredentialRepository deploymentsParam,
-      GoldenSetAuthorization authorizationParam) {
+      GoldenSetAuthorization authorizationParam,
+      CalibrationAuditPort auditParam) {
     this.runs = runsParam;
     this.deployments = deploymentsParam;
     this.authorization = authorizationParam;
+    this.audit = auditParam;
   }
 
   /** Obtiene el perfil de calibración institucional configurado (rúbrica y
@@ -126,7 +134,21 @@ public class InstitutionalCalibrationController {
         runs.byId(runId)
             .filter(r -> "PLATFORM".equals(r.stage()))
             .orElseThrow(() -> new ResourceNotFoundException("La corrida institucional no existe"));
-    return new RunDetail(toRunResponse(run), runs.dimensionErrors(runId));
+    return new RunDetail(toRunResponse(run), runs.dimensionErrors(runId), promotionOf(run));
+  }
+
+  // Una corrida PASSED cuyo modelo no se pudo activar o asignar seguía mostrándose
+  // como aprobada sin más: el rastro de auditoría dice qué pasó con el evaluador.
+  private EvaluatorPromotionResponse promotionOf(Run run) {
+    if (!"PASSED".equals(run.state())) {
+      return EvaluatorPromotionResponse.NOT_APPLICABLE;
+    }
+    return audit.lastEvaluatorPromotion(run.id())
+        .map(event -> new EvaluatorPromotionResponse(
+            "EVALUATOR_PROMOTED".equals(event.metadata().action().action()) ? "PROMOTED" : "FAILED",
+            event.metadata().action().reasonCode(),
+            event.metadata().evidence().occurredAt()))
+        .orElse(EvaluatorPromotionResponse.NONE);
   }
 
   private static CalibrationRunResponse toRunResponse(Run run) {
@@ -168,8 +190,25 @@ public class InstitutionalCalibrationController {
   public record Page(List<CalibrationRunResponse> items) { }
 
   /** @param run la corrida de calibración institucional.
-   * @param dimensionErrors error de calibración por dimensión de rúbrica. */
+   * @param dimensionErrors error de calibración por dimensión de rúbrica.
+   * @param evaluatorPromotion qué pasó con el evaluador al aprobar; null si
+   *     no aprobó */
   public record RunDetail(
       CalibrationRunResponse run,
-      @JsonProperty("dimension_errors") Map<Dimension, BigDecimal> dimensionErrors) { }
+      @JsonProperty("dimension_errors") Map<Dimension, BigDecimal> dimensionErrors,
+      @JsonProperty("evaluator_promotion") @JsonInclude(JsonInclude.Include.ALWAYS)
+          EvaluatorPromotionResponse evaluatorPromotion) { }
+
+  /** @param state PROMOTED, FAILED o NONE (aprobó pero no hay rastro)
+   * @param reasonCode motivo de un fallo, o null
+   * @param at cuándo quedó el rastro, o null */
+  public record EvaluatorPromotionResponse(
+      String state,
+      @JsonProperty("reason_code") @JsonInclude(JsonInclude.Include.ALWAYS) String reasonCode,
+      @JsonInclude(JsonInclude.Include.ALWAYS) Instant at) {
+    /** La corrida aprobó pero no dejó rastro: promoción anterior a este registro. */
+    static final EvaluatorPromotionResponse NONE = new EvaluatorPromotionResponse("NONE", null, null);
+    /** La corrida no aprobó: no hubo promoción. */
+    static final EvaluatorPromotionResponse NOT_APPLICABLE = null;
+  }
 }

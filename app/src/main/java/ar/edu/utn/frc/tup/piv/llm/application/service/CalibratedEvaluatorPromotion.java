@@ -79,10 +79,20 @@ public class CalibratedEvaluatorPromotion {
    * @param deploymentId deployment que pasó la calibración
    * @param runId corrida institucional que lo aprobó */
   public void promote(UUID deploymentId, UUID runId) {
-    transactions.executeWithoutResult(status -> {
-      deployments.markVerifiedByCalibration(deploymentId);
-      deployments.activate(deploymentId);
-    });
+    try {
+      transactions.executeWithoutResult(status -> {
+        deployments.markVerifiedByCalibration(deploymentId);
+        deployments.activate(deploymentId);
+      });
+    } catch (RuntimeException failure) {
+      // La corrida ya quedó PASSED: sin este rastro, un candidato que no se
+      // puede activar parecía promovido y el evaluador seguía siendo el anterior.
+      metrics.recordPromotionFailure();
+      auditFailure(deploymentId, runId, failure);
+      LOG.error("No se pudo activar el deployment {} que aprobó la corrida {}: el evaluador no cambió",
+          deploymentId, runId, failure);
+      return;
+    }
     if (!assignEvaluator) {
       return;
     }

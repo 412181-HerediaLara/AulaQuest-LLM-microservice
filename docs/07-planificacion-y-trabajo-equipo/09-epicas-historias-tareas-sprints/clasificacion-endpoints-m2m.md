@@ -385,3 +385,22 @@ Las tablas y cifras de cortes anteriores conservan su carácter histórico.
 El contrato técnico vigente y las limitaciones están en
 [Créditos](../../contracts/equipos/creditos-estudiantes.md).
 Estos controles locales no certifican la sanitización de headers del Gateway desplegado.
+
+## 12. Adenda 2026-10-24 — Golden set institucional del admin
+
+Nueve rutas aditivas bajo `/api/llm/admin/golden-sets`, con la misma guarda que la calibración
+institucional. El inventario esperado de AllEndpointsRequireIdentityIT pasa de 314 a 323, con la
+tolerancia de tres operaciones. Registro:
+[g03-golden-set-institucional-admin](../../registro/2026-10-24-g03-golden-set-institucional-admin.md).
+
+| # | Método | Ruta completa | Controller / mapping | Clase | Autorización efectiva y códigos 401/403 | Evidencia |
+|---:|---|---|---|---|---|---|
+| 254 | GET | `/api/llm/admin/golden-sets` | `AdminGoldenSetController` L45 | **A** | principal user con rol ADMIN o servicio con scope `llm.institutional-calibration.manage` (`requireHumanAdminOrInstitutionalManager`); 401 sin identidad, 403 sin rol o scope | `adapter/in/web/AdminGoldenSetController.java:45` · guard `AdminGoldenSetController.java:47` |
+| 255 | POST | `/api/llm/admin/golden-sets` | `AdminGoldenSetController` L53 | **A** | principal user con rol ADMIN o servicio con scope `llm.institutional-calibration.manage` (`requireHumanAdminOrInstitutionalManager`); 401 sin identidad, 403 sin rol o scope | `adapter/in/web/AdminGoldenSetController.java:53` · guard `AdminGoldenSetController.java:55` |
+| 256 | GET | `/api/llm/admin/golden-sets/{versionId}` | `AdminGoldenSetController` L63 | **A** | principal user con rol ADMIN o servicio con scope `llm.institutional-calibration.manage` (`requireHumanAdminOrInstitutionalManager`); 401 sin identidad, 403 sin rol o scope | `adapter/in/web/AdminGoldenSetController.java:63` · guard `AdminGoldenSetController.java:65` |
+| 257 | DELETE | `/api/llm/admin/golden-sets/{versionId}` | `AdminGoldenSetController` L71 | **A** | principal user con rol ADMIN o servicio con scope `llm.institutional-calibration.manage` (`requireHumanAdminOrInstitutionalManager`); 401 sin identidad, 403 sin rol o scope | `adapter/in/web/AdminGoldenSetController.java:71` · guard `AdminGoldenSetController.java:73` |
+| 258 | POST | `/api/llm/admin/golden-sets/{versionId}/cases` | `AdminGoldenSetController` L81 | **A** | principal user con rol ADMIN o servicio con scope `llm.institutional-calibration.manage` (`requireHumanAdminOrInstitutionalManager`); 401 sin identidad, 403 sin rol o scope | `adapter/in/web/AdminGoldenSetController.java:81` · guard `AdminGoldenSetController.java:84` |
+| 259 | PATCH | `/api/llm/admin/golden-sets/{versionId}/cases/{caseId}` | `AdminGoldenSetController` L94 | **A** | principal user con rol ADMIN o servicio con scope `llm.institutional-calibration.manage` (`requireHumanAdminOrInstitutionalManager`); 401 sin identidad, 403 sin rol o scope | `adapter/in/web/AdminGoldenSetController.java:94` · guard `AdminGoldenSetController.java:97` |
+| 260 | DELETE | `/api/llm/admin/golden-sets/{versionId}/cases/{caseId}` | `AdminGoldenSetController` L105 | **A** | principal user con rol ADMIN o servicio con scope `llm.institutional-calibration.manage` (`requireHumanAdminOrInstitutionalManager`); 401 sin identidad, 403 sin rol o scope | `adapter/in/web/AdminGoldenSetController.java:105` · guard `AdminGoldenSetController.java:107` |
+| 261 | POST | `/api/llm/admin/golden-sets/{versionId}/publish` | `AdminGoldenSetController` L114 | **A** | principal user con rol ADMIN o servicio con scope `llm.institutional-calibration.manage` (`requireHumanAdminOrInstitutionalManager`); 401 sin identidad, 403 sin rol o scope | `adapter/in/web/AdminGoldenSetController.java:114` · guard `AdminGoldenSetController.java:116` |
+| 262 | POST | `/api/llm/admin/golden-sets/{versionId}/next-version` | `AdminGoldenSetController` L123 | **A** | principal user con rol ADMIN o servicio con scope `llm.institutional-calibration.manage` (`requireHumanAdminOrInstitutionalManager`); 401 sin identidad, 403 sin rol o scope | `adapter/in/web/AdminGoldenSetController.java:123` · guard `AdminGoldenSetController.java:125` |

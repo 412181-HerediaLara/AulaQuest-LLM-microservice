@@ -88,7 +88,8 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // + 3 rutas de Authoring: POST /v1/courses/{courseCohortId}/practical-change-set-requests
   //   y sus GET de estado y ChangeSet, con autorización M2M de Prácticos.
   // + 10 lecturas CREDITS_V1: 2 propias, 4 ADMIN y 4 de cohorte/docente.
-  private static final int INVENTARIO_ESPERADO = 314;
+  // + 9 rutas del golden set institucional del admin (/admin/golden-sets).
+  private static final int INVENTARIO_ESPERADO = 323;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(
