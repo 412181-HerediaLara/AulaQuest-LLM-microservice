@@ -5022,7 +5022,7 @@ paths:
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
       responses:
-        '200': {description: Indexed document chunks, content: {application/json: {schema: {type: array, items: {type: object, required: [id, course_cohort_id, document_id, document_name, page_number, chunk_index, content, similarity_score], properties: {id: {type: string, format: uuid}, course_cohort_id: {type: string, format: uuid}, document_id: {type: string, format: uuid}, document_name: {type: string}, page_number: {type: integer}, chunk_index: {type: integer}, content: {type: string}, similarity_score: {type: number}}}}}}}
+        '200': {description: Indexed document chunks, content: {application/json: {schema: {type: array, items: {type: object, required: [id, course_cohort_id, document_id, document_name, page_number, chunk_index, content, similarity_score], properties: {id: {type: string, format: uuid}, course_cohort_id: {type: string, format: uuid}, document_id: {type: string, format: uuid}, document_name: {type: string}, page_number: {type: integer}, chunk_index: {type: integer}, content: {type: string}, similarity_score: {type: number}, section_title: {type: string, nullable: true}, source_path: {type: string, nullable: true, description: 'Ruta del archivo dentro del repositorio'}, source_revision: {type: string, nullable: true, description: 'Commit SHA indexado'}}}}}}}
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
   /rag/documents/{id}/images:
@@ -6619,6 +6619,8 @@ components:
         texto_extracto: {type: string, maxLength: 183}
         page_type: {type: string, enum: [TEXT, SCANNED_TEXT, TABLE, FIGURE, DIAGRAM], description: 'Tipo de página de origen del fragmento (HU #3989); ausente en citas textuales previas'}
         image_ref: {type: string, description: 'Referencia al objeto de la imagen de la figura (HU #3989/3994); ausente si el fragmento no vino de una imagen'}
+        source_path: {type: string, nullable: true, description: 'Ruta del archivo dentro del repositorio; ausente en FILE/LINK/VIDEO'}
+        source_revision: {type: string, nullable: true, description: 'Commit SHA indexado; ausente en FILE/LINK/VIDEO'}
     RagDocument:
       type: object
       required: [id, course_cohort_id, uploaded_at, file_name, file_size_bytes, page_count, chunk_count, active]
@@ -6639,7 +6641,7 @@ components:
         id: {type: string, format: uuid}
         course_cohort_id: {type: string, format: uuid}
         filename: {type: string}
-        source_type: {type: string, enum: [FILE, LINK, VIDEO], description: 'Tipo de origen del material'}
+        source_type: {type: string, enum: [FILE, LINK, VIDEO, REPOSITORY], description: 'Tipo de origen del material'}
         active: {type: boolean}
         version: {type: integer}
         page_count: {type: integer}
@@ -6670,7 +6672,7 @@ components:
         id: {type: string, format: uuid}
         course_cohort_id: {type: string, format: uuid}
         content_id: {type: string}
-        source_type: {type: string, enum: [FILE, LINK, VIDEO]}
+        source_type: {type: string, enum: [FILE, LINK, VIDEO, REPOSITORY]}
         version: {type: integer}
         state: {type: string, enum: [QUEUED, RUNNING, SUCCEEDED, FAILED, DEAD_LETTER, DEFERRED_NO_AI]}
         attempts: {type: integer, minimum: 0}

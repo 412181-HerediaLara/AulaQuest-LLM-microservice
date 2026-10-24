@@ -31,7 +31,9 @@ public final class RagCitationFactory {
                     chunk.similarityScore(),
                     truncate(chunk.contentText(), snippetLength),
                     chunk.pageType(),
-                    chunk.imageRef()))
+                    chunk.imageRef(),
+                    chunk.sourcePath(),
+                    chunk.sourceRevision()))
         .collect(Collectors.toList());
   }
 

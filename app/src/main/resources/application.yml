@@ -633,6 +633,20 @@ llm:
     sources:
       link-enabled: ${LLM_RAG_SOURCES_LINK_ENABLED:true}
       video-enabled: ${LLM_RAG_SOURCES_VIDEO_ENABLED:true}
+      # El contrato 1.6.0 ya está acordado. El flag sigue apagado hasta que Cursos emita
+      # source_type=REPOSITORY en el entorno (hoy, transitoriamente, publica un LINK al permalink
+      # del commit, que el listener rechaza). Solo repositorios públicos; el token es opcional y
+      # sirve únicamente para ampliar el rate limit de la API de GitHub.
+      repository-enabled: ${LLM_RAG_SOURCES_REPOSITORY_ENABLED:false}
+    repository:
+      api-base-url: ${LLM_RAG_REPOSITORY_API_BASE_URL:https://api.github.com}
+      token: ${LLM_RAG_REPOSITORY_TOKEN:}
+      max-files: ${LLM_RAG_REPOSITORY_MAX_FILES:200}
+      max-text-bytes: ${LLM_RAG_REPOSITORY_MAX_TEXT_BYTES:10485760}
+      max-file-bytes: ${LLM_RAG_REPOSITORY_MAX_FILE_BYTES:5242880}
+      max-depth: ${LLM_RAG_REPOSITORY_MAX_DEPTH:10}
+      index-source-code: ${LLM_RAG_REPOSITORY_INDEX_SOURCE_CODE:false}
+      timeout: ${LLM_RAG_REPOSITORY_TIMEOUT:30s}
     worker-delay-ms: ${LLM_RAG_WORKER_DELAY_MS:5000}
     # Heartbeat del job en ejecución: renueva updated_at para que un job largo no
     # sea tratado como huérfano. El umbral de huérfano y los intentos máximos son

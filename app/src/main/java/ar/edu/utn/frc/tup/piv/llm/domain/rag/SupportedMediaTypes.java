@@ -38,6 +38,9 @@ public final class SupportedMediaTypes {
   /** Texto plano: sin firma binaria. */
   public static final String TXT = "text/plain";
 
+  /** Markdown: texto sin firma binaria, con estructura de encabezados. */
+  public static final String MARKDOWN = "text/markdown";
+
   /** PNG. */
   public static final String PNG = "image/png";
 
@@ -51,14 +54,14 @@ public final class SupportedMediaTypes {
   public static final Set<String> OFFICE = Set.of(DOC, DOCX, XLS, XLSX, PPT, PPTX);
 
   /** Texto sin firma binaria: su integridad la da el SHA-256 declarado. */
-  public static final Set<String> TEXT = Set.of(CSV, TXT);
+  public static final Set<String> TEXT = Set.of(CSV, TXT, MARKDOWN);
 
   /** Imágenes: se indexan por OCR. */
   public static final Set<String> IMAGES = Set.of(PNG, JPEG, WEBP);
 
-  /** Los 12 tipos del enum del contrato. */
+  /** Los tipos admitidos: los 12 del contrato más el Markdown editable. */
   public static final Set<String> ALL =
-      Set.of(PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, CSV, TXT, PNG, JPEG, WEBP);
+      Set.of(PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, CSV, TXT, MARKDOWN, PNG, JPEG, WEBP);
 
   private SupportedMediaTypes() {
   }
@@ -101,5 +104,11 @@ public final class SupportedMediaTypes {
    * @return {@code true} si es una imagen admitida (PNG, JPEG o WEBP) */
   public static boolean isImage(String mediaType) {
     return mediaType != null && IMAGES.contains(canonical(mediaType));
+  }
+
+  /** @param mediaType tipo declarado
+   * @return {@code true} si es Markdown editable */
+  public static boolean isMarkdown(String mediaType) {
+    return MARKDOWN.equals(canonical(mediaType));
   }
 }

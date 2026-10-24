@@ -81,7 +81,8 @@ public final class TextChunker {
       for (String piece : splitIntoPieces(pageText, targetSize, overlap)) {
         candidates.add(
             DocumentChunk.nuevo(courseCohortId, documentId, documentName, page.pageNumber(), 0, piece)
-                .conSeccion(sectionTitle));
+                .conSeccion(sectionTitle)
+                .conFuente(page.sourcePath(), page.sourceRevision()));
       }
     }
 
@@ -99,7 +100,8 @@ public final class TextChunker {
                   chunk.pageNumber(),
                   i,
                   chunk.contentText())
-              .conSeccion(chunk.sectionTitle()));
+              .conSeccion(chunk.sectionTitle())
+              .conFuente(chunk.sourcePath(), chunk.sourceRevision()));
     }
     return chunks;
   }

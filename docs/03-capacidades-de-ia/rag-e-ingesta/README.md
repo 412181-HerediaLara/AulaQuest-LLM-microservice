@@ -7,6 +7,8 @@ Esta capacidad pertenece a una fase posterior. Primero leé el diseño base y lu
 3. [Operación y contrato de ingesta](03-operacion-y-contrato-de-ingesta.md)
 4. [Spike de automatización de RAG](04-spike-automatizacion-de-rag.md)
 5. [Spec: ampliación del contrato de material (multiformato)](05-spec-ampliacion-contrato-material.md)
+6. [Spike de RAG sobre material teórico en repositorios de GitHub](06-spike-rag-repositorio-github.md)
+7. [SDD de implementación: repositorios de GitHub y Markdown editable](07-sdd-implementacion-ingesta-repositorio-github.md)
 
 El estado de implementación de EP-09 (incluida la **ingesta visual con OCR y el reporte de
 calidad**) está en
