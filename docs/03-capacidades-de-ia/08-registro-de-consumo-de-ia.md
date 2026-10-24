@@ -274,7 +274,7 @@ los ponga en cero. Si la base no responde, el servicio arranca igual con los con
 
 `GatewayUsageLog` pregunta a `CourseAiEnabledPort.findAiEnabled(courseCohortId)`. Responde
 `GatewayCourseAiEnabledClient`, que lee `ai_enabled` de la cohorte en Courses por el Gateway
-(`GET /api/course/course-cohorts/{id}`, scope `course.cohorts.read`) con una caché de 60 s (historia
+(`GET /api/course/course-cohorts/{id}`, scope `course.cohorts.read`) con una caché de 10 s (historia
 ref 7692). La propiedad global `llm.consumption.course-ai-enabled` ya no existe.
 
 Si el dato se desconoce (Courses no responde o devuelve 403), la fila se registra con

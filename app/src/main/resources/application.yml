@@ -526,7 +526,11 @@ llm:
     base-url: ${LLM_COURSES_BASE_URL}
     service-token: ${LLM_COURSES_SERVICE_TOKEN:}
     token-uri: ${LLM_COURSES_TOKEN_URI:/api/users/public/auth/token}
-    # El permiso de calibración no puede esperar los 60 s de ai_enabled: Cursos
+    # Cursos no avisa cuando cambia ai_enabled: el nuevo modo se ve al vencer esta
+    # caché. Con una sola consulta en vuelo por cohorte, es una consulta por cohorte
+    # en uso cada TTL (más las del permiso de calibración, durante una corrida).
+    ai-enabled-cache-ttl-seconds: ${LLM_COURSES_AI_ENABLED_CACHE_TTL_SECONDS:10}
+    # El permiso de calibración no puede esperar los 10 s de ai_enabled: Cursos
     # escribe ai_requested_at justo antes de calibrar. Una ventana corta evita
     # consultar a Courses en cada caso de la corrida sin bloquear el pedido.
     calibration-permission-cache-ttl-seconds: ${LLM_COURSES_CALIBRATION_PERMISSION_CACHE_TTL_SECONDS:3}
@@ -801,6 +805,10 @@ llm:
       reversed-days: ${MODERATION_RETENTION_REVERSED_DAYS:90}
       unresolved-timeout-days: ${MODERATION_RETENTION_UNRESOLVED_TIMEOUT_DAYS:90}
       cron: ${MODERATION_RETENTION_CRON:0 0 3 * * *}
+  parameters:
+    # Catálogo de parámetros dinámicos (#275): dónde se declara y de dónde se leen los valores.
+    events-topic: ${LLM_PARAMETERS_EVENTS_TOPIC:llm.events}
+    administration-topic: ${LLM_PARAMETERS_ADMINISTRATION_TOPIC:administration.events}
   kafka:
     # Desactivado por defecto hasta que Notificaciones asigne los tópicos definitivos (KAFKA_EVENT_STANDARD.md §4).
     # El outbox (KafkaEventProducer) siempre escribe; el relay y los @KafkaListener solo se activan

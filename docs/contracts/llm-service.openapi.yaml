@@ -1,10 +1,19 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.23.0
+  version: 4.24.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.24.0 (aditivo)
+
+    Consumo de IA. `GET /admin/consumption/summary` suma `balance.undeclared_providers`: cuántos
+    proveedores con costo en el período nunca declararon fondos (`0` = todos declararon, aunque
+    fuera 0 USD); respeta `include_non_ai` y `/admin/consumption/providers` no cambia. Nuevo
+    `GET /courses/{course_cohort_id}/ai-consumption/students`: uso del tutor por alumno de la
+    cohorte (solo UUID, solo keys de la plataforma), paginado con `has_more`, para el docente
+    activo o ADMIN. Sin cambios en rutas ni cuerpos existentes.
 
     ## Cambios de la 4.23.0 (aditivo)
 
@@ -3155,6 +3164,31 @@ paths:
         - {name: granularity, in: query, required: true, schema: {type: string, enum: [day, week, month]}, description: 'Ausente o inválida: 422.'}
       responses:
         '200': {description: Serie de la cohorte, content: {application/json: {schema: {$ref: '#/components/schemas/ConsumptionTimeseries'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-consumption/students:
+    get:
+      tags: [AI consumption]
+      summary: Tutor usage per student in one authorized cohort
+      description: |-
+        NUEVO. Solo docente activo de la cohorte o ADMIN; un alumno recibe 403. Cuenta únicamente llamadas
+        del dominio `tutor` hechas con keys de la plataforma (se excluyen las keys personales). Solo UUID de
+        alumno, sin nombres ni datos personales. Orden estable: `last_used_at` descendente y `student_id`
+        ascendente. `last_used_at` es la última llamada dentro del período pedido. Sin filas, `items` vacío:
+        no se inventan ceros por alumno. La consulta queda auditada como `consumption.course.students.queried`.
+      operationId: listCourseAiConsumptionStudents
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters:
+        - {$ref: '#/components/parameters/BudgetCourseId'}
+        - {$ref: '#/components/parameters/ConsumptionFrom'}
+        - {$ref: '#/components/parameters/ConsumptionTo'}
+        - {$ref: '#/components/parameters/IncludeNonAi'}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/Size'}
+      responses:
+        '200': {description: Página de alumnos con uso del tutor, content: {application/json: {schema: {$ref: '#/components/schemas/CourseStudentUsageList'}}}}
         '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
@@ -8263,8 +8297,12 @@ components:
         is_partial: {type: boolean}
     FundsBalance:
       type: object
-      required: [funded_usd, consumed_usd, remaining_usd]
-      properties: {funded_usd: {$ref: '#/components/schemas/UsdAmount'}, consumed_usd: {$ref: '#/components/schemas/UsdAmount'}, remaining_usd: {$ref: '#/components/schemas/UsdAmount'}}
+      required: [funded_usd, consumed_usd, remaining_usd, undeclared_providers]
+      properties:
+        funded_usd: {$ref: '#/components/schemas/UsdAmount'}
+        consumed_usd: {$ref: '#/components/schemas/UsdAmount'}
+        remaining_usd: {$ref: '#/components/schemas/UsdAmount'}
+        undeclared_providers: {type: integer, minimum: 0, description: 'Proveedores con uso en el período que nunca declararon fondos (last_funds_update nulo). 0 = todos declararon, aunque fuera 0 USD. Respeta include_non_ai'}
     CourseAgentSettingInput:
       type: object
       required: [enabled]
@@ -8402,6 +8440,28 @@ components:
         include_non_ai: {type: boolean}
         estimated: {type: boolean, const: true}
         items: {type: array, items: {$ref: '#/components/schemas/DomainConsumption'}}
+    CourseStudentUsageList:
+      type: object
+      required: [course_cohort_id, period, include_non_ai, page, size, has_more, items, generated_at]
+      properties:
+        course_cohort_id: {type: string, format: uuid}
+        period: {$ref: '#/components/schemas/ConsumptionPeriod'}
+        include_non_ai: {type: boolean}
+        page: {type: integer, minimum: 0}
+        size: {type: integer, minimum: 1, maximum: 100}
+        has_more: {type: boolean, description: 'Hay una página siguiente'}
+        items:
+          type: array
+          items:
+            type: object
+            required: [student_id, calls, tokens_in, tokens_out, last_used_at]
+            properties:
+              student_id: {type: string, format: uuid}
+              calls: {type: integer, minimum: 1}
+              tokens_in: {type: integer, minimum: 0}
+              tokens_out: {type: integer, minimum: 0}
+              last_used_at: {type: string, format: date-time, description: 'Máximo occurred_at del período consultado'}
+        generated_at: {type: string, format: date-time}
     DomainConsumptionDetail:
       allOf:
         - {$ref: '#/components/schemas/DomainConsumption'}
