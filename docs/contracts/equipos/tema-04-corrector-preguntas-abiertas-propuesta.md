@@ -24,7 +24,7 @@
 > [registro](../../registro/2026-10-24-g03-rubricas-predefinidas.md)). Lo llama el editor de preguntas
 > del docente; el back de Tema 04 no cambia.
 >
-> **Actualización 2026-10-24 (OpenAPI 4.20.0, aditivo):** LLM publica el asistente de rúbricas
+> **Actualización 2026-10-24 (OpenAPI 4.21.0, aditivo):** LLM publica el asistente de rúbricas
 > (`POST /api/llm/v1/courses/{course_cohort_id}/open-answer-rubric-suggestions`, sección 4.8,
 > [registro](../../registro/2026-10-24-g03-asistente-de-rubricas.md)). También lo llama el editor de
 > preguntas del docente; el back de Tema 04 no cambia.
@@ -313,7 +313,7 @@ del corrector, versionado en el código de LLM (D5).
 
 ### 4.8 Asistente de rúbricas
 
-`POST /api/llm/v1/courses/{course_cohort_id}/open-answer-rubric-suggestions` (OpenAPI 4.20.0) sugiere una
+`POST /api/llm/v1/courses/{course_cohort_id}/open-answer-rubric-suggestions` (OpenAPI 4.21.0) sugiere una
 rúbrica para una pregunta abierta. Es la asistencia a pedido que pidió la cátedra: nunca bloquea al docente.
 
 - **Quién llama:** el editor de preguntas del docente, por el API Gateway, con la identidad del usuario.
@@ -456,7 +456,7 @@ inventada** (HU91 · CA3).
 - **Cambio de idempotencia:** una respuesta `UNAVAILABLE` no se guarda bajo la clave (sección 4.5).
 - **Lo que suma la 4.18.0, sin romper:** la ruta del catálogo de rúbricas predefinidas (sección 4.7).
   La corrección no cambia.
-- **Lo que suma la 4.20.0, sin romper:** el asistente de rúbricas (sección 4.8). La corrección no cambia.
+- **Lo que suma la 4.21.0, sin romper:** el asistente de rúbricas (sección 4.8). La corrección no cambia.
 
 ---
 

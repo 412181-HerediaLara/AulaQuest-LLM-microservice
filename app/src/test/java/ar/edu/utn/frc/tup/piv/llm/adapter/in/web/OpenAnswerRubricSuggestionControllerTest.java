@@ -59,20 +59,24 @@ class OpenAnswerRubricSuggestionControllerTest {
   private MockMvc mvc;
 
   @BeforeEach
-  @SuppressWarnings("unchecked")
   void setUp() {
+    mvc = mvc(true);
+    when(model.suggest(anyString(), any(), any(), any())).thenReturn(SUGGESTION);
+  }
+
+  @SuppressWarnings("unchecked")
+  private MockMvc mvc(boolean aiPathEnabled) {
     ObjectProvider<OpenAnswerRubricSuggesterPort> provider = mock(ObjectProvider.class);
     when(provider.getIfAvailable()).thenReturn(model);
     var ai = new OpenAnswerAiProperties(
-        true, Duration.ofSeconds(8), Duration.ofSeconds(15), Duration.ofSeconds(2), null);
+        aiPathEnabled, Duration.ofSeconds(8), Duration.ofSeconds(15), Duration.ofSeconds(2), null);
     var controller = new OpenAnswerRubricSuggestionController(
         new RubricSuggestionService(provider, ai), courses);
-    mvc = MockMvcBuilders.standaloneSetup(controller)
+    return MockMvcBuilders.standaloneSetup(controller)
         .setControllerAdvice(new ApiExceptionHandler())
         .addPlaceholderValue("app.api.private-path", "/api/llm")
         .addFilters(new GatewayIdentityFilter())
         .build();
-    when(model.suggest(anyString(), any(), any(), any())).thenReturn(SUGGESTION);
   }
 
   @AfterEach
@@ -148,7 +152,24 @@ class OpenAnswerRubricSuggestionControllerTest {
 
     mvc.perform(asTeacher(post(path)).content(BODY))
         .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.error").value("ai_disabled"));
+        .andExpect(jsonPath("$.error").value("ai_disabled"))
+        .andExpect(jsonPath("$.detail").value("Este curso no usa IA."))
+        .andExpect(jsonPath("$.course_cohort_id").value(course.toString()));
+  }
+
+  @Test
+  void withTheAiPathOffTheConflictDoesNotBlameTheCourse() throws Exception {
+    mvc(false).perform(asTeacher(post(path)).content(BODY))
+        .andExpect(status().isConflict())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.error").value("ai_disabled"))
+        .andExpect(jsonPath("$.code").value("AI_DISABLED"))
+        .andExpect(jsonPath("$.title").value("AI disabled"))
+        .andExpect(jsonPath("$.detail").value(
+            "El asistente de rúbricas no está disponible. Escribí la rúbrica o elegí una predefinida."))
+        .andExpect(jsonPath("$.course_cohort_id").doesNotExist())
+        .andExpect(content().string(not(containsString("curso no usa IA"))));
+    verify(model, never()).suggest(anyString(), any(), any(), any());
   }
 
   @Test

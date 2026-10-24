@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.InvalidCorrectionRequestException;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricAssistantDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricSuggestion;
 import java.time.Duration;
 import java.util.UUID;
@@ -104,10 +105,9 @@ class RubricSuggestionServiceTest {
   @Test
   void withTheAiPathOffThereIsNoAssistanceAndNoCall() {
     assertThatThrownBy(() -> service(model, AI_OFF).suggest(COURSE, command("s", null, null), teacher))
-        .isInstanceOfSatisfying(CourseAiDisabledException.class,
-            disabled -> assertThat(disabled.courseCohortId()).isEqualTo(COURSE));
+        .isInstanceOf(RubricAssistantDisabledException.class);
     assertThatThrownBy(() -> service(null, AI_ON).suggest(COURSE, command("s", null, null), teacher))
-        .isInstanceOf(CourseAiDisabledException.class);
+        .isInstanceOf(RubricAssistantDisabledException.class);
     verify(model, never()).suggest(anyString(), any(), any(), any());
   }
 

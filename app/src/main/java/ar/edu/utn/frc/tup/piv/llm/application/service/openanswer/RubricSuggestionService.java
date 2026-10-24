@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.InvalidCorrectionRequestException;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricAssistantDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricSuggestion;
 import java.util.ArrayList;
 import java.util.List;
@@ -56,9 +57,10 @@ public class RubricSuggestionService {
     this.ticker = tickerParam;
   }
 
-  // Errores: 400 si un texto no cumple las reglas, 409 si el curso o la
-  // plataforma no usan IA, 429 con la cuota agotada y 503 sin detalles si el
-  // modelo no respondió a tiempo o con el formato pedido.
+  // Errores: 400 si un texto no cumple las reglas, 409 si el curso no usa IA
+  // o el camino con IA está apagado (con un detalle distinto en cada caso),
+  // 429 con la cuota agotada y 503 sin detalles si el modelo no respondió a
+  // tiempo o con el formato pedido.
   /** @param courseCohortId curso de la pregunta
    * @param command textos del docente
    * @param actor docente que la pide, ya autorizado en el curso
@@ -67,7 +69,7 @@ public class RubricSuggestionService {
     validate(command);
     OpenAnswerRubricSuggesterPort model = ai.enabled() ? suggester.getIfAvailable() : null;
     if (model == null) {
-      throw new CourseAiDisabledException(courseCohortId, AiCallDomain.GENERATOR);
+      throw new RubricAssistantDisabledException();
     }
     var attribution = new AiCallAttribution(
         AiCallDomain.GENERATOR, courseCohortId, actor.delegatedUserId());

@@ -50,7 +50,7 @@ la rúbrica; para un texto corto eso debería pasar poco.
 | Qué devuelve | `grading_instructions` (hasta 4000), `rationale` (hasta 1000), `model` y `prompt_version` | El texto entra en el `criterion`; la explicación y la trazabilidad son para el docente |
 | Modelo y cuota | Función `generator`, dominio `generator` | Es autoría, como el asistente del evaluador del tutor; no le quita cuota a la corrección de los alumnos |
 | Plazo | `llm.open-answer.ai.deadline` (15 s) en total y `llm.open-answer.ai.timeout` (8 s) por intento, sin reintentos propios del proveedor | Los del corrector: ya están validados contra el corte del Gateway |
-| Sin IA | Curso sin IA, modo sin confirmar o `llm.open-answer.ai.enabled=false`: `409 ai_disabled`, sin llamar a nadie | Nunca bloquea: el docente escribe la rúbrica o elige una predefinida |
+| Sin IA | Curso sin IA, modo sin confirmar o `llm.open-answer.ai.enabled=false`: `409 ai_disabled`, sin llamar a nadie. Con el camino apagado el detalle es neutro y no nombra al curso | Nunca bloquea: el docente escribe la rúbrica o elige una predefinida |
 | Cuota agotada | `429 budget_exceeded` | El mismo error que el resto de las rutas con IA |
 | Falla del modelo | `503`, sin decir el motivo (plazo, formato, modelo sin asignar) | El docente puede reintentar |
 | Textos del docente | Viajan como dato, delimitados y con las etiquetas neutralizadas | Ningún texto puede cambiar las reglas del asistente |
@@ -62,7 +62,9 @@ la rúbrica; para un texto corto eso debería pasar poco.
   acotada.
 - **Aplicación:** `RubricSuggestionService` valida el pedido, corre la llamada dentro de `AiCallScope`
   (dominio `generator`, curso y docente) con el plazo del camino con IA, y traduce las fallas: `409` y
-  `429` pasan tal cual, el resto es `503` sin detalles. El puerto es `OpenAnswerRubricSuggesterPort`.
+  `429` pasan tal cual, el resto es `503` sin detalles. Con el camino con IA apagado lanza
+  `RubricAssistantDisabledException`: el mismo `409 ai_disabled`, pero con un detalle neutro y sin
+  `course_cohort_id`, porque el curso sí puede usar IA. El puerto es `OpenAnswerRubricSuggesterPort`.
 - **Adaptador:** `GatewayRubricSuggester`, con el prompt `open-answer-rubric-suggestion-v1`. Resuelve el
   modelo de `generator` del curso (o el global) y pasa por el `GatewayExecutor`, que aplica la guarda de
   curso sin IA y la cuota. Solo existe con el camino con IA encendido (`OpenAnswerAiConfiguration`).
@@ -74,8 +76,9 @@ la rúbrica; para un texto corto eso debería pasar poco.
 
 Sin migración ni dependencias nuevas.
 
-- OpenAPI **4.20.0**, aditivo: la ruta y los esquemas `OpenAnswerRubricSuggestionRequest` y
-  `OpenAnswerRubricSuggestion`.
+- OpenAPI **4.21.0**, aditivo: la ruta y los esquemas `OpenAnswerRubricSuggestionRequest` y
+  `OpenAnswerRubricSuggestion`. El `409`, el `429` y el `503` declaran `application/problem+json` con
+  `OpenAnswerProblem`, como el `400`.
 - Contrato narrativo con Tema 04: sección 4.8 nueva y sección 8. **A6 queda cerrado.**
 
 ## Pendiente
@@ -127,6 +130,14 @@ Después la rama avanzó a `develop` en `f2d2aaf46` (#294 saldo por key, #303, #
 usaba la 4.19.0 del OpenAPI: este cambio pasó a la 4.20.0. Sobre esa base se repitieron Checkstyle, PMD,
 los tests de este cambio, `OpenApiContractTest`, `ArchitectureTest`, `GatewayOpenAnswerJudgeTest`,
 `FakeAiProviderAdapterTest` y los 46 IT del corrector (`OpenAnswer*IT`), todos en verde.
+
+Segunda ronda de revisión: la rama trajo `develop` en `fd0b8a518` (#300, golden set institucional), que ya
+usaba la 4.20.0, y este cambio pasó a la 4.21.0. Con el camino con IA apagado, el `409` dejó de decir que
+el curso no usa IA, y los errores de la ruta declaran su cuerpo en el OpenAPI. Sobre esa base se
+repitieron Checkstyle y PMD (0 violaciones) y, focalizados, los tests del asistente,
+`ApiExceptionHandler*Test`, `OpenApiContractTest`, `ArchitectureTest`, `GatewayOpenAnswerJudgeTest`,
+`FakeAiProviderAdapterTest`, los de golden set de #300, los `OpenAnswer*IT` y los `*GoldenSet*IT`: todos
+en verde. Falta repetir el gate completo (`./mvnw verify` y `jacoco:report`) sobre este merge.
 
 ## Responsable
 

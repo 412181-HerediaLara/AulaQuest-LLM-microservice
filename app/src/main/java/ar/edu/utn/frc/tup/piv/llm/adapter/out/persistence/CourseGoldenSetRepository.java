@@ -197,7 +197,7 @@ where f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is null and v.dele
   /** Lista los casos (resumen) de una versión del golden set.
    * @param versionId versión a consultar.
    * @return los casos de la versión, en orden. */
-  private List<GoldenSetCaseSummary> cases(UUID versionId) {
+  List<GoldenSetCaseSummary> cases(UUID versionId) {
     return jdbc.query(
         """
         select id, case_order, author, review_state from llm.golden_set_cases
@@ -437,7 +437,7 @@ order by array_position(array[%s]::uuid[], v.id), c.case_order
    * fue derivada para un pack.
    * @param rs fila con prepared_dimension_keys.
    * @return las claves de dimensión. */
-  private static List<String> preparedDimensionKeys(java.sql.ResultSet rs) throws java.sql.SQLException {
+  static List<String> preparedDimensionKeys(java.sql.ResultSet rs) throws java.sql.SQLException {
     java.sql.Array keys = rs.getArray("prepared_dimension_keys");
     return keys == null ? List.of() : List.of((String[]) keys.getArray());
   }
@@ -445,7 +445,7 @@ order by array_position(array[%s]::uuid[], v.id), c.case_order
   /** Lista el detalle de los casos de una versión del golden set.
    * @param versionId versión a consultar.
    * @return el detalle de los casos de la versión, en orden. */
-  private List<GoldenSetDetail.CaseItem> caseDetails(UUID versionId) {
+  List<GoldenSetDetail.CaseItem> caseDetails(UUID versionId) {
     return jdbc.query(
         "select id, case_order, transcript, reference_scores, challenge_context, safe_metadata,"
             + " author, review_state, score_justifications from llm.golden_set_cases where"
@@ -544,7 +544,7 @@ where c.id = ? and c.golden_set_version_id = v.id and v.id = ? and v.state = 'DR
    * "null"} si es nulo/JSON null.
    * @param value nodo a serializar.
    * @return el JSON serializado. */
-  private String json(JsonNode value) {
+  String json(JsonNode value) {
     return value == null || value.isNull() ? "null" : value.toString();
   }
 
@@ -553,7 +553,7 @@ where c.id = ? and c.golden_set_version_id = v.id and v.id = ? and v.state = 'DR
    * objeto vacío.
    * @param value nodo a serializar.
    * @return el JSON serializado. */
-  private String jsonObject(JsonNode value) {
+  String jsonObject(JsonNode value) {
     return value == null || value.isNull() ? "{}" : value.toString();
   }
 
@@ -703,7 +703,7 @@ values (?, ?, ?, 'DRAFT', ?, ?, ?, cast(? as text[]), now())
   /** Clona los casos de una versión de golden set en otra.
    * @param newVersionId versión destino.
    * @param sourceVersionId versión de origen. */
-  private void cloneCases(UUID newVersionId, UUID sourceVersionId) {
+  void cloneCases(UUID newVersionId, UUID sourceVersionId) {
     jdbc.update(
         """
 insert into llm.golden_set_cases
