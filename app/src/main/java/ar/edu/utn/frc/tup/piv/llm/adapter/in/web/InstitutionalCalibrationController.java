@@ -9,12 +9,12 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunReposito
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import com.fasterxml.jackson.annotation.JsonInclude;
-import java.time.Instant;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -139,16 +139,22 @@ public class InstitutionalCalibrationController {
 
   // Una corrida PASSED cuyo modelo no se pudo activar o asignar seguía mostrándose
   // como aprobada sin más: el rastro de auditoría dice qué pasó con el evaluador.
+  // Se busca en toda corrida, porque una aprobada que después venció lo conserva.
   private EvaluatorPromotionResponse promotionOf(Run run) {
-    if (!"PASSED".equals(run.state())) {
-      return EvaluatorPromotionResponse.NOT_APPLICABLE;
-    }
     return audit.lastEvaluatorPromotion(run.id())
         .map(event -> new EvaluatorPromotionResponse(
-            "EVALUATOR_PROMOTED".equals(event.metadata().action().action()) ? "PROMOTED" : "FAILED",
+            promotionState(event.metadata().action().action()),
             event.metadata().action().reasonCode(),
             event.metadata().evidence().occurredAt()))
-        .orElse(EvaluatorPromotionResponse.NONE);
+        .orElse("PASSED".equals(run.state()) ? EvaluatorPromotionResponse.NONE : null);
+  }
+
+  private static String promotionState(String action) {
+    return switch (action) {
+      case "EVALUATOR_PROMOTED" -> "PROMOTED";
+      case "EVALUATOR_ACTIVATED" -> "ACTIVATED";
+      default -> "FAILED";
+    };
   }
 
   private static CalibrationRunResponse toRunResponse(Run run) {
@@ -192,14 +198,15 @@ public class InstitutionalCalibrationController {
   /** @param run la corrida de calibración institucional.
    * @param dimensionErrors error de calibración por dimensión de rúbrica.
    * @param evaluatorPromotion qué pasó con el evaluador al aprobar; null si
-   *     no aprobó */
+   *     no aprobó ni dejó rastro */
   public record RunDetail(
       CalibrationRunResponse run,
       @JsonProperty("dimension_errors") Map<Dimension, BigDecimal> dimensionErrors,
       @JsonProperty("evaluator_promotion") @JsonInclude(JsonInclude.Include.ALWAYS)
           EvaluatorPromotionResponse evaluatorPromotion) { }
 
-  /** @param state PROMOTED, FAILED o NONE (aprobó pero no hay rastro)
+  /** @param state PROMOTED, ACTIVATED (activo, sin reasignar EVALUATOR), FAILED
+   *     o NONE (aprobó pero no hay rastro)
    * @param reasonCode motivo de un fallo, o null
    * @param at cuándo quedó el rastro, o null */
   public record EvaluatorPromotionResponse(
@@ -208,7 +215,5 @@ public class InstitutionalCalibrationController {
       @JsonInclude(JsonInclude.Include.ALWAYS) Instant at) {
     /** La corrida aprobó pero no dejó rastro: promoción anterior a este registro. */
     static final EvaluatorPromotionResponse NONE = new EvaluatorPromotionResponse("NONE", null, null);
-    /** La corrida no aprobó: no hubo promoción. */
-    static final EvaluatorPromotionResponse NOT_APPLICABLE = null;
   }
 }

@@ -26,7 +26,7 @@ public interface CalibrationAuditPort {
   AuditPage findAll(AuditQuery query);
 
   /** @param runId corrida institucional
-   * @return la última reasignación del evaluador (aplicada o fallida) que dejó
+   * @return el último rastro del evaluador (activado, reasignado o fallido) que dejó
    *     esa corrida, si la hubo */
   Optional<AuditEvent> lastEvaluatorPromotion(UUID runId);
 

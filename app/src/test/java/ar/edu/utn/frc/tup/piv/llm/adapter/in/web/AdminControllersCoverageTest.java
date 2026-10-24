@@ -353,6 +353,62 @@ class AdminControllersCoverageTest {
     assertThat(detail.run().id()).isEqualTo(runId);
   }
 
+  // El rastro del evaluador sale de la auditoría en toda corrida: una activación
+  // sin reasignar es ACTIVATED, y una corrida que aprobó y después venció lo conserva.
+  @Test
+  void institutionalRunDetailReportsTheEvaluatorTraceOfTheRun() {
+    var runs = mock(CalibrationRunRepository.class);
+    var audit = mock(CalibrationAuditPort.class);
+    var controller = new InstitutionalCalibrationController(
+        runs, mock(ProviderCredentialRepository.class), auth(), audit);
+    UUID activated = UUID.randomUUID();
+    UUID expired = UUID.randomUUID();
+    UUID passedWithoutTrace = UUID.randomUUID();
+    UUID failed = UUID.randomUUID();
+    stubPlatformRun(runs, activated, "PASSED");
+    stubPlatformRun(runs, expired, "EXPIRED");
+    stubPlatformRun(runs, passedWithoutTrace, "PASSED");
+    stubPlatformRun(runs, failed, "FAILED");
+    Instant at = Instant.parse("2026-10-24T10:00:00Z");
+    when(audit.lastEvaluatorPromotion(activated))
+        .thenReturn(Optional.of(promotionEvent(activated, "EVALUATOR_ACTIVATED", null, at)));
+    when(audit.lastEvaluatorPromotion(expired)).thenReturn(Optional.of(
+        promotionEvent(expired, "EVALUATOR_PROMOTION_FAILED", "LLM_CANDIDATE_NOT_ACTIVATABLE", at)));
+    when(audit.lastEvaluatorPromotion(passedWithoutTrace)).thenReturn(Optional.empty());
+    when(audit.lastEvaluatorPromotion(failed)).thenReturn(Optional.empty());
+
+    assertThat(controller.get(activated).evaluatorPromotion().state()).isEqualTo("ACTIVATED");
+    assertThat(controller.get(activated).evaluatorPromotion().at()).isEqualTo(at);
+    var expiredTrace = controller.get(expired).evaluatorPromotion();
+    assertThat(expiredTrace.state()).isEqualTo("FAILED");
+    assertThat(expiredTrace.reasonCode()).isEqualTo("LLM_CANDIDATE_NOT_ACTIVATABLE");
+    assertThat(controller.get(passedWithoutTrace).evaluatorPromotion().state()).isEqualTo("NONE");
+    assertThat(controller.get(failed).evaluatorPromotion()).isNull();
+  }
+
+  private static void stubPlatformRun(CalibrationRunRepository runs, UUID runId, String state) {
+    when(runs.byId(runId)).thenReturn(Optional.of(new CalibrationRunRepository.Run(
+        new CalibrationRunRepository.RunIdentity(runId, null, "PLATFORM"),
+        new CalibrationRunRepository.RunProgress(state, 100),
+        new CalibrationRunRepository.RunTargets(null, null, null),
+        new CalibrationRunRepository.RunMetrics(null, null),
+        new CalibrationRunRepository.RunAudit(null, Instant.now(), null, null, null, null))));
+    when(runs.dimensionErrors(runId)).thenReturn(Map.of());
+  }
+
+  private static CalibrationAuditPort.AuditEvent promotionEvent(
+      UUID runId, String action, String reason, Instant at) {
+    return new CalibrationAuditPort.AuditEvent(UUID.randomUUID(),
+        new CalibrationAuditPort.AuditMetadata(
+            new CalibrationAuditPort.AuditScope(null, null, runId),
+            new CalibrationAuditPort.AuditActor(UUID.randomUUID(), "SYSTEM"),
+            new CalibrationAuditPort.AuditAction(action, reason),
+            new CalibrationAuditPort.AuditCorrelation("req", null),
+            new CalibrationAuditPort.AuditEvidence(
+                new CalibrationAuditPort.AuditIntegrity(CalibrationAuditPort.MIN_EVENT_VERSION, null),
+                Map.of(), at)));
+  }
+
   // ---------------------------------------------------------------------------
   // ProviderCredentialController
   // ---------------------------------------------------------------------------

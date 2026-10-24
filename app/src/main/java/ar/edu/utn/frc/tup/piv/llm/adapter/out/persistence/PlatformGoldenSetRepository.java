@@ -43,6 +43,8 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
   private static final String COL_NAME = "name";
   /** Estado de un borrador. */
   private static final String STATE_DRAFT = "DRAFT";
+  /** Lock de transacción que serializa las altas por nombre. */
+  private static final String NAME_LOCK_KEY = "llm.golden_set_families.platform_name";
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
   /** Lectores de casos y de JSON compartidos con el golden set de curso. */
@@ -65,9 +67,19 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
 
   /** @param name nombre de la familia
    * @param actorId admin que la crea
-   * @return el primer borrador de la familia nueva */
+   * @return el primer borrador de la familia nueva; vacío si el nombre ya está en uso */
   @Override
-  public CourseGoldenSetVersion createDraft(String name, UUID actorId) {
+  public Optional<CourseGoldenSetVersion> createDraft(String name, UUID actorId) {
+    // Sin índice único para PLATFORM (el de nombre es solo de COURSE): el lock de
+    // la transacción serializa las altas para que dos con el mismo nombre no pasen.
+    jdbc.queryForList("select pg_advisory_xact_lock(hashtext(?))", NAME_LOCK_KEY);
+    Boolean taken = jdbc.queryForObject(
+        "select exists(select 1 from llm.golden_set_families f where f.scope = 'PLATFORM'"
+            + " and f.course_id is null and f.deleted_at is null and lower(f.name) = lower(?))",
+        Boolean.class, name);
+    if (Boolean.TRUE.equals(taken)) {
+      return Optional.empty();
+    }
     UUID familyId = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
     jdbc.update(
@@ -78,7 +90,14 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
         "insert into llm.golden_set_versions (id, family_id, version_no, state, created_by_user_id)"
             + " values (?, ?, 1, 'DRAFT', ?)",
         versionId, familyId, actorId);
-    return new CourseGoldenSetVersion(versionId, familyId, 1, STATE_DRAFT, null);
+    return Optional.of(new CourseGoldenSetVersion(versionId, familyId, 1, STATE_DRAFT, null));
+  }
+
+  /** @param versionId versión institucional
+   * @return cuántos casos tiene */
+  @Override
+  public int countCases(UUID versionId) {
+    return shared.countCases(versionId);
   }
 
   /** @param versionId versión institucional
@@ -121,21 +140,22 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
   @Override
   public Optional<GoldenSetCaseSummary> addDraftCase(UUID versionId, GoldenSetCaseInput input) {
     UUID id = UUID.randomUUID();
-    int inserted = jdbc.update(
+    // El orden sale del propio insert: contar los casos falla si se quitó uno del medio.
+    List<Integer> order = jdbc.query(
         "insert into llm.golden_set_cases (id, golden_set_version_id, case_order, transcript,"
             + " challenge_context, safe_metadata, author, reference_scores, score_justifications)"
             + " select ?, v.id, coalesce((select max(case_order) + 1 from llm.golden_set_cases"
             + " where golden_set_version_id = v.id), 0), cast(? as jsonb), cast(? as jsonb),"
             + " cast(? as jsonb), ?, cast(? as jsonb), cast(? as jsonb)"
             + " from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id"
-            + " where v.id = ? and v.state = 'DRAFT' and" + PLATFORM_FAMILY,
+            + " where v.id = ? and v.state = 'DRAFT' and" + PLATFORM_FAMILY
+            + " returning case_order",
+        (rs, row) -> rs.getInt("case_order"),
         id, input.transcript().toString(), shared.json(input.challengeContext()),
         shared.jsonObject(input.metadata()), input.author(), input.referenceScores().toString(),
         shared.jsonObject(input.scoreJustifications()), versionId);
-    return inserted == 0
-        ? Optional.empty()
-        : Optional.of(new GoldenSetCaseSummary(
-            id, shared.cases(versionId).size() - 1, input.author(), STATE_DRAFT));
+    return order.stream().findFirst()
+        .map(caseOrder -> new GoldenSetCaseSummary(id, caseOrder, input.author(), STATE_DRAFT));
   }
 
   /** @param versionId borrador institucional

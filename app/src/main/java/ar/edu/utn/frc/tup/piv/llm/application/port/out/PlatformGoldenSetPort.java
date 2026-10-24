@@ -17,12 +17,17 @@ public interface PlatformGoldenSetPort {
 
   /** @param name nombre de la familia
    * @param actorId admin que la crea
-   * @return el primer borrador de la familia nueva */
-  CourseGoldenSetVersion createDraft(String name, UUID actorId);
+   * @return el primer borrador de la familia nueva; vacío si ya hay un golden set
+   *     institucional vigente con ese nombre */
+  Optional<CourseGoldenSetVersion> createDraft(String name, UUID actorId);
 
   /** @param versionId versión institucional
    * @return la versión con el detalle de sus casos, si existe */
   Optional<GoldenSetDetail> findDetail(UUID versionId);
+
+  /** @param versionId versión institucional
+   * @return cuántos casos tiene */
+  int countCases(UUID versionId);
 
   /** @param versionId versión institucional
    * @return la cabecera de la versión, si existe */

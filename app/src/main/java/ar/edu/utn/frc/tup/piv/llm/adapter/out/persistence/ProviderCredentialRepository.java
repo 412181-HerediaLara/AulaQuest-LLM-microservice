@@ -289,6 +289,8 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
   /** Selecciona un modelo candidato como el único objetivo de calibración.
    * @param id modelo candidato a seleccionar.
    * @throws CodedException si el candidato no existe o está deshabilitado (409) */
+  // En una transacción: si el candidato nuevo se rechaza, el anterior sigue elegido.
+  @Transactional
   public void selectForCalibration(UUID id) {
     jdbc.update(
         "update llm.model_deployments set calibration_target=false where calibration_target");

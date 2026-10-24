@@ -131,6 +131,37 @@ class AdminGoldenSetControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
+  @DisplayName("Nombre repetido es 409, una versión inexistente es 404 y el orden del caso es el guardado")
+  void aRepeatedNameConflicts_aMissingVersionIs404_andTheCaseOrderIsTheStoredOne() throws Exception {
+    String name = "Repetido IT " + UUID.randomUUID();
+    String version = createDraft(name);
+    mvc.perform(asHumanAdmin(post(GOLDEN_SETS)).content("{\"name\":\"" + name.toUpperCase() + "\"}"))
+        .andExpect(status().isConflict());
+    mvc.perform(asHumanAdmin(post(GOLDEN_SETS)).content("{\"name\":\"" + "x".repeat(161) + "\"}"))
+        .andExpect(status().isUnprocessableEntity());
+
+    String missing = GOLDEN_SETS + "/" + UUID.randomUUID();
+    mvc.perform(asHumanAdmin(post(missing + "/cases")).content(caseBody(FIVE)))
+        .andExpect(status().isNotFound());
+    mvc.perform(asHumanAdmin(patch(missing + "/cases/" + UUID.randomUUID())).content(caseBody(FIVE)))
+        .andExpect(status().isNotFound());
+    mvc.perform(asHumanAdmin(delete(missing + "/cases/" + UUID.randomUUID())))
+        .andExpect(status().isNotFound());
+
+    // Casos 0, 1 y 2; se quita el del medio y el nuevo queda en el 3, no en el 2.
+    addCase(version);
+    String middle = addCase(version);
+    addCase(version);
+    mvc.perform(asHumanAdmin(delete(GOLDEN_SETS + "/" + version + "/cases/" + middle)))
+        .andExpect(status().isNoContent());
+    JsonNode added = body(mvc.perform(asHumanAdmin(post(GOLDEN_SETS + "/" + version + "/cases"))
+        .content(caseBody(FIVE))).andExpect(status().isCreated()));
+    assertThat(jdbc.queryForObject("select case_order from llm.golden_set_cases where id = ?::uuid",
+        Integer.class, added.get("id").asText())).isEqualTo(3);
+    assertThat(added.get("order").asInt()).isEqualTo(3);
+  }
+
+  @Test
   @DisplayName("Solo el admin: un docente recibe 403")
   void aTeacherIsForbidden() throws Exception {
     mvc.perform(asTeacher(get(GOLDEN_SETS))).andExpect(status().isForbidden());

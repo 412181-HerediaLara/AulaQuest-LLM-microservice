@@ -103,7 +103,8 @@ class CalibratedEvaluatorPromotionTest {
   }
 
   // Con el interruptor apagado (default) la corrida aprobada verifica y activa,
-  // pero no toca la asignación de EVALUATOR de la plataforma ni audita una reasignación.
+  // pero no toca la asignación de EVALUATOR de la plataforma: audita la activación
+  // (EVALUATOR_ACTIVATED), no una reasignación, para que el detalle no diga NONE.
   @Test
   void withTheSwitchOffThePassedRunActivatesWithoutReassigningTheEvaluator() {
     UUID deployment = UUID.randomUUID();
@@ -117,7 +118,7 @@ class CalibratedEvaluatorPromotionTest {
     order.verify(deployments).activate(deployment);
     verify(assignments, never()).replaceSingle(any(), any(), any());
     verify(metrics, never()).recordPromotionFailure();
-    verify(audit, never()).append(any());
+    assertThat(auditedAction(audit)).isEqualTo("EVALUATOR_ACTIVATED");
   }
 
   private static String auditedReason(CalibrationAuditPort audit) {

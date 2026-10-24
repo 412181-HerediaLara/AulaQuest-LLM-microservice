@@ -16,8 +16,8 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Timestamp;
 import java.util.List;
-import java.util.Optional;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -163,7 +163,8 @@ public class AuditRepository
         "select id, course_id, challenge_id, calibration_run_id, actor_user_id, actor_role, details::text as details,"
             + " action, reason_code, request_id, traceparent, event_version, payload_sha256, occurred_at"
             + " from llm.audit_events where calibration_run_id = ?"
-            + " and action in ('EVALUATOR_PROMOTED', 'EVALUATOR_PROMOTION_FAILED')"
+            + " and action in ('EVALUATOR_PROMOTED', 'EVALUATOR_ACTIVATED',"
+            + " 'EVALUATOR_PROMOTION_FAILED')"
             + " order by occurred_at desc, id limit 1",
         (rs, row) -> event(rs), runId).stream().findFirst();
   }

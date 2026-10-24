@@ -73,6 +73,9 @@ class PlatformGoldenSetServiceTest {
     when(goldenSets.updateDraftCase(eq(VERSION), any(), any()))
         .thenReturn(Optional.of(new GoldenSetCaseSummary(UUID.randomUUID(), 0, ADMIN.toString(), "DRAFT")));
     when(goldenSets.findDetail(VERSION)).thenReturn(Optional.of(detailWith(3)));
+    when(goldenSets.findVersion(VERSION))
+        .thenReturn(Optional.of(new CourseGoldenSetVersion(VERSION, UUID.randomUUID(), 1, "DRAFT", null)));
+    when(goldenSets.countCases(VERSION)).thenReturn(3);
   }
 
   @Test
@@ -101,11 +104,11 @@ class PlatformGoldenSetServiceTest {
 
   @Test
   void aSixthCaseIsRejected_andAPublishedVersionCannotTakeCases() {
-    when(goldenSets.findDetail(VERSION)).thenReturn(Optional.of(detailWith(5)));
+    when(goldenSets.countCases(VERSION)).thenReturn(5);
     assertThatThrownBy(() -> service.addCase(VERSION, caseWith(FIVE), actor))
         .isInstanceOf(GoldenSetSizeException.class);
 
-    when(goldenSets.findDetail(VERSION)).thenReturn(Optional.of(detailWith(2)));
+    when(goldenSets.countCases(VERSION)).thenReturn(2);
     when(goldenSets.addDraftCase(eq(VERSION), any())).thenReturn(Optional.empty());
     assertThatThrownBy(() -> service.addCase(VERSION, caseWith(FIVE), actor))
         .isInstanceOfSatisfying(CodedException.class,
@@ -131,13 +134,44 @@ class PlatformGoldenSetServiceTest {
   void aNameIsRequired_andTheNextVersionNeedsAPublishedSource() {
     assertThatThrownBy(() -> service.createDraft(" ", actor)).isInstanceOf(CodedException.class);
     when(goldenSets.createDraft("Institucional 2026", ADMIN))
-        .thenReturn(new CourseGoldenSetVersion(VERSION, UUID.randomUUID(), 1, "DRAFT", null));
+        .thenReturn(Optional.of(new CourseGoldenSetVersion(VERSION, UUID.randomUUID(), 1, "DRAFT", null)));
     assertThat(service.createDraft("  Institucional 2026 ", actor).id()).isEqualTo(VERSION);
 
     when(goldenSets.createNextDraft(VERSION, ADMIN)).thenReturn(Optional.empty());
     assertThatThrownBy(() -> service.createNextVersion(VERSION, actor))
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo("LLM_VERSION_SOURCE_NOT_PUBLISHED"));
+  }
+
+  // Sin índice único para PLATFORM, el nombre repetido se rechaza en la aplicación;
+  // el largo se valida antes de llegar al VARCHAR(160).
+  @Test
+  void aRepeatedNameIs409_andATooLongNameIs422() {
+    when(goldenSets.createDraft("Repetido", ADMIN)).thenReturn(Optional.empty());
+    assertThatThrownBy(() -> service.createDraft("Repetido", actor))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo("LLM_GOLDEN_SET_ALREADY_EXISTS"));
+
+    assertThatThrownBy(() -> service.createDraft("x".repeat(161), actor))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo("VALIDATION_ERROR"));
+    verify(goldenSets, never()).createDraft(eq("x".repeat(161)), any());
+  }
+
+  // Una versión que no existe (o es de un curso) es 404 también al tocar sus casos.
+  @Test
+  void touchingTheCasesOfAMissingVersionIs404() {
+    UUID missing = UUID.randomUUID();
+    when(goldenSets.findVersion(missing)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.addCase(missing, caseWith(FIVE), actor))
+        .isInstanceOf(ResourceNotFoundException.class);
+    assertThatThrownBy(() -> service.updateCase(missing, UUID.randomUUID(), caseWith(FIVE), actor))
+        .isInstanceOf(ResourceNotFoundException.class);
+    assertThatThrownBy(() -> service.deleteCase(missing, UUID.randomUUID(), actor))
+        .isInstanceOf(ResourceNotFoundException.class);
+    verify(goldenSets, never()).addDraftCase(eq(missing), any());
+    verify(goldenSets, never()).deleteDraftCase(eq(missing), any());
   }
 
   @Test

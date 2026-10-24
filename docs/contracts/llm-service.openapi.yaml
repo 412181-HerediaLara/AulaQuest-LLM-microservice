@@ -15,8 +15,10 @@ info:
     base (`GET /courses/{courseId}/golden-sets/base-versions`); publicar una versión vence las corridas
     institucionales de la familia. Solo ADMIN o el gestor institucional. Hasta ahora no existía ninguna ruta para
     crearlo. `GET /admin/institutional-calibration/runs/{runId}` suma `evaluator_promotion`: qué pasó con el
-    evaluador al aprobar la corrida (`PROMOTED`, `FAILED` con `reason_code`, o `NONE` si no dejó rastro); null si la
-    corrida no aprobó. Un candidato que no se puede activar ya no deja la corrida aprobada sin rastro, y
+    evaluador al aprobar la corrida (`PROMOTED`, `ACTIVATED` si quedó activo sin reasignar EVALUATOR porque la
+    reasignación está apagada, `FAILED` con `reason_code`, o `NONE` si no dejó rastro); se conserva aunque la corrida
+    venza después, y es null si la corrida no aprobó ni dejó rastro. El nombre de un golden set institucional es
+    único (409) y de hasta 160 caracteres; tocar los casos de una versión que no existe es 404. Un candidato que no se puede activar ya no deja la corrida aprobada sin rastro, y
     `POST /admin/evaluator-models/{id}/select-for-calibration` solo acepta candidatos con tarjeta y sin archivar
     (409 `LLM_CANDIDATE_NOT_FOUND` en otro caso), que son los que una corrida aprobada puede activar.
 
@@ -716,7 +718,7 @@ paths:
       operationId: deleteGoldenSetCase
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/GoldenSetVersionId'}, {name: caseId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'204': {description: Caso quitado}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'204': {description: Caso quitado}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/golden-sets/{goldenSetVersionId}:
     get:
       summary: Get Golden Set Version Detail
@@ -1367,10 +1369,11 @@ paths:
       responses: {'200': {$ref: '#/components/responses/CourseGoldenSetPage'}, '403': {$ref: '#/components/responses/Problem'}}
     post:
       summary: Create an institutional golden set draft
+      description: 'El nombre es único entre los golden sets institucionales vigentes, sin distinguir mayúsculas (409 LLM_GOLDEN_SET_ALREADY_EXISTS); 422 si falta o pasa de 160 caracteres.'
       operationId: createInstitutionalGoldenSet
       security: [{gatewayUser: []}, {gatewayService: []}]
-      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string, minLength: 1}}}}}}
-      responses: {'201': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string, minLength: 1, maxLength: 160}}}}}}
+      responses: {'201': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/golden-sets/{versionId}:
     get:
       summary: Get an institutional golden set version with its cases
@@ -1387,12 +1390,12 @@ paths:
   /admin/golden-sets/{versionId}/cases:
     post:
       summary: Add a case to an institutional golden set draft
-      description: 'reference_scores trae exactamente AUTONOMY, CLARITY, PROGRESSION, COMPLIANCE y EFFICIENCY, enteros de 0 a 100 (400 si no, como en el golden set de curso). Hasta cinco casos por versión (409). 409 si la versión no es un borrador institucional.'
+      description: 'reference_scores trae exactamente AUTONOMY, CLARITY, PROGRESSION, COMPLIANCE y EFFICIENCY, enteros de 0 a 100 (400 si no, como en el golden set de curso). Hasta cinco casos por versión (409). 404 si la versión institucional no existe; 409 si no es un borrador.'
       operationId: createInstitutionalGoldenSetCase
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/InstitutionalGoldenSetVersionId'}]
       requestBody: {$ref: '#/components/requestBodies/GoldenSetCaseInput'}
-      responses: {'201': {$ref: '#/components/responses/GoldenSetCaseSummary'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {$ref: '#/components/responses/GoldenSetCaseSummary'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /admin/golden-sets/{versionId}/cases/{caseId}:
     patch:
       summary: Update a case of an institutional golden set draft
@@ -1400,7 +1403,7 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/InstitutionalGoldenSetVersionId'}, {name: caseId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {$ref: '#/components/requestBodies/GoldenSetCaseInput'}
-      responses: {'200': {$ref: '#/components/responses/GoldenSetCaseSummary'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/GoldenSetCaseSummary'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
     delete:
       summary: Remove a case from an institutional golden set draft
       operationId: deleteInstitutionalGoldenSetCase
@@ -6776,8 +6779,8 @@ components:
     DeploymentPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/Deployment'}}}}
     Usage: {type: object, required: [input_tokens, output_tokens, admin_tests, evaluations], properties: {input_tokens: {type: integer, format: int64}, output_tokens: {type: integer, format: int64}, admin_tests: {type: integer, format: int64}, evaluations: {type: integer, format: int64}}}
     InstitutionalProfile: {type: object, required: [golden_set_version_id, rubric_version_id, configured_at], properties: {golden_set_version_id: {type: string, format: uuid}, rubric_version_id: {type: string, format: uuid}, configured_at: {type: string, format: date-time}}}
-    InstitutionalRunDetail: {type: object, required: [run, dimension_errors, evaluator_promotion], properties: {run: {$ref: '#/components/schemas/CalibrationRun'}, dimension_errors: {type: object, additionalProperties: {type: number}}, evaluator_promotion: {oneOf: [{$ref: '#/components/schemas/EvaluatorPromotion'}, {type: 'null'}], description: 'Qué pasó con el evaluador al aprobar (4.20.0); null si la corrida no aprobó'}}}
-    EvaluatorPromotion: {type: object, required: [state, reason_code, at], properties: {state: {type: string, enum: [PROMOTED, FAILED, NONE], description: 'PROMOTED: el modelo quedó activo y asignado a EVALUATOR. FAILED: no se pudo activar o asignar; reason_code dice por qué. NONE: aprobó pero no dejó rastro (anterior a este registro).'}, reason_code: {type: [string, 'null']}, at: {type: [string, 'null'], format: date-time}}}
+    InstitutionalRunDetail: {type: object, required: [run, dimension_errors, evaluator_promotion], properties: {run: {$ref: '#/components/schemas/CalibrationRun'}, dimension_errors: {type: object, additionalProperties: {type: number}}, evaluator_promotion: {oneOf: [{$ref: '#/components/schemas/EvaluatorPromotion'}, {type: 'null'}], description: 'Qué pasó con el evaluador al aprobar (4.20.0); se conserva si la corrida aprobada después venció. null si la corrida no aprobó ni dejó rastro'}}}
+    EvaluatorPromotion: {type: object, required: [state, reason_code, at], properties: {state: {type: string, enum: [PROMOTED, ACTIVATED, FAILED, NONE], description: 'PROMOTED: el modelo quedó activo y asignado a EVALUATOR. ACTIVATED: quedó activo y verificado, sin reasignar EVALUATOR (llm.calibrations.promote-evaluator.enabled apagado). FAILED: no se pudo activar o asignar; reason_code dice por qué. NONE: aprobó pero no dejó rastro (anterior a este registro).'}, reason_code: {type: [string, 'null']}, at: {type: [string, 'null'], format: date-time}}}
     StabilityGroup: {type: object, required: [id, state, mae_spread, runs], properties: {id: {type: string, format: uuid}, state: {type: string}, mae_spread: {type: number}, created_at: {type: string, format: date-time}, finished_at: {type: string, format: date-time}, runs: {type: array, items: {$ref: '#/components/schemas/CalibrationRun'}}}}
     StabilityPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/StabilityGroup'}}}}
     ModelDeploymentPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModelDeployment'}}}}

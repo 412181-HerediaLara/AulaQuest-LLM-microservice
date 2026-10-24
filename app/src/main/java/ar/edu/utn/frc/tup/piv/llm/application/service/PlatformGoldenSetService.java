@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PlatformGoldenSetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.GoldenSetSizeException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.InvalidReferenceScoresException;
+import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetView;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
@@ -19,6 +20,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,7 +40,11 @@ public class PlatformGoldenSetService {
   private static final int MAX_CASES = 5;
   /** Dimensiones de la rúbrica institucional, que todo caso puntúa. */
   private static final Set<String> INSTITUTIONAL_DIMENSIONS =
-      Set.of("AUTONOMY", "CLARITY", "PROGRESSION", "COMPLIANCE", "EFFICIENCY");
+      Stream.of(Dimension.values()).map(Dimension::name).collect(Collectors.toUnmodifiableSet());
+  /** Largo máximo del nombre: {@code golden_set_families.name} es VARCHAR(160). */
+  private static final int MAX_NAME_LENGTH = 160;
+  /** Versión que no existe o no es institucional. */
+  private static final String NOT_FOUND = "El Golden Set institucional no existe";
   /** Detalle de auditoría de una versión. */
   private static final String AUDIT_VERSION = "{\"scope\":\"PLATFORM\",\"versionId\":\"%s\"}";
   /** Entidad auditada en las operaciones sobre una versión. */
@@ -77,14 +84,22 @@ public class PlatformGoldenSetService {
   /** @param name nombre del golden set
    * @param actor admin que lo crea
    * @return el borrador nuevo
-   * @throws CodedException si falta el nombre */
+   * @throws CodedException si falta el nombre, es muy largo (422) o ya hay un
+   *     golden set institucional con ese nombre (409) */
   @Transactional
   public CourseGoldenSetVersion createDraft(String name, CallerIdentity actor) {
     if (name == null || name.isBlank()) {
       throw CatalogCodes.unprocessable(
           "El Golden Set debe tener un nombre", "name", CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
-    CourseGoldenSetVersion created = goldenSets.createDraft(name.trim(), actor.delegatedUserId());
+    String trimmed = name.trim();
+    if (trimmed.length() > MAX_NAME_LENGTH) {
+      throw CatalogCodes.unprocessable("El nombre admite como máximo 160 caracteres", "name",
+          CatalogCodes.VALIDATION_TOO_LONG, Map.of("max", MAX_NAME_LENGTH));
+    }
+    CourseGoldenSetVersion created = goldenSets.createDraft(trimmed, actor.delegatedUserId())
+        .orElseThrow(() -> new CodedException(CatalogCodes.LLM_GOLDEN_SET_ALREADY_EXISTS,
+            "Ya hay un Golden Set institucional con ese nombre"));
     record("golden_set.draft_created", AUDIT_ENTITY_VERSION, created.id(), actor, created.id());
     return created;
   }
@@ -95,18 +110,20 @@ public class PlatformGoldenSetService {
   @Transactional(readOnly = true)
   public GoldenSetDetail get(UUID versionId) {
     return goldenSets.findDetail(versionId)
-        .orElseThrow(() -> new ResourceNotFoundException("El Golden Set institucional no existe"));
+        .orElseThrow(() -> new ResourceNotFoundException(NOT_FOUND));
   }
 
   /** @param versionId borrador institucional
    * @param input caso a agregar
    * @param actor admin
    * @return el caso agregado
+   * @throws ResourceNotFoundException si la versión no existe
    * @throws GoldenSetSizeException si ya tiene cinco casos */
   @Transactional
   public GoldenSetCaseSummary addCase(UUID versionId, GoldenSetCaseInput input, CallerIdentity actor) {
     validateScores(input.referenceScores());
-    if (goldenSets.findDetail(versionId).map(detail -> detail.cases().size()).orElse(0) >= MAX_CASES) {
+    requireVersion(versionId);
+    if (goldenSets.countCases(versionId) >= MAX_CASES) {
       throw new GoldenSetSizeException("Un Golden Set admite como máximo cinco casos");
     }
     GoldenSetCaseSummary created = goldenSets.addDraftCase(versionId, sanitized(input, actor))
@@ -119,11 +136,13 @@ public class PlatformGoldenSetService {
    * @param caseId caso a actualizar
    * @param input contenido nuevo
    * @param actor admin
-   * @return el caso actualizado */
+   * @return el caso actualizado
+   * @throws ResourceNotFoundException si la versión no existe */
   @Transactional
   public GoldenSetCaseSummary updateCase(
       UUID versionId, UUID caseId, GoldenSetCaseInput input, CallerIdentity actor) {
     validateScores(input.referenceScores());
+    requireVersion(versionId);
     GoldenSetCaseSummary updated = goldenSets.updateDraftCase(versionId, caseId, sanitized(input, actor))
         .orElseThrow(() -> notDraft("El caso sólo puede editarse en un Golden Set institucional borrador"));
     record("golden_set.case_updated", AUDIT_ENTITY_CASE, caseId, actor, versionId);
@@ -133,9 +152,11 @@ public class PlatformGoldenSetService {
   /** @param versionId borrador institucional
    * @param caseId caso a quitar
    * @param actor admin
+   * @throws ResourceNotFoundException si la versión no existe
    * @throws CodedException si el caso no está en un borrador institucional */
   @Transactional
   public void deleteCase(UUID versionId, UUID caseId, CallerIdentity actor) {
+    requireVersion(versionId);
     if (!goldenSets.deleteDraftCase(versionId, caseId)) {
       throw notDraft("El caso sólo puede quitarse de un Golden Set institucional borrador");
     }
@@ -206,6 +227,13 @@ public class PlatformGoldenSetService {
         actor.delegatedUserId().toString(),
         input.referenceScores(),
         input.scoreJustifications());
+  }
+
+  // Una versión que no existe (o es de un curso) es 404, no "no es borrador" (409).
+  private void requireVersion(UUID versionId) {
+    if (goldenSets.findVersion(versionId).isEmpty()) {
+      throw new ResourceNotFoundException(NOT_FOUND);
+    }
   }
 
   private static CodedException notDraft(String detail) {
