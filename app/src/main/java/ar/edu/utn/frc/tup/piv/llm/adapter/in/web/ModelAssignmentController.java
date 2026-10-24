@@ -80,6 +80,7 @@ public class ModelAssignmentController {
    * Solo el agente admite volver a heredar; en las demás funciones la ruta
    * no existe (405).
    * @return la asignación efectiva después de borrar el override global */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission("llm.provider-credential.write")
   @DeleteMapping("/agent")
   public Assignment deleteAgent() {
     authorize();
