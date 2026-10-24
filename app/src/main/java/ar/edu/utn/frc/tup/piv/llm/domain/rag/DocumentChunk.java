@@ -34,14 +34,13 @@ public record DocumentChunk(
     }
   }
 
-  /** Ubicación textual del fragmento. El nombre del documento puede ser nulo
-   * al recuperar chunks del vector store (#669); el que los cita lo tolera.
-   * @param documentName nombre del documento fuente, o {@code null}
+  /** Ubicación textual del fragmento.
+   * @param documentName documento fuente, o {@code null}
    * @param pageNumber página de origen
-   * @param chunkIndex índice secuencial del fragmento
-   * @param sectionTitle título de la sección, o {@code null} (LLM-EP09-H10)
-   * @param sourcePath ruta del archivo dentro del repositorio, o {@code null}
-   * @param sourceRevision commit SHA del repositorio, o {@code null} */
+   * @param chunkIndex índice del fragmento
+   * @param sectionTitle sección, o {@code null}
+   * @param sourcePath ruta dentro del repositorio, o {@code null}
+   * @param sourceRevision commit SHA, o {@code null} */
   public record Location(
       String documentName,
       int pageNumber,

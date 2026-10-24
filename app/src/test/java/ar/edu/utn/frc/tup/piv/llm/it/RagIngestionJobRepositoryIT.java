@@ -292,7 +292,7 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
                 2048L,
                 unit,
                 topic,
-                null))
+                null, null, null, null))
         .orElseThrow();
   }
 
@@ -318,7 +318,7 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
                     2048L,
                     null,
                     null,
-                    null))
+                    null, null, null, null))
             .orElseThrow();
 
     assertThat(repository.findById(job.id()).orElseThrow().source().mediaType())

@@ -249,7 +249,8 @@ public class RagIngestionJobWorker {
    * @param urlExtraction extractor de enlaces (LINK)
    * @param downloads descargas de Cursos y del almacenamiento (FILE/VIDEO)
    * @param videoTranscript subtítulos del proveedor (VIDEO)
-   * @param documents extractores de archivos (FILE) */
+   * @param documents extractores de archivos (FILE)
+   * @param repository extractor de repositorios (REPOSITORY) */
   public record Extractors(
       UrlExtractionPort urlExtraction,
       Downloads downloads,
@@ -258,16 +259,16 @@ public class RagIngestionJobWorker {
       RepositoryExtractionPort repository) {
 
     /** Compatibilidad con los orígenes FILE/LINK/VIDEO, sin repositorios.
-     * @param urlExtraction extractor de enlaces
-     * @param downloads descargas de material
-     * @param videoTranscript subtítulos de video
-     * @param documents extractores de archivos */
+     * @param urlExtractionParam extractor de enlaces
+     * @param downloadsParam descargas de material
+     * @param videoTranscriptParam subtítulos de video
+     * @param documentsParam extractores de archivos */
     public Extractors(
-        UrlExtractionPort urlExtraction,
-        Downloads downloads,
-        VideoTranscriptPort videoTranscript,
-        Documents documents) {
-      this(urlExtraction, downloads, videoTranscript, documents, null);
+        UrlExtractionPort urlExtractionParam,
+        Downloads downloadsParam,
+        VideoTranscriptPort videoTranscriptParam,
+        Documents documentsParam) {
+      this(urlExtractionParam, downloadsParam, videoTranscriptParam, documentsParam, null);
     }
 
     /** Extractores de archivos.
@@ -282,14 +283,14 @@ public class RagIngestionJobWorker {
         MarkdownExtractionPort markdown) {
 
       /** Compatibilidad sin Markdown.
-       * @param extraction texto y páginas de documentos
-       * @param diagramDetector detección de diagramas
-       * @param ocr OCR de imágenes */
+       * @param extractionParam texto y páginas de documentos
+       * @param diagramDetectorParam detección de diagramas
+       * @param ocrParam OCR de imágenes */
       public Documents(
-          DocumentExtractionPort extraction,
-          DiagramDetectionPort diagramDetector,
-          OcrPort ocr) {
-        this(extraction, diagramDetector, ocr, null);
+          DocumentExtractionPort extractionParam,
+          DiagramDetectionPort diagramDetectorParam,
+          OcrPort ocrParam) {
+        this(extractionParam, diagramDetectorParam, ocrParam, null);
       }
     }
 
@@ -483,13 +484,13 @@ public class RagIngestionJobWorker {
         snapshot, Set.of(), StructureMode.STRICT);
     if (!report.valid()) {
       throw new MaterialRejectionException(
-          RagIngestionJobWorker.INVALID_SOURCE,
+          INVALID_SOURCE,
           "La estructura del repositorio no cumple la convención: "
               + report.issues().get(0).code());
     }
     if (snapshot.pages().isEmpty()) {
       throw new MaterialRejectionException(
-          RagIngestionJobWorker.INVALID_SOURCE,
+          INVALID_SOURCE,
           "El repositorio no tiene archivos indexables");
     }
     return new Extraction(snapshot.pages(), null);

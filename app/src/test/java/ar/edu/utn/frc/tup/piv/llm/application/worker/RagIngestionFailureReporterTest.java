@@ -535,7 +535,7 @@ class RagIngestionFailureReporterTest {
             UUID.randomUUID().toString(), SourceType.FILE, null, null, 2,
             new RagIngestionJob.Correlation(TRACEPARENT, REQUEST_ID),
             "course-materials/x/f.pdf", "a".repeat(64), "application/pdf", "f.pdf", 10L,
-            null, null, null),
+            null, null, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 0, null, null));
   }
 

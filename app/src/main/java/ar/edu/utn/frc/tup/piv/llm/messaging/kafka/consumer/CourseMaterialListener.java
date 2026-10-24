@@ -295,7 +295,10 @@ public class CourseMaterialListener {
             sizeBytes,
             text(payload, "unit"),
             text(payload, "topic"),
-            language);
+            language,
+            null,
+            null,
+            null);
     materialIngestion
         .enqueue(UUID.fromString(courseCohortId), source)
         .ifPresentOrElse(

@@ -1,13 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.rag;
 
-/** El texto de una página, ya limpiado, junto con las señales medibles que usa
- * el clasificador de páginas (HU #3989) y, cuando el material viene de un
- * repositorio, la ruta del archivo y la revisión de origen.
+/** Página extraída con sus señales y, si viene de un repositorio, su origen.
  * @param pageNumber número de página, 1-based
- * @param text texto de la página ya limpiado
- * @param signals señales para clasificarla: imágenes, tablas, diagramas
- * @param sourcePath ruta relativa del archivo dentro del repositorio, o {@code null}
- * @param sourceRevision commit SHA del repositorio, o {@code null} */
+ * @param text texto limpio
+ * @param signals señales de clasificación
+ * @param sourcePath ruta del archivo, o {@code null}
+ * @param sourceRevision commit SHA, o {@code null} */
 public record ExtractedPage(
     int pageNumber, String text, PageSignals signals, String sourcePath, String sourceRevision) {
 

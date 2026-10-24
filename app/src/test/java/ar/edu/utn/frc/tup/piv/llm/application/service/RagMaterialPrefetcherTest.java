@@ -65,7 +65,7 @@ class RagMaterialPrefetcherTest {
         new RagIngestionJob.Source(
             "m-1", type, url, null, 2, new RagIngestionJob.Correlation("tp", "req"),
             "course-materials/cohorts/x/f.pdf", "a".repeat(64), mediaType, "f.pdf", 10L, null,
-            null, null),
+            null, null, null, null, null),
         new RagIngestionJob.Progress(state, 0, null, null));
   }
 

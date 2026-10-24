@@ -31,7 +31,7 @@ import org.springframework.stereotype.Component;
  * {@link ExtractedPage}. No interpreta HTML ni ejecuta nada: el HTML embebido
  * se descarta. */
 @Component
-public class MarkdownExtractionAdapter implements MarkdownExtractionPort {
+public final class MarkdownExtractionAdapter implements MarkdownExtractionPort {
 
   /** Parser de CommonMark compartido: es stateless y thread-safe. */
   private static final Parser PARSER = Parser.builder().build();
@@ -117,6 +117,7 @@ public class MarkdownExtractionAdapter implements MarkdownExtractionPort {
     } else if (node instanceof Image || node instanceof HtmlBlock
         || node instanceof HtmlInline || node instanceof ThematicBreak) {
       // Se descarta: una imagen no aporta texto recuperable y el HTML no se confía.
+      return;
     } else {
       renderChildren(node, out);
     }

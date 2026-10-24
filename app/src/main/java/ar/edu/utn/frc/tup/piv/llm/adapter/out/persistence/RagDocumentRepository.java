@@ -162,20 +162,14 @@ public class RagDocumentRepository
         "update llm.rag_documents set active = false, retired_at = now() where id = ?", id);
   }
 
-  /** Persiste un material (FILE/LINK/VIDEO/REPOSITORY) sin bytes de archivo
-   * (HU 4477), con el hash del contenido indexado (HU #3989, tarea 3994) y la
-   * revisión del repositorio cuando corresponde.
+  /** Persiste el material indexado sin bytes de archivo.
    * @param document metadata del documento
-   * @param source material con su tipo, URL, identidad y versión
-   * @param contentHash SHA-256 del contenido indexado, o {@code null}
-   * @param sourceRevision commit SHA indexado, o {@code null}
+   * @param source material con su tipo, URL y versión
+   * @param contentHash SHA-256 del contenido, o {@code null}
    * @return el mismo documento recibido */
   @Override
   public RagDocument saveMaterial(
-      RagDocument document,
-      RagIngestionJob.Source source,
-      String contentHash,
-      String sourceRevision) {
+      RagDocument document, RagIngestionJob.Source source, String contentHash) {
     jdbc.update(
         "insert into llm.rag_documents (id, course_cohort_id, file_name, file_size_bytes,"
             + " page_count, chunk_count, uploaded_at, preview_text, active, source_type,"
@@ -198,7 +192,7 @@ public class RagDocumentRepository
         source.objectRef(),
         source.unit(),
         source.topic(),
-        sourceRevision,
+        source.sourceRef(),
         source.license());
     return document;
   }

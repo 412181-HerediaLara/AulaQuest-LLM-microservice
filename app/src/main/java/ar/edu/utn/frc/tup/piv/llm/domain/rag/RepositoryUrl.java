@@ -15,6 +15,19 @@ public final class RepositoryUrl {
   /** Host único aceptado en los enlaces de material. */
   private static final String GITHUB_HOST = "github.com";
 
+  /** Índice del owner en la ruta. */
+  private static final int OWNER_INDEX = 1;
+  /** Índice del repositorio en la ruta. */
+  private static final int REPO_INDEX = 2;
+  /** Índice del tipo de enlace (`tree` o `blob`). */
+  private static final int KIND_INDEX = 3;
+  /** Índice de la revisión en la ruta. */
+  private static final int REF_INDEX = 4;
+  /** Cantidad mínima de segmentos de `/owner/repo`. */
+  private static final int MIN_REPO_PARTS = 3;
+  /** Cantidad mínima de segmentos de `/owner/repo/tree/ref`. */
+  private static final int MIN_TREE_PARTS = 5;
+
   private RepositoryUrl() {
   }
 
@@ -37,16 +50,17 @@ public final class RepositoryUrl {
       throw new IllegalArgumentException("Solo se aceptan enlaces https de github.com");
     }
     String[] parts = uri.getPath().split("/");
-    if (parts.length < 3 || parts[1].isBlank() || parts[2].isBlank()) {
+    if (parts.length < MIN_REPO_PARTS || parts[OWNER_INDEX].isBlank() || parts[REPO_INDEX].isBlank()) {
       throw new IllegalArgumentException("La URL debe incluir owner y repositorio");
     }
-    String owner = validate(parts[1]);
-    String repo = validate(parts[2].replaceAll("\\.git$", ""));
+    String owner = validate(parts[OWNER_INDEX]);
+    String repo = validate(parts[REPO_INDEX].replaceAll("\\.git$", ""));
     String ref = "HEAD";
     String path = "";
-    if (parts.length >= 5 && ("tree".equals(parts[3]) || "blob".equals(parts[3]))) {
-      ref = parts[4];
-      path = String.join("/", java.util.Arrays.copyOfRange(parts, 5, parts.length));
+    if (parts.length >= MIN_TREE_PARTS
+        && ("tree".equals(parts[KIND_INDEX]) || "blob".equals(parts[KIND_INDEX]))) {
+      ref = parts[REF_INDEX];
+      path = String.join("/", java.util.Arrays.copyOfRange(parts, MIN_TREE_PARTS, parts.length));
     }
     return new RepositoryRef(owner, repo, ref, path);
   }

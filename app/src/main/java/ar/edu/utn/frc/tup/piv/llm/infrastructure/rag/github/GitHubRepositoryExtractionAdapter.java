@@ -21,7 +21,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -34,7 +33,7 @@ import org.springframework.stereotype.Component;
  * texto. No clona el repositorio: resuelve la revisión, recorre el árbol y baja
  * solo los blobs indexables. */
 @Component
-public class GitHubRepositoryExtractionAdapter implements RepositoryExtractionPort {
+public final class GitHubRepositoryExtractionAdapter implements RepositoryExtractionPort {
 
   /** Extensiones indexables y su tipo MIME. */
   private static final Map<String, String> MEDIA_TYPES = Map.of(
@@ -56,6 +55,15 @@ public class GitHubRepositoryExtractionAdapter implements RepositoryExtractionPo
 
   /** Cantidad de caracteres de un SHA-1 de Git. */
   private static final int GIT_SHA_LENGTH = 40;
+
+  /** Status de una petición bien formada que el proveedor no puede procesar. */
+  private static final int UNPROCESSABLE_ENTITY = 422;
+
+  /** Primer status 2xx. */
+  private static final int SUCCESS_MIN = 200;
+
+  /** Primer status fuera de 2xx. */
+  private static final int SUCCESS_MAX = 300;
 
   /** Cliente HTTP sin estado compartido. */
   private final HttpClient http;
@@ -106,7 +114,7 @@ public class GitHubRepositoryExtractionAdapter implements RepositoryExtractionPo
         "/repos/" + resolved.owner() + "/" + resolved.repo() + "/git/trees/" + commit
             + "?recursive=1");
     if (tree.path("truncated").asBoolean(false)) {
-      throw new RepositoryExtractionException(resolved.owner() + "/" + resolved.repo(), 422);
+      throw new RepositoryExtractionException(resolved.owner() + "/" + resolved.repo(), UNPROCESSABLE_ENTITY);
     }
     List<RepositoryFile> manifest = new ArrayList<>();
     List<Candidate> selected = select(tree, resolved, limits, manifest);
@@ -234,7 +242,7 @@ public class GitHubRepositoryExtractionAdapter implements RepositoryExtractionPo
     try {
       return Base64.getMimeDecoder().decode(payload);
     } catch (IllegalArgumentException invalid) {
-      throw new RepositoryExtractionException(ref.owner() + "/" + ref.repo(), 422, invalid);
+      throw new RepositoryExtractionException(ref.owner() + "/" + ref.repo(), UNPROCESSABLE_ENTITY, invalid);
     }
   }
 
@@ -249,7 +257,7 @@ public class GitHubRepositoryExtractionAdapter implements RepositoryExtractionPo
       ExtractedDocument document = documents.extractTextWithPages(bytes);
       return renumber(document.pages(), path, commit, offset);
     } catch (IOException unreadable) {
-      throw new RepositoryExtractionException(path, 422, unreadable);
+      throw new RepositoryExtractionException(path, UNPROCESSABLE_ENTITY, unreadable);
     }
   }
 
@@ -298,7 +306,7 @@ public class GitHubRepositoryExtractionAdapter implements RepositoryExtractionPo
     try {
       HttpResponse<String> response =
           http.send(request.build(), HttpResponse.BodyHandlers.ofString());
-      if (response.statusCode() < 200 || response.statusCode() >= 300) {
+      if (response.statusCode() < SUCCESS_MIN || response.statusCode() >= SUCCESS_MAX) {
         throw new RepositoryExtractionException(uri.getPath(), response.statusCode());
       }
       return json.readTree(response.body());
@@ -310,22 +318,12 @@ public class GitHubRepositoryExtractionAdapter implements RepositoryExtractionPo
     }
   }
 
-  /** @param path ruta del archivo
+  /** Archivo seleccionado para descargar.
+   * @param path ruta del archivo
    * @param blobSha SHA del blob
    * @param mediaType tipo MIME decidido
-   * @param sizeBytes tamaño declarado
-   * @param exclusionReason motivo de exclusión, o {@code null} */
-  private record Candidate(
-      String path, String blobSha, String mediaType, long sizeBytes, String exclusionReason) {
-
-    /** @param path ruta del archivo
-     * @param blobShaParam SHA del blob
-     * @param mediaTypeParam tipo MIME
-     * @param sizeBytesParam tamaño declarado
-     * @param exclusionReasonParam motivo de exclusión */
-    Candidate(String path, String blobShaParam, String mediaTypeParam, long sizeBytesParam) {
-      this(path, blobShaParam, mediaTypeParam, sizeBytesParam, null);
-    }
+   * @param sizeBytes tamaño declarado */
+  private record Candidate(String path, String blobSha, String mediaType, long sizeBytes) {
 
     /** @param reason motivo de exclusión
      * @return el manifiesto del archivo */

@@ -98,20 +98,8 @@ public interface RagMaterialDocumentPort {
 
   /** Persists the indexed material.
    * @param document document metadata
-   * @param source ingestion source
-   * @param hash content hash
-   * @param sourceRevision commit SHA indexado, o {@code null}
-   * @return the persisted document */
-  RagDocument saveMaterial(
-      RagDocument document, RagIngestionJob.Source source, String hash, String sourceRevision);
-
-  /** Compatibilidad con los orígenes que no tienen revisión propia.
-   * @param document document metadata
-   * @param source ingestion source
+   * @param source ingestion source; su {@code sourceRef} lleva la revisión resuelta
    * @param hash content hash
    * @return the persisted document */
-  default RagDocument saveMaterial(
-      RagDocument document, RagIngestionJob.Source source, String hash) {
-    return saveMaterial(document, source, hash, null);
-  }
+  RagDocument saveMaterial(RagDocument document, RagIngestionJob.Source source, String hash);
 }

@@ -268,8 +268,12 @@ public class RagMaterialIndexer {
           }
           // #7608: si otro proceso del mismo material ya escribió, se aborta.
           documents.lockAndRequireNotIndexed(courseCohortId, contentId, contentHash);
-          documents.saveMaterial(
-              toWrite, job.source(), contentHash, firstSourceRevision(pages));
+          String revision = pages.stream()
+              .map(ExtractedPage::sourceRevision)
+              .filter(value -> value != null && !value.isBlank())
+              .findFirst()
+              .orElse(null);
+          documents.saveMaterial(toWrite, job.source().conRevision(revision), contentHash);
           documents.linkMaterial(courseCohortId, contentId, documentId, toWrite.active(), metadata);
           pageClassification.persist(documentId, classified);
           List<ExtractedPage> indexed =
@@ -431,20 +435,6 @@ public class RagMaterialIndexer {
       }
     }
     return results;
-  }
-
-  /** @param pages páginas extraídas, en orden
-   * @return la revisión del repositorio de la primera página que la declare,
-   *     o {@code null} para materiales sin repositorio */
-  private static String firstSourceRevision(List<ExtractedPage> pages) {
-    if (pages == null) {
-      return null;
-    }
-    return pages.stream()
-        .map(ExtractedPage::sourceRevision)
-        .filter(revision -> revision != null && !revision.isBlank())
-        .findFirst()
-        .orElse(null);
   }
 
   /** @param bytes contenido indexado, o {@code null}

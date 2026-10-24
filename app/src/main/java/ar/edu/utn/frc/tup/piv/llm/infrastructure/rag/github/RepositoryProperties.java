@@ -23,6 +23,9 @@ public record RepositoryProperties(
     @DefaultValue("4") int maxDepth,
     @DefaultValue("30s") Duration timeout) {
 
+  /** Timeout por defecto, en segundos. */
+  private static final int DEFAULT_TIMEOUT_SECONDS = 30;
+
   /** @return la URL base sin barra final */
   public String normalizedBaseUrl() {
     String value = apiBaseUrl == null || apiBaseUrl.isBlank()
@@ -46,6 +49,6 @@ public record RepositoryProperties(
   /** @return el timeout configurado, o 30 segundos por defecto */
   public Duration effectiveTimeout() {
     return timeout == null || timeout.isNegative() || timeout.isZero()
-        ? Duration.ofSeconds(30) : timeout;
+        ? Duration.ofSeconds(DEFAULT_TIMEOUT_SECONDS) : timeout;
   }
 }

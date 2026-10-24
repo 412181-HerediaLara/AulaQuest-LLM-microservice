@@ -804,35 +804,5 @@ public class RagChatService {
           null,
           null);
     }
-
-    /** @param documentIdParam id del documento fuente
-     * @param documentNameParam nombre del documento fuente
-     * @param pageNumberParam página del fragmento
-     * @param chunkIndexParam índice del fragmento
-     * @param scoreParam similitud con la pregunta
-     * @param textoExtractoParam extracto citado
-     * @param pageTypeParam tipo de página
-     * @param imageRefParam referencia de imagen */
-    public SourceCitation(
-        UUID documentIdParam,
-        String documentNameParam,
-        int pageNumberParam,
-        int chunkIndexParam,
-        double scoreParam,
-        String textoExtractoParam,
-        String pageTypeParam,
-        String imageRefParam) {
-      this(
-          documentIdParam,
-          documentNameParam,
-          pageNumberParam,
-          chunkIndexParam,
-          scoreParam,
-          textoExtractoParam,
-          pageTypeParam,
-          imageRefParam,
-          null,
-          null);
-    }
   }
 }
