@@ -1,5 +1,17 @@
 # 08 — Registro de consumo de IA, calidad del costo y consultas
 
+## Robustez de productores de consumo
+
+Los consumidores de agente, evaluación y RAG separan sus transacciones de negocio de
+la invocación al modelo. Un rollback de nota/material/outbox no elimina hechos físicos
+ya registrados; un worker cuyo claim venció no puede aplicar un resultado sobre la
+generación nueva. Cada intento conserva su evidencia, incluido fallo y failover, sin
+trasladar todo el gasto al ganador ni convertir desconocidos en cero.
+
+El cierre no cambia precisión, tarifas, saldos ni pagadores. Consultar
+[escenarios y límites F01–F29](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-02/robustez-flujos-gateway.md)
+y el [catálogo para consumidores](../contracts/equipos/manejo-errores-ia.md).
+
 ## Créditos y evidencia administrativa
 
 Las nuevas proyecciones 4.14.0 separan saldo financiero en Créditos de estadísticas

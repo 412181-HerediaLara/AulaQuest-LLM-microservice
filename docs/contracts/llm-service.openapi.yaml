@@ -1,10 +1,18 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.17.2
+  version: 4.17.3
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.17.3
+
+    Inferencia conserva error y agrega code/params/errors/timestamp y correlación del formato común.
+    Una capacidad o cuota agotada del proveedor termina en 503; el 429 ai_balance_exhausted
+    continúa identificando la admisión estudiantil, no la facturación del proveedor.
+    Benchmark con Idempotency-Key reserva la identidad antes de invocar modelos: un pedido
+    pendiente no se vuelve a despachar; reutilizar la clave con otros parámetros se rechaza.
 
     ## Cambios de la 4.17.2
 
@@ -8831,12 +8839,17 @@ components:
         completed_at: { type: string, format: date-time }
     InferenceProblem:
       type: object
-      description: 'application/problem+json; error es un código estable del contrato 0.2.0.'
+      description: 'application/problem+json; error conserva el código del contrato 0.2.0; code/params/errors/timestamp siguen el formato común. Un fallo de dependencia no se convierte en 401.'
       properties:
         type: { type: string }
         title: { type: string }
         status: { type: integer }
         detail: { type: string }
-        error: { type: string, enum: [validation_error, unauthorized, forbidden, not_found, evaluator_disabled, ai_disabled, already_dispatched, payload_too_large, idempotency_key_reused, unsupported_response_schema, context_limit_exceeded, rate_limited, budget_exhausted, course_mode_unavailable, model_unavailable] }
+        error: { type: string, enum: [validation_error, unauthorized, forbidden, not_found, evaluator_disabled, ai_disabled, already_dispatched, payload_too_large, idempotency_key_reused, unsupported_response_schema, context_limit_exceeded, rate_limited, budget_exhausted, course_mode_unavailable, model_unavailable, service_unavailable] }
+        code: { type: string, description: 'Código estable del catálogo común; no reemplaza error.' }
+        params: { type: object, additionalProperties: true }
+        errors: { type: array, items: {type: object, additionalProperties: true} }
+        timestamp: { type: string, format: date-time }
+        traceparent: { type: string }
         request_id: { type: string }
         retry_after: { type: integer }

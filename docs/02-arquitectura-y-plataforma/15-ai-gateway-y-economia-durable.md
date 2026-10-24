@@ -1,5 +1,26 @@
 # 15 — AI Gateway interno y economía durable
 
+## Fronteras transaccionales y recuperación de consumidores
+
+El cierre de robustez separa claim durable, invocación sin transacción del consumidor y
+finalización corta con fencing. No se suspende una transacción que todavía retenga locks
+para eludir la guarda del ledger. El agente confirma deduplicación y outbox juntos;
+evaluación conserva su claim inicial en la cola existente y comprueba el lease para cada
+fase de persistencia. El marcador Kafka posterior puede repetirse sin otra inferencia.
+
+RAG reindexado incorpora V182 (token/expiración en chunks) y compara contenido, modelo y
+documento activo antes de aplicar vectores. Los trabajos de material reutilizan
+`next_attempt_at` como generación monotónica al reclamar; el heartbeat no modifica esa
+generación. Un worker reemplazado no finaliza, reencola ni limpia recursos del nuevo.
+La subida confirma documento, páginas, calidad, chunks y replay en su fase final, no
+mantiene una transacción durante embeddings. Benchmark reclama idempotencia antes de IA.
+
+La [matriz F01–F29](../06-operacion-calidad-y-pruebas/04-estado-de-implementacion/ep-02/robustez-flujos-gateway.md)
+contiene diagramas, garantías, pruebas seleccionadas y límites. El
+[contrato de errores](../contracts/equipos/manejo-errores-ia.md) distingue saldo estudiantil,
+cuotas operativas y capacidad/facturación del proveedor. Ninguna de estas correcciones
+activa flags, cambia tarifas o certifica un despliegue.
+
 ## Proyección de Créditos — CREDITS_V1
 
 Las lecturas aditivas 4.14.0 convierten el estado USD canónico a Créditos en backend

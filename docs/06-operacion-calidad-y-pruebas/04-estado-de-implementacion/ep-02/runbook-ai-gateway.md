@@ -1,5 +1,37 @@
 # Runbook — AI Gateway (llm-service)
 
+## Diagnóstico del cierre de robustez
+
+Usar [matriz y escenarios F01–F29](robustez-flujos-gateway.md) y
+[manejo de errores para consumidores](../../../../contracts/equipos/manejo-errores-ia.md).
+Estas comprobaciones no autorizan cambios en servidores o bases reales.
+
+| Síntoma | Comprobar antes de actuar | No hacer |
+|---|---|---|
+| Alumno sin Créditos o disponible visible cero | Cuenta/cohorte, inicialización, bolsa, reserva, precisión exacta, modo económico y costo de la solicitud | Convertir entero visible o tokens en autoridad de admisión; crear crédito sin bolsa |
+| Profesor sin capacidad | Operación/pagador, autorización Courses, USER personal frente a etapas del sistema y cuota aplicable | Suponer wallet docente o cobrar al alumno de contexto |
+| 503 del proveedor | Categoría, evidencia económica explícita, credencial/revisión y candidatos; rate limit distinto de fondos | Suspender todas las keys por 429, reabrir por healthcheck o pedir recarga estudiantil |
+| Failover ausente | Cadena de cohorte, prioridad, capacidad, breaker, categoría elegible, precio/binding y reserva siguiente | Cambiar retries/timeouts o elegir modelos no autorizados |
+| Todos los modelos caídos / local indisponible | Configuración, cargado local frente a transporte remoto, status y correlación | Considerar todo transporte local gratuito o esconder fallo en un 200 pedagógico |
+| Precio faltante | Identificador, destino, vigencia y snapshot; fallback físico no habilita enforcement | Inventar precio cero o sustituir snapshot por tarifa actual |
+| Reserva pendiente | Intentos AUTHORIZED/EXPOSED, evidencia, worker de recuperación y leases | Liberar por timeout sin probar falta de exposición o redispatch desde reporting |
+| Posible cargo duplicado | Intento y revisión; varios despachos cobrables frente a replay; agregar entries sin multiplicarlas por joins | Borrar hechos o compensar sin identificar causa |
+| Evaluación pendiente | Cola/lease, última causa, calibración, nota y outbox; COMPLETED no es pendiente | Robar lease activo o marcar éxito por ausencia de excepción |
+| Material/reindex bloqueado | Generación/token, expiración, documento activo, modelo/contenido, outbox y Cursos | Liberar por id un claim ajeno o borrar staging de otra generación |
+| Benchmark pendiente | Identidad, actor, huella y posible exposición previa | Reenviar con otra clave; pendiente no equivale a no ejecutado |
+| Falla Kafka | Evento, source, request_id, grupo, marcador, estado durable y outbox/relay | Publicar otro resultado desde frontend o afirmar exactly-once de broker |
+| Courses/Gateway sin autorización comprobable | Identidad, scope, delegación y sanitización del borde | Autorizar por rol/body o headers de cliente no confiable |
+
+Diagnóstico mínimo seguro: correlación, dominio, operación/intento cuando consta, modelo y
+deployment, credencial/revisión interna, categoría, duración, resultado, estado económico y
+publicación. No incluir prompts, respuestas académicas, secretos, URLs privadas ni SQL con
+valores. Los IDs no son etiquetas nuevas de métricas.
+
+Un despliegue futuro autorizado debe aplicar primero la cadena Flyway integrada y actualizar
+todos los escritores de claims. Código antiguo que finaliza por id impide acreditar fencing
+multiinstancia. Verificar V184 en entorno de prueba; no usar repair/outOfOrder ni repetir
+migraciones históricas. No activar enforcement como parte del merge.
+
 ## Cierre de integración 4.13.1: RAG, ONNX local y Tutor personal
 
 Código reconciliado con develop `c3ccc049b`; no acredita despliegue. No cambiar .env ni activar
