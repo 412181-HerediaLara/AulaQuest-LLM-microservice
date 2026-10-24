@@ -32,6 +32,7 @@ lugar y se registre en [`registro/`](../../registro/README.md).
 | [`product-owner.md`](product-owner.md) | Product Owner | Decisiones de alcance, criterios y acuerdos que requieren validación de producto. |
 | [`tema-01-identidad-gateway.md`](tema-01-identidad-gateway.md) | Tema 01 — Identidad / API Gateway | Infraestructura compartida: Gateway, identidad delegada, trazabilidad y descubrimiento. |
 | [`tema-02-cursos-y-matricula.md`](tema-02-cursos-y-matricula.md) | Tema 02 — Cursos y Matrícula | Contexto de curso, cohorte y matrícula usado por el servicio. |
+| [`tema-02-spec-habilitacion-ia-calibracion.md`](tema-02-spec-habilitacion-ia-calibracion.md) | Tema 02 — Cursos y Matrícula | Spec bilateral para habilitar IA gobernada por calibración: toggle, proyección de `calibration_status`, lectura síncrona y eventos. |
 | [`tema-03-motor-de-desafios.md`](tema-03-motor-de-desafios.md) | Tema 03 — Motor de Desafíos | Sin contrato directo vigente; el flujo de práctica se media por Tema 05. |
 | [`tema-04-desafios-teoricos.md`](tema-04-desafios-teoricos.md) | Tema 04 — Desafíos Teóricos | Generador de preguntas teóricas: pedido, revisión, aprobación y material, con importación al banco de ítems. |
 | [`tema-05-desafios-practicos.md`](tema-05-desafios-practicos.md) | Tema 05 — Desafíos Prácticos | Tutor socrático síncrono, cierre de intento y score asíncrono. |

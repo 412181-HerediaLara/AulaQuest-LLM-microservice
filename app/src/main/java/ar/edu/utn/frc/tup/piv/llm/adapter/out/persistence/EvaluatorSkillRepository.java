@@ -419,19 +419,11 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
         version);
   }
 
-  /** Quita una skill de favoritos del usuario junto con su historial de visibilidad.
+  /** Quita una skill de favoritos del usuario.
    * @param userId usuario.
    * @param skillKey clave de la skill. */
   @Transactional
   public void removeFavorite(UUID userId, String skillKey) {
-    jdbc.update(
-        "delete from llm.evaluator_skill_favorite_visibility_history h using "
-            + "llm.evaluator_skill_version_favorites f, llm.evaluator_skill_versions v, "
-            + "llm.evaluator_skill_artifacts a where h.favorite_id=f.favorite_id "
-            + "and f.user_id=? and f.skill_version_id=v.skill_version_id "
-            + "and v.artifact_id=a.artifact_id and a.skill_key=?",
-        userId,
-        skillKey);
     jdbc.update(
         "delete from llm.evaluator_skill_version_favorites f using llm.evaluator_skill_versions v, "
             + "llm.evaluator_skill_artifacts a where f.user_id=? and f.skill_version_id=v.skill_version_id "
