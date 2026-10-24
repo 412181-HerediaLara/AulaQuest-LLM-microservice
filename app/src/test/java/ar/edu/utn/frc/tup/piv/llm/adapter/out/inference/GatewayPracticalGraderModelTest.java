@@ -14,7 +14,9 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentReposit
 import ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceOutcomeUnknownException;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceProviderRejectedException;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceProviderUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.ModelCandidate;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
@@ -23,6 +25,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
@@ -34,6 +37,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -60,6 +64,54 @@ class GatewayPracticalGraderModelTest {
     when(deployments.byId(DEPLOYMENT))
         .thenReturn(Optional.of(new ModelDeploymentSummary(DEPLOYMENT, "FAKE", "m", "v1", "ENABLED")));
     when(usage.costOf(eq("fake"), eq("m"), anyInt(), anyInt())).thenReturn(new BigDecimal("0.01"));
+  }
+
+  @Test
+  void anActivatedTeacherKeyServesFirstAtNoCostForThePlatformAndAFailureFallsBackToTheCourseModel() {
+    assigned();
+    UUID credential = UUID.randomUUID();
+    var routing = mock(PersonalKeyRouting.class);
+    when(routing.resolve(eq(PersonalKeyUse.PRACTICAL_GRADER), any())).thenReturn(Optional.of(new ModelCandidate(0,
+        new ModelDeploymentSummary(UUID.randomUUID(), "FAKE", "teacher-m", "v2", "ENABLED"), credential)));
+    model.setPersonalKeys(routing);
+    var targets = new ArrayList<GatewayExecutor.Target>();
+    when(executor.run(any())).thenAnswer(call -> {
+      GatewayExecutor.Spec<?> spec = call.getArgument(0);
+      targets.add(spec.target());
+      if (targets.size() == 2) {
+        throw new IllegalStateException("la key falló");
+      }
+      return new ModelInvocationResult("{}", "fake", spec.target().model(), 3, 2);
+    });
+
+    var served = model.invoke(KEY, PAYLOAD);
+
+    assertThat(targets).singleElement().satisfies(target -> {
+      assertThat(target.credentialId()).isEqualTo(credential);
+      assertThat(target.model()).isEqualTo("teacher-m");
+    });
+    assertThat(served.costUsd()).isEqualByComparingTo("0");
+    assertThat(served.run().model().configurationVersion()).isEqualTo("v2");
+
+    targets.clear();
+    targets.add(null);
+    var fallback = model.invoke(KEY, PAYLOAD);
+
+    assertThat(targets).hasSize(3);
+    assertThat(targets.get(2).credentialId()).isNull();
+    assertThat(targets.get(2).model()).isEqualTo("m");
+    assertThat(fallback.costUsd()).isEqualByComparingTo("0.01");
+  }
+
+  @Test
+  void aFailingTeacherKeyWithoutACourseModelIsARejection() {
+    var routing = mock(PersonalKeyRouting.class);
+    when(routing.resolve(eq(PersonalKeyUse.PRACTICAL_GRADER), any())).thenReturn(Optional.of(new ModelCandidate(0,
+        new ModelDeploymentSummary(UUID.randomUUID(), "FAKE", "teacher-m", "v2", "ENABLED"), UUID.randomUUID())));
+    model.setPersonalKeys(routing);
+    doThrow(new IllegalStateException("la key falló")).when(executor).run(any());
+
+    assertThatThrownBy(() -> model.invoke(KEY, PAYLOAD)).isInstanceOf(InferenceProviderRejectedException.class);
   }
 
   @Test

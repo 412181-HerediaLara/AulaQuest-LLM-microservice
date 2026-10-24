@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.ModelCandidate;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import java.util.Optional;
 import org.slf4j.Logger;
@@ -33,10 +32,11 @@ public final class PersonalKeyAttempt {
     return candidate(use).isPresent();
   }
 
-  /** @param use función de la key personal
+  /** @param <T> respuesta de la función
+   * @param use función de la key personal
    * @param call invocación del modelo de la key
    * @return la respuesta con la key del docente, o vacío para seguir con el sistema */
-  public Optional<ModelInvocationResult> attempt(PersonalKeyUse use, Call call) {
+  public <T> Optional<T> attempt(PersonalKeyUse use, Call<T> call) {
     var candidate = candidate(use).orElse(null);
     if (candidate == null) {
       return Optional.empty();
@@ -54,11 +54,12 @@ public final class PersonalKeyAttempt {
     return personalKeys == null ? Optional.empty() : personalKeys.resolve(use, AiCallScope.current());
   }
 
-  /** Invocación del modelo de la key personal por el Gateway. */
+  /** Invocación del modelo de la key personal por el Gateway.
+   * @param <T> respuesta de la función */
   @FunctionalInterface
-  public interface Call {
+  public interface Call<T> {
     /** @param candidate modelo y key del docente
      * @return la respuesta validada */
-    ModelInvocationResult invoke(ModelCandidate candidate);
+    T invoke(ModelCandidate candidate);
   }
 }
