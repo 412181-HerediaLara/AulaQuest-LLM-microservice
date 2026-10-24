@@ -129,8 +129,8 @@ class RagIngestionServiceTest {
             actor);
 
     // La columna es VARCHAR(255): un nombre más largo no puede llegar a la
-    // escritura ni al hash de idempotencia.
-    assertThat(result.fileName()).hasSize(255);
+    // escritura ni al hash de idempotencia, y la extensión se conserva.
+    assertThat(result.fileName()).hasSize(255).endsWith(".pdf");
   }
 
   @Test

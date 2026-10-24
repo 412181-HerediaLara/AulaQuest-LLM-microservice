@@ -26,7 +26,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Conversation;
-import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
@@ -41,6 +40,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
 /** `POST /api/llm/rag/chat` (`RagChatRequest`/`Response` del contrato v1).
@@ -91,8 +91,6 @@ public class RagChatService {
   private final RagChatDocumentQueryPort documents;
   /** Política de respaldo vigente (editable por ADMIN, #3955). */
   private final SupportPolicyPort supportPolicies;
-  /** Repositorio de conversaciones. */
-  private final ConversationRepository conversations;
   /** Repositorio de mensajes de una conversación. */
   private final MessageRepository messages;
   /** Guardarraíles de la consulta y caché de respuestas en memoria. */
@@ -214,12 +212,11 @@ public class RagChatService {
     this.embeddings = retrieval.embeddings();
     this.documents = retrieval.documents();
     this.supportPolicies = retrieval.supportPolicies();
-    this.conversations = conversationStore.conversations();
     this.messages = conversationStore.messages();
     this.guardrail = guardrailParam;
     this.audit = bookkeeping.audit();
     this.metrics = bookkeeping.metrics();
-    this.invocation = new RagChatInvocation(bookkeeping, conversations);
+    this.invocation = new RagChatInvocation(bookkeeping, conversationStore.conversations());
     this.retrievalService =
         new RagRetrievalService(
             retrieval.vectorStore(),
@@ -229,7 +226,8 @@ public class RagChatService {
     this.modalitySelector = retrieval.modalitySelector();
     this.review = new RagAnswerReview(bookkeeping.metrics());
     this.conversationRegistry =
-        new RagChatConversations(this.conversations, this.messages, this.documents);
+        new RagChatConversations(
+            conversationStore.conversations(), this.messages, this.documents);
     this.modelTimeout = Duration.ofMillis(timeouts.modelTimeoutMs());
     this.embeddingTimeout = Duration.ofMillis(timeouts.embeddingTimeoutMs());
     this.systemPromptTemplate = RagChatSupport.readPrompt("system-v2.txt");
@@ -250,9 +248,14 @@ public class RagChatService {
    * @param actor identidad del alumno que consulta
    * @return la respuesta generada (o de abstención/error controlado) */
   public Response responder(Request request, UUID idempotencyKey, CallerIdentity actor) {
+    if (request == null) {
+      // Fallar acá con un motivo claro: más abajo el pedido se desreferencia
+      // (cohorte, fuentes, pregunta) y un NPE no explica qué falta.
+      throw new IllegalArgumentException("La consulta es obligatoria");
+    }
     // Curso sin IA con embeddings locales: el RAG igual responde, sin modelo.
     // El modo se resuelve una sola vez para no mezclar dos lecturas distintas.
-    CourseAiGuard.RagAccess access = guard == null || request == null
+    CourseAiGuard.RagAccess access = guard == null
         ? CourseAiGuard.RagAccess.AI_ENABLED
         : guard.ragAccess(request.courseCohortId());
     if (access == CourseAiGuard.RagAccess.BLOCKED) {
@@ -345,18 +348,41 @@ public class RagChatService {
    * @param answering consulta autorizada del alumno
    * @return la respuesta con la conversación del consultante */
   private Response fromCache(Response hit, Answering answering) {
-    var request = answering.request();
-    Conversation conversation =
-        conversationRegistry.resolve(request, answering.authorizedDocIds());
-    messages.save(Message.de(conversation.id(), Message.ROL_ALUMNO, request.pregunta()));
-    messages.save(Message.de(conversation.id(), Message.ROL_TUTOR, hit.respuesta()));
+    UUID conversationId = recordCachedExchange(answering, hit);
     return new Response(
         new Answer(
             hit.respuesta(),
             hit.estado(),
             "Respuesta servida desde caché en memoria (0 tokens gastados)."),
         new Usage(0, true, hit.rolTutor()),
-        new Sources(hit.fuentes(), conversation.id()));
+        new Sources(hit.fuentes(), conversationId));
+  }
+
+  /** Registra el intercambio cacheado en la conversación del alumno. Un fallo
+   * de persistencia no rompe el hit: se responde igual, con la conversación
+   * propia del pedido (o ninguna), nunca con la de otro alumno.
+   * @param answering consulta autorizada del alumno
+   * @param hit respuesta cacheada
+   * @return la conversación del alumno, o la pedida si no se pudo registrar */
+  private UUID recordCachedExchange(Answering answering, Response hit) {
+    var request = answering.request();
+    try {
+      Conversation conversation =
+          conversationRegistry.resolve(request, answering.authorizedDocIds());
+      messages.save(Message.de(conversation.id(), Message.ROL_ALUMNO, request.pregunta()));
+      messages.save(Message.de(conversation.id(), Message.ROL_TUTOR, hit.respuesta()));
+      return conversation.id();
+    } catch (DataAccessException failure) {
+      // Solo la persistencia es best-effort: un CodedException (conversación de
+      // otro curso) es un rechazo del pedido y se propaga.
+      LOG.warn(
+          "Chat RAG: no se pudo registrar el intercambio servido desde caché"
+              + " [courseCohortId={}, requestId={}, motivo={}]",
+          request.courseCohortId(),
+          answering.actor().requestId(),
+          failure.getClass().getSimpleName());
+      return request.conversacionId();
+    }
   }
 
   private Response respondWithAi(Answering answering, SupportPolicy policy) {

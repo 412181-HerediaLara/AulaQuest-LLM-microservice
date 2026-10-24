@@ -194,7 +194,6 @@ public class RagQueryGuardrail {
           "Estás enviando consultas demasiado rápido. Espera un segundo antes de formular otra"
               + " pregunta.");
     }
-    lastRequestTimes.put(key, now);
 
     String normalized = normalizeForProfanity(trimmed);
     if (containsProfanity(normalized)) {
@@ -213,6 +212,11 @@ public class RagQueryGuardrail {
               + " ayudarte?");
     }
 
+    // El cooldown se registra recién cuando la consulta es aceptable: un intento
+    // bloqueado (profanidad, inyección) no consume la ventana ni le impide al
+    // alumno formular enseguida una pregunta válida.
+    lastRequestTimes.put(key, now);
+
     return ValidationResult.ok();
   }
 
@@ -222,11 +226,6 @@ public class RagQueryGuardrail {
    * @param now instante de la consulta en curso */
   void pruneSessions(Instant now) {
     lastRequestTimes.values().removeIf(last -> now.toEpochMilli() - last.toEpochMilli() >= COOLDOWN_MS);
-  }
-
-  /** @return cantidad de sesiones con marca vigente; solo para pruebas */
-  int trackedSessions() {
-    return lastRequestTimes.size();
   }
 
   /** @param cacheKey clave de fuentes autorizadas (curso + documentos)

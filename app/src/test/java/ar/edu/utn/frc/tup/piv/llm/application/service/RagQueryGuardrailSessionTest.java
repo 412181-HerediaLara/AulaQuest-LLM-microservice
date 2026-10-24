@@ -13,29 +13,26 @@ class RagQueryGuardrailSessionTest {
 
   @Test
   void sessionsOutsideTheCooldownWindowArePruned() {
-    String vieja = "session-vieja-" + UUID.randomUUID();
-    String nueva = "session-nueva-" + UUID.randomUUID();
-    assertThat(guardrail.validate("¿qué es un árbol AVL?", vieja).valid()).isTrue();
-    assertThat(guardrail.validate("¿qué es un árbol B?", nueva).valid()).isTrue();
-    assertThat(guardrail.trackedSessions()).isEqualTo(2);
+    String sesion = "session-vieja-" + UUID.randomUUID();
+    assertThat(guardrail.validate("¿qué es un árbol AVL?", sesion).valid()).isTrue();
+    // Dentro de la ventana, la segunda consulta se frena.
+    assertThat(guardrail.validate("¿y un árbol B?", sesion).status())
+        .isEqualTo("BLOCKED_RATE_LIMIT");
 
-    // Dos segundos después la ventana de cooldown (1200 ms) ya pasó: ninguna
-    // marca queda viva y el mapa no acumula una entrada por alumno.
+    // Pasada la ventana, la marca se poda y la sesión vuelve a consultar: el
+    // mapa no acumula una entrada por alumno de por vida.
     guardrail.pruneSessions(Instant.now().plusSeconds(2));
 
-    assertThat(guardrail.trackedSessions()).isZero();
+    assertThat(guardrail.validate("¿y un árbol B?", sesion).valid()).isTrue();
   }
 
   @Test
-  void aSessionInsideTheWindowSurvivesThePrune() {
-    String sesion = "session-activa-" + UUID.randomUUID();
+  void aBlockedQueryDoesNotConsumeTheCooldown() {
+    String sesion = "session-bloqueada-" + UUID.randomUUID();
+    assertThat(guardrail.validate("mierda de pregunta", sesion).status())
+        .isEqualTo("BLOCKED_PROFANITY");
+
+    // El intento bloqueado no gastó la ventana: la pregunta válida pasa.
     assertThat(guardrail.validate("¿qué es un árbol AVL?", sesion).valid()).isTrue();
-
-    guardrail.pruneSessions(Instant.now());
-
-    assertThat(guardrail.trackedSessions()).isEqualTo(1);
-    // Y el cooldown sigue vigente para esa sesión.
-    assertThat(guardrail.validate("¿y un árbol B?", sesion).status())
-        .isEqualTo("BLOCKED_RATE_LIMIT");
   }
 }

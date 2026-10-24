@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.MessageRepository;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -40,24 +41,31 @@ final class RagChatConversations {
     this.documents = documentsParam;
   }
 
+  /** Única regla de propiedad de una conversación del chat: mismo curso y mismo
+   * alumno. La usan la validación previa del pedido y la resolución, para que no
+   * existan dos criterios distintos sobre quién puede continuar un historial.
+   * @param conversation conversación encontrada
+   * @param request pedido con la cohorte y el alumno esperados
+   * @throws CodedException si la conversación pertenece a otro curso o alumno */
+  static void requireOwnership(Conversation conversation, RagChatService.Request request) {
+    if (!request.courseCohortId().equals(conversation.courseCohortId())
+        || !Objects.equals(request.learnerId(), conversation.learnerId())) {
+      throw new CodedException(
+          CatalogCodes.LLM_CONVERSATION_COURSE_MISMATCH,
+          "La conversación no pertenece al alumno y cohorte",
+          Map.of("courseId", String.valueOf(request.courseCohortId())));
+    }
+  }
+
   /** @param request consulta con la conversación pedida, si la hay
    * @param docIds fuentes autorizadas de la consulta
-   * @return la conversación indicada, o una nueva del alumno y la cohorte
-   * @throws CodedException si la conversación pertenece a otro curso */
+   * @return la conversación indicada, o una nueva del alumno y la cohorte */
   Conversation resolve(RagChatService.Request request, List<UUID> docIds) {
     if (request.conversacionId() != null) {
       Optional<Conversation> existing = conversations.findById(request.conversacionId());
       if (existing.isPresent()) {
-        Conversation conversation = existing.get();
-        // Aislamiento entre cohortes: reutilizar una conversación de otro curso
-        // filtraría historial de otra cohorte al prompt del tutor.
-        if (!request.courseCohortId().equals(conversation.courseCohortId())) {
-          throw new CodedException(
-              CatalogCodes.LLM_CONVERSATION_COURSE_MISMATCH,
-              "La conversación no pertenece a este curso",
-              Map.of("courseId", String.valueOf(request.courseCohortId())));
-        }
-        return conversation;
+        requireOwnership(existing.get(), request);
+        return existing.get();
       }
     }
     return conversations.save(nueva(request, docIds));

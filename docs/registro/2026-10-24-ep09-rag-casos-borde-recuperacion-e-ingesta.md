@@ -29,52 +29,72 @@ límite no deja al servicio en un estado sin tope.*
    la conversación es siempre la del alumno que consulta: el intercambio se registra en la suya y la
    respuesta devuelve su `conversacionId`. Antes, un hit devolvía la conversación del primero que
    preguntó y el seguimiento del segundo fallaba en la validación de propiedad.
-2. **El cooldown anti-flood no crece sin límite.** Antes de evaluar la sesión se descartan las
-   marcas más viejas que la ventana de `COOLDOWN_MS`; el mapa queda acotado a las sesiones activas
-   en esa ventana y no acumula una entrada por alumno de por vida.
-3. **`topK` no positivo devuelve vacío en las dos recuperaciones.** `PgVectorStoreAdapter` replica
+2. **Un hit de caché no falla por no poder registrar el historial.** Si la persistencia de los dos
+   mensajes falla, se responde igual el texto cacheado con el `conversacionId` propio del pedido (o
+   ninguno) y queda un `WARN`; nunca se devuelve la conversación de otro ni un 500. Este camino
+   existe para aliviar carga, así que la disponibilidad manda. Un `CodedException` de propiedad sí
+   se propaga: es un rechazo del pedido, no una falla de persistencia.
+3. **Una sola regla de propiedad de la conversación.** `RagChatConversations.requireOwnership`
+   exige mismo curso y mismo alumno; la usan la validación previa del pedido y la resolución, para
+   que no haya dos criterios sobre quién puede continuar un historial.
+4. **El cooldown anti-flood no crece sin límite y no castiga consultas rechazadas.** Antes de
+   evaluar la sesión se descartan las marcas más viejas que la ventana de `COOLDOWN_MS`, y la marca
+   se registra recién cuando la consulta es aceptable: un intento bloqueado por profanidad o
+   inyección no consume la ventana ni impide formular enseguida una pregunta válida.
+5. **`topK` no positivo devuelve vacío en las dos recuperaciones.** `PgVectorStoreAdapter` replica
    el guardarraíl que ya tenía `PgLexicalIndexAdapter` (`topK <= 0` → lista vacía) en vez de enviar
    un `LIMIT` negativo a PostgreSQL. La búsqueda vectorial y la léxica responden igual ante la
    misma configuración inválida.
+6. **Una consulta nula se rechaza con un motivo claro.** `responder` valida el pedido antes de
+   desreferenciarlo; antes el `request == null` del chequeo de modo sugería un contrato que después
+   terminaba en `NullPointerException`.
 
 ### Ingesta
 
-4. **Un archivo ilegible no tumba el repositorio.** `GitHubRepositoryExtractionAdapter` excluye el
+7. **Un archivo ilegible no tumba el repositorio.** `GitHubRepositoryExtractionAdapter` excluye el
    archivo y lo reporta `UNREADABLE_FILE` tanto ante `IOException` como ante
    `InvalidDocumentSourceException` (PDF cifrado, tipo no permitido, límite del extractor). El
    resto del snapshot se indexa igual.
-5. **Un chunk nunca supera `chunkSize`.** El corte en un límite natural (párrafo, oración, salto de
+8. **Un chunk nunca supera `chunkSize`.** El corte en un límite natural (párrafo, oración, salto de
    línea, espacio) no puede extender el fragmento más allá de la ventana configurada: el límite se
    recorta a `end`.
-6. **El nombre del archivo se acota antes de pagar embeddings.** La subida sincrónica trunca el
-   nombre a los 255 caracteres de la columna con el mismo criterio que la ingesta asíncrona
-   (`RagMaterialIndexer`), y lo hace antes de calcular el hash de idempotencia y de vectorizar. Sin
-   esto, un nombre largo producía un 500 al persistir, después de haber pagado el proveedor.
-7. **Un lote de reanudación de 0 o negativo no rompe el cursor.** El worker diferido normaliza
-   `batch-size` a un mínimo de 1 y no avanza el cursor cuando la página viene vacía.
-8. **Un presupuesto de OCR agotado no se traduce en "sin tope".** `remainingOcrBudget` devuelve al
-   menos 1 ns cuando el cálculo cruza a cero entre la comprobación y el uso; `OcrBudget` sigue
-   interpretando `null` o `ZERO` explícito como "sin tope", pero ese valor ya no es alcanzable por
-   agotamiento.
+9. **El nombre del archivo se acota antes de pagar embeddings, conservando la extensión y sin
+   partir un emoji.** La subida sincrónica usa el mismo `RagMaterialIndexer.truncateFileName` que la
+   asíncrona, antes del hash de idempotencia y de vectorizar (sin esto, un nombre largo producía un
+   500 al persistir después de pagar el proveedor). El recorte reserva una extensión razonable
+   (`.pdf`, `.md`) y retrocede una unidad si el corte caería en medio de un par surrogate: un nombre
+   con el par partido se corrompe al persistir.
+10. **Un lote de reanudación de 0 o negativo no rompe el cursor.** El worker diferido normaliza
+    `batch-size` a un mínimo de 1, deja un `WARN` con el valor configurado y no avanza el cursor
+    cuando la página viene vacía.
+11. **Un presupuesto de OCR agotado no se traduce en "sin tope".** `remainingOcrBudget` distingue
+    tres estados: vacío = sin tope, `ZERO` = agotado, plazo positivo = lo que queda. El llamador no
+    encola el OCR cuando está agotado, así que `ZERO` nunca llega a `OcrBudget` (que lo interpreta
+    como "sin tope") y no se desperdicia un hilo en una tarea que nace vencida.
 
 ---
 
 ## 3. Implementación por componente
 
 - **`RagChatService`:** un hit de caché pasa por `fromCache`, que resuelve (o crea) la conversación
-  del alumno que consulta y persiste allí el intercambio antes de responder. La clave de caché
-  (`docKey`) no cambia: sigue siendo cohorte + fuentes autorizadas.
+  del alumno que consulta y persiste allí el intercambio antes de responder. Si esa persistencia
+  falla, `recordCachedExchange` deja un `WARN` y responde igual. La clave de caché (`docKey`) no
+  cambia: sigue siendo cohorte + fuentes autorizadas.
+- **`RagChatConversations`:** `requireOwnership` centraliza la regla de curso y alumno; lo usan la
+  validación del pedido en `RagChatInvocation` y `resolve`.
 - **`RagQueryGuardrail`:** poda de `lastRequestTimes` por ventana de cooldown antes de leer la
-  sesión, con coste proporcional a las sesiones activas.
+  sesión (coste proporcional a las sesiones activas) y registro del cooldown recién al aceptar.
 - **`PgVectorStoreAdapter`:** guardarraíl `topK <= 0` junto a los de cohorte, documentos y vector.
 - **`GitHubRepositoryExtractionAdapter`:** `decodeIfReadable` captura también
   `InvalidDocumentSourceException`, que es el fallo real del extractor de producción.
 - **`TextChunker`:** el límite natural se recorta a `end` en el punto de uso.
 - **`RagIngestionService`:** trunca el nombre en `upload`, antes de `doUpload`; el recorte vive en
-  `RagMaterialIndexer.truncateFileName`, compartido por los dos caminos.
-- **`RagDeferredIngestionResumeWorker`:** `batchSize` acotado a `>= 1` en los dos constructores y
-  guarda de página vacía en el avance del cursor.
-- **`RagVisualIndexer`:** `remainingOcrBudget` devuelve un mínimo positivo en vez de `ZERO`.
+  `RagMaterialIndexer.truncateFileName`, compartido por los dos caminos, que reserva la extensión y
+  no parte pares surrogate.
+- **`RagDeferredIngestionResumeWorker`:** `batchSize` acotado a `>= 1` con `WARN` si la
+  configuración no era válida, y guarda de página vacía en el avance del cursor.
+- **`RagVisualIndexer`:** `remainingOcrBudget` devuelve `Optional` y el llamador omite el OCR cuando
+  el presupuesto ya se agotó, en vez de encolar una tarea vencida.
 
 ---
 
@@ -106,14 +126,18 @@ Casos nuevos o ampliados (JUnit 5, sin dependencias nuevas, sin cambios de contr
 
 | Clase | Cubre |
 |---|---|
-| `RagChatServiceBranchesTest` | Un hit de caché reutiliza el texto pero deja a cada alumno en su conversación (R1) |
-| `RagQueryGuardrailTest` | La poda de sesiones vencidas deja el mapa acotado (R2) |
-| `PgVectorStoreAdapterTest` | `topK` 0 y negativo devuelven vacío sin consultar (R3) |
-| `GitHubRepositoryExtractionAdapterTest` | Un binario con `InvalidDocumentSourceException` se excluye y el resto se indexa (R4) |
-| `TextChunkerTest` | Un límite natural en el borde exacto no excede `chunkSize` (R5) |
-| `RagIngestionServiceTest` | Un nombre de 300 caracteres llega truncado a 255 al documento (R6) |
-| `RagDeferredIngestionResumeWorkerTest` | `batch-size` 0 no rompe el cursor (R7) |
-| `RagVisualIndexerTest` | El presupuesto restante agotado nunca es "sin tope" (R8) |
+| `RagChatServiceBranchesTest` | Un hit reutiliza el texto, deja a cada alumno en su conversación (R1) y responde igual si no puede registrar el historial (R2) |
+| `RagChatConversations` (vía `RagChatServiceTest`/`BranchesTest`) | La propiedad de la conversación se valida con una sola regla (R3) |
+| `RagQueryGuardrailTest` | La poda de sesiones vencidas libera el cooldown (R4) |
+| `RagQueryGuardrailSessionTest` | Un intento bloqueado no consume la ventana de cooldown (R4) |
+| `PgVectorStoreAdapterTest` | `topK` 0 y negativo devuelven vacío sin consultar (R5) |
+| `RagChatServiceBranchesTest` | Una consulta nula se rechaza con `IllegalArgumentException` (R6) |
+| `GitHubRepositoryExtractionAdapterTest` | Un binario con `InvalidDocumentSourceException` se excluye y el resto se indexa (R7) |
+| `TextChunkerTest` | Un límite natural en el borde exacto no excede `chunkSize` (R8) |
+| `RagIngestionServiceTest` | Un nombre de 300 caracteres llega truncado a 255 al documento (R9) |
+| `RagMaterialFileNameTest` | El recorte conserva la extensión y no parte un emoji (R9) |
+| `RagDeferredIngestionResumeWorkerTest` | `batch-size` 0 no rompe el cursor (R10) |
+| `RagVisualIndexerTest` | El presupuesto de OCR distingue sin tope, agotado y restante (R11) |
 
 ---
 

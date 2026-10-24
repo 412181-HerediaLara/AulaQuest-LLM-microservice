@@ -507,4 +507,35 @@ class RagChatServiceBranchesTest {
     // Y el intercambio queda en la conversación del segundo (2 mensajes por consulta).
     verify(messages, org.mockito.Mockito.times(4)).save(any(Message.class));
   }
+
+  @Test
+  void aNullRequestIsRejectedWithAClearReason() {
+    assertThatThrownBy(() -> service.responder(null, UUID.randomUUID(), actor()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("consulta");
+  }
+
+  @Test
+  void aCacheHitStillAnswersWhenTheHistoryCannotBePersisted() {
+    UUID id = UUID.randomUUID();
+    activeDocs(doc(id, "a.pdf"));
+    when(vectorStore.searchTopK(any(), any(), any(), anyInt())).thenReturn(unFragmentoConRespaldo());
+    when(models.invokeWithActor(any(), anyString(), anyString(), any(), nullable(CallerIdentity.class)))
+        .thenReturn(new ModelInvocationResult("respuesta", "p", "m"));
+    var primera = service.responder(req(List.of(id), null), UUID.randomUUID(), actor());
+
+    // La base se cae justo cuando llega el segundo alumno.
+    org.mockito.Mockito.doThrow(
+            new org.springframework.dao.DataAccessResourceFailureException("db caída"))
+        .when(messages).save(any(Message.class));
+
+    var segunda = service.responder(req(List.of(id), null), UUID.randomUUID(), actor());
+
+    // El hit no se convierte en 500: se responde el texto cacheado y no se
+    // inventa una conversación (queda sin id, que es lo que pidió el alumno).
+    assertThat(segunda.cached()).isTrue();
+    assertThat(segunda.estado()).isEqualTo("OK");
+    assertThat(segunda.respuesta()).isEqualTo(primera.respuesta());
+    assertThat(segunda.conversacionId()).isNull();
+  }
 }
