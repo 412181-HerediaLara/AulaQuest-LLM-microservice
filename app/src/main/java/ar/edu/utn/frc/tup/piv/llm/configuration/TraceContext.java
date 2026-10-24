@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.configuration;
 
 import java.security.SecureRandom;
 import java.util.HexFormat;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -51,6 +52,15 @@ public final class TraceContext {
   private static final HexFormat HEX = HexFormat.of();
 
   private TraceContext() { }
+
+  /** @param previous contexto del hilo antes de procesar el trabajo */
+  public static void restoreMdc(Map<String, String> previous) {
+    if (previous == null) {
+      org.slf4j.MDC.clear();
+    } else {
+      org.slf4j.MDC.setContextMap(previous);
+    }
+  }
 
   /** @param traceparent valor recibido, puede ser null
    * @return true si es un {@code traceparent} W3C bien formado, con versión

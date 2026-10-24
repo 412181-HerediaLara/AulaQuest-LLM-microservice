@@ -87,7 +87,7 @@ public class RagIngestionFailureReporter {
    * @return {@code true} si se marcó DEFERRED_NO_AI */
   @Transactional
   public boolean deferAndReport(RagIngestionJob job) {
-    if (queue == null || !queue.deferNoAi(job.id())) {
+    if (queue == null || !queue.lockClaim(job) || !queue.deferNoAi(job.id())) {
       return false;
     }
     RagMaterialMetricContext context = RagMaterialMetricContext.from(job).orElse(null);
@@ -120,7 +120,7 @@ public class RagIngestionFailureReporter {
   @Transactional
   public void discardAndReport(
       RagIngestionJob job, int attempts, String reason, String details) {
-    if (!jobs.markDeadLetter(job.id(), attempts, reason)) {
+    if (!owns(job) || !jobs.markDeadLetter(job.id(), attempts, reason)) {
       // Ya no estaba RUNNING: el material se retiró mientras se procesaba y un
       // retiro no tiene resultado (#7610). Publicar acá le daría dos a Tema 02.
       return;
@@ -140,7 +140,7 @@ public class RagIngestionFailureReporter {
   @Transactional
   public boolean completeAndReport(
       RagIngestionJob job, RagDocument document, int reportedVersion) {
-    if (!jobs.markSucceeded(job.id(), document.id())) {
+    if (!owns(job) || !jobs.markSucceeded(job.id(), document.id())) {
       return false;
     }
     // Solo los trabajos del contrato de ingesta por referencia (FILE con mediaType,
@@ -184,7 +184,7 @@ public class RagIngestionFailureReporter {
   @Transactional
   public void reportFailed(
       RagIngestionJob job, int attempts, String reason, String details) {
-    if (!jobs.markFailed(job.id(), attempts, reason)) {
+    if (!owns(job) || !jobs.markFailed(job.id(), attempts, reason)) {
       return;
     }
     RagMaterialMetricContext context = RagMaterialMetricContext.from(job).orElse(null);
@@ -246,6 +246,35 @@ public class RagIngestionFailureReporter {
                         failureReason)));
     if (queued) {
       metrics.recordMaterialResult("failed", failureReason.name());
+    }
+  }
+
+  /** Reencola solo la generación vigente, sin modificar el trabajo de otro worker.
+   * @param job generación reclamada
+   * @param attempts intentos consumidos
+   * @param next instante del próximo intento
+   * @param reason código seguro
+   * @return si se reencoló */
+  @Transactional
+  public boolean requeueOwned(RagIngestionJob job, int attempts, OffsetDateTime next, String reason) {
+    if (queue == null || !queue.lockClaim(job)) {
+      return false;
+    }
+    queue.requeue(job.id(), attempts, next, reason);
+    return true;
+  }
+
+  private boolean owns(RagIngestionJob job) {
+    return queue == null || queue.lockClaim(job);
+  }
+
+  /** Limpieza local bajo fencing; no ejecuta HTTP ni IA.
+   * @param job generación terminada
+   * @param release borrado del staging local */
+  @Transactional
+  public void releaseOwned(RagIngestionJob job, Runnable release) {
+    if (queue != null && queue.lockCleanup(job)) {
+      release.run();
     }
   }
 

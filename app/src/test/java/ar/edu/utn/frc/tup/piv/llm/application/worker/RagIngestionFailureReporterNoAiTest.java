@@ -52,6 +52,7 @@ class RagIngestionFailureReporterNoAiTest {
   void setUp() {
     failurePort = mock(RagIngestionFailurePort.class);
     queuePort = mock(RagIngestionWorkerQueuePort.class);
+    when(queuePort.lockClaim(any())).thenReturn(true);
     eventProducer = mock(KafkaEventProducer.class);
     metrics = mock(RagMetrics.class);
     reporter = new RagIngestionFailureReporter(failurePort, eventProducer, metrics, queuePort);

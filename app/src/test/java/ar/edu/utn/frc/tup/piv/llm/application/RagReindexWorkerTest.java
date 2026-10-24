@@ -19,6 +19,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.mockito.ArgumentCaptor;
 
 /** #3948: reglas del lote y del worker sin base de datos. */
@@ -26,6 +27,12 @@ class RagReindexWorkerTest {
   private final RagReindexStore store = mock(RagReindexStore.class);
   private final EmbeddingInvocationService embeddings = mock(EmbeddingInvocationService.class);
   private final RagReindexService service = new RagReindexService(store, embeddings, 2, 1000);
+
+  @BeforeEach
+  void claimsRemainOwned() {
+    when(store.renew(anyList(), any())).thenReturn(true);
+    when(store.update(anyList())).thenAnswer(invocation -> ((List<?>) invocation.getArgument(0)).size());
+  }
 
   @Test
   void onlyChunksThatGotAVectorAreUpdatedWithTheModelThatGeneratedIt() {
